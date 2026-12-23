@@ -3,8 +3,9 @@
  * moves it through the steps of its Workflow one move at a time, and answers what a Work is doing. Workers and the Check
  * runner are other rows; they register here and carry out one Attempt when asked.
  *
- * The records live in the storage domain `system_work`. A Work ID is derived from the idempotency key, one key for two
- * different requests is refused, and a restart keeps a running Attempt until its port confirms it stopped.
+ * The records live in the storage domain `system_work`, and the quota readings of the Accounts in one of their own
+ * (`readings.ts`). A Work ID is derived from the idempotency key, one key for two different requests is refused, and a
+ * restart keeps a running Attempt until its port confirms it stopped.
  */
 import { readFileSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
@@ -18,6 +19,7 @@ import { fitCheckResult, fitFigures, fitWorkerResult, mustFit } from './fit.ts'
 import { laterEvent } from './record.ts'
 import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
+import { openReadings, weeksOf } from './readings.ts'
 import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
@@ -180,10 +182,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   const artifacts: Artifacts = ctx.artifacts
   const domain = await ctx.storageDomain.open(domainSpec)
-  const close = () =>
-    domain.close().catch((error: unknown) => {
+  const readings = await openReadings(ctx.storageDomain)
+  const close = async () => {
+    await readings.close()
+    await domain.close().catch((error: unknown) => {
       process.stderr.write(`work: closing the ledger failed: ${message(error)}\n`)
     })
+  }
   // A dispose requested during the open has already disabled new effects on this fiber.
   if (ctx.fiber.uid === null) return close()
   const table = domain.table('work')
@@ -437,7 +442,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     learned ??= { observedAt: new Date(at).toISOString(), windows: { limit: { percentUsed: 100, resetsAt: new Date(at + QUOTA_FALLBACK_RESET_MS).toISOString() } } }
     known.set(ref, { reading: learned, signedOut: false, at })
   }
-  const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }): void => {
+  /** `attempt` is the one whose result gave the reading; a reading asked of an Account has none. */
+  const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, attempt?: string): void => {
+    // Only what the Worker gave: the window `learnOut` makes up is no reading.
+    if (found.quota !== undefined) readings.keep(ref, found.quota, attempt)
     const before = known.get(ref)
     // An overloaded service says nothing of the Account: the Worker rests, and its reading stands.
     if (found.unavailable === 'overloaded') {
@@ -565,7 +573,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const away = result.status === 'failed' ? result.unavailable : undefined
     if (registered(worker)) used.set(worker.ref, ++turn)
     if (registered(worker) && result.status === 'succeeded') probed.delete(worker.ref)
-    if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) })
+    if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) }, move.attempt)
     const log = await keep('worker-log', result.log === undefined ? undefined : boundedLog(result.log), id, move.attempt)
     const prompt = await keep('worker-prompt', result.prompt, id, move.attempt)
     return {
@@ -1301,7 +1309,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       })
       const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
       const pullRequests = await pullRequestStates(views.filter(opensPullRequest))
-      return buildReport({ views, all, pullRequests })
+      const accounts = workers.flatMap(({ ref, login, quota }) => (login === undefined ? [] : [{ ref, asks: quota !== undefined }]))
+      return { ...buildReport({ views, all, pullRequests }), weeks: weeksOf({ readings: readings.all(), accounts, from, to, now: Date.now() }) }
     },
     workers() {
       const { states } = rank(workers, Date.now())

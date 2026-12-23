@@ -436,8 +436,9 @@ every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of t
 that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
 asked for one list of the pull requests of each repository the period recorded one in, its 1000 newest. A pull request
 the list does not hold, and every one of a repository whose list cannot be read (`gh` missing or signed out, the git
-host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given. It stores
-nothing.
+host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given. The report
+itself is not stored; `weeks` is computed from the [quota readings](../../packages/work/README.md#quota-readings) the
+Host keeps.
 
 A pull request and the Works on it are one group: the Work that opened it and each repair that names that Work. A repair is counted when it names the Work that opened the pull request, whether or
 not its own commit reached the pull request: a repair that failed is still a repair Task of that pull request, in
@@ -520,6 +521,19 @@ not its own commit reached the pull request: a repair that failed is still a rep
   `engineering`), use no Account's quota and are left out. Website Accounts report no quota or tokens, so for them
   only Attempts and time can be compared: their token figures of 0 are figures not reported.
 - `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
+- `weeks`: what each Account lost of each week at its reset, to see whether quota is left unused. There is one entry
+  for each Account and each week (the window `seven_day`) that ended in the period and up to now: `account` (the
+  Worker's ref), `resetsAt` (the last reset time announced for the week), and `percentUsed` and `observedAt` of the
+  last reading before the reset. `lost` is 100 less `percentUsed`, in points. In its place `unknown` says that the
+  last reading is more than 6 hours older than the reset. Reset times within an hour of each other name one week. A new
+  reset time read before the old one has passed means the week was reset early: the week ends then, `resetEarlyBy` is
+  the time of that reading, and no loss is counted. An Account of which no week is known has one entry, whatever the
+  period, with `account` and `unknown`: its provider gives no quota reading, none of it is kept, none names the reset of
+  a week, or the kept readings cannot be read.
+  It cannot tell what one Attempt cost, because several run at once and the operator uses the same Accounts; what was
+  used after the last reading; a week in which no reading was taken, which is not listed; or a week whose readings are
+  older than the [90 days they are kept](../../packages/work/README.md#quota-readings).
+
 
 A `review` Work and a research Work that posted to a round are counted in `works` and in no group, and their cost is not a group's. What the report cannot know:
 a Work without a pull request (a prose Work, or a workspace without a destination) is counted as a Work and
