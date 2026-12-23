@@ -4,7 +4,7 @@ type: decision
 status: proposed
 date: 2026-12-23
 summary: "Keep Work recovery in the Host and Item selection in the Coordinator."
-related: [architecture/system-architecture, operations/recovery-and-releases, RES-0005]
+related: [architecture/system-architecture, operations/recovery-and-releases]
 ---
 
 # Resume admitted Work without letting the Host invent it

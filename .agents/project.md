@@ -48,4 +48,5 @@ From the repository root.
 - A Host test never uses the default Host home: it passes `SYSTEM_HOME`.
 - A test that can hang gets a bound that fails it, as `spawnSync`'s `timeout` does in the boot tests.
 - A stand-in refuses what the real program refuses.
+- A passing run covers only what it selected: `node --test` exits 0 when its pattern matches no file, so read the count of tests, and see that a check you rely on was selected for that event and those paths.
 - A test meets what the code meets on a real machine. A change that deletes a test, skips it, loosens it or runs it in an isolation that hides the machine says so, and a review names each such test.

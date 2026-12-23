@@ -67,6 +67,8 @@ Each release reports its size beside its changes: source lines, test lines, pack
 
 System should be able to get simpler as AI gets better, instead of accumulating scaffolding. Remove scaffolding when a matched trial shows an existing tool meets the same criteria with less cost or operator effort. Preserve recovery, authority, the Work record and its evidence. The executor may change without rewriting the task or grandfathering an earlier result.
 
+The independent review costs more than it returns if a measured period shows it finding nothing that the Check and the Worker's own Preflight had not found. A [replay set](../../.agents/replay/README.md) that never tells two sets of instructions apart says the same of replays.
+
 ## Development phase
 
 Start with one Check on the exact candidate for integration. General

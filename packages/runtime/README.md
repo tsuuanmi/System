@@ -31,10 +31,11 @@ that ends normally with a valid final result is captured and pinned even when
 the Worker reports `blocked` or a criterion not met. So is one that is cut off:
 the Worker is [unavailable](../work/README.md#routing) (such as out of quota,
 signed out or overloaded) or reaches the time limit. That Attempt stays failed;
-a failed Attempt whose files equal the base carries no change. Cancelled, invalid-result and
-other CLI failures keep nothing. If capture fails, the reason includes both the
-step failure and the capture failure, and an unavailable Worker stays
-unavailable. Text steps keep no files. The commit's author is `System` and
+one whose files equal the base returns the base as its change, as a success does.
+Cancelled, invalid-result and other CLI failures keep nothing and carry no
+change. If capture fails, the result carries no change either, the reason
+includes both the step failure and the capture failure, and an unavailable
+Worker stays unavailable. Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
