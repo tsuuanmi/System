@@ -125,14 +125,15 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
   assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
   const quota = await failed("You've hit your usage limit. Try again later.")
-  assert.deepEqual([quota.status, quota.unavailable, quota.change], ['failed', 'quota', undefined])
+  assert.deepEqual([quota.status, quota.unavailable], ['failed', 'quota'])
+  assert.equal(git(repo, 'show', `${quota.change!.commit}:half.txt`), 'interrupted edit\n', 'what a cut-off Worker wrote is kept')
   assert.match(quota.reason!, /Codex is out of quota.*usage limit/)
 
   const out = await failed('Your refresh token was already used. Please log out and sign in again.')
   assert.deepEqual([out.status, out.unavailable], ['failed', 'signed-out'])
 
   const other = await failed('the model exploded')
-  assert.deepEqual([other.reason, other.unavailable], ['the model exploded', undefined])
+  assert.deepEqual([other.reason, other.unavailable, other.change], ['the model exploded', undefined, undefined])
 
   // The service's failures leave the Task and the Account alone; the last status of the retries says whose a refusal is.
   for (const [message, unavailable] of [
