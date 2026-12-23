@@ -346,19 +346,23 @@ For a workspace with a [pull request destination](setup.md#add-a-project), the
 Host records the finished Work and its branch, then pushes the candidate that
 passed its Check and opens a draft pull request to the configured base
 ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). It uses the Task's
-title. The Markdown body starts with `System Host: Work <id>` and has Task,
-Worker's report, Check and Work sections. The Task's paragraphs, lists and
-criterion IDs follow the Workflow's declared order, unchanged; its title is
-already the pull request title and is the first field in a repair comment.
+title. The Markdown body starts with `System Host: Work <id>`, then says under
+What changes the Task's goal and the Worker's summary, which is its own statement
+and not a Verdict; under Acceptance criteria each criterion with the status the Worker
+reported; and under Check the Verdict, commit and minutes. Details holds the rest,
+folded: the other fields of the Task, the Worker's evidence for each criterion, and the
+record of the Work with the Check's command and output hashes, the Workflow, tier,
+base commit, and each Attempt's Worker and usage. A part with nothing in it is left out.
+A repair comment has the same order, with its Task's title first.
+
 Worker statements are inert fenced text: mentions, issue references and markup
-cannot act on GitHub. Only Worker statements have paths mapped to repository
+cannot act on GitHub. A Task field that could reach past its place is fenced too.
+Only Worker statements have paths mapped to repository
 paths or redacted for other absolute paths; a path under the home or the temporary
 directory is redacted wherever it stands, and so is one in the title. Memory is excluded:
 a line of it that a Worker's statement quotes verbatim (at least 20 characters) is posted
-as `[line of the Memory]`; a paraphrase is not caught. The Check gives
-its name, Verdict, commit, command and seconds; Work gives the ID, Workflow and
-version, tier, base commit, and each Attempt's Worker and usage in tokens,
-minutes and cost when supplied.
+as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
+[package's README](../../packages/work/README.md).
 
 1. Reopen with `system work show --work <id>`. Read the Work's result and the
    `publication` attempts separately. Its number and URL are recorded; its
@@ -451,8 +455,9 @@ every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of t
 that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
 asked for one list of the pull requests of each repository the period recorded one in, its 1000 newest. A pull request
 the list does not hold, and every one of a repository whose list cannot be read (`gh` missing or signed out, the git
-host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given. It stores
-nothing.
+host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given. The report
+itself is not stored; `weeks` is computed from the [quota readings](../../packages/work/README.md#quota-readings) the
+Host keeps.
 
 A pull request and the Works on it are one group: the Work that opened it and each repair that names that Work. A repair is counted when it names the Work that opened the pull request, whether or
 not its own commit reached the pull request: a repair that failed is still a repair Task of that pull request, in
@@ -477,8 +482,8 @@ not its own commit reached the pull request: a repair that failed is still a rep
   (`count`, `medianMs`, `longestMs`).
 - `failures`: the failed Works by class, with their IDs: `criterion-not-met`, `check-failed`,
   `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, a text too long, none capable, the writer of the
-  change under review, or the Host could not carry out the move to a Worker: the Worker step is still pending and
-  the record does not tell the two apart), `branch-not-made` (also a Work whose steps all succeeded and that
+  change under review, the Work's own branch already there, or the Host could not carry out the move to a Worker:
+  the Worker step is still pending and the class does not tell them apart), `branch-not-made` (also a Work whose steps all succeeded and that
   produced no candidate), and `other` with its reason. The class is read from the record's
   steps, Attempts and Verdict, not from the words of a reason.
 - `workers`: each Worker, by its ref, that made a Worker Attempt in a Work of the period: `attempts`, `byStatus`
@@ -520,7 +525,36 @@ not its own commit reached the pull request: a repair that failed is still a rep
   State files that cannot be listed give one entry named `(removed Schedules)` that is unknown.
   The record goes back at least 31 days, or as far as the last 1,000 gaps reach: older gaps are dropped only when a new one is recorded ([what is recorded](../../packages/schedule/README.md#the-record-of-due-times)).
 
+- `projects`: one entry for each Project with Works in the period, by name, to see whether one takes the Slots
+  and Accounts of another. `project` is its name, and `null` for the Works that name none. Replays are excluded.
+  `direct` and `scheduled` hold the Works submitted directly and the Works of Schedules (the admission keys of
+  `schedules`, retries included), each with: `works`, how many; `running`, how many have not ended; `waiting`, how
+  many of those have no Attempt running now, of a Worker or of the Check, whether none was dispatched yet or the
+  next step waits (a Work whose publication is pending has ended, so it is in neither `running` nor `waiting`); and
+  `toFirstDispatch`, the time from admission to the first dispatch of a step, over the Works that have one (`count`, `medianMs`, `p95Ms`, `longestMs`, computed as for `duration` above). A Work with no
+  dispatch yet is in no median.
+  `providers` sums the Project's Worker Attempts, direct and Schedule Works together, by provider (the part of the
+  Worker's ref before `/`): `attempts`, `durationMs`, `inputTokens`, `outputTokens`, `costUsd`,
+  `attemptsWithoutUsage` and `attemptsWithoutCost`, with the meaning they have in `acceptedOutcomes`; a running
+  Attempt has reported nothing yet. Checks, and the steps the Host does itself (the providers `citations` and
+  `engineering`), use no Account's quota and are left out. Website Accounts report no quota or tokens, so for them
+  only Attempts and time can be compared: their token figures of 0 are figures not reported.
 - `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
+- `weeks`: what each Account lost of each week at its reset, to see whether quota is left unused. There is one entry
+  for each Account and each week (the window `seven_day`) that ended in the period and up to now: `account` (the
+  Worker's ref), `resetsAt` (the last reset time announced for the week), and `percentUsed` and `observedAt` of the
+  last reading before the reset. `lost` is 100 less `percentUsed`, in points. In its place `unknown` says that the
+  last reading is more than 6 hours older than the reset. Reset times within an hour of each other name one week. A later
+  reset time after a reading of 0 percent, read before the old one had passed, is the same week that has not started (a
+  provider that starts a week at its first use moves the reset time until then): the old time gives no entry and no
+  loss. Any other new reset time read before the old one has passed means the week was reset early: the week ends then,
+  `resetEarlyBy` is the time of that reading, and no loss is counted. An Account of which no week is known has one entry, whatever the
+  period, with `account` and `unknown`: its provider gives no quota reading, none of it is kept, none names the reset of
+  a week, or the kept readings cannot be read.
+  It cannot tell what one Attempt cost, because several run at once and the operator uses the same Accounts; what was
+  used after the last reading; a week in which no reading was taken, which is not listed; or a week whose readings are
+  older than the [90 days they are kept](../../packages/work/README.md#quota-readings).
+
 
 A `review` Work and a research Work that posted to a round are counted in `works` and in no group, and their cost is not a group's. What the report cannot know:
 a Work without a pull request (a prose Work, or a workspace without a destination) is counted as a Work and

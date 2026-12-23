@@ -165,7 +165,7 @@ row should have.
 | `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. With the sandbox on its path must be short: [Temporary directories](#temporary-directories). |
 | `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement). `true` is [refused on macOS](#in-place-of-the-namespace-on-macos). |
-| `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home. |
+| `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home: [Paths of your own](#paths-of-your-own-denyread). |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. A symlink is resolved; the CLI skips a path that does not exist, without a word. |
 | `allowedDomains` | `[]` | With the sandbox on: domains its commands may reach. None: no network. |
 | `allowLocalSockets` | `false` | With the sandbox on: its commands may open and use Unix sockets. `/tmp` is then hidden too: [Sockets](#sockets-in-the-sandbox). |
@@ -254,6 +254,37 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
 | An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the Read and Edit tools are refused the directory. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` is the same on every Account, the operator's or, with the sandbox on, `commandHome`, so a command finds the same toolchain. |
+
+### Paths of your own: `denyRead`
+
+`denyRead` of the `claude-code` and the `codex` row lists the operator's own directories and files that a Worker may not
+read: absolute paths, `[]` by default. Each is one path, not a pattern, and a directory is hidden with all that is in it.
+
+| Row | Sandbox off | `sandbox: true` | With `allowLocalSockets: true` too |
+| --- | --- | --- | --- |
+| `claude-code` | Refused to the Read and Edit tools. **Hides nothing from commands** | Hidden from commands too | The same |
+| `codex` | **Hides nothing**: the field has no effect | Each Attempt fails: this sandbox has no list of denied paths | Hidden from commands |
+
+An entry may lie in another one or hold the Host home or the login, may hold sockets, and may be a symlink: the Codex row
+hides the place it leads to. One that does not exist is no obstacle. A path of `allowWrite`, or the `commandHome`, inside an
+entry stays open. The CLI itself is outside the sandbox and still reads its login.
+
+An Attempt fails before the CLI starts when an entry holds its worktree, on the `codex` row only with the sandbox on: set
+`root` elsewhere. With the sandbox on, the Codex row also refuses, with a reason that names the entry and what to change:
+
+- any entry with `allowLocalSockets` off;
+- an entry that is a path of `allowWrite` or the `commandHome`, or lies in one. A command could rename a directory around
+  it, and the next command would read the entry under the new name. The same holds for each symlink on the way to the entry,
+  which a command could point elsewhere;
+- an entry whose path, its symlinks resolved, has one of `*?[]{}\`: the CLI reads it as a pattern, so `notes[1]` hides
+  `notes1` and leaves the file `notes[1]` open. Name the directory it is in;
+- an entry that holds the CLI's own program, its symlinks resolved. The CLI starts itself again inside the sandbox of each
+  command, so no command would start. The standalone installer puts it in `~/.codex/packages`: with `~/.codex` in the list,
+  install the CLI elsewhere, or name what is beside `packages` instead, such as `~/.codex/auth.json`. **Known limit**: where
+  `command` is a script that starts a program elsewhere, as an npm install is, an entry that holds only that program is
+  not refused, and no command starts.
+
+An entry that goes during a turn can fail a command, as a [directory of a socket](#sockets-in-the-sandbox) can.
 
 ### The process namespace
 
@@ -524,7 +555,7 @@ only.
 **What stays reachable.** Reading most of the disk, other projects included ([Known
 limits](#known-limits)), and without `allowLocalSockets` the [shared directory](#temporary-directories)
 of the Claude Code sessions; writing `/var/tmp` and the command home; a socket anywhere that is not
-hidden and that the operator may open, so name its directory in `denyRead` (the Codex row has no such field);
+hidden and that the operator may open, so name its directory in [`denyRead`](#paths-of-your-own-denyread);
 a socket created after the row scans the machine's sockets, one bound to a relative path, which does
 not say where it is, or one with a line break in its path, which the scan cannot read, can also
 escape that scan. The CLI itself
@@ -618,7 +649,8 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 - The CLI's documentation says its sandbox is not a hard security boundary. Only
   Bash commands are sandboxed; the rules for the other tools match text.
 - Sandboxed commands can **read** most of the disk that is not denied: other
-  projects, other Attempts' worktrees, `~/.claude`. Put secrets in `denyRead`.
+  projects, other Attempts' worktrees, `~/.claude`. Put secrets in
+  [`denyRead`](#paths-of-your-own-denyread).
 - Without `allowLocalSockets`, a sandboxed Codex command can read the Host home.
 - The objects of the git directory stay writable.
 - A Codex Worker is still offered a personal skill from `.agents/skills` of the home
@@ -678,8 +710,9 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | `timeoutMinutes` | `60` | The backstop for one Attempt. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
 | `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write` without network access, which also refuses every socket. |
+| `denyRead` | `[]` | Absolute paths its commands may not read, besides the Host home and the login. Needs the sandbox and `allowLocalSockets`: [Paths of your own](#paths-of-your-own-denyread). |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
-| `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. A permission profile takes the place of `-s`: it extends `:workspace` and denies the [directories of the machine's sockets](#sockets-in-the-sandbox), the Account's `home` and `/tmp`, naming only the outermost of them. |
+| `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. A permission profile takes the place of `-s`: it extends `:workspace` and denies the [directories of the machine's sockets](#sockets-in-the-sandbox), the Account's `home`, `denyRead` and `/tmp`, naming only the outermost of them. |
 | `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory: without it the Attempt fails and names `commandHome`. |
 | `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins, one Worker each. |
@@ -776,10 +809,15 @@ profile of `allowLocalSockets`, bubblewrap messages as printed, 2026-12-23:
 - With the arguments the row builds for a login inside the Host home, a command starts, reads neither
   `.credentials.yaml` of that home nor `auth.json` of the login, cannot list `/tmp` or write the home, and writes its working
   directory.
+- A denied file is there without its content, "Permission denied", and so is a denied socket: `connect` is refused.
+- A denied directory that holds the CLI's program: `bwrap: execvp <program>: Permission denied`, and no command starts, also
+  with the program or its directory named `read`.
+- A denied file in a directory inside a writable one: `mv` of that directory works, and the next command reads the file under
+  the new name.
 - A denied directory inside a writable one inside a denied one: the command starts, the writable one is open and the inner
   denied one is not. `/tmp` named writable beside a denied `:slash_tmp` stays denied.
 
-`real-cli.test.ts` repeats the third and the first half of the fourth, with the login, a stand-in, as `CODEX_HOME`, as in a turn. It shows the row only the socket the test itself holds, not
+`real-cli.test.ts` repeats the third and the first half of the last, and a `denyRead` of each kind of entry, with the login, a stand-in, as `CODEX_HOME`, as in a turn. It shows the row only the socket the test itself holds, not
 those of the machine's other programs, so the limit in the second cannot decide its result.
 
 What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,

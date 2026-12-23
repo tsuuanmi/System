@@ -146,9 +146,12 @@ Measured on Node 24, a changelog page of 8 MiB fits into 256 MiB of heap; `x<br>
 the hungriest pages tried, needs more than 768 and fits into 1,024. A lower limit is not a safer one:
 V8 can end the whole process when a thread runs out, as it did in 1 of 5 runs of that page with 512 MiB.
 A V8 heap flag on the Host's command, such as `--max-old-space-size`, replaces the limit of the thread.
+The search for the nearest words of absent passages runs in the Host's process and holds it for some seconds on the worst
+pages: with 8 MiB of short words and 40 absent passages the longest stall was about 8 s on a loaded machine, against about
+4 s without the search.
 
 Each opened page's text and body are normalised once
-per run; only those matching forms are retained in the run's page map. Only HTTP(S), text and
+per run and compared with all its quotations at once; the run's page map retains only the passages it does not hold. Only HTTP(S), text and
 JSON content types are accepted. Encoded bodies are not opened; the request asks for identity
 encoding. The request uses `System-citations/1`, with no cookie or credentials; addresses containing
 credentials are refused. Before each connection, including up to five redirects, all resolved
@@ -198,7 +201,7 @@ The output Artifact appends this block, using the earlier step's ID and SHA-256 
 Citation check (citations, version 5) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
 <n> quotations: <a> found, <b> not found, <c> not opened, <d> without a source.
 - found: [<step id>:<n>] "<first words, at most 80 characters>"
-- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>
+- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>[; nearest on the page: "<words of the page, at most 200 characters>"[ (the quotation goes on, and its further words differ from the page)]]
 - not opened: <address> (<reason>)
 The passages not found or not opened here were found by an earlier citation check of this Work.
 This check shows the words are on the page, not that the report's claim follows from them.
@@ -206,7 +209,16 @@ This check shows the words are on the page, not that the report's claim follows 
 
 A passage's label is `[<step id>:<n>]`: `n` counts passages from 1 over all quotations of the
 checked text in reading order. Every passage found on an opened page has a `found` line, including
-those of a quotation with another passage absent; every absent one has a `not found` line. Version 5
+those of a quotation with another passage absent; every absent one has a `not found` line.
+For the first 40 absent passages of a check, that line also shows the nearest words of the page text when a place there
+has at least 70% of the passage's words (of a longer passage, its first 200) in the same order, marks and case aside.
+The search takes the first stretch of the page, as long as those words, that shares most words with them in any order, and
+looks for the order only there and up to that length before and after it. So a place with the words in order can stay
+unfound when a jumbled copy of them comes first.
+Spaces and dashes part words; `"` is written as `'`, and control and format characters are taken out. When the line cuts
+the passage and its words from the cut on are not those of the page at that place, marks and case aside, the note in
+parentheses says so, whatever differs before the cut. An uncut passage gets no note. No nearest words does not prove a
+quotation invented, and the Verdict is the same either way. Version 5
 adds these labels and the per-passage lines. Version 4 adds quoted-line markers and Markdown links as matching alternatives, omits
 MathML annotations from page text, raises the shared fetch/parser limit to 8 MiB, and
 prepares each page once per run.
@@ -290,7 +302,7 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 | `network` | Default `true`. `false` gives the Check a network namespace with only `lo`. |
 | `hide` | More roots to replace by an empty directory, besides [those always hidden](#what-the-containment-enforces). |
 | `bwrap` | The bubblewrap executable of the containment. Default `bwrap`. |
-| `machines` | [Other machines](#checks-on-other-machines) that take Checks. Default none. Not together with `sandbox: true`. |
+| `machines` | [Other machines](#checks-on-other-machines) that take Checks. Default none. With `sandbox: true` a Check is [contained there too](#the-sandbox-there). |
 
 ## What a run does
 
@@ -356,32 +368,33 @@ never calls the Host, listens on no port of its own and holds no queue.
         checkout: /home/checks/System          # the checkout of System there
         node: /home/checks/node/bin/node       # its Node
         checks: 4                              # Checks at once there; positive whole number
+        readable: [/home/checks/.local/share/git-core]  # optional: paths there that a contained Check may read
 ```
 
-Every field is required. The Host reads the row [at its next restart](../host/README.md#edits-while-the-host-serves).
+Every field but `readable` is required; `readable` is a list of absolute paths and takes effect only [with the sandbox on](#the-sandbox-there). The Host reads the row [at its next restart](../host/README.md#edits-while-the-host-serves).
 The number of Checks at once is then `checks` of the [`work` row](../work/README.md#config) plus the places elsewhere,
 and never more than `checks` of them run on the Host's own machine.
 
 ### Set up a machine
 
-1. It runs Linux on the same processor architecture as the Host, which then runs Linux too, with `git`, `bwrap`, coreutils and what the Check itself needs.
+1. [Add the machine](../../docs/operations/add-a-machine.md): an account of its own, its key, the pinned host key and the test
+   of the connection. Below, `checks@builder.example` stands for the name it has in `~/.ssh/config`, `system-builder` there. Keep every login out of it: with the
+   sandbox off a Check can read that user's home.
+2. It runs Linux on the same processor architecture as the Host, which then runs Linux too, with `git`, `bwrap`, coreutils and what the Check itself needs.
    Its git has the major and minor version of the Host's, and its Node the major version; with another one no Check runs there.
    Compared are the git and the Node that a Check finds: on the Host's machine those on the Host's `PATH`, whichever Node runs
    the Host, and there those on the path below.
-   Use a user of its own that holds no login: a Check runs without containment and can read that user's home.
-2. Clone System there, and in the clone run `corepack pnpm install --frozen-lockfile` with the Node that `node` names. Move the
+3. Clone System there, and in the clone run `corepack pnpm install --frozen-lockfile` with the Node that `node` names. Move the
    checkout when the Host moves to a release with another protocol; until then its Checks run on the Host's machine and the
    record says so. `PROTOCOL` in `src/protocol.ts` is raised by each change to a request or an answer, to what one means, or to
    how the program runs a Check.
-3. Let the Host's user in with a key that asks for no passphrase, or one held by an agent whose `SSH_AUTH_SOCK` the Host has.
-4. Pin the machine's host key: get its fingerprint from the machine itself, connect once by hand, compare, and accept.
-   An unknown or changed key is refused.
-5. Where the machine ends the processes of a user who logs out (`KillUserProcesses=yes` of systemd-logind), run
+4. Where the machine ends the processes of a user who logs out (`KillUserProcesses=yes` of systemd-logind), run
    `loginctl enable-linger <user>`: a Check goes on after the call that started it.
-6. Try it from the Host's user. The answer names the protocol, the platform and the versions of git and Node, and has `unable` when no Check can run there:
+5. Try it from the Host's user. The answer names the protocol, the platform and the versions of git and Node, and has `unable` when no Check can run there.
+   With the sandbox on, ask with it, and with the machine's `readable`; leave `sandbox` out otherwise:
 
    ```sh
-   echo '{"request":"hello","protocol":1,"repository":"try"}' |
+   echo '{"request":"hello","protocol":2,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
      ssh -o BatchMode=yes -o StrictHostKeyChecking=yes checks@builder.example \
      /home/checks/node/bin/node /home/checks/System/packages/verification/bin/check-machine.ts
    ```
@@ -406,12 +419,34 @@ Two things are left to you there:
   A limit that the machine's administrator sets on that user, such as `CPUQuota=` on its systemd slice, bounds the
   processor time too, but does not lower the number a test runner counts.
 - **The temporary directory.** System removes its own checkout and scratch directory. Whatever the project's tests leave in the
-  temporary directory of that machine (`/tmp`, unless the row's `env` sets `TMPDIR`) stays there, from every Check.
+  temporary directory of that machine (`/tmp`, unless the row's `env` sets `TMPDIR`) stays there, from every Check that runs
+  with the sandbox off. A contained Check has a `/tmp` of its own, which ends with it.
   Watch its size, and clean it by the machine's own means, such as an age for `/tmp` in `tmpfiles.d`.
 
-To go back, remove `machines` and restart the Host; `~/.system-checks` on the other machine can then be deleted.
+To go back, remove the machine's entry, or `machines` with the last one, and restart the Host; `~/.system-checks` on the other machine can then be deleted.
 A record that names a machine, or leads to output from one, is not read by a release that does not know the field
 ([Update and go back](../../docs/operations/setup.md#update-and-go-back)).
+
+### The sandbox there
+
+With `sandbox: true` on the row a Check on another machine runs in [the same containment](#what-the-containment-enforces),
+built from the machine it runs on: the hidden directories, the toolchains on `PATH` and the Unix sockets are those of that
+machine.
+
+- **Settings.** `sandbox`, `network` and `env` of the row hold there. `readable`, `writable`, `hide` and `bwrap` name paths
+  of the Host's machine and are not sent: `bwrap` is the one on the `PATH` there, and `readable` of the entry in `machines`
+  opens what [the Check needs](#what-a-repositorys-check-needs-from-the-operator) there. No setting opens a path to write
+  there, and none hides more.
+- **Hidden there:** the home of the user the Check runs as, with its keys, logins, the checkout of System and
+  `~/.system-checks`, the other homes, and `/run`, `/var` and every other directory that is no part of the installed system.
+  From that home the Check sees its own checkout and scratch directory, the toolchains on `PATH`, the repository kept there
+  for its commit, and `readable`.
+- **Not hidden there:** `/usr` and `/etc`, also what `hide` names in them on the Host's machine; every commit in the
+  repository kept there, those of other Works on it included; with `network: true` the network of that machine, its
+  loopback ports and abstract sockets among it; and the rest of what is [not enforced](#what-the-containment-enforces).
+- **Never without it.** `hello` tries the containment there, with the entry's `readable`. Where it fails (no bubblewrap, no
+  user namespaces, a path in `readable` that is not there), and where the program is of an earlier protocol, no Check is
+  started: it runs contained on the Host's machine and `returned` says why. A containment that fails later is no result either.
 
 ### A Check there
 
@@ -419,14 +454,14 @@ Each request is one `ssh` call with one JSON object on stdin and one on stdout.
 
 | Request | What it does |
 | --- | --- |
-| `hello` | Gives the protocol version, the versions of git and Node, the platform, whether Checks can run there, and the commits it has. First it removes what was [left behind](#left-behind). |
+| `hello` | Gives the protocol version, the versions of git and Node, the platform, whether Checks can run there (contained, when the sandbox is on), and the commits it has. First it removes what was [left behind](#left-behind). |
 | `start` | Keeps the request and starts the Check, which outlives the connection. Sent again with the same Attempt ID it starts nothing, and after a `stop` of that ID it is refused. |
 | `status` | `running`, `done`, `gone` (it ended without a result) or `unknown`. |
 | `fetch` | The result, as often as it is asked. |
 | `stop` | Ends the Check and removes everything of the Attempt. May be repeated. |
 
 - **What travels.** The commit as a git bundle without what the repository kept there has, a digest that names that
-  repository, the Attempt ID, the Check's name, command and limit, and the row's `env`; back come the exit and the last 16 KiB of each stream. No
+  repository, the Attempt ID, the Check's name, command and limit, the row's `env`, and with the sandbox on the row's `network` and the entry's `readable`; back come the exit and the last 16 KiB of each stream. No
   login, home or variable of the Host goes along, and `ssh` itself gets only `PATH`, `HOME`, `SSH_AUTH_SOCK` and the
   Attempt's mark, so a `SendEnv` finds nothing to send. A bundle over 256 MiB is not sent, and the Check runs on the Host's machine.
 - **What is checked there.** An Attempt ID that is not a plain name is refused before it is used in a path, and so is a
@@ -483,7 +518,6 @@ limit there can be more Checks there than `checks`. It writes only in its own ch
   - The path of the checkout, `~/.system-checks/tmp/<10 characters>/system-check-<the same 10>/work`: 59 characters after the home,
     against 49 in all in the `/tmp` of the Host. A Unix socket's path has at most 107.
   - `LANG`, which is that of a command over SSH there, and the git settings of the user and the machine there.
-- **The sandbox.** The containment is set up for the Host's machine. The row refuses `machines` with `sandbox: true`.
 - **Workers.** Only Checks run on another machine.
 
 The tests use a stand-in for `ssh` that runs the real program in another home of the same machine; the option list was read
@@ -496,7 +530,7 @@ A trial over a real SSH connection between two Linux machines ran 29 whole Check
 - Cuts of the connection of 30 s and 60 s were ridden out. A cut of 200 s gave the Check back after 120 s.
 - A stop left nothing there.
 
-Not verified: a repository of hundreds of MiB.
+Those Checks ran with the sandbox off. Not verified: a contained Check over a real SSH connection, and a repository of hundreds of MiB.
 
 ## What the containment enforces
 

@@ -28,7 +28,7 @@ import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import { git, resolve } from '@system/git'
 import { ATTEMPT_ENV, probeNamespace, settleAttempt } from '@system/work/processes'
-import { checkRunner } from '../src/checks.ts'
+import { checkRunner, probeContainment } from '../src/checks.ts'
 import { BUNDLE_REF, PROTOCOL, requestSchema, type Request, type Start } from '../src/protocol.ts'
 import { removeScratch } from '../src/scratch.ts'
 
@@ -89,14 +89,14 @@ async function sweep(): Promise<void> {
   }
 }
 
-async function hello({ repository }: Extract<Request, { request: 'hello' }>) {
+async function hello({ repository, sandbox }: Extract<Request, { request: 'hello' }>) {
   await sweep()
   const kept = repositoryPath(repository)
   let version = ''
   const unable = await git('/', ['--version']).then((out) => {
     version = out.trim()
     if (process.platform !== 'linux') throw new Error(`it runs on ${process.platform}, not on Linux`)
-    return probeNamespace()
+    return sandbox ? probeContainment(sandbox) : probeNamespace()
   }).then(() => undefined, message)
   const has = existsSync(kept) ? (await git(kept, ['for-each-ref', '--sort=-creatordate', '--count=64', '--format=%(objectname)', 'refs/checks/'])).split('\n').filter(Boolean) : []
   return { protocol: PROTOCOL, git: version, node: process.version, platform: `${process.platform}-${process.arch}`, ...(unable === undefined ? {} : { unable }), has }
@@ -209,11 +209,11 @@ async function run(attempt: string): Promise<void> {
   let outcome: object
   try {
     mkdirSync(temporary(attempt), { recursive: true, mode: 0o700 })
-    const { repository: name, commit, check, env } = askedIn(dir)!
+    const { repository: name, commit, check, env, sandbox } = askedIn(dir)!
     const repository = await receive(name, commit, join(dir, 'bundle'), { [ATTEMPT_ENV]: mark(attempt) })
     const tree = (await resolve(repository, commit, 'tree'))!
     await ctx.plugin(LocalSubprocess)
-    const runner = checkRunner({ env }, { subprocess: ctx.get('subprocess')! })
+    const runner = checkRunner({ env, ...(sandbox && { ...sandbox, sandbox: true }) }, { subprocess: ctx.get('subprocess')! })
     outcome = { result: await runner.run({ work: attempt, attempt: mark(attempt), subject: { repository, commit, tree }, check, signal: ending.signal }) }
   } catch (error) {
     outcome = { refused: `the Check could not be run: ${message(error)}` }

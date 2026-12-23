@@ -171,7 +171,7 @@ if (!report.ready) {
 }
 // Every Worker is mounted before a step fails for want of one, and before an overdue Schedule asks admission.
 ctx.work.rowsMounted()
-ctx.schedule.start()
+ctx.get('schedule')?.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.
 const settings = scratch ? undefined : followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides)
 const answers = handlers(ctx, ROOT, settings?.status ?? (() => ({ pendingRestart: [] })))
@@ -183,9 +183,11 @@ let stopping = false
 async function stop(): Promise<void> {
   if (stopping) return
   stopping = true
+  // In the turn of the signal: a service stop signals the git children too, and the calls below may take seconds.
+  ctx.work.holdMoves()
   setTimeout(() => process.exit(1), STOP_LIMIT_MS).unref()
   await settings?.stop()
-  const schedulesStopped = ctx.schedule.stop()
+  const schedulesStopped = ctx.get('schedule')?.stop()
   await served.close()
   await schedulesStopped
   // The running Attempt is cancelled and its outcome recorded before the rows it uses go away.

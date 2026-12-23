@@ -104,7 +104,7 @@ disposes the rows and exits 0. After a killed Host, the controller
 recording them lost. A lost or cancelled Attempt reopens its step once: after restart
 the same Work goes on with another Worker, or repeats its Check on the same candidate.
 A second such interruption of that step fails the Work. A stopping Host records
-outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks systemd for the next calendar elapse, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)).
+outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks systemd for the next calendar elapse, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)). A Host whose `schedule` row is disabled serves without Schedules.
 
 ### A Mac stays awake
 
@@ -154,6 +154,7 @@ It reads the settings of the Host home and boots with these differences:
 | Home and store | A new directory under the system temp directory, `system-scratch-*`, with an empty store. |
 | Attempts | In a directory of their own beside it, `sysa-*`, for this user alone. The name is short because the [sandbox of Claude Code](../runtime/README.md#temporary-directories) takes no long path: under `/tmp` it fits any user ID. With a longer `TMPDIR` and `sandbox: true`, an Attempt can fail and ask for a shorter `root`: start the command with `TMPDIR=/tmp`. |
 | Accounts | Only those named by `--accounts`, with their settings. A Runtime or website with none of them is disabled. |
+| Reads | The installed Host home is added to [`denyRead`](../runtime/README.md#paths-of-your-own-denyread) of `claude-code`, and of `codex` with `sandbox` and `allowLocalSockets` on: without both, the Codex sandbox cannot hide it. An `allowWrite` that holds the installed home then fails each Codex Attempt. |
 | Logins and tokens | The installed ones, used in place: `accounts` is a link, and the `credentials` row reads the installed `.credentials.yaml`. |
 | Workspace | One new git repository, whose Check is `node --test`. It publishes nothing. |
 | Schedules, Memory | None. |
@@ -295,7 +296,8 @@ on success; progress and errors go to stderr. The update never writes a unit fil
 
 The steps above name systemd, which keeps the Host on Linux. On macOS `host unit`
 and `host update` speak to launchd instead, and differ only as follows. Neither
-installs anything or asks for root.
+installs anything or asks for root. How a Mac is reached from another machine, and what has been
+tried on one, is in [Add another machine](../../docs/operations/add-a-machine.md).
 
 `host unit` prints a LaunchDaemon for `/Library/LaunchDaemons`, because a
 LaunchAgent starts only when the person logs in. Its `Label` is `system-host`,

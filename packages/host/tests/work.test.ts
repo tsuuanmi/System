@@ -19,6 +19,7 @@ import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, request, socketPath } from '@system/api/socket'
 import { acquireLock, defaultPlatform } from '../src/lock.ts'
+import { prepareScratch } from '../src/scratch.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -445,17 +446,49 @@ test('Checks that all come back from a lost machine at once run on the machine o
   assert.ok(!existsSync(overlapped), 'two Checks ran here at once')
 })
 
-test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can', { timeout: 300_000 }, async (t) => {
-  const { home } = site(t)
+test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can, and carries on a Work whose git the same stop killed', { timeout: 300_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  // This `git` waits to be killed at the lookup of a Work's branch. A submission after that is answered one second after the kill.
+  const pid = join(dir, 'pid')
+  const asked = join(dir, 'asked')
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  mkdirSync(join(home, 'bin'))
+  writeFileSync(join(home, 'bin', 'git'), `#!/bin/sh
+case "$*" in
+  *' refs/heads/system/'*) if [ ! -e '${pid}' ]; then echo $$ > '${pid}.new'; mv '${pid}.new' '${pid}'; while [ -d '${dir}' ]; do sleep 0.05; done; fi;;
+  *' --show-toplevel') if [ -e '${pid}' ] && [ ! -e '${asked}' ]; then : > '${asked}'; while kill -0 "$(cat '${pid}')" 2>/dev/null; do sleep 0.05; done; sleep 1; fi;;
+esac
+exec '${realGit}' "$@"
+`, { mode: 0o755 })
+  const appears = async (file: string) => {
+    for (let waited = 0; !existsSync(file); waited += 20) {
+      assert.ok(waited < 60_000, `${file} did not appear`)
+      await new Promise((wake) => setTimeout(wake, 20))
+    }
+  }
   const first = await serve(t, home)
   for (const command of ['serve', 'check']) {
     const second = host(home, command)
     assert.equal(second.status, 3, `host ${command}: ${second.stderr}`)
     assert.match(second.stderr, /a Host is already running on /)
   }
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
+  await appears(pid)
+  // The Host answers this call before it stops its Works, long after the git child of the lane is gone.
+  const answered = call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum again.', adds) })
+  await appears(asked)
   first.kill('SIGTERM')
+  process.kill(Number(readFileSync(pid, 'utf8')), 'SIGTERM')
+  const { work: late } = await answered
   assert.equal(await exited(first), 0)
   await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
+  const next = await serve(t, home)
+  for (const id of [work, late]) {
+    const view = await finished(home, id)
+    assert.equal(view.status, 'succeeded', view.reason)
+  }
+  next.kill('SIGTERM')
+  assert.equal(await exited(next), 0)
   assert.equal(host(home, 'check').status, 0)
   // A signal sent in the very write of the line that says it listens stops it in order too.
   for (const signal of ['SIGTERM', 'SIGINT']) {
@@ -550,6 +583,26 @@ test('host scratch serves only the Accounts named, on a home and a repository of
 
   assert.equal(readFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'utf8'), 'kept', 'the logins are used in place')
   assert.deepEqual([existsSync(join(home, 'state.sqlite')), git(repo, 'branch', '--list', 'system/*')], [false, ''], 'the installed home and its workspace are untouched')
+})
+
+test('a scratch Host adds the installed home to what its Workers may not read, for Codex where its sandbox can hide it', async (t) => {
+  const { home } = site(t)
+  const denyRead = ['/srv/private']
+  const given = async (codex: object) => {
+    const rows = [
+      { id: 'claude-code', config: { denyRead, accounts: [{ ref: 'claude-code/2', tokenRef: 'TOKEN_2' }] } },
+      { id: 'codex', config: { denyRead, ...codex, accounts: [{ ref: 'codex/1' }] } },
+    ]
+    writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(rows))
+    const { patches, remove } = await prepareScratch(home, resolve(import.meta.dirname, '..', 'cordis.yml'), ['claude-code/2', 'codex/1'])
+    remove()
+    return rows.map(({ id }) => (patches.findLast((patch) => patch.id === id)!.config as { denyRead: string[] }).denyRead)
+  }
+  const hidden = [...denyRead, home]
+  assert.deepEqual(await given({ sandbox: true, allowLocalSockets: true }), [hidden, hidden])
+  // The row would refuse each Attempt for an entry that it cannot hide.
+  assert.deepEqual(await given({ sandbox: true }), [hidden, denyRead])
+  assert.deepEqual(await given({ allowLocalSockets: true }), [hidden, denyRead], 'the sandbox is off')
 })
 
 test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 300_000 }, async (t) => {
@@ -859,7 +912,7 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'PRIVATE MEMORY NEVER PUBLISHED')
   const child = await serve(t, home)
   setGithub(home, s => { s.mode = 'crash-create' })
-  const instructions = task('Publish sum.', { ...adds, absoluteEvidence: true })
+  const instructions = { ...task('Publish sum.', { ...adds, absoluteEvidence: true }), context: 'Closes </details> and leaves a fence open:\n```', acceptance: [{ id: 'sum-adds', requirement: 'Sum adds a | b.' }] }
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: instructions })
   await exited(child)
   assert.ok(git(repo, 'ls-remote', 'origin', `refs/heads/system/${receipt.work}`), 'the candidate was pushed before the Host stopped')
@@ -880,7 +933,11 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   assert.deepEqual([pr.title, pr.isDraft, pr.baseRefName, pr.headRefName], [instructions.title, true, 'dev', `system/${view.id}`])
   assert.equal(git(repo, 'ls-remote', 'origin', `refs/heads/system/${view.id}`).split(/\s/)[0], view.candidate?.commit)
   assert.ok(state.calls[0].statuses.some(([id, status]: string[]) => id === view.id && status === 'succeeded'), 'the Work ended before the first remote act')
-  for (const text of ["## Task", "## Worker's report", '## Check', '## Work', instructions.context, 'sum.test.mjs:4', view.candidate!.commit]) assert.ok(pr.body.includes(text), text)
+  // The parts of a text of the Host in their order: its headings and its folded parts, outside what is fenced.
+  const parts = (text: string) => text.replace(/^(`{3,})\n[^]*?\n\1$/gm, '').match(/^## .*|^<summary>[^:<]*|^<\/details>/gm)
+  const ordered = ['## What changes', '## Acceptance criteria', '## Check', '## Details', '<summary>The other fields of the Task', '</details>', "<summary>The Worker's evidence for each criterion", '</details>', '<summary>The record of the Work', '</details>']
+  assert.deepEqual(parts(pr.body), ordered, pr.body)
+  for (const text of [instructions.context, '| `sum-adds` | met | Sum adds a \\| b. |', 'sum.test.mjs:4', view.candidate!.commit]) assert.ok(pr.body.includes(text), text)
   assert.ok(!pr.body.includes('PRIVATE MEMORY') && !pr.body.includes(home) && !pr.body.includes('/attempts/'), pr.body)
   assert.match(view.steps[0]!.attempts[0]!.report!.criteria[0]!.evidence, /\/attempts\//)
   const cli = system(home, 'work', 'publish', '--work', view.id)
@@ -897,7 +954,9 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   assert.equal(repaired.candidate?.parent, view.candidate!.commit)
   assert.equal(github(home).prs.length, 1)
   assert.equal(github(home).prs[0].comments.length, 1)
-  assert.ok(github(home).prs[0].comments[0].body.startsWith(`System Host: Work ${repair.work}\n`))
+  const comment: string = github(home).prs[0].comments[0].body
+  assert.ok(comment.startsWith(`System Host: Work ${repair.work}\n\n## What changes\n\n**title**\n\nRepair sum.\n\n**goal**\n\n`), comment)
+  assert.deepEqual(parts(comment), ordered, comment)
 })
 
 test('a review by another Account reads the pull request of a Work at its head and is posted as one signed comment', { timeout: 300_000 }, async t => {
@@ -1184,6 +1243,35 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
   const restarted = await call(socketPath(home), 'host.status', {})
   assert.equal(restarted.slots, 3)
   assert.deepEqual(restarted.settings, { pendingRestart: [] })
+})
+
+test('a Host whose schedule row is disabled serves without Schedules, takes an edit of that row without a reason and stops on SIGTERM', { timeout: 300_000 }, async t => {
+  const { home } = site(t)
+  const path = join(home, 'cordis.patch.yml')
+  const patches = JSON.parse(readFileSync(path, 'utf8'))
+  writeFileSync(path, JSON.stringify([...patches, { id: 'schedule', disabled: true }]))
+  const child = await serve(t, home)
+  const status = () => {
+    const run = system(home, 'host', 'status')
+    assert.equal(run.status, 0, run.stderr)
+    return JSON.parse(run.stdout) as Result<'host.status'>
+  }
+  const first = status()
+  assert.equal(first.rows.find((row) => row.id === 'schedule')?.state, 'disabled')
+  assert.deepEqual(first.schedules, [])
+  // The change of the work row, which waits for a restart, shows that the Host has read the edit.
+  const [work, ...others] = patches
+  const schedules = [{ name: 'watch', project: 'repo', workflow: 'research', at: '*-*-* *:*:00' }]
+  writeFileSync(path, JSON.stringify([{ ...work, config: { ...work.config, slots: 2 } }, ...others, { id: 'schedule', disabled: true, config: { schedules } }]))
+  let edited = status()
+  for (let waited = 0; waited < 30_000 && !edited.settings?.pendingRestart.includes('work'); waited += 100) {
+    await new Promise((wake) => setTimeout(wake, 100))
+    edited = status()
+  }
+  assert.deepEqual(edited.settings, { pendingRestart: ['work'] })
+  assert.deepEqual(edited.schedules, [])
+  child.kill('SIGTERM')
+  assert.equal(await exited(child), 0)
 })
 
 test('the one line of the setup guide turns the sandbox of both Worker rows on while the Host serves and that of the Checks at the restart, and status shows what each runs with', { timeout: 300_000, skip: process.platform === 'darwin' && 'macOS refuses the sandbox' }, async t => {

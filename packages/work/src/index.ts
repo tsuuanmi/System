@@ -3,8 +3,9 @@
  * moves it through the steps of its Workflow one move at a time, and answers what a Work is doing. Workers and the Check
  * runner are other rows; they register here and carry out one Attempt when asked.
  *
- * The records live in the storage domain `system_work`. A Work ID is derived from the idempotency key, one key for two
- * different requests is refused, and a restart keeps a running Attempt until its port confirms it stopped.
+ * The records live in the storage domain `system_work`, and the quota readings of the Accounts in one of their own
+ * (`readings.ts`). A Work ID is derived from the idempotency key, one key for two different requests is refused, and a
+ * restart keeps a running Attempt until its port confirms it stopped.
  */
 import { readFileSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
@@ -18,12 +19,13 @@ import { fitCheckResult, fitFigures, fitLeft, fitWorkerResult, mustFit } from '.
 import { laterEvent } from './record.ts'
 import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
+import { openReadings, weeksOf } from './readings.ts'
 import type { Checker, Left, Registry, Worker, WorkerResult } from './ports.ts'
 import { places } from './places.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
-import { report as buildReport, opensPullRequest } from './report.ts'
+import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
@@ -98,6 +100,11 @@ export interface WorkService extends Registry {
   facts(): Facts
   counts(): { total: number; running: number }
   capacity(): { slots: number; unconfirmed: string[] }
+  /**
+   * The Host was told to stop: from this turn on no move starts, and one that fails ends no Work, because the signal may
+   * have killed its git too. Admissions and running Attempts go on until `stop()`.
+   */
+  holdMoves(): void
   /** Stop starting moves, cancel every active Attempt, and wait until all their outcomes are recorded. */
   stop(): Promise<void>
 }
@@ -198,10 +205,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   const artifacts: Artifacts = ctx.artifacts
   const domain = await ctx.storageDomain.open(domainSpec)
-  const close = () =>
-    domain.close().catch((error: unknown) => {
+  const readings = await openReadings(ctx.storageDomain)
+  const close = async () => {
+    await readings.close()
+    await domain.close().catch((error: unknown) => {
       process.stderr.write(`work: closing the ledger failed: ${message(error)}\n`)
     })
+  }
   // A dispose requested during the open has already disabled new effects on this fiber.
   if (ctx.fiber.uid === null) return close()
   const table = domain.table('work')
@@ -228,6 +238,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   let retired: readonly Worker[] = []
   let checkRunner: Checker | undefined
   const stopping = new AbortController()
+  /** Set by `holdMoves()`: the lane starts no move, and a move that fails is not recorded. */
+  let holding = false
   let pumping: Promise<void> | undefined
   let requested = false
   /** The admissions in progress, which a stop waits for. */
@@ -292,7 +304,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     active = undefined
   }
   // Match the Schedule key dialect used by reports; a prefix alone does not identify a Firing.
-  const scheduled = (work: WorkState): boolean => work.admitted.replay === undefined && /^schedule\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(0|[1-9][0-9]*)(\/retry)?$/.test(work.admitted.key)
+  const scheduled = (work: WorkState): boolean => scheduleKey(work.admitted) !== null
   /** Unfinished Works: direct first, then Schedules, oldest first within each group. */
   const running = (): WorkState[] =>
     [...open]
@@ -479,8 +491,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const last = rests.get(ref)
     if (last) rests.set(ref, { ...last, failures: 0, renewed: undefined, ...(last.state === 'signed-out' ? { until: Math.min(last.until, at) } : {}) })
   }
-  /** Take in what an Attempt or a question found. `read` is when its reading was taken: for a question, at the latest when it was asked. */
-  const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }, read = begun.at): void => {
+  /** Take in what an Attempt or a question found. `read` is when its reading was taken: for a question, at the latest when it was asked. `attempt` is the one whose result gave it; a question has none. */
+  const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }, read = begun.at, attempt?: string): void => {
+    // Only what the Worker gave, before what is known of the Account decides what of it counts.
+    if (found.quota !== undefined) readings.keep(ref, found.quota, attempt)
     const at = Date.now()
     const before = known.get(ref)?.reading
     const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
@@ -639,7 +653,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const away = result.status === 'failed' ? result.unavailable : undefined
     if (registered(worker)) used.set(worker.ref, ++turn)
     if (registered(worker) && result.status === 'succeeded') probed.delete(worker.ref)
-    if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) }, begun, Date.parse(result.quota?.observedAt ?? ''))
+    if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) }, begun, Date.parse(result.quota?.observedAt ?? ''), move.attempt)
     if (registered(worker) && result.status === 'succeeded') succeeded(worker.ref)
     const log = await keep('worker-log', result.log === undefined ? undefined : boundedLog(result.log), id, move.attempt)
     const prompt = await keep('worker-prompt', result.prompt, id, move.attempt)
@@ -705,17 +719,43 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
+  /** The name of the branch a Work makes for its candidate. */
+  const ownBranch = async (work: WorkState): Promise<string> => {
+    const { id } = work.view
+    const task = await artifacts.readText(work.admitted.task)
+    if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
+    const requested = (JSON.parse(task.text) as Task).branch
+    return typeof requested === 'string' ? `${requested}-w${id.slice(2, 10)}` : `system/${id}`
+  }
+
+  /**
+   * Why a Work cannot make its branch, when it is there already. Asked before a Worker starts and after `createBranch`
+   * refused, which accepts a branch at the candidate: a Host that died before recording the integration leaves that.
+   * A repair is not looked at: this would look up its own `system/<work id>`, not the branch of its pull request.
+   */
+  const branchThere = async (work: WorkState): Promise<string | undefined> => {
+    if (work.view.integration.state !== 'pending' || work.admitted.repair) return undefined
+    const branch = await ownBranch(work)
+    const commit = await resolve(work.admitted.base!.repository, `refs/heads/${branch}`)
+    return commit === undefined ? undefined : `the branch ${branch} already exists at ${commit}, and the record of this Host does not say how it was made, as after a backup is restored: read the result on that branch, or send the Task again under another key`
+  }
+
   /** Put the candidate on its own branch. This is the integration of the slice, and it happens only behind a passing Check on this exact commit. */
   const integrate = async (work: WorkState, candidate: GitTree): Promise<void> => {
     const { id, check } = work.view
     if (check?.verdict !== 'pass' || check.subject !== candidate.commit) {
       throw new Error(`refusing to integrate ${candidate.commit}: the Check has not passed on it`)
     }
-    const task = await artifacts.readText(work.admitted.task)
-    if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
-    const requested = (JSON.parse(task.text) as Task).branch
-    const branch = typeof requested === 'string' ? `${requested}-w${id.slice(2, 10)}` : `system/${id}`
-    await createBranch(candidate.repository, branch, candidate.commit)
+    const branch = await ownBranch(work)
+    try {
+      await createBranch(candidate.repository, branch, candidate.commit)
+    } catch (error) {
+      const there = await branchThere(work)
+      // A git killed by the stop may have made the branch already: the next Host finds it at the candidate.
+      if (there === undefined || holding) throw error
+      await append(id, { type: 'terminal', at: now(), status: 'failed', reason: there })
+      return
+    }
     await append(id, { type: 'integrated', at: now(), branch, commit: candidate.commit })
   }
 
@@ -826,7 +866,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const { id } = work.view
       const at = Date.now()
       try {
-        if (stopping.signal.aborted || move.kind === 'none' || move.kind === 'wait') continue
+        if (holding || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
           const publishes = move.status === 'succeeded' && (work.admitted.destination || work.admitted.review)
           // The count has no gap: the record is in memory before `append` resolves, `publish` puts its try in `publishing`
@@ -845,7 +885,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           // A lane passes over by what the readings say, so all it may go to are read first.
           const idle = capable(move.capabilities, barred, otherLanes(work, move.step) ? undefined : passedOver(work, move, at)).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
           const asked = await refresh(idle, at)
-          if (stopping.signal.aborted) continue
+          if (holding) continue
           // The Workers are being replaced, and the end of that wakes the lane; or they were while asked, or the answers took time: decide again.
           if (staged) continue
           if (asked || workers !== before) return true
@@ -856,6 +896,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             .sort((a, b) => a.again - b.again || a.running - b.running)
             .map(one => one.worker)
           if (worker) {
+            const there = await branchThere(work)
+            // Looking took time: a Host that stops starts nothing, and Workers may have been replaced meanwhile.
+            if (holding || staged) continue
+            if (workers !== before) return true
+            if (there !== undefined) {
+              await append(id, { type: 'terminal', at: now(), status: 'failed', reason: there })
+              return true
+            }
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
             launch(work, move, () => runWorker(work, move, worker))
             return true
@@ -907,6 +955,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           return true
         }
       } catch (error) {
+        // The stop also signals the git of a move: the next Host decides that move again.
+        if (holding) continue
         // The store failed, not the move: a later pass makes the move again.
         if (error instanceof WriteFailed) throw error
         await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `the Host could not carry out the ${move.kind} move: ${message(error)}` })
@@ -1294,7 +1344,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async attempt => attempt.prompt ? (await artifacts.readText(attempt.prompt))?.text ?? '' : ''))
         const structured = JSON.parse(task.text) as Task
         const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
-        const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory), repositoryPaths(String(structured.title), prompts, admitted.repository), await publicationGuard([...workers, ...retired]))
+        const guard = await publicationGuard([...workers, ...retired])
+        // The body holds a requirement in the form of a table cell, where a value may be written another way.
+        for (const { requirement } of taskCriteria(structured, admitted.workflow.task ?? {})) guard(requirement, 'the Task')
+        const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory), repositoryPaths(String(structured.title), prompts, admitted.repository), guard)
         outcome = { type: 'published', at: now(), ...result, repository: target }
       } catch (error) {
         outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
@@ -1413,11 +1466,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const to = until === undefined ? Infinity : Date.parse(until)
       const all = [...table.entries()].map(([, record]) => {
         const state = stateOf(record)
-        return { ...state.view, key: record.events[0].key, endedAt: record.events.findLast(event => event.type === 'terminal')?.at, endedBy: endingStep(state)?.id }
+        return { ...state.view, key: record.events[0].key, dispatchedAt: record.events.find(event => event.type === 'dispatched')?.at, endedAt: record.events.findLast(event => event.type === 'terminal')?.at, endedBy: endingStep(state)?.id }
       })
       const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
       const pullRequests = await pullRequestStates(views.filter(opensPullRequest))
-      return buildReport({ views, all, pullRequests })
+      const accounts = workers.flatMap(({ ref, login, quota }) => (login === undefined ? [] : [{ ref, asks: quota !== undefined }]))
+      return { ...buildReport({ views, all, pullRequests }), weeks: weeksOf({ readings: readings.all(), accounts, from, to, now: Date.now() }) }
     },
     workers() {
       const { states } = rank(workers, Date.now())
@@ -1454,8 +1508,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     capacity() {
       return { slots: config.slots, unconfirmed: unconfirmed().map(one => one.attempt.id) }
     },
+    holdMoves() {
+      holding = true
+    },
     async stop() {
       clearInterval(timer)
+      service.holdMoves()
       stopping.abort(new Error('the Host is stopping'))
       await Promise.allSettled(admitting)
       kick()
