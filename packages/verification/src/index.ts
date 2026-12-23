@@ -17,10 +17,11 @@ export function citationWorkers(resolve?: ResolveAddress): Worker[] {
         const result = writeQuotations(text!, checked)
         return 'reason' in result ? { status: 'failed', reason: result.reason } : { status: 'succeeded', text: result.text }
       }
-      if (request.produces !== 'text' || request.inputs?.length !== 1)
-        return { status: 'failed', reason: 'citation check needs exactly one earlier text' }
+      const [text, ...earlier] = request.inputs ?? []
+      if (request.produces !== 'text' || !text || (mode === 'gate' && earlier.length))
+        return { status: 'failed', reason: mode === 'gate' ? 'citation check needs exactly one earlier text' : 'citation check needs an earlier text' }
       try {
-        const result = await checkCitations(request.inputs[0]!, request.signal, resolve)
+        const result = await checkCitations(text, request.signal, resolve, earlier)
         return { status: mode === 'gate' && result.verdict === 'fail' ? 'failed' : 'succeeded', text: result.text,
           ...(mode === 'gate' && result.verdict === 'fail' ? { reason: result.reason } : {}) }
       } catch (error) {

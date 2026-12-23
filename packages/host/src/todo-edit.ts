@@ -78,7 +78,9 @@ const lineStart = (text: string, at: number) => text.lastIndexOf('\n', at - 1) +
 const lineEnd = (text: string, at: number) => (text.indexOf('\n', at) + 1 || text.length)
 const splice = (text: string, start: number, end: number, by: string) => text.slice(0, start) + by + text.slice(end)
 const eolOf = (text: string) => /\r?\n/.exec(text)?.[0] ?? '\n'
-const BLANK_END = /\n[ \t]*\r?\n$/
+const blankAt = (text: string, at: number) => /^[ \t]*\r?\n/.test(text.slice(at, lineEnd(text, at)))
+/** How far in the comment is that begins on this line, if one does. */
+const commentAt = (text: string, at: number) => /^([ \t]*)#/.exec(text.slice(at, lineEnd(text, at)))?.[1]!.length
 
 /** Where the last value in a node ends, without the comments and empty lines after it. */
 function endOf(text: string, node: unknown): number {
@@ -90,7 +92,10 @@ function endOf(text: string, node: unknown): number {
 interface Layout {
   /** The entry `items` of the file. */
   entry: Pair<unknown, YAMLSeq>
-  /** Each item with its lines: the comment directly above it, its fields, and the empty lines after them. */
+  /**
+   * Each item with its lines: the comment directly above it, its fields, and a comment directly under them that is
+   * farther in than its mark. An empty line is of none, so what one parts from an item is never taken with it.
+   */
   blocks: { map: YAMLMap; start: number; end: number }[]
   /** The spaces before the mark `- ` of each item. */
   indent: number
@@ -110,12 +115,9 @@ function layoutOf(text: string): Layout {
     if (mark === undefined || !isMap(map)) return []
     let start = lineStart(text, mark.offset)
     indent = mark.offset - start
-    const comment = (from: number) => /^([ \t]*)#/.exec(text.slice(from, lineEnd(text, from)))?.[1]!.length
-    // A comment farther in than the mark, directly under an item, is of that one.
-    for (let above = lineStart(text, start - 1); above >= free && (comment(above) ?? Infinity) <= indent; above = lineStart(text, start - 1)) start = above
+    for (let above = lineStart(text, start - 1); above >= free && (commentAt(text, above) ?? Infinity) <= indent; above = lineStart(text, start - 1)) start = above
     let end = lineEnd(text, endOf(text, map))
-    while ((comment(end) ?? 0) > indent) end = lineEnd(text, end)
-    while (end < text.length && /^[ \t]*\r?\n?$/.test(text.slice(end, lineEnd(text, end)))) end = lineEnd(text, end)
+    while ((commentAt(text, end) ?? 0) > indent) end = lineEnd(text, end)
     free = end
     return [{ map, start, end }]
   })
@@ -127,7 +129,7 @@ const idOf = (map: YAMLMap) => map.get('id')
 
 /** One field on lines of its own, the first without the spaces before it. `short` keeps a text of several lines on one. */
 function field(key: string, value: unknown, indent: number, eol: string, short = false): string {
-  const text = Array.isArray(value) ? `${key}: [${value.join(', ')}]` : stringify({ [key]: value }, { lineWidth: 0, blockQuote: short ? false : 'literal', doubleQuotedMinMultiLineLength: Infinity }).replace(/\n$/, '')
+  const text = Array.isArray(value) ? `${key}: [${value.join(', ')}]` : stringify({ [key]: value }, { lineWidth: 0, blockQuote: short || (typeof value === 'string' && /(?:^|\n)[ \t]*\n$/.test(value)) ? false : 'literal', doubleQuotedMinMultiLineLength: Infinity }).replace(/\n$/, '')
   return text.split('\n').map((one, n) => (n === 0 || one === '' ? one : ' '.repeat(indent) + one)).join(eol)
 }
 
@@ -158,32 +160,39 @@ function setField(text: string, id: string, key: string, value: unknown): string
 function take(text: string, id: string): { text: string; block: string } {
   const { entry, blocks } = layoutOf(text)
   const { start, end } = blocks.find(({ map }) => idOf(map) === id)!
-  const without = splice(text, start, end, '')
   const block = text.slice(start, end)
-  if (blocks.length > 1) return { text: without, block }
   const colon = (entry as { srcToken?: CST.CollectionItem }).srcToken!.sep!.find(({ type }) => type === 'map-value-ind')!.offset + 1
-  return { text: splice(without, colon, colon, ' []'), block }
+  const first = start === lineEnd(text, colon)
+  if (blocks.length === 1) {
+    // The brackets stand where the item stood, so that what is above and under it stays there.
+    return { text: first ? splice(splice(text, start, end, ''), colon, colon, ' []') : splice(text, start, end, `  []${eolOf(text)}`), block }
+  }
+  const without = splice(text, start, end, '')
+  // Of the empty lines above and under it one is enough.
+  const above = lineStart(text, start - 1)
+  if (!first && !blankAt(text, above)) return { text: without, block }
+  return { text: blankAt(without, start) ? splice(without, start, lineEnd(without, start), '') : without, block }
 }
 
 /** Put the lines of an item at place `n` of the list. */
 function put(text: string, block: string, n: number): string {
-  const { entry, blocks } = layoutOf(text)
+  const { entry, blocks, indent } = layoutOf(text)
+  const eol = eolOf(text)
   if (blocks.length === 0) {
     const [start, end] = entry.value!.range!
-    // A comment with an empty line under it was above the items.
-    const at = lineEnd(text, end) + (/^(?:[ \t]*\r?\n)*(?:[ \t]*#.*\n)+(?:[ \t]*\r?\n)+/.exec(text.slice(lineEnd(text, end)))?.[0].length ?? 0)
-    // The brackets may stand on a line of their own, under a comment that is not of the item.
-    const above = text.slice(0, start).trimEnd()
-    const gap = /(?:^|\n)[^#\n]*:$/.test(above) ? '' : eolOf(text)
-    return above + text.slice(end, at) + gap + block + text.slice(at)
+    const at = lineEnd(text, end)
+    // A comment beside or under the brackets, or above brackets on a line of their own, is not of the item.
+    const under = (commentAt(text, at) ?? 0) > indent ? eol : ''
+    const line = lineStart(text, start)
+    if (text.slice(line, start).trim() !== '') return text.slice(0, start).trimEnd() + text.slice(end, at) + block + under + text.slice(at)
+    const beside = text.slice(end, at).trim()
+    const above = beside !== '' ? `  ${beside}${eol}${eol}` : commentAt(text, lineStart(text, line - 1)) !== undefined ? eol : ''
+    return text.slice(0, line) + above + block + under + text.slice(at)
   }
   // Where an empty line stands between all items, one stands beside this one too.
-  const blank = (one: { start: number; end: number }) => BLANK_END.test(text.slice(one.start, one.end))
-  const gap = blocks.length > 1 && blocks.slice(0, -1).every(blank) ? eolOf(text) : ''
-  if (n === blocks.length) return splice(text, blocks.at(-1)!.end, blocks.at(-1)!.end, (blank(blocks.at(-1)!) ? '' : gap) + block)
+  const gap = blocks.length > 1 && blocks.slice(0, -1).every(({ end }) => blankAt(text, end)) ? eol : ''
   // After an item the place is directly under it, before a comment that is of none.
-  const at = n === 0 ? blocks[0]!.start : blocks[n - 1]!.end
-  return splice(text, at, at, block + (BLANK_END.test(block) ? '' : gap))
+  return n === 0 ? splice(text, blocks[0]!.start, blocks[0]!.start, block + gap) : splice(text, blocks[n - 1]!.end, blocks[n - 1]!.end, gap + block)
 }
 
 /** The place among the other items that `before` or `after` names. */

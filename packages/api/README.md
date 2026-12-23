@@ -144,7 +144,7 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   says why.
 - **Texts** are cut, in bytes of UTF-8, of which a Vietnamese letter takes up to
   three: a title at 120, a reason at 200, and at 120 in `latest`, whose group in
-  `failures` has the longer one; `because` at 150, `id` and `when` of an item at 40. An email in one is shown as `[email]`, and a busy
+  `failures` has the longer one; `because` at 220, `id` and `when` of an item at 40. An email in one is shown as `[email]`, and a busy
   Account by its name, not its login.
 - **The size.** These bounds keep the answer, as the command line prints it, under
   68 KB with every list full of long Vietnamese texts and every field filled

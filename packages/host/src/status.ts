@@ -34,7 +34,7 @@ const DONE_MS = 7 * 24 * 3_600_000
 /** The most bytes of each text (a reason in `latest` has those of a title: its group in `failures` has the longer one), and of what all notes say together, which the Projects shown share equally. */
 const TITLE = 120
 const SLUG = 40
-const BECAUSE = 150
+const BECAUSE = 220
 const REASON = 200
 const NOTE = 1500
 const NOTES = 4500

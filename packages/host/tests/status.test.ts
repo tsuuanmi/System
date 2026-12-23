@@ -219,40 +219,43 @@ test('the state of each item follows from its Works, its pull requests and the l
   ]
   const id = (n: number) => works[n - 1]!.view.id
   const merged = { state: 'MERGED' as const, mergedAt: '2026-12-01T00:00:00Z' }
-  const { sources, github } = board(t, works, [{ number: 1, ...merged, mergedAt: at(HOUR) }, { number: 2, ...merged, mergedAt: at(2 * HOUR) }, { number: 3, state: 'OPEN' }, { number: 4, state: 'CLOSED' }])
+  const { sources, github } = board(t, works, [{ number: 1, ...merged, mergedAt: at(HOUR) }, { number: 2, ...merged, mergedAt: at(2 * HOUR) }, { number: 3, state: 'OPEN' }, ...[4, 5, 6, 7].map((number) => ({ number, state: 'CLOSED' as const }))])
   const today = at(0).slice(0, 10)
+  const long = 'By hand '.repeat(40).trim()
   const rows: [id: string, fields: string, state: string, because: string, unknown?: string][] = [
-    ['done-first', `done: ${today}, waiting: Why?, works: [${id(3)}], pulls: [4]`, 'done', `done on ${today}, says the list`, 'waiting: Why?; or done: '],
+    ['done-first', `done: ${today}, waiting: Why?, works: [${id(3)}], pulls: [4]`, 'done', `done on ${today}, says the list; its last Work ${id(3)} failed`, `its last Work ${id(3)} failed; ERROR; else waiting: Why?`],
     ['done-and-runs', `done: ${today}, works: [${id(1)}]`, 'in progress', `${id(1)} runs; the list says done on ${today}`],
-    ['done-and-open', `done: 2026-01-01, pulls: [3]`, 'in progress', '#3 is open; the list says done on 2026-01-01', ''],
-    ['all-merged', `works: [${id(4)}], pulls: [2], waiting: Why?, doing: By hand`, 'done', `#2, #1 are merged, the last on ${at(HOUR).slice(0, 10)}`, 'waiting: Why?; or done: '],
-    ['failed-before', `works: [${id(8)}], pulls: [1]`, 'done', `#1 is merged, the last on ${at(HOUR).slice(0, 10)}`, ''],
-    ['failed-after', `works: [${id(3)}], pulls: [1]`, 'to do', `its last Work ${id(3)} failed; #1 is merged`, ''],
-    ['unpublished-after', `works: [${id(9)}], pulls: [1]`, 'to do', `the result of its last Work ${id(9)} was not published; #1 is merged`, ''],
-    ['one-unread', 'pulls: [1, 99]', 'unknown', 'test/project has no pull request #99', ''],
+    ['done-and-open', `done: 2026-01-01, pulls: [3]`, 'in progress', '#3 is open; the list says done on 2026-01-01', 'ERROR'],
+    ['all-merged', `works: [${id(4)}], pulls: [2], waiting: Why?, doing: By hand`, 'done', `#2, #1 are merged, the last on ${at(HOUR).slice(0, 10)}`, 'ERROR; else waiting: Why?'],
+    ['failed-before', `works: [${id(8)}, w-ffffffffffffffff], pulls: [1]`, 'done', `#1 is merged, the last on ${at(HOUR).slice(0, 10)}; the Host holds no Work w-ffffffffffffffff`, `its last Work ${id(8)} failed; the Host holds no Work w-ffffffffffffffff; ERROR`],
+    ['failed-after', `works: [${id(3)}], pulls: [1]`, 'to do', `its last Work ${id(3)} failed; #1 is merged`, `its last Work ${id(3)} failed; ERROR`],
+    ['unpublished-after', `works: [${id(9)}], pulls: [1]`, 'to do', `the result of its last Work ${id(9)} was not published; #1 is merged`, `the result of its last Work ${id(9)} was not published; ERROR`],
+    ['one-unread', 'pulls: [1, 99]', 'unknown', 'test/project has no pull request #99', 'ERROR'],
     ['merged-and-runs', `works: [${id(1)}], pulls: [1]`, 'in progress', `${id(1)} runs`],
     ['waits', `waiting: ops@example.com?, works: [${id(1)}], pulls: [3], doing: By hand`, 'waiting', '[email]?'],
+    ['waits-after', `waiting: Which machine?, works: [${id(3)}]`, 'waiting', `its last Work ${id(3)} failed; Which machine?`],
     ['more-waits', 'waiting: Why?, more: true, pulls: [1]', 'waiting', 'Why?'],
     ['runs', `works: [${id(1)}, ${id(3)}]`, 'in progress', `${id(1)} runs`],
     ['publishes', `works: [${id(5)}]`, 'in progress', `${id(5)} runs`],
-    ['is-open', 'pulls: [1, 3]', 'in progress', '#3 is open', ''],
-    ['open-and-failed', `works: [${id(3)}], pulls: [3]`, 'in progress', `#3 is open; its last Work ${id(3)} failed`, ''],
+    ['is-open', 'pulls: [1, 3]', 'in progress', '#3 is open', 'ERROR'],
+    ['open-and-failed', `works: [${id(3)}], pulls: [3], doing: ${long}`, 'in progress', `its last Work ${id(3)} failed; #3 is open; ${long}`.slice(0, 217) + '…', `its last Work ${id(3)} failed; ERROR`],
     ['by-hand', 'doing: By hand', 'in progress', 'By hand'],
     ['no-pull-request', `works: [${id(3)}, ${id(2)}]`, 'in progress', `${id(2)} succeeded without a pull request; nothing further is linked`],
     ['round', `works: [${id(6)}]`, 'in progress', `${id(6)} succeeded without a pull request; nothing further is linked`],
-    ['more', 'more: true, pulls: [1]', 'in progress', '#1 is merged; nothing further is linked', ''],
+    ['more', 'more: true, pulls: [1]', 'in progress', '#1 is merged; nothing further is linked', 'ERROR'],
     ['failed', `works: [${id(3)}]`, 'to do', `its last Work ${id(3)} failed`],
-    ['closed', 'pulls: [1, 4]', 'to do', '#1 is merged; #4 is closed', ''],
+    ['closed', 'pulls: [1, 4]', 'to do', '#1 is merged; #4 is closed', 'ERROR'],
+    ['many', 'pulls: [4, 5, 6, 7]', 'to do', '#4, #5, #6 and 1 more are closed', 'ERROR'],
     ['nothing', 'note: No Work yet', 'to do', 'nothing is linked'],
     ['mistyped', `works: [w-ffffffffffffffff]`, 'to do', 'the Host holds no Work w-ffffffffffffffff'],
-    ['no-such', 'pulls: [99]', 'unknown', 'test/project has no pull request #99', ''],
+    ['no-such', 'pulls: [99], works: [w-ffffffffffffffff]', 'unknown', 'the Host holds no Work w-ffffffffffffffff; test/project has no pull request #99', 'the Host holds no Work w-ffffffffffffffff; ERROR'],
   ]
   // Works are given newest last: the last Work of an item is the one admitted last.
   works.reverse()
   /** In the order of the rows; two answers, since one has no room for all of them. */
   const seen = async () => {
     const all = new Map<string, string[]>()
-    for (const part of [rows.slice(0, 12), rows.slice(12)]) {
+    for (const part of [rows.slice(0, 13), rows.slice(13)]) {
       todo(sources.home, 'repo', `items:\n${part.map(([id, fields]) => `  - { id: ${id}, title: The ${id} of ops@example.com, when: soon, ${fields} }\n`).join('')}`)
       for (const { id, title, when, state, because } of listOf(await answerOf(sources)).list!.items) {
         assert.deepEqual([title, when], [`The ${id} of [email]`, 'soon'])
@@ -264,25 +267,30 @@ test('the state of each item follows from its Works, its pull requests and the l
   assert.deepEqual(await seen(), rows.map(([id, , state, because]) => [id, state, because]))
 
   updateState(github, (state) => { state.mode = 'unreachable' })
-  assert.deepEqual(await seen(), rows.map(([id, , state, because, unknown]) => (unknown === undefined ? [id, state, because] : [id, 'unknown', `${unknown}could not reach github.com`])))
+  assert.deepEqual(await seen(), rows.map(([id, , state, because, unknown]) => (unknown === undefined ? [id, state, because] : [id, 'unknown', unknown.replace('ERROR', 'could not reach github.com')])))
 })
 
 test('a Work submitted with the key of an item moves it, as do its repair and its review; what belongs to no item is named', async (t) => {
   const keyed = (n: number, key: string, project: string, more: object = {}) => record(n, undefined, { admitted: { ...change, project, key, ...more } })
   const target = { number: 7, url: 'https://github.com/test/project/pull/7', repository: 'test/project' }
+  const ninth = { work: record(14).view.id, branch: 'b', number: 9, url: 'https://github.com/test/project/pull/9', repository: 'test/project' }
+  const review = { ...target, head: change.base, mergeBase: commit, evidence: 'e', writers: [] }
   const works = [
     keyed(9, 'mine/1', 'repo'), keyed(8, 'theirs/1', 'other'), keyed(7, 'mine/x', 'repo'), keyed(6, 'schedule/watch/1', 'repo'), keyed(5, 'closed/1', 'bad'),
+    // The item has a repair and not the Work it repairs: the next repair of that one, a review of it and its pull request are of the item too.
+    record(14, { status: 'succeeded' }, { admitted: { ...change, key: 'k14' }, later: [{ ...published(9), at: at(HOUR) }] }), keyed(13, 'again/1', 'repo', { repair: ninth }), record(12, { status: 'failed', reason: 'x' }, { admitted: { ...change, key: 'k12', repair: ninth } }),
+    record(11, { status: 'succeeded' }, { admitted: { review: { ...review, work: record(14).view.id, number: 9, url: ninth.url } } }),
     record(4, { status: 'succeeded' }, { admitted: { ...change, key: 'repaired/1' }, later: [published(7)] }),
     keyed(3, 'k3', 'repo', { repair: { work: record(4).view.id, branch: 'b', ...target } }),
-    record(2, undefined, { admitted: { review: { work: record(3).view.id, ...target, head: change.base, mergeBase: commit, evidence: 'e', writers: [] } } }),
+    record(2, undefined, { admitted: { review: { work: record(3).view.id, ...review } } }),
   ]
   const id = (n: number) => `w-${String(n).padStart(16, '0')}`
-  const { sources, github } = board(t, works, [{ number: 7, state: 'OPEN' }, { number: 8, state: 'OPEN' }], ['other', 'bad'])
-  todo(sources.home, 'repo', 'items:\n' + ['idle', 'theirs', 'repaired', 'mine'].map((one) => `  - { id: ${one}, title: T, when: soon }\n`).join(''))
+  const { sources, github } = board(t, works, [{ number: 7, state: 'OPEN' }, { number: 8, state: 'OPEN' }, { number: 9, state: 'OPEN' }], ['other', 'bad'])
+  todo(sources.home, 'repo', 'items:\n' + ['idle', 'theirs', 'repaired', 'mine', 'again'].map((one) => `  - { id: ${one}, title: T, when: soon }\n`).join(''))
   todo(sources.home, 'bad', 'items: none\n')
   const answer = await answerOf(sources)
   assert.deepEqual(listOf(answer).list!.items.map(({ id, state, because }) => [id, state, because]), [
-    ['repaired', 'in progress', `${id(3)}, ${id(2)} run; #7 is open`], ['mine', 'in progress', `${id(9)} runs`], ['idle', 'to do', 'nothing is linked'], ['theirs', 'to do', 'nothing is linked'],
+    ['repaired', 'in progress', `${id(3)}, ${id(2)} run; #7 is open`], ['mine', 'in progress', `${id(9)} runs`], ['again', 'in progress', `its last Work ${id(12)} failed; ${id(13)} runs; #9 is open`], ['idle', 'to do', 'nothing is linked'], ['theirs', 'to do', 'nothing is linked'],
   ], 'what is in progress first, each part in the order of the file')
   // The Work of a Schedule was submitted by no Coordinator, and what the list of `bad` names is not known.
   assert.deepEqual(answer.todo.unlisted, { works: { items: [id(8), id(7)], omitted: 0 }, pullRequests: { items: ['test/project#8'], omitted: 0 } })
@@ -298,7 +306,8 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
 test('a done item says whether the Host runs what was merged, and leaves the answer 7 days after the last merge or the done date', async (t) => {
   const DAY = 24 * HOUR
   const day = (ago: number) => at(ago).slice(0, 10)
-  const { sources } = board(t, [], [])
+  const failed = record(1, { status: 'failed', reason: 'x' })
+  const { sources } = board(t, [failed], [])
   const { home, root } = sources
   repositoryAt(root, 'test/project')
   const git = (...args: string[]) => {
@@ -316,19 +325,19 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
     // The Host's clone holds nothing of a commit merged after its last fetch.
     state.prs = [merged(1, inside), merged(2, ahead), merged(3, commit), merged(4, inside, 7 * DAY - HOUR), merged(5, inside, 7 * DAY + HOUR), { ...merged(6, ''), mergeCommit: null }]
   })
-  const items = ['has, pulls: [1]', 'ahead, pulls: [1, 2]', 'ahead-at-least, pulls: [2, 6]', 'unfetched, pulls: [3]', 'recent, pulls: [5, 4]', 'old, pulls: [5]', `by-date, done: ${day(6 * DAY)}`, `by-old-date, done: ${day(8 * DAY)}`]
+  const items = ['has, pulls: [1]', 'ahead, pulls: [1, 2]', 'ahead-at-least, pulls: [2, 6]', 'not-known, pulls: [6]', 'unfetched, pulls: [3]', 'recent, pulls: [5, 4]', 'old, pulls: [5]', `by-date, done: ${day(6 * DAY)}`, `by-old-date, done: ${day(8 * DAY)}`, `merged-later, done: ${day(8 * DAY)}, pulls: [1]`, `failed-later, done: ${day(8 * DAY)}, works: [${failed.view.id}]`]
   todo(home, 'repo', `items:\n${items.map((one) => `  - { title: T, when: soon, id: ${one} }\n`).join('')}`)
   const seen = async () => {
     const list = listOf(await answerOf(sources)).list!
     return [list.items.map(({ id, state, released }) => [id, state, released]), list.doneEarlier]
   }
-  assert.deepEqual(await seen(), [[['has', 'done', 'yes'], ['ahead', 'done', 'no'], ['ahead-at-least', 'done', 'no'], ['unfetched', 'done', 'no'], ['recent', 'done', 'yes'], ['by-date', 'done', undefined]], 2])
+  assert.deepEqual(await seen(), [[['has', 'done', 'yes'], ['ahead', 'done', 'no'], ['ahead-at-least', 'done', 'no'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'no'], ['recent', 'done', 'yes'], ['by-date', 'done', undefined], ['merged-later', 'done', 'yes'], ['failed-later', 'done', undefined]], 2])
   // A shallow clone does not hold every commit it contains.
   writeFileSync(join(root, '.git', 'shallow'), `${inside}\n`)
-  assert.deepEqual((await seen())[0], [['has', 'done', 'yes'], ['ahead', 'done', 'unknown'], ['ahead-at-least', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['recent', 'done', 'yes'], ['by-date', 'done', undefined]])
+  assert.deepEqual((await seen())[0], [['has', 'done', 'yes'], ['ahead', 'done', 'unknown'], ['ahead-at-least', 'done', 'unknown'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['recent', 'done', 'yes'], ['by-date', 'done', undefined], ['merged-later', 'done', 'yes'], ['failed-later', 'done', undefined]])
   // The Host does not run the code of another repository.
   git('remote', 'set-url', 'origin', 'https://github.com/test/other.git')
-  assert.deepEqual((await seen())[0], [['has', 'done', 'unknown'], ['ahead', 'done', 'unknown'], ['ahead-at-least', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['recent', 'done', 'unknown'], ['by-date', 'done', undefined]])
+  assert.deepEqual((await seen())[0], [['has', 'done', 'unknown'], ['ahead', 'done', 'unknown'], ['ahead-at-least', 'done', 'unknown'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['recent', 'done', 'unknown'], ['by-date', 'done', undefined], ['merged-later', 'done', 'unknown'], ['failed-later', 'done', undefined]])
 })
 
 test('a TODO.yml that cannot be used is unknown with the path of what is wrong, a Project without one has none, and every other part stands', async (t) => {
@@ -366,9 +375,8 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
       trên hai dòng
     note: "Anh nói: \\"đừng # xoá\\" ${'rất dài '.repeat(40)}"
     # still of folded
-
 `
-  const section = '  # ---- Later ----\n\n'
+  const section = '\n  # ---- Later ----\n\n'
   const quoted = `  - {title: 'Chữ ''trích'': có dấu', id: quoted, when: later} # flow\n`
   const literal = '  # about literal\n  -\n    id: literal\n    title: L\n    when: later\n    waiting: Why? # asked twice\n    works:\n      - w-0000000000000001 # by hand\n    note: |\n      # no comment\n\n        kept\n'
   const end = '\n# the end\n'
@@ -395,7 +403,7 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
 
   // An item takes the comment directly above it along; a comment with an empty line under it stays.
   change({ id: 'literal', before: 'folded' })
-  assert.equal(read(), head + changed + '\n' + shorter + section + done + '# the end\n')
+  assert.equal(read(), head + changed + '\n' + shorter + section + done + end)
   change({ id: 'literal', after: 'quoted' })
   assert.equal(read(), head + shorter + section + done + '\n' + changed + end)
   add({ id: 'last', title: 'L', when: 'never' })
@@ -409,19 +417,33 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
   change({ id: '123', remove: true })
   assert.equal(read(), 'items: [] # none\r\n# end\r\n')
 
-  // A comment that empty lines part from the items is of none, however far in it stands and also when the list becomes empty.
-  const flat = (id: string) => `- id: ${id}\n  title: T\n  when: now\n`
-  todo(home, 'repo', `items:\n${flat('a')}\n  # Later\n\n${flat('b')}`)
-  change({ id: 'a', after: 'b' })
-  assert.equal(read(), `items:\n  # Later\n\n${flat('b')}${flat('a')}\n`)
-  for (const id of ['a', 'b']) change({ id, remove: true })
+  // A comment that an empty line parts from the items is of none: whatever is added, moved and removed around it, also until the list is empty, it stays where it is.
+  const plain = (id: string, mark = '  ') => `${mark}- id: ${id}\n${mark}  title: T\n${mark}  when: now\n`
+  const steps = [
+    () => add({ id: 'n', title: 'T', when: 'now' }), () => change({ id: 'b', after: 'a' }), () => change({ id: 'b', before: 'a' }),
+    ...['b', 'a', 'n'].map((id) => () => change({ id, remove: true })),
+  ]
+  for (const eol of ['\n', '\r\n']) for (const mark of ['', '  ']) for (const far of ['  ', '      ']) {
+    const parts = [`${far}# One\n\n${far}# Two\n\n`, plain('a', mark), `\n${far}# Three\n\n`, plain('b', mark), `\n${far}# Four\n`]
+    for (const first of steps) for (const second of steps) {
+      todo(home, 'repo', `items:\n${parts.join('')}`.replaceAll('\n', eol))
+      for (const step of [first, second, ...steps.slice(3), steps[0]!]) try { step() } catch (error) { assert.equal((error as { code: string }).code, step === steps[0] ? 'refused' : 'not_found') }
+      assert.deepEqual([...read().matchAll(/# (\w+)|- id: (\w)/g)].map(([, comment, id]) => comment ?? id).filter((one) => one !== 'n'), ['One', 'Two', 'Three', 'Four'])
+      change({ id: 'n', remove: true })
+      assert.equal(read().match(/#/g)!.length, 4)
+    }
+  }
+  todo(home, 'repo', 'items:\n  # Of the list:\n  [] # none\n      # under\n')
   add({ id: 'c', title: 'T', when: 'now' })
-  assert.equal(read(), 'items:\n  # Later\n\n  - id: c\n    title: T\n    when: now\n')
-
-  todo(home, 'repo', 'items:\n  # Of the list:\n  []\n')
-  add({ id: 'c', title: 'T', when: 'now' })
+  assert.equal(read(), `items:\n  # Of the list:\n  # none\n\n${plain('c')}\n      # under\n`)
   change({ id: 'c', remove: true })
-  assert.equal(read(), 'items: []\n  # Of the list:\n\n')
+  assert.equal(read(), 'items:\n  # Of the list:\n  # none\n\n  []\n\n      # under\n')
+  todo(home, 'repo', 'items:\n  # Of the list\n  []\n')
+  add({ id: 'c', title: 'T', when: 'now' })
+  assert.equal(read(), `items:\n  # Of the list\n\n${plain('c')}`)
+  // Such a text would be written in a form that no field can follow.
+  add({ id: 'd', title: 'T', when: 'now', note: 'x\n\n' })
+  change({ id: 'd', waiting: 'Why?' })
 
   // An empty line between all items stands beside a new one too.
   const one = (id: string) => `  - id: ${id}\n    title: T\n    when: now\n`
