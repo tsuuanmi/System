@@ -209,8 +209,8 @@ and none is guessed. Quota readings are unknown and omitted; there is no
 true because no local process outlives an Attempt.
 
 Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
-Accounts are explicit, each has at most one active request, and an uncertain
-send is never repeated. A 5xx, broken stream, timeout or network failure fails
+Accounts are explicit, each has at most `maxConcurrentAttempts` active requests,
+one by default, and an uncertain send is never repeated. A 5xx, broken stream, timeout or network failure fails
 the Attempt. Non-website errors include the error class, message and cause code
 when present, with credential redaction. Requests use a package-local Undici
 dispatcher accepting up to 128 KiB of response headers, without a Node flag.

@@ -92,17 +92,18 @@ flowchart TB
 
 The controller is the only authority over Work transitions. Before a merge it
 runs the repository's **Check** on the exact change; it calls a **Verifier**
-only where a Workflow asks for one. A **Task** carries
-instructions and scope, optionally for an **Item** under an **Intent**.
+only where a Workflow asks for one. A **Task** is the
+pinned request of a Work, in the form its Workflow asks for: a `development`
+Task states a goal and Acceptance criteria.
 Admission creates **Work**: one direct Task or a resolved **Workflow**, with
 separately tracked **Attempts** for steps. Admission validates scope,
 capabilities, dependencies and input references before dispatch. Pin the
-resolved Workflow, applicable Item version and approved policy/criteria.
+resolved Workflow and approved policy/criteria.
 Changing a definition does not rewrite admitted Work.
 
 Workflows may compose Workers, verifiers and effects; they cannot acquire
 credentials, install a dependency, grant egress or authorize an effect.
-A Schedule is a Coordinator under preauthorized rules: the Host fires a Topic's ordered Questions for one Project, asks systemd when the declared calendar expression next elapses, catches up once after downtime and asks a failed Question once more. It adds no planner, queue or ledger ([ADR-0003](../decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection)). The Host resumes admitted Work; only the Coordinator selects Items.
+A Schedule is a Coordinator under preauthorized rules: the Host fires a Topic's ordered Questions for one Project, asks systemd when the declared calendar expression next elapses, catches up once after downtime and asks a failed Question once more. It adds no planner, queue or ledger ([ADR-0003](../decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection)). The Host resumes admitted Work; what to do next is the Coordinator's.
 
 ## From submission to evidence
 
@@ -168,10 +169,11 @@ Work does not prove its entire Intent.
   which policy and whether it was a human confirmation or standing
   delegation. Enforce credentials, data locality and egress outside
   untrusted Workers and candidate code; a worktree is not a sandbox.
-- **Development phase.** The [Profile rule](component-boundaries.md#profile-and-the-development-phase)
-  limits the approved scope while the DSH Sandbox is disabled. Containment of
-  the Worker and executable Check commands still matters; a successful build
-  does not qualify isolation.
+- **Development phase.** Workers and Checks run without a sandbox, with the
+  operator's own access, only in approved workspaces that hold nothing sensitive
+  ([Profile](component-boundaries.md#profile-and-the-development-phase)). A
+  successful build does not qualify isolation, which is proven before sensitive
+  Work.
 
 ## Stack and reuse
 
@@ -197,12 +199,12 @@ qualification.
 | Composition, plugin lifecycle, Profile | Cordis and DSH app boot | The choice of Plugins in the Host's Profile; loading one grants no authority. |
 | Durable storage | DSH storage on SQLite | The Work ledger, its transitions and receipts. |
 | Starting and supervising processes | DSH subprocess | Attempt records, retries and reattachment. |
-| Isolation of execution | DSH local Sandbox (the `sandbox` row) when qualified; approved containment for the first slice | Require effective isolation for the Worker and candidate Check. |
+| Isolation of execution | DSH local Sandbox (the `sandbox` row) when qualified; off in the Development phase ([ADR-0009](../decisions/ADR-0009-development-phase.md)) | Prove isolation of the Worker and candidate Check before sensitive Work. |
 | Credentials | DSH credentials | Which Account a Worker may use; credentials are never Artifacts. |
 | Attachments, atomic writes, output retention, command line | DSH helper packages | Only the wiring. |
 | Config schema | schemastery, zod | The schemas of Tasks, Workflows and client operations. |
 | Client boundary | Official MCP SDK | The client operations, their receipts and the Approval path. |
-| Workers | Claude Code, and Codex since its adapter carried one Work end to end. Antigravity and website Workers require separate qualification: Gemini through its web protocol first, then ChatGPT; a browser transport comes later ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md)). | Runtime adapters and the choice of Worker for each step. |
+| Workers | Claude Code, and Codex since its adapter carried one Work end to end. Website Workers for Gemini, ChatGPT, DeepSeek, Kimi and Muse: the [Profile](../../packages/host/cordis.yml) names a [row](../../packages/website/README.md) for each, with no Worker without a listed Account. Antigravity requires separate qualification; a browser transport comes later ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md)). | Runtime adapters and the choice of Worker for each step. |
 | Clients | Claude Code for the first slice; Claude Projects as a target client | Nothing: a Coordinator uses a client to coordinate, the Host owns Work. |
 | Repository work | git worktrees, GitHub pull requests | Exact capture of a change and its merge after the Check. |
 | Schedule calendar expressions | `systemd-analyze calendar` | The Host waits for the next elapse, submits the next Question, catches up once and retries a failed Question once. |

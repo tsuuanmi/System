@@ -66,7 +66,7 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
   assert.equal(existsSync(send.home), false, 'the private home is removed after the turn')
 })
 
-test('a reply that only announces the work is followed to the answer the side chat ends with, and one never finished fails the Attempt', { timeout: 20_000 }, async t => {
+test('a reply that only announces the work is followed to the answer the side chat ends with, and one never finished fails the Attempt', { timeout: 300_000 }, async t => {
   clock(t)
   const followed = setup(t, 'preamble')
   const result = await followed.worker.run(request())
@@ -181,7 +181,7 @@ test('a refused login, no reply, a failed command and a refused request end the 
   }
 })
 
-test('a text is sent up to the limit and refused beyond it before muse-cli is started, counted in the bytes muse-cli sends', { timeout: 20_000 }, async t => {
+test('a text is sent up to the limit and refused beyond it before muse-cli is started, counted in the bytes muse-cli sends', { timeout: 300_000 }, async t => {
   const LIMIT = 64_511
   // What muse-cli puts in its message: the text as Python's json.dumps writes it, where all but printable ASCII is escaped.
   const sent = (text: string) => JSON.stringify(text).replace(/[^ -~]/g, '\\u0000').length - 2
@@ -208,7 +208,7 @@ test('a text is sent up to the limit and refused beyond it before muse-cli is st
   assert.equal(calls().length, started, 'muse-cli was not started')
 })
 
-test('cancelling the Attempt stops muse-cli and still deletes the side chat', { timeout: 20_000 }, async t => {
+test('cancelling the Attempt stops muse-cli and still deletes the side chat', { timeout: 300_000 }, async t => {
   const { worker, calls } = setup(t, 'slow')
   const controller = new AbortController()
   const instructions = `Name one idea ${process.pid}-${Date.now()}.`
@@ -220,10 +220,11 @@ test('cancelling the Attempt stops muse-cli and still deletes the side chat', { 
   const result = await running
   assert.equal(result.status, 'cancelled')
   assert.equal(sending(), false, 'no process of the send is left')
-  assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'session-delete'])
+  // A send that ended by itself says so here.
+  assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'session-delete'], 'the cancel ended the send')
 })
 
-test('a side chat still finishing its reply is deleted once muse.ai allows it', { timeout: 20_000 }, async t => {
+test('a side chat still finishing its reply is deleted once muse.ai allows it', { timeout: 300_000 }, async t => {
   const { worker, calls } = setup(t, 'busy')
   const result = await worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)

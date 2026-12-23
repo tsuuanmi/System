@@ -528,11 +528,11 @@ An unknown or wrong field is refused with its name. An Account:
 | `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. Attempts share its login directory (`CODEX_HOME`); a quota read can run beside them when the Account is not full. A value above 1 is not yet tried: the login renews its refresh token there. This is a known limit, not a restriction enforced by the row. |
 
 Sign in once, per Account: `CODEX_HOME=<home> codex login --device-auth`. A home with
-no `auth.json` fails the Attempt as `signed-out` before the CLI is started. Nothing of
-`auth.json` is read by System.
+no `auth.json` fails the Attempt as `signed-out` before the CLI is started. System
+reads what is in `auth.json` only for `secrets()`, above.
 
 One run: `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config
-[-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> -`,
+--disable apps --disable plugins [-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> -`,
 with the prompt on stdin and `workerEnv()` plus `CODEX_HOME` as the environment; `<sandbox>` is `-s`
 or, with `allowLocalSockets`, the `-c` overrides of a permission profile. The
 schema and the result file are in the Attempt directory, so they are not captured. The
@@ -623,4 +623,4 @@ the controller retains ownership and retries.
 
 The Codex Worker's `login` is the resolved login directory. Claude Code uses the
 credential name for a configured Account and `claude-code/operator` for the
-operator's own login; aliases of one login therefore share its single Attempt.
+operator's own login; aliases of one login therefore share one limit ([Accounts](#accounts)).

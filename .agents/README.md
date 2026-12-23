@@ -15,7 +15,7 @@ Its tables describe a session. What a Worker started by the Host is offered is i
 A skill reaches only what reads files of the repository. Put a rule in the first row that
 can hold it for everyone it is meant for.
 
-| A rule in | Claude Code and Codex, session or Worker | Website Worker (Gemini, ChatGPT, DeepSeek, Muse) |
+| A rule in | Claude Code and Codex, session or Worker | Website Worker (Gemini, ChatGPT, DeepSeek, Kimi, Muse) |
 | --- | --- | --- |
 | The Host: routing, the Check, the citation gate, admission of a Task | Holds | Holds; it has no Check, because it changes no repository |
 | GitHub: the required `check` on `dev` | Holds | Does not apply |

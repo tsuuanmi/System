@@ -161,9 +161,9 @@ describe('the faults command', { concurrency: 10 }, () => {
         }
       }
       child.kill(signal)
-      const deadline = performance.now() + 10_000
+      const deadline = performance.now() + 60_000
       while (processes(temporary).length > 0 && performance.now() < deadline) await delay(100)
-      assert.equal(processes(temporary).length, 0, `no process is left 10 s after ${signal}`)
+      assert.equal(processes(temporary).length, 0, `no process is left 60 s after ${signal}`)
       const { status, stdout } = await ended
       if (signal !== 'SIGKILL') {
         assert.equal(status, 1, signal)

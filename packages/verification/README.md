@@ -63,7 +63,7 @@ text from `inputs`, and return it unchanged followed by their result block.
 no label at all fails the step when the given blocks list any passage as found, naming how many: it
 rests on nothing the checks found, as a synthesis that only announced its work did on a live Host
 (2 of 14). With no passage found, such a text is returned as written. `research` runs
-  it after `synthesis`, reading `synthesis` and every `<provider>.citations`, so the
+  it after `synthesis`, reading `synthesis` and every `reports-<n>.citations`, so the
   synthesis never writes a quotation, and the gate checks the result.
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
@@ -97,6 +97,14 @@ addresses must be public. Loopback, private, link-local, unique-local, carrier-g
 unspecified and special-purpose ranges are refused in IPv4 and IPv6. The checked address is pinned
 in the connection while the URL's Host and TLS name are preserved. The resolver replacement used
 by package tests is a function argument, never Profile configuration.
+
+A page is read as UTF-8, whatever it declares, when decoding it so replaces no more invalid sequences with U+FFFD than
+it reads other characters outside ASCII, a U+FFFD that the page itself holds counting as neither; so also one in an
+encoding such as ISO-2022-JP whose bytes are valid UTF-8. Any other page is read in the encoding named by the `charset`
+parameter of its first `content-type` header value, which also gives its media type. When that names none that is known,
+an HTML page is read in the first known encoding declared by the `meta` elements that the HTML parser finds in its first
+1024 bytes, in `charset` or as that parameter of the media type in the `content` of an `http-equiv="Content-Type"`.
+Without a known encoding, or when the one a `meta` element gives is UTF-16, the page is read as UTF-8 all the same.
 
 HTML tags and entities are handled by the page-text parser. Before matching, `‘` and `’` are
 read as `'`, and `“` and `”` as `"`, and then every white space character, backtick, asterisk, pipe
@@ -318,8 +326,8 @@ machine whose `git` is installed in `~/.local`:
 The path holds the repository templates of that `git`. Without it tests that write a hook into a new repository fail. A `git`
 installed in `/usr` has its templates in view and needs no `readable`; that was not run.
 
-The Check's `HOME` is empty and new on every run, so a package manager downloads everything each time. Give a Check a
-persistent cache with `writable` and `env`; the directory exists before the Check starts:
+With `sandbox: true` the Check's `HOME` is empty and new on every run, so a package manager downloads everything each
+time; otherwise it is the operator's. Give a contained Check a persistent cache with `writable` and `env`; the directory exists before the Check starts:
 
 ```yaml
 - id: checks

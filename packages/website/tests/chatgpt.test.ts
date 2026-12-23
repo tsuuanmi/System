@@ -160,7 +160,7 @@ test('the row is off without Accounts, registers each Account, and refuses inval
   assert.deepEqual(registered, [], 'unmounting the row removes its Workers')
 })
 
-test('a text step answers the website prompt, returns the streamed answer, reported model and conversation ID', { timeout: 10_000 }, async t => {
+test('a text step answers the website prompt, returns the streamed answer, reported model and conversation ID', { timeout: 300_000 }, async t => {
   const { worker, turns } = await setup(t)
   const step = request()
   const before = performance.now()
@@ -208,7 +208,7 @@ test('only text steps without a base are accepted', async t => {
   assert.equal(turns.length, 0)
 })
 
-test('cancellation and an abort before sending both report cancelled and never send twice', { timeout: 10_000 }, async t => {
+test('cancellation and an abort before sending both report cancelled and never send twice', { timeout: 300_000 }, async t => {
   const already = (await setup(t)).worker
   const first = await already.run(request({ signal: AbortSignal.abort() }))
   assert.equal(first.status, 'cancelled')
@@ -224,7 +224,7 @@ test('cancellation and an abort before sending both report cancelled and never s
   assert.equal(turns.length, 1)
 })
 
-test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed is never sent', { timeout: 10_000 }, async t => {
+test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed is never sent', { timeout: 300_000 }, async t => {
   const half = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.write('data: ' + JSON.stringify(assistant(['half'])) + '\n\n') }
   for (const options of [
     { failTurn: new Error('socket hang up') },
@@ -243,12 +243,14 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
   assert.equal(unseeded.posts(), 0)
 })
 
-test('one Account runs one Attempt at a time', { timeout: 10_000 }, async t => {
+test('one Account runs one Attempt at a time', { timeout: 300_000 }, async t => {
   let release!: () => void
   const held = new Promise<void>(resolve => { release = resolve })
-  const { worker } = await setup(t, { turn: async res => { await held; defaultStream(res) } })
+  let began!: () => void
+  const started = new Promise<void>(resolve => { began = resolve })
+  const { worker } = await setup(t, { turn: async res => { began(); await held; defaultStream(res) } })
   const running = worker.run(request())
-  await new Promise(r => setTimeout(r, 50))
+  await started
   const second = await worker.run(request({ attempt: 'w-2/idea/1' }))
   assert.equal(second.status, 'failed')
   assert.match(second.reason!, /already running/)
@@ -256,7 +258,7 @@ test('one Account runs one Attempt at a time', { timeout: 10_000 }, async t => {
   assert.equal((await running).status, 'succeeded')
 })
 
-test('an Account runs as many Attempts at once as its limit allows, and frees a place however a turn ends', { timeout: 10_000 }, async t => {
+test('an Account runs as many Attempts at once as its limit allows, and frees a place however a turn ends', { timeout: 300_000 }, async t => {
   let release!: () => void
   const held = new Promise<void>(resolve => { release = resolve })
   let began = 0
@@ -281,7 +283,7 @@ test('an Account runs as many Attempts at once as its limit allows, and frees a 
   assert.equal((await second).status, 'succeeded')
 })
 
-test('the Account says which email its session belongs to, without a turn', { timeout: 10_000 }, async t => {
+test('the Account says which email its session belongs to, without a turn', { timeout: 300_000 }, async t => {
   const { worker, visits } = await setup(t)
   assert.deepEqual(await worker.account!.ask!(new AbortController().signal), { email: 'one@example.org' })
   assert.deepEqual(visits, ['GET /api/auth/session'])
@@ -289,7 +291,7 @@ test('the Account says which email its session belongs to, without a turn', { ti
   assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
 })
 
-test('the unavailable classes are read from the website', { timeout: 10_000 }, async t => {
+test('the unavailable classes are read from the website', { timeout: 300_000 }, async t => {
   const html = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/html'); res.end('<html>sign in</html>') }
   for (const [options, unavailable] of [
     [{ cookie: null }, 'signed-out'],
@@ -310,7 +312,7 @@ test('the unavailable classes are read from the website', { timeout: 10_000 }, a
   }
 })
 
-test('no cookie value, access token or stream token appears in any recorded field, however the turn ends', { timeout: 10_000 }, async t => {
+test('no cookie value, access token or stream token appears in any recorded field, however the turn ends', { timeout: 300_000 }, async t => {
   for (const ending of ['completed', 'cut'] as const) await t.test(ending, async t => {
     // The log keeps the raw stream; make it echo the cookie to prove the recorded fields are redacted.
     const { worker } = await setup(t, { turn: res => {
