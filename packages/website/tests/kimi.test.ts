@@ -114,22 +114,39 @@ test('a turn refreshes the token, keeps only the answer, writes citations as add
 })
 
 test('a refused or cut turn is classified, never repeated, and its chat is still deleted', { timeout: 300_000 }, async t => {
-  const cases: [string, Options, string, string | undefined, number][] = [
+  const cases: [string, Options, string, string | undefined, number, number?][] = [
     ['refresh refused', { refresh: res => { res.writeHead(401).end() } }, 'signed out', 'signed-out', 0],
-    ['cut', { chat: res => stream(res, frames(false)) }, 'before the turn completed', undefined, 1],
+    ['refresh forbidden', { refresh: res => { res.writeHead(403).end() } }, 'signed out', 'signed-out', 0],
+    ['refresh limited', { refresh: res => { res.writeHead(429).end() } }, 'usage limit', 'quota', 0],
+    ['refresh page', { refresh: res => { res.writeHead(200, { 'Content-Type': 'text/html' }).end('<html>') } }, 'signed out', 'signed-out', 0],
+    ['forbidden', { chat: res => { res.writeHead(403).end() } }, 'signed out', 'signed-out', 0, 1],
+    ['redirect', { chat: res => { res.writeHead(302, { Location: '/login' }).end() } }, 'signed out', 'signed-out', 0, 1],
+    ['page', { chat: res => { res.writeHead(200, { 'Content-Type': 'text/html' }).end('<html>') } }, 'signed out', 'signed-out', 0, 1],
+    ['challenge', { chat: res => { res.writeHead(503, { 'cf-mitigated': 'challenge' }).end() } }, 'signed out', 'signed-out', 0, 1],
+    ['cut', { chat: res => stream(res, frames(false)) }, 'before the turn completed', 'overloaded', 1],
+    ['broken', { chat: res => { res.writeHead(200, { 'Content-Type': 'application/connect+json' }); res.write(envelope(frames()[1]), () => res.destroy()) } }, 'terminated', 'overloaded', 1],
+    ['no text', { chat: res => stream(res, frames().filter(frame => !(frame as any).block?.text)) }, 'without text', 'overloaded', 1],
+    ['server fault', { chat: res => { res.writeHead(503).end() } }, 'HTTP 503', 'overloaded', 0, 1],
+    ['too many requests', { chat: res => { res.writeHead(429).end() } }, 'usage limit', 'quota', 0, 1],
+    ['bad request', { chat: res => { res.writeHead(400).end() } }, 'HTTP 400', undefined, 0, 1],
+    ['invalid argument', { chat: res => stream(res, frames(false), { error: { code: 'invalid_argument', message: 'no such model' } }) }, 'invalid_argument', undefined, 1],
+    ['out of range', { chat: res => stream(res, frames(false), { error: { code: 'out_of_range', message: 'no' } }) }, 'out_of_range', undefined, 1],
+    ['unimplemented', { chat: res => stream(res, frames(false), { error: { code: 'unimplemented', message: 'no' } }) }, 'unimplemented', undefined, 1],
+    ['too long', { chat: res => stream(res, frames(false), { error: { code: 'invalid_argument', message: 'input is too long' } }) }, 'too long', 'too-long', 1],
+    ['too large', { chat: res => { res.writeHead(413).end() } }, 'too long', 'too-long', 0, 1],
     ['rate limit', { chat: res => stream(res, frames(false), { error: { code: 'resource_exhausted', message: 'try later' } }) }, 'usage limit', 'quota', 1],
     ['usage reason', { chat: res => stream(res, frames(false), { error: { code: 'unknown', message: 'TEXT_USAGE_EXCEEDED' } }) }, 'usage limit', 'quota', 1],
-    ['other', { chat: res => stream(res, frames(false), { error: { code: 'internal', message: 'LLM_UNAVAILABLE' } }) }, 'internal', undefined, 1],
-    ['reply failed', { chat: res => stream(res, [...frames(false), { op: 'set', mask: 'message.status', message: { status: 'MESSAGE_STATUS_INTERRUPTED' } }]) }, 'MESSAGE_STATUS_INTERRUPTED', undefined, 1],
-    ['block error', { chat: res => stream(res, [...frames(false), { op: 'set', block: { id: '10', error: { code: 'CONTENT_FILTERED' } } }, ...frames().slice(-2)]) }, 'CONTENT_FILTERED', undefined, 1],
+    ['other', { chat: res => stream(res, frames(false), { error: { code: 'internal', message: 'LLM_UNAVAILABLE' } }) }, 'internal', 'overloaded', 1],
+    ['reply failed', { chat: res => stream(res, [...frames(false), { op: 'set', mask: 'message.status', message: { status: 'MESSAGE_STATUS_INTERRUPTED' } }]) }, 'MESSAGE_STATUS_INTERRUPTED', 'overloaded', 1],
+    ['block error', { chat: res => stream(res, [...frames(false), { op: 'set', block: { id: '10', error: { code: 'CONTENT_FILTERED' } } }, ...frames().slice(-2)]) }, 'CONTENT_FILTERED', 'overloaded', 1],
   ]
-  for (const [name, options, reason, unavailable, deletes] of cases) await t.test(name, async t => {
+  for (const [name, options, reason, unavailable, deletes, sends = deletes] of cases) await t.test(name, async t => {
     const { worker, seen } = await setup(t, options)
     const result = await worker.run(request())
     assert.equal(result.status, 'failed')
     assert.match(result.reason!, new RegExp(reason))
     assert.equal(result.unavailable, unavailable)
-    assert.equal(seen.filter(s => s.path.endsWith('/Chat')).length, deletes)
+    assert.equal(seen.filter(s => s.path.endsWith('/Chat')).length, sends)
     assert.equal(seen.filter(s => s.path.endsWith('/DeleteChat')).length, deletes)
   })
 })

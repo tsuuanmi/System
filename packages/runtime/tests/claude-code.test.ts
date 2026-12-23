@@ -292,6 +292,8 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     [undefined, [
       'Raise the monthly spend limit in the settings page', 'show "spend limit reached" when the cap is hit', 'fix the credit balance page',
       'Could not update your spend limit: too low', 'You have hit your retry budget', 'add a test for a revoked token',
+      // Codex's words are not Claude Code's.
+      'Selected model is at capacity.',
     ]],
   ]
   for (const [kind, messages] of said) for (const message of messages) assert.equal(vendorFailure(message), kind, message)

@@ -43,7 +43,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
 | Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus the CLI Worker adapters; `website`: website session and private protocol | Runtime manages execution and cancellation; Work owns Attempt records and retries. The `gemini-website`, `chatgpt-website`, `deepseek-website`, `kimi-website` and `muse-website` rows carry text through a website's protocol (Muse through the muse-cli command), with no Worker without an Account. Live observations are in the package README; broader qualification and a browser transport remain separate ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md), [package](../../packages/website/README.md)). |
-| Check runner and Verifier implementations | `verification`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration. The enabled `verifiers` row registers deterministic citation Workers through `Worker`; their output Artifacts contain the text-bound Verdict for citation criteria version 5 ([matching rules](../../packages/verification/README.md#citation-workers)). It also registers the [engineering Workers](../../packages/verification/README.md#engineering-workers), which run the commands of a case and judge its limits. The controller binds the Check Verdict. Neither grants Approval or publishes. |
+| Check runner and Verifier implementations | `verification`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration. The enabled `verifiers` row registers deterministic citation Workers through `Worker`; the output Artifacts of `citations.note` and `citations.gate` contain the text-bound Verdict for citation criteria version 5, and `citations.quote` writes into a text only passages such a Verdict lists as found, and says where it left a statement or a passage out ([rules](../../packages/verification/README.md#citation-workers)). It also registers the [engineering Workers](../../packages/verification/README.md#engineering-workers), which run the commands of a case and judge its limits. The controller binds the Check Verdict. Neither grants Approval or publishes. |
 | Attempt isolation | DSH's own Sandbox plugin, the `sandbox` row; not a System package | Reused, not built. A worktree is not a Sandbox. |
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
@@ -83,9 +83,9 @@ gives the rationale. Three separate rows, and one separation no row turns off, d
 
 | Row | Development phase | Enabled when |
 | --- | --- | --- |
-| `checks` | Enabled with one Check, the workspace's own, blocking the merge; this repository's is typecheck and every test (`pnpm check` in [`package.json`](../../package.json)) | The full set of Checks: before concurrent Workers can submit candidates for the same integration branch; branch updates remain serialized |
+| `checks` | Enabled with one Check, the workspace's own, blocking the merge; this repository's is typecheck and every test (`pnpm check` in [`package.json`](../../package.json)) | The full set of Checks: when its [condition](#full-checks-condition) holds; branch updates remain serialized |
 | `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | The first Verifier is built in [Plan step 15](../../PLAN.md); entailment is not judged |
-| `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | Last in this sequence; qualify isolation in the target environment before admitting sensitive Work |
+| `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | After `verifiers`, before the full set of Checks; qualify isolation in the target environment before admitting sensitive Work |
 | No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt, each Check and each command of a case | Always on, with no setting: a command sees and signals only the processes of its own. It is no file or network containment | From the start; a Host that cannot make one does not start |
 
 "Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is
@@ -111,8 +111,28 @@ not loaded. Nothing is deleted.
 - **Also off as merge gates:** the documentation checker, package-layer tests,
   the upgrade rehearsal, gate paths and the citation ratio.
 
-The rows are enabled in this order: `verifiers`, then the full set of Checks, then
-`sandbox`. What is off is off to keep development fast, not because it is
+The rows are enabled in this order: `verifiers`, then the sandbox, then the full set of
+Checks.
+
+<a id="full-checks-condition"></a>The full set of Checks is turned on once all three hold:
+
+1. The `verifiers` row is enabled.
+2. The sandbox is on for the commands of the Claude Code and Codex Workers, which change
+   repositories, and for the Check: `sandbox: true` on the `claude-code`, `codex` and
+   `checks` rows, and `allowLocalSockets: true` on the `codex` row, without which a Codex
+   command [can read the Host home](../../packages/runtime/README.md#known-limits). The
+   condition does not depend on the DSH `sandbox` row.
+3. That sandbox is verified in the target environment by real runs: a real Claude Code Worker
+   and a real Codex Worker each carried a `development` Work from Task to a passing Check with
+   it on, and these, tried from a command of each Worker and from the Check, fail:
+   - reading the Host home, where the Accounts' login files are by default;
+   - leaving a file on the machine outside the checkout, the temporary directories and the
+     directories opened for it (a Claude Code Worker has the repository's git directory
+     opened, [but for what is denied again](../../packages/runtime/README.md#confinement));
+   - connecting to the Unix socket of the machine's container daemon
+     ([why](../requirements/stability.md#release-gates)).
+
+What is off is off to keep development fast, not because it is
 unwanted: a [stable release](../requirements/stability.md) has every one of them on.
 
 ## Dependency direction
