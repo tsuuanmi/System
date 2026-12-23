@@ -106,6 +106,10 @@ export const checkVerdict = z
     /** Artifacts holding the end of each output stream. */
     stdout: id.optional(),
     stderr: id.optional(),
+    /** The other machine it ran on, by its name on the `checks` row; absent for the Host's own. */
+    machine: z.string().optional(),
+    /** Which other machines were asked before, and why the Check did not end there. */
+    returned: z.string().optional(),
   })
   .strict()
 export type CheckVerdict = z.infer<typeof checkVerdict>

@@ -16,6 +16,7 @@ import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@s
 import { z } from 'zod'
 import { listAccounts } from './accounts.ts'
 import { rankByHeadroom } from './headroom.ts'
+import { places } from './places.ts'
 import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
 import { checkSchema, endingStep, fold, lanesOf, nextMove, nextMoves, providerOf, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
@@ -501,7 +502,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: stopping.signal.aborted ? 'cancelled' : 'failed', reason })
     let result
     try {
-      result = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal: stopping.signal })
+      result = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal: stopping.signal, hostPlace: hostPlaces.take })
     } catch (error) {
       return failed(`the Check could not be run: ${message(error)}`)
     }
@@ -526,6 +527,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       durationMs: Math.max(0, Math.round(result.durationMs)),
       ...(stdout === undefined ? {} : { stdout }),
       ...(stderr === undefined ? {} : { stderr }),
+      ...(result.machine === undefined ? {} : { machine: result.machine }),
+      ...(result.returned === undefined ? {} : { returned: result.returned }),
     }
   }
 
@@ -556,6 +559,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return active.list
   }
   const unconfirmed = () => attempts().filter(one => !executing.has(one.attempt.id))
+  /** The Checks on the Host's own machine. Where a Check of an earlier Host ran is not known, so it counts as one of them. */
+  const hostPlaces = places(() => config.checks - unconfirmed().filter(one => one.step.kind === 'check').length)
   const concurrency = (worker: Worker) => Math.min(...workers.filter(other => login(other) === login(worker)).map(other => other.concurrency ?? 1))
   const loginAttempts = (worker: Worker) => attempts().filter(one => one.step.kind === 'worker' && one.login === login(worker))
   const busy = (worker: Worker) => loginAttempts(worker).length >= concurrency(worker)
@@ -568,7 +573,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const active = attempts()
     if (move.kind === 'check') {
       const checks = active.filter(one => one.step.kind === 'check')
-      if (checks.length >= config.checks) return `a Check: ${checks.length} of ${config.checks} running${checks.filter(one => !executing.has(one.attempt.id)).map(one => earlier(one.work)).join('')}`
+      const most = config.checks + (checkRunner?.elsewhere ?? 0)
+      if (checks.length >= most) return `a Check: ${checks.length} of ${most} running${checks.filter(one => !executing.has(one.attempt.id)).map(one => earlier(one.work)).join('')}`
       if (!checkRunner) return 'the Check runner: none is ready'
       return undefined
     }
@@ -716,6 +722,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         process.stderr.write(`work: the lane stopped: ${message(error)}\n`)
       }
     }
+    hostPlaces.seat()
   }
   const kick = (): void => {
     requested = true

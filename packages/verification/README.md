@@ -9,6 +9,7 @@ run it, and `sandbox: true` on the row turns the containment on.
 
 Built on [bubblewrap](https://github.com/containers/bubblewrap) for the containment, `timeout` of coreutils for the limit,
 the DSH subprocess service for the process and [`git`](../git/README.md) for the checkout.
+A Check on another machine is reached through the installed OpenSSH client, and its commit travels as a git bundle.
 Citation fetching reuses `undici` with a pinned lookup, and Node's `net.BlockList` for address ranges.
 Page text uses MIT [html-to-text](https://github.com/html-to-text/node-html-to-text), version 10.0.1,
 with inline formatting so headings, links and lists do not change the words or punctuation.
@@ -24,6 +25,9 @@ no implementation was copied. The package has no install script.
 | --- | --- |
 | `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the directories of the root to hide (`dataRoots`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). It only reads: the file system, and the machine's list of Unix sockets. |
 | `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `Checker` of `@system/work`. |
+| `src/remote.ts` | [Checks on other machines](#checks-on-other-machines): the `machines` of the row, the calls over `ssh`, and the way back to the Host's own machine. |
+| `src/protocol.ts` | The requests and answers of those calls, and their version. |
+| `bin/check-machine.ts` | The program that runs on the other machine. |
 | `src/index.ts` | The `verifiers` row, registering the citation and engineering Workers through `Worker`. |
 | `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
 | `src/engineering.ts` | The case file, its two commands and the table of limits. |
@@ -229,6 +233,7 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 | `network` | Default `true`. `false` gives the Check a network namespace with only `lo`. |
 | `hide` | More roots to replace by an empty directory, besides [those always hidden](#what-the-containment-enforces). |
 | `bwrap` | The bubblewrap executable of the containment. Default `bwrap`. |
+| `machines` | [Other machines](#checks-on-other-machines) that take Checks. Default none. Not together with `sandbox: true`. |
 
 ## What a run does
 
@@ -252,6 +257,102 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 5. Removes the worktree (and its registration) and the scratch directory, also after a failure or an abort. An abort of
    `request.signal` stops the command and rejects with the signal's reason. A checkout that fails or a containment that
    cannot be established rejects too: that is no result.
+
+## Checks on other machines
+
+`machines` names machines that run Checks for the Host, each with a number of places. A Check goes to the first of them
+with a free place, and to the Host's own machine when there is none. The Host calls out over SSH; the other machine
+never calls the Host, listens on no port of its own and holds no queue.
+
+```yaml
+- id: checks
+  config:
+    machines:
+      - name: builder                          # what the record of a Check calls it
+        ssh: checks@builder.example            # as ssh takes it: user@host, or a name in ~/.ssh/config
+        checkout: /home/checks/System          # the checkout of System there
+        node: /home/checks/node/bin/node       # its Node
+        checks: 4                              # Checks at once there; positive whole number
+```
+
+Every field is required. The Host reads the row [at its next restart](../host/README.md#edits-while-the-host-serves).
+The number of Checks at once is then `checks` of the [`work` row](../work/README.md#config) plus the places elsewhere,
+and never more than `checks` of them run on the Host's own machine.
+
+### Set up a machine
+
+1. It runs Linux on the same processor architecture as the Host, with `git`, `bwrap`, coreutils and what the Check itself needs.
+   Use a user of its own that holds no login: a Check runs without containment and can read that user's home.
+2. Clone System there, and in the clone run `corepack pnpm install --frozen-lockfile` with the Node that `node` names. Move the
+   checkout when the Host moves to a release with another protocol; until then its Checks run on the Host's machine and the
+   record says so.
+3. Let the Host's user in with a key that asks for no passphrase, or one held by an agent whose `SSH_AUTH_SOCK` the Host has.
+4. Pin the machine's host key: get its fingerprint from the machine itself, connect once by hand, compare, and accept.
+   An unknown or changed key is refused.
+5. Where the machine ends the processes of a user who logs out (`KillUserProcesses=yes` of systemd-logind), run
+   `loginctl enable-linger <user>`: a Check goes on after the call that started it.
+6. Try it from the Host's user. The answer names the protocol and the platform, and has `unable` when no Check can run there:
+
+   ```sh
+   echo '{"request":"hello","protocol":1,"repository":"try"}' |
+     ssh -o BatchMode=yes -o StrictHostKeyChecking=yes checks@builder.example \
+     /home/checks/node/bin/node /home/checks/System/packages/verification/bin/check-machine.ts
+   ```
+
+The Check finds the `PATH` of a command over SSH there, with the directory of `node` before it.
+
+To go back, remove `machines` and restart the Host; `~/.system-checks` on the other machine can then be deleted.
+A record that names a machine is not read by a release that does not know the field
+([Update and go back](../../docs/operations/setup.md#update-and-go-back)).
+
+### A Check there
+
+Each request is one `ssh` call with one JSON object on stdin and one on stdout.
+
+| Request | What it does |
+| --- | --- |
+| `hello` | Gives the protocol version, the commit of System, the platform, whether Checks can run there, and the commits it has. |
+| `start` | Keeps the request and starts the Check, which outlives the connection. Sent again with the same Attempt ID it starts nothing. |
+| `status` | `running`, `done`, `gone` (it ended without a result) or `unknown`. |
+| `fetch` | The result, as often as it is asked. |
+| `stop` | Ends the Check and removes everything of the Attempt. May be repeated. |
+
+- **What travels.** The commit as a git bundle without what the repository kept there has, a digest that names that
+  repository, the Attempt ID, the Check's name, command and limit, and the row's `env`; back come the exit and the last 16 KiB of each stream. No
+  login, home or variable of the Host goes along, and `ssh` itself gets only `PATH`, `HOME`, `SSH_AUTH_SOCK` and the
+  Attempt's mark, so a `SendEnv` finds nothing to send. A bundle over 256 MiB is not sent, and the Check runs on the Host's machine.
+- **What is checked there.** An Attempt ID that is not a plain name is refused before it is used in a path, and so is a
+  bundle that holds another commit than the one asked for. The Check runs through the same `checkRunner`.
+- **What is kept there.** `~/.system-checks/attempts/<Attempt ID>` until the stop, and `~/.system-checks/repositories`,
+  bare repositories that only save sending commits again: they grow with each commit checked, and can be deleted while
+  no Check runs. When the machine did not answer the last stop, the small result of that Attempt stays until it is deleted by hand.
+- **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with
+  `ServerAliveCountMax=3`, no forwarding of agent, X11 or ports, no shared connection, no local command. A call has 30 s,
+  and a start more by the size of its bundle. The operator's `~/.ssh/config` gives the rest, such as the port and the key.
+
+### When it comes back
+
+Silence is not a failure. The Host asks again until 120 s after the last answer, on its own monotonic clock. Then, and
+at once when the machine cannot be reached before the start or gives an answer that is not a clean result, the Check runs on the Host's own machine. It
+waits there for a place like every other. An unclean answer is another protocol or platform, a refusal, a Check that
+could not run, was lost, was ended from outside or runs 300 s past its limit, broken or overlong JSON, and a result of another Check or commit.
+Before anything was started, the next machine with a free place is asked first.
+
+A command that failed or timed out is a result, and is not run again. A late result is never asked for. The place there
+stays taken until the machine confirms the stop, or the limit of the Check and 300 s have passed.
+
+The Check Verdict in `work show` has `machine`, the name on the row, when it ran elsewhere, and `returned`, which names
+the machines asked before and why the Check did not end there. What `ssh` printed goes to the Host's stderr only, because it names addresses.
+
+### What is not covered
+
+- **The sandbox.** The containment is set up for the Host's machine. The row refuses `machines` with `sandbox: true`.
+- **Workers.** Only Checks run on another machine.
+- A slow machine can make a Check time out that would pass on the Host's: that is a Verdict, as the limit is the same.
+- A Check whose processes the other machine kills one by one, for want of memory for example, fails there as it would here.
+
+Verified with a stand-in for `ssh` that runs the real program in another home of the same machine, and the option list
+with the parser of OpenSSH 8.2. Not verified: a real connection, a second machine, and a repository of hundreds of MiB.
 
 ## What the containment enforces
 
@@ -346,7 +447,7 @@ that trust each other.
 ## Use and tests
 
 ```sh
-node --test packages/verification/tests/*.test.ts     # about 10 s
+node --test packages/verification/tests/*.test.ts     # about three minutes
 node --run typecheck
 ```
 

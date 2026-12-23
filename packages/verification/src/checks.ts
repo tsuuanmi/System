@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
+import { splitMachines, withMachines } from './remote.ts'
 import { ContainmentError, containArgs, dataRoots, probe, resolveBwrap, toolchainRoots } from './contain.ts'
 
 export const name = 'checks'
@@ -50,7 +51,7 @@ function parseConfig(raw: unknown): ChecksConfig {
   const config: ChecksConfig = {}
   for (const [key, value] of Object.entries(raw)) {
     if (value === undefined) continue
-    if (!FIELDS.includes(key)) throw new Error(`checks: unknown field ${key} (known: ${FIELDS.join(', ')})`)
+    if (!FIELDS.includes(key)) throw new Error(`checks: unknown field ${key} (known: ${FIELDS.join(', ')}, machines)`)
     if (key === 'env') {
       if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('checks: env must be an object of strings')
       for (const [variable, text] of Object.entries(value)) {
@@ -253,6 +254,8 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
 }
 
 export function apply(ctx: Context, config: unknown): void {
-  const port = checkRunner(config, { subprocess: ctx.subprocess })
+  const { machines, own, env } = splitMachines(config)
+  const local = checkRunner(own, { subprocess: ctx.subprocess })
+  const port = machines.length ? withMachines(local, machines, env) : local
   ctx.effect(() => ctx.work.registerCheck(port))
 }

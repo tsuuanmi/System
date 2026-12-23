@@ -22,6 +22,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
 | `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `sort`: research results in the Task merged into findings, with no repository; `engineering`: the limits of a running system, measured, explained and judged. |
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
+| `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
 
 ## Config
@@ -33,7 +34,7 @@ The operator sets them in `cordis.patch.yml` in the Host home:
 - id: work
   config:
     slots: 1                # positive whole number; default 1
-    checks: 1               # concurrent Checks; positive whole number; default 1
+    checks: 1               # Checks at once on this machine; positive whole number; default 1
     workspaces:
       - path: /home/me/workspaces/System
         pullRequest: { remote: origin, base: dev }
@@ -309,8 +310,12 @@ own worktree, with its own result branch. A path is approved only when listed.
 Repository identity for repairs is the resolved git common directory, so a listed
 linked worktree names the same repository as the one it was added to.
 
-A Check uses no Slot. Up to `checks` Checks run at once across the Host, including
-Checks of Works on the same repository. Branch creation stays inside the
+A Check uses no Slot. Up to `checks` Checks run at once on the Host's own machine, including
+Checks of Works on the same repository. A Check runner with places on
+[other machines](../verification/README.md#checks-on-other-machines) says how many (`Checker.elsewhere`), and that many
+Checks more are dispatched. When it runs one of them here after all, it first waits for one of the `checks` places
+(`CheckRequest.hostPlace`), in the order of asking; its Attempt is running meanwhile. The Check Verdict then
+names the machine (`machine`), or why the Check came back (`returned`). Branch creation stays inside the
 controller's lane, serializing writes to shared refs. Only that lane appends
 events: it reads the record, chooses, records dispatch, and awaits Worker, Check
 and publishing execution outside the lane. Their outcomes return to the lane.
@@ -330,7 +335,8 @@ Check count means waiting. Exhausted Workers (all over the quota ceiling, signed
 out or already tried) still fail the step.
 
 After a restart, a recorded running Worker Attempt remains running and counts
-against the Slots and its login's limit; a Check Attempt counts against `checks`.
+against the Slots and its login's limit; a Check Attempt counts
+against `checks`, as one on the Host's own machine: the record does not say where it ran.
 The controller asks the
 Worker with the recorded `ref`, or the Check runner, to `settle(attempt)`. A missing
 port or method, `false`, or an exception leaves it unconfirmed. It asks at startup,
