@@ -9,12 +9,13 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { syncBuiltinESMExports } from 'node:module'
 import os, { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
+import { text } from 'node:stream/consumers'
 import { setTimeout as delay } from 'node:timers/promises'
 import { addWorktree, git } from '@system/git'
 import type { Check, CheckRequest } from '@system/work'
@@ -162,17 +163,25 @@ test("an abort during the run stops the command, rejects and cleans up; with the
 })
 
 test('settling one Attempt ends its Check, whose run then removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
-  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const controller = new AbortController()
+  const runs: Promise<unknown>[] = []
+  // Whatever fails here, both have ended and removed their scratch directories before the next test counts those.
+  t.after(async () => {
+    controller.abort()
+    await Promise.all(runs)
+  })
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const checker = checkRunner({}, { subprocess: tree.subprocess })
   // The ID of the one begins with the ID of the other. Settlement looks at every process of the user, so both are of this run.
   const [ending, other] = [`a-${RUN}.1`, `a-${RUN}.10`]
   const [ended, kept] = ([[9, ending], [10, other]] as const).map(([seconds, attempt]) => checker.run(request(trees[0]!, check(nap(seconds)), controller.signal, attempt)).catch((error: Error) => error))
+  runs.push(ended!, kept!)
   while (running(nap(9)) < 1 || running(nap(10)) < 1) await delay(20, undefined, { signal: t.signal })
   assert.equal(await checker.settle!(ending), true)
   assert.deepEqual([scratches(), running(nap(9)), running(nap(10))], [[`system-check-${other}`], 0, 1])
   await ended
-  assert.deepEqual((await worktrees(repository)).slice(1), [`worktree ${join(tmp, `system-check-${other}`, 'work')}`])
+  // Git names a checkout by its real path, and /var is a symlink on macOS.
+  assert.deepEqual((await worktrees(repository)).slice(1), [`worktree ${join(realpathSync(tmp), `system-check-${other}`, 'work')}`])
   controller.abort()
   assert.equal((await kept as Error).name, 'AbortError')
   await assertCleaned(repository, 'after both ended')
@@ -199,10 +208,13 @@ test('a file of the checkout that cannot be deleted is reported, and the registr
 })
 
 test('settlement follows no link in the place of the scratch directory, runs git in the repository it is given and in none a file there names, and does not wait for one that never answers', async (t) => {
-  // In a process of its own, with a limit from outside: git that waits for ever would keep this one too. `timeout` ends that git with it.
-  const settling = (module: string, call: string) => {
+  // In a process group of its own, with a limit from outside: git that waits for ever would keep this process too, and is ended with its group.
+  const settling = async (module: string, call: string) => {
     const code = `const { checkRunner, settleScratch } = await import(${JSON.stringify(new URL(`../src/${module}.ts`, import.meta.url).href)}); console.log(await ${call})`
-    const { status, stdout, stderr } = spawnSync('timeout', ['-s', 'KILL', '60', process.execPath, '--input-type=module', '-e', code], { encoding: 'utf8' })
+    const child = spawn(process.execPath, ['--input-type=module', '-e', code], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const limit = setTimeout(() => process.kill(-child.pid!, 'SIGKILL'), 60_000)
+    const [stdout, stderr, [status]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'close')])
+    clearTimeout(limit)
     return { status, stdout, stderr }
   }
   const settle = (...given: string[]) => settling('checks', `checkRunner({}, {}).settle(...${JSON.stringify(given)})`)
@@ -214,7 +226,7 @@ test('settlement follows no link in the place of the scratch directory, runs git
   const link = join(tmp, `system-check-${linked}`)
   symlinkSync(target, link)
   t.after(() => rmSync(link, { force: true }))
-  const left = settle(linked)
+  const left = await settle(linked)
   assert.deepEqual([left.status, left.stdout], [0, 'true\n'])
   assert.equal(lstatSync(file, { throwIfNoEntry: false })?.mode.toString(8), '100400', 'what the link leads to is as it was')
   assert.ok(lstatSync(link).isSymbolicLink())
@@ -232,11 +244,11 @@ test('settlement follows no link in the place of the scratch directory, runs git
   mkdirSync(scratch)
   await addWorktree(repository, join(scratch, 'work'), trees[0]!.commit)
   writeFileSync(join(scratch, 'repository'), silent)
-  assert.deepEqual(settle(named, repository), { status: 0, stdout: 'true\n', stderr: '' })
+  assert.deepEqual(await settle(named, repository), { status: 0, stdout: 'true\n', stderr: '' })
   await assertCleaned(repository, 'after settlement', [basename(link)])
 
   mkdirSync(scratch)
-  const late = settling('scratch', `settleScratch('check', ${JSON.stringify(named)}, ${JSON.stringify(silent)}, 500)`)
+  const late = await settling('scratch', `settleScratch('check', ${JSON.stringify(named)}, ${JSON.stringify(silent)}, 500)`)
   assert.deepEqual([late.status, late.stdout, existsSync(scratch)], [0, 'true\n', false])
   assert.match(late.stderr, /took longer than 0\.5 s/)
 })

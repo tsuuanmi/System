@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
@@ -54,15 +54,14 @@ function setup(t: TestContext, behave: string, account: { waitSeconds?: number; 
   mkdirSync(installed)
   writeFileSync(join(installed, 'muse-cli'), '#!/usr/bin/env python3\nimport beside\n', { mode: 0o755 })
   symlinkSync(join(installed, 'muse-cli'), command)
-  // Node gets the environment the Python process was started with: under LANG=C Python adds LC_CTYPE to its own.
   writeFileSync(join(installed, 'beside.py'), [
-    'import json, os, sys, tempfile',
+    'import json, os, subprocess, sys, tempfile',
+    "sender = subprocess.check_output(['ps', '-ww', '-o', 'command=', '-p', str(os.getpid())]).decode(errors='replace')",
     'given = tempfile.TemporaryFile()',
-    "given.write(json.dumps([open('/proc/self/cmdline', 'rb').read().decode(), *sys.argv[1:]]).encode())",
+    'given.write(json.dumps([sender, *sys.argv[1:]]).encode())',
     'given.seek(0)',
     'os.dup2(given.fileno(), 0)',
-    "environ = dict(entry.split(b'=', 1) for entry in open('/proc/self/environ', 'rb').read().split(b'\\0') if entry)",
-    `os.execve(${JSON.stringify(process.execPath)}, ['node', ${JSON.stringify(join(dir, 'stand-in'))}], environ)`,
+    `os.execve(${JSON.stringify(process.execPath)}, ['node', ${JSON.stringify(join(dir, 'stand-in'))}], os.environ)`,
   ].join('\n'))
   writeFileSync(join(dir, 'behave.json'), JSON.stringify({ mode: behave, ...says }))
   const [worker] = museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE_WEBSITE_COOKIES_1', command, settleSeconds: 0, ...account }] },
@@ -91,7 +90,14 @@ function clock(t: TestContext, back = 0): number[] {
 
 test('a turn sends once in a side chat of its own, deletes it, sees no process of the machine, and keeps the login in a private home that is removed', async t => {
   process.env.MUSE_OF_THE_HOST = 'passed on'
-  t.after(() => { delete process.env.MUSE_OF_THE_HOST })
+  const lang = process.env.LANG
+  // Under LANG=C Python adds LC_CTYPE to its environment, and one of the Host would not be told from it.
+  process.env.LANG = 'C.UTF-8'
+  t.after(() => {
+    delete process.env.MUSE_OF_THE_HOST
+    if (lang === undefined) delete process.env.LANG
+    else process.env.LANG = lang
+  })
   const { worker, calls } = setup(t, 'ok')
   const result = await worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
@@ -106,9 +112,11 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
   assert.deepEqual(remove.rest, ['side-7'])
   assert.equal(send.cookie.text.trim(), COOKIES)
   assert.equal(send.cookie.mode, '600')
+  // What Python has when it is given only these three: a system may add its own to them.
+  const python = spawnSync('python3', ['-c', 'import json, os; print(json.dumps(list(os.environ)))'], { env: { HOME: runnersHome, PATH: process.env.PATH, LANG: process.env.LANG }, encoding: 'utf8' })
   // On macOS the shell and the system add their own, none of them from the Host.
   const added = process.platform === 'darwin' ? ['SHLVL', '_', '__CF_USER_TEXT_ENCODING'] : []
-  assert.deepEqual(send.env.filter((name: string) => !['HOME', 'PATH', 'LANG', 'PWD', ...added].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
+  assert.deepEqual(send.env.filter((name: string) => !['PWD', ...JSON.parse(python.stdout), ...added].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
   assert.ok(send.env.includes('MUSE_OF_THE_HOST'), 'a MUSE_ variable of the Host reaches muse-cli')
   // On macOS a command sees every process, and signals none but its own.
   if (process.platform !== 'darwin') assert.deepEqual(seen.map(call => call.processes), [2, 2, 2, 2], 'muse-cli sees itself and the first process of its namespace')
@@ -282,9 +290,7 @@ test('a text is sent up to the limit and refused beyond it before muse-cli is st
 })
 
 /** Every command line of the machine, as any of its users reads it, from outside the namespace. */
-const commandLines = () => readdirSync('/proc').filter(name => /^\d+$/.test(name)).flatMap(pid => {
-  try { return [readFileSync(`/proc/${pid}/cmdline`, 'utf8')] } catch { return [] }
-})
+const commandLines = () => spawnSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', maxBuffer: Infinity }).stdout.split('\n')
 
 test('a text of several lines, quotes, non-ASCII characters and a leading dash reaches muse-cli unchanged, whether its first line names Python by its path or through env', async t => {
   const { worker, calls, command, dir } = setup(t, 'ok')
@@ -328,10 +334,11 @@ test('cancelling the Attempt stops muse-cli and still deletes the side chat', { 
   const { worker, calls, command, dir } = setup(t, 'slow')
   const controller = new AbortController()
   const instructions = `Name one idea ${process.pid}-${Date.now()}.`
-  const sending = () => spawnSync('pgrep', ['-f', '--', dir]).status === 0
-  const running = worker.run(request({ instructions, signal: controller.signal }))
-  while (!calls().some(call => call.command === 'send')) await new Promise(resolve => setTimeout(resolve, 50))
-  assert.equal(sending(), true)
+  const sending = () => commandLines().some(line => line.includes(dir))
+  let ended = false
+  const running = worker.run(request({ instructions, signal: controller.signal })).finally(() => { ended = true })
+  while (!ended && !calls().some(call => call.command === 'send')) await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(sending(), true, 'the send waits')
   // Read while the send waits, and judged after it is stopped, so a failure does not leave it waiting.
   const readable = commandLines().filter(line => line.includes(instructions.slice(-12)))
   const { sender } = calls().find(call => call.command === 'send')
