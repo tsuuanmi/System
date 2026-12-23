@@ -65,10 +65,12 @@ function todo(home: string, project: string, text: string): void {
 }
 const answerOf = async (sources: Sources, hours = 24) => operations.status.result.parse(await status(sources, hours))
 
-test('with 300 ended Works, 40 failed for different reasons and the others not published, 14 Accounts signed out, 5 repositories with 100 pull requests, and more of everything than is shown, all in Vietnamese, the answer stays under 48 KB and each list says how many it left out', async (t) => {
+test('with 300 ended Works, 40 failed for different reasons and the others not published, 14 Accounts signed out, 5 repositories with 100 pull requests, and more of everything than is shown, all in Vietnamese, the answer stays under 60 KB and each list says how many it left out', async (t) => {
   const long = 'Những việc cần người vận hành quyết định '.repeat(100)
-  const ended = Array.from({ length: 300 }, (_, n) => record(n, n < 40 ? { status: 'failed', reason: `${String.fromCharCode(0x4e00 + n)} ${long}` } : { status: 'succeeded' }, { title: long, later: n < 40 ? [] : [{ type: 'published', at: at(0), outcome: 'failed', reason: long }] }))
-  const running = Array.from({ length: 40 }, (_, n) => record(1000 + n, undefined, { title: long }))
+  // Each names its Project and, as a review does, a pull request.
+  const admitted = { project: 'mot-du-an-co-ten-dai', review: { work: 'w-1', number: 1000, url: 'https://github.com/test/project-0/pull/1000', repository: 'test/project-0', head: { repository: '/r', commit, tree: commit }, mergeBase: commit, evidence: 'e', writers: [] } }
+  const ended = Array.from({ length: 300 }, (_, n) => record(n, n < 40 ? { status: 'failed', reason: `${String.fromCharCode(0x4e00 + n)} ${long}` } : { status: 'succeeded' }, { title: long, admitted, later: n < 40 ? [] : [{ type: 'published', at: at(0), outcome: 'failed', reason: long }] }))
+  const running = Array.from({ length: 40 }, (_, n) => record(1000 + n, undefined, { title: long, admitted }))
   const refs = Array.from({ length: 45 }, (_, n) => `codex/${n + 1}`)
   const repositories = Array.from({ length: 5 }, (_, n) => `test/project-${n}`)
   const sources: Sources = {
@@ -79,10 +81,12 @@ test('with 300 ended Works, 40 failed for different reasons and the others not p
       }),
       // The last one is over, with a window that has reset since it was read.
       workers: () => refs.map((ref, n) => ({ ref, runtime: 'codex', capabilities: [], state: n === 44 ? 'over' as const : 'headroom' as const, quota: { observedAt: at(0), windows: { five_hour: { percentUsed: n === 44 ? 90 : 10, resetsAt: at(-HOUR) }, seven_day: { percentUsed: 99, resetsAt: at(HOUR) } } } })),
-      capacity: () => ({ slots: 3, unconfirmed: Array.from({ length: 11 }, (_, n) => `attempt-${n}`) }),
+      capacity: () => ({ slots: 3, unconfirmed: Array.from({ length: 11 }, (_, n) => `attempt-${n}-${'0'.repeat(36)}`) }),
+      show: (id) => ({ ...running.find(({ view }) => view.id === id)!.view, waiting: long }),
     }),
+    readiness: { ready: true, rows: Array.from({ length: 11 }, (_, n) => ({ id: `row-${n}`, name: 'x', state: 'not mounted' as const })) },
     settings: { pendingRestart: ['sandbox'], reason: 'cordis.patch.yml: settings refused: a typo' },
-    schedules: Array.from({ length: 12 }, (_, n) => ({ name: `watch-${n}`, ...(n === 0 ? {} : { reason: long }) })),
+    schedules: Array.from({ length: 12 }, (_, n) => ({ name: `watch-${n}`, ...(n === 0 ? {} : n === 1 ? { trouble: [{ kind: 'failing' as const, since: at(HOUR), message: 'three Firings failed' }] } : { reason: long }) })),
   }
   const { home } = sources
   for (let n = 0; n < 10; n++) {
@@ -96,19 +100,20 @@ test('with 300 ended Works, 40 failed for different reasons and the others not p
 
   const answer = await answerOf(sources)
   const bytes = Buffer.byteLength(JSON.stringify(answer, null, 2))
-  assert.ok(bytes < 48 * 1024, `the answer has ${bytes} bytes as the command line prints it`)
+  assert.ok(bytes < 60 * 1024, `the answer has ${bytes} bytes as the command line prints it`)
   const shown = (list: { items: unknown[]; omitted: number }) => [list.items.length, list.omitted]
   assert.deepEqual(
     {
       running: shown(answer.running), failures: shown(answer.ended.failures), latest: shown(answer.ended.latest), accounts: shown(answer.accounts), signedOut: shown(answer.operator.signedOut),
-      schedules: [answer.schedules.total, ...shown(answer.schedules.troubled)], unconfirmed: shown(answer.host.unconfirmed), asked: shown(answer.operator.asked),
+      schedules: [answer.schedules.total, ...shown(answer.schedules.troubled)], unconfirmed: shown(answer.host.unconfirmed), notMounted: shown(answer.host.notMounted), notPublished: shown(answer.ended.failures.items[0]!.works), asked: shown(answer.operator.asked),
       todo: shown(answer.todo), items: answer.todo.items.map(({ list }) => shown(list!)), unlisted: [shown(answer.todo.unlisted.works), shown(answer.todo.unlisted.pullRequests)],
     },
-    { running: [30, 10], failures: [10, 31], latest: [10, 290], accounts: [15, 30], signedOut: [14, 0], schedules: [12, 10, 1], unconfirmed: [10, 1], asked: [8, 2], todo: [8, 2], items: Array(8).fill([2, 28]), unlisted: [[30, 10], [15, 485]] },
+    { running: [30, 10], failures: [10, 31], latest: [10, 290], accounts: [15, 30], signedOut: [14, 0], schedules: [12, 10, 1], unconfirmed: [10, 1], notMounted: [10, 1], notPublished: [3, 257], asked: [8, 2], todo: [8, 2], items: Array(8).fill([2, 28]), unlisted: [[30, 10], [15, 485]] },
   )
   assert.deepEqual(answer.todo.items[0]!.list!.items.map(({ id, state }) => [id.slice(0, 3), state]), [['20-', 'waiting'], ['21-', 'waiting']], 'what waits is not what the cut leaves out')
   assert.equal(answer.ended.latest.items[0]!.id, ended[0]!.view.id, 'the newest first')
   assert.deepEqual(answer.accounts.items[14], { account: 'codex/45', state: 'over', used: { five_hour: 90 } }, 'an Account that needs attention is not the one left out')
+  assert.deepEqual(answer.schedules.troubled.items[0], { name: 'watch-1', trouble: ['three Firings failed'] })
   assert.equal(answer.host.release, commit)
   assert.equal(answer.operator.settings, 'cordis.patch.yml: settings refused: a typo')
   assert.deepEqual(answer.pullRequests.items.map(({ open }) => [open?.items.length, open?.omitted, open?.atLeast]), repositories.map(() => [3, 97, undefined]))
