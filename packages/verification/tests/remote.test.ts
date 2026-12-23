@@ -180,8 +180,9 @@ if (process.argv[2] === 'run') {
   // What is registered cannot be removed, as when a second stop at the same time ends the git of the first.
   const [registered] = readdirSync(join(other.kept, 'repositories', 'repo.git', 'worktrees'), { withFileTypes: true }).map((entry) => join(entry.parentPath, entry.name))
   chmodSync(registered!, 0o500)
-  assert.match(other.ask({ request: 'stop', attempt: long.attempt }).refused, /is still registered/)
+  const refusal = other.ask({ request: 'stop', attempt: long.attempt }).refused
   chmodSync(registered!, 0o700)
+  assert.match(refusal, /is still registered/)
   assert.deepEqual(other.ask({ request: 'stop', attempt: long.attempt }), { state: 'stopped' })
   assert.equal(sleeping(), 0)
   await other.assertClean('after a stop in the middle')
