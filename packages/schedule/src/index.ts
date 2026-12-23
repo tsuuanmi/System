@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { parse } from 'yaml'
+import { LineCounter, parseDocument, visit, type Document, type YAMLError } from 'yaml'
 import { ApiError, operations, type Params, type Result } from '@system/api'
 import { hostHome } from '@system/api/socket'
 import { reportsRefusal, workIdOf, type WorkService } from '@system/work'
@@ -95,8 +95,41 @@ const LIST_SIZE = 1000
 const LIST_PAGES = 100
 const iso = (time: number) => new Date(time).toISOString()
 
+/** A parser's own message quotes the file and every client reads a reason, so a fault is told by its kind and place only. */
+const fault = (kind: string, at?: { line: number; col: number }) => `${kind}${at ? ` at line ${at.line}, column ${at.col}` : ''}`
+
+function readQuestion(path: string): unknown {
+  const contents = readFileSync(path, 'utf8')
+  const lines = new LineCounter()
+  let document: Document.Parsed | undefined
+  try {
+    document = parseDocument(contents, { lineCounter: lines, logLevel: 'error' })
+    if (document.errors[0]) throw document.errors[0]
+    return document.toJS()
+  } catch (error) {
+    const { name, code = name, linePos } = error as Partial<YAMLError> & Error
+    let at = linePos?.[0]
+    // An alias without its anchor is found only as the value is made, by an error with no place.
+    if (!at && document) {
+      const parsed = document
+      visit(parsed, { Alias(_, alias) {
+        if (alias.resolve(parsed)) return
+        at = lines.linePos(alias.range![0])
+        return visit.BREAK
+      } })
+    }
+    throw new Error(`${path}: ${fault(code, at)}`)
+  }
+}
+
 function readState(path: string): State {
-  const saved = JSON.parse(readFileSync(path, 'utf8'))
+  const contents = readFileSync(path, 'utf8')
+  let saved: unknown
+  try { saved = JSON.parse(contents) } catch (error) {
+    // The state holds the Question's text. The parser names a place only for some faults.
+    const at = /\(line (\d+) column (\d+)\)$/.exec(message(error))
+    throw new Error(fault('SyntaxError', at ? { line: Number(at[1]), col: Number(at[2]) } : undefined))
+  }
   if (!isMap(saved) || !Number.isSafeInteger(saved.next) || (saved.next as number) < 0) throw new Error('state is not one this Schedule wrote')
   return saved as unknown as State
 }
@@ -282,7 +315,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     if (!files.length) throw new Error(`${directory}: Question directory is empty`)
     const file = files.find(file => state.lastQuestion === undefined || file > state.lastQuestion) ?? files[0]!
     const path = join(directory, file)
-    const task: unknown = parse(readFileSync(path, 'utf8'))
+    const task = readQuestion(path)
     if (!isMap(task)) throw new Error(`${path}: Question must be a YAML map`)
     if (plan.round !== undefined && 'round' in task) throw new Error(`${path}: Question holds round beside the Schedule's round`)
     return { file, request: {
