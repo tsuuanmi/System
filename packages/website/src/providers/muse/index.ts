@@ -54,7 +54,7 @@ const row = websiteRow({
     settleSeconds: z.number().int().min(0).max(300).default(30),
   },
   turn: museTurn,
-  settle: settleAttempt,
+  settle: attempt => settleAttempt(attempt),
 })
 export type MuseConfig = z.input<typeof row.schema>
 export const museWorkers = row.workers
