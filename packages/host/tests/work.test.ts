@@ -1710,6 +1710,9 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
 
   // An Account whose credential is as new as the Account takes the next step.
   tokens('TOKEN_ONE', 'TOKEN_TWO')
+  // Asked for its quota, the second Account reports 60 percent used.
+  mkdirSync(join(home, 'accounts', 'claude-code', '2'), { recursive: true })
+  writeFileSync(join(home, 'accounts', 'claude-code', '2', 'fake-plan.json'), JSON.stringify({ mode: 'noop', rate: { status: 'allowed', resetsAt: 4_102_444_800, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.6, resetsAt: 4_102_444_800, status: 'allowed' } } } }))
   const unset = { ref: 'claude-code/3', tokenRef: 'TOKEN_NONE' }
   save([one, two, unset])
   await until(lists('claude-code/1', 'claude-code/2', 'claude-code/3'), 'the new Accounts are not listed')
@@ -1724,6 +1727,14 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   save([one, { ...two, models: { economy: 'haiku' } }, unset])
   await until(async () => (await account(two.ref)).capabilities.includes('tier.economy'), 'the changed Account is not listed')
   assert.equal((await account(unset.ref)).state, 'signed-out')
+
+  // A ceiling the edit gives an Account holds for the reading the Host has of it, and one taken away no more.
+  const capped = async () => { const { state, quotaCeilingPercent } = await account(two.ref); return `${state} at ${quotaCeilingPercent}` }
+  assert.equal(await capped(), 'headroom at 80')
+  for (const [quotaCeilingPercent, shown] of [[50, 'over at 50'], [undefined, 'headroom at 80']] as const) {
+    save([one, { ...two, quotaCeilingPercent }, unset])
+    await until(async () => await capped() === shown, `the Account is not ${shown}`)
+  }
 
   // The Account of the running Attempt leaves, and comes back as full as it was.
   save([two])

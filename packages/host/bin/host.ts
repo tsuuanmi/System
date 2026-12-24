@@ -186,7 +186,7 @@ let stopping = false
 async function stop(): Promise<void> {
   if (stopping) return
   stopping = true
-  // In the turn of the signal: a service stop signals the git children too, and the calls below may take seconds.
+  // In the turn of the signal: it may reach the git children too (Ctrl-C does), and the calls below may take seconds.
   ctx.work.holdMoves()
   setTimeout(() => process.exit(1), STOP_LIMIT_MS).unref()
   await settings?.stop()
