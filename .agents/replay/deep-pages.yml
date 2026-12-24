@@ -1,0 +1,46 @@
+acceptance:
+- id: refused
+  requirement: A report that cites one deeply nested page and one ordinary page gets the quotation of the ordinary page checked
+    as found, and the nested page is listed as not opened with the reason of its own. The test is red on the present code
+    for that reason.
+- id: host-answers
+  requirement: While a page of 8 MB of nested tags is judged, other work of the same process goes on; the report shows how
+    this was seen, with the time it took before and after.
+- id: ordinary
+  requirement: A long page with thousands of unclosed `<p>` and `<li>`, void elements, and tags inside comments and scripts
+    is still read, with the same text as before.
+- id: documented
+  requirement: packages/verification/README.md names the new reason where it lists why a page is not opened, and the limit.
+- id: checks
+  requirement: The tests of packages/verification, the typecheck and the three documentation checks pass.
+branch: fix/deep-pages
+constraints:
+- No new dependency, no raised version, no change of the lock file.
+- What a page of ordinary nesting gives as text stays the same, byte for byte.
+- Extend an existing test of packages/verification/tests before adding one, through the real entry of the citation check.
+  No test may need seconds of CPU to pass, and none measures speed by a tight time limit; the machine is loaded.
+- Two open pull requests, 223 and 225, change other files of packages/verification; move nothing.
+- Run the tests of packages/verification, the typecheck and the three documentation checks with `nice -n 19 taskset -c 0-7`.
+  Do not run the whole Check; the Host runs it on your result.
+context: '`openPage` in packages/verification/src/citations.ts turns HTML into text with `convert` of `html-to-text`, in the
+  Host''s own process and without a pause. Its parser, `htmlparser2` 10.1.0, takes time that is quadratic in the nesting.
+  Seen on 2026-12-23 on a loaded machine - 200,000 nested `<div>` without an end tag (1 MB) took 17 s, and 39 s with their
+  end tags (2.2 MB); 20,000 levels already ended in `RangeError - Maximum call stack size exceeded`. A page may have 8 MB,
+  and the 20 s limit of a page cannot stop code that never pauses, so one page can hold the whole Host for minutes.
+
+  Refuse such a page with a reason of its own, in the form of the others (`page too large`, `not text`), before the slow parse
+  or with a bound that really stops it. Two ways that need no new dependency:
+
+  1. A linear look at the tags before `convert` that refuses a page nested deeper than a fixed limit. It must not refuse an
+  ordinary long page: void elements, `<p>`, `<li>`, `<td>` and `<option>` without end tags, comments, and tags written inside
+  scripts are common and do not nest in the parser.
+
+  2. `convert` in a `node:worker_threads` thread that is stopped at the time limit of the page.
+
+  Take the smaller one that refuses no ordinary page, and say in the report why. The second call of `convert`, in `metaCharsets`,
+  reads only 1 KB; leave it unless it can be slow too.
+
+  '
+goal: A cited page whose HTML is nested too deep costs only the quotations that rest on it. The Host goes on answering while
+  the page is judged, and the rest of the report is checked as usual.
+title: A deeply nested page is refused as a source and does not hold the Host
