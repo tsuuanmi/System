@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { createSchedules } from '../src/schedules.ts'
 import { createUi, type Options } from '../src/server.ts'
+import { hostStatus, researchList, status, workerList, workList, workShow } from './support/answers.ts'
 
 const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
 const LOGIN = 'a@example.com'
@@ -234,6 +235,73 @@ test('a file that is no file or no UTF-8, and a file aside that the dashboard di
   assert.match(schedules.view().failed!, /not a file/)
 })
 
+const ENTRY = (name: string, more = '') => `      - name: ${name}\n        project: p\n        workflow: research\n        at: daily\n${more}`
+const LIST = '- id: schedule\n  config:\n    schedules:\n'
+
+test('an entry whose lines do not stand alone, such as with an alias of another, is not taken out', (t) => {
+  const { schedules, text, aside } = site(t, LIST + ENTRY('a', '        tier: &t standard\n') + ENTRY('b', '        tier: *t\n'))
+  const before = text()
+  assert.throws(() => schedules.setAside('b', 'paused'), /by hand/)
+  assert.equal(text(), before)
+  assert.equal(existsSync(aside), false)
+})
+
+test('a comment of a list in brackets, and one beside or between the fields that are left, is not lost', async (t) => {
+  const own = site(t, `${LIST}      # Ours.\n\n${ENTRY('a')}`)
+  own.schedules.setAside('a', 'paused')
+  writeFileSync(own.file, own.text().replace('[]', '[]   # mine'))
+  own.hooks.step = (name) => { if (name === 'aside') throw new Error('stopped') }
+  assert.throws(() => own.schedules.restore(idOf(own.schedules, 'a')))
+  assert.match(own.text(), /\n {6}# mine\n {6}- name: a\n/)
+  // Stopped before the copy was dropped, and the comment now stands on the entry: it is still the same entry.
+  assert.deepEqual(names(own.schedules), [['a'], []])
+
+  const inside = site(t, LIST + ENTRY('a'))
+  inside.schedules.setAside('a', 'paused')
+  const typed = inside.text().replace('[]', '[ # mine\n    ]')
+  writeFileSync(inside.file, typed)
+  assert.throws(() => inside.schedules.restore(idOf(inside.schedules, 'a')), /by hand/)
+  assert.equal(inside.text(), typed)
+
+  const first = site(t, `${LIST}      - reports: 4   # few\n        # About the name.\n        name: a\n        workflow: research\n        at: daily\n`)
+  await first.schedules.change('a', 'daily', null)
+  assert.equal(first.text(), `${LIST}      - # few\n        # About the name.\n        name: a\n        workflow: research\n        at: daily\n`)
+  const braced = site(t, `${LIST}      - { reports: 4, name: a, workflow: research, at: daily }\n`)
+  await braced.schedules.change('a', 'daily', null)
+  assert.equal(braced.text(), `${LIST}      - { name: a, workflow: research, at: daily }\n`)
+  const between = `${LIST}      - { name: a, workflow: research, at: daily, # why\n          reports: 4 }\n`
+  const later = site(t, between)
+  await assert.rejects(later.schedules.change('a', 'daily', null), /by hand/)
+  assert.equal(later.text(), between)
+})
+
+test('a file that begins with a byte order mark is edited, and keeps it', (t) => {
+  const settings = `\uFEFF${LIST}${ENTRY('a')}${ENTRY('b')}`
+  const { schedules, text } = site(t, settings)
+  assert.deepEqual(names(schedules)[0], ['a', 'b'])
+  schedules.setAside('a', 'paused')
+  assert.equal(text(), `\uFEFF${LIST}${ENTRY('b')}`)
+  schedules.restore(idOf(schedules, 'a'))
+  assert.equal(text(), settings)
+})
+
+test('a file aside that is a link to nothing is not replaced', (t) => {
+  const { home, aside, schedules, text } = site(t)
+  mkdirSync(join(aside, '..'))
+  symlinkSync(join(home, 'gone', 'x'), aside)
+  assert.throws(() => schedules.setAside('often', 'paused'), /link to nothing/)
+  assert.equal(lstatSync(aside).isSymbolicLink(), true)
+  assert.equal(text(), SETTINGS)
+})
+
+test('long runs of spaces in the file do not hold the page', (t) => {
+  const { schedules } = site(t, `${LIST}${ENTRY('a', `        # c\n#${' '.repeat(100_000)}x\n`)}${ENTRY('b')}`)
+  const start = performance.now()
+  assert.deepEqual(names(schedules)[0], ['a', 'b'])
+  schedules.setAside('b', 'paused')
+  assert.ok(performance.now() - start < 5_000, `${performance.now() - start} ms`)
+})
+
 /** One request of the page over TCP. */
 const ask = (port: number, path: string, headers: OutgoingHttpHeaders, body?: string) => new Promise<{ status: number; body: any }>((resolve, reject) => {
   httpRequest({ host: '127.0.0.1', port, path, method: body === undefined ? 'GET' : 'POST', headers, agent: false }, (answer) => {
@@ -306,8 +374,39 @@ test('the server writes only with the setting, the login, the origin and the tok
   }
 })
 
+test('a view asked for after a write is of a read that began after it', { skip: process.platform !== 'linux' && 'a port writes on Linux alone' }, async (t) => {
+  const { schedules } = site(t)
+  // A read that succeeds, since a failed one keeps no view.
+  const answers: Record<string, () => unknown> = { status, 'host.status': hostStatus, 'worker.list': workerList, 'research.list': researchList, 'work.list': workList, 'work.show': () => workShow('w', []), 'todo.list': () => ({ project: 'shop', items: [], doneEarlier: 0 }) }
+  let reads = 0
+  let time = 0
+  let held: Promise<void> | undefined
+  const port = await served(t, { allow: LOGIN, schedules, now: () => time, open: () => (reads++, { ask: async (op: string) => { await held; return answers[op]!() as never }, close: async () => {} }) })
+  const token = (await ask(port, '/view.json', READER)).body.settings.token
+  let release!: () => void
+  held = new Promise<void>((resolve) => (release = resolve))
+  time = 60_000
+  const under = ask(port, '/view.json?refresh', READER)
+  while (reads < 2) await new Promise((done) => setTimeout(done, 5))
+  assert.equal((await ask(port, '/schedule', WRITER, JSON.stringify({ token, do: 'pause', name: 'often' }))).status, 200)
+  const after = ask(port, '/view.json', READER)
+  setTimeout(release, 100)
+  await Promise.all([under, after])
+  assert.equal(reads, 3)
+  // Also when that read has ended by the time of the next ask.
+  held = new Promise<void>((resolve) => (release = resolve))
+  time = 120_000
+  const older = ask(port, '/view.json?refresh', READER)
+  while (reads < 4) await new Promise((done) => setTimeout(done, 5))
+  assert.equal((await ask(port, '/schedule', WRITER, JSON.stringify({ token, do: 'pause', name: 'braces' }))).status, 200)
+  release()
+  await older
+  await ask(port, '/view.json', READER)
+  assert.equal(reads, 5)
+})
+
 test('--schedules needs a login to allow and reads no Host through a command', () => {
-  for (const [args, why] of [[['--schedules'], /--schedules needs --allow/], [['--schedules', '--allow', LOGIN, '--', 'true'], /--schedules .*command/]] as const) {
+  for (const [args, why] of [[['--schedules'], /--schedules needs --allow/], [['--schedules', '--allow', LOGIN, '--', 'true'], /--schedules .*command/], [['--schedules', '--allow', LOGIN], /--schedules needs --socket/]] as const) {
     const run = spawnSync(process.execPath, [UI, '--port', '0', ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: mkdtempSync(join(tmpdir(), 'system-ui-s-')) }, encoding: 'utf8', timeout: 20_000 })
     assert.equal(run.status, 2)
     assert.match(run.stderr, why)

@@ -5,7 +5,7 @@
  * call and no copy is kept; a write reads and writes without giving way to another, so two calls never cross.
  */
 import { randomBytes, randomUUID } from 'node:crypto'
-import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { isUtf8 } from 'node:buffer'
@@ -76,6 +76,8 @@ function write(path: string, what: string, text: string, before: Read | undefine
   const target = before?.path ?? path
   const temporary = `${target}.${randomBytes(6).toString('hex')}.tmp`
   try {
+    // Nothing was read through it, and the new file would take its place.
+    if (!before && lstatSync(path, { throwIfNoEntry: false })) throw refused(`${what} is a link to nothing`)
     const fd = openSync(temporary, 'wx', 0o600)
     try {
       writeFileSync(fd, text)
@@ -147,6 +149,10 @@ function place({ entries }: Settings, name: unknown): number {
   return found[0]!
 }
 
+/** The mark some editors begin a file with. The parser would count it as a column, so it is set aside and put back. */
+const BOM = '\uFEFF'
+const unmarked = (text: string) => (text.startsWith(BOM) ? text.slice(1) : text)
+
 const lineStart = (text: string, at: number) => text.lastIndexOf('\n', at - 1) + 1
 const lineEnd = (text: string, at: number) => (text.indexOf('\n', at) + 1 || text.length)
 const splice = (text: string, start: number, end: number, by: string) => text.slice(0, start) + by + text.slice(end)
@@ -159,7 +165,10 @@ const commentAt = (text: string, at: number) => /^([ \t]*)#/.exec(text.slice(at,
 function endOf(text: string, node: unknown): number {
   if (isMap(node) && !node.flow && node.items.length) return endOf(text, node.items.at(-1)!.value)
   if (isSeq(node) && !node.flow && node.items.length) return endOf(text, node.items.at(-1))
-  return text.slice(0, (node as { range: [number, number, number] }).range[1]).replace(/[ \t\r\n]+$/, '').length
+  // By hand: a pattern anchored at the end takes time with the square of a long run of spaces before it.
+  let end = (node as { range: [number, number, number] }).range[1]
+  while (end > 0 && ' \t\r\n'.includes(text[end - 1]!)) end--
+  return end
 }
 
 interface Block { start: number; end: number; indent: number }
@@ -218,9 +227,13 @@ function put(text: string, settings: Settings, kept: Aside): { text: string; n: 
   const blocks = blocksOf(text, settings)
   if (!blocks.length) {
     const [open, close] = settings.pair.value!.range!
+    if (text.slice(open, close).includes('#')) throw refused('the empty list of schedules holds a comment inside its brackets: change it by hand')
     const line = lineStart(text, open)
     // `[]` on a line of its own gives way to the entry; beside the key, the entry goes under that line.
-    if (text.slice(line, open).trim() === '') return { text: splice(text, line, lineEnd(text, close), kept.block), n: 0 }
+    if (text.slice(line, open).trim() === '') {
+      const note = text.slice(close, lineEnd(text, close)).trimStart()
+      return { text: splice(text, line, lineEnd(text, close), (note.startsWith('#') ? text.slice(line, open) + note : '') + kept.block), n: 0 }
+    }
     const without = splice(text, text.slice(0, open).trimEnd().length, close, '')
     const at = lineEnd(without, line)
     return { text: splice(without, at, at, kept.block), n: 0 }
@@ -240,9 +253,17 @@ function setField(text: string, settings: Settings, n: number, key: 'at' | 'repo
   const pair = map.items[at]
   if (value === null) {
     if (!pair) return text
-    if (map.flow) return splice(text, endOf(text, map.items[at - 1]!.value), endOf(text, pair.value), '')
-    // The first field may stand on the line of the mark.
-    if (at === 0) return splice(text, startOf(pair), startOf(map.items[1]!), '')
+    // The first field may stand on the line of the mark, or behind the brace. A comment behind it stays.
+    if (at === 0) {
+      const end = endOf(text, pair.value)
+      const next = startOf(map.items[1]!)
+      return splice(text, startOf(pair), text.slice(end, next).includes('#') ? end + /^,?[ \t]*/.exec(text.slice(end, next))![0].length : next, '')
+    }
+    if (map.flow) {
+      const [from, to] = [endOf(text, map.items[at - 1]!.value), endOf(text, pair.value)]
+      if (text.slice(from, to).includes('#')) throw refused('reports of this entry is written in a way that is changed by hand only')
+      return splice(text, from, to, '')
+    }
     return splice(text, lineStart(text, startOf(pair)), lineEnd(text, endOf(text, pair.value)), '')
   }
   if (pair) {
@@ -288,18 +309,20 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
   function open() {
     const before = read(file, 'the settings file')
     if (!before) throw refused('there is no cordis.patch.yml in the Host home')
-    const given = before.bytes.toString()
+    const whole = before.bytes.toString()
+    const given = unmarked(whole)
+    const mark = whole.slice(0, whole.length - given.length)
     // Worked on with an end of line at its end, which is taken off again.
     const added = given.endsWith('\n') ? '' : eolOf(given)
     const text = given + added
-    return { before, text, added, settings: settingsIn(text) }
+    return { before, text, added, mark, settings: settingsIn(text) }
   }
 
   /**
    * The write of the new text of the settings, given only when it says just the entries that are meant, so that nothing
    * is kept aside for a change that is not made.
    */
-  function saving({ before, added, settings }: ReturnType<typeof open>, text: string, entries: unknown[]): () => void {
+  function saving({ before, added, mark, settings }: ReturnType<typeof open>, text: string, entries: unknown[]): () => void {
     const meant = structuredClone(settings.value) as { config: { schedules: unknown[] } }[]
     meant[settings.row]!.config.schedules = entries
     let found: unknown
@@ -309,18 +332,19 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       // Said below.
     }
     if (!isDeepStrictEqual(found, meant)) throw refused('the settings file is written in a way that this change would break, such as with an anchor that another entry uses: change it by hand')
-    return () => write(file, 'the settings file', added && text.endsWith(added) ? text.slice(0, -added.length) : text, before, before.mode, () => step('settings'))
+    return () => write(file, 'the settings file', mark + (added && text.endsWith(added) ? text.slice(0, -added.length) : text), before, before.mode, () => step('settings'))
   }
 
   /** Whether a kept entry is one that the settings hold, as after a stop between the two writes. */
-  function held(text: string, settings: Settings) {
-    let lines: string[] = []
-    try {
-      lines = blocksOf(text, settings).map(({ start, end, indent }) => indented(text.slice(start, end), indent, 0))
-    } catch {
-      // A list in brackets has no lines of its own.
+  function held(entries: Settings['entries']) {
+    const named = new Map(entries.map((entry) => [entry?.name, entry]))
+    return (kept: Aside) => {
+      try {
+        return named.has(kept.name) && isDeepStrictEqual(entryOf(kept), named.get(kept.name))
+      } catch {
+        return false
+      }
     }
-    return (kept: Aside) => lines.includes(indented(kept.block, kept.indent, 0))
   }
 
   /** The next three times of `at`, as the Host would read it on this machine. */
@@ -353,11 +377,11 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       const opened = tried(() => {
         const before = read(file, 'the settings file')
         if (!before) return undefined
-        const text = `${before.bytes.toString()}\n`
+        const text = `${unmarked(before.bytes.toString())}\n`
         const top = parsed(text, 'the settings file').document.contents
         return isSeq(top) && top.items.some(isRow) ? { text, settings: settingsIn(text) } : undefined
       })
-      const inSettings = opened ? held(opened.text, opened.settings) : () => false
+      const inSettings = held(opened?.settings.entries ?? [])
       const aside = tried(() => readAside().kept.filter((kept) => !inSettings(kept)).flatMap((kept) => tried(() => [{ ...fieldsOf(entryOf(kept)), id: kept.id, as: kept.as, since: kept.since }]) ?? [])) ?? []
       const entries = (opened?.settings.entries ?? []).filter((entry) => typeof entry?.name === 'string').map(fieldsOf)
       return { entries, aside, ...(failed === undefined ? {} : { failed }) }
@@ -382,7 +406,7 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       const save = text === opened.text ? undefined : saving(opened, text, opened.settings.entries.with(n, entry))
       // A copy of this entry that a stop left would, once the entry differs, read as paused beside it.
       const aside = readAside()
-      const inSettings = held(opened.text, settings)
+      const inSettings = held(settings.entries)
       const left = aside.kept.filter((kept) => kept.name !== name || !inSettings(kept))
       if (left.length !== aside.kept.length) writeAside(left, aside.before)
       save?.()
@@ -394,7 +418,15 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       const n = place(opened.settings, name)
       const taken = take(opened.text, opened.settings, n)
       const aside = readAside()
-      const inSettings = held(opened.text, opened.settings)
+      // Kept aside, its lines are read by themselves.
+      let alone: unknown
+      try {
+        alone = entryOf(taken.kept)
+      } catch {
+        // Said below.
+      }
+      if (!isDeepStrictEqual(alone, opened.settings.entries[n])) throw refused('this entry does not stand alone, such as with an alias of another one: change it by hand')
+      const inSettings = held(opened.settings.entries)
       const others = aside.kept.filter((kept) => kept.name !== name || !inSettings(kept))
       const save = saving(opened, taken.text, opened.settings.entries.toSpliced(n, 1))
       writeAside([...others, { id: randomUUID(), name: name as string, as, since: new Date(now()).toISOString(), ...taken.kept }], aside.before)

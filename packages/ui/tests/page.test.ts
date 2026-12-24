@@ -2078,6 +2078,12 @@ test('the dialog changes to a picked cadence at the minutes of today, after the 
   assert.match(text(at.byId('next').innerHTML), /never elapses <x>/)
   assert.doesNotMatch(at.byId('next').innerHTML, /data-ssave|<x>/)
   refuse = false
+  // What a check shows is brought into sight, with its Save.
+  const brought: unknown[] = []
+  Object.assign(at.byId('next'), { scrollIntoView: (how: unknown) => brought.push(how) })
+  at.press({ scheck: '1' })
+  await at.settle()
+  assert.equal(brought.length, 1)
   for (const [cad, expected] of [['m30', '*-*-* *:05/30:00'], ['h1', '*-*-* *:05:00'], ['h3', '*-*-* 0/3:05:00'], ['daily', '*-*-* 07:45:00'], ['custom', 'Sun 10:00'], ['m15', '*:5/15']] as const) {
     set({ cad, time: '07:45', expr: ' Sun 10:00 ' })
     at.press({ scheck: '1' })
@@ -2141,4 +2147,78 @@ test('the dialog pauses at once and deletes after a second press; a row takes up
   await at.settle()
   assert.match(text(at.byId('swhy').textContent), /Not done: the name has an entry again\./)
   assert.equal(at.dialog().open, true)
+})
+
+test('the line of a saved press goes once a later read shows what the Host took over or why it refused', async () => {
+  const saved = /Saved\. The Host takes it over within seconds\./
+  const view = scheduled()
+  const at = await page(view, { schedule: async (body) => ({ status: 200, body: body.do === 'check' ? { times: [AT] } : {} }) })
+  const shown = () => text(at.byId('view').innerHTML)
+  const read = async () => { at.press({ now: '1' }); await at.settle() }
+  const press = async (data: Record<string, string>) => { at.press({ sch: 'often' }); at.press(data); await at.settle() }
+  const [one] = view.schedules
+  const names = (...list: string[]) => { view.schedules = list.map((name) => ({ ...one!, name })) }
+  at('#research')
+  // A pause: until the Host no longer lists the Schedule, however often it is read.
+  names('often')
+  await press({ spause: '1' })
+  view.at = '2026-01-15T09:01:00.000Z'
+  await read()
+  assert.match(shown(), saved)
+  names()
+  await read()
+  assert.doesNotMatch(shown(), saved)
+  // A restore: until the Host lists it.
+  at.press({ sback: 'i1' })
+  await at.settle()
+  await read()
+  assert.match(shown(), saved)
+  names('resting')
+  await read()
+  assert.doesNotMatch(shown(), saved)
+  // A refusal that was there before the press says nothing of it; a new one does.
+  view.host.problems = ['an edit of the settings was refused: an old one']
+  await read()
+  names('often')
+  await press({ spause: '1' })
+  await read()
+  assert.match(shown(), saved)
+  view.host.problems = ['an edit of the settings was refused: the new one']
+  await read()
+  assert.doesNotMatch(shown(), saved)
+  assert.match(shown(), /the new one/)
+  // A change shows in nothing that the Host says, so a second read of System after it, with no refusal, is the sign.
+  at.press({ sch: 'often' })
+  at.press({ sedit: '1' })
+  for (const [id, value] of Object.entries({ cad: 'h3', time: '', reports: '4' })) at.byId(id).value = value
+  at.press({ scheck: '1' })
+  await at.settle()
+  at.press({ ssave: '1' })
+  await at.settle()
+  await read()
+  assert.match(shown(), saved)
+  view.at = '2026-01-15T09:02:00.000Z'
+  await read()
+  assert.doesNotMatch(shown(), saved)
+})
+
+test('a "Not done" goes with the next press, in the page and in the dialog', async () => {
+  const at = await page(scheduled(), { schedule: async () => ({ status: 422, body: { refused: 'the settings file changed' } }) })
+  at('#research')
+  at.press({ sback: 'i1' })
+  await at.settle()
+  assert.match(text(at.byId('view').innerHTML), /Not done/)
+  at.press({ sch: 'often' })
+  assert.doesNotMatch(text(at.byId('view').innerHTML), /Not done/)
+  at.press({ spause: '1' })
+  await at.settle()
+  assert.match(at.byId('swhy').textContent, /Not done/)
+  at.press({ sedit: '1' })
+  assert.equal(at.byId('swhy').textContent, '')
+})
+
+test('under a finger or in a narrow window the buttons and fields of the dialog of a Schedule are large', () => {
+  const style = /<style>([\s\S]*?)<\/style>/.exec(readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8'))![1]!
+  // Without `:has`, which drops the whole rule in a browser that does not know it.
+  assert.ok(style.includes('@media(pointer:coarse),(max-width:500px){#sact button,#sact input,#sact select,#sact~.end2 button{min-height:44px;font-size:1rem}}'))
 })

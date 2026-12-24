@@ -259,9 +259,10 @@ test('a change of the row that cannot be applied leaves the page of the config b
 test('a Schedule paused, changed and taken up again on the page is so in the running Host, with no restart', { timeout: 120_000, skip: process.platform !== 'linux' && 'a page on a port writes on Linux alone' }, async (t) => {
   const { home, env } = site(t)
   const port = await freePort()
+  const { serve: served } = standIn(t, home)
   // Without a Question, a Firing admits nothing and says so, which shows that it was made.
   writeFileSync(join(home, 'cordis.patch.yml'), `- id: ui
-  config: { port: ${port}, allow: ${LOGIN}, schedules: true }
+  config: { port: ${port}, allow: ${LOGIN}, schedules: true, serve: ${JSON.stringify(served)} }
 - id: schedule
   config:
     schedules:

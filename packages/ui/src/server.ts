@@ -1,9 +1,10 @@
 /**
- * The server of the dashboard: the page and the view it shows. It has no route of its own that changes System, and keeps
- * the last good view in memory. It writes in two cases, and takes both only with a login to allow and a Unix socket or, on
+ * The server of the dashboard: the page and the view it shows. It asks System for no change, and keeps
+ * the last good view in memory. It writes in three cases, and takes both only with a login to allow and a Unix socket or, on
  * Linux, a port: with a login to allow, a port there answers only connections of the page's own user. It writes the label
  * of an Account in the operator's names file, when it has that file; and it starts the command that reads and merges a
- * pull request, when it was given one. `bin/ui.ts` gives it one on a port only for the row, which does so with `serve`
+ * pull request, when it was given one; and it edits the Schedules in the settings file of its Host home, when it was given
+ * them. `bin/ui.ts` gives it either of these two on a port only for the row, which does so with `serve`
  * alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
  * to allow.
  */
@@ -54,15 +55,21 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   let error: string | undefined
   let began: number | undefined
   let reading: Promise<void> | undefined
+  /** The writes of the settings so far, and how many there were when the read under way began. */
+  let writes = 0
+  let readingAfter = 0
   const view = async (refresh: boolean): Promise<Partial<View> & { error?: string }> => {
     const at = now()
     // A time before that of the last read says that the clock was set back: how long ago it was is not known.
     const past = (since: number, ms: number) => at < since || at - since >= ms
+    // A read that began before a write does not show it, so another follows.
+    if (reading && readingAfter !== writes) await reading
     const wanted = refresh || !good || past(good.began, STALE_MS)
     if (!reading && wanted && (began === undefined || past(began, FLOOR_MS))) {
       began = at
+      const after = (readingAfter = writes)
       reading = read(open(), readMs, names)
-        .then((view) => { good = { view, began: at }; error = undefined }, (failure: Error) => { error = failure.message })
+        .then((view) => { good = { view, began: after === writes ? at : -Infinity }; error = undefined }, (failure: Error) => { error = failure.message })
         .finally(() => (reading = undefined))
     }
     await reading
@@ -98,9 +105,9 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
       return { failed: (failure as Error).message }
     }
   }
-  /** The Accounts of the last good view. */
   // After a write of the settings the next ask reads System again, however soon.
-  const written = () => { began = undefined; if (good) good.began = -Infinity }
+  const written = () => { writes++; began = undefined; if (good) good.began = -Infinity }
+  /** The Accounts of the last good view. */
   return Object.assign(view, { accounts: () => good?.view.accounts, item, failed, written })
 }
 

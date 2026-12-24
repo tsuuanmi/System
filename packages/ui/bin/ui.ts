@@ -10,6 +10,7 @@
  * `--approve` needs `--socket` and `--allow`: by hand, the address of a port can stay when the page has ended, and another
  * user of the machine then serve a page of the same origin. `SYSTEM_UI_APPROVE` is read only with a channel, and with a
  * port it needs Linux; the row gives it only with `serve`.
+ * `--schedules` needs `--socket` and `--allow` in the same way; on a port it is taken only with a channel.
  */
 import type { AddressInfo } from 'node:net'
 import { resolve } from 'node:path'
@@ -58,6 +59,8 @@ function options(argv: string[]): { schedules?: boolean; port: number; socket?: 
     // Over another machine's command the settings file is not there, and without a login nothing is written.
     if (values.schedules && allow === undefined) throw new Error('--schedules needs --allow')
     if (values.schedules && command) throw new Error('--schedules edits the settings of this machine, so it takes no command after --')
+    // As for `--approve`. The row, which has a channel, gives it on a port only with `serve`, whose address goes with the page.
+    if (values.schedules && socket === undefined && !process.send) throw new Error('--schedules needs --socket and --allow: the address of a port can stay when the page has ended, for another user to serve')
     return { ...(values.schedules ? { schedules: true } : {}), port: Number(port), ...(socket === undefined ? {} : { socket: resolve(socket) }), ...(allow === undefined ? {} : { allow }), ...(names === undefined ? {} : { names }), ...(approve ? { approve } : {}), ...(command ? { command: command as [string, ...string[]] } : {}) }
   } catch (error) {
     process.stderr.write(`ui: ${(error as Error).message}\nusage: node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--approve <file>] [--schedules] [-- <command> ...]\n`)

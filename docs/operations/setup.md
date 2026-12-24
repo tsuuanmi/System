@@ -1521,7 +1521,8 @@ To put labels and emails on Accounts, edit `~/.system/ui/names.json`
 ([format](../../packages/ui/README.md#names-of-accounts)).
 
 To change, pause and delete [Schedules on the page](../../packages/ui/README.md#change-the-schedules-on-the-page),
-add `schedules: true` beside `allow`. Whoever the page answers can then edit them. A paused or
+add `schedules: true` beside `allow` and `serve`: it needs `serve`, as `approve` does, so that the address
+goes when the page goes ([why](../../packages/ui/README.md#what-can-still-reach-it)). Whoever the page answers can then edit them. A paused or
 deleted entry is kept in `~/.system/ui/schedules-aside.yml`; a backup does not copy it.
 
 **Turn it off.** With a proxy of your own (below), turn its address off first. Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,

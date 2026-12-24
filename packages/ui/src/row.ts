@@ -90,6 +90,8 @@ export function rowConfig(raw: unknown): Config | undefined {
   const { schedules = false } = config
   if (typeof schedules !== 'boolean') throw refuse('schedules is true or false')
   if (schedules && allow === undefined) throw refuse('schedules needs allow')
+  // For the reason of `approve`.
+  if (schedules && serve === undefined) throw refuse('schedules needs serve, with which the address goes when the page goes')
   if (port === undefined && allow === undefined && serve === undefined) return undefined
   if (serve === undefined && (port === undefined || allow === undefined)) throw refuse('give both port and allow, or neither')
   if (allow === undefined) throw refuse('serve needs allow')

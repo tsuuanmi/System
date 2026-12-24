@@ -73,7 +73,8 @@ or those of several Topics, in order, for one Project, through the same admissio
         reports: 4
 ```
 
-With `schedules: true` of the row `ui`, the operator can also
+With `schedules: true` of the row `ui`, which needs its `serve`
+([why](../../packages/ui/README.md#what-can-still-reach-it)), the operator can also
 [change, pause, delete and put back](../../packages/ui/README.md#change-the-schedules-on-the-page)
 these entries on the dashboard, without a terminal. It edits only the entry asked for, so hand
 edits and the page work on the same file. A paused or deleted entry is not in this list: it is kept

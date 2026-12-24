@@ -22,7 +22,7 @@ release beside the Host, so a new release brings its new page. The
 | `port` | The port of 127.0.0.1, from 1 to 65535; one below the first that your user can take is refused. With `serve` it may be left out, and the system then gives a free one at each start, so that nobody can wait on it. |
 | `allow` | The one Tailscale login that is answered. |
 | `names` | The [names file](#names-of-accounts), a path from the Host home; default `ui/names.json`. A path that begins with `~` is refused: no shell reads it. |
-| `schedules` | `true` lets the page [change, pause and delete the Schedules](#change-the-schedules-on-the-page); default `false`. It needs `allow`. |
+| `schedules` | `true` lets the page [change, pause and delete the Schedules](#change-the-schedules-on-the-page); default `false`. It needs `allow` and `serve`, [with which the address goes when the page goes](#what-can-still-reach-it). |
 | `serve` | Has the row give the page its address, with [`tailscale serve`](#the-address-of-the-row). |
 | `serve.https` | The port of the address, such as 8443. |
 | `serve.command` | `tailscale` and its options, as a list; default `[tailscale]`. |
@@ -31,7 +31,7 @@ release beside the Host, so a new release brings its new page. The
 | `approve.checkout` | The full path of the checkout that [`bin/approve.ts`](#merge-what-the-operator-approved) acts in; its `origin` is to name the same repository. |
 
 Without `port`, `allow`, `serve` and `approve` the row starts nothing. Else it needs `allow`, and `port` or
-`serve`; with `approve` it needs `serve`. A config that does not fit, or has a setting the row does
+`serve`; with `approve` or `schedules` it needs `serve`. A config that does not fit, or has a setting the row does
 not know, is wrong: the reason is given without the values, a Host does not boot with it, and a running Host that reads it from
 `cordis.patch.yml` keeps the page it has and says the reason in `host.status`. A change that fits
 is applied by the running Host.
@@ -111,7 +111,8 @@ node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--n
 It prints its address, `ui: http://127.0.0.1:<port>/`, and listens on `127.0.0.1` alone.
 The port is 8787 unless `--port` says otherwise; `--port 0` takes a free one. With
 [`--socket`](#over-a-socket) it listens on a Unix socket in place of a port. It runs
-until it is stopped.
+until it is stopped. `--approve` and `--schedules` need `--socket` and `--allow`
+([why](#what-can-still-reach-it)).
 
 ### On the Host's machine
 
@@ -294,7 +295,8 @@ halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
 
 ## Change the Schedules on the page
 
-With the setting `schedules: true` of the row, or `--schedules` by hand, Research shows each
+With the setting `schedules: true` of [the row](#the-row-of-the-host), which needs `serve`, or `--schedules` with
+`--socket` and `--allow` by hand, Research shows each
 Schedule's cadence (`every 15 minutes`, `every 5 hours`, `daily at 08:00`, else the `at` as it is
 written; a step of hours counts from the start of each day), and the dialog of a Schedule has:
 
@@ -313,7 +315,8 @@ again or put back has the Host's [rules of one added again](../schedule/README.m
 when its stored due time has passed, it fires once at once. A Work that runs when its Schedule is
 paused goes on. The Question files and the state file in `<Host home>/schedules/` are not touched.
 
-`--schedules` needs `--allow`, and takes no command after `--`: the page edits the files of its own
+`--schedules` needs `--socket` and `--allow`, as `--approve` does and for
+[the same reason](#what-can-still-reach-it), and takes no command after `--`: the page edits the files of its own
 `SYSTEM_HOME`. A write is a `POST /schedule` that needs all that a
 [save of a label](#save-a-label-on-the-page) needs, so a port writes on Linux alone; elsewhere the
 page over a port shows the cadences and has no button. Without the setting every such request is
@@ -325,7 +328,10 @@ mode, and a link stays a link. Nothing is written, and the page says why without
 when the file does not hold one row `schedule` with a list of `schedules`, when it changed since it
 was read, when the change cannot be made to that entry alone (such as one that another entry
 refers to by an anchor), when `at` never elapses or is not valid, or when the Host would not take
-the `reports` (2 to 100, of a `research` Schedule alone). An entry that is put back is as it was kept; should
+the `reports` (2 to 100, of a `research` Schedule alone). Nor is it when an entry to be kept does not stand alone,
+such as with an alias of another, when an empty list holds a comment inside its brackets, or when a
+file that would be made is a link to nothing. Taking `reports` out removes its
+line with the comment on it; where it is the first field, the comments behind it stay. An entry that is put back is as it was kept; should
 the Host refuse it, the page shows the Host's reason. Pausing, deleting and putting back need the list written as lines that begin with `- `.
 An edit by another program in the instant between the last look and the replacement is lost.
 
@@ -337,8 +343,13 @@ one of the settings is not shown. A name that has an entry again is not overwrit
 again" or "Put back". [`host backup`](../host/README.md#backup) does not copy the file, and a file
 over 1 MiB is not written; remove records from it by hand if it gets there.
 
-After a write the page says that the Host takes it over within seconds and reads System again. When
-the Host refused the settings, Research shows the Host's reason.
+After a write the page says that the Host takes it over within seconds and reads System again. The
+line goes once a read shows it: the Schedule is gone from what the Host lists, or is listed again, or
+the Host says a new reason for refusing the settings. Nothing the Host says shows a changed `at` or
+`reports`, so for a change a second read of System after it, with no such reason, ends the line. When
+the Host refused the settings, Research shows the Host's reason. "Not done" and its reason go with the
+next press of a button. On a touch screen or a narrow window the buttons and fields of the dialog are
+at least 44 px high.
 
 ## Approve a merge on the page
 
@@ -451,8 +462,8 @@ over the socket or the guarded port, the page's own `Origin` and the token of th
 
 Another user of the machine who listens on a port after the page can serve a page of the same
 origin, whose script, or service worker, lives on when the real page is back, takes its token and
-merges. So the row approves only with [`serve`](#the-address-of-the-row), and a page run by hand
-only over a socket. With `serve` this is left: the moment between the end of the page and the end of
+merges, or edits the Schedules. So the row approves and edits only with
+[`serve`](#the-address-of-the-row), and a page run by hand only over a socket. With `serve` this is left: the moment between the end of the page and the end of
 the command, and the two cases in which [the command stays](#the-address-of-the-row), a kill of its
 guard and the Host together and a program that leaves the group. `serve` does nothing to a proxy of
 your own to the same port, such as one made with `--bg`: turn it off.
