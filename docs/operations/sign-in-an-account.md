@@ -1,24 +1,26 @@
 ---
-name: account-login
-description: Use when asked to add an Account or to sign one in again - a new login, an Account that shows `signed-out` or a website login that ended - for Claude Code, Codex, Antigravity, Gemini, ChatGPT, DeepSeek, Kimi or Muse. Guides the operator through it, step by step, and links the documents that hold the commands.
+type: operations
+status: active
+summary: Add an Account or sign one in again, step by step - which section holds each kind's commands, who does each step and when to stop.
+related: [operations/setup]
 ---
 
 # Sign in an Account
 
-The documents own the commands. The operator signs in; no login value is ever
-shown, typed on a command line or put in a chat. [AGENTS.md](../../../AGENTS.md)
-wins where this skill disagrees.
+For a new login, an Account that shows `signed-out` or a website login that ended. The
+operator signs in; no login value is ever shown, typed on a command line or put in a
+chat.
 
 | Kind | How to sign in |
 | --- | --- |
-| Claude Code | [Add an Account](../../../docs/operations/setup.md#add-an-account) |
-| Codex | [A Codex Account](../../../docs/operations/setup.md#a-codex-account) |
-| Antigravity | [Sign in to the Antigravity CLI](../../../docs/operations/setup.md#sign-in-to-the-antigravity-cli) |
-| Gemini | [Website credential](../../../packages/website/README.md#website-credential) |
-| ChatGPT | [Website credential](../../../packages/website/README.md#website-credential), with its `userAgent` |
-| DeepSeek | [DeepSeek](../../../packages/website/README.md#deepseek) |
-| Kimi | [Kimi](../../../packages/website/README.md#kimi) |
-| Muse | [A Muse Account](../../../docs/operations/setup.md#a-muse-account) |
+| Claude Code | [Add an Account](setup.md#add-an-account) |
+| Codex | [A Codex Account](setup.md#a-codex-account) |
+| Antigravity | [Sign in to the Antigravity CLI](setup.md#sign-in-to-the-antigravity-cli) |
+| Gemini | [Website credential](../../packages/website/README.md#website-credential) |
+| ChatGPT | [Website credential](../../packages/website/README.md#website-credential), with its `userAgent` |
+| DeepSeek | [DeepSeek](../../packages/website/README.md#deepseek) |
+| Kimi | [Kimi](../../packages/website/README.md#kimi) |
+| Muse | [A Muse Account](setup.md#a-muse-account) |
 
 ## Steps
 
@@ -26,9 +28,9 @@ For Antigravity, which has no Account number, do steps 1 and 3, then ask whether
 it is signed in, as its section says.
 
 1. **Which Account.** The Coordinator asks, the operator answers: the kind, new or
-   again, the number and the email. The [numbers](../../../docs/operations/setup.md#add-an-account)
+   again, the number and the email. The [numbers](setup.md#add-an-account)
    say which number. To sign in again,
-   [`account list`](../../../packages/website/README.md#which-login-an-account-holds)
+   [`account list`](../../packages/website/README.md#which-login-an-account-holds)
    names a website Account's email.
 2. **Prepare.** The Coordinator reads the kind's section and tells the operator what
    it needs first, such as a Codex setting or muse-cli.
@@ -36,21 +38,21 @@ it is signed in, as its section says.
    `claude setup-token` in their own terminal, the Codex and Antigravity CLIs on the
    machine that keeps the login. For Codex, go on at step 5.
 4. **Send** (Claude Code and websites). The Coordinator gives the operator the
-   [command](../../../docs/operations/setup.md#send-a-login-to-the-hosts-machine)
+   [command](setup.md#send-a-login-to-the-hosts-machine)
    for this Account; the operator runs it and says the count.
 5. **One login, one Account.** For Muse the Coordinator
-   [compares](../../../packages/website/README.md#two-accounts-with-one-login)
+   [compares](../../packages/website/README.md#two-accounts-with-one-login)
    before storing; for Kimi it asks the operator for the email, and for Claude Code
    and Codex which login it is.
 6. **Store and list.** The Coordinator
-   [stores](../../../docs/operations/setup.md#send-a-login-to-the-hosts-machine) a
+   [stores](setup.md#send-a-login-to-the-hosts-machine) a
    sent login (the operator, where the client may not read the file) and lists a new
    Account as its section says.
 7. **Look.** The Coordinator reads `worker list` and, for a website, `account list`,
    which also
-   [finds a shared login](../../../packages/website/README.md#two-accounts-with-one-login).
+   [finds a shared login](../../packages/website/README.md#two-accounts-with-one-login).
 8. **Delete the login file.** The Coordinator, once the Account is seen to work
-   ([when](../../../docs/operations/setup.md#send-a-login-to-the-hosts-machine)).
+   ([when](setup.md#send-a-login-to-the-hosts-machine)).
 
 ## Stop and tell the operator
 

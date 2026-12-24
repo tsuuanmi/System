@@ -78,7 +78,7 @@ what is out of scope.
 **Research.** Settle the end first, and ask for it only when neither their words nor the notes say it: a direction ends in something that is put to use, such as a decision, a pipeline or
 a workflow, and `decides` names it. `evidence` says what would change their mind, `context` what they already know or
 have ruled out. A direction to follow over time is a Schedule: it changes the
-Host's settings, so ask the operator first. `.agents/skills/schedule-questions/SKILL.md` says how to write its Questions,
+Host's settings, so ask the operator first. `.agents/skills/research/schedules.md` says how to write its Questions,
 and each later steer from them changes those. When a result is to be built, begin again at step 1 with their first words,
 and name the research Works in the `context` of the development Task.
 
