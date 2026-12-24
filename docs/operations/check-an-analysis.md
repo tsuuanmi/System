@@ -30,8 +30,8 @@ candidate: the command is the candidate's own code.
   default, the command can move the base ref, and the next Check then takes the candidate's
   script and compares with the candidate's manifest.
 - Data of persons is out of scope: do not use it on such data.
-- It pins what the manifest lists and nothing else. A file of the repository that differs
-  from the base branch and is not listed is named in the report and does not fail the Check.
+- It pins what the manifest lists and nothing else. A file of the repository that the
+  candidate changed and did not list is named in the report and does not fail the Check.
   A file outside git and a program the manifest leaves out can change unseen.
 - Committed Python bytecode is not used, unless the command runs Python with `-I` or `-E`,
   which ignore the setting for it.
@@ -82,7 +82,7 @@ Every field is required, and another field is refused. A hash is what `sha256sum
 | `seed` | An integer, or `null`. The command reads it from `ANALYSIS_SEED`. |
 | `code`, `inputs`, `parameters` | Each file with its hash. `code` names at least one; the others may be `{}`. A path is relative to the root, or absolute for a file outside git. |
 | `lock` or `container` | The environment, one of the two: lock files with their hashes, or an image as `name@sha256:<digest>` that an argument of `command` holds. |
-| `outputs` | At least one file the command writes, inside the checkout, its path in normal form (`results/a`, not `./results/a` or `x/../results/a`). |
+| `outputs` | At least one file the command writes, inside the checkout, its path in normal form (`results/a`, not `./results/a` or `x/../results/a`) and not a directory. |
 
 An output has one of two comparisons:
 
@@ -103,12 +103,16 @@ An output has one of two comparisons:
    empty directory.
 4. It hashes every pinned file again; one the command changed fails the run. It prints one
    line for each output: `same`, `within tolerance`, `DIFFERS` or `MISSING`. Any of the
-   last two exits 1.
-5. It ends stdout with its report, which the Check keeps however long the output is:
-   - how the manifest differs from the one on the base branch: a changed command, each
+   last two exits 1. The `same` and `within tolerance` lines come first; the `MISSING`,
+   `DIFFERS` and `CHANGED` lines follow them, up to 20, then their count.
+5. It ends stdout with its report, which the Check keeps however long the output is. The
+   report compares with the commit where the branch left the base branch (their
+   `git merge-base`), so what the base branch changed later is not in it; a base branch
+   without a common commit is refused. It holds:
+   - how the manifest differs from the one at that commit: a changed command, each
      changed or added tolerance (up to 40, then their count) and the number of other
      changes. A difference alone does not fail the Check.
-   - the files that differ from the base branch and are not in the manifest, such as an
+   - the files that differ from that commit and are not in the manifest, such as an
      added module or a kept intermediate result: up to 20 names, then the count of the rest.
 
-The recorded files and the base branch's manifest are read before the command starts.
+The recorded files and the manifest at that commit are read before the command starts.

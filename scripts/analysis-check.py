@@ -19,8 +19,9 @@ FIELDS = ("command", "seed", "code", "inputs", "parameters", "lock", "container"
 PINNED = ("code", "inputs", "parameters", "lock")
 # A number that touches no letter, digit or second point: `plate12` and `1.2.3` are text, a full stop is not.
 NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?(?!\w|\.\w)")
-# How many tolerances and unlisted files the report names: it stays within the end of the output that a Check keeps.
-TOLERANCES, UNLISTED = 40, 20
+# How many failures after the run, and how many tolerances and unlisted files in the report, are named: all of it stays
+# within the end of the output that a Check keeps.
+FAILURES, TOLERANCES, UNLISTED = 20, 40, 20
 
 
 class Refused(Exception):
@@ -79,6 +80,7 @@ def validate(manifest):
         target = place(path)
         require(not os.path.isabs(path) and target != root and os.path.commonpath([root, target]) == root, "output %s is outside the checkout" % path)
         require(target not in pinned, "%s is both a pinned file and an output" % path)
+        require(not os.path.isdir(path), "output %s is a directory" % path)
         require(isinstance(how, dict) and "sha256" in how, "output %s needs a sha256" % path)
         if set(how) == {"sha256"}:
             continue
@@ -90,19 +92,16 @@ def validate(manifest):
 
 
 def unpinned(manifest):
-    """Whether a pinned file is missing or changed, after naming each."""
-    failed = False
+    """A line for each pinned file that is missing or changed."""
+    lines = []
     files = [(field, path, value) for field in PINNED for path, value in manifest.get(field, {}).items()]
     files += [("expected", how["expected"], how["sha256"]) for how in manifest["outputs"].values() if "expected" in how]
     for field, path, value in files:
         if not os.path.isfile(path):
-            print("MISSING: %s (%s)" % (path, field))
+            lines.append("MISSING: %s (%s)" % (path, field))
         elif digest(path) != value:
-            print("CHANGED: %s (%s: its sha256 is not the manifest's)" % (path, field))
-        else:
-            continue
-        failed = True
-    return failed
+            lines.append("CHANGED: %s (%s: its sha256 is not the manifest's)" % (path, field))
+    return lines
 
 
 def difference(recorded, got, rtol, atol):
@@ -124,7 +123,9 @@ def difference(recorded, got, rtol, atol):
 
 def run(manifest):
     validate(manifest)
-    if unpinned(manifest):
+    broken = unpinned(manifest)
+    if broken:
+        print("\n".join(broken))
         return 1
     outputs = manifest["outputs"]
     # Read before the command runs, which may write these files.
@@ -142,27 +143,36 @@ def run(manifest):
         env["PYTHONPYCACHEPREFIX"] = cache
         # To stderr: stdout is this script's, and ends with its report.
         code = subprocess.run(manifest["command"], env=env, stdout=2).returncode
-    failed = unpinned(manifest)
+    failures = unpinned(manifest)
     if code != 0:
         print("FAILED: the command exited %d" % code)
+        report_failures(failures)
         return 1
     for path, how in outputs.items():
         if not os.path.isfile(path):
-            print("MISSING: %s (the command did not write it)" % path)
-            failed = True
+            failures.append("MISSING: %s (the command did not write it)" % path)
         elif "expected" not in how:
-            same = digest(path) == how["sha256"]
-            print("%s: %s (exact sha256)" % ("same" if same else "DIFFERS", path))
-            failed = failed or not same
+            if digest(path) == how["sha256"]:
+                print("same: %s (exact sha256)" % path)
+            else:
+                failures.append("DIFFERS: %s (exact sha256)" % path)
         else:
             rtol, atol = how.get("rtol", 0), how.get("atol", 0)
             why, numbers = difference(recorded[path], read(path), rtol, atol)
             if why is None:
                 print("within tolerance: %s (%d numbers, rtol %r, atol %r)" % (path, numbers, rtol, atol))
             else:
-                print("DIFFERS: %s (%s; rtol %r, atol %r)" % (path, why, rtol, atol))
-                failed = True
-    return 1 if failed else 0
+                failures.append("DIFFERS: %s (%s; rtol %r, atol %r)" % (path, why, rtol, atol))
+    report_failures(failures)
+    return 1 if failures else 0
+
+
+def report_failures(failures):
+    """After what passed, so that the end of the output, which a Check keeps, holds what failed."""
+    for line in failures[:FAILURES]:
+        print(line)
+    if len(failures) > FAILURES:
+        print("  and %d more failures" % (len(failures) - FAILURES))
 
 
 def git(*args):
@@ -255,7 +265,12 @@ def main(argv):
         manifest = json.loads(read(path))
         found = git("rev-parse", "--verify", "--quiet", base + "^{commit}")
         require(found.returncode == 0, "there is no base branch %s here" % base)
-        commit = found.stdout.decode().strip()
+        tip = found.stdout.decode().strip()
+        # What the base branch changed since the branch left it is not the candidate's.
+        fork = git("merge-base", tip, "HEAD")
+        require(fork.returncode == 0, "the base branch %s and HEAD have no common commit" % base)
+        commit = fork.stdout.decode().strip()
+        since = base if commit == tip else base + " where the branch left it"
         # Read before the command runs, which may move the ref and write files.
         shown = git("show", "%s:./%s" % (commit, path))
         named = {place(name) for name in [path, *listed(manifest)]}
@@ -269,8 +284,8 @@ def main(argv):
         print("REFUSED: %s" % error)
         status = 1
     # Last, so that it is in the end of the output, which a Check keeps.
-    report(manifest, shown.stdout if shown.returncode == 0 else None, base)
-    report_unlisted(unlisted, base)
+    report(manifest, shown.stdout if shown.returncode == 0 else None, since)
+    report_unlisted(unlisted, since)
     return status
 
 

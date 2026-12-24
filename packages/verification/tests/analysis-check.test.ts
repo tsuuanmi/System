@@ -20,7 +20,7 @@ before(async () => {
 })
 after(() => tree.dispose())
 
-const sha = (text: string) => createHash('sha256').update(text).digest('hex')
+const sha = (text: string | Buffer) => createHash('sha256').update(text).digest('hex')
 
 /** The analysis: reads its input and parameter, writes a table and a fit, and leaves `ran` behind. */
 const ANALYSIS = `import os, sys
@@ -57,13 +57,14 @@ function project(input = 'data.txt') {
 }
 
 /** Commits `files`, then runs the script of this repository on the working tree with `changes` written over it. */
-async function rerun(t: TestContext, changes: Record<string, string> = {}, base = BASE, prepare?: (repository: string) => void) {
+async function rerun(t: TestContext, changes: Record<string, string | Buffer> = {}, base = BASE, prepare?: (repository: string) => unknown) {
   const { files } = project()
   const { repository } = await makeRepo(t, files)
-  prepare?.(repository)
+  await prepare?.(repository)
   for (const [path, content] of Object.entries(changes)) writeFileSync(join(repository, path), content)
   const result = spawnSync('python3', ['-I', join(root, 'scripts/analysis-check.py'), 'analysis.json', base], { cwd: repository, encoding: 'utf8', timeout: 60_000 })
-  return { status: result.status, out: result.stdout + result.stderr, stdout: result.stdout, ran: existsSync(join(repository, 'ran')) }
+  const there = (path: string) => existsSync(join(repository, path))
+  return { status: result.status, out: result.stdout + result.stderr, stdout: result.stdout, ran: there('ran'), kept: there('table.csv') }
 }
 /** The manifest of `project` with `edit` applied, as the text of its file. */
 function edited(edit: (manifest: ReturnType<typeof project>['manifest']) => void): string {
@@ -137,11 +138,18 @@ test('an output path that is not in its normal form, or leads through a link out
     ['new/../out.txt', /new\/\.\.\/out\.txt is not in its normal form/],
     ['link/../victim', /link\/\.\.\/victim is not in its normal form/],
     ['link/victim', /link\/victim is outside the checkout/],
+    ['.', /output \. is a directory/],
+    ['..', /output \.\. is a directory/],
+    ['made', /output made is a directory/],
   ]
   for (const [path, reason] of cases) {
     const manifest = edited((m) => Object.assign(m.outputs, { [path]: { sha256: sha('kept\n') } }))
-    const { status, out, ran } = await rerun(t, { 'analysis.json': manifest }, BASE, (repository) => symlinkSync(join(outside, path === 'link/victim' ? '.' : 'sub'), join(repository, 'link')))
-    assert.deepEqual([status, ran], [1, false], out)
+    const { status, out, ran, kept } = await rerun(t, { 'analysis.json': manifest }, BASE, (repository) => {
+      symlinkSync(join(outside, path === 'link/victim' ? '.' : 'sub'), join(repository, 'link'))
+      mkdirSync(join(repository, 'made'))
+    })
+    // table.csv is an output that stands before the refused one.
+    assert.deepEqual([status, ran, kept], [1, false, true], out)
     assert.match(out, reason)
     assert.equal(readFileSync(join(outside, 'victim'), 'utf8'), 'kept\n')
   }
@@ -190,6 +198,35 @@ test('the command prints to stderr, and stdout ends with a short report however 
     assert.ok(stdout.endsWith(report), stdout.slice(-2000))
     assert.doesNotMatch(stdout, /^printed by the command/m, out.slice(-2000))
   }
+
+  const toleranced = Object.fromEntries(Object.keys(many).map((path) => [path, { expected: 'expected-fit.txt', sha256: sha(FIT), rtol: 0.5 }]))
+  const bounded = await rerun(t, { 'analysis.json': edited((m) => { m.command = command; Object.assign(m.outputs, toleranced) }) })
+  assert.match(bounded.stdout, /\n  command: .*\n(  outputs > added\/output-\d+\.csv > rtol: \(absent\) -> 0\.5\n){40}  and 360 more tolerances\n  other changes: 800\n$/)
+})
+
+test('what failed after the run is named after what passed, just before the report, up to a number', async (t) => {
+  const name = (i: number) => `result-of-the-analysis-${String(i).padStart(3, '0')}.csv`
+  const write = 'for i in range(400): open("result-of-the-analysis-%03d.csv" % i, "w").write("%d\\n" % i)\nopen("scale.txt", "a").write("2")'
+  const manifest = (wrong: (i: number) => boolean) => edited((m) => {
+    m.command = ['python3', '-c', write]
+    // The last one the command does not write.
+    m.outputs = Object.fromEntries(Array.from({ length: 401 }, (_, i) => [name(i), { sha256: sha(wrong(i) ? 'other' : `${i}\n`) }])) as unknown as typeof m.outputs
+  })
+
+  const one = await rerun(t, { 'analysis.json': manifest((i) => i === 0) })
+  assert.equal(one.status, 1, one.out.slice(-2000))
+  // What a Check keeps of a stream.
+  const tail = one.stdout.slice(-16 * 1024)
+  assert.ok(tail.includes([
+    `same: ${name(399)} (exact sha256)`,
+    'CHANGED: scale.txt (parameters: its sha256 is not the manifest\'s)',
+    `DIFFERS: ${name(0)} (exact sha256)`,
+    `MISSING: ${name(400)} (the command did not write it)`,
+    'THE MANIFEST DIFFERS',
+  ].join('\n')), tail.slice(-2000))
+
+  const all = await rerun(t, { 'analysis.json': manifest(() => true) })
+  assert.match(all.stdout, /^CHANGED: scale\.txt .*\n(DIFFERS: .*\n){19}  and 382 more failures\nTHE MANIFEST DIFFERS/)
 })
 
 test('the report names the files that differ from the base branch and are not in the manifest, up to a number', async (t) => {
@@ -199,6 +236,24 @@ test('the report names the files that differ from the base branch and are not in
 
   const many = await rerun(t, Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`kept-${i + 10}`, ''])))
   assert.match(many.stdout, /: 25\n(  kept-\d+\n){20}  and 5 more\n$/)
+})
+
+test('on a branch that is behind, the report holds only what the candidate changed, not what the base branch did since', async (t) => {
+  const { status, out, stdout } = await rerun(t, { 'helper.py': '' }, BASE, async (repository) => {
+    await git(repository, ['checkout', '--quiet', '-b', 'candidate'])
+    await git(repository, ['checkout', '--quiet', 'main'])
+    writeFileSync(join(repository, 'analysis.json'), edited((m) => { m.outputs['fit.txt']!.rtol = 0.5 }))
+    for (let i = 10; i < 40; i++) writeFileSync(join(repository, `base-${i}`), '')
+    await git(repository, ['add', '--all'])
+    await git(repository, ['commit', '--quiet', '-m', 'the base branch moves on'])
+    await git(repository, ['checkout', '--quiet', 'candidate'])
+  })
+  assert.equal(status, 0, out)
+  assert.ok(stdout.endsWith([
+    `manifest: the same as on ${BASE} where the branch left it`,
+    `files that differ from ${BASE} where the branch left it and are not in the manifest, which nothing checks: 1`,
+    '  helper.py\n',
+  ].join('\n')), stdout)
 })
 
 test('a number is compared by its value within rtol or atol, also before a full stop; one too large for a float by its text', async (t) => {
@@ -214,6 +269,13 @@ test('a number is compared by its value within rtol or atol, also before a full 
     const { status, out } = await rerun(t, { 'analysis.json': manifest, 'expected-fit.txt': recorded, 'got.txt': got })
     assert.equal(status, expected, `${recorded} / ${got}: ${out}`)
   }
+
+  // The same bytes on both sides, which are no UTF-8 text.
+  const bytes = Buffer.from([0x6e, 0x20, 0xff])
+  const manifest = edited((m) => { m.command = ['cp', 'expected-fit.txt', 'fit.txt']; m.outputs['fit.txt']!.sha256 = sha(bytes) })
+  const { status, out } = await rerun(t, { 'analysis.json': manifest, 'expected-fit.txt': bytes })
+  assert.equal(status, 1, out)
+  assert.match(out, /^DIFFERS: fit\.txt \(not UTF-8 text; /m)
 })
 
 test('a manifest that differs from the base branch is reported with each changed tolerance; a base that is not there fails', async (t) => {
@@ -226,6 +288,13 @@ test('a manifest that differs from the base branch is reported with each changed
   const unknown = await rerun(t, {}, 'refs/heads/no-such')
   assert.deepEqual([unknown.status, unknown.ran], [1, false], unknown.out)
   assert.match(unknown.out, /refs\/heads\/no-such/)
+
+  const apart = await rerun(t, {}, 'refs/heads/apart', async (repository) => {
+    const commit = await git(repository, ['commit-tree', '-m', 'apart', 'HEAD^{tree}'])
+    await git(repository, ['branch', 'apart', commit.trim()])
+  })
+  assert.deepEqual([apart.status, apart.ran], [1, false], apart.out)
+  assert.match(apart.out, /^REFUSED: .*refs\/heads\/apart/m)
 })
 
 /** The command the document gives, with the base branch of the test's repository. */
