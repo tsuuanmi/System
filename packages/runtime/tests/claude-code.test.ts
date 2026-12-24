@@ -76,8 +76,30 @@ function standIn(t: TestContext, name: 'open' | 'chmod', stand: (real: (...args:
 }
 /** For a test that replaces a call on an open directory: elsewhere the removal goes by names. */
 const HELD_OPEN = { ...BOUND, skip: !existsSync('/proc/self/fd') && 'directories are held open through /proc/self/fd, which is Linux only' }
-/** What the prompt of either kind says of the time limit. */
-const TOLD = (limit: string) => `This Attempt started just now and is stopped after ${limit}, whatever it is doing. Use the time the step needs, its tests included; before the limit, finish what you are on, leave the change or the text coherent and report what remains.`
+/**
+ * Runs the clock fast, a minute for each millisecond or so, and tells when the timer of a limit of `minutes` was last set. The
+ * clock moves only between turns of the event loop, so what is read together with the timer is exact. `stop` brings the real one back.
+ */
+function fastClock(t: TestContext, minutes: number): { started: () => number, stop: () => void } {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const moving = setInterval(() => t.mock.timers.setTime(Date.now() + 60_000), 1)
+  const set = globalThis.setTimeout
+  let started = NaN
+  const mocked = t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms === minutes * 60_000) started = Date.now()
+    return set(act, ms, ...rest)
+  }) as typeof setTimeout)
+  const stop = () => (clearInterval(moving), mocked.mock.restore(), t.mock.timers.reset())
+  t.after(stop)
+  return { started: () => started, stop }
+}
+/** What the prompt of either kind says of the time an Attempt has, for a timer of `minutes` set at `started`. */
+const TOLD = (kind: 'change' | 'text', minutes: number, started: number) => [
+  'Run each command in the foreground and wait for it, within the time limit below, however long it takes while it keeps printing; do not start background jobs or monitors.',
+  `This Attempt is stopped at ${new Date(started + minutes * 60_000).toISOString().slice(0, 16).replace('T', ' ')} UTC, ${minutes} minutes after it started, whatever it is doing; \`date -u\` tells the time now. Use the time the step needs, its tests included; before the limit, finish what you are on, ${kind === 'change'
+    ? 'leave the change coherent and report what remains.'
+    : 'leave the text coherent and write in the text itself what is missing: it then counts as complete, with status "done". With "blocked" only the reason is kept.'}`,
+].join('\n')
 const worktrees = (repo: string) => git(repo, 'worktree', 'list', '--porcelain').split('worktree ').length - 1
 
 test("a successful Attempt returns one commit by System on the base with the CLI's edits, what it used, and leaves nothing behind", BOUND, async (t) => {
@@ -113,6 +135,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   const store = join(scratch(t), 'pnpm-store')
   const secret = join(scratch(t), 'secrets')
   const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku', timeoutMinutes: 45 })
+  const { started } = fastClock(t, 45)
   const shared = sharedDirectory(t)
   // Git makes these two only when they are needed.
   git(repo, 'pack-refs', '--all')
@@ -171,7 +194,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.match(prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(prompt, /unmet.*blocked/)
   assert.match(prompt, /Name a file by its path in the repository\./)
-  assert.ok(prompt.includes(`\n${TOLD('45 minutes')}\n`), 'the Worker is told the time limit of the row')
+  assert.ok(prompt.includes(`\n${TOLD('change', 45, started())}\n`), 'the Worker is told when the time limit of the row stops it')
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
 })
 
@@ -603,11 +626,12 @@ test("an Account signs the CLI in with its own token and config directory, keeps
 
   // A repair goes on in the session of the Attempt that wrote the change while the CLI keeps it, and else starts its own.
   const continues = { attempt: 'w-0/a-1', commit: 'c0ffee' }
+  const { started, stop } = fastClock(t, 60)
   const repair = async (more: Record<string, unknown> = {}) => {
     const { status, usage, log } = await one!.run(await makeRequest(repo, { continues, instructions: `Repair the README.\nFAKE ${JSON.stringify({ out, mode: 'noop', ...more })}` }))
     const { argv, prompt } = seen()
     const value = (flag: string) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined)
-    assert.ok(prompt.includes(TOLD('60 minutes')), 'in an earlier session too, the time is that of the new Attempt')
+    assert.ok(prompt.includes(TOLD('change', 60, started())), 'in an earlier session, and in a turn started again after one was refused, the time is that of the new Attempt')
     assert.equal(status, more.mode === 'exit3' ? 'failed' : 'succeeded')
     assert.equal(log!.includes('resume_target_not_found'), more.refuseResume === true, 'the log tells of the session that was refused')
     return { resumed: value('--resume'), own: value('--session-id'), forked: argv.includes('--fork-session'), told: prompt.includes('git diff c0ffee HEAD'), used: [usage!.inputTokens, usage!.outputTokens, usage!.costUsd] }
@@ -634,6 +658,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual((await repair()).used, [undefined, undefined, undefined], 'figures below what the session used before tell nothing')
   writeFileSync(join(kept, `${anew.own}.jsonl`), '')
   assert.equal((await repair()).own, undefined, 'the CLI refuses a session ID it already keeps')
+  stop()
 
   const limited = await run(one!, { quotaTokens: ['token-one'] })
   assert.deepEqual([limited.status, limited.unavailable], ['failed', 'quota'])
@@ -831,7 +856,7 @@ test('an Attempt goes on from the files cut-off ones left and is one commit on t
       request: await makeRequest(repo, { attempt, ...(kept === undefined ? {} : { kept }) }),
       turn: async ({ request, worktree, limit }) => (act(worktree), { failure: 'out of quota', unavailable: 'quota', prompt: prompt(request, worktree, limit) }),
     })
-    assert.doesNotMatch(result.prompt!, /This Attempt|is stopped after|undefined/, 'an Attempt without a time limit is told of none')
+    assert.doesNotMatch(result.prompt!, /This Attempt|is stopped|limit|undefined/, 'an Attempt without a time limit is told of none')
     return result.change!.commit
   }
   const first = await cutOff('a-1', undefined, (worktree) => {
@@ -1090,6 +1115,7 @@ test('a mistake in the config of the row is refused with the name of the field',
 
 test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', BOUND, async (t) => {
   const { root, worker, instructions, seen } = await setup(t, { sandbox, timeoutMinutes: 30 })
+  const { started } = fastClock(t, 30)
   const shared = sharedDirectory(t)
   const run = (plan: Record<string, unknown>) => worker.run({
     work: 'prose', attempt: 'prose.synthesis.1', step: 'synthesis', produces: 'text',
@@ -1113,7 +1139,7 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   assert.doesNotMatch(observed.prompt, /Check|worktree|commit/i)
   assert.match(observed.prompt, /Markdown/)
   assert.match(observed.prompt, /nothing you write to disk is kept/)
-  assert.ok(observed.prompt.includes(`\n${TOLD('30 minutes')}\n`), 'the Worker is told the time limit of the row')
+  assert.ok(observed.prompt.includes(`\n${TOLD('text', 30, started())}\n`), 'the Worker is told when the time limit of the row stops it, and what to do with an unfinished text')
   assert.equal(result.prompt, observed.prompt)
   const schema = JSON.parse(observed.argv[observed.argv.indexOf('--json-schema') + 1]!)
   assert.deepEqual(schema.required, ['status', 'reason', 'text'])

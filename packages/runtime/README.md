@@ -81,10 +81,13 @@ evidence.
 The Task's fields appear under plain headings in Workflow declaration order,
 with omitted fields absent and criteria listed as `id: requirement`.
 Every Worker is told that a command it runs may write to the system's temporary directory: leave `TMPDIR` as it is.
-The prompt also names the Attempt's time limit, the row's `timeoutMinutes`, counted from the start of this Attempt also
-when the Worker goes on in an earlier session. It says to use the time the step needs, its tests included, and before the limit
-to finish what the Worker is on, leave the change or the text coherent and report what remains. An Attempt that `runAttempt`
-is given without a limit has no such sentence.
+The prompt also names the time at which the Attempt is stopped, in UTC to the minute, and the length of its limit, the row's
+`timeoutMinutes`; `date -u` tells the Worker the time now. The time is the start of this Attempt's timer plus the limit, also
+when the Worker goes on in an earlier session or its turn starts again because that session was refused. A command is waited for
+within that limit. The prompt says to use the time the step needs, its tests included, and before the limit to finish what the
+Worker is on. A change is then left coherent, with a report of what remains. A text is left coherent and says itself what is
+missing, with status `done`, because `blocked` keeps only the reason. An Attempt that `runAttempt` is given without a limit is
+told of none.
 
 For a text step, `<root>/<attempt>/work` is empty, with no git worktree, unless the
 request has a `base` (a step that reads a repository, such as `review`): then it is a

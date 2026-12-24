@@ -14,6 +14,7 @@ import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/wo
 import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
 import { workerReport, type WorkerReport } from '@system/api'
 import { z } from 'zod'
+import type { TimeLimit } from './prompt.ts'
 
 /** Claude Code does not support the draft declaration emitted by zod. */
 function cliSchema(schema: z.ZodType): string {
@@ -57,8 +58,8 @@ export interface TurnContext {
   dir: string
   /** Aborted on a cancel and on the time limit; the turn must then stop what it started. */
   signal: AbortSignal
-  /** The time limit in words, for the prompt; undefined when the Attempt has none. */
-  limit: string | undefined
+  /** The time limit, for the prompt; undefined when the Attempt has none. */
+  limit: TimeLimit | undefined
 }
 
 /** What the adapter found. A `failure` is the one-line reason the turn failed; without one the turn is taken as done. */
@@ -289,7 +290,6 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   let place = placeOf(root, request.attempt)
   let { dir, worktree, env: attemptEnv } = place
   const text = request.produces === 'text'
-  const limit = o.timeoutMs === undefined ? undefined : describe(o.timeoutMs)
   const stopper = new AbortController()
   const forward = () => stopper.abort()
   if (request.signal.aborted) forward()
@@ -335,11 +335,14 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
     let failure: string | undefined
     if (!stopper.signal.aborted) {
-      if (o.timeoutMs !== undefined)
+      let limit: TimeLimit | undefined
+      if (o.timeoutMs !== undefined) {
+        limit = { length: describe(o.timeoutMs), stopsAt: Date.now() + o.timeoutMs }
         timer = setTimeout(() => {
           timedOut = true
           forward()
         }, o.timeoutMs)
+      }
       try {
         outcome = await o.turn({ request, worktree, dir, signal: stopper.signal, limit })
         failure = outcome.failure
@@ -350,7 +353,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       clearTimeout(timer)
     }
     if (request.signal.aborted) return await cancelledTurn()
-    if (timedOut) failure = `attempt timed out after ${limit}`
+    if (timedOut) failure = `attempt timed out after ${describe(o.timeoutMs!)}`
     else if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker is blocked'
     // The time limit says nothing about the Worker's availability, whatever the turn said as it was stopped.
     const away = timedOut || outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }
