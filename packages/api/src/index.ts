@@ -75,7 +75,7 @@ export const attemptView = z
     output: id.optional(),
     /** What the Attempt cost, as the Runtime reported it. Absent when it reported nothing. */
     usage: usage.optional(),
-    /** The model the Runtime passed to its CLI for this Attempt; absent when it passed none. */
+    /** The model this Attempt ran: the name its CLI announced, else the one passed to it; absent when there is neither. */
     model: z.string().optional(),
   })
   .strict()

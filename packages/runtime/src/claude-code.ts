@@ -321,6 +321,23 @@ function readQuota(stdout: string): Quota | undefined {
   return found
 }
 
+/**
+ * The model the CLI says it runs, from its `init` event: the exact name, where `--model` may have been an alias. Absent when
+ * no such event names one, also because the kept output lost it.
+ */
+function readModel(stdout: string): string | undefined {
+  for (const line of stdout.split('\n')) {
+    if (!line.includes('"init"')) continue
+    try {
+      const event = JSON.parse(line)
+      if (event?.type === 'system' && event.subtype === 'init' && typeof event.model === 'string' && event.model) return event.model
+    } catch {
+      continue
+    }
+  }
+  return undefined
+}
+
 /** `stream-json` prints one `result` per turn, so a follow-up turn adds one. */
 function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
   const results: ClaudeResult[] = []
@@ -561,7 +578,8 @@ async function turnOf(
   const durationMs = Date.now() - started
   const parsed = parse(log, request.produces)
   const usage: WorkerResult['usage'] = { ...since(earlier?.used, parsed.usage), durationMs }
-  const kept = { log, prompt: text, usage, ...(model === undefined ? {} : { model }), ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
+  const ran = readModel(log) ?? model
+  const kept = { log, prompt: text, usage, ...(ran === undefined ? {} : { model: ran }), ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`

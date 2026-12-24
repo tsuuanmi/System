@@ -79,7 +79,10 @@ export interface WorkerResult {
   quota?: Quota
   /** What the Runtime reported the Attempt used. A figure it did not report is left out, never guessed. */
   usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number; durationMs?: number }
-  /** The model the Runtime passed to its CLI; absent when it passed none. */
+  /**
+   * The model the Attempt ran: the name its CLI announced, else the one the Runtime passed to it, which may be an alias.
+   * Absent when the CLI announced none and none was passed.
+   */
   model?: string
 }
 

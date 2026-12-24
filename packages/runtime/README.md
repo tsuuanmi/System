@@ -96,8 +96,11 @@ invalid; the controller checks whether it is blank or too large. A `blocked`
 result fails with its reason. The Account, environment, sandbox, usage, Quota
 reading, log and stored prompt are carried as for a change step; Claude Code's
 sandbox settings have git guards for a text step only when it has a `base`.
-Each result carries `model`, the model passed to the CLI (`--model`, `-m`), and
-absent when the CLI chose its own; the Attempt's record holds it. Cancel, time limit and turn
+Each result carries `model`, the model the Attempt ran, and the Attempt's record holds
+it. Claude Code names it in the `init` event of its stream, so an alias passed with
+`--model`, such as `sonnet`, is recorded as the exact name it stood for. Where no `init`
+event names a model, also because the kept output lost it, and for Codex, `model` is what
+was passed (`--model`, `-m`), and absent when the CLI chose its own. Cancel, time limit and turn
 failure have the same order, and the Attempt directory is removed the same way.
 
 ### When a directory cannot be removed
