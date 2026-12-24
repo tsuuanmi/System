@@ -77,7 +77,7 @@ test("the sandbox of the installed codex starts a command with the row's own arg
   /** Runs `script` in the sandbox of the arguments that the stand-in was started with. */
   const sandboxed = async (config: CodexConfig, script: string, cwd = scratch(t), mounts: string[] = []) => {
     const out = join(scratch(t), 'seen.json')
-    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, ...config, accounts: [{ ref: 'codex/2' }] }, { subprocess })
+    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: process.platform !== 'darwin', ...config, accounts: [{ ref: 'codex/2' }] }, { subprocess })
     const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
     assert.equal(result.status, 'succeeded', result.reason)
     const { argv } = JSON.parse(readFileSync(out, 'utf8')) as { argv: string[] }
@@ -89,7 +89,7 @@ test("the sandbox of the installed codex starts a command with the row's own arg
     return { stdout, stderr }
   }
   const read = secrets.map((file) => `cat '${file}'`).join('; ')
-  const hidden = await sandboxed({}, `echo started; ${read}; ls /tmp && echo listed; ls '${program}' && echo program; touch here && echo worktree; touch '${hostHome}/new' && echo home; true`)
+  const hidden = await sandboxed({}, `echo started; ${read}; ls /tmp/ && echo listed; ${process.platform === 'darwin' ? '' : `ls '${program}' && echo program; `}touch here && echo worktree; touch '${hostHome}/new' && echo home; true`)
   assert.equal(hidden.stdout, 'started\nworktree\n', hidden.stderr)
   const reopened = await sandboxed({ allowWrite: [accounts] }, `echo started; ${read}; cat '${accounts}/open.txt'`)
   assert.equal(reopened.stdout, 'started\nopened', reopened.stderr)

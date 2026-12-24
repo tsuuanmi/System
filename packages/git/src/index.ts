@@ -150,10 +150,42 @@ export async function addWorktree(repository: string, path: string, commit: stri
   await git(repository, ['worktree', 'add', '--detach', '--quiet', '--lock', path, commit], env)
 }
 
+/** The longest a call waits for those before it in its repository: they take milliseconds, unless git has many files to delete or hangs. */
+const TURN_MS = 10_000
+/** A backstop for the question where a repository is, which reads two small files. */
+const WHERE_MS = 2_000
+/** The end of the last call asked for in each repository, by its common directory. */
+const turns = new Map<string, Promise<void>>()
+
+/**
+ * Do `run`, which has git read or remove registrations of worktrees, after the calls of this process that came before it
+ * in the same repository. `git worktree remove` and `git worktree list` read every registration, and fail with "failed to
+ * read .../commondir" when another one goes meanwhile. After `TURN_MS` it no longer waits, so one that hangs does not
+ * hold the others. Not inside another turn of the same repository: it would wait for itself.
+ */
+export async function inTurn<T>(repository: string, env: Record<string, string>, run: () => Promise<T>): Promise<T> {
+  // A linked checkout shares the registrations of its repository.
+  const key = await git(repository, ['rev-parse', '--git-common-dir'], env, { timeoutMs: WHERE_MS })
+    .then((directory) => realpathSync(resolvePath(repository, directory.replace(/\n$/, '')))).catch(() => repository)
+  const before = turns.get(key)
+  let end = () => {}
+  const turn = new Promise<void>((done) => { end = done })
+  turns.set(key, turn)
+  let timer: NodeJS.Timeout | undefined
+  try {
+    if (before) await Promise.race([before, new Promise<void>((done) => { timer = setTimeout(done, TURN_MS) })])
+    clearTimeout(timer)
+    return await run()
+  } finally {
+    end()
+    if (turns.get(key) === turn) turns.delete(key)
+  }
+}
+
 /** Whether `path` is registered as a linked worktree of the repository, its directory present or not. The repository's own checkout is not one. */
 export async function hasWorktree(repository: string, path: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<boolean> {
   // The first entry is the repository itself.
-  const [, ...linked] = (await git(repository, ['worktree', 'list', '--porcelain'], env, { signal })).split('\n').filter((line) => line.startsWith('worktree '))
+  const [, ...linked] = (await inTurn(repository, env, () => git(repository, ['worktree', 'list', '--porcelain'], env, { signal }))).split('\n').filter((line) => line.startsWith('worktree '))
   return linked.includes(`worktree ${path}`)
 }
 
@@ -163,7 +195,7 @@ export async function hasWorktree(repository: string, path: string, env: Record<
  * may no longer be our worktree.
  */
 export async function removeWorktree(repository: string, path: string, env: Record<string, string> = {}): Promise<void> {
-  await git(repository, ['worktree', 'remove', '--force', '--force', path], env).catch(() => undefined)
+  await inTurn(repository, env, () => git(repository, ['worktree', 'remove', '--force', '--force', path], env)).catch(() => undefined)
 }
 
 /** Longer than any path git writes into such a file; a Worker can leave one of any size. */

@@ -11,7 +11,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, pin, removeWorktree, resolve, worktreeGitDirectory } from '@system/git'
 import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/work'
-import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
+import { ATTEMPT_ENV, inNamespace, settleAttempt, type Profile } from '@system/work/processes'
 import { workerReport, type WorkerReport } from '@system/api'
 import { z } from 'zod'
 import type { TimeLimit } from './prompt.ts'
@@ -390,8 +390,17 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
   }
 }
 
-/** The `sandbox` of a Worker row. macOS refuses a sandbox-exec inside another one, and there every command is in one (`work/src/macos.ts`). */
-export const sandboxSetting = z.boolean().default(false).refine((on) => !on || process.platform !== 'darwin', "on macOS a command already runs under sandbox-exec, which refuses the CLI's own sandbox inside it: leave it false")
+/** The machine a row's Workers run on, as a test may name another. Absent: this one. */
+export interface Machine {
+  platform?: NodeJS.Platform
+  namespace?: typeof inNamespace
+}
+
+/** Whether the CLI holds its commands in the sandbox of macOS, Seatbelt, which knows paths and no mounts, namespaces or network of its own. */
+export const seatbelt = (config: { sandbox: boolean }, { platform = process.platform }: Machine) => config.sandbox && platform === 'darwin'
+
+/** Why `allowLocalSockets` is refused there. */
+export const NO_LOCAL_SOCKETS = "on macOS a sandboxed command has no network of its own, so its sockets would be the machine's: leave it false"
 
 /** Refuse an Account's own quota ceiling outside 1 to 100. The schema would name the Account only by its place in the list. */
 export function checkCeilings(row: string, accounts: readonly { ref: string; quotaCeilingPercent?: number | undefined }[]): void {
@@ -400,7 +409,37 @@ export function checkCeilings(row: string, accounts: readonly { ref: string; quo
 }
 
 /** The Host home, which the launcher sets for every row. */
-export const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
+const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
+
+/** Where an Account keeps its login: `given`, a relative path taken from `accounts` in the Host home. */
+export const accountDirectory = (given: string) => (isAbsolute(given) ? given : join(hostHome(), 'accounts', given))
+
+const known = new Set<string>()
+/** Every login a command on macOS is denied: the directories of each Account that a row of this process has listed, of both CLIs, and the files of the operator's own. */
+export const loginPaths = (): string[] => [...known, join(homedir(), '.claude', '.credentials.json'), join(homedir(), '.codex', 'auth.json')]
+
+/** Makes the login directory of an Account and returns its real path. */
+export function openLogin(given: string): string {
+  const dir = accountDirectory(given)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const real = realpathSync(dir)
+  known.add(real)
+  return real
+}
+
+/** The strings of a login file that can be a credential: those of 20 characters or more, at any depth, but under the keys in `shared`, whose values are no secret. None when it cannot be read. */
+export function loginValues(file: string, shared: readonly string[]): string[] {
+  try {
+    const pending: unknown[] = [JSON.parse(readFileSync(file, 'utf8'))]
+    const values: string[] = []
+    while (pending.length) {
+      const value = pending.shift()
+      if (typeof value === 'string' && value.length >= 20) values.push(value)
+      else if (value && typeof value === 'object') for (const [key, child] of Object.entries(value)) if (!shared.includes(key)) pending.push(child)
+    }
+    return values
+  } catch { return [] }
+}
 
 /** The homes of the Host, with its socket and its credentials, whether or not they exist. */
 export function hostHomes(): string[] {
@@ -518,6 +557,10 @@ export interface SpawnSpec {
   graceMs?: number
   /** How long after the child exits its process group has to empty; what is left is terminated. */
   drainMs?: number
+  /** The profile of the command's job on macOS: `none` for a CLI that holds its commands in a sandbox of its own. */
+  profile?: Profile
+  /** What puts `argv` in its namespace. Absent, that of this machine. */
+  namespace?: Machine['namespace']
 }
 
 export interface Spawned {
@@ -537,7 +580,7 @@ export function spawn(subprocess: SubprocessRuntime, spec: SpawnSpec): Spawned {
   const env: NodeJS.ProcessEnv = { ...spec.env }
   for (const key of Object.keys(process.env)) if (!(key in spec.env)) env[key] = undefined
   const handle = subprocess.spawn({
-    argv: inNamespace(spec.argv, ...(spec.mounts ?? [])),
+    argv: (spec.namespace ?? inNamespace)(spec.argv, { profile: spec.profile ?? 'signals' }, ...(spec.mounts ?? [])),
     cwd: spec.cwd,
     env,
     signal: spec.signal,

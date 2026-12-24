@@ -1,7 +1,7 @@
 /**
  * A lock of a Host home. Whoever holds `Host` is the Host of that home, whoever holds `Host update` is its one running
- * update, and whoever holds `Host backup` is the one running backup of a home or into a destination. The kernel
- * releases it when the process dies. The platform chooses how it is held:
+ * update, and whoever holds `Host backup` is the one running backup of a home or into a destination, or a
+ * cleaning of that home that removes texts. The kernel releases it when the process dies. The platform chooses how it is held:
  *
  * - Linux: an abstract Unix socket named after the lock and the canonical home, so no lock file exists.
  * - macOS, which has no abstract sockets: an exclusive flock on a file in the home, one for each name. The file stays
