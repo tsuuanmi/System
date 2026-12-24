@@ -72,6 +72,9 @@ the Task with what they said.
   publication failed; `system work show --work <id>` then reports one pull request
   number." The operator decided to judge this rule after ten pull requests whose
   Tasks follow it: six or more merged without a repair is a sign that it helps.
+- **Three more cases each get a criterion that says what the reader sees:** the action fails or is
+  cancelled halfway; the input is not of the form; there is more than the answer can hold, also as many
+  small items. The Worker shows each by a run. Leave out a case that cannot happen, and say why in the Task.
 - **A Task does not contradict what the Host tells every Worker.** The prompt
   says where the Worker works and what it runs before it reports
   ([runtime](../../packages/runtime/README.md)). Where a Task says otherwise, the
@@ -87,9 +90,12 @@ the Task with what they said.
 - **A Task holds nothing that may not be published.** The Task is published with
   the pull request; what that rules out is in
   [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#the-pull-request).
-- **A repair Task says what the review found and how it was seen:** the command,
-  the input, what came back. The Worker can then see it again before changing
-  anything.
+- **A repair Task names the review and what to do about it**, in a few lines. The Worker is given
+  the text of each `review` Work of the head the repair starts from, and, when it
+  does not go on in the session, the Tasks and reports of the earlier Works
+  ([the record](../../packages/work/README.md#repairs-and-publication-safety)). What was found in
+  another way (by you, by CI, in a comment on the pull request) stands in the Task with how it was seen: the command,
+  the input, what came back.
 
 ```yaml
 title: The export command writes CSV
@@ -404,6 +410,10 @@ must inspect current state. A handoff does not by itself transfer authorization:
 only a [recorded answer](#record-an-operators-answer) holds for the next
 Coordinator, for its subject alone.
 
+A takeover is complete when the Coordinator can name each Work in flight, each pull request and what it waits for.
+At a handover, tell the operator what changed for them and what needs their decision, each decision once, with your
+recommendation.
+
 ## Record an operator's answer
 
 A Coordinator writes an operator's answer down when it is given, with the time (date,
@@ -413,7 +423,7 @@ dashboard is recorded by the command instead, without the operator's words.
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
 | A merge, also of a batch approved at once | A signed comment on each pull request the answer covers: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit of that pull request |
-| A merge approved on the dashboard, whose button is not there yet | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes after the merge. It starts `**Dashboard (approve command)**`, says "approved on the dashboard" with the time in UTC, and holds no login, name or words of the operator | The head commit of that pull request |
+| A merge [approved on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes after the merge. It starts `**Dashboard (approve command)**`, says "approved on the dashboard" with the time in UTC, and holds no login, name or words of the operator | The head commit of that pull request |
 | A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged. This line does not replace the comment on each pull request |
 | A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
 | Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
@@ -442,6 +452,8 @@ recorded as above is asked again.
 An Attempt of a change step that did not succeed can leave a kept commit when:
 
 - it ends with a valid final result but reports `blocked` or a criterion not met;
+- it reports `done` and its capture is not whole: something could not be added or is a repository of its
+  own ([what a capture takes](../../packages/runtime/README.md#what-a-capture-takes)). The kept commit has the rest;
 - it is cut off because the Worker is unavailable (such as out of quota, signed
   out or overloaded);
 - it is cut off by the time limit;
@@ -449,7 +461,7 @@ An Attempt of a change step that did not succeed can leave a kept commit when:
   nothing could be kept.
 
 Invalid results and other CLI failures keep nothing. An Attempt whose files equal the base has
-no commit. The kept commit is never the Work's candidate: no Check, branch or pull
+no commit, also when something was left out. The kept commit is never the Work's candidate: no Check, branch or pull
 request follows from it. After an unavailable Worker or a stop of the Host the step goes to another
 Worker, which starts from the kept files and finishes the work, so the Work can
 still succeed with one commit on its base. `startedFrom` on that Attempt in
@@ -462,12 +474,15 @@ Work has failed.
    its reason, report (absent when it was cut off) and optional `change.commit`. A capture failure is included
    in the reason alongside the step failure.
 2. In the approved repository, run `git show <commit>` to read that exact change.
+   When the capture was not whole, the `Left-Out` line of its message names what is missing, the first three paths at most.
    The commit is one commit on that Work's `base`, which for a repair is the
    pull request head it pinned.
 3. Write a Task that names the failed Work and what remains to be done, then run
    `system work submit --repository <repository> --task <task.yml> --ref <commit>`.
    The new Work pins the kept commit as its base, and its Worker starts with
-   those files. This submits a separate Work; it does not resume the failed one.
+   those files. What was left out is not among them, or is an earlier version: the Worker's version
+   went with the Attempt's directory. The Task then says to make it again where it is needed, readable and without a `.git` of
+   its own. This submits a separate Work; it does not resume the failed one.
    For a failed repair, submit a new repair instead, with
    `repairs: <original work id>` and no `ref`: a plain Task from the kept commit
    would open a second pull request. The new repair starts from the pull
@@ -529,7 +544,7 @@ Worker statements are inert fenced text: mentions, issue references and markup
 cannot act on GitHub. A Task field that could reach past its place, or that holds a
 heading of its own, is fenced too.
 Only Worker statements have paths mapped to repository
-paths or redacted for other absolute paths; a path under the home or the temporary
+paths or redacted for [other absolute paths](../../packages/work/README.md#paths-in-published-text); a path under the home or the temporary
 directory is redacted wherever it stands, and so is one in the title. Memory is excluded:
 a line of it that a Worker's statement quotes verbatim (at least 20 characters) is posted
 as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
@@ -552,8 +567,12 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
 4. To fix what review found, submit a new development Task with `repairs: <work id>`
    naming the Work that owns the pull request. Omit `ref`: the Host fetches and pins
    its remote head, including human commits. A passed repair pushes to that branch
-   and posts one comment with its own Task and evidence. Started at the same tier soon after the change,
-   it can [go on in the session](../../packages/work/README.md#repairs-and-publication-safety) of the Worker that wrote the change. If the branch moved after
+   and posts one comment with its own Task and evidence. It
+   [waits for the Account that wrote the change](../../packages/work/README.md#repairs-and-publication-safety), also while others are idle,
+   and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
+   Another Worker takes it when that Account is out of quota, signed out, gone from the settings, resting for longer than
+   a step waits, or does not offer the tier, and also when that Account may not be asked again for this step: its Attempt was
+   stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved after
    admission, a plain push is refused; submit a new repair. Nothing is forced.
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the
@@ -563,9 +582,10 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
    or edits or closes a pull request.
 
    The operator's approval can also be carried out without a Coordinator, by the
-   [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved), for
-   which the dashboard has no button yet. A Coordinator does not run it: it merges
-   as above.
+   [button of the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page),
+   which calls the
+   [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved). A
+   Coordinator does not run it: it merges as above.
 
 A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft
@@ -583,7 +603,9 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 2. Resolve there text both sides only added or moved, or one side renamed and the other uses.
    For a choice about behaviour, a repair Work whose Task names both changes comes first;
    then make the merge of step 1 and take the repaired text for those lines.
-3. Run the typecheck and the conflicted files' tests.
+3. Run the typecheck and the tests of each package that both sides changed. `git grep` each name that
+   either side added, renamed or removed, and correct in this merge a document that says otherwise, a
+   test that repeats another, and a test that holds the old source text.
 4. Push. The new head needs everything that
    [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks. The
    `context` of its review names each side's added rule, for the reviewer to break.
@@ -729,8 +751,12 @@ not its own commit reached the pull request: a repair that failed is still a rep
   reset time after a reading of 0 percent, read before the old one had passed, is the same week that has not started (a
   provider that starts a week at its first use moves the reset time until then): the old time gives no entry and no
   loss. Any other new reset time read before the old one has passed means the week was reset early: the week ends then,
-  `resetEarlyBy` is the time of that reading, and no loss is counted. An Account of which no week is known has one entry, whatever the
-  period, with `account` and `unknown`: its provider gives no quota reading, none of it is kept, none names the reset of
+  `resetEarlyBy` is the time that reading counts from, and no loss is counted. A reading can be dated earlier than it
+  was taken ([Quota](../../packages/runtime/README.md#accounts)). One dated before the week it names could begin, 7 days before
+  that week's reset, therefore counts from an hour after that beginning, or from the end of its Attempt, or two minutes
+  after its date for one an asked Account gave, where that is sooner. So a reset less than an hour early can be told as
+  one on time. Of readings of one week that count from the same time, the one with the most used
+  is the last. An Account of which no week is known has one entry, whatever the period, with `account` and `unknown`: its provider gives no quota reading, none of it is kept, none names the reset of
   a week, or the kept readings cannot be read.
   It cannot tell what one Attempt cost, because several run at once and the operator uses the same Accounts; what was
   used after the last reading; a week in which no reading was taken, which is not listed; or a week whose readings are

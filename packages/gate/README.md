@@ -11,6 +11,9 @@ Who merges is not the gate: a Coordinator does, and the
 request the operator approved. That command runs this one first, merges only on
 `merge` or `ask`, never on `not-yet`, and asks more than this answer.
 
+The row [`evolution`](../evolution/README.md) of the Host uses the same reader of a change and
+of a review's last line, exported as `@system/gate/changes` and `@system/gate/rule`.
+
 The rule a Coordinator follows is
 [in the `orchestration` skill](../../.agents/skills/orchestration/SKILL.md#6-merge). The
 command reads the part of it named here, and [what it cannot tell](#what-it-cannot-tell)
@@ -65,6 +68,11 @@ a time.
   root `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`,
   `scripts/` and `.github/`. The reason line names the tested commit, and each package and
   file that made the run out of date.
+- The head merges into the newest `dev` without a conflict, in any file. The command makes
+  git's own merge of the two with `git merge-tree --write-tree`, in the temporary directory
+  of the fetch. It is a conflict when git ends with status 1 and prints a tree. Any other end
+  but success is said as a failure with exit status 1 and not taken for a conflict, and the line
+  names git 2.38 only where git does not know the option.
 - No review thread is open.
 - No `review` Work of the head is still running.
 - A `review` Work read the head and its text ends with the fixed line that the
@@ -156,12 +164,16 @@ or between comments counts with the declaration before it.
   and was edited counts as new, because it may now skip another.
 - Whether a review is right. It takes the numbers of the fixed line and reads no other text.
   That the reviewer is another Account than the writer is the Host's rule.
+- The login behind a Worker, a known limit. It counts Accounts by the name of the Worker's
+  row, so two rows signed in to one login count as the two Accounts a large change needs.
 - Whether an important finding is disputed, which goes to the operator: only a new head or
   review closes it here.
 - A check that GitHub does not list yet, and who reported a check or status. It takes the
   success of `check` as the Check of the join it tested.
 - Whether a change of `dev` to another package breaks the pull request: step 6 lets the run
   cover it, and the run of `check` on `dev` after the merge shows it.
+- Whether the CI run of a group, by step 6, covers the join: it reads one pull request at a
+  time and only that one's own run.
 - A comment outside a review thread, and whether the pull request is a draft.
 - Anything that changes after it answers: it is about the head and the `dev` it read.
 

@@ -369,6 +369,16 @@ describe('merge', LINUX, () => {
     assert.deepEqual(here.writes(), [])
   })
 
+  test('a pull request merged already into another branch is not told as merged into dev', async t => {
+    for (const head of [HEAD, OTHER]) {
+      const here = site(t, state => { Object.assign(state.pull, { state: 'MERGED', baseRefName: 'release', headRefOid: head }) })
+      const got = await here.run()
+      assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, true], got.out)
+      assert.match(got.reply.reason, /merged already, into release, not dev/)
+      assert.deepEqual(here.writes(), [])
+    }
+  })
+
   test('a pull request merged at another head is told so', async t => {
     const here = site(t, state => { state.pull.state = 'MERGED'; state.pull.headRefOid = OTHER })
     const got = await here.run()

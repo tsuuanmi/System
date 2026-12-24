@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./calendar": "./src/calendar.ts",
+    "./declaration": "./src/declaration.ts"
   },
   "dependencies": {
     "@system/api": "workspace:*",

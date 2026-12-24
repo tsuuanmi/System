@@ -929,6 +929,37 @@ Account, which must be one [with no connected apps](#a-muse-account):
 The edit applies without a restart; `worker list` shows the capability. A `sort` Task given to a website Account goes to
 that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 
+## Carry findings through as runs
+
+The `evolution` row carries a finding that you or a Coordinator start through its check,
+change, review and repairs, up to a draft pull request that waits for you
+([what a run does and what stops it](../../packages/evolution/README.md)). It is off until
+you turn it on:
+
+1. **The Project** needs a `pullRequest` destination, and the Host Accounts that offer
+   `investigate.report`, `develop.implement` with a model for the tier `frontier`, and
+   `review.finding`. A `go` on a finding with `proposedBy` must come from another provider
+   than the one that proposed it, so that needs an Account of one.
+2. **Turn it on** in `cordis.patch.yml` and restart the Host: this row
+   [does not apply live](../../packages/host/README.md#edits-while-the-host-serves).
+
+   ```yaml
+   - id: evolution
+     config:
+       on: true
+   ```
+
+3. **See it.** `system evolution list` says `"on": true`, then each run with its state,
+   its reason and its Works.
+
+To turn it off, set `on: false` and restart. No open run goes on, a Work that already runs
+ends as any other, and the runs continue when the row is on again. The Host closes no pull
+request: close the one of a stopped run yourself.
+
+A release without the row opens the same store: it reads the Works of the runs, leaves the
+runs themselves as they are, and prints `patch: entry "evolution" not found` when the row is
+still in the settings. The runs continue when a release with the row serves again.
+
 ## On a machine that others use
 
 First, as the user the Host is for:
@@ -1446,11 +1477,121 @@ or in place of it. The steps there hold here, with these differences:
 Tried with a real Host in a temporary home and the real `system mcp --submit`, without
 SSH, on 2026-12-23. Not tried: such a key over SSH, and the three registrations.
 
+## Open the dashboard
+
+The Host runs the [dashboard](../../packages/ui/README.md) itself, and with one setting gives it an
+HTTPS address inside your tailnet, with [Tailscale Serve](https://tailscale.com/kb/1312/serve).
+
+**First, on a shared machine.** The page needs Linux there
+([what can still reach it](../../packages/ui/README.md#the-guard-of-a-port)). Where `tailscaled`
+runs as your own user without root, see to these before you add the setting:
+
+- The folder of its socket is yours alone: `chmod 700 <folder>`. The socket itself is open to
+  everyone, and through it any account of the machine reaches your tailnet as this machine. A
+  folder that was deleted comes back with mode 0755, so look again after that.
+- It offers no SOCKS5 or HTTP proxy: through one, other users act on your tailnet as this machine.
+- In userspace networking, a device of your tailnet reaches each port of this machine's 127.0.0.1
+  directly, with a login of its choosing, the page's port among them. Your tailnet's access rules
+  narrow which devices can.
+
+**Turn it on.** First, on the Host's machine, run `tailscale serve status`, with the `--socket`
+you use if any, and turn off each entry that points at the page, such as one to
+`http://127.0.0.1:8787` that you made with `--bg`: `tailscale serve --https=<its port> off`.
+Once nothing of yours listens on that port, another user of the machine can, and is then handed
+your requests with your login.
+
+Then add to `~/.system/cordis.patch.yml`, in place of a `[]` that stands there:
+
+```yaml
+- id: ui
+  config:
+    allow: you@example.com
+    serve:
+      https: 8443
+```
+
+Where `tailscale` is not on the Host's `PATH`, or its `tailscaled` has a socket of its own, name
+the program and its options, each as one text:
+
+```yaml
+      command: [/home/me/.local/bin/tailscale, --socket=/home/me/run/tailscaled.sock]
+```
+
+A serving Host applies it without a restart. Where `tailscaled` runs as your own user, this needs
+no administrator and opens no port of the machine to its network. Never use `tailscale funnel`.
+
+**Approve merges there.** The page can also
+[merge a pull request](../../packages/ui/README.md#approve-a-merge-on-the-page) you approve, with no
+SSH key. It needs `serve`, as above, so that the address goes when the page goes; turn off each
+proxy of your own at its address, wherever it points, and each one to the page's port, from whatever
+address. It needs Linux, and `git` and `gh` on the Host's `PATH`, with
+`gh` signed in under the Host's `HOME` to an account that may merge and comment. Add `approve` to
+the same `config`, with a checkout of the repository by its full path:
+
+```yaml
+    approve:
+      repository: owner/name
+      checkout: /home/me/name
+```
+
+If a proxy of your own ever served the page at this address, on the same port, first give
+`serve.https` a port that no proxy of yours ever served. Or, in each browser that opened it, close every
+tab and installed app of that address and then clear its data and cached files: a script that somebody left there while nothing of yours listened
+[could merge](../../packages/ui/README.md#what-can-still-reach-it).
+
+Read [who else can then press it](../../packages/ui/README.md#what-can-still-reach-it) first: every
+process of your user that reaches the port, among them a Check that keeps the machine's network,
+and, with `tailscaled` in userspace networking, a device of your tailnet. An update or a restart of
+the Host, or a change of the row, [cuts a merge off](../../packages/ui/README.md#the-row-of-the-host):
+look at the pull request on GitHub afterwards.
+
+**See that it is on.** The Host's log says `ui: the page runs at …`, then
+`ui: the address is served on port 8443 …` with what `tailscale serve` printed, which holds the
+address. Open it from a device signed in with that login. The second line is also written for a
+command that still runs and serves nothing yet, such as one that waits for something: when the
+address does not open, read what the command printed, at the end of that line. `ui: … is not served` or
+`… does not run` gives the reason; a port of the address that something else serves, also one an
+earlier `--bg` left, is such a reason: `tailscale serve --https=8443 off`, with the `--socket` you
+use if any, frees it.
+
+To put labels and emails on Accounts, edit `~/.system/ui/names.json`
+([format](../../packages/ui/README.md#names-of-accounts)).
+
+To change, pause and delete [Schedules on the page](../../packages/ui/README.md#change-the-schedules-on-the-page),
+add `schedules: true` beside `allow` and `serve`: it needs `serve`, as `approve` does, so that the address
+goes when the page goes ([why](../../packages/ui/README.md#what-can-still-reach-it)); a proxy of your
+own that serves or served this address asks for the same steps as for `approve`. Whoever the page answers can then edit them. A paused or
+deleted entry is kept in `~/.system/ui/schedules-aside.yml`; a backup does not copy it.
+The same setting lets them [ask a research question](../../packages/ui/README.md#ask-and-rest-questions-on-the-page),
+in a Schedule or with a new one, and rest and wake Questions. What they ask goes to outside websites.
+
+**Turn it off.** With a proxy of your own (below), turn its address off first. Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
+and the address with it. When they were the only ones, delete the file or leave `[]` in it: an
+empty file is refused, so the page and its address stay, and the next start of the Host fails.
+The address is gone when `pgrep -u "$(id -u)" -f 'serve --https=8443'` prints nothing, `tailscale serve status`
+lists nothing for the port and the address no longer opens.
+
+**With a proxy of your own.** The row then merges nothing and edits no Schedule: it refuses `approve` and `schedules` without `serve`.
+Without `serve`, give the row `port` and `allow` and run the proxy yourself, such as
+`tailscale serve --bg --https=8443 http://127.0.0.1:8787`. It must send a `Host` of `localhost`,
+`127.0.0.1` or a name ending in `.ts.net`. Such a config stays when the page is gone: run
+`tailscale serve --https=8443 off`, with the `--socket` you use if any, before you turn the page
+off, stop the Host or change the port. While nothing listens on the port, also during a restart or
+an update of the Host, another user of the machine can, and is then handed your requests with your
+login and shows their page at your address.
+
 ## Update and go back
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
 
-Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
+A release whose `ui` row has no setting `approve` or `schedules` refuses a config that names it, and
+a Host does not boot with a row that is refused: remove such lines from `cordis.patch.yml` before you
+go back to one.
+
+A release from before the `ui` row runs no page. For its entry, which can stay, it prints
+`patch: entry "ui" not found`. Before going back to one while you use
+[a proxy of your own](#open-the-dashboard) for the page, turn the address off
+(`tailscale serve --https=8443 off`, with the `--socket` you use if any): nothing of yours listens on its port afterwards. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
 ```sh
 # Once no Work runs, to the head of origin/main; a backup that fails starts no update:
@@ -1537,7 +1678,7 @@ A store with a
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,
-`codex`, the website rows, `checks`, `machines`, `research` and `schedule`) reject unknown config keys: a row that rejects its config does not mount,
+`codex`, the website rows, `checks`, `machines`, `research`, `schedule` and `evolution`) reject unknown config keys: a row that rejects its config does not mount,
 nor does a row that needs it. With such a key left in place, the older release
 fails the boot trial and the update exits before switching; if the key were added
 before an update that failed after switching, the automatic rollback would put
@@ -1603,8 +1744,9 @@ or reads. Submit nothing until the last step is done. The steps of a restore are
 3. Move the store aside and copy the backup, with the block in step 2 of a restore. For the
    backup made before an update, `<time>` there is `before-update/<time>`. The logins stay in
    the home, so there is nothing to sign in to.
-4. The settings are now those of the backup, with the Schedules it held. Set these aside in
-   `cordis.patch.yml` before the start, as in
+4. The settings are now those of the backup, with the Schedules it held, but for a `reports.yml`
+   that the backup does not hold ([the note under that block](recovery-and-releases.md#back-up-and-restore)).
+   Set the Schedules aside in `cordis.patch.yml` before the start, as in
    [step 3 of a move](recovery-and-releases.md#move-the-host-to-another-machine): one whose
    time has passed would fire at the start.
 5. Read step 4 of a restore, on what happened outside after the backup, then start and look
@@ -1620,7 +1762,8 @@ or reads. Submit nothing until the last step is done. The steps of a restore are
 [What the copy holds](../../packages/host/README.md#backup) and
 [how to restore one](recovery-and-releases.md#back-up-and-restore) have their own
 places. A copy on the same disk does not survive the loss of that disk: add
-`--to <directory>` on another one. It holds no login.
+`--to <directory>` on another one, a directory of yours in which nobody else may write
+([what is refused](../../packages/host/README.md#backup)). It holds no login.
 
 A systemd user timer runs it every day. Write
 `~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
@@ -1711,7 +1854,8 @@ git commit -m "Track Host settings and Project files"
 ```
 
 Keep `cordis.patch.yml`, `reports.yml` when there is one, and `projects/`, including the Questions under each
-Project. The ignored top-level `schedules/` holds runtime state. A value from
+Project. When the dashboard keeps paused or deleted Schedules, stage `ui/schedules-aside.yml`
+too. The ignored top-level `schedules/` holds runtime state. A value from
 `.credentials.yaml` must never appear in a tracked file: keep credential
 references in settings and inspect the staged diff before committing.
 

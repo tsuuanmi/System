@@ -3,8 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./row": "./src/row.ts"
+  },
   "dependencies": {
     "@modelcontextprotocol/client": "catalog:",
-    "@system/api": "workspace:*"
+    "@system/api": "workspace:*",
+    "@system/schedule": "workspace:*",
+    "@system/work": "workspace:*",
+    "yaml": "catalog:"
   }
 }

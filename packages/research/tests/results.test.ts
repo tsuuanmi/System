@@ -105,7 +105,7 @@ function work(id: string, at: number, { key = id, workflow = 'research', status 
       steps: [{ id: 'reports-1.report', attempts: attempts('web/1') }, { id: 'reports-2.report', attempts: attempts('web/2') }, { id: 'synthesis', attempts: attempts('web/3') }],
     },
     events: [
-      { type: 'admitted', key, workflow: { task: {}, steps: [{ id: 'reports-1.report', kind: 'worker', capability: 'research.investigate' }, { id: 'reports-2.report', kind: 'worker', capability: 'research.investigate' }, { id: 'synthesis', kind: 'worker', capability: 'research.synthesis' }] } },
+      { type: 'admitted', key, ...(replay === undefined ? {} : { replay }), workflow: { task: {}, steps: [{ id: 'reports-1.report', kind: 'worker', capability: 'research.investigate' }, { id: 'reports-2.report', kind: 'worker', capability: 'research.investigate' }, { id: 'synthesis', kind: 'worker', capability: 'research.synthesis' }] } },
       { type: 'terminal', at: time, status },
     ],
     publishing: false,
@@ -116,7 +116,8 @@ function work(id: string, at: number, { key = id, workflow = 'research', status 
 const works = [
   work('w-1', 1, { key: 'schedule/daily/7/retry', result: 'plain' }),
   work('w-2', 2, { key: 'reports/garden/soil--which-lime.yml/ab' }),
-  work('w-3', 3, { workflow: 'brainstorm', key: 'findings-judge-1' }),
+  // Asked for by hand, as the first Work of a list item with the ID `schedule`.
+  work('w-3', 3, { workflow: 'brainstorm', key: 'schedule/1' }),
   work('w-4', 4, { status: 'failed', project: 'other' }),
   work('w-5', 5),
 ]
@@ -383,9 +384,11 @@ test('a Work whose text cannot be read is listed with what its record says and a
   assert.ok(disk.kept.has('w-5'), 'the next read tries again')
 })
 
-test('a replay of a research is neither listed nor overdue, and can be read', async () => {
-  const all = [work('w-1', 1, { replay: 'cheap' }), work('w-2', 0)]
+test('a replay of a research, or of a brainstorm of a Schedule, is neither listed nor overdue, and can be read', async () => {
+  const all = [work('w-1', 1, { replay: 'cheap' }), work('w-2', 0), work('w-3', 2, { replay: 'cheap', workflow: 'brainstorm', key: 'schedule/daily/7' })]
   for (const handled of [undefined, 'no', 'overdue']) assert.deepEqual((await listResearch(all, artifacts, keeping(), operations['research.list'].params.parse({ handled }), NOW + DAY)).results.map(({ work }) => work), ['w-2'])
-  const { conclusion, overdue } = await showResearch(all, artifacts, keeping(), 'w-1', NOW + DAY)
-  assert.deepEqual([conclusion, overdue], ['Use the oldest waiting age first.\nIt beats depth.', undefined])
+  for (const id of ['w-1', 'w-3']) {
+    const { conclusion, overdue } = await showResearch(all, artifacts, keeping(), id, NOW + DAY)
+    assert.deepEqual([conclusion, overdue], ['Use the oldest waiting age first.\nIt beats depth.', undefined], id)
+  }
 })

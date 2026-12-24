@@ -14,6 +14,7 @@ import { parseArgs } from 'node:util'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { perform } from '@system/api'
 import { hostHome, serve, socketPath } from '@system/api/socket'
+import type { Dashboard } from '@system/ui/row'
 import { namespaceRemedy, probeNamespace } from '@system/work/processes'
 import { keepAwake } from '../src/awake.ts'
 import { backupHome, BackupFailed } from '../src/backup.ts'
@@ -116,7 +117,7 @@ if (command === 'update') {
 
 if (copying) {
   try {
-    process.stdout.write(`${JSON.stringify(await backupHome({ home: hostHome(), ...copying }))}\n`)
+    process.stdout.write(`${JSON.stringify(await backupHome({ home: hostHome(), ...copying, say: (line) => process.stderr.write(`host backup: ${line}\n`) }))}\n`)
     process.exit(0)
   } catch (error) {
     if (error instanceof LockHeld) {
@@ -187,6 +188,9 @@ if (!report.ready) {
 // Every Worker is mounted before a step fails for want of one, and before an overdue Schedule asks admission.
 ctx.work.rowsMounted()
 ctx.get('schedule')?.start()
+ctx.get('evolution')?.start()
+// The dashboard too: `check` above, the trial of an update among them, starts no page.
+;(ctx.get('dashboard') as Dashboard | undefined)?.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.
 const settings = scratch ? undefined : followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides)
 const answers = handlers(ctx, ROOT, settings?.status ?? (() => ({ pendingRestart: [] })))

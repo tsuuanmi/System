@@ -1,7 +1,7 @@
 ---
 id: ADR-0005
 type: decision
-status: proposed
+status: accepted
 date: 2026-12-24
 summary: "Pin the tested candidate and approval, and separate integration from release."
 related: [requirements/stability, operations/recovery-and-releases]
@@ -19,6 +19,8 @@ Apply the approved gates to the exact candidate against its integration tip. Ser
 
 Reuse a pass only when subject, criteria and environment still match.
 
+The Check of a repository is the operator's setting outside the checkout, pinned at admission, so a Worker cannot change the rule its Work is judged by. Not built: a versioned policy for each repository, with the operator's approval of each change.
+
 Treat release as a distinct decision on a fixed commit, including release range, unresolved risks and rollback point. Bind approval to that commit, verify post-install behavior and do not leave a failed release active.
 
 ### Audit details
@@ -27,7 +29,7 @@ If a candidate already includes the current tip, verify that exact commit withou
 
 An otherwise-supported partial source answer stays inconclusive; citations do not promote it to a pass. Human disposition is not a Verdict. For a published change, preserve bounded Work and Attempt metadata without leaking private instructions; a Git author is attribution, not proof of Coordinator identity. Verify the final candidate if metadata changes its commit identity.
 
-Not built: pull-request, integration and release tiers with conservative affected selection, which includes transitive dependents and broadens the suite when coverage is uncertain (measure slow checks and defects first caught late before changing what a tier holds; a lighter tier never weakens final verification); and holding an inconclusive Work, reverified at most once per changed check environment, with the reason recorded and the original criteria and Verdict kept.
+Not built: pull-request, integration and release tiers with conservative affected selection, which includes transitive dependents and broadens the suite when coverage is uncertain (measure slow checks and defects first caught late before changing what a tier holds; a lighter tier never weakens final verification); the Host recomposing and rechecking a candidate whose base has moved (CI tests the join with `dev`, and the [gate](../../packages/gate/README.md#what-it-reads) says when that run is out of date); the Host reusing a pass; and an inconclusive Verdict, with holding its Work, reverified at most once per changed check environment, with the reason recorded and the original criteria and Verdict kept.
 
 ### Release in the Development phase
 
@@ -43,3 +45,4 @@ Approved repository policy defines publication rights. Test a moving tip, an unk
 
 - 2026-12-20: the Development phase uses the Task and pull request rules of ADR-0010 in place of one branch for each milestone; publication and repairs are Host Effects, while merge and release remain Coordinator decisions.
 - 2026-12-24: a command of `ui` also merges into `dev`, on the Operator's approval ([ADR-0010](ADR-0010-task-and-pull-request.md#review-and-merge)); the text named the Coordinator alone.
+- 2026-12-24: the operator accepted this record.

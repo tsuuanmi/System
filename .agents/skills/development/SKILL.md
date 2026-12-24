@@ -29,11 +29,12 @@ that will catch a mistake in each.
 Before building something, look for what to reuse
 ([Reuse before building](../../../AGENTS.md#reuse-before-building)); an outside
 project is researched with the [`research`](../research/SKILL.md) skill. A fact
-about DSH or Cordis comes from [`dsh-doc`](../dsh-doc/SKILL.md).
+about DSH or Cordis comes from the installed version
+([DSH and Cordis](../../../docs/architecture/dsh-and-cordis.md)).
 
 ## 3. Red, then green
 
-For a change of behaviour or a fix, [`lean`](../lean/SKILL.md) decides which test
+For a change of behaviour or a fix, [`lean.md`](../test/lean.md) decides which test
 the change needs and [`test`](../test/SKILL.md) writes it and sees it red for the
 predicted reason. Then the smallest change that turns it green, in the style of the
 code around it. A document-only or configuration change goes to step 4.

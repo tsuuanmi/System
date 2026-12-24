@@ -6,7 +6,8 @@ import { z } from 'zod'
 import { everyWork, type Input, type OperationName, type Result } from '@system/api'
 import { git, GitError, toplevel } from '@system/git'
 import { Repository } from '@system/reports/github'
-import { asks, evidenceOf, isRead, outdating, size, type Change, type Evidence } from './rule.ts'
+import { changesOf, type Run } from './changes.ts'
+import { asks, evidenceOf, outdating, size, type Evidence } from './rule.ts'
 
 export interface Io {
   /** A directory of the checkout whose `origin` is the repository on GitHub. */
@@ -140,6 +141,18 @@ async function yes(run: Promise<string>): Promise<string | undefined> {
   }
 }
 
+/** The tree of git's own merge of two commits, or `undefined` when they conflict: then git ends with status 1 and prints a tree all the same. */
+async function mergeOf(run: Run, one: string, other: string): Promise<string | undefined> {
+  try {
+    return (await run('merge-tree', '--write-tree', one, other)).split('\n')[0]
+  } catch (error) {
+    if (error instanceof GitError && error.exitCode === 1 && /^[0-9a-f]{40}/.test(error.stdout)) return undefined
+    // A git without the option takes it for the first of three trees.
+    const old = error instanceof GitError && error.stderr.includes('unknown rev --write-tree')
+    throw new Error(`whether ${one} and ${other} conflict cannot be told${old ? ', which needs git 2.38 or later' : ''}: ${(error as Error).message}`)
+  }
+}
+
 /** Run `read` with the commits of the remote at hand. What is fetched and merged goes to a directory of its own, so the checkout gets no object and no ref. */
 async function fetched<T>(checkout: string, commits: string[], read: (git: (...args: string[]) => Promise<string>) => Promise<T>): Promise<T> {
   const objects = absolute(checkout, (await git(checkout, ['rev-parse', '--git-path', 'objects'])).trim())
@@ -154,8 +167,6 @@ async function fetched<T>(checkout: string, commits: string[], read: (git: (...a
     rmSync(scratch, { recursive: true, force: true })
   }
 }
-
-type Run = (...args: string[]) => Promise<string>
 
 /**
  * Whether the run of `check` still covers the join of the head with `dev`, by the rule of step 6 of the `orchestration`
@@ -190,23 +201,10 @@ async function sameWork(run: Run, head: string, dev: string): Promise<string[]> 
   for (let commit = head; ;) {
     const [, first, second, ...more] = (await run('rev-list', '--parents', '-n', '1', commit)).trim().split(' ')
     if (!first || !second || more.length || (await yes(run('merge-base', '--is-ancestor', second, dev))) === undefined) return found
-    const merged = await yes(run('merge-tree', '--write-tree', first, second))
-    if (merged?.split('\n')[0] !== (await run('rev-parse', `${commit}^{tree}`)).trim()) return found
+    if (await mergeOf(run, first, second) !== (await run('rev-parse', `${commit}^{tree}`)).trim()) return found
     found.push(first)
     commit = first
   }
-}
-
-async function changesOf(run: Run, from: string, to: string): Promise<Change[]> {
-  const text = async (commit: string, path: string) => (await run('ls-tree', commit, '--', `:(literal)${path}`)) ? run('cat-file', 'blob', `${commit}:${path}`) : undefined
-  const changes: Change[] = []
-  // One file at a time: a large change must not start a `git` for each of its files at once.
-  for (const entry of (await run('diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--numstat', '-z', from, to)).split('\0').filter(Boolean)) {
-    const [added, deleted, ...rest] = entry.split('\t')
-    const path = rest.join('\t')
-    changes.push({ path, ...(added === '-' ? {} : { added: Number(added), deleted: Number(deleted) }), ...(isRead(path) ? { before: await text(from, path), after: await text(to, path) } : {}) })
-  }
-  return changes
 }
 
 interface Answer { head: string; met: string[]; missing: string[]; ask: string[] }
@@ -223,9 +221,9 @@ async function judge(number: number, { directory, call }: Io): Promise<Answer> {
   if (!dev) throw new Error(`${name} has no branch ${BASE}`)
 
   const { red, check } = await checked(repository, head)
-  const { join, heads, changes } = await fetched(checkout, [head, dev], async run => {
+  const { join, heads, changes, conflicts } = await fetched(checkout, [head, dev], async run => {
     const changes = await changesOf(run, (await run('merge-base', dev, head)).trim(), head)
-    return { changes, heads: await sameWork(run, head, dev), join: await joinOf(repository, run, head, dev, check, changes.map(({ path }) => path)) }
+    return { changes, conflicts: await mergeOf(run, dev, head) === undefined, heads: await sameWork(run, head, dev), join: await joinOf(repository, run, head, dev, check, changes.map(({ path }) => path)) }
   })
 
   const met: string[] = []
@@ -235,6 +233,7 @@ async function judge(number: number, { directory, call }: Io): Promise<Answer> {
   if (pull.state !== 'open') missing.push('the pull request is closed')
   if (pull.base.ref !== BASE) ask.push(`the pull request goes into ${pull.base.ref}, not ${BASE}`)
   need(red, 'the check `check` and every other check that ran succeeded on the head')
+  if (conflicts) missing.push(`the head conflicts with the newest ${BASE}, ${dev}`)
   if ('met' in join) met.push(join.met)
   else missing.push(join.missing)
   need(await open(repository, number), 'no conversation is open')

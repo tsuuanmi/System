@@ -37,7 +37,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | --- | --- | --- |
 | Client operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
 | MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Client adapters that offer the same operations; none of those operations grants or records an Approval. A client grants none of its own ([who may](#who-may-grant-an-approval)). The command line still works when MCP is unavailable. |
-| A dashboard that only reads System | [`ui`](../../packages/ui/README.md) | A client that serves one page on the machine it runs on. It reads the Host over its socket, or through a command that speaks MCP, and changes nothing in System. Its separate [command](../../packages/ui/README.md#merge-what-the-operator-approved) runs on the Host's machine and merges a pull request into `dev` at the head the Operator approved. |
+| A dashboard | [`ui`](../../packages/ui/README.md) | A client that serves one page on the machine it runs on. It reads the Host over its socket, or through a command that speaks MCP, and asks System for no change; with a setting it [edits the Schedules](../../packages/ui/README.md#change-the-schedules-on-the-page) in its Host home's settings file, which the Host applies as any edit of it, and [adds and rests their Questions](../../packages/ui/README.md#ask-and-rest-questions-on-the-page). The `ui` row only starts and ends it, as a process of its own, beside the Host, and with `serve` the `tailscale serve` that gives it its address ([row](../../packages/ui/README.md#the-row-of-the-host)); on Linux a port with a login to allow answers only the page's own user. Its separate [command](../../packages/ui/README.md#merge-what-the-operator-approved) runs on the Host's machine and merges a pull request into `dev` at the head the Operator approved; its [button](../../packages/ui/README.md#approve-a-merge-on-the-page) reaches that command. |
 | Results of research Topics in private repositories | [`reports`](../../packages/reports/README.md) | A client for a timer. It writes with the operator's own `gh` login to the repositories the operator lists, never to a public one, and merges nothing. |
 | Whether a pull request meets the merge rule | [`gate`](../../packages/gate/README.md) | A client a Coordinator runs, and that the [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved) runs before it merges ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#review-and-merge)). It reads GitHub, git and the Host, writes to none of them and merges nothing. |
 | Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown, and the install in the Host home with its update. Composition root initially lives here; no second Work controller. |
@@ -50,6 +50,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
 | Workflow definitions | Versioned YAML files, validated before `work` pins them; eight bundled: `development`, `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
 | Research results and cleaning | [`research`](../../packages/research/README.md), the `research` row | Keeps the fields and marks of research results beside the Works and the findings and insights sorted from them, and removes raw text by the operator's limits. The Work Ledger and the final texts stay the evidence. |
+| A finding carried to a draft pull request | [`evolution`](../../packages/evolution/README.md), the `evolution` row | Submits `investigate`, `development` and `review` Works for a finding a client started, within the grant of [ADR-0003](../decisions/ADR-0003-host-and-caller.md#the-findings-loop). Off by default. It chooses no finding, grants no Approval and merges nothing; the steps of a run are read from its Works, not from a second ledger. |
 | Scheduled submission | [`schedule`](../../packages/schedule/README.md), the `schedule` row | The Host fires declared Schedules through Work admission, asks systemd for the next calendar elapse, catches up once and retries a failed Question once. No planner, queue or ledger is added. |
 
 ## Who may grant an Approval
@@ -60,13 +61,14 @@ grant none for the Operator; a client can at most carry the Operator's to where 
 | What is approved | How the Operator approves | Who acts on it |
 | --- | --- | --- |
 | A merge into `dev`, or a batch of them | An answer to a Coordinator, or a standing rule given beforehand, [recorded](../operations/work-and-clients.md#record-an-operators-answer) | The Coordinator |
-| A merge into `dev` of exactly the head shown | On the dashboard. The button is not there yet; the [command](../../packages/ui/README.md#merge-what-the-operator-approved) it is to call is | That command |
+| A merge into `dev` of exactly the head shown | The [button on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | The [command](../../packages/ui/README.md#merge-what-the-operator-approved) it calls |
 | A release, or a step on the installed Host | An answer to a Coordinator | The Coordinator, or the Operator |
 
 Nothing enforces this in the [Development phase](#profile-and-the-development-phase): the
 command does not know who runs it, and a process with the Operator's access on the Host's
 machine could run it, or `gh`. That only the Operator's own Tailscale login can approve on
-the dashboard is for the button to hold.
+the dashboard is held by the dashboard's server, over its socket
+([what can still reach it](../../packages/ui/README.md#what-can-still-reach-it)).
 
 ## Composition and lifecycle
 

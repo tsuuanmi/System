@@ -4,6 +4,7 @@ import { ApiError, type Handlers, type Result } from '@system/api'
 import { hostHome } from '@system/api/socket'
 import type {} from '@system/artifacts'
 import type {} from '@system/work'
+import type {} from '@system/evolution'
 import type {} from '@system/research'
 import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
@@ -18,6 +19,11 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
   const research = () => {
     const service = ctx.get('research')
     if (!service) throw new ApiError('refused', 'the row research is not mounted; see host.status')
+    return service
+  }
+  const evolution = () => {
+    const service = ctx.get('evolution')
+    if (!service) throw new ApiError('refused', 'the row evolution is not mounted; see host.status')
     return service
   }
   const stated = async (project: string, { item, ...edited }: Edited) => ({ ...edited, item: { ...item, ...(await itemState(work.facts(), project, item)) } })
@@ -55,6 +61,8 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
         await lock.release()
       }
     },
+    'evolution.start': (params) => evolution().begin(params),
+    'evolution.list': (params) => evolution().list(params),
     'work.report': async (params) => {
       const [report, dueTimes] = await Promise.all([work.report(params), ctx.get('schedule')?.history(params)])
       return { ...report, ...(dueTimes === undefined ? {} : { dueTimes }) }

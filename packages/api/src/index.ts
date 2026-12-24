@@ -406,6 +406,7 @@ export const operations = {
     summary:
       'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, what waits for the operator, and todo: the work each Project lists in its TODO.yml as to do, in progress, waiting or done, a state that follows from the Works and pull requests of the item. ' +
       'The items of a list that wait or are in progress stand first, then those to do or unknown, then at most 5 done, the last done first. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
+      'A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. ' +
       'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names the running Works and open pull requests that belong to no item. ' +
       'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked at most twice for each repository, both at once, for at most 10 seconds; nothing is stored and no Account is asked.',
     read: true,
@@ -704,6 +705,46 @@ export const operations = {
     }).strict(),
     result: cleaning,
   }),
+  'evolution.start': operation({
+    summary:
+      'Start the run that carries one finding through its check, change, review and repairs, up to a draft pull request that waits for the operator. The same finding with the same Task finds its run. ' +
+      'Refused while the operator has the row evolution off, and while three runs are open. It merges nothing.',
+    read: false,
+    params: z.object({
+      project,
+      finding: findingId.describe('The ID of the finding, <topic>/F<number>.'),
+      task: z.record(z.string(), z.unknown()).describe('The Task of the check: the fields of the Workflow investigate.'),
+      proposedBy: workId.optional().describe('The Work that proposed the finding: a check by the same provider is then asked again.'),
+    }).strict(),
+    result: z.object({ run: id, duplicate: z.boolean() }).strict(),
+  }),
+  'evolution.list': operation({
+    summary: 'List the runs of findings, newest first: of each its state, the reason, the pull request, and every step with its Work. A run that is ready waits for the operator. next, sent as after, gives those that follow.',
+    read: true,
+    params: z.object({
+      run: id.optional().describe('Only this run.'),
+      after: id.optional().describe('The run after which the page starts.'),
+      limit: z.number().int().min(1).max(100).default(20).describe('The most runs to return, at most 100.'),
+    }).strict(),
+    result: z.object({
+      /** Whether the operator has the row on. While it is off, no run goes on. */
+      on: z.boolean(),
+      runs: z.array(z.object({
+        run: id,
+        finding: z.string(),
+        project: z.string(),
+        proposedBy: id.optional(),
+        state: z.enum(['running', 'waiting', 'ready', 'merged', 'closed', 'stopped']),
+        /** Why it waits or how it ended. */
+        reason: z.string().optional(),
+        began: z.string(),
+        ended: z.string().optional(),
+        pullRequest: z.string().optional(),
+        steps: z.array(z.object({ step: z.string(), work: id, status: workStatus }).strict()),
+      }).strict()),
+      next: id.optional(),
+    }).strict(),
+  }),
   'work.report': operation({
     summary:
       'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, why Works failed, what each Project ran, has waiting and used, and which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
@@ -766,7 +807,8 @@ export const operations = {
          * One entry for each Account and each week (`seven_day`) that ended in the period, from the kept quota readings,
          * and one with only `unknown` for an Account of which no week is known. `percentUsed` and `observedAt` are of the
          * last reading before the reset, and `lost` is what was left then, in points. `unknown` stands in place of `lost`
-         * and says why. A week reset early has `resetEarlyBy`, the time of the reading that showed it, and no `lost`.
+         * and says why. A week reset early has no `lost`, and `resetEarlyBy` is the
+         * time that the reading which showed it counts from: its date or an estimate, which can lie before it was taken.
          * Absent from a Host that does not report them.
          */
         weeks: z.array(z.object({

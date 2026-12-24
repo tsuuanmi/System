@@ -568,7 +568,7 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
 
 /**
  * One turn, in the session of an earlier Attempt when the request names one the CLI still keeps. When the CLI says it cannot
- * go on in that session, it asked no model and kept nothing, so the turn is started once more, from the Task.
+ * go on in that session, it asked no model and kept nothing, so the turn is started once more, from the Task and the whole record.
  */
 async function goOnOrStart(config: Settled, deps: { subprocess: SubprocessRuntime; credentials?: Credentials }, turn: TurnContext, account?: Signed): Promise<TurnOutcome> {
   const { continues, ...alone } = turn.request
@@ -608,7 +608,8 @@ async function turnOf(
   const named = [...hostPaths(), ...(account ? [account.configDir] : []), ...config.denyRead]
   // Seatbelt compares the path a file really has.
   const denied = [...new Set(onMac ? [...named, ...loginPaths()].flatMap((path) => [path, resolved(path)]) : named)]
-  const inside = denied.find((p) => worktree === p || worktree.startsWith(`${p}/`))
+  // The worktree is named by its real path; an entry may be a symlink or end in a slash.
+  const inside = denied.find((path) => within(worktree, resolved(path)))
   if (inside !== undefined) return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }
   const shared = sharedDirectory(onMac)
   if (config.sandbox && worktree.startsWith(`${shared}/`)) return { failure: `the attempt root ${config.root} is inside ${shared}, which a sandboxed command may not write: set root elsewhere`, prompt: text }
@@ -678,12 +679,12 @@ async function turnOf(
     if (parsed.noResult) return { ...kept, failure: clip(`${config.command} ${exited ? status : 'printed no result event'}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
     if (parsed.message.startsWith('invalid structured final result:')) return { ...kept, failure: parsed.message }
     if (parsed.blocked) return { ...kept, completed: !exited, failure: clip(parsed.message) }
-    // The HTTP status the CLI reports says it first; its words are read only where it gives none.
+    // The HTTP status the CLI reports says it first. Its words for a connection that failed are read only where it gives none.
     // A 5xx (529 is Anthropic's "overloaded") is the service's: the Account and the Task are not at fault.
     if (parsed.apiStatus !== undefined && parsed.apiStatus >= 500) return { ...kept, unavailable: 'overloaded', failure: clip(`the Claude API is overloaded or down: ${parsed.message}`) }
-    const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message)
-    // Out of quota or signed out is about the login, not the Task: the controller may ask another Worker.
-    const unavailable = kind === 'quota' || kind === 'signed-out' ? { unavailable: kind } : {}
+    const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message, parsed.apiStatus === undefined ? 'claude' : undefined)
+    // None of these is about the Task: the controller may ask another Worker.
+    const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' ? { unavailable: kind } : {}
     return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'claude')}: ${parsed.message}` : parsed.message) }
   }
   if (exited) return { ...kept, failure: clip(`${config.command} ${status}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }

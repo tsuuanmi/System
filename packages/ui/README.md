@@ -1,27 +1,118 @@
 # ui
 
 A dashboard: one page, for a computer or a phone, that shows how System is doing. It
-shows what waits for the operator, the running Works and their Workers, the work list of
-each Project, the research Schedules, the Accounts with how much of each limit is used,
-and failures. It only reads System: neither the page nor its server can change anything
-there. The one thing it can write is the label of an Account in the operator's own
-[names file](#save-a-label-on-the-page). The package also holds a command that
-[merges what the operator approved](#merge-what-the-operator-approved), which the page
-does not call.
+shows what waits for the operator, the running Works and their Workers, the whole work list
+of each Project with [what was done for each task](#the-dialog-of-a-task), the research
+Schedules, the Accounts with how much of each limit is used, and failures. It reads
+System and asks it for no change. It can do three things, each only when set up for it: write
+the label of an Account in the operator's own [names file](#save-a-label-on-the-page),
+[merge a pull request the operator approves](#approve-a-merge-on-the-page), through a
+command that [the package also holds](#merge-what-the-operator-approved), and
+[edit the Schedules](#change-the-schedules-on-the-page) in the settings file of its Host home and [their Questions](#ask-and-rest-questions-on-the-page),
+which the running Host applies.
+
+## The row of the Host
+
+The row `ui` of the [Profile](../host/README.md#rows) (`@system/ui/row`) runs the page of the same
+release beside the Host, so a new release brings its new page. The
+[setup guide](../../docs/operations/setup.md#open-the-dashboard) says how to turn it on and off.
+
+| Setting | What it is |
+| --- | --- |
+| `port` | The port of 127.0.0.1, from 1 to 65535; one below the first that your user can take is refused. With `serve` it may be left out, and the system then gives a free one at each start, so that nobody can wait on it. |
+| `allow` | The one Tailscale login that is answered. |
+| `names` | The [names file](#names-of-accounts), a path from the Host home; default `ui/names.json`. A path that begins with `~` is refused: no shell reads it. |
+| `schedules` | `true` lets the page [change, pause and delete the Schedules](#change-the-schedules-on-the-page) and [add and rest their Questions](#ask-and-rest-questions-on-the-page); default `false`. It needs `allow` and `serve`, [with which the address goes when the page goes](#what-can-still-reach-it). |
+| `serve` | Has the row give the page its address, with [`tailscale serve`](#the-address-of-the-row). |
+| `serve.https` | The port of the address, such as 8443. |
+| `serve.command` | `tailscale` and its options, as a list; default `[tailscale]`. |
+| `approve` | Turns on the page's [button that merges](#approve-a-merge-on-the-page), on Linux. It needs `allow` and `serve`, [with which the address goes when the page goes](#what-can-still-reach-it). |
+| `approve.repository` | `owner/name`: where the buttons stand. |
+| `approve.checkout` | The full path of the checkout that [`bin/approve.ts`](#merge-what-the-operator-approved) acts in; its `origin` is to name the same repository. |
+
+Without `port`, `allow`, `serve` and `approve` the row starts nothing. Else it needs `allow`, and
+`port` or `serve`; with `approve` or `schedules` it needs `serve`. A config that does not fit, or has
+a setting the row does not know, is wrong: the reason is given without the values, a Host does not boot with it,
+and a running Host that reads it from `cordis.patch.yml` keeps the page it has and says the reason in
+`host.status`. A change that fits is applied by the running Host.
+
+The page starts when the Host serves. `host check`, also the one an update makes of a new release,
+checks the config and starts nothing. The page is a process of its own, run by the Host's Node, so
+it never holds the Host's thread, and in a process group of its own, so that Ctrl-C at the Host
+reaches the Host alone, which then ends the page. It reads the Host through its socket like every
+client. Its environment is `SYSTEM_HOME` and the login, in `SYSTEM_UI_ALLOW`, beside what Node
+adds for the channel between them, and nothing of the Host's own environment: the login is not in
+its arguments, which other users of the machine can list. With `approve` it also has the Host's
+`HOME` and `PATH`, and the command to run in `SYSTEM_UI_APPROVE`: the Host's Node, `bin/approve.ts`
+of the same release and the checkout, started without a shell or SSH. No file holds that command,
+and another user of the machine cannot change it. The command gets `HOME`, `PATH` and `SYSTEM_HOME`
+and no other variable, so `gh` has to find its sign-in under `HOME`: a `GH_TOKEN`, `GH_CONFIG_DIR`
+or `XDG_CONFIG_HOME` of the Host does not reach it. A `PATH` of the Host without `gh` makes each
+read fail, and the dialog says that `gh pr view` could not start. With `schedules` it has the Host's
+`PATH` and `TZ`, where the Host has them, so that the page reads an `at` as the Host does. A names
+file that is not there is made
+as `{}` with mode 0600, and a directory that is not there with mode 0700; what is there is left as
+it is.
+
+The Host is ready whether or not the page runs. A page that ends by itself, a port that is taken
+among the causes, or that cannot be started, is started again after 10 seconds. That it does not
+run is said in the Host's log (`ui: the page does not run, …`), once while the reason stays the
+same, and a reason that changed, such as one with a time or an ID in it, at most once in 5 minutes;
+`ui: the page runs at …` is said when it does, and `host.status` does not say either. A page whose
+first line is not its address is killed and counts as one that did not start. When the row is
+disposed or the Host stops, the page gets SIGTERM, then SIGKILL after 2 seconds, and the Host waits
+for its end. A page whose Host was killed ends by itself.
+
+A read or a merge that runs then is ended too: **a change of the row, a restart of the Host and an
+update cut a merge off.** The page ends the command, and the row ends the process group of one that
+the page left, as after a page that did not answer: SIGTERM, then SIGKILL after 1 second, and waits
+up to 1 second more for it to be gone, so a page that does not answer and such a command take about
+4 seconds to end. The same happens when the page ends by itself or is killed. When the
+Host and the page are both killed, a command can be left, which then runs to its own end. An
+open dialog says that the dashboard could not be asked while no page answers, and keeps asking; once a page answers
+again it says that the outcome of the merge is not known, or, from a page without `approve`, that it
+cannot approve now, and that the outcome is not known. Look at the pull request on GitHub before you
+do anything else: it can be merged, also without the comment that records the approval, still merge
+after a moment, or be open, then perhaps no longer a draft. "Review" reads it again.
+
+### The address of the row
+
+With `serve`, the row runs `<command> serve --https=<https> http://127.0.0.1:<port>` in the
+foreground, without `--bg`, once the page has said the port it listens on. `tailscaled` then keeps
+that config only as long as the command runs, so the address is served only while the page
+listens, but for the moment it takes to end the command, and another user of the machine who
+listens on the port after the page is not reached through it. It takes no port of the
+address that something else serves, and ends with an error instead.
+
+The command is ended with SIGKILL as soon as the Host sees the page end, in any way, and before the page when
+the row is disposed or changed. A small process between the Host and the command leads a process
+group of its own, and what ends the command ends the whole group, so also a `tailscale` that a
+wrapper script runs without `exec`. That process does so when the Host itself is killed, also when
+the page is killed with it. Two things leave the command: a kill of that process and the Host
+together, and a program that leaves the group by itself, such as with `setsid`, which nothing of
+the row ends. A command that ends by itself, or a
+program that is not there, leaves the page running: it is started again after 10 seconds, and the
+log says `ui: the address is not served, …` as often as it says that of the page, with the login
+and every email left out. One that still runs after 2 seconds is logged as
+`ui: the address is served on port …`, followed by what it printed: read it, since a command that
+waits for something, and serves nothing yet, is logged so too, and one that ends by itself later than
+that is logged both ways each time. Its environment is `HOME` and
+`PATH` alone.
 
 ## Run it
 
-It runs from a checkout or an [install](../../docs/operations/setup.md#install-the-host)
+By hand, without the row, it runs from a checkout or an [install](../../docs/operations/setup.md#install-the-host)
 whose dependencies are installed, on Node 24.
 
 ```sh
-node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [-- <command> ...]
+node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--approve <file>] [--schedules] [-- <command> ...]
 ```
 
 It prints its address, `ui: http://127.0.0.1:<port>/`, and listens on `127.0.0.1` alone.
 The port is 8787 unless `--port` says otherwise; `--port 0` takes a free one. With
 [`--socket`](#over-a-socket) it listens on a Unix socket in place of a port. It runs
-until it is stopped.
+until it is stopped. `--approve` and `--schedules` need `--socket` and `--allow`
+([why](#what-can-still-reach-it)).
 
 ### On the Host's machine
 
@@ -58,16 +149,55 @@ node packages/ui/bin/ui.ts --allow you@example.com
 tailscale serve --bg 8787
 ```
 
-With `--allow`, a request whose header is missing or names another login gets 403 on every
-path, so the address of this machine no longer opens the page on the machine itself.
+`--bg` stays when the page has ended. While nothing listens on the port, another user of the
+machine can, and is then handed your requests with your login and shows their page at your
+address. So run `tailscale serve --https=443 off` before you stop the page or change its port. The
+[row of the Host](#the-address-of-the-row) with `serve` needs no such care.
+
+The login can also come in `SYSTEM_UI_ALLOW`; `--allow` wins over it. With `--allow`, a request
+whose header is missing or names another login gets 403 on every path, so the address of this
+machine no longer opens the page on the machine itself. On Linux such a port also has
+[its guard](#the-guard-of-a-port).
 Without `--allow`, a request that carries the header, or that names a host other than
-`localhost` or `127.0.0.1`, gets 403. Do not use `tailscale funnel`, which serves the
+`localhost` or `127.0.0.1`, gets 403. With `--allow`, a port also answers 403 unless the name in
+`Host` is `localhost`, `127.0.0.1` or ends in `.ts.net`, so that a website whose name is made to
+resolve to this machine reads nothing; a proxy of your own must send such a name. Do not use `tailscale funnel`, which serves the
 whole internet.
+
+### The guard of a port
+
+On Linux, a page on a port with a login to allow answers only connections that its own user made.
+Before it reads anything of a connection, it looks up in `/proc/net/tcp` the line of the client's
+end: the one whose local and remote addresses are the remote and local ones of the page's socket.
+The connection is closed with no answer unless there is exactly one such line, it names the page's
+own user and it has a socket behind it. So is a connection that is not from 127.0.0.1, also one
+that an IPv6 socket made to the IPv4 address, and every one while the file cannot be read. The file
+is read for a connection, not for each request, and one read at a time, which answers all
+connections that waited when it began. While other connections come and go, a read can miss a line or
+give it twice, and so can the reads that follow at once: a connection without exactly one line is
+looked up again after a pause that grows, up to ten times more, for about a second in all. One that
+waits holds up no other.
+
+What can still reach the page: every process of your own user and every process of root. Each can
+send any header. Those of your user include the Workers of the Host while their sandbox is off, and
+its Checks: also a Check with `sandbox: true` keeps the machine's network, and passes this guard,
+unless it has [`network: false`](../verification/README.md#checks-config).
+`tailscaled` run as your user is one of them, so whatever it passes on to the port reaches the page.
+In userspace networking that is also a connection that a device of your tailnet makes to the port
+itself, on any port of 127.0.0.1, with headers of its own choosing: the access rules of your
+tailnet narrow who can. A SOCKS5 or HTTP proxy that such a `tailscaled` offers
+on this machine lets other users of it act on your tailnet as this machine; do not run one on a
+shared machine.
+
+Where the page can [approve a merge](#approve-a-merge-on-the-page) or
+[change the Schedules](#change-the-schedules-on-the-page), each process that reaches it can do that too.
+
+On another system than Linux there is no such guard: any process of any user can connect and send
+the header, and the page on a port writes nothing and approves nothing.
 
 ### Over a socket
 
-Any process on the machine can send that header to a port. A Unix socket that only you
-can open closes this: `tailscale serve` removes the identity headers a client sent and
+A Unix socket that only you can open needs no guard: `tailscale serve` removes the identity headers a client sent and
 puts its own ([Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)), so
 the header that arrives through it is the login that Tailscale proved. It sends no login
 for a tagged device or a visitor of Funnel, and to a socket it always sends
@@ -98,7 +228,7 @@ among them, which can send any header; and the people and devices of your tailne
 
 `--names <file>` gives the page a label and an email for an Account, and the free limit
 resets the operator knows of, which the page shows where a reading
-[tells of none](#what-it-shows). The file is JSON, by Account ref:
+[says nothing of resets](#what-it-shows). The file is JSON, by Account ref:
 
 ```json
 {"claude-code/3": {"label": "Night work", "email": "someone@example.com", "resets": [{"name": "Full reset", "until": "2026-12-25T07:59:00Z"}]}}
@@ -130,15 +260,16 @@ above, the whole file is left out: the page shows refs, and Accounts says in one
 without repeating anything the file holds. An entry is named by its number in the file.
 
 The file is for the operator alone: give it mode 0600 and keep it outside any repository.
-Anyone who can reach the page can read the emails in it: on a port that includes any
-process on the machine the dashboard runs on, so do not use `--names` with `--port` on a
-shared machine.
+Anyone who can reach the page can read the emails in it: on a port without
+[the guard](#the-guard-of-a-port) that includes any process on the machine the dashboard runs on,
+so on a shared machine use `--names` with a port only on Linux with `--allow`.
+[`host backup`](../host/README.md#backup) does not copy the file of the row.
 
 ### Save a label on the page
 
-With `--socket`, `--allow` and `--names` together, the dialog of an Account (its button
-"Manage") has the field "Label" with Save, and an empty one removes the label. Without all
-three the page has no field and every write is refused.
+With `--allow`, `--names` and either `--socket` or, on Linux, a port (as the row has), the dialog of an Account (its button
+"Manage") has the field "Label" with Save, and an empty one removes the label. Otherwise
+the page has no field and every write is refused.
 
 Saves are sent one at a time, in the order they were asked for, and each that fails is
 said in the dialog while it is open. What is typed while a save is under way stays in the
@@ -146,9 +277,10 @@ field.
 
 A write is a `POST /label` of JSON `{"token", "ref", "label"}` that carries all of:
 
-- the allowed login, over the socket;
+- the allowed login, over the socket or the guarded port;
 - an `Origin` of `https://` and the `X-Forwarded-Host` of the request, which is the
-  address that `tailscale serve` gives the page (an HTTP one cannot write). To a socket it
+  address that `tailscale serve` gives the page (an HTTP one cannot write). To a port it
+  keeps the name in `Host` too. To a socket it
   sends `Host: localhost` and the name that was asked for in `X-Forwarded-Host`, which it
   sets itself over anything a client sent. A request without that header cannot write;
 - the token that this start of the page made and gives only in `/view.json`.
@@ -162,6 +294,271 @@ is replaced in one step and has mode 0600 afterwards. Every other field stays, t
 file is laid out anew, indented by two spaces. A file that is not there is made. Where the
 path is a link, the file it names is replaced and the link stays. A save that is stopped
 halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
+
+## Change the Schedules on the page
+
+With the setting `schedules: true` of [the row](#the-row-of-the-host), which needs `serve`, or `--schedules` with
+`--socket` and `--allow` by hand, Research shows each
+Schedule's cadence (`every 15 minutes`, `every 6 hours`, `daily at 08:00`, in the time zone of the
+Host), and the `at` as it is written where such words would not be true, as for `*:0/45`, which runs
+once an hour. The dialog of a Schedule has:
+
+- **Pause** takes its entry out of the [settings](../schedule/README.md#settings-and-questions) and
+  keeps it. It stands in the list as "Paused", with "Take up again".
+- **Change** sets `at`, by a picked cadence (every 15 or 30 minutes, every 1, 2, 3, 6 or 12 hours,
+  daily at a time) or a typed expression, and for a `research` Schedule `reports`; an empty
+  "Reports" takes the field out. A picked cadence keeps the minutes at which the Schedule runs today
+  where it can. "Show the next times" checks the expression as the Host would read it on this
+  machine and shows the next three, in the time zone of the browser; "Save" then writes what was
+  checked, unless `at` or `reports` was changed in the file since the page read what the dialog
+  shows: then nothing is written. A `reports` that is no plain number, such as `"4"`, is shown as an
+  empty field, and a change of it in the file is not seen: a number typed there replaces it, and with
+  the field left empty nothing is written.
+- **Delete** asks once more, takes the entry out and keeps it. Deleted ones are folded at the end
+  of their Project's list, with "Put back".
+
+The page [adds a Question and rests one](#ask-and-rest-questions-on-the-page), and with a Question a new
+Schedule. It changes no other field and the text of no Question that is there. A Schedule that is taken up
+again or put back has the Host's [rules of one added again](../schedule/README.md#time-and-state):
+when its stored due time has passed, it fires once at once. A Work that runs when its Schedule is
+paused goes on. The Question files and the state file in `<Host home>/schedules/` are not touched.
+
+`--schedules` needs `--socket` and `--allow`, as `--approve` does and for
+[the same reason](#what-can-still-reach-it), and takes no command after `--`: the page edits the files of its own
+`SYSTEM_HOME`. A write is a `POST /schedule` that needs all that a
+[save of a label](#save-a-label-on-the-page) needs, so a port writes on Linux alone; elsewhere the
+page over a port shows the cadences and has no button. Without the setting every such request is
+refused.
+
+**The files.** Only the entry asked for is changed or added in `<Host home>/cordis.patch.yml`; every other
+byte stays, comments and order included. The new file replaces the old one in one step with its
+mode, and a link stays a link. Nothing is written, and the page says why without quoting the file,
+when the file does not hold one row `schedule` with a list of `schedules`, when it changed since it
+was read, when the change cannot be made to that entry alone (such as one that another entry refers
+to by an anchor, or a value with a tag such as `!!js`), when `at` never elapses or is not valid, or
+when the Host would not take the `reports` (2 to 100, of a `research` Schedule alone). Nor is it
+when an entry to be kept does not stand alone, such as with an alias of another, when an empty list
+holds a comment inside its brackets, or when a file that would be made is a link to nothing. Taking
+`reports` out removes its line with the comment on it; where it is the first field, the comments
+behind it stay. An entry that is put back is as it was kept, and stands where it stood, on the same
+side of the comments around it, unless those lines or the entry before it changed meanwhile; should
+the Host refuse it, the page shows the Host's reason. Pausing, deleting and putting back need the
+list written as lines that begin with `- `. An edit by another program in the instant between the
+last look and the replacement is lost.
+
+A paused or deleted entry is kept as it was written, with the time and which of the two it was, in
+`<Host home>/ui/schedules-aside.yml` (mode 0600, JSON, which is YAML). It is written there before
+it leaves the settings, and leaves it only after it is in the settings again, so a stop between the
+two writes leaves it in both: the page then shows it as running. A kept entry that is the same as
+one of the settings is not shown. A name that has an entry again is not overwritten by "Take up
+again" or "Put back". [`host backup`](../host/README.md#backup) does not copy the file, and a file
+over 1 MiB is not written; remove records from it by hand if it gets there.
+
+After a write the page says that the Host takes it over within seconds and reads System again. The
+line goes once a read shows it: the Schedule is gone from what the Host lists, or is listed again,
+or the Host says a new reason for refusing the settings. Nothing the Host says shows a changed `at`
+or `reports`, so for a change a second read of System after it, with no such reason, ends the line.
+A view that is given while System is still being read says nothing of the write. When the Host
+refused the settings, Research shows the Host's reason. "Not done" and its reason, or that it is not
+known whether it was done, go with the next
+press of a button. On a touch screen or a narrow window the buttons and fields of the dialog are at
+least 44 px high.
+
+## Ask and rest Questions on the page
+
+With the same setting, login and checks as [a change of a Schedule](#change-the-schedules-on-the-page), Research has
+one button "Ask a question" for each Project, and the dialog of a Schedule lists its
+[Questions](../schedule/README.md#settings-and-questions).
+
+**Ask.** The form takes the fields of a [`research` Task](../../docs/operations/work-and-clients.md#ask-for-research):
+the question in one line, what to look at, what the answer decides, what counts as evidence, what the reader has to
+know and limits, one a line. The first three are to be filled in; the others start with a text of the
+[rules for a Question](../../.agents/skills/research/schedules.md#write-a-research-question). The text goes to outside
+websites, so nothing private belongs in it. A title holds at most 300 characters and each other field 20,000. It is
+asked in one of the Project's `research` Schedules of the settings, or in a new one, with a name and a cadence.
+
+Before anything is written, the brief is checked with the schema of the Workflow `research` that the Host uses at
+admission; a new Schedule with the Host's check of its entry, its `at` as "Change" does, and its Project against the
+workspaces that the row `work` of the settings file lists: without one it lists none, and no Project takes a new
+Schedule. A new Schedule cannot take the name of an entry that is paused or deleted, nor of one in the settings,
+unless that is this very entry and its directory holds this brief.
+
+A refused press says why, in the middle of the dialog, or in Research when the dialog was closed; for a field it names the form's words and puts the focus there.
+What was typed for a Project stays in the page, also after "Close" or Escape, until its Question is added or the page
+is loaded again. Without an answer (none came, a status of 500 or more, or one that cannot be read) the page says
+that it is not known whether the press was done.
+
+The Question is a new file, with mode 0600 or that of a neighbour, written under a name that does not end in `.yml`
+and then given its own, so that a Firing reads it whole or not at all. The name is the title in lower-case letters,
+digits and hyphens (`question` when it has none), with `-2`, `-3` where it is taken, also by a resting file. A name
+that would begin with the title's own number gets `q-` in front, so a title numbers nothing. Where names of the directory begin with
+a number and `-`, the new one gets the number after the highest, as wide as that one; when it needs a digit more, as
+after `99-`, the names go on as `z100-`, which sorts behind every number. No file is written over another.
+
+The same brief sent again to the same Schedule adds no file where an active one holds exactly that text, and is
+answered as the first press; a resting one does not count. A new Schedule gets its Question first and then its entry,
+at the end of the list, so a stop between the two leaves no Schedule without a Question. A stop there may leave the
+file, which the same brief then finds. A write of the entry that is refused takes away the file this press made, and
+the directories it made where they are empty.
+
+The page then says when the Schedule fires next and how many Questions stand before the new one, counted from the one
+the Schedule asked last, as its state file in `<Host home>/schedules/` has it. A file over 1 MiB and a link out of
+`schedules/` are counted as Questions without being read.
+
+**Rest and wake.** The dialog lists the Questions by title in the order they are asked, a `.yml` entry that is none
+with why, and the resting ones folded away; at most 200 of each, with the number of the rest. "Rest" moves a file into
+`retired/` and "Wake" moves it back. Neither overwrites a file. A Question rests only beside another that the page
+reads and whose Task the Workflow of the entry takes, its `round` included; a link to the file that is to rest does
+not count. Otherwise pause the Schedule. A file that is a link is moved by hand. One rest or wake is sent at a time,
+the resting ones stay folded or unfolded, and the focus stays in the dialog.
+
+The page reads no file over 1 MiB. For a Question it writes nothing outside
+`<Host home>/projects/<project>/schedules/` but the entry of a new Schedule. A directory on the way there that is a link is refused; the directory of one Schedule, or a
+file, may be a link only to a place below that `schedules/`.
+
+## Approve a merge on the page
+
+With `--socket`, `--allow` and `--approve` together, or on Linux with the setting `approve` of
+[the row](#the-row-of-the-host), which needs `serve`, "Review" stands on each open pull
+request of one repository: in the list on Health, and on an asked item of Home that names
+one, by its address, as `owner/name#41`, or as `#41` under the rule of
+[a task's reason](#what-it-shows). Otherwise the page has no such button and
+every such request is refused. `--approve` without `--socket` and `--allow`, or with a file that
+is not right, stops the start with the reason: a proxy to a port can stay when the page has ended,
+and [then serves whoever listens there](#on-a-phone). The row's page on another system than Linux
+does not run with `approve`, and the Host's log says why.
+
+A repository named for the buttons says where they stand; which repository is merged in is decided
+by the checkout that `approve.ts` is set up with, so name the same one. A read whose answer gives
+an address other than `https://github.com/<repository>/pull/<number>`, the cases of the name
+aside, is a read that failed, and its head cannot be merged.
+
+### Set it up beside the Host
+
+On the Host's machine, where `gh` on the Host's `PATH` is signed in to an account that may merge and
+comment, add `approve` to the row's config, as the
+[setup guide](../../docs/operations/setup.md#open-the-dashboard) shows:
+
+```yaml
+    approve:
+      repository: owner/name
+      checkout: /home/me/name
+```
+
+It needs no file of its own and no SSH key.
+
+### Set it up with a bound SSH key
+
+For a page run by hand on another device, `--approve <file>` names the command. The file is the
+operator's, is read once at the start, and holds nothing but these two:
+
+```json
+{"repository": "owner/name", "command": ["ssh", "-T", "-o", "BatchMode=yes", "system-approve"]}
+```
+
+`command` is a program and its arguments, started without a shell. It gets one line of JSON
+on its input and answers one on its output, as
+[`bin/approve.ts`](#merge-what-the-operator-approved) does, which it is to reach.
+
+1. On the dashboard's machine, make a key for this alone, not the one that reads the Host:
+   `ssh-keygen -t ed25519 -N '' -f ~/.ssh/system-approve`.
+2. On the Host's machine, give its public key the
+   [forced command](#merge-what-the-operator-approved) in `authorized_keys`.
+3. On the dashboard's machine, name it in the SSH configuration, then connect once by hand
+   so that the key of the Host's machine is known:
+
+   ```text
+   Host system-approve
+     HostName <the Host's machine>
+     User <the Host's user>
+     IdentityFile ~/.ssh/system-approve
+     IdentitiesOnly yes
+   ```
+
+4. Write the file above, with mode 0600, and start the page
+   [over a socket](#over-a-socket) with `--approve <file>` beside `--socket` and `--allow`.
+
+On the Host's machine itself the command can name `node`, `approve.ts` and the checkout
+with no SSH.
+
+### What the dialog does
+
+"Review" asks the command to read the pull request, and shows its title, a link to it, the
+head (12 digits, linked to the commit), the gate's answer in words (`merge`: "Everything is
+there"; `ask`: "Yours to decide"; `not-yet`: "Evidence is missing") and the reasons, the
+missing ones first. Under `merge` and `ask` stands "Approve and merge", which merges that
+commit into `dev`; `approve.ts` reads CI and the reviews again right before.
+
+A read takes seconds to minutes and a merge can take over ten, so neither waits on a
+request of the browser: the server starts it, keeps its state in memory, and the open
+dialog asks for it every 3 seconds while it goes on. Closing the page or losing the
+connection stops nothing, and "Review" again shows where it is while the pull request is in
+the list. One merge runs at a time, and two presses for it, also from two devices, start one.
+The server passes a merge on only for a number and head that a read since its start
+answered with `merge` or `ask` within the last 30 minutes, and never sends one again by
+itself. A read may take 11 minutes and a merge 35; the command is then ended with its
+process group (SIGTERM, and 2 seconds later SIGKILL), as when the server gets SIGTERM,
+SIGINT or SIGHUP, or ends on an error of its listening socket. A command that cannot be
+started, also for want of file descriptors, is told as one that did not start. Over SSH
+that ends `ssh` here, not what already runs on the Host's machine.
+
+The dialog then names the commit and the time its merge ended, and says what the command
+answered: merged; merged but the record failed; not
+merged and why; or, when no answer came or it does not know, that the outcome is not known,
+with a link to look. When the pull request is merged and the command did not carry out the
+request, as when it was stopped after its merge or the merge was of another head, the dialog
+says that it is merged, gives the reason and says to look at it on GitHub, where the comment
+that records the approval may be missing. Only a refusal of the server says that a press
+started nothing: after any other failure of one, the dialog says that this is not known and
+asks for the state, with no button until it has it. A refusal in plain text, with status
+403, 404 or 405, as of a server that was started again without the button, ends the asking:
+the dialog says that the dashboard cannot approve now, and, where it was watching a merge or
+had an unanswered press of one, that the outcome is not known. An end of a merge is kept
+until the server stops or the pull request is read again. Opening the dialog on an end that
+is over 30 minutes old starts a new read. After a server that was started again with
+the button, the state is gone: a dialog
+that was watching a merge says that the outcome is not known. After a merge ends, the page
+reads System again when the dialog shows it.
+
+### What can still reach it
+
+A press needs what a [save of a label](#save-a-label-on-the-page) needs: the allowed login
+over the socket or the guarded port, the page's own `Origin` and the token of this start.
+
+Another user of the machine who listens on a port after the page can serve a page of the same
+origin, whose script, or service worker, lives on when the real page is back, takes its token and
+merges, or edits the Schedules. So the row approves and edits only with
+[`serve`](#the-address-of-the-row), and a page run by hand only over a socket. With `serve` this is left:
+
+- the moment between the end of the page and the end of the `tailscale serve` that serves it, and the
+  two cases in which [that one stays](#the-address-of-the-row): a kill of its guard and the Host
+  together, and a program that leaves the group;
+- a proxy of your own, such as one made with `--bg`, that still serves the same address, wherever it
+  points, or that points at the page's port from any other address. Behind one that points at the
+  page's port the page runs with its buttons; where one points elsewhere, another user can listen. The
+  log says only of one at the same address that the address is not served. Turn each of them off;
+- a script that somebody left in a browser earlier, while the same address (its name and port) was
+  served by such a proxy. Turning the proxy off does not take it away: give `serve.https` a port that
+  no proxy of yours ever served. Or, in each browser that opened it, first close every tab and
+  installed app of that address, whose script would run on, and then clear its data
+  and cached files.
+
+Past the page:
+
+- Every process of the dashboard's user and of root can send any header to the socket or the
+  port, take the token from `/view.json`, and so read and approve. With a port, as the row has,
+  those include the Workers of the Host while their sandbox is off, and its Checks, also a
+  sandboxed one without [`network: false`](../verification/README.md#checks-config): code under
+  review can then approve a merge, its own among them, that the gate answers `merge` or `ask`.
+- What [the guard of a port](#the-guard-of-a-port) says of `tailscaled` run as your user holds
+  here: in userspace networking a device of your tailnet can approve with a login of its choosing.
+- With `--approve`, every such process can read the key and run the command, which merges with no
+  login, no token and no 30 minutes, or change the file before the next start.
+- Whoever holds a device signed in to the allowed Tailscale login, or controls that account
+  or the tailnet's administration.
+- On the Host's machine, whoever can run `approve.ts` or `gh` as that user.
+
+The forced command with `restrict` keeps the key from running anything else there.
 
 ## Hide emails
 
@@ -182,7 +579,9 @@ shows that part, and the address bar is not part of the page.
   Home what is asked and what runs) and lists and the Account boxes of a group stand in
   columns, read from left to right and from top to bottom in the order of importance. A
   line of running text stays at about 80 characters at most. Text and its sizes grow a
-  little on very wide windows. At 820 px and narrower the side list is behind "Menu".
+  little on very wide windows. A column of the board without a task is only as wide as its
+  heading, on one line, where the window is wider than 820 px. [On a phone](#on-a-phone-and-with-a-finger)
+  the side list gives way to a bar at the bottom.
 - Accounts has a heading for each place where Accounts sign in, which opens and closes its
   group; the websites stand under the heading "Website". Each Account is a box headed by its
   label, or its ref, with the ref (under a label) and the email below, then how many Works
@@ -210,7 +609,7 @@ shows that part, and the address bar is not part of the page.
   System waits for. Both need `worker.list`: without it no Account is listed, and no reset.
 - A date that is not today's has its day and month, and one in another year its year.
 - A label stands for the ref of an Account that the answers name, in running Works, the tags
-  of tasks, the Account's dialog, Home, and where the text of what a Work waits for names
+  of tasks, the steps in a task's dialog, the Account's dialog, Home, and where the text of what a Work waits for names
   the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
 - "Asked of you", on Home and on a Project page, holds the items of each Project's
@@ -240,38 +639,93 @@ shows that part, and the address bar is not part of the page.
 - The tasks of Tasks and of a Project page have filters for status, Worker ("Nobody" among
   them) and due date, beside the Project filter of Tasks. Each lists only the values that
   occur, and they hold for the board and the table and stay when the page reads again. One
-  whose value no task of the page has, and the Project filter while its Project is not
-  there, hold nothing back. While a filter holds, the page says how many of how many tasks
+  whose value no task has after a read that knows the task lists, and the Project filter
+  whose Project is gone, are
+  set back to all and stay so. One whose value no task of a Project page has, holds nothing
+  back there. "Nobody" leaves out a task with a running Work whose Worker the page does not
+  know. While a filter holds, the page says how many of how many tasks
   are shown and has "Clear filters", which clears the filters that the page has and leaves
   the focus on the first of them; else it says how many tasks there are.
 - The table starts in the order of the columns of the board. The heading of a column sorts
-  by it and a second press turns the order round: Status in the order of the board, Worker
+  by it and a second press turns the order round, and "Usual order" goes back: Status in the order of the board, Worker
   by the labels or refs it shows, Why by the reason without the words of the next point, Due with "now" first, then the `before-` and `after-`
-  days from January to December, then other words. Empty cells stay last both ways, and
+  days by date, then other words. A day names no year and is taken as the one nearest to
+  today, at most half a year away, so December stands before the January that follows it. Empty cells stay last both ways, and
   equal rows keep their order. At 820 px and narrower the table is a stack without
   headings, and "Sort" above it does the same. With headings, only Task and Why break a
   word that is longer than its cell; a status stands on one line, and no word of a Worker
   or a due date is broken. A word of a Worker wider than 24em is the exception: it wraps, so
-  that the table stays on the page.
-- The reason of a task that waits, or that the list says is done, is marked "Written by
-  hand". One whose state is not known reads "Could not be checked:" and why.
-- Health lists the failed and unpublished Works among the newest ended ones that `status`
-  gives, none of them of a Schedule, and says how many more the period has.
+  that the table stays on the page; from 821 to 960 px that width is 12em.
+- The reason of a task whose state rests on words of the list (waiting, doing or done) is
+  marked "Written by hand"; of a list that `todo.list` did not give, only waiting and done
+  are. One whose state is not known reads "Could not be checked:" and why.
+- Home says how many results were not published in the period and how many Schedules
+  report a reason, each with a line that leads there. Research shows that reason under the
+  Schedule.
+- The reason of a failure that the answers do not hold reads "The reason was not read."
+- Health lists the failed Works of the period and those whose result was not published: those
+  of `work.list` that began in it, and those `status` names, save that a Work named only in a
+  group of reasons and held by no page is counted as not listed, not listed. Each row has the
+  title (that of `work.list` where a page holds the Work: `status` may cut its own), the
+  Project, the reason, when it began (when it ended, where no page of the list holds it) and
+  what became of the same work later: "succeeded later", "running again" or nothing. The same
+  work is a Work with the same Project, Workflow and title, and later is one admitted after it;
+  a Work without a title is the same as none. Several failed Works of the same work are one row
+  that says how often, and its unpublished Works are another. Of a Work that no page holds,
+  nothing is said of what came after it, and it is a row of its own. A success that is known as
+  unpublished does not count; while `status` counts unpublished Works that the list does not
+  have, no success does, since it may be one of them. One whose last publication attempt failed
+  before the period is in no count of `status`, and counts as a success.
+- Rows without a later success come first, under "Not succeeded since"; those of which that
+  is not known stand under "Not known whether succeeded since", and the others under
+  "Succeeded later". Where `work.list` was not read, there are no such headings. Health shows
+  20 rows and a button for the rest, and says how many failed and unpublished Works of the
+  counts of `status` it does not list, such as one that began before the period and that
+  `status` does not name. A failed Work that ran when `status` was read, or began after, is
+  listed and stands for none of its counts; where `status` leaves running Works out, one of
+  those that failed before its page was read may stand for one that is not listed.
+- A press on a row opens a [dialog](#the-dialog-of-a-task) with its Works, read then, the pressed one
+  unfolded. A pull request that a Work published to is a link.
+- Home's line of failed Works leads to Health and says how many of them have not succeeded
+  since, never more than the count of `status`: "at least" so many where some are not listed,
+  it is not known of some or `status` leaves running Works out, and nothing where that leaves
+  it open.
 - What could not be read is said to be not known, not to be none: the schedules when
   `host.status` failed, the open pull requests of a repository, and the task lists, also
   beside the tasks that Tasks does show.
+- With [`schedules`](#change-the-schedules-on-the-page), the Project of a Schedule is that of its
+  entry, and an entry that `host.status` does not list yet reads "Not read by the Host yet".
 - A Schedule whose Project is not known stands on Research alone. A Project without a
   Schedule then says so in place of "No schedule yet."
 - A running Work whose Attempt runs shows its step and Workers. What `status` says it
-  waits for is shown only while none of its Attempts runs. A Work that was not read one by
-  one and whose `status` names its Check reads "At the Check": the page does not know
-  whether the Check runs.
+  waits for is shown only while none of its Attempts runs, and one that names a Worker on a
+  step that has ended meanwhile is left out. An Attempt that is of an earlier Host and not
+  confirmed stopped is not at work: its Worker is not shown on the Work, its Account or its
+  task. These are all that `status` lists as such and the one that the Work waits for, so one
+  that is cut off the list and not named there still shows. A Work that waits for one keeps
+  that text. A Work that was not read one by one and whose `status` names its Check reads
+  "At the Check": the page does not know whether the Check runs.
 - When `status` left running Works out, the page says how many, on Home, on a Project page
   and in an Account's dialog, and does not say there that nothing is running. They may be of
   any Project and Account.
-- In the reason of a task, `owner/name#41` is a link when `status` lists that pull request
-  of that repository as open. `#41` alone is one only when `status` lists exactly one
-  repository and left none out. `item#41` and a number cut off with "…" name none.
+- A task in progress is under "Stalled" when nothing further is linked, and when its last
+  Work failed or was not published while nothing runs, no pull request is open or of unknown
+  state and nobody wrote `doing`. With `todo.list`, its Works and pull requests tell this,
+  and a list of merged pull requests that is cut in the reason counts as one; other words
+  in the reason keep the task "In progress". Of a list that `todo.list` did not give, the
+  words of the reason tell all of it.
+- A reason names no Work ID. Where the Host itself says one, at the start of the reason, it
+  reads "its last Work failed", "2 Works run" or "the Host no longer holds a Work it names";
+  elsewhere, as in words of the list, an ID reads "a Work".
+- A pull request in a reason is named as the Host says it.
+- In the reason of a task, a number that is one of the task's own pull requests (those of
+  `todo.list`) links to that one: `#41` only when exactly one of them has the number, and
+  none when several do or its address is not known. Any other `owner/name#41` is a link when
+  `status` lists that pull request of that repository as open, and `#41` alone only when
+  `status` lists exactly one repository and left none out. `item#41` and a number cut off
+  with "…" name none. Of a list from `todo.list`, `#41` alone never links to a repository that
+  a reason of the Project names before a number, as `owner/name#7`: that is not the Project's
+  own.
 - A text without a list is one item. The last item of a text that `status` cut ends with
   "…" where the cut is, and says in its fold that the notes hold more. A recommendation,
   in the form above, that the cut may have reached reads "The recommendation was cut; see the note." and what
@@ -287,39 +741,152 @@ shows that part, and the address bar is not part of the page.
   not say that nothing waits, open pull requests on Health, and tasks and task lists on
   Tasks and Project pages, in place of "No task here." where no task is left to show.
 
+- In the dialog of a pull request "Hide emails" hides the emails too.
+
+### The whole list
+
+Tasks, Home and the Project pages hold every item that `todo.list` gives for each Project
+that `status` gives a list of, over all its pages, in place of the items of `status`. The
+lists are asked at once and have a third of the time of a read, 20 seconds, less after a slow
+`status`. For a Project where that fails or takes longer, on any page, or with a Host that
+does not know the operation, they hold what
+`status` gives, the page says how many tasks are left out and Health says why. Items done
+more than 7 days ago are in neither; the page says how many. A column of the board shows its
+first 30 cards and has a button for the rest.
+
+### The dialog of a task
+
+The title of a task, on the board and in the table, opens its dialog: the title, the Project
+and ID, the state with its reason, the pull requests with their state and a link, and its
+Works, newest first. A Work's row says what it was ("Change", "Repair", "Review",
+"Research" and so on, with the ID of its Workflow where that says more), the pull request it
+published to or reviews, its title, how it ended, when it began and how long it took. A
+repair and a review stand under the change they belong to where that change is among the
+rows. The row folds out the Work's ID, why it ended or what it waits
+for, its steps with each Attempt (Worker, model, duration, tokens, outcome and reason, and
+the criteria of its report with their evidence folded), the verdict of the Check with its
+duration, and the pull request or comment it published.
+
+- The address names the open task (`#<view>?task=<project>/<id>`), so a link and a reload
+  open it, and going back closes it.
+- The Works are read when the dialog opens, 10 at a time, newest first, with a button for
+  older ones. They are not read again while it stays open; its state, reason and pull
+  requests follow the reads of the page, and so does the end of a Work that was read while it
+  ran. A read that failed says so and can be asked again.
+- "This task is not in the list." is said of a list that was read whole, and of a Project
+  that no list here is of when no list is unknown or left out; else the dialog says that the
+  list is not known. It says so too when `status` cut a long ID that the open one begins
+  with. A task with no Work, whose reason says that the Host holds no
+  Work it names, says so in place of "No Work yet."
+- The dialog is at most 760 px wide.
+- A Work is said to have taken the time from its admission to its last event. A running one,
+  and one whose publication was tried more than once, says no duration. A time, Worker or
+  title that the answers do not give is left out.
+- A long title or reason is cut, evidence at 1500 characters. Of a step, the newest 20
+  Attempts are shown, and of a report the first 50 criteria; the dialog says how many more
+  there are.
+- A running Attempt that the last read did not know to be stopped, or that its Work waits
+  for as such, reads "not confirmed stopped".
+- Without the whole list the Works are not known, and the dialog says so.
+
+## On a phone and with a finger
+
+A phone is a window of 820 px or narrower, or one of 500 px or lower with a coarse pointer,
+such as a phone on its side.
+
+- A bar at the bottom holds Home, Tasks, Research, Accounts and Health, each with a drawn
+  icon and its name; the present page has a line above it and bold type. The Projects are
+  behind "Projects" at the top. The bar stands above the home indicator, and each page has
+  room below its end so that the last row can be read above the bar.
+- The filters of Tasks and of a Project page are folded behind "Filters", which says how many
+  are set. The row of the view switch, that button and "Clear filters" is one line that
+  scrolls sideways where it does not fit, until the filters are opened.
+- A dialog comes up from the bottom at full width. Its heading stays in sight at the
+  top while its content scrolls, with "Close" at its right, and "Approve and merge" stays at
+  the bottom, away from it; "Save" stays beside its field.
+  The page behind does not scroll. How far the keyboard of the phone leaves the buttons in
+  sight is up to the browser.
+- Where the pointer is coarse, at any width, buttons, fields, links and folds are at least
+  44 px high. A field's text is at least 16 px at every width, so that Safari does not zoom in
+  on it.
+
+### From the home screen
+
+Open the address [on the phone](#on-a-phone) in Safari, then Share and "Add to Home Screen".
+The page then runs without Safari's bars under the name "System", its status bar takes the
+colours of the page in light and dark, and a link to another site, such as a pull request,
+opens outside it. The page keeps nothing for use without a connection.
+
+The manifest is `/manifest.webmanifest`, and the icons are `/apple-touch-icon.png` (180 px)
+and `/icon-512.png`. They are answered as the other routes are. The icons are drawn by
+[`src/icons.ts`](src/icons.ts) when first asked for, so the repository holds no binary file
+and the mark uses the colours of the page. The manifest has one colour, the light one, so what
+a system draws from the manifest alone is light also in dark mode.
+
 ## What it reads
 
-One read asks `status`, `host.status`, `worker.list`, `research.list`, one page of
-`work.list` (200 Works) and `work.show` of at most 20 running Works, and nothing else of the
-[client contract](../api/README.md). It never asks `account.list`, which shows emails.
+One read asks `status`, `host.status`, `worker.list`, `research.list`, pages of `work.list`
+(200 Works each), every page of `todo.list` for each Project with a list and `work.show` of
+at most 20 running Works, and nothing else of the [client contract](../api/README.md). It
+never asks `account.list`, which shows emails. The pages of `work.list` go back until one ends
+before the period of `status`, at most 30 of them. The pages after the first have a third of
+the read, and less after a slow `status`; where one fails or is not in by then, the view has
+the Works so far and Health says why.
 
-The server keeps the last good view in memory. It reads again when that view is older than
-5 minutes and is asked for, or when the page's Refresh asks, but not sooner than 15 seconds
-after the last read began; requests during a read wait for it. A read that takes over 60
-seconds fails. After a failed read the page shows the last good view and says why. The
-page asks again every 5 minutes while it is visible, and when it becomes visible with an
-old view.
+The dialog of a task has a route of its own, `GET /item.json?project=<project>&item=<id>`,
+with `from=<n>` for the Works after the first `n`. It is answered as the other routes are,
+to the allowed login alone. It takes a task that the last read listed, asks `work.show` for
+at most 10 of its Works, and pages on through `work.list` for a title the read did not have.
+A query of another form, or a task that the last view does not list, is 404. A row of failed
+Works is read through `GET /failed.json?work=<id>`, with `from=<n>`, in the same way: the ID is
+one of a Work that the last view lists as failed or unpublished, and any other is 404; where System
+was never read the answer says why. Requests for the same Works while they are read share that read,
+which fails after 60 seconds.
+
+The server keeps the last good view in memory. It reads again when that view is 4.5
+minutes old, or from a time after now, as with a clock set back, and is asked for, or when
+the page's Refresh asks, but not sooner than 15 seconds after the last read began, and,
+while there is a good view, not sooner than a minute after a read that failed ended, but
+for a press on Refresh. After a change of a Schedule the next ask reads at once. `/view.json` answers with the last good view at once, also while a
+read runs, and then has `"reading": true`; after a failed read it also has `error`, why
+the last read that ended failed. Only while there is no good view yet does a request wait
+for the read. A read that takes over 60 seconds fails, and a read that is over asks
+nothing more. After a failed read the page shows the last good view and says why. The page
+asks again every 5 minutes while it is visible, and when it becomes visible with an old
+view.
+
+While the answer says `reading`, the page shows the view with its time and "Reading…", and
+asks again 3 seconds after each answer, or 15 seconds after a request that failed, which it
+says. A window that is not visible asks when it is seen again. The page says that its view is
+old once nothing is being read. An answer that says nothing new draws nothing. A new view is drawn over the old one:
+the open dialog, the filters and the scroll positions stay, but a list of a filter that is
+open at that moment may close.
+
+An approval does not rest on the view: it rests on [the command's own read](#what-the-dialog-does).
 
 A process of the command that does not end when its input is closed gets SIGTERM, then
 SIGKILL, and the read ends only when it is gone.
 
-When `status` cannot be read, System was not read. Another operation that fails or that an
-older Host lacks leaves its part empty and is named on the Health view.
+When `status` cannot be read, System was not read. Another operation that fails leaves its
+part empty and is named on the Health view. One that the Host does not have is no failure:
+Health says once, in plain words, what needs a newer release of the Host, and so does the page
+where that part would be. It is told by the code `unknown_operation`, over MCP by the whole
+answer "Tool research_list not found" of a server without that tool.
 
 ## Limits
 
-- Any process on the same machine, of any user, can reach `127.0.0.1`: without `--allow`
-  it reads the page, and with `--allow` it can write the login header itself. Use `--port`
-  on a machine whose users and processes may read what it shows, or
-  [a socket](#over-a-socket).
+- Any process on the same machine, of any user, can reach `127.0.0.1`. Without `--allow` it
+  reads the page. With `--allow` on another system than Linux it can write the login header
+  itself. Use such a port on a machine whose users and processes may read what it shows. On
+  Linux, `--allow` [guards the port](#the-guard-of-a-port).
 - Two pages started in the same instant on a socket that an ended one left can both
   start, and then only the later one is reached.
-- With `--allow` on a port the name of the host is not checked. A website open in a browser on the
-  machine, whose name is made to resolve to `127.0.0.1`, could write the header too if it
-  knew the login.
+- A connection that the guard could not place, such as one whose line a read of the table missed,
+  is closed; the browser asks again when the page is loaded again.
 - The view holds what `status` and the other operations hold, such as titles, notes and
   reasons of failures, and with `--names` the labels, emails and resets of that file.
-- The lists are cut as `status` cuts them, so the page says how many tasks, running
+- The lists are cut as `status` cuts them, apart from the work lists that `todo.list`
+  gives, so the page says how many tasks, running
   Works, open pull requests, task lists and notes of Projects it does not show. Where
   `status` gives a lower bound, it says "at least".
 - Of more than 20 running Works, those beyond the 20 show the step and Worker that `status`
@@ -329,8 +896,12 @@ older Host lacks leaves its part empty and is named on the Health view.
   reading has no window used up also reads "Kept in reserve".
 - A Schedule whose last Work is not among the newest 200 shows its
   name alone.
-- There is no sign-in of its own, and no action on System: nothing is approved, submitted
-  or changed there.
+- The page has no sign-in of its own, and submits nothing to System; the only change the Host
+  takes from it is [an edit of the settings file](#change-the-schedules-on-the-page). A merge it starts is made on GitHub, by
+  [`approve.ts`](#merge-what-the-operator-approved).
+- What the server knows of reads and merges is lost when it stops. A server that is killed
+  with SIGKILL ends no command, but for the [page of the row](#the-row-of-the-host), whose row
+  ends it.
 
 ## Tests
 
@@ -338,16 +909,24 @@ older Host lacks leaves its part empty and is named on the Health view.
 `@system/api`. `tests/names.test.ts` holds what is taken from the names file and what is
 refused. `tests/page.test.ts` runs the script of the page against a stand-in DOM.
 `tests/socket.test.ts` runs the command on a socket: where it starts, what a write needs
-and what it leaves in the names file. `tests/server.test.ts` runs the command and the server against a stand-in
+and what it leaves in the names file, over a port of Linux too. `tests/peer.test.ts` holds the guard
+of a port, `tests/row.test.ts` the row's page, the command of `serve`, with a stand-in for
+`tailscale`, and that of `approve`, with the stand-in of the approval, and
+[`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a real Host with the row. `tests/server.test.ts` runs the command and the server against a stand-in
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
-No test uses a browser.
+`tests/approve-button.test.ts` holds what the server starts for an approval, with a
+stand-in for the command, over a socket and a port. `tests/schedules.test.ts` holds what an edit of
+the Schedules leaves in the two files and what a write needs; `host/tests/ui.test.ts` shows it in a
+real Host. No test uses a browser: of the style for a phone and a finger, `tests/page.test.ts` holds
+only that the rules are there, and how they look is checked by hand in WebKit at 402 x 714 and
+874 x 340 with touch, and at 1470 x 820 and 1710 x 976.
 
 ## Merge what the operator approved
 
 `bin/approve.ts` reads the evidence of one pull request into `dev` again and merges only
-the head it is given. **The dashboard has no button for it yet**: neither the page nor its
-server calls it.
+the head it is given. The page's [button](#approve-a-merge-on-the-page) reaches it through
+the command of `--approve`, or as the row runs it.
 
 It runs on the Host's machine, from a checkout or an install, and needs what the
 [gate](../gate/README.md#run-it) needs: a serving Host in `SYSTEM_HOME` (default
@@ -433,7 +1012,8 @@ again.
   So is one that someone else merged while the gate ran, whether the gate then answered,
   failed or hit its time limit. Nothing more is sent, and the reason says when
   `ready` was sent before. A merge that the read after the merge call shows in another base
-  than `dev` is told with `ok` false and `merged` true.
+  than `dev`, or one made already into another base, is told with `ok` false, `merged` true
+  and the name of that branch.
 - A merge whose comment failed is told as merged, with that said and `commented` false.
 - Two merges of one repository by this command on one machine never run at once: the
   second waits for the first and then reads the state it left, and gives up after 15 minutes

@@ -66,7 +66,9 @@ removed, and a new one arrives with the package that needs it.
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
 | `verifiers` | `@system/verification` | Enabled: registers the [citation](../verification/README.md#citation-workers) and [engineering](../verification/README.md#engineering-workers) Workers. |
 | `schedule` | [`@system/schedule`](../schedule/README.md) | Fires the Schedules declared in settings, with `schedules: []` by default. |
+| `evolution` | [`@system/evolution`](../evolution/README.md) | Carries a finding that a client started through its check, change, review and repairs; mounted and off, with `on: false`, by default. |
 | `machines` | `@system/host/machines` | Names the [other machines](#other-machines) that may submit Works; none by default. |
+| `ui` | [`@system/ui/row`](../ui/README.md#the-row-of-the-host) | Runs the dashboard as a process beside the Host, once the Host serves; none without `allow` and a `port` or `serve`. A change of its config in `cordis.patch.yml` is applied by the running Host. |
 
 Which rows are enabled in the Development phase, and what enables the rest, is
 decided in [Component Boundaries](../../docs/architecture/component-boundaries.md#profile-and-the-development-phase).
@@ -85,7 +87,7 @@ pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code
 | Exit status | Meaning |
 | --- | --- |
 | 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `update` and `backup`: done. |
-| 1 | `check`, `serve`, `update`: the [home](#the-host-home) belongs to another user. `check`: a row did not mount, so the Host is not ready; `serve` does not start, and leaves every [Work](../work/README.md#routing) as it is. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. |
+| 1 | `check`, `serve`, `update`: the [home](#the-host-home) belongs to another user. `check`: a row did not mount, so the Host is not ready; `serve` does not start, and leaves every [Work](../work/README.md#routing) as it is. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. An older one that cannot be removed is no failure: [Kept](#backup). |
 | 2 | Usage, an empty `--to` included. `unit` on macOS: it was run [as root](#under-launchd-on-macos). |
 | 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running, or a [cleaning](#locks) of this home. |
 
@@ -131,15 +133,15 @@ one that contains it, is refused.
 
 | Part | Behaviour |
 | --- | --- |
-| Destination | `--to`, or the home's path with `-backups` (`~/.system-backups`). One directory a backup, named by its UTC time, such as `2026-12-22T03-00-00.000Z`. Directories are made readable by their owner only (0700). |
+| Destination | `--to`, or the home's path with `-backups` (`~/.system-backups`). One directory a backup, named by its UTC time, such as `2026-12-22T03-00-00.000Z`. Directories are made readable by their owner only (0700). A destination that belongs to another user, or whose mode lets group or others write, is refused, the second with the `chmod` that closes it. A disk that keeps no modes, or refuses a link that the copy needs, ends the run with the advice to name a directory on another. |
 | Holds | `state.sqlite`, `attachments/` (without its staging directory), `cordis.patch.yml`, `projects/`, [`reports.yml`](../reports/README.md#settings) and the Schedule state in `schedules/`, each when the home has it, and `backup.json`, which marks the directory as this command's and records the home's real path. |
 | Symlinks | The store and those entries may be symlinks, and are followed; the write-ahead log of a linked store is read beside the file the link leads to. No symlink below them is followed. One whose real target is within an entry that copies it is made again as a relative link to the same file of the copy, even when another entry excludes that target. Every other one (to a login, to anything outside, broken or a loop) is left out, and `leftOut` lists it. |
-| Never holds | A login: `.credentials.yaml` and `accounts/`, neither through a symlink nor as the same file under another name, by a hard link or by a rename while the backup runs. That covers each file reached through `accounts/`, linked Account directories included, and what is saved under its path or in those directories meanwhile. A file is the same by its inode number and its time of birth; where every path of the logins has 0 or its time of the last change for a time of birth, the file system is not taken to tell that time, and a file with the number of a login is left out as that login. Not recognised is a login whose text was written to another file, a file of a copied entry to which a link among the logins is made only once the files are being copied, one first saved while the backup runs and then moved or linked into a copied entry, and one that takes the place of a file in the instant that file is copied. Linked login directories are walked once each, so loops end. After a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore), sign in to every Account again. |
+| Never holds | A login: `.credentials.yaml` and `accounts/`, neither through a symlink nor as the same file under another name, by a hard link or by a rename while the backup runs. That covers each file reached through `accounts/`, linked Account directories included, and what is saved under its path or in those directories meanwhile. A file is the same by its inode number and its time of birth; where every path of the logins has 0 or its time of the last change for a time of birth, the file system is not taken to tell that time, and a file with the number of a login is left out as that login. Not recognised is a login whose text was written to another file, a file of a copied entry to which a link among the logins is made only once the files are being copied, one first saved while the backup runs and then moved or linked into a copied entry, one that takes the place of a file in the instant that file is copied, and a file to which a link among the logins leads only once the files are being copied, having led to nothing before, or only between the two looks for logins, before and after the store is copied. Linked login directories are walked once each, so loops end. After a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore), sign in to every Account again. |
 | Order | The store first, with SQLite's online backup, then the files. An attachment is written before the record that names it, so the copy holds each file its records name, but those of texts that a cleaning removed. A file that is saved by a rename meanwhile is in the copy as it was before or after. |
 | Attachments | An attachment whose bytes equal those of the newest complete backup of this home is a hard link to that copy. Nothing is linked to the live home. A run reads both to compare them. |
 | Check | The copy of the store passes SQLite's integrity check, and the file of every Artifact record that no [cleaning](../research/README.md#what-cleaning-removes) marked as removed is in the copy with the recorded size and SHA-256. A failure names the Artifacts. |
 | Complete or nothing | The copy is made under `.system-backup-partial-` followed by its UTC timestamp and renamed after the check. A failed run removes it; the next run removes leftovers with exactly that name format. Other names stay. |
-| Kept | The newest `--keep` complete backups of this home, 7 by default. Older ones are removed only after a new one passed. A backup of another home, and anything else in the destination, stays. |
+| Kept | The newest `--keep` complete backups of this home, 7 by default. One counts when its directory belongs to the user who runs the command and holds a store and the whole `backup.json`. Older ones are removed only after a new one passed. One that cannot be removed, or a leftover, is named on stderr, and that run still makes its copy; so do later ones, which try again. A backup of another home, and anything else in the destination, stays. |
 
 It prints `{"path", "works", "artifacts", "bytes", "notIncluded", "leftOut"}`:
 `bytes` is the size of the files in that backup, shared ones included,
@@ -163,6 +165,7 @@ It reads the settings of the Host home and boots with these differences:
 | Logins and tokens | The installed ones, used in place: `accounts` is a link, and the `credentials` row reads the installed `.credentials.yaml`. |
 | Workspace | One new git repository, whose Check is `node --test`. It publishes nothing. |
 | Schedules, Memory | None. |
+| The dashboard | None: the row `ui` is disabled. |
 | [Other machines](#other-machines) | None: it refuses each. |
 | Works | At most `--works`; a Work beyond that is refused. No limit without it. |
 
@@ -230,15 +233,27 @@ row are alike:
 | --- | --- |
 | The config of the `schedule` row | Live. Schedule additions, removals and cadence changes; removed state files stay. |
 | The config of a Worker row: `claude-code`, `codex` and the website rows | Live. Accounts added or removed, and their capabilities, stand-by, limits, models, time limits and every other field of the row. |
+| The config of the `ui` row | Live. The page, and with `serve` its command, are ended and started with the new config. |
 | The config of the `machines` row | At the next call of a machine, which reads the file itself. |
 | The config of any other row, such as `work` (Slots, Checks, workspaces) | At the next restart. |
-| A row added or removed, its plugin, or whether it is disabled, for every row | At the next restart. |
+| A row added or removed, its plugin, or whether it or a group around it is disabled, for every row | At the next restart. |
 
 `host.status.settings.pendingRestart` names the rows with edits waiting for a restart.
 
 Each live row is validated by its own rules, then replaced through DSH's
 `reconcileProfilePatches` with every other row left as it is. A row that refuses its
 edit goes on with the config it has, and the other rows of the same file still apply.
+A `schedule`, `machines`, `ui` or Worker row that waits for a restart, such as one the edit
+enables, is held to the same rules at once: the restart would fail on a config that
+does not fit. The config of any other row is first read at the restart. A row that is
+disabled in the file, itself or by a group around it, is neither checked nor applied,
+because a start does not load it. Two things to know of the check:
+
+- For `claude-code` and `codex` it makes the login directory of each Account that the
+  row lists, as a start does, also when the edit is taken back before the restart.
+- It uses the services that run now. A row that needs one which only the restart brings,
+  such as `credentials` enabled in the same edit, can be refused although the restart takes it.
+
 `settings.reason` names each refused row and the fault until the file is fixed, and each
 patch that reaches no row, such as one for a row that does not exist. A file
 that cannot be read or does not parse changes nothing, and the reason goes once it
