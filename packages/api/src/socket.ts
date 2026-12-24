@@ -43,7 +43,7 @@ export interface Served {
 
 /**
  * Listen on `path` and answer each request line with `handle`. A socket file already there is removed first: the caller
- * holds the Host lock, so the file is a dead Host's.
+ * holds the Host lock, so the file is a dead Host's. Only the user of this process can open the new one.
  */
 export async function serve(path: string, handle: (operation: string, params: unknown, signal: AbortSignal, machine?: string) => Promise<unknown>): Promise<Served> {
   if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) rmSync(path)
@@ -114,10 +114,16 @@ export async function serve(path: string, handle: (operation: string, params: un
   })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    server.listen(path, () => {
-      server.off('error', reject)
-      resolve()
-    })
+    // `listen` binds a path before it returns, so the socket is made with this umask and nothing else on this thread is.
+    const umask = process.umask(0o177)
+    try {
+      server.listen(path, () => {
+        server.off('error', reject)
+        resolve()
+      })
+    } finally {
+      process.umask(umask)
+    }
   })
 
   return {
