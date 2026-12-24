@@ -13,11 +13,14 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 FIELDS = ("command", "seed", "code", "inputs", "parameters", "lock", "container", "outputs")
 PINNED = ("code", "inputs", "parameters", "lock")
-# A number that touches no letter, digit or second point: `plate12` and `1.2.3` are text.
-NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?(?![\w.])")
+# A number that touches no letter, digit or second point: `plate12` and `1.2.3` are text, a full stop is not.
+NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?(?!\w|\.\w)")
+# How many tolerances and unlisted files the report names: it stays within the end of the output that a Check keeps.
+TOLERANCES, UNLISTED = 40, 20
 
 
 class Refused(Exception):
@@ -71,6 +74,8 @@ def validate(manifest):
     root = os.path.realpath(".")
     pinned = {os.path.realpath(path) for field in PINNED for path in manifest.get(field, {})}
     for path, how in outputs.items():
+        # Removed and opened as written, so it is checked as written.
+        require(os.path.normpath(path) == path, "output %s is not in its normal form %s" % (path, os.path.normpath(path)))
         target = place(path)
         require(not os.path.isabs(path) and target != root and os.path.commonpath([root, target]) == root, "output %s is outside the checkout" % path)
         require(target not in pinned, "%s is both a pinned file and an output" % path)
@@ -110,7 +115,9 @@ def difference(recorded, got, rtol, atol):
         return "the text between the numbers differs", 0
     pairs = list(zip(NUMBER.findall(recorded), NUMBER.findall(got)))
     for index, (a, b) in enumerate(pairs):
-        if not math.isclose(float(a), float(b), rel_tol=rtol, abs_tol=atol):
+        x, y = float(a), float(b)
+        # Two numbers too large for a float are both infinity: only the same text makes them equal.
+        if a != b and not (math.isfinite(x) and math.isfinite(y) and math.isclose(x, y, rel_tol=rtol, abs_tol=atol)):
             return "number %d is %s, recorded %s" % (index + 1, b, a), len(pairs)
     return None, len(pairs)
 
@@ -130,11 +137,15 @@ def run(manifest):
     if manifest["seed"] is not None:
         env["ANALYSIS_SEED"] = str(manifest["seed"])
     sys.stdout.flush()
-    code = subprocess.run(manifest["command"], env=env).returncode
+    # An empty cache: Python compiles each module from its source, whatever bytecode the checkout holds.
+    with tempfile.TemporaryDirectory() as cache:
+        env["PYTHONPYCACHEPREFIX"] = cache
+        # To stderr: stdout is this script's, and ends with its report.
+        code = subprocess.run(manifest["command"], env=env, stdout=2).returncode
+    failed = unpinned(manifest)
     if code != 0:
         print("FAILED: the command exited %d" % code)
         return 1
-    failed = False
     for path, how in outputs.items():
         if not os.path.isfile(path):
             print("MISSING: %s (the command did not write it)" % path)
@@ -158,12 +169,40 @@ def git(*args):
     return subprocess.run(("git",) + args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
 
+def differing(commit):
+    """The files of the checkout that are not as in `commit`: changed, removed or added."""
+    names = set()
+    for args in (("diff", "--name-only", "--no-renames", "--relative", "-z", commit), ("ls-files", "--others", "--exclude-standard", "-z")):
+        result = git(*args)
+        require(result.returncode == 0, "git %s failed" % args[0])
+        names.update(os.fsdecode(name) for name in result.stdout.split(b"\0") if name)
+    return sorted(names)
+
+
+def listed(manifest):
+    """Each file the manifest names, also of a manifest that `validate` refuses."""
+    for field in PINNED + ("outputs",):
+        entries = manifest.get(field) if isinstance(manifest, dict) else None
+        if isinstance(entries, dict):
+            yield from entries
+            yield from (how["expected"] for how in entries.values() if isinstance(how, dict) and isinstance(how.get("expected"), str))
+
+
 def leaves(value, path=()):
     if isinstance(value, dict):
         for key, inner in value.items():
             yield from leaves(inner, path + (key,))
     else:
         yield path, json.dumps(value)
+
+
+def clip(text, limit=100):
+    return text if len(text) <= limit else text[:limit] + "..."
+
+
+def printable(name):
+    """A name of the candidate on one line, in ASCII, so that it cannot pass for a line of the report."""
+    return clip(json.dumps(name)[1:-1])
 
 
 def report(manifest, before, base):
@@ -177,13 +216,34 @@ def report(manifest, before, base):
         print("THE MANIFEST DIFFERS from %s, whose manifest is not JSON: read all of it" % base)
         return
     new = dict(leaves(manifest))
-    changed = [path for path in sorted(set(old) | set(new)) if old.get(path) != new.get(path)]
+    changed = [path for path in set(old) | set(new) if old.get(path) != new.get(path)]
     if not changed:
         print("manifest: the same as on %s" % base)
         return
-    print("THE MANIFEST DIFFERS from %s: read each change" % base)
-    for path in changed:
-        print("  %s: %s -> %s" % (" > ".join(path), old.get(path, "(absent)"), new.get(path, "(absent)")))
+    print("THE MANIFEST DIFFERS from %s: read its whole difference in the pull request" % base)
+    command = [path for path in changed if path == ("command",)]
+    # The removed ones last, so that the bound drops them first.
+    tolerances = sorted((path for path in changed if len(path) == 3 and path[0] == "outputs" and path[2] in ("rtol", "atol")),
+                        key=lambda path: (path not in new, path))
+    for path in command + tolerances[:TOLERANCES]:
+        limit = 400 if path in command else 30
+        values = (clip(side.get(path, "(absent)"), limit) for side in (old, new))
+        print("  %s: %s -> %s" % ((" > ".join(map(printable, path)),) + tuple(values)))
+    if len(tolerances) > TOLERANCES:
+        print("  and %d more tolerances" % (len(tolerances) - TOLERANCES))
+    other = len(changed) - len(command) - len(tolerances)
+    if other:
+        print("  other changes: %d" % other)
+
+
+def report_unlisted(files, base):
+    if not files:
+        return
+    print("files that differ from %s and are not in the manifest, which nothing checks: %d" % (base, len(files)))
+    for name in files[:UNLISTED]:
+        print("  %s" % printable(name))
+    if len(files) > UNLISTED:
+        print("  and %d more" % (len(files) - UNLISTED))
 
 
 def main(argv):
@@ -193,9 +253,13 @@ def main(argv):
     path, base = argv
     try:
         manifest = json.loads(read(path))
-        require(git("rev-parse", "--verify", "--quiet", base + "^{commit}").returncode == 0, "there is no base branch %s here" % base)
-        # Read before the command runs, which may move the ref.
-        shown = git("show", "%s:./%s" % (base, path))
+        found = git("rev-parse", "--verify", "--quiet", base + "^{commit}")
+        require(found.returncode == 0, "there is no base branch %s here" % base)
+        commit = found.stdout.decode().strip()
+        # Read before the command runs, which may move the ref and write files.
+        shown = git("show", "%s:./%s" % (commit, path))
+        named = {place(name) for name in [path, *listed(manifest)]}
+        unlisted = [name for name in differing(commit) if place(name) not in named]
     except (OSError, ValueError, Refused) as error:
         print("REFUSED: %s" % error)
         return 1
@@ -206,6 +270,7 @@ def main(argv):
         status = 1
     # Last, so that it is in the end of the output, which a Check keeps.
     report(manifest, shown.stdout if shown.returncode == 0 else None, base)
+    report_unlisted(unlisted, base)
     return status
 
 

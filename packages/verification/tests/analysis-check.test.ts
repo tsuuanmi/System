@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
@@ -57,12 +57,13 @@ function project(input = 'data.txt') {
 }
 
 /** Commits `files`, then runs the script of this repository on the working tree with `changes` written over it. */
-async function rerun(t: TestContext, changes: Record<string, string> = {}, base = BASE) {
+async function rerun(t: TestContext, changes: Record<string, string> = {}, base = BASE, prepare?: (repository: string) => void) {
   const { files } = project()
   const { repository } = await makeRepo(t, files)
+  prepare?.(repository)
   for (const [path, content] of Object.entries(changes)) writeFileSync(join(repository, path), content)
   const result = spawnSync('python3', ['-I', join(root, 'scripts/analysis-check.py'), 'analysis.json', base], { cwd: repository, encoding: 'utf8', timeout: 60_000 })
-  return { status: result.status, out: result.stdout + result.stderr, ran: existsSync(join(repository, 'ran')) }
+  return { status: result.status, out: result.stdout + result.stderr, stdout: result.stdout, ran: existsSync(join(repository, 'ran')) }
 }
 /** The manifest of `project` with `edit` applied, as the text of its file. */
 function edited(edit: (manifest: ReturnType<typeof project>['manifest']) => void): string {
@@ -127,12 +128,100 @@ test('a manifest that pins less than it says is refused before the command runs'
   }
 })
 
-test('a manifest that differs from the base branch is reported with each changed hash and tolerance; a base that is not there fails', async (t) => {
+test('an output path that is not in its normal form, or leads through a link out of the checkout, is refused and nothing is removed', async (t) => {
+  const outside = mkdtempSync(join(tmpdir(), 'system-analysis-outside-'))
+  t.after(() => rmSync(outside, { recursive: true, force: true }))
+  mkdirSync(join(outside, 'sub'))
+  writeFileSync(join(outside, 'victim'), 'kept\n')
+  const cases: [string, RegExp][] = [
+    ['new/../out.txt', /new\/\.\.\/out\.txt is not in its normal form/],
+    ['link/../victim', /link\/\.\.\/victim is not in its normal form/],
+    ['link/victim', /link\/victim is outside the checkout/],
+  ]
+  for (const [path, reason] of cases) {
+    const manifest = edited((m) => Object.assign(m.outputs, { [path]: { sha256: sha('kept\n') } }))
+    const { status, out, ran } = await rerun(t, { 'analysis.json': manifest }, BASE, (repository) => symlinkSync(join(outside, path === 'link/victim' ? '.' : 'sub'), join(repository, 'link')))
+    assert.deepEqual([status, ran], [1, false], out)
+    assert.match(out, reason)
+    assert.equal(readFileSync(join(outside, 'victim'), 'utf8'), 'kept\n')
+  }
+})
+
+test('a committed bytecode file does not stand in for a pinned module', async (t) => {
+  const manifest = edited((m) => { m.command = ['python3', '-c', 'import sys; sys.argv.append("data.txt"); import analysis'] })
+  const { status, out, ran } = await rerun(t, { 'analysis.json': manifest }, BASE, (repository) => {
+    // Bytecode of other source, which Python does not compare with the source beside it.
+    const compile = 'import importlib.util as u, py_compile as p; open("other", "w").write("raise SystemExit(3)"); ' +
+      'p.compile("other", u.cache_from_source("analysis.py"), "analysis.py", True, invalidation_mode=p.PycInvalidationMode.UNCHECKED_HASH)'
+    assert.equal(spawnSync('python3', ['-I', '-c', compile], { cwd: repository }).status, 0)
+  })
+  assert.deepEqual([status, ran], [0, true], out)
+})
+
+test('what the command changes does not count: pinned files are hashed again, the recorded files and the base manifest are read before it', async (t) => {
+  const after = (script: string) => edited((m) => { m.command = ['sh', '-c', `python3 analysis.py data.txt && ${script}`] })
+
+  const pinned = await rerun(t, { 'analysis.json': after('echo 2 >>scale.txt') })
+  assert.equal(pinned.status, 1, pinned.out)
+  assert.match(pinned.stdout, /^CHANGED: scale\.txt /m)
+
+  // The command writes another result, and the same text over the recorded file.
+  const recorded = await rerun(t, { 'analysis.json': after('echo "mean = 9" >fit.txt && cp fit.txt expected-fit.txt') })
+  assert.equal(recorded.status, 1, recorded.out)
+  assert.match(recorded.stdout, /^DIFFERS: fit\.txt /m)
+
+  // The command commits its own manifest to the base branch.
+  const moved = await rerun(t, { 'analysis.json': after('git -c user.name=t -c user.email=t@t commit --quiet --all -m moved') })
+  assert.match(moved.stdout, /^THE MANIFEST DIFFERS from refs\/heads\/main/m)
+})
+
+test('the command prints to stderr, and stdout ends with a short report however many entries changed', async (t) => {
+  const many = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`added/output-${i}.csv`, { sha256: sha(String(i)) }]))
+  // Added as outputs: the command still runs, which a pinned file that is missing would prevent.
+  const command = ['sh', '-c', 'echo "printed by the command"']
+  const cases: [string, string][] = [
+    [edited((m) => { m.command = command; Object.assign(m.outputs, many) }),
+      `  command: ["python3", "analysis.py", "data.txt"] -> ["sh", "-c", "echo \\"printed by the command\\""]\n  other changes: 400\n`],
+    [edited((m) => { m.outputs['fit.txt']!.atol = 0.5; Object.assign(m.outputs, many) }), '  outputs > fit.txt > atol: (absent) -> 0.5\n  other changes: 400\n'],
+  ]
+  for (const [manifest, lines] of cases) {
+    const { stdout, out } = await rerun(t, { 'analysis.json': manifest })
+    const report = `THE MANIFEST DIFFERS from ${BASE}: read its whole difference in the pull request\n${lines}`
+    assert.ok(stdout.endsWith(report), stdout.slice(-2000))
+    assert.doesNotMatch(stdout, /^printed by the command/m, out.slice(-2000))
+  }
+})
+
+test('the report names the files that differ from the base branch and are not in the manifest, up to a number', async (t) => {
+  const one = await rerun(t, { 'helper.py': '' })
+  assert.equal(one.status, 0, one.out)
+  assert.ok(one.stdout.endsWith(`not in the manifest, which nothing checks: 1\n  helper.py\n`), one.stdout)
+
+  const many = await rerun(t, Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`kept-${i + 10}`, ''])))
+  assert.match(many.stdout, /: 25\n(  kept-\d+\n){20}  and 5 more\n$/)
+})
+
+test('a number is compared by its value within rtol or atol, also before a full stop; one too large for a float by its text', async (t) => {
+  const cases: [string, string, Record<string, number>, number][] = [
+    ['It is 2.5.', 'It is 2.5000001.', { rtol: 1e-6 }, 0],
+    ['n 1e999', 'n 1e999', { rtol: 1e-6 }, 0],
+    ['n 1e999', 'n 2e999', { rtol: 1e-6 }, 1],
+    ['p 0.001', 'p 0.002', { atol: 0.01 }, 0],
+    ['p 0.001', 'p 0.002', { atol: 0.0001 }, 1],
+  ]
+  for (const [recorded, got, tolerance, expected] of cases) {
+    const manifest = edited((m) => { m.command = ['cp', 'got.txt', 'fit.txt']; m.outputs = { 'fit.txt': { expected: 'expected-fit.txt', sha256: sha(recorded), ...tolerance } } as unknown as typeof m.outputs })
+    const { status, out } = await rerun(t, { 'analysis.json': manifest, 'expected-fit.txt': recorded, 'got.txt': got })
+    assert.equal(status, expected, `${recorded} / ${got}: ${out}`)
+  }
+})
+
+test('a manifest that differs from the base branch is reported with each changed tolerance; a base that is not there fails', async (t) => {
   const changed = await rerun(t, { 'analysis.json': edited((m) => { m.outputs['fit.txt']!.rtol = 0.5; m.parameters['scale.txt'] = sha('1.0\n') }), 'scale.txt': '1.0\n' })
   assert.equal(changed.status, 0, changed.out)
   assert.match(changed.out, /^THE MANIFEST DIFFERS from refs\/heads\/main/m)
   assert.match(changed.out, /^  outputs > fit\.txt > rtol: 1e-06 -> 0\.5$/m)
-  assert.match(changed.out, new RegExp(`^  parameters > scale\\.txt: "${sha('1\n')}" -> "${sha('1.0\n')}"$`, 'm'))
+  assert.match(changed.out, /^  other changes: 1$/m)
 
   const unknown = await rerun(t, {}, 'refs/heads/no-such')
   assert.deepEqual([unknown.status, unknown.ran], [1, false], unknown.out)
