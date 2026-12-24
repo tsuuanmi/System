@@ -167,8 +167,9 @@ end: the one whose local and remote addresses are the remote and local ones of t
 The connection is closed with no answer unless there is exactly one such line, it names the page's
 own user and it has a socket behind it. So is a connection that is not from 127.0.0.1, also one
 that an IPv6 socket made to the IPv4 address, and every one while the file cannot be read. The file
-is read once for a connection, not for each request, and one read at a time, which answers all
-connections that waited when it began.
+is read for a connection, not for each request, and one read at a time, which answers all
+connections that waited when it began. While other connections come and go, a read can miss a line or
+give it twice: a connection without exactly one line is looked up at most twice more.
 
 What can still reach the page: every process of your own user and every process of root. Each can
 send any header. Those of your user include the Workers of the Host while their sandbox is off, and
