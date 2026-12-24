@@ -728,8 +728,23 @@ asks `account/rateLimits/read` (no turn is run, nothing is spent) and ends the p
 once the answer is read, on abort, and after 20 s. The reading is one window for
 `primary` and one for `secondary`, each only when `usedPercent` is a number from 0 to
 100, named by its length: 300 minutes is `five_hour`, 10080 is `seven_day`, any other
-`<n>_minutes`; `resetsAt` (Unix seconds) becomes an ISO time. Nothing else of the
-answer is kept, neither the account id nor the credits. No window is `{}`; a home
+`<n>_minutes`; `resetsAt` (Unix seconds) becomes an ISO time.
+
+The reading also has the Account's free limit resets (`resets`), from
+`rateLimitResetCredits` of the same answer; System only reads them and never uses
+one. A credit is named in `known` when its `status` is `available` and its
+`expiresAt` (Unix seconds) is in the future, with that time as `until`, or is null
+or absent, with no `until`. The soonest to expire comes first and at most 20 are
+named. A name is the `title`, else the `resetType`, else `reset`, as one line of at
+most 80 characters; of a very long text only the start is looked at. `available` is `availableCount` less the listed credits that say
+`available` and have expired, and never less than the number of usable credits
+listed; it can be more than `known` holds, as with `credits: null`, where only the
+count is known. A credit whose `expiresAt` cannot be read is not named. Without an
+`availableCount` that is a whole number of at least 0 the reading has no `resets`;
+nothing in these fields changes the windows.
+
+Nothing else of the answer is kept, neither the account id nor the `credits` of
+`rateLimits`. No window is `{}`, whatever the resets say; a home
 without `auth.json` is `signed-out` and the CLI is not started; an error answer that
 reads as signed out or out of quota is that `unavailable`; anything else it cannot read
 (CLI missing, crash, no answer in time) is `{}`. It never throws.
@@ -828,6 +843,10 @@ name.
   `{"id":1,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1797697780},"secondary":{"usedPercent":3,"windowDurationMins":10080,"resetsAt":1797916823},...},...}}`
   within 2 s (`codex-cli 0.171.0`, 2026-12-19). Notifications can come in between; the
   process does not exit by itself; a failed request answers `{"id":1,"error":{"code":...,"message":"..."}}`.
+- Two Accounts asked the same answered `"rateLimitResetCredits":{"availableCount":0,"credits":[]}`
+  beside `rateLimits` (`codex-cli 0.171.0`, 2026-12-24). No answer with a credit in it has
+  been seen: how a filled one is read is known only from the schema that
+  `codex app-server generate-json-schema` of that version writes.
 - One Work through a Host that listed only a Codex Account, at the `economy` tier:
   the Worker wrote a function and its test in 39 s (102,923 input and 1,017 output
   tokens), the Check passed on the exact commit and the branch was created.

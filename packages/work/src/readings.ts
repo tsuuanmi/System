@@ -10,7 +10,9 @@ import { z } from 'zod'
 
 /** A field a later release added is left out here, not refused: one record that is refused closes the whole store. */
 const storedWindows = z.record(z.string(), quota.shape.windows.valueType.strip())
-const readingSchema = z.object({ ref: z.string(), observedAt: z.string(), windows: storedWindows, attempt: z.string().optional() })
+const { available, known } = quota.shape.resets.unwrap().shape
+const storedResets = z.object({ available, known: z.array(known.element.strip()) })
+const readingSchema = z.object({ ref: z.string(), observedAt: z.string(), windows: storedWindows, resets: storedResets.optional(), attempt: z.string().optional() })
 export type Reading = z.infer<typeof readingSchema>
 
 const domainSpec = defineDomain({ name: 'system_quota', version: 1, tables: { readings: domainTable<string, Reading>(readingSchema) } })
@@ -45,11 +47,11 @@ export async function openReadings(storage: DomainFacility): Promise<Readings> {
   let queue: Promise<unknown> = Promise.resolve()
   let droppedAt = -Infinity
   return {
-    keep(ref, { observedAt, windows }, attempt) {
+    keep(ref, { observedAt, windows, resets }, attempt) {
       queue = queue.then(async () => {
         const oldest = Date.now() - KEPT_MS
         const key = hashDomain('system.quota/v1', [ref, observedAt])
-        if (Date.parse(observedAt) >= oldest && !table.get(key)) await table.put(key, { ref, observedAt, windows, ...(attempt === undefined ? {} : { attempt }) })
+        if (Date.parse(observedAt) >= oldest && !table.get(key)) await table.put(key, { ref, observedAt, windows, ...(resets === undefined ? {} : { resets }), ...(attempt === undefined ? {} : { attempt }) })
         if (Date.now() - droppedAt < DROP_EVERY_MS) return
         await table.deleteMany([...table.entries()].filter(([, reading]) => !(Date.parse(reading.observedAt) >= oldest)).map(([old]) => old))
         droppedAt = Date.now()

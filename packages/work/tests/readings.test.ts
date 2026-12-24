@@ -50,7 +50,7 @@ const week = (percentUsed: number, observedHoursAgo: number, resetHoursAgo: numb
 
 test('a reading of a Worker result and one of an asked Account are in the report after the Host was stopped and started on the same home', { timeout: 300_000 }, async (t) => {
   const site = home(t)
-  const asked = week(70, 12, 10)
+  const asked: Quota = { ...week(70, 12, 10), resets: { available: 2, known: [{ name: 'Full reset', until: ago(-48) }, { name: 'Another' }] } }
   const carried = week(40, 11, 10)
   const account = (ref: string, over: Partial<Worker>): Worker => ({
     ref, runtime: 'fake', login: ref, capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => ({ status: 'succeeded', text: 'An idea.' }), ...over,
@@ -74,6 +74,8 @@ test('a reading of a Worker result and one of an asked Account are in the report
   const { work: id } = await first.submit({ workflow: 'brainstorm', task: { title: 'Idea', goal: 'One idea.' } })
   for (let status = first.show(id)!.status; status === 'running'; status = first.show(id)!.status) await first.wait(id, 20)
   assert.equal(first.show(id)!.status, 'succeeded', first.show(id)!.reason)
+  const { workers: listed } = operations['worker.list'].result.parse({ workers: first.workers() })
+  assert.deepEqual(listed.find(({ ref }) => ref === 'asked/1')!.quota, asked)
   await site.stop()
 
   // Started again with no step to route: nothing is asked, so what the report says was kept.
@@ -103,6 +105,8 @@ test('a reading of a Worker result and one of an asked Account are in the report
   const readings = await openReadings(storageDomain)
   const kept = readings.all() as Reading[]
   await readings.close()
+  // Stored with the resets of the one that has them; the one without is read all the same.
+  assert.deepEqual(Object.fromEntries(kept.map(({ ref, resets }) => [ref, resets])), { 'asked/1': asked.resets, 'carried/1': undefined })
   assert.deepEqual([...new Set(kept.map(({ ref, attempt }) => `${ref} ${attempt?.startsWith(`${id}.`) ? 'of an Attempt' : 'asked'}`))].sort(), ['asked/1 asked', 'carried/1 of an Attempt'])
 })
 
@@ -130,11 +134,12 @@ test('a reading is stored once, and one observed more than 90 days ago is gone a
   const later = week(30, 0, -48)
   const { storageDomain } = await site.start(withoutWork)
   const domain = await storageDomain.open(defineDomain({ name: 'system_quota', version: 1, tables: { readings: domainTable<string, object>(z.looseObject({})) } }))
-  await domain.table('readings').put('later', { ref: 'c/1', observedAt: later.observedAt, plan: 'new', windows: { seven_day: { ...later.windows.seven_day, model: 'new' } } })
+  const resets = { available: 1, known: [{ name: 'Full reset' }] }
+  await domain.table('readings').put('later', { ref: 'c/1', observedAt: later.observedAt, plan: 'new', windows: { seven_day: { ...later.windows.seven_day, model: 'new' } }, resets: { ...resets, spent: 1, known: [{ ...resets.known[0], kind: 'new' }] } })
   await domain.close()
   await site.stop()
   const third = await open()
-  assert.deepEqual(third.all(), [{ ref: 'a/1', ...next }, { ref: 'c/1', ...later }])
+  assert.deepEqual(third.all(), [{ ref: 'a/1', ...next }, { ref: 'c/1', ...later, resets }])
   await third.close()
 
   // The old ones are looked for once a day, not at each reading kept. In memory, so that closing only waits for the queue.

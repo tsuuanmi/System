@@ -895,12 +895,14 @@ an unnamed rest after `quota`: an Account that rests after an overloaded answer 
 ### Quota readings
 
 The Host keeps every reading routing learns, from the result of an Attempt and from asking an Account, in the storage
-domain `system_quota`: the Account's ref, `observedAt`, the windows with their resets, and the Attempt that gave it
+domain `system_quota`: the Account's ref, `observedAt`, the windows with their reset times, the free limit resets
+(`resets`) when the reading has them, and the Attempt that gave it
 when one did. It keeps also one that changes nothing of what routing knows. A
 reading is stored once, by ref and `observedAt`, and kept for 90 days from `observedAt`. Older ones are dropped at the
 first reading kept after the Host starts, and after that at the first one kept a day or more after the last drop, so
 one can stay past the 90 days until then. A field of a stored reading that this release does not know is ignored and
-does not stop the domain from opening. No Attempt waits for this, and a reading that cannot be kept, or a domain that cannot be opened, is
+does not stop the domain from opening; a reading without `resets` is read as one that says nothing of them. A
+release that keeps readings and does not know `resets` ignores it in the same way. No Attempt waits for this, and a reading that cannot be kept, or a domain that cannot be opened, is
 said on the Host's stderr and fails nothing. The Work record holds no reading, so a release without the domain opens
 the same home and leaves the domain alone. Routing does not read the kept readings.
 [The report](../../docs/operations/work-and-clients.md#read-the-report) says what they tell of each week.
