@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers, type WorkView } from '@system/api'
@@ -232,7 +232,7 @@ const RULE = 'the merge rule'
 const INSTALL = 'how packages are installed'
 /** Every file asked about whole, by what it holds. */
 const FILES: Record<string, string[]> = {
-  [CHECK]: ['.github/workflows/check.yml', '.nvmrc', 'package.json', 'packages/git/src/index.ts', 'packages/verification/bin/check-machine.ts', 'packages/verification/package.json', 'packages/verification/src/checks.ts', 'packages/verification/src/contain.ts', 'packages/verification/src/remote.ts', 'packages/work/bin/macos-namespace.ts', 'packages/work/src/macos.ts', 'packages/work/src/processes.ts', 'packages/work/workflows/development.yml', 'scripts/docs.py', 'tsconfig.json'],
+  [CHECK]: ['.github/workflows/check.yml', '.nvmrc', 'package.json', 'packages/git/src/index.ts', 'packages/verification/bin/check-machine.ts', 'packages/verification/package.json', 'packages/verification/src/checks.ts', 'packages/verification/src/contain.ts', 'packages/verification/src/protocol.ts', 'packages/verification/src/remote.ts', 'packages/verification/src/scratch.ts', 'packages/work/bin/macos-namespace.ts', 'packages/work/src/macos.ts', 'packages/work/src/processes.ts', 'packages/work/workflows/development.yml', 'scripts/docs.py', 'tsconfig.json'],
   [LOGINS]: [
     'packages/host/src/backup.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts',
     ...['chatgpt/http', 'chatgpt/index', 'deepseek/index', 'gemini/http', 'gemini/index', 'kimi/index', 'muse/index'].map(name => `packages/website/src/providers/${name}.ts`),
@@ -297,6 +297,15 @@ describe('what the change itself asks', () => {
     for (const [kind, path, names] of PARTS) expected[kind]!.push(...names.map(name => `${path} (${name})`))
     for (const paths of Object.values(expected)) paths.sort()
     assert.deepEqual(touched(asksOf(base, change)), expected)
+  })
+
+  test('each file that a source of the Check imports by a relative path is asked about as the Check', () => {
+    const reached = new Set(FILES[CHECK]!.filter(path => path.endsWith('.ts')))
+    // A set gives what is added to it while it is read, so the imports of an import are followed too.
+    for (const path of reached) {
+      for (const [, imported] of source(path).matchAll(/\b(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)) reached.add(join(dirname(path), imported!))
+    }
+    assert.deepEqual([...reached].filter(path => !touched(asksOf({ [path]: '' }, { [path]: '\n' }))[CHECK]?.includes(path)), [])
   })
 
   test('another part of such a file, and an edited test, give no reason to ask', () => {
