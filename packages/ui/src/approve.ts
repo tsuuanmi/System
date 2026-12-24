@@ -236,9 +236,10 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
     if (pull.state !== 'MERGED') return undefined
     progress.merged = true
     const sent = readied ? 'only `gh pr ready` was sent' : 'nothing was sent'
-    return pull.headRefOid === head
-      ? { ok: true, number, head, url: pull.url, merged: true, reason: `it was merged already; ${sent}. Look on the pull request for the comment that records the approval` }
-      : no(`it was merged already, at the head ${pull.headRefOid}, not ${head}; ${sent}`, { merged: true })
+    const elsewhere = pull.baseRefName === BASE ? '' : `, into ${pull.baseRefName}, not ${BASE}`
+    if (pull.headRefOid !== head) return no(`it was merged already${elsewhere}, at the head ${pull.headRefOid}, not ${head}; ${sent}`, { merged: true })
+    if (elsewhere) return no(`it was merged already${elsewhere}; ${sent}`, { merged: true })
+    return { ok: true, number, head, url: pull.url, merged: true, reason: `it was merged already; ${sent}. Look on the pull request for the comment that records the approval` }
   }
   const wrong = (pull: Pull): string | undefined => {
     if (pull.state !== 'OPEN') return 'the pull request is closed'
