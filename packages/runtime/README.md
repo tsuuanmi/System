@@ -424,7 +424,7 @@ An entry may lie in another one or hold the Host home or the login, may hold soc
 hides the place it leads to. One that does not exist is no obstacle. A path of `allowWrite`, or the `commandHome`, inside an
 entry stays open. The CLI itself is outside the sandbox and still reads its login.
 
-An Attempt fails before the CLI starts when an entry holds its worktree, on the `codex` row only with the sandbox on: set
+An Attempt fails before the CLI starts when an entry, its symlinks resolved and with or without a final `/`, holds its worktree, on the `codex` row only with the sandbox on: set
 `root` elsewhere. With the sandbox on, the Codex row also refuses, with a reason that names the entry and what to change:
 
 - any entry with `allowLocalSockets` off, but on macOS, where a profile is always in use;
