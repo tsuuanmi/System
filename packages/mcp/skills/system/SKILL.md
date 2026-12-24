@@ -132,6 +132,10 @@ Owner, with an example Task: `docs/operations/work-and-clients.md`, "Ask for res
   operator listed on the Host; any other is refused by name. Commands of a Worker run without a sandbox, with
   the operator's own access, so an approved repository holds no sensitive data. If this one does, do not ask
   for its approval: do the work without System.
+- **The Check passes before the first Task.** For a repository's first `development` Task, first run the block
+  of [`docs/operations/setup.md`, "Add a Project"](../../../../docs/operations/setup.md#add-a-project), step
+  "Prove the Check", and repair what it reports: a red Check found on a Worker's result reads as the Worker's
+  fault. It runs the repository's code with the operator's access.
 - **The work is committed.** A Worker starts from a commit (`ref`, by default `HEAD` of the repository path
   you give), so it sees nothing uncommitted.
 
