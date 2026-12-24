@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { ApiError, everyWork, type Params, type Receipt, type Result, type WorkView } from '@system/api'
 import { workIdOf } from '@system/work'
-import { createSchedules, parseCalendar, parseTimes } from '../src/index.ts'
+import { createSchedules, parseCalendar, parseTimes, validateSchedules } from '../src/index.ts'
 
 const declaration = { name: 'nightly', project: 'P', workflow: 'research', at: '*-*-* 0/3:00:00', tier: 'standard', round: 66 }
 function site(t: TestContext) {
@@ -26,19 +26,17 @@ function site(t: TestContext) {
 test('settings refuse unknown fields, duplicate names, missing required fields and invalid values with the Schedule named', t => {
   const { home } = site(t)
   const io = { home, work: { submit: async (): Promise<Receipt> => { throw new Error('not called') }, show: (): WorkView | undefined => undefined }, now: () => 0, calendar: async () => '' }
-  const service = createSchedules({ schedules: [declaration] }, io)
-  assert.equal(typeof service.validate, 'function', 'the Schedule service offers configuration validation')
   for (const bad of [
     { ...declaration, budget: 1 },
     ...['name', 'project', 'workflow', 'at'].map(key => Object.fromEntries(Object.entries(declaration).filter(([field]) => field !== key))),
     ...[{ name: 'Bad' }, { name: 'a'.repeat(41) }, { name: 'a--b' }, { project: '../P' }, { round: 0 }, { round: 1.5 }, { round: '66' }, { tier: 'other' }, { workflow: 'brainstorm', reports: 3 }].map(patch => ({ ...declaration, ...patch })),
   ]) {
-    assert.throws(() => service.validate({ schedules: [bad] }), (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `), JSON.stringify(bad))
+    assert.throws(() => validateSchedules({ schedules: [bad] }), (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `), JSON.stringify(bad))
     assert.throws(() => createSchedules({ schedules: [bad] }, io), (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `), JSON.stringify(bad))
   }
-  for (const reports of [1, 2.5, '3']) assert.throws(() => service.validate({ schedules: [{ ...declaration, reports }] }), /^Error: Schedule nightly: reports: expected a whole number from 2 to 100/)
+  for (const reports of [1, 2.5, '3']) assert.throws(() => validateSchedules({ schedules: [{ ...declaration, reports }] }), /^Error: Schedule nightly: reports: expected a whole number from 2 to 100/)
   assert.throws(() => createSchedules({ schedules: [declaration, declaration] }, io), /Schedule nightly: .*twice/)
-  assert.doesNotThrow(() => service.validate({ schedules: [declaration] }))
+  assert.doesNotThrow(() => validateSchedules({ schedules: [declaration] }))
 })
 
 // Parsing the UTC line avoids interpreting the machine's local abbreviation.

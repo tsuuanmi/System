@@ -537,9 +537,7 @@ test('no process of a merge is left, however the page ends or the process that s
     listed = undefined
     const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: command.approve })
     const { port, pid } = await until('the page runs', () => pages()[n])
-    // The guard of the command of `serve`, whose group is signalled too.
-    const tailscale = await until('the address is served', () => starts()[n])
-    const guard = Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(tailscale.pid)]))
+    await until('the address is served', () => starts()[n])
     const pids = await hanging(t, port, command)
     if ('stays' in one) listed = pids[0]
     if ('gone' in one) {
@@ -552,7 +550,9 @@ test('no process of a merge is left, however the page ends or the process that s
     const took = performance.now() - began
     assert.ok(took < 5_000, `${what}: the row ended after ${took} ms`)
     assert.deepEqual([lives(pid), ...pids.map(lives)], [false, false, false], what)
-    const toMerge = signalled.filter(([group]) => group !== guard)
+    // A guard of `serve`, also one of an earlier test that ends late, is only killed: it gets no SIGTERM.
+    const asked = new Set(signalled.flatMap(([group, signal]) => (signal === 'SIGTERM' ? [group] : [])))
+    const toMerge = signalled.filter(([group]) => asked.has(group))
     // The group of the merge, and not that of the read, which had ended: its number could be another's by now.
     assert.deepEqual([...new Set(toMerge.map(([group]) => group))].filter((group) => group !== pids[0]), [], what)
     if ('stays' in one) assert.deepEqual(toMerge.map(([, signal]) => signal), ['SIGTERM', 'SIGKILL'])
