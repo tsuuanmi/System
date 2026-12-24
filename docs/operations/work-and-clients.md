@@ -464,7 +464,7 @@ every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of t
 that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
 asked for one list of the pull requests of each repository the period recorded one in, its 1000 newest. A pull request
 the list does not hold, and every one of a repository whose list cannot be read (`gh` missing or signed out, the git
-host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given. The report
+host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given; [a long list is cut](../../packages/api/README.md#the-unknown-pull-requests-of-the-report). The report
 itself is not stored; `weeks` is computed from the [quota readings](../../packages/work/README.md#quota-readings) the
 Host keeps.
 
