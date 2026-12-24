@@ -4,8 +4,9 @@
  * it reads the Host of `SYSTEM_HOME` (default `~/.system`) through its socket; with one after `--`, through that command,
  * which speaks MCP on stdio. `--names` is the operator's file of what to call each Account, and `--approve` the one of the
  * command that reads and merges a pull request. The login of `--allow` can come in `SYSTEM_UI_ALLOW` instead, which no
- * other user of the machine can read, as they can the arguments. Started with a channel to the process that started it,
- * as the row of the Profile does, it ends when that channel does.
+ * other user of the machine can read, as they can the arguments. The row of the Profile gives that command in
+ * `SYSTEM_UI_APPROVE` in place of a file; it then gets `HOME`, `PATH` and `SYSTEM_HOME` and no other variable. Started
+ * with a channel to the process that started it, as the row of the Profile does, it ends when that channel does.
  */
 import type { AddressInfo } from 'node:net'
 import { resolve } from 'node:path'
@@ -17,6 +18,12 @@ import { commandSession, hostSession } from '../src/read.ts'
 import { createUi } from '../src/server.ts'
 
 const PORT = 8787
+
+/** The command of the row: it runs with these variables alone, so that neither the login nor anything else reaches it. */
+function rowSetup(given: string): Setup {
+  const env = Object.fromEntries(['HOME', 'PATH', 'SYSTEM_HOME'].flatMap((key) => (process.env[key] === undefined ? [] : [[key, process.env[key]]])))
+  return { ...(JSON.parse(given) as Setup), env }
+}
 
 function options(argv: string[]): { port: number; socket?: string; allow?: string; names?: string; approve?: Setup; command?: [string, ...string[]] } {
   const end = argv.indexOf('--')
@@ -31,11 +38,12 @@ function options(argv: string[]): { port: number; socket?: string; allow?: strin
     if (socket !== undefined && allow === undefined) throw new Error('--socket needs --allow: over it, a request with no login cannot be told from one of this machine')
     if (names === '') throw new Error('--names needs a file')
     if (file === '') throw new Error('--approve needs a file')
-    // Only over a socket is the login one that Tailscale proved, and `--socket` needs `--allow`.
-    if (file !== undefined && socket === undefined) throw new Error('--approve needs --socket and --allow: on a port any process of the machine can send the login')
+    const given = file === undefined ? process.env.SYSTEM_UI_APPROVE : undefined
+    // Over a socket, which needs `--allow`, or on a port of Linux, which `--allow` guards, only this user sends the login.
+    if ((file !== undefined || given !== undefined) && (allow === undefined || (socket === undefined && process.platform !== 'linux'))) throw new Error('--approve needs --allow, and --socket or a port on Linux: on any other port any process of the machine can send the login')
     let approve: Setup | undefined
     try {
-      approve = file === undefined ? undefined : readSetup(file)
+      approve = file !== undefined ? readSetup(file) : given === undefined ? undefined : rowSetup(given)
     } catch (error) {
       throw new Error(`the file of --approve is refused: ${(error as Error).message}`)
     }
@@ -49,7 +57,8 @@ function options(argv: string[]): { port: number; socket?: string; allow?: strin
 }
 
 const { port, socket, allow, names, approve, command } = options(process.argv.slice(2))
-const approving = approve && approvals(approve)
+// The row is told of each command, so that it can end one that this process did not live to end.
+const approving = approve && approvals(approve, { watch: (group, running) => void (process.connected && process.send!({ group, running }, () => {})) })
 // However the process that started this one ends, a kill included, the channel closes.
 if (process.send) process.on('disconnect', async () => {
   await approving?.stop()

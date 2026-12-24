@@ -2,12 +2,14 @@
  * The `ui` row: runs the dashboard of the same release beside the Host, as a process of its own, so that the page never
  * holds the Host's thread. It starts only when the Host serves, starts the page again after it ends by itself and ends
  * it when the row is disposed. With `serve` it also runs `tailscale serve` in the foreground, which gives the page its
- * address, only while the page listens. The page is a client like any other: it reaches the Host by its socket.
+ * address, only while the page listens. The page is a client like any other: it reaches the Host by its socket. With
+ * `approve` the page is given `bin/approve.ts` to run, and the row ends what of it is left when the page has ended.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { hostHome } from '@system/api/socket'
+import { REPOSITORY } from './approve-button.ts'
 
 export const name = 'ui'
 
@@ -23,6 +25,8 @@ export interface Config {
     /** `tailscale` and its options. */
     command: string[]
   }
+  /** Where the page's button merges: the repository, and the full path of the checkout `bin/approve.ts` acts in. */
+  approve?: { repository: string; checkout: string }
 }
 
 /** What the row provides as `dashboard`. */
@@ -32,6 +36,7 @@ export interface Dashboard {
 }
 
 const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
+const APPROVE = join(import.meta.dirname, '..', 'bin', 'approve.ts')
 const GUARD = join(import.meta.dirname, '..', 'bin', 'guard.ts')
 /** How long after a process ended by itself it is started again. */
 const PAUSE_MS = 10_000
@@ -63,19 +68,30 @@ export function rowConfig(raw: unknown): Config | undefined {
   const refuse = (why: string) => new Error(`the config of the ui row is not valid: ${why}`)
   const config = raw ?? {}
   if (!isSettings(config)) throw refuse('it is no list of settings')
-  const unknown = Object.keys(config).filter((key) => !['port', 'allow', 'names', 'serve'].includes(key))
+  const unknown = Object.keys(config).filter((key) => !['port', 'allow', 'names', 'serve', 'approve'].includes(key))
   if (unknown.length > 0) throw refuse(`it has no setting ${unknown.join(', ')}`)
-  const { port, allow, names = join('ui', 'names.json'), serve } = config
+  const { port, allow, names = join('ui', 'names.json'), serve, approve } = config
   if (typeof names !== 'string' || names === '' || names.includes('\0')) throw refuse('names is a path')
   // No shell reads it, so `~` would be a folder of that name in the Host home.
   if (names.startsWith('~')) throw refuse('names is a path, and ~ is not your home in it')
   if (port !== undefined && !isPort(port)) throw refuse('port is a whole number from 1 to 65535')
   if (port !== undefined && port < firstOwnPort()) throw refuse('port is one that only root can take')
   if (allow !== undefined && !(typeof allow === 'string' && /^[^\s\p{Cc}]+$/u.test(allow))) throw refuse('allow is one login, with no space in it')
+  if (approve !== undefined && allow === undefined) throw refuse('approve needs allow')
   if (port === undefined && allow === undefined && serve === undefined) return undefined
   if (serve === undefined && (port === undefined || allow === undefined)) throw refuse('give both port and allow, or neither')
   if (allow === undefined) throw refuse('serve needs allow')
-  return { ...(port === undefined ? {} : { port }), allow, names: resolve(hostHome(), names), ...(serve === undefined ? {} : { serve: serveConfig(serve, refuse) }) }
+  return { ...(port === undefined ? {} : { port }), allow, names: resolve(hostHome(), names), ...(serve === undefined ? {} : { serve: serveConfig(serve, refuse) }), ...(approve === undefined ? {} : { approve: approveConfig(approve, refuse) }) }
+}
+
+function approveConfig(approve: unknown, refuse: (why: string) => Error): NonNullable<Config['approve']> {
+  if (!isSettings(approve)) throw refuse('approve is a list of settings')
+  const unknown = Object.keys(approve).filter((key) => !['repository', 'checkout'].includes(key))
+  if (unknown.length > 0) throw refuse(`approve has no setting ${unknown.join(', ')}`)
+  const { repository, checkout } = approve
+  if (typeof repository !== 'string' || !REPOSITORY.test(repository)) throw refuse('approve.repository is a text of the form owner/name')
+  if (typeof checkout !== 'string' || !isAbsolute(checkout) || checkout.includes('\0')) throw refuse('approve.checkout is a full path')
+  return { repository, checkout }
 }
 
 function serveConfig(serve: unknown, refuse: (why: string) => Error): NonNullable<Config['serve']> {
@@ -122,6 +138,8 @@ interface Run {
   watch(): () => string
   /** Ends it, when the row ends it. */
   end(): void
+  /** Ends what is left of it once it has ended. */
+  after?(): Promise<void>
 }
 
 /**
@@ -163,7 +181,8 @@ function keep(trouble: string, told: Told, run: () => Run): () => Promise<void> 
     if (child.pid === undefined) return
     current = next
     const said = next.watch()
-    ended = new Promise((done) => child.once('close', (code, signal) => {
+    ended = new Promise((done) => child.once('close', async (code, signal) => {
+      await next.after?.()
       current = undefined
       done()
       later(`${signal ?? `status ${code}`} ${failed || said()}`.trim())
@@ -214,8 +233,27 @@ function serveRun({ https, command }: NonNullable<Config['serve']>, allow: strin
   }
 }
 
+/**
+ * Ends the process groups of commands that a page left: SIGTERM, on which `bin/approve.ts` ends what it started in groups
+ * of its own, and SIGKILL for what has not ended after `KILL_MS`.
+ */
+async function endGroups(groups: Set<number>): Promise<void> {
+  const send = (group: number, signal: NodeJS.Signals | 0) => {
+    try {
+      return process.kill(-group, signal)
+    } catch {
+      return false
+    }
+  }
+  // A signal only asks: each is waited for, and not without end, since a process that none has collected stays listed.
+  for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
+    for (const group of groups) send(group, signal)
+    for (const end = performance.now() + KILL_MS; [...groups].some((group) => send(group, 0)) && performance.now() < end; ) await new Promise((done) => setTimeout(done, 50))
+  }
+}
+
 /** Keeps one page running, and with `serve` its command, until the returned function is called, which ends both. */
-function keepPage({ port, allow, names, serve }: Config): () => Promise<void> {
+function keepPage({ port, allow, names, serve, approve }: Config): () => Promise<void> {
   const told: Told = {}
   const toldServe: Told = {}
   let stopServing: (() => Promise<void>) | undefined
@@ -225,10 +263,24 @@ function keepPage({ port, allow, names, serve }: Config): () => Promise<void> {
     // The login goes by the environment, which other users of the machine cannot read, as they can the arguments. The
     // channel closes however this process ends, and the page ends with it. A group of its own keeps from it a signal to
     // the Host's group, such as Ctrl-C: the Host ends the page itself.
-    const child = spawn(process.execPath, [UI, '--port', String(port ?? 0), '--names', names], { env: { SYSTEM_HOME: hostHome(), SYSTEM_UI_ALLOW: allow }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true })
+    const env: NodeJS.ProcessEnv = { SYSTEM_HOME: hostHome(), SYSTEM_UI_ALLOW: allow }
+    if (approve) {
+      // `bin/approve.ts` finds `git` and `gh` on the Host's `PATH`, and the sign-in of `gh` under its `HOME`.
+      for (const key of ['HOME', 'PATH']) if (process.env[key] !== undefined) env[key] = process.env[key]
+      env.SYSTEM_UI_APPROVE = JSON.stringify({ repository: approve.repository, command: [process.execPath, APPROVE, approve.checkout] })
+    }
+    const child = spawn(process.execPath, [UI, '--port', String(port ?? 0), '--names', names], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true })
+    /** The process groups of the commands the page says it runs. */
+    const commands = new Set<number>()
+    child.on('message', (message) => {
+      const { group, running } = message as { group: number; running: boolean }
+      if (running) commands.add(group)
+      else commands.delete(group)
+    })
     let ending = false
     return {
       child,
+      after: () => endGroups(commands),
       watch() {
         const errors = tail(child, ['stderr'])
         let text = ''
