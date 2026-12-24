@@ -43,6 +43,13 @@ if (args[0] === 'api' && args[1] === 'markdown') {
   process.stdout.write(`<p>${html}</p>\n`)
   process.exit(0)
 }
+// The files of a pull request, page after page as `--paginate` asks for them, each as `--jq` writes it: the real one stops at 3000.
+const filesOf = args[0] === 'api' && /^repos\/test\/project\/pulls\/(\d+)\/files\?per_page=100$/.exec(args.at(-1))?.[1]
+if (filesOf) {
+  if (!args.includes('--paginate') || flag('--jq') !== '.[].filename | @json') fail(`unsupported command ${args.join(' ')}`)
+  process.stdout.write(state.prs.find(pr => pr.number === Number(filesOf)).files.slice(0, 3000).map(({ path }) => `${JSON.stringify(path)}\n`).join(''))
+  process.exit(0)
+}
 if (!['test/project', ...(state.repositories ?? [])].includes(repository)) fail('an explicit --repo test/project is required')
 const head = branch => spawnSync('git', ['--git-dir', state.remote, 'rev-parse', '--verify', `refs/heads/${branch}`], { encoding: 'utf8' })
 const select = value => Object.fromEntries(flag('--json').split(',').map(key => [key, value[key]]))
@@ -50,7 +57,9 @@ const select = value => Object.fromEntries(flag('--json').split(',').map(key => 
 const shown = pr => {
   // Asked of git only when wanted: a list can hold many.
   const current = flag('--json').includes('headRefOid') ? head(pr.headRefName) : undefined
-  return select({ statusCheckRollup: [], ...pr, headRefOid: current?.status === 0 ? current.stdout.trim() : pr.headRefOid, closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
+  const changed = flag('--json').includes('files') && pr.files === undefined ? spawnSync('git', ['--git-dir', state.remote, 'diff', '--name-only', `${pr.baseRefName}...${pr.headRefName}`], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(path => ({ path })) : pr.files
+  // As the real one: at most 100 files of each, and how many there are.
+  return select({ statusCheckRollup: [], ...pr, files: changed?.slice(0, 100), changedFiles: changed?.length, headRefOid: current?.status === 0 ? current.stdout.trim() : pr.headRefOid, closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
 }
 const command = args[1]
 const entry = { args }
@@ -70,7 +79,7 @@ if (graphql) {
 } else if (command === 'list') {
   // Newest first, and 30 unless a limit is given.
   const wanted = flag('--state') ?? 'open'
-  const found = state.prs.filter(pr => (pr.repository ?? 'test/project') === repository && (flag('--head') === undefined || pr.headRefName === flag('--head')) && (wanted === 'all' || pr.state.toLowerCase() === wanted))
+  const found = state.prs.filter(pr => (pr.repository ?? 'test/project') === repository && (flag('--head') === undefined || pr.headRefName === flag('--head')) && (flag('--base') === undefined || pr.baseRefName === flag('--base')) && (wanted === 'all' || pr.state.toLowerCase() === wanted))
   process.stdout.write(JSON.stringify(found.sort((a, b) => b.number - a.number).slice(0, Number(flag('--limit') ?? 30)).map(shown)))
 } else if (command === 'create') {
   if (state.mode === 'crash-create') { process.kill(process.ppid, 'SIGKILL'); process.exit(1) }
@@ -83,6 +92,8 @@ if (graphql) {
   const number = state.prs.length + 1
   const pr = { number, url: `https://github.com/test/project/pull/${number}`, title: flag('--title'), body: readFileSync(flag('--body-file'), 'utf8'), state: 'OPEN', isDraft: args.includes('--draft'), baseRefName: base, headRefName: branch, headRefOid: commit.stdout.trim(), comments: [] }
   state.prs.push(pr)
+  // Someone closes it at once.
+  if (state.closeNew) pr.state = 'CLOSED'
   save()
   if (state.mode === 'lost-create') fail('the answer was lost')
   process.stdout.write(`${pr.url}\n`)

@@ -78,8 +78,8 @@ test('a change of at and reports rewrites those values alone, in every form of a
 
 test('a change is refused when the entry is no longer as the dialog showed it', async (t) => {
   const { schedules, text } = site(t)
-  await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/30', reports: 4 }), /changed in the settings since/)
-  await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/15' }), /changed in the settings since/)
+  await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/30', reports: 4 }), /changed in the settings since the page last read them/)
+  await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/15' }), /changed in the settings since the page last read them/)
   assert.equal(text(), SETTINGS)
   await schedules.change('often', 'hourly', 4, { at: '*:0/15', reports: 4 })
   await schedules.change('braces', 'hourly', undefined, { at: 'daily' })
@@ -265,6 +265,14 @@ test('an at in a form whose change would lose something or mean another thing is
     const settings = LIST + ENTRY('a').replace('daily\n', at)
     const { schedules, text } = site(t, settings)
     await assert.rejects(schedules.change('a', 'hourly'), /by hand/)
+    assert.equal(text(), settings)
+  }
+  // The page cannot show such a `reports`, so its empty field does not mean that it is to go.
+  for (const reports of ['!!js 4', '"4"', '.nan']) {
+    const settings = `${LIST}${ENTRY('a')}        reports: ${reports}\n`
+    const { schedules, text } = site(t, settings)
+    const { at, reports: seen } = schedules.view().entries[0]!
+    await assert.rejects(schedules.change('a', 'hourly', null, JSON.parse(JSON.stringify({ at, reports: seen }))), /reports of this entry .* by hand/)
     assert.equal(text(), settings)
   }
 })

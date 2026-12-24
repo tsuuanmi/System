@@ -4,7 +4,6 @@ type: decision
 status: accepted
 date: 2026-12-24
 summary: "The Task is the unit of work: a structured request the Host checks. A Work that changed a repository has one pull request: its record, the place it is reviewed and what is merged."
-supersedes: [ADR-0007]
 related: [requirements/philosophy, operations/work-and-clients, ADR-0002, ADR-0003, ADR-0005, ADR-0009]
 ---
 
@@ -12,8 +11,7 @@ related: [requirements/philosophy, operations/work-and-clients, ADR-0002, ADR-00
 
 ## Context
 
-Building System did not need the planning layer of Items
-([ADR-0007](ADR-0007-version-items-and-repository-policy.md)) between the Plan and a Work.
+Building System did not need a planning layer of Items between the Plan and a Work.
 Missing instead were a Task the Host can check, and a record of a Work
 that another session or a reviewer can read and comment on. Git and GitHub already give
 such a record, with review, required checks and control of the merge.
@@ -157,9 +155,7 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 - A Worker runs the tests its change can affect and the typecheck before it reports. For a
   Work the whole Check runs on the Host and in CI and in no other step, unless its command
   is the only way to run the tests, because repeating it elsewhere caught nothing more.
-- This supersedes the Item part of [ADR-0007](ADR-0007-version-items-and-repository-policy.md):
-  versions, schema, Claims, derived states and unattended admissions. Its repository
-  policy stands. How `main` moves by a release is in
+- How `main` moves by a release is in
   [ADR-0005](ADR-0005-verified-integration-and-release.md).
 - A field that writers fill with boilerplate, or a criterion whose evidence a reviewer
   cannot find from the report, is a reason to change the schema here.

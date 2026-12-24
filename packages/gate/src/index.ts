@@ -6,7 +6,8 @@ import { z } from 'zod'
 import { everyWork, type Input, type OperationName, type Result } from '@system/api'
 import { git, GitError, toplevel } from '@system/git'
 import { Repository } from '@system/reports/github'
-import { asks, evidenceOf, isRead, outdating, size, type Change, type Evidence } from './rule.ts'
+import { changesOf, type Run } from './changes.ts'
+import { asks, evidenceOf, outdating, size, type Evidence } from './rule.ts'
 
 export interface Io {
   /** A directory of the checkout whose `origin` is the repository on GitHub. */
@@ -155,8 +156,6 @@ async function fetched<T>(checkout: string, commits: string[], read: (git: (...a
   }
 }
 
-type Run = (...args: string[]) => Promise<string>
-
 /**
  * Whether the run of `check` still covers the join of the head with `dev`, by the rule of step 6 of the `orchestration`
  * skill. A head that holds `dev` is the join. Otherwise what `dev` changed after the commit the run tested decides.
@@ -195,18 +194,6 @@ async function sameWork(run: Run, head: string, dev: string): Promise<string[]> 
     found.push(first)
     commit = first
   }
-}
-
-async function changesOf(run: Run, from: string, to: string): Promise<Change[]> {
-  const text = async (commit: string, path: string) => (await run('ls-tree', commit, '--', `:(literal)${path}`)) ? run('cat-file', 'blob', `${commit}:${path}`) : undefined
-  const changes: Change[] = []
-  // One file at a time: a large change must not start a `git` for each of its files at once.
-  for (const entry of (await run('diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--numstat', '-z', from, to)).split('\0').filter(Boolean)) {
-    const [added, deleted, ...rest] = entry.split('\t')
-    const path = rest.join('\t')
-    changes.push({ path, ...(added === '-' ? {} : { added: Number(added), deleted: Number(deleted) }), ...(isRead(path) ? { before: await text(from, path), after: await text(to, path) } : {}) })
-  }
-  return changes
 }
 
 interface Answer { head: string; met: string[]; missing: string[]; ask: string[] }

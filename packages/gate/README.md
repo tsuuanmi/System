@@ -11,6 +11,9 @@ Who merges is not the gate: a Coordinator does, and the
 request the operator approved. That command runs this one first, merges only on
 `merge` or `ask`, never on `not-yet`, and asks more than this answer.
 
+The row [`evolution`](../evolution/README.md) of the Host uses the same reader of a change and
+of a review's last line, exported as `@system/gate/changes` and `@system/gate/rule`.
+
 The rule a Coordinator follows is
 [in the `orchestration` skill](../../.agents/skills/orchestration/SKILL.md#6-merge). The
 command reads the part of it named here, and [what it cannot tell](#what-it-cannot-tell)
@@ -162,6 +165,8 @@ or between comments counts with the declaration before it.
   success of `check` as the Check of the join it tested.
 - Whether a change of `dev` to another package breaks the pull request: step 6 lets the run
   cover it, and the run of `check` on `dev` after the merge shows it.
+- Whether the CI run of a group, by step 6, covers the join: it reads one pull request at a
+  time and only that one's own run.
 - A comment outside a review thread, and whether the pull request is a draft.
 - Anything that changes after it answers: it is about the head and the `dev` it read.
 

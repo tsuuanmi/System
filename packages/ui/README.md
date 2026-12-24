@@ -30,11 +30,11 @@ release beside the Host, so a new release brings its new page. The
 | `approve.repository` | `owner/name`: where the buttons stand. |
 | `approve.checkout` | The full path of the checkout that [`bin/approve.ts`](#merge-what-the-operator-approved) acts in; its `origin` is to name the same repository. |
 
-Without `port`, `allow`, `serve` and `approve` the row starts nothing. Else it needs `allow`, and `port` or
-`serve`; with `approve` or `schedules` it needs `serve`. A config that does not fit, or has a setting the row does
-not know, is wrong: the reason is given without the values, a Host does not boot with it, and a running Host that reads it from
-`cordis.patch.yml` keeps the page it has and says the reason in `host.status`. A change that fits
-is applied by the running Host.
+Without `port`, `allow`, `serve` and `approve` the row starts nothing. Else it needs `allow`, and
+`port` or `serve`; with `approve` or `schedules` it needs `serve`. A config that does not fit, or has
+a setting the row does not know, is wrong: the reason is given without the values, a Host does not boot with it,
+and a running Host that reads it from `cordis.patch.yml` keeps the page it has and says the reason in
+`host.status`. A change that fits is applied by the running Host.
 
 The page starts when the Host serves. `host check`, also the one an update makes of a new release,
 checks the config and starts nothing. The page is a process of its own, run by the Host's Node, so
@@ -308,7 +308,7 @@ once an hour. The dialog of a Schedule has:
   "Reports" takes the field out. A picked cadence keeps the minutes at which the Schedule runs today
   where it can. "Show the next times" checks the expression as the Host would read it on this
   machine and shows the next three, in the time zone of the browser; "Save" then writes what was
-  checked, unless `at` or `reports` was changed in the file since the dialog was opened: then
+  checked, unless `at` or `reports` was changed in the file since the page last read it: then
   nothing is written.
 - **Delete** asks once more, takes the entry out and keeps it. Deleted ones are folded at the end
   of their Project's list, with "Put back".
@@ -433,15 +433,15 @@ commit into `dev`; `approve.ts` reads CI and the reviews again right before.
 A read takes seconds to minutes and a merge can take over ten, so neither waits on a
 request of the browser: the server starts it, keeps its state in memory, and the open
 dialog asks for it every 3 seconds while it goes on. Closing the page or losing the
-connection stops nothing, and "Review" again shows where it is. One merge runs at a time,
-and two presses for it, also from two devices, start one. The server passes a merge on only
-for a number and head that a read since its start answered with `merge` or `ask` within the
-last 30 minutes, and never sends one again by itself. A read may take 11 minutes and a merge
-35; the command is then ended with its process group (SIGTERM, and 2 seconds later
-SIGKILL), as when the server gets SIGTERM, SIGINT or SIGHUP, or ends on an error of its
-listening socket. A command that cannot be started, also for want of file descriptors, is
-told as one that did not start. Over SSH that ends `ssh`
-here, not what already runs on the Host's machine.
+connection stops nothing, and "Review" again shows where it is while the pull request is in
+the list. One merge runs at a time, and two presses for it, also from two devices, start one.
+The server passes a merge on only for a number and head that a read since its start
+answered with `merge` or `ask` within the last 30 minutes, and never sends one again by
+itself. A read may take 11 minutes and a merge 35; the command is then ended with its
+process group (SIGTERM, and 2 seconds later SIGKILL), as when the server gets SIGTERM,
+SIGINT or SIGHUP, or ends on an error of its listening socket. A command that cannot be
+started, also for want of file descriptors, is told as one that did not start. Over SSH
+that ends `ssh` here, not what already runs on the Host's machine.
 
 The dialog then names the commit and the time its merge ended, and says what the command
 answered: merged; merged but the record failed; not
@@ -469,10 +469,16 @@ over the socket or the guarded port, the page's own `Origin` and the token of th
 Another user of the machine who listens on a port after the page can serve a page of the same
 origin, whose script, or service worker, lives on when the real page is back, takes its token and
 merges, or edits the Schedules. So the row approves and edits only with
-[`serve`](#the-address-of-the-row), and a page run by hand only over a socket. With `serve` this is left: the moment between the end of the page and the end of
-the command, and the two cases in which [the command stays](#the-address-of-the-row), a kill of its
-guard and the Host together and a program that leaves the group. `serve` does nothing to a proxy of
-your own to the same port, such as one made with `--bg`: turn it off.
+[`serve`](#the-address-of-the-row), and a page run by hand only over a socket. With `serve` this is left:
+
+- the moment between the end of the page and the end of the `tailscale serve` that serves it, and the
+  two cases in which [that one stays](#the-address-of-the-row): a kill of its guard and the Host
+  together, and a program that leaves the group;
+- a proxy of your own that still serves the same address, such as one made with `--bg`: the page runs
+  behind it with its buttons, and the log says that the address is not served. Turn it off;
+- a script that somebody left in a browser earlier, while the same address (its name and port) was
+  served by such a proxy. Turning the proxy off does not take it away: give `serve.https` a port that
+  no proxy of yours ever served, or clear the data of that address in each browser that opened it.
 
 Past the page:
 

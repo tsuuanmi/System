@@ -1,6 +1,6 @@
 ---
 name: test
-description: Use before writing code that changes behaviour or fixes a bug, in any repository - an application, a library, a data or analysis pipeline, an automation script. Test-first - one vertical slice at a time, each test seen red for the predicted reason before the code turns it green.
+description: Use before writing code that changes behaviour or fixes a bug, in any repository - an application, a library, a data or analysis pipeline, an automation script. Test-first - one vertical slice at a time, each test seen red for the predicted reason before the code turns it green. In this repository, also use before adding or changing a test, and before calling a change done, to decide which tests exist and what to delete.
 ---
 
 # Test first
@@ -8,6 +8,8 @@ description: Use before writing code that changes behaviour or fixes a bug, in a
 A test you never saw **red** proves nothing: it may pass on the old code too. So each behaviour gets its test first, the test goes red for the reason you predicted, and only then does code turn it **green**.
 
 Scope: any change a test can observe, including a bug fix, a pipeline step, a script and a workflow file. A change to prose or comments only needs no test; it goes straight to [verify](../verify/SKILL.md).
+
+Which tests exist and what to delete: read [lean.md](lean.md) before adding or changing a test, and before calling a change done.
 
 ## 0. The project's profile
 

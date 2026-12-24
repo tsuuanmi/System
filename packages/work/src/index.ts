@@ -30,10 +30,12 @@ import { pullRequestStates } from './pull-requests.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
 export { countingWindows } from './headroom.ts'
-export { destinationRepository, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
+export { destinationRepository, fetchBranch, ghRun, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
 export { pullRequestStates as recordedPullRequestStates } from './pull-requests.ts'
-export { failureClass } from './report.ts'
-export { reportsRefusal } from './workflows.ts'
+export { failureClass, scheduleKey } from './report.ts'
+export { providerOf } from './record.ts'
+export { taskErrors } from './task.ts'
+export { reportsRefusal, workflows } from './workflows.ts'
 export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 
 export const name = 'work'
@@ -94,6 +96,8 @@ export interface WorkService extends Registry {
   wait(id: string, seconds: number, signal?: AbortSignal): Promise<Result<'work.wait'>>
   inspect(id: string): Promise<WorkView | undefined>
   publish(id: string): Promise<WorkView>
+  /** What takes the lines of the Memory and the paths of the machine out of a text by a Worker of this Work, as in a review the Host posts. */
+  redaction(id: string): Promise<(text: string) => string>
   /** A page of the Works, newest first, each with the title of its Task. */
   list(params: Params<'work.list'>): Promise<Result<'work.list'>>
   /** The report over the Works of a period; the git host is asked once for each repository of the recorded pull requests. */
@@ -1355,6 +1359,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     return { ...view, publication }
   }
+  const redaction = async (id: string): Promise<(text: string) => string> => {
+    const work = state(id)
+    if (!work) throw new ApiError('not_found', `this Host holds no Work ${id}`)
+    const { view, admitted } = work
+    const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
+    const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async ({ prompt }) => prompt ? (await artifacts.readText(prompt))?.text ?? '' : ''))
+    return text => repositoryPaths(withoutMemory(text, memory), prompts)
+  }
   const publish = (id: string): Promise<WorkView> => {
     // A Worker of a row still to mount could not be asked for its login values. `rowsMounted()` starts what waits.
     if (!complete) return Promise.reject(new ApiError('refused', 'a Work is published once every row of the Host is mounted'))
@@ -1372,9 +1384,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const attempt = view.steps.at(-1)!.attempts.findLast(one => one.status === 'succeeded')
           const text = await artifacts.readText(view.result!)
           if (!attempt || !text) throw new Error('the review text is missing')
-          const prompt = attempt.prompt ? (await artifacts.readText(attempt.prompt))?.text ?? '' : ''
-          const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
-          const result = await postReview(reviewed.repository, reviewed.number, reviewLine(attempt.worker ?? 'unknown Worker', attempt.model, view.id, reviewed.head.commit), repositoryPaths(withoutMemory(text.text, memory), [prompt]), await publicationGuard([...workers, ...retired]))
+          const redacted = await redaction(id)
+          const result = await postReview(reviewed.repository, reviewed.number, reviewLine(attempt.worker ?? 'unknown Worker', attempt.model, view.id, reviewed.head.commit), redacted(text.text), await publicationGuard([...workers, ...retired]))
           outcome = { type: 'published', at: now(), ...result, repository: reviewed.repository }
         } catch (error) {
           outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
@@ -1443,6 +1454,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const service: WorkService = {
     inspect,
     publish,
+    redaction,
     registerWorker(worker) {
       if ((staged ?? workers).some((known) => known.ref === worker.ref)) throw new Error(`a Worker named ${worker.ref} is already registered`)
       if (staged) staged = [...staged, worker]
@@ -1549,14 +1561,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     async report({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)
       const to = until === undefined ? Infinity : Date.parse(until)
+      const ends = new Map<string, string>()
       const all = [...table.entries()].map(([, record]) => {
         const state = stateOf(record)
+        for (const event of record.events) if (event.type === 'observed') ends.set(event.attempt, event.at)
         return { ...state.view, key: record.events[0].key, dispatchedAt: record.events.find(event => event.type === 'dispatched')?.at, endedAt: record.events.findLast(event => event.type === 'terminal')?.at, endedBy: endingStep(state)?.id }
       })
       const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
       const pullRequests = await pullRequestStates(views.filter(opensPullRequest))
       const accounts = workers.flatMap(({ ref, login, quota }) => (login === undefined ? [] : [{ ref, asks: quota !== undefined }]))
-      return { ...buildReport({ views, all, pullRequests }), weeks: weeksOf({ readings: readings.all(), accounts, from, to, now: Date.now() }) }
+      return { ...buildReport({ views, all, pullRequests }), weeks: weeksOf({ readings: readings.all(), accounts, endOf: (attempt) => ends.get(attempt), from, to, now: Date.now() }) }
     },
     workers() {
       const { states } = rank(workers, Date.now())

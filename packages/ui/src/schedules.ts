@@ -292,7 +292,7 @@ function setField(text: string, settings: Settings, n: number, key: 'at' | 'repo
 }
 
 const shown = (value: unknown) => (typeof value === 'string' && value.length > MOST_SHOWN ? `${value.slice(0, MOST_SHOWN)}…` : typeof value === 'string' ? value : undefined)
-const fieldsOf = (entry: Record<string, unknown>) => ({ name: shown(entry.name)!, project: shown(entry.project), workflow: shown(entry.workflow), at: shown(entry.at), reports: typeof entry.reports === 'number' ? entry.reports : undefined })
+const fieldsOf = (entry: Record<string, unknown>) => ({ name: shown(entry.name)!, project: shown(entry.project), workflow: shown(entry.workflow), at: shown(entry.at), reports: typeof entry.reports === 'number' && Number.isFinite(entry.reports) ? entry.reports : undefined })
 const entryOf = (kept: Pick<Aside, 'block'>) => (parsed(kept.block, 'an entry kept aside').value as Record<string, unknown>[])[0]!
 
 export function createSchedules(home: string, { calendar = machineCalendar(process.platform, Date.now), now = Date.now, step = () => {} }: Io = {}) {
@@ -404,9 +404,13 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       const opened = open()
       const n = place(opened.settings, name)
       const now = fieldsOf(opened.settings.entries[n]!)
-      if (was && (was.at !== now.at || was.reports !== now.reports)) throw refused('this Schedule was changed in the settings since this dialog was opened: open it again')
+      if (was && (was.at !== now.at || was.reports !== now.reports)) throw refused('this Schedule was changed in the settings since the page last read them: open it again')
       const entry: Record<string, unknown> = { ...opened.settings.entries[n]!, at }
-      if (reports === null) delete entry.reports
+      if (reports === null) {
+        // The page shows such a value as an empty field, which asks for nothing to be taken out.
+        if (entry.reports !== undefined && now.reports === undefined) throw refused('reports of this entry is written in a way that is changed by hand only')
+        delete entry.reports
+      }
       else if (reports !== undefined) {
         if (entry.workflow !== 'research') throw refused('reports: only a research Schedule asks for reports')
         if (!Number.isInteger(reports) || (reports as number) < MIN_REPORTS || (reports as number) > MAX_REPORTS) throw refused(`reports: expected a whole number from ${MIN_REPORTS} to ${MAX_REPORTS}`)

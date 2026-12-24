@@ -450,6 +450,13 @@ test('the Accounts view gives each live window its name, reset time, bar and per
   assert.doesNotMatch(text(all), /% left|Quota left|Limit resets/)
 })
 
+test('Home has no Quota block, and keeps the line for a sign-in', async () => {
+  const home = (await page(made((answer) => { answer.accounts.items = []; answer.operator.signedOut.items = [] }, { workers: { result: accounts() } })))()
+  assert.match(text(home), /^System waits for you 1 account needs a sign-in/)
+  assert.doesNotMatch(text(home), /Quota|% used|% left|ready/)
+  assert.doesNotMatch(home, /data-w/)
+})
+
 const names = (entries: Record<string, Named>): Partial<Answers> => ({ names: { result: new Map(Object.entries(entries)) } })
 
 test('a label stands for the ref in running Works, tasks, Accounts and the dialog; without one the ref does', async () => {
@@ -652,6 +659,15 @@ test('the content takes the window beside the side list, in columns, and no line
   // The text grows with a very wide window, never under its size on a phone, and every size follows it.
   assert.match(wide, /html\{font-size:clamp\(16px,[^,]+,\d+px\)\}/)
   assert.doesNotMatch(wide + narrow, /font(-size)?:(?!clamp)[^;}]*\b1[3-9]px/)
+})
+
+test('a tag and a summary line wrap a long word, and no style variable stays unused', () => {
+  const html = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8')
+  const rule = /\.tag\{[^}]*\}/.exec(html)![0]
+  assert.doesNotMatch(rule, /nowrap/)
+  assert.match(rule, /overflow-wrap:anywhere/)
+  assert.match(/\.sum\{[^}]*\}/.exec(html)![0], /overflow-wrap:anywhere/)
+  for (const [, name] of html.matchAll(/(--[\w-]+):/g)) assert.ok(html.includes(`var(${name})`), name)
 })
 
 test('the dialog of an Account has its label to save only where the page may write; a refusal keeps what was typed', async () => {
@@ -1610,6 +1626,21 @@ test('a read that failed, a press that was refused and a dashboard that forgot a
   await refused.open()
   assert.match(text(await refused.press({ merge: HEAD })), /Nothing was started: another merge is under way, of pull request <i>#7<\/i>\./)
 
+  // An answer to an earlier question that comes after a press is dropped: it is not what the press began.
+  for (const [button, began, shows] of [
+    [{ merge: HEAD }, is({ merge: { head: HEAD, url: PULL } }), /Merging into dev/], [{ reread: '1' }, is({ reading: true }), /Reading the pull request/],
+  ] as const) {
+    let late!: (answer: ReturnType<typeof is>) => void
+    const again = await approving([is({ read: read() }), { status: 409, body: { refused: 'busy' } }, { status: 500, body: {} }, new Promise((resolve) => (late = resolve)), began])
+    await again.open()
+    await again.press({ merge: HEAD })
+    await again.next()
+    assert.match(text(await again.press(button)), shows)
+    late(is({}))
+    await again.at.settle()
+    assert.match(text(again.at.byId('appr').innerHTML), shows)
+  }
+
   // A proxy may fail after the server took the press: only a refusal of the server says that nothing was started.
   const proxied = await approving([is({ read: read() }), { status: 502, body: {} }, is({ read: read(), merge: { head: HEAD, url: PULL } })])
   await proxied.open()
@@ -2042,7 +2073,7 @@ test('Research shows the cadence of each Schedule, the paused ones as such and t
   assert.match(text(at.press({ sch: 'odd' })), /Mon \*-\*-\* <b>:00/)
   at.press({ sedit: '1' })
   assert.doesNotMatch(at.dialog().innerHTML + at.byId('sact').innerHTML, /<b>:/)
-  const aside = ['paused', 'deleted'].map((as) => ({ id: as, name: `<img ${as}>`, project: 'shop', at: 'daily', as, since: AT }))
+  const aside = ['paused', 'deleted'].map((as) => ({ id: as, name: `<img ${as}>`, project: 'shop', at: '<img at>', as, since: AT }))
   assert.doesNotMatch((await page(scheduled({ aside })))('#research'), /<img/)
 })
 
@@ -2139,10 +2170,12 @@ test('the dialog changes to a picked cadence at the minutes of today, after the 
   at.press({ sch: 'often' })
   at.press({ sedit: '1' })
   const before = sent.length
+  // The answer to an earlier check, which comes after, does not stand in its place.
+  at.press({ scheck: '1' })
   Object.assign(at.byId('reports'), { value: '', validity: { badInput: true } })
   at.press({ scheck: '1' })
   await at.settle()
-  assert.equal(sent.length, before)
+  assert.equal(sent.length, before + 1)
   assert.match(text(at.byId('next').innerHTML), /Reports is not a number/)
 })
 

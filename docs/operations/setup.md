@@ -929,6 +929,37 @@ Account, which must be one [with no connected apps](#a-muse-account):
 The edit applies without a restart; `worker list` shows the capability. A `sort` Task given to a website Account goes to
 that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 
+## Carry findings through as runs
+
+The `evolution` row carries a finding that you or a Coordinator start through its check,
+change, review and repairs, up to a draft pull request that waits for you
+([what a run does and what stops it](../../packages/evolution/README.md)). It is off until
+you turn it on:
+
+1. **The Project** needs a `pullRequest` destination, and the Host Accounts that offer
+   `investigate.report`, `develop.implement` with a model for the tier `frontier`, and
+   `review.finding`. A `go` on a finding with `proposedBy` must come from another provider
+   than the one that proposed it, so that needs an Account of one.
+2. **Turn it on** in `cordis.patch.yml` and restart the Host: this row
+   [does not apply live](../../packages/host/README.md#edits-while-the-host-serves).
+
+   ```yaml
+   - id: evolution
+     config:
+       on: true
+   ```
+
+3. **See it.** `system evolution list` says `"on": true`, then each run with its state,
+   its reason and its Works.
+
+To turn it off, set `on: false` and restart. No open run goes on, a Work that already runs
+ends as any other, and the runs continue when the row is on again. The Host closes no pull
+request: close the one of a stopped run yourself.
+
+A release without the row opens the same store: it reads the Works of the runs, leaves the
+runs themselves as they are, and prints `patch: entry "evolution" not found` when the row is
+still in the settings. The runs continue when a release with the row serves again.
+
 ## On a machine that others use
 
 First, as the user the Host is for:
@@ -1502,6 +1533,11 @@ the same `config`, with a checkout of the repository by its full path:
       checkout: /home/me/name
 ```
 
+If a proxy of your own ever served the page at this address, on the same port, first take another
+port for `serve.https` or clear the data of that address in each browser that opened it: a script
+that somebody left there while nothing of yours listened
+[could merge](../../packages/ui/README.md#what-can-still-reach-it).
+
 Read [who else can then press it](../../packages/ui/README.md#what-can-still-reach-it) first: every
 process of your user that reaches the port, among them a Check that keeps the machine's network,
 and, with `tailscaled` in userspace networking, a device of your tailnet. An update or a restart of
@@ -1638,7 +1674,7 @@ A store with a
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,
-`codex`, the website rows, `checks`, `machines`, `research` and `schedule`) reject unknown config keys: a row that rejects its config does not mount,
+`codex`, the website rows, `checks`, `machines`, `research`, `schedule` and `evolution`) reject unknown config keys: a row that rejects its config does not mount,
 nor does a row that needs it. With such a key left in place, the older release
 fails the boot trial and the update exits before switching; if the key were added
 before an update that failed after switching, the automatic rollback would put
@@ -1704,8 +1740,9 @@ or reads. Submit nothing until the last step is done. The steps of a restore are
 3. Move the store aside and copy the backup, with the block in step 2 of a restore. For the
    backup made before an update, `<time>` there is `before-update/<time>`. The logins stay in
    the home, so there is nothing to sign in to.
-4. The settings are now those of the backup, with the Schedules it held. Set these aside in
-   `cordis.patch.yml` before the start, as in
+4. The settings are now those of the backup, with the Schedules it held, but for a `reports.yml`
+   that the backup does not hold ([the note under that block](recovery-and-releases.md#back-up-and-restore)).
+   Set the Schedules aside in `cordis.patch.yml` before the start, as in
    [step 3 of a move](recovery-and-releases.md#move-the-host-to-another-machine): one whose
    time has passed would fire at the start.
 5. Read step 4 of a restore, on what happened outside after the backup, then start and look
@@ -1721,7 +1758,8 @@ or reads. Submit nothing until the last step is done. The steps of a restore are
 [What the copy holds](../../packages/host/README.md#backup) and
 [how to restore one](recovery-and-releases.md#back-up-and-restore) have their own
 places. A copy on the same disk does not survive the loss of that disk: add
-`--to <directory>` on another one. It holds no login.
+`--to <directory>` on another one, a directory of yours in which nobody else may write
+([what is refused](../../packages/host/README.md#backup)). It holds no login.
 
 A systemd user timer runs it every day. Write
 `~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
