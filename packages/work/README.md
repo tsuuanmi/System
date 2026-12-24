@@ -813,8 +813,9 @@ before the reset it announced; a Worker of which nothing is known is stale.
 
 The reading that routes is the newest by `observedAt`, whichever Attempt or answer brought it last; one that names no
 time is as old as the start of its Attempt or question, and one that names a later time than now is of now. An older
-one is kept in the [history](#quota-readings) and changes nothing else, except the reading of a `quota` failure that
-[names a return](#how-long-an-account-rests).
+one is kept in the [history](#quota-readings) and changes nothing else. A failure sets this order aside where
+[How long an Account rests](#how-long-an-account-rests) says so: a return that a `quota` failure names is kept against a
+reading taken before the failure, and the reading of a refused login is dropped.
 
 The age of what is known counts from the latest of three times: when that reading was taken, when the Worker last
 answered a question, also with an old reading or none (an `overloaded` answer rests it instead), and its last `quota`
