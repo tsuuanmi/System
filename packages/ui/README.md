@@ -108,8 +108,9 @@ the machine the dashboard runs on. Do not use `--names` on a shared machine.
   ("5-hour limit", "Weekly limit" or the Provider's own), when it resets, a bar and the
   percent used. A `blind` Account's row says when it was read. A `headroom` or `blind`
   Account without such a window reads "Gives no number".
-- An `over` Account with windows, none used up when they were read, is stopped by System's
-  ceiling and reads "Kept in reserve". A window that has reset since the read still counts.
+- An `over` Account is judged by its windows that had not reset when System was read. With
+  such a window and none of them used up, it is stopped by System's ceiling and reads "Kept
+  in reserve". A window that has reset since the read still counts.
 - Limit resets of the names file that have not expired are listed under their Account, with
   when they expire and how many are available: entries with the same name and expiry share
   a row. Home has a line for each entry that expires within 48 hours; it is nothing System
@@ -120,6 +121,11 @@ the machine the dashboard runs on. Do not use `--names` on a shared machine.
   the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
 - Under "Asked of you" on Home each Project has a heading, with when its notes changed.
+- The Due filter narrows the tasks of a page only when one of them has its value.
+- Health lists the failed and unpublished Works among the newest ended ones that `status`
+  gives, none of them of a Schedule, and says how many more the period has.
+- What could not be read is said to be not known, not to be none: the schedules when
+  `host.status` failed, the open pull requests of a repository, and the task lists.
 - A running Work whose Attempt runs shows its step and Workers. What `status` says it
   waits for is shown only while none of its Attempts runs. A Work that was not read one by
   one and whose `status` names its Check reads "At the Check": the page does not know
