@@ -104,6 +104,10 @@ To ask with a `research` or `investigate` Work, in order:
 5. Submit a second Work only for a gap you can name.
 6. Record the Work ID, the question and the conclusion in the project's notes, or in its research documents when the
    conclusion lasts.
+7. Mark the result of a `research` Work (an `investigate` one takes no mark) with `research_change`, in a session
+   that has it, once it was used or set aside, within two days;
+   `research_list` with `handled: overdue` names those that wait longer. Never call `research_clean` with `delete`
+   unless the operator asked for it.
 
 A citation check reports each quotation as one of these:
 
@@ -131,7 +135,8 @@ Owner, with an example Task: `docs/operations/work-and-clients.md`, "Ask for res
 
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
   as a cloud session, cannot call it. If the tools are missing, try `system host status`. If a call says
-  `not connected`, tell the operator and stop.
+  `not connected`, tell the operator and stop; a Host that was just started can say so for a minute or longer, so
+  ask again first.
 - **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` without a
   `project` need no approval. `development`, `investigate` and `engineering` run only in a repository the operator
   listed on the Host, a `review` reads only a Work of one, and `project`, which a Schedule always gives, names one. To

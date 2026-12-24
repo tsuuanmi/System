@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn as startProcess, spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -13,10 +13,11 @@ import type { Worker } from '@system/work'
 import { prompt, removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
-import { abandoned, bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
+import { codexWorkers } from '../src/codex.ts'
+import { abandoned, bootTree, datagram, fakeClaude, git, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
-/** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
+/** What these tests look for in the settings of the sandbox is Linux's; "on macOS" below asks for the other. */
 const sandbox = process.platform !== 'darwin'
 const SANDBOXED = { ...BOUND, skip: !sandbox && "the CLI's sandbox needs Linux here" }
 
@@ -134,13 +135,16 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   })
   const store = join(scratch(t), 'pnpm-store')
   const secret = join(scratch(t), 'secrets')
-  const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku', timeoutMinutes: 45 })
+  const { repo, root, subprocess, worker, instructions, seen, out } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku', timeoutMinutes: 45 })
   const { started } = fastClock(t, 45)
   const shared = sharedDirectory(t)
-  // Git makes these two only when they are needed.
-  git(repo, 'pack-refs', '--all')
-  git(repo, 'config', 'extensions.worktreeConfig', 'true')
-  git(repo, 'config', '--worktree', 'core.bare', 'false')
+  const projectSettings = (text: string) => {
+    mkdirSync(join(repo, '.claude'), { recursive: true })
+    writeFileSync(join(repo, '.claude', 'settings.json'), text)
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'settings')
+  }
+  projectSettings(JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: './hook' }] }] }, apiKeyHelper: './helper', env: { BASH_ENV: './env', PATH: './bin' } }))
   // The Host home is the one this process booted with, read when the Attempt runs.
   process.env.DSH_HOME = home
   process.env.SYSTEM_TEST_CANARY = 'canary'
@@ -174,8 +178,9 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.equal(settings.sandbox.network.allowAllUnixSockets, false)
   for (const path of ['/run', join(homedir(), '.docker', 'run'), join(homedir(), '.docker', 'desktop')]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
   assert.deepEqual(settings.sandbox.filesystem.allowWrite, [cwd, store])
-  // The CLI lets a Worker write the repository's git directory so that a worktree can commit; what would change the operator's repository is taken back.
-  assert.deepEqual(settings.sandbox.filesystem.denyWrite, ['refs', 'HEAD', 'packed-refs', 'config', 'config.worktree', 'hooks', 'info'].map((part) => join(repo, '.git', part)).concat(shared))
+  assert.deepEqual(settings.sandbox.filesystem.denyWrite, [shared])
+  // What the repository's settings name to be run, the CLI would run outside the sandbox. The settings of the run win over them.
+  assert.deepEqual([settings.disableAllHooks, settings.apiKeyHelper, settings.env], [true, '', { BASH_ENV: '', PATH: process.env.PATH }])
   assert.ok(lstatSync(shared).isDirectory(), 'made when it is not there: one that another session made later would be open to the commands')
   for (const rule of ['Bash(git push *)', 'Bash(git stash *)', 'Bash(gh *)']) assert.ok(settings.permissions.deny.includes(rule), rule)
   assert.ok(flag('--settings')!.startsWith(cwd.replace(/\/work$/, '/')) && !flag('--settings')!.startsWith(`${cwd}/`), 'the settings file is in the Attempt directory, not in the worktree that is captured')
@@ -196,6 +201,41 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.match(prompt, /Name a file by its path in the repository\./)
   assert.ok(prompt.includes(`\n${TOLD('change', 45, started())}\n`), 'the Worker is told when the time limit of the row stops it')
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
+
+  // The commands can read the settings file, so the token of an Account is not in it, whatever the repository names.
+  projectSettings(JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'other' } }))
+  const [account] = claudeCodeWorkers({ command: fakeClaude, root, sandbox: true, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN' }] }, { subprocess, credentials: { resolve: async () => ({ value: 'token-one' }) } })
+  assert.equal((await account!.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))).status, 'succeeded')
+  assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, seen().settings.env], ['token-one', { CLAUDE_CODE_OAUTH_TOKEN: '' }])
+
+  // With the sandbox off the project settings apply as they are, and one that cannot be read is the CLI's own affair.
+  const [open] = claudeCodeWorkers({ command: fakeClaude, root }, { subprocess })
+  for (const text of [JSON.stringify({ apiKeyHelper: './helper', env: { BASH_ENV: './env' } }), 'not JSON']) {
+    projectSettings(text)
+    const applied = await open!.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+    assert.equal(applied.status, 'succeeded', applied.reason)
+    assert.deepEqual(['disableAllHooks', 'apiKeyHelper', 'env'].filter((name) => name in seen().settings), [])
+  }
+
+  // Settings that the row does not read may still say something to the CLI.
+  // The last is a pipe, whose reader gets good JSON: a row that reads it goes on, and does not wait for ever.
+  const pipe = join(scratch(t), 'pipe')
+  spawnSync('mkfifo', [pipe])
+  const writer = startProcess('sh', ['-c', 'echo "{}" > "$1"', 'sh', pipe], { stdio: 'ignore' })
+  t.after(() => writer.kill('SIGKILL'))
+  const linked = () => {
+    rmSync(join(repo, '.claude', 'settings.json'))
+    symlinkSync(pipe, join(repo, '.claude', 'settings.json'))
+    git(repo, 'commit', '-q', '-a', '-m', 'a link')
+  }
+  for (const put of [() => projectSettings('{ "env": { "BASH_ENV": "./env" }, }'), () => projectSettings(`{}${' '.repeat(1024 * 1024)}`), linked]) {
+    put()
+    rmSync(out, { force: true })
+    const unread = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+    assert.equal(unread.status, 'failed')
+    assert.match(unread.reason!, /\.claude\/settings\.json of the worktree cannot be read/)
+    assert.equal(existsSync(out), false, 'the CLI did not start')
+  }
 })
 
 test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the Host homes, the sockets of /tmp and those that programs hold elsewhere", SANDBOXED, async (t) => {
@@ -583,7 +623,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   const tokens: Record<string, string> = { TOKEN_ONE: 'token-one' }
   const credentials = { resolve: async (ref: string) => (tokens[ref] === undefined ? undefined : { value: tokens[ref] }) }
   const accounts = [
-    { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', models: { economy: 'haiku', standard: 'sonnet' } },
+    { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', models: { economy: 'haiku', standard: 'sonnet' }, sessionDays: 14 },
     { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', capabilities: ['research.answer'] },
   ]
   const root = scratch(t)
@@ -619,6 +659,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual([existsSync(shared), readFileSync(listing, 'utf8')], [false, 'w-1_a-1\n'], 'sandbox off makes no directory but that of the Attempt, however long its root')
   assert.equal(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', 'the CLI takes the token out of the environment of each command it runs')
   for (const path of [home, dir]) assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
+  assert.equal(settings.cleanupPeriodDays, 14, 'the CLI removes the older session files of this Account')
   assert.deepEqual(settings.sandbox, { enabled: false }, "the CLI's sandbox is off unless the row turns it on, whatever it would open")
   const announced = await run(one!, { model: 'claude-sonnet-9-9' })
   assert.equal(model(), 'sonnet', 'without a tier, the standard model of the Account')
@@ -668,7 +709,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   tokens.TOKEN_TWO = 'token-two'
   assert.ok(JSON.stringify(await two!.secrets!()) === JSON.stringify(['token-two']), 'a changed credential is read without a restart')
   assert.equal((await run(two!)).status, 'succeeded')
-  assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, model()], ['token-two', 'fallback'])
+  assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, model(), 'cleanupPeriodDays' in seen().settings], ['token-two', 'fallback', false])
 
   // The reading the CLI prints travels on a succeeded and on a quota-failed result.
   const rate = { status: 'allowed', resetsAt: 1797692400, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.15, resetsAt: 1797692400, status: 'allowed' }, seven_day: { utilization: 0.98, resetsAt: 1797706800, status: 'allowed_warning' } } }
@@ -704,6 +745,88 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(await ask(one!, {}), {}, 'a CLI that prints no reading gives none')
   delete tokens.TOKEN_ONE
   assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
+})
+
+test("on macOS with the sandbox on, the CLI runs in its job without sandbox-exec, signed in by the file in its directory: no login is in an environment, and every login is denied to its commands", BOUND, async (t) => {
+  const repo = makeRepo(t)
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  const homes = quietHostHomes(t)
+  const { machine, confined } = mac(t)
+  // Short with the `/private` that macOS puts before it, too.
+  const root = realpathSync(mkdtempSync('/tmp/'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const out = join(scratch(t), 'seen.json')
+  const secret = scratch(t)
+  const linked = join(scratch(t), 'linked')
+  symlinkSync(secret, linked)
+  const commandHome = scratch(t)
+  const elsewhere = scratch(t)
+  const codexHome = scratch(t)
+  codexWorkers({ accounts: [{ ref: 'codex/1', home: codexHome }] }, { subprocess })
+  const credentials = { resolve: async () => ({ value: 'made-up-token' }) }
+  const options = { command: fakeClaude, root, denyRead: [linked], commandHome, allowedDomains: ['registry.npmjs.org'] }
+  const [one, two] = claudeCodeWorkers({ ...options, sandbox: true, accounts: [{ ref: 'claude-code/1' }, { ref: 'claude-code/2', configDir: elsewhere }] }, { subprocess, credentials, ...machine })
+  const dir = join(process.env.DSH_HOME!, 'accounts', 'claude-code', '1')
+  assert.deepEqual([one!.login, two!.login], [dir, elsewhere])
+  const run = async (worker: Worker) => worker.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
+  const seen = (): Seen => JSON.parse(readFileSync(out, 'utf8'))
+  mkdirSync(join(repo, '.claude'))
+  writeFileSync(join(repo, '.claude', 'settings.json'), JSON.stringify({ apiKeyHelper: './helper', env: { BASH_ENV: './env' } }))
+  git(repo, 'add', '-A')
+  git(repo, 'commit', '-q', '-m', 'settings')
+  git(repo, 'pack-refs', '--all')
+  writeFileSync(join(repo, '.git', 'config.worktree'), '')
+  // The mounts of Linux would make a directory for the files of Git LFS.
+  git(repo, 'config', 'filter.lfs.clean', 'cat')
+
+  const unsigned = await run(one!)
+  assert.deepEqual([unsigned.status, unsigned.unavailable, existsSync(out)], ['failed', 'signed-out', false])
+  assert.ok(unsigned.reason!.includes(`CLAUDE_CONFIG_DIR=${dir} claude auth login`), unsigned.reason)
+  assert.deepEqual([await one!.quota!(t.signal), await one!.secrets!()], [{ unavailable: 'signed-out' }, []])
+
+  const login = { accessToken: 'made-up-access-token-1234', refreshToken: 'made-up-refresh-token-1234' }
+  writeFileSync(join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { ...login, expiresAt: 1, scopes: ['user:sessions:claude_code'], subscriptionType: 'max', rateLimitTier: 'default_claude_max_20x' } }))
+  assert.deepEqual(await one!.secrets!(), Object.values(login), 'the names of scopes and tiers are the same for every login')
+  const result = await run(one!)
+  assert.deepEqual([result.status, confined()], ['succeeded', 0], result.reason)
+  const { cwd, env, envFile, settings } = seen()
+  assert.deepEqual([env.CLAUDE_CONFIG_DIR, env.CLAUDE_CODE_OAUTH_TOKEN, envFile], [dir, undefined, `export HOME='${commandHome}'\n`])
+  assert.doesNotMatch(JSON.stringify(env), /made-up/)
+  const { filesystem, ...rest } = settings.sandbox
+  assert.deepEqual(rest, { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, network: { allowedDomains: ['registry.npmjs.org'], allowAllUnixSockets: false, allowLocalBinding: false } })
+  // Seatbelt compares resolved paths.
+  for (const path of [...homes, ...operatorLogins(), dir, elsewhere, codexHome, linked, secret]) {
+    assert.ok(filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
+    assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
+  }
+  assert.equal(filesystem.denyRead.includes('/run'), false, 'a directory of Linux')
+  assert.deepEqual(filesystem.allowWrite, [cwd, commandHome])
+  const guarded = [...['refs', 'HEAD', 'packed-refs', 'config', 'config.worktree', 'hooks', 'info'].map((part) => join(repo, '.git', part)), `/private/tmp/claude-${process.getuid!()}`]
+  assert.deepEqual(filesystem.denyWrite, guarded, 'the parts of the git directory that are there, for want of mounts, and the directory that all sessions share, where macOS has it')
+  assert.deepEqual([settings.disableAllHooks, settings.apiKeyHelper, settings.env], [true, '', { BASH_ENV: '' }], 'what the settings of the repository name is not run there either')
+  const review = await one!.run(await makeRequest(repo, { produces: 'text', instructions: `FAKE ${JSON.stringify({ out, mode: 'text', text: 'A review.' })}` }))
+  assert.deepEqual([review.status, seen().settings.sandbox.filesystem.denyWrite], ['succeeded', guarded], 'a step that gives a text is guarded as well')
+  assert.equal(existsSync(join(repo, '.git', 'lfs')), false, 'no mount is asked for')
+
+  writeFileSync(join(dir, 'fake-plan.json'), JSON.stringify({ out, mode: 'noop' }))
+  assert.deepEqual(await one!.quota!(t.signal), {})
+  assert.deepEqual([seen().prompt, seen().env.CLAUDE_CONFIG_DIR], ['Reply with the single word: ok', dir])
+  assert.doesNotMatch(JSON.stringify(seen().env), /made-up|OAUTH/)
+
+  const [operator] = claudeCodeWorkers({ ...options, sandbox: true }, { subprocess, ...machine })
+  const keychain = await run(operator!)
+  assert.deepEqual([keychain.status, keychain.unavailable], ['failed', 'signed-out'], 'a login of the operator that may be in the Keychain does not count')
+  mkdirSync(join(process.env.HOME!, '.claude'))
+  writeFileSync(operatorLogins()[0]!, '{}')
+  // A socket's path is 4 bytes shorter there than on Linux.
+  const long = claudeCodeWorkers({ ...options, sandbox: true, root: scratch(t, 'a-root-that-is-too-long-for-it-') }, { subprocess, ...machine })[0]!
+  assert.match((await run(long)).reason!, /the CLI takes at most 40: /)
+
+  // With the sandbox off the job is under sandbox-exec, and the token signs the Account in.
+  const before = confined()
+  const [off] = claudeCodeWorkers({ ...options, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN' }] }, { subprocess, credentials, ...machine })
+  const unconfined = await run(off!)
+  assert.deepEqual([unconfined.status, confined() - before, seen().env.CLAUDE_CODE_OAUTH_TOKEN, seen().settings.sandbox], ['succeeded', 1, 'made-up-token', { enabled: false }], unconfined.reason)
 })
 
 test('how the CLI ends decides the Attempt: final blocked and unmet results and an unavailable Worker keep a pinned change, and other failures keep nothing', { timeout: 300_000 }, async (t) => {
@@ -874,7 +997,8 @@ test('an Attempt goes on from the files cut-off ones left and is one commit on t
     const result = await worker.run(await makeRequest(repo, { attempt: 'a-3', instructions: plan, ...(kept === undefined ? {} : { kept }) }))
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(git(repo, 'rev-list', '--parents', '-1', result.change!.commit).trim(), `${result.change!.commit} ${base}`)
-    return { prompt: result.prompt!, files: git(repo, 'ls-tree', '-r', '--name-only', result.change!.commit).trim().split('\n') }
+    // The time at which the Attempt is stopped is left out: the minute can turn between two that are compared.
+    return { prompt: result.prompt!.replace(/(is stopped at )\S+ \S+ UTC/, '$1<time> UTC'), files: git(repo, 'ls-tree', '-r', '--name-only', result.change!.commit).trim().split('\n') }
   }
   const continued = await finish(second)
   assert.deepEqual(continued.files, ['README.md', 'first.txt', 'new.txt', 'second.txt'])
@@ -952,13 +1076,9 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   const clean = (what: string) => assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], what)
 
   // Records whether the Attempt is still marked whole when git is asked to remove its worktree.
-  const bin = scratch(t)
-  const marked = join(bin, 'marked')
+  const marked = join(scratch(t), 'marked')
   const path = process.env.PATH
-  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
-  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" worktree remove "*) for last; do :; done; test -e "\${last%/*}/turn"; echo $? >> '${marked}';; esac\nexec '${real}' "$@"\n`, { mode: 0o755 })
-  process.env.PATH = `${bin}:${path}`
-  t.after(() => { process.env.PATH = path })
+  onPath(t, 'git', (real) => `case " $* " in *" worktree remove "*) for last; do :; done; test -e "\${last%/*}/turn"; echo $? >> '${marked}';; esac\nexec '${real}' "$@"`)
   const lost = await settle('w.implement.1')
   process.env.PATH = path
   assert.equal(readFileSync(marked, 'utf8'), '1\n1\n', 'the mark goes before the first file of the worktree does')
@@ -1024,6 +1144,36 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   assert.ok(existsSync(join(foreign, 'precious.txt')), 'and is left alone')
 })
 
+test('no program that a nested repository names runs when an Attempt succeeds, is cancelled or is settled', BOUND, async (t) => {
+  const { repo, root, worker } = await setup(t)
+  const marker = join(scratch(t), 'ran')
+  /** Leaves a repository that the worktree tracks, and whose configuration names a program for a file that changed. */
+  const nest = (worktree: string) => {
+    const nested = join(worktree, 'nested')
+    mkdirSync(nested)
+    writeFileSync(join(nested, 'inner.txt'), 'one\n')
+    git(nested, 'init', '-q')
+    for (const [at, path] of [[nested, '.'], [worktree, 'nested']] as const) {
+      git(at, '-c', 'advice.addEmbeddedRepo=false', 'add', path)
+      git(at, '-c', 'user.name=W', '-c', 'user.email=w@localhost', 'commit', '-q', '-m', 'nested')
+    }
+    git(nested, 'config', 'filter.program.clean', `touch '${marker}'; cat`)
+    writeFileSync(join(nested, '.git', 'info', 'attributes'), '* filter=program\n')
+    writeFileSync(join(nested, 'inner.txt'), 'two\n')
+  }
+  const controller = new AbortController()
+  const lost = await makeRequest(repo, { attempt: 'w.implement.3' })
+  nest((await abandoned(root, lost)).worktree)
+  const ended = {
+    succeeded: await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.1' }), turn: async ({ worktree }) => (nest(worktree), {}) }),
+    cancelled: await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.2', signal: controller.signal }), turn: async ({ worktree }) => (nest(worktree), controller.abort(), {}) }),
+    settled: await worker.settle!(lost.attempt, lost) as { change?: { commit: string }; reason?: string },
+  }
+  for (const [how, { change, reason }] of Object.entries(ended)) assert.match(git(repo, 'ls-tree', `${change?.commit}`, 'nested'), /^160000 commit /, `${how}: ${reason}`)
+  assert.equal(existsSync(marker), false, 'no program ran')
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+})
+
 test('the time limit fails the Attempt with a reason that says it timed out, and kills the CLI', BOUND, async (t) => {
   const { repo, root, worker, instructions } = await setup(t, { timeoutMinutes: 0.03 })
   const pids = join(scratch(t), 'pids.json')
@@ -1087,13 +1237,19 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ root: 'relative' }), /absolute path[^]*root/)
   assert.throws(make({ colour: 'red' }), /colour/)
   assert.throws(make('text'), /config/)
-  t.mock.property(process, 'platform', 'darwin')
-  assert.throws(make({ sandbox: true }), /on macOS a command already runs under sandbox-exec[^]*sandbox/)
-  make({ sandbox: false })()
-  t.mock.restoreAll()
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
   const deps = { subprocess, credentials: { resolve: async () => undefined } }
   const configDir = scratch(t)
+  // On macOS a command could read a token in the environment of the CLI, and what opens sockets or namespaces on Linux has no counterpart.
+  const onMac = (config: ClaudeCodeConfig) => () => claudeCodeWorkers(config, { ...deps, platform: 'darwin' })
+  assert.throws(onMac({ sandbox: true, accounts: [{ ...account, configDir }] }), (error: Error) => {
+    assert.ok(error.message.includes(`leave tokenRef out of the Account claude-code/1, and sign it in with CLAUDE_CONFIG_DIR=${configDir} claude auth login`), error.message)
+    return /accounts\[0\]\.tokenRef/.test(error.message)
+  })
+  assert.throws(onMac({ sandbox: true, allowLocalSockets: true }), /macOS[^]*allowLocalSockets/)
+  assert.throws(onMac({ sandbox: true, allowNestedNamespaces: true }), /macOS[^]*allowNestedNamespaces/)
+  onMac({ allowLocalSockets: true, allowNestedNamespaces: true, accounts: [{ ...account, configDir }] })()
+  for (const platform of ['darwin', 'linux'] as const) assert.throws(() => claudeCodeWorkers({ sandbox: platform === 'linux', accounts: [{ ref: 'claude-code/1', configDir }] }, { ...deps, platform }), /accounts\[0\]\.tokenRef/, `${platform}: the token is what signs the Account in`)
   assert.equal(claudeCodeWorkers({ maxConcurrentAttempts: 3 }, deps)[0]!.concurrency, 1, 'the operator login stays at one')
   assert.equal(claudeCodeWorkers({ accounts: [{ ...account, configDir }] }, deps)[0]!.concurrency, 1)
   const configured = claudeCodeWorkers({ maxConcurrentAttempts: 3, accounts: [{ ...account, configDir, maxConcurrentAttempts: 2 }, { ...account, ref: 'claude-code/2', configDir }] }, deps)
@@ -1102,6 +1258,7 @@ test('a mistake in the config of the row is refused with the name of the field',
     assert.throws(make({ maxConcurrentAttempts }), /maxConcurrentAttempts/)
     assert.throws(make({ accounts: [{ ...account, configDir, maxConcurrentAttempts }] }), /maxConcurrentAttempts/)
   }
+  for (const sessionDays of [0, 1.5]) assert.throws(make({ accounts: [{ ...account, configDir, sessionDays }] }), /sessionDays/)
   assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
   const standing = { ...account, configDir, capabilities: ['review.finding'], standby: ['develop.implement'] }
@@ -1176,7 +1333,7 @@ test('a text step that names a repository runs in a checkout of its commit, is g
   assert.match(observed.prompt, new RegExp(`git checkout of commit ${request.base.commit}; what you change there is thrown away`))
   assert.match(observed.prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(observed.prompt, /Evidence:\nHead you read: the-head\nPull request: #7/)
-  if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, ['refs', 'HEAD', 'config', 'hooks', 'info'].map((part) => join(repo, '.git', part)).concat(shared), "the repository's git directory is guarded as for a change; what it does not have is not named, because that breaks git")
+  if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [shared])
   assert.deepEqual([worktrees(repo), git(repo, 'status', '--short', '--untracked-files=all'), git(repo, 'branch', '--list'), existsSync(join(repo, 'discard.txt')), readdirSync(root)], [1, '', branches, false, []])
   assert.equal(git(repo, 'rev-parse', 'HEAD').trim(), request.base.commit)
 })

@@ -13,14 +13,15 @@ that enable them; this page does not repeat them.
 | [`api`](api/README.md) | The client contract: one table of typed operations, their errors and receipts, with no fixed transport. A client's identity claim is not proof of authority. | None; a contract library. |
 | [`artifacts`](artifacts/README.md) | Immutable Artifact identity, content and provenance. An ID grants no read or export permission. | `artifacts`, which provides the store. Fixed wiring, not a choice. |
 | [`cli`](cli/README.md) | The command-line route to a Host, generated from the table of `api`. | None; a client. |
-| [`gate`](gate/README.md) | Saying whether a pull request into `dev` meets the merge rule. One command for a Coordinator, which merges nothing. | None; a client. |
+| [`gate`](gate/README.md) | Saying whether a pull request into `dev` meets the merge rule. One command that merges nothing, run by a Coordinator and by the merge command of `ui`. | None; a client. |
 | [`git`](git/README.md) | Exact Git identity, snapshots and isolated worktrees. A worktree is not a Sandbox and grants no merge or publication authority. | None; a library. |
 | [`host`](host/README.md) | Host lifecycle (readiness, serving, shutdown), the composition root, the readiness report, and the install and its update. It keeps no second Work ledger. | None; it loads the Profile. |
 | [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a client. |
 | [`reports`](reports/README.md) | Carrying the results of research Topics into private repositories, one pull request a Topic, and asking a Question that was never asked. One command for a timer. | None; a client. |
+| [`research`](research/README.md) | The stored fields of each research result, the mark of what became of it, the findings and insights of each Project, and the choice of raw text that may be removed. The Work and its final text stay the evidence. | `research`, which provides the store of results. It starts no Work. |
 | [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code and Codex. Work owns Attempt records. | One row per CLI adapter, today `claude-code` and `codex`. It registers a Worker through the port of `work`, not a second registry. |
 | [`schedule`](schedule/README.md) | Declared Schedules: next times, ordered Questions, durable requests and one retry of a failed Question. | `schedule`, which submits through `work`. |
-| [`ui`](ui/README.md) | The dashboard: one page and the server that reads a Host for it, over its socket or over MCP. It changes nothing in System. | None; a client. |
+| [`ui`](ui/README.md) | The dashboard: one page and the server that reads a Host for it, over its socket or over MCP, which change nothing in System. And one command that merges a pull request the operator approved. | None; a client. |
 | [`verification`](verification/README.md) | The Check runner, the deterministic citation Verifier Workers and the program Workers that measure and judge an engineering case. They bind results to the exact subject and criteria; they grant no Approval. | `checks` and `verifiers`, two separate rows. |
 | [`website`](website/README.md) | Text Attempts through a website session and its own web protocol, or through the muse-cli command, with no worktree. | `gemini-website`, `chatgpt-website`, `deepseek-website`, `kimi-website` and `muse-website`, one Worker per listed Account; none without. |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger, with explicit internal boundaries. | `work`, which provides the controller. An authority: the row is how Cordis wires a service, and no other implementation can be selected. |
@@ -44,9 +45,10 @@ someone else. The last column is the part System writes itself.
 | `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox | The Profile, the launcher, the readiness report, the locks and the install with its update |
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk), for the protocol and the stdio transport; the operation table of `api` | A loop that registers one tool per operation |
 | `reports` | The operations of `api`; the `gh` command for the GitHub REST API; `yaml`; zod | The settings, the marked part of a file and the rules of a Topic's branch |
+| `research` | The DSH storage domain; `artifacts` for the removal of bytes; `work` for the records and the state of pull requests; zod | The reader of a final text, the marks, the findings and insights, and the rules of cleaning. No timer and no planner |
 | `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; the DSH credentials service for the token of each Account; `git` | The lifecycle of one Attempt and the settings of one run |
 | `schedule` | Cordis lifecycle; the Work service; `yaml`; on Linux only, `systemd-analyze calendar` for the next elapse, which the row computes itself on macOS | Schedule settings, state and Firing rules, including one retry. No planner, queue, ledger or unit generator |
-| `ui` | The operations of `api`; `node:http`; the official MCP SDK, [`@modelcontextprotocol/client`](https://github.com/modelcontextprotocol/typescript-sdk), for a Host behind a command | The view made of the answers, the page and who it answers. No framework, bundler or build step |
+| `ui` | The operations of `api`; `node:http`; the official MCP SDK, [`@modelcontextprotocol/client`](https://github.com/modelcontextprotocol/typescript-sdk), for a Host behind a command; for the merge command, the `gh` and `git` commands and the `gate`, run as processes | The view made of the answers, the page and who it answers; what must hold before a merge. No framework, bundler or build step |
 | `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git`; `undici`, Node `net.BlockList` and `html-to-text` for citations; `yaml` and zod for a case | The containment policy, the record of a run, quotation Verdicts and the Verdict on each limit of a case |
 | `website` | [AGX's MIT HTTP protocol](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0) for Gemini and [chat2api's MIT proof-of-work](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) for ChatGPT, ported to TypeScript; DeepSeek's and Kimi's web protocols read from their own traffic; the [muse-cli](https://github.com/nikships/muse-cli) command (MIT) for Muse, run as a process; Node's `fetch`; the DSH credentials service; zod | Text-only website Workers and their Account configuration; [source, revision, license and limits](website/README.md#protocol-and-qualification) |
 | `work` | DSH storage domains for durable records and quota readings; zod for the record's schema; the `yaml` parser, which DSH's boot library also reads the Profile with, for Workflow files; `artifacts` and `git` | Admission, the event record with its fold, and the controller |
@@ -68,6 +70,7 @@ name with a path only that entry. The general rule of dependency direction is in
 | 0. Contracts and libraries | `api`, `git`, `artifacts` | Nothing of System |
 | 1. The authority | `work` | `api`, `git`, `artifacts` |
 | 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement; `api`, `git`, `artifacts` |
+| 2. Results of research | `research` | `work` for the records; `api`, `git`, `artifacts` |
 | 2. Declared submission | `schedule` | `work` for admission and status; `api`, `git`, `artifacts` |
 | 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the rows of layer 2 in the Profile and imports none of their code |
 | Clients, outside the Host | `mcp`, `cli`, `reports`, `ui` | `api`; they reach a Host through its socket, `ui` also through `mcp` run as a command |
@@ -91,7 +94,8 @@ stored, as a schema that is checked at run time.
 | Package | Contract | Stated in |
 | --- | --- | --- |
 | `api` | The operations a client may ask, their parameters, results and error codes | `operations` in `api/src/index.ts`: a zod schema per operation, checked on the way in and on the way out |
-| `artifacts` | `ctx.artifacts` (`Artifacts`): `putText`, `get`, `readText` | `artifacts/src/index.ts`; the stored record is a zod schema |
+| `artifacts` | `ctx.artifacts` (`Artifacts`): `putText`, `get`, `list`, `readText`, `remove`, `removed` | `artifacts/src/index.ts`; the stored record is a zod schema |
+| `research` | `ctx.research` (`ResearchService`) for the Host; the stored results, marks, findings and insights; the row's config | `research/src/index.ts`, as zod schemas, and the [README](research/README.md#settings) |
 | `work` | `ctx.work` (`WorkService`) for the Host; `Worker` and `Checker` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema; `textStepContent` (the lines of a text step's prompt, shared by the `runtime` and `website` prompts) is in `work/src/step-text.ts`, exported as `@system/work/step-text` |
 | `runtime` | The `claude-code` and `codex` rows and their config; it implements `Worker` | `ClaudeCodeConfig`, `CodexConfig` and the [README](runtime/README.md#the-row) |
 | `verification` | The `checks` row and its config implement `Checker`; `verifiers` has no config and registers the citation and engineering `Worker`s | `ChecksConfig` and the [README](verification/README.md#checks-config) |
@@ -100,8 +104,8 @@ stored, as a schema that is checked at run time.
 | `git` | Its functions | `git/src/index.ts` |
 | `gate` | The command's answers, its exit statuses and the lines it prints | The [README](gate/README.md#run-it) |
 | `mcp`, `cli` | None of their own: both are generated from the table of `api` | |
-| `ui` | The command, who it answers and `GET /view.json` | The [README](ui/README.md#run-it) |
-| `reports` | `reports.yml` in the Host home, the Question file names, the markers | The [README](reports/README.md#settings); the settings are a zod schema |
+| `ui` | The command, who it answers and `GET /view.json`; the line `approve` reads and the line it answers | The [README](ui/README.md#run-it) and [its last section](ui/README.md#merge-what-the-operator-approved) |
+| `reports` | `reports.yml` in the Host home, the Topic a Question's file name gives, the markers | The [README](reports/README.md#settings); the settings are a zod schema |
 
 ## The end-to-end test
 

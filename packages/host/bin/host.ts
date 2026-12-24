@@ -40,7 +40,7 @@ const USAGE = `usage: host check    boot the Profile, print the state of every r
                      at most <n> Works, and remove both when stopped
 `
 const PROFILE = resolve(import.meta.dirname, '..', 'cordis.yml')
-/** A Host that cannot finish stopping in this long exits anyway; the Attempt it leaves is marked lost at the next boot. */
+/** A Host that cannot finish stopping in this long exits anyway; the Attempt it leaves is marked lost by the next Host that serves. */
 const STOP_LIMIT_MS = 10_000
 
 /** The directory the code runs from, symlinks resolved: a checkout, or `<home>/releases/<commit>`. */
@@ -67,7 +67,7 @@ const copying = (() => {
     return values.to === '' || !/^[1-9]\d*$/.test(values.keep) ? undefined : { ...(values.to === undefined ? {} : { to: values.to }), keep: Number(values.keep) }
   } catch { return undefined }
 })()
-const shaped = command === 'backup' ? copying !== undefined : command === 'scratch' ? trial !== undefined : command === 'update' ? args.length === 1 || (args.length === 3 && to !== undefined) : args.length === 1
+const shaped = command === 'backup' ? copying !== undefined : command === 'scratch' ? trial !== undefined : command === 'update' ? args.length === 1 || (args.length === 3 && Boolean(to)) : args.length === 1
 if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit' && command !== 'update' && command !== 'scratch' && command !== 'backup')) {
   process.stderr.write(USAGE)
   process.exit(2)

@@ -380,6 +380,9 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
+      '@system/research':
+        specifier: workspace:*
+        version: link:../research
       '@system/runtime':
         specifier: workspace:*
         version: link:../runtime
@@ -422,6 +425,27 @@ importers:
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.6
+
+  packages/research:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.1)(@deepseek-ai/cordis-plugin-loader@1.2.1)
+      '@deepseek-ai/dsh-storage-domain':
+        specifier: 'catalog:'
+        version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-storage@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))
+      '@system/api':
+        specifier: workspace:*
+        version: link:../api
+      '@system/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
       zod:
         specifier: 'catalog:'
         version: 4.6.6

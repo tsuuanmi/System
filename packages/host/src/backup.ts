@@ -1,13 +1,14 @@
 /**
  * `host backup`: a copy of what a Host knows, taken while it serves and opened before it counts. The store is copied with
- * SQLite's online backup and the files after it, so every file a record names is in the copy. The copy is made under a
+ * SQLite's online backup and the files after it, so every file a record names is in the copy, but those
+ * of Artifacts whose bytes a cleaning removed. The copy is made under a
  * temporary name and renamed once its records and attachments were read back. Logins are never copied, no symlink below
  * a copied entry is followed, and nothing is written to the Host home.
  */
 import { createHash } from 'node:crypto'
 import {
   closeSync, copyFileSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
-  readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, chmodSync, type Stats,
+  readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, chmodSync, type BigIntStats,
 } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
@@ -21,7 +22,7 @@ export const NOT_INCLUDED =
   'no login is in the copy: not .credentials.yaml and not accounts/. After a restore, sign in to every Account again: store each token and website login in .credentials.yaml, and sign in to each Account directory under accounts/'
 
 /** What is copied from the Host home beside the store. `schedules` is the Schedule state. */
-const ENTRIES = ['attachments', 'cordis.patch.yml', 'projects', 'schedules']
+const ENTRIES = ['attachments', 'cordis.patch.yml', 'projects', 'reports.yml', 'schedules']
 /** Where the attachment store stages a file before it publishes it: no record names one. */
 const STAGING = join('attachments', 'v1', 'tmp')
 const STORE = 'state.sqlite'
@@ -82,7 +83,7 @@ async function online(from: string | URL, to: string): Promise<void> {
   }
 }
 
-/** Copy the store with SQLite's online backup. */
+/** Copy the store with SQLite's online backup. `from` is its real path: SQLite keeps the write-ahead log beside that. */
 async function copyStore(from: string, to: string): Promise<void> {
   // Without a write-ahead log no Host has the store open, and reading it the usual way would create one in the home.
   if (!existsSync(`${from}-wal`)) {
@@ -99,7 +100,7 @@ async function copyStore(from: string, to: string): Promise<void> {
 }
 
 /** A file however it is named: its device and inode. */
-const identity = (stat: Stats) => `${stat.dev}:${stat.ino}`
+const identity = (stat: BigIntStats) => `${stat.dev}:${stat.ino}`
 
 const unreachable = (error: unknown) => ['ENOENT', 'ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')
 
@@ -113,14 +114,30 @@ function reach<T>(read: () => T): T | undefined {
   }
 }
 
-/** The identity of `path` and of every file below it, so that a hard link to a login is known as one. */
-function identities(path: string, found: Set<string>, visited = new Set<string>()): Set<string> {
-  const stat = reach(() => statSync(path))
-  if (stat?.isFile()) found.add(identity(stat))
-  if (!stat?.isDirectory() || visited.has(identity(stat))) return found
+/**
+ * The logins: the real path of each file and directory, and the time of birth of each file by its identity. A login keeps
+ * both when it is renamed; a new file that gets the number of a deleted login is born later.
+ */
+interface Logins {
+  paths: Set<string>
+  files: Map<string, bigint>
+  /**
+   * The devices that tell the time of birth: a path there has another one than its time of the last change. Where it is
+   * not known, Node gives that time, or 0 for every file, and then none is born later than another.
+   */
+  births: Set<bigint>
+}
+
+/** Add `path` and every file below it to `found`. */
+function findLogins(path: string, found: Logins, visited = new Set<string>()): void {
+  const stat = reach(() => statSync(path, { bigint: true }))
+  const real = reach(() => realpathSync(path))
+  if (real !== undefined) found.paths.add(real)
+  if (stat !== undefined && stat.birthtimeNs !== stat.ctimeNs) found.births.add(stat.dev)
+  if (stat?.isFile()) found.files.set(identity(stat), stat.birthtimeNs)
+  if (!stat?.isDirectory() || visited.has(identity(stat))) return
   visited.add(identity(stat))
-  for (const entry of readdirSync(path)) identities(join(path, entry), found, visited)
-  return found
+  for (const entry of readdirSync(path)) findLogins(join(path, entry), found, visited)
 }
 
 interface Copy {
@@ -131,24 +148,37 @@ interface Copy {
   /** Real paths that are never copied. */
   excluded: string[]
   /** The files of the logins, which are never copied under another name either. */
-  logins: Set<string>
+  logins: Logins
   /** The copied entries and their real paths: a link that stays within them is made again. */
   roots: { entry: string; real: string }[]
-  /** The copy of each file of the home already made, so that two names of one file stay one. */
+  /** The copy already made of each file of the home with more than one link, so that two names of one file stay one. */
   copied: Map<string, string>
   leftOut: string[]
   bytes: number
 }
 
+/**
+ * Whether the file `real` is a login: by its path, by a directory of logins it is in, where one may be saved meanwhile, or
+ * as the same file under another name. Where the time of birth is not known, the number of a login is enough.
+ */
+function isLogin({ paths, files, births }: Logins, real: string, stat: BigIntStats): boolean {
+  const born = files.get(identity(stat))
+  if (born !== undefined && !(births.has(stat.dev) && stat.birthtimeNs > born)) return true
+  for (let at = real; ; at = dirname(at)) {
+    if (paths.has(at)) return true
+    if (at === dirname(at)) return false
+  }
+}
+
 /** Whether `real`, which is `path` of the home, is in a copy. */
-const taken = (state: Copy, path: string, real: string, stat: Stats) =>
+const taken = (state: Copy, path: string, real: string, stat: BigIntStats) =>
   !within(STAGING, path) && !state.excluded.some((excluded) => within(excluded, real)) &&
-  (stat.isDirectory() || (stat.isFile() && !state.logins.has(identity(stat))))
+  (stat.isDirectory() || (stat.isFile() && !isLogin(state.logins, real, stat)))
 
 /** Make the link at `path` again, relative and to the same file of the copy, or leave it out. */
 function relink(state: Copy, path: string): void {
   const real = reach(() => realpathSync(join(state.home, path)))
-  const stat = real === undefined ? undefined : reach(() => statSync(real))
+  const stat = real === undefined ? undefined : reach(() => statSync(real, { bigint: true }))
   const root = real === undefined ? undefined : state.roots.find((root) =>
     within(root.real, real) && stat !== undefined && taken(state, join(root.entry, relative(root.real, real)), real, stat))
   if (real !== undefined && stat !== undefined && root !== undefined) {
@@ -166,7 +196,7 @@ function copy(state: Copy, path: string, real: string): void {
   if (path === STAGING) return
   try {
     const target = join(state.into, path)
-    const stat = reach(() => lstatSync(real))
+    const stat = reach(() => lstatSync(real, { bigint: true }))
     if (stat === undefined) {
       state.leftOut.push(path)
       return
@@ -182,8 +212,9 @@ function copy(state: Copy, path: string, real: string): void {
       flush(target)
       return
     }
-    const file = identity(stat)
-    const twin = state.copied.get(file)
+    // With its last change, which every file system tells: a new file may get the number of one that was copied and deleted.
+    const file = stat.nlink > 1n ? `${identity(stat)}:${stat.ctimeNs}` : undefined
+    const twin = file === undefined ? undefined : state.copied.get(file)
     if (twin !== undefined) return linkSync(twin, target)
     const earlier = state.previous !== undefined && within('attachments', path) ? join(state.previous, path) : undefined
     // Shared with the previous backup only, and only once both hold the same bytes. Never with the live home.
@@ -193,15 +224,15 @@ function copy(state: Copy, path: string, real: string): void {
       copyFileSync(real, target)
       flush(target)
     }
-    state.copied.set(file, target)
-    state.bytes += stat.size
+    if (file !== undefined) state.copied.set(file, target)
+    state.bytes += Number(stat.size)
   } catch (error) {
     if (!unreachable(error)) throw error
     state.leftOut.push(path)
   }
 }
 
-/** Open the copy: its integrity, and the bytes of every Artifact it has a record of. */
+/** Open the copy: its integrity, and the bytes of every Artifact it has a record of and that was not removed. */
 function check(directory: string): { works: number; artifacts: number } {
   const store = new DatabaseSync(join(directory, STORE))
   try {
@@ -215,7 +246,10 @@ function check(directory: string): { works: number; artifacts: number } {
         ? store.prepare(`SELECT value FROM "${table}"`).all().map((row) => JSON.parse(String(row.value)) as unknown)
         : []
     const artifacts = records('u_system_artifacts_artifacts') as { id: string; content: string; bytes: number }[]
+    // Cleaning took the bytes of these away; another record may still hold the same ones.
+    const removed = new Set((records('u_system_artifacts_removed_removed') as { id: string }[]).map(({ id }) => id))
     const damaged = artifacts.flatMap(({ id, content, bytes }) => {
+      if (removed.has(id)) return []
       const hex = content.slice('sha256:'.length)
       const file = join(directory, 'attachments', 'v1', 'files', hex.slice(0, 2), hex, 'artifact')
       if (!existsSync(file)) return [`Artifact ${id}: its attachment is missing`]
@@ -246,7 +280,7 @@ function complete(to: string, home: string): string[] {
 
 /**
  * Back up the Host home `home` into a new directory of `to`, and keep the newest `keep` complete backups of it there.
- * Rejects with LockHeld when a backup of this home, or into this destination, is running.
+ * Rejects with LockHeld when a backup of this home, or into this destination, is running, or a cleaning of this home.
  */
 export async function backupHome({ home, to = `${home}-backups`, keep }: { home: string; to?: string; keep: number }): Promise<Report> {
   if (!existsSync(join(home, STORE))) throw new BackupFailed(`there is no ${STORE} in ${home}: no Host has served this home`)
@@ -271,15 +305,25 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
     let report: Report
     mkdirSync(partial, { mode: 0o700 })
     try {
-      // The store first: an attachment is written before the record that names it.
-      await copyStore(join(source, STORE), join(partial, STORE))
+      const excluded = [realpathSync(destination)]
+      const logins: Logins = { paths: new Set(), files: new Map(), births: new Set() }
+      const look = () => {
+        // Either may be a link, which can lead elsewhere the next time.
+        for (const login of ['.credentials.yaml', 'accounts'].map((name) => realPath(join(source, name)))) {
+          excluded.push(login)
+          findLogins(login, logins)
+        }
+      }
+      // Before the store is copied, for a login that is moved or replaced meanwhile, and after it, for one saved meanwhile.
+      look()
+      // The store before the files: an attachment is written before the record that names it.
+      await copyStore(realpathSync(join(source, STORE)), join(partial, STORE))
       chmodSync(join(partial, STORE), 0o600)
-      const excluded = ['.credentials.yaml', 'accounts'].map((login) => realPath(join(source, login)))
       const state: Copy = {
         home: source, into: partial, previous: previous === undefined ? undefined : join(destination, previous),
-        excluded: [...excluded, realpathSync(destination)], logins: new Set(), roots: [], copied: new Map(), leftOut: [], bytes: 0,
+        excluded, logins, roots: [], copied: new Map(), leftOut: [], bytes: 0,
       }
-      for (const login of excluded) identities(login, state.logins)
+      look()
       // The entries themselves may be links, and are followed.
       for (const entry of ENTRIES) {
         if (reach(() => lstatSync(join(source, entry))) === undefined) continue

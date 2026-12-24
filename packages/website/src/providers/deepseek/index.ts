@@ -1,8 +1,8 @@
 /** The deepseek-website Profile row: one text Worker per explicitly listed website Account. */
-import { Agent } from 'undici'
 import { z } from 'zod'
 import { WebsiteError, guardAccount, noAnswer, saysTooLong, serverFault, signedOut } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
+import { transport } from '../../transport.ts'
 import { DeepSeekStream, powHeader, solveChallenge, type Challenge } from './protocol.ts'
 
 export const name = 'deepseek-website'
@@ -10,7 +10,6 @@ export const inject = ['work', 'credentials']
 
 const ORIGIN = 'https://chat.deepseek.com'
 const USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36'
-const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
 
 // The website's two switches: DeepThink and Search. With both on, it reports the turn as DEEP_SEARCH.
 const MODES = { chat: [false, false], think: [true, false], search: [false, true], 'think-search': [true, true] } as const
