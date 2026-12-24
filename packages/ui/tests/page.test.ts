@@ -192,6 +192,7 @@ test('a waiting reason, an asked note, a title and a Project name are shown as t
 
 const asking = (...items: { project: string; text?: string; omitted?: number; unknown?: string }[]) => made((answer) => {
   answer.operator.signedOut.items = []
+  answer.pullRequests.items[0].open.items = []
   answer.accounts.items = []
   answer.operator.asked.items = items.map((one) => ({ changedAt: '2026-01-15T08:00:00.000Z', ...one }))
 }, { workers: { result: { workers: [] } } })
@@ -204,7 +205,7 @@ test('a question of the notes is its heading, with what is recommended, the Proj
   ))
   const home = at()
   assert.ok(!home.includes('<img'), home)
-  assert.deepEqual(headings(home), ['1 System waits for you', '2 Asked of you', '3 Raise the limit?', `3 Keep ${bad}?`, '2 Running'])
+  assert.deepEqual(headings(home), ['1 2 things wait for you', '2 For you', '3 Raise the limit?', `3 Keep ${bad}?`, '2 Running', '2 Quota', '2 Done today'])
   assert.match(text(home), new RegExp(`Raise the limit\\? library, asked 2 h ago Keep .*\\? Recommended: <img .*>\\. shop, asked 24 h ago`))
   assert.doesNotMatch(home.split('<h3>')[1]!, /Recommended|<details/)
   // On its Project's page the Project is not said again.
@@ -239,24 +240,24 @@ test('a Project without the heading or without notes is not on Home and leaves i
     { project: 'garden', unknown: 'the notes do not tell: HANDOFF.md has no heading "## Asked of the operator"' },
   ))
   assert.match(text(at()), /^Nothing waits for you/)
-  assert.doesNotMatch(text(at()), /Asked of you|do not tell|Not known/)
+  assert.doesNotMatch(text(at()), /For you|do not tell|Not known/)
   assert.doesNotMatch(text(at('#project-library')), /Asked of you|do not tell/)
   assert.match(text(at('#health')), /notes of library: the notes do not tell: there is no HANDOFF\.md notes of garden: .*has no heading/)
   // Notes that could not be listed may hold a question.
-  const unlisted = await page(made((answer) => { answer.operator = { signedOut: { items: [], omitted: 0 }, asked: { items: [], omitted: 0, unknown: 'no' } }; answer.accounts.items = [] }, { workers: { result: { workers: [] } } }))
+  const unlisted = await page(made((answer) => { answer.operator = { signedOut: { items: [], omitted: 0 }, asked: { items: [], omitted: 0, unknown: 'no' } }; answer.accounts.items = []; answer.pullRequests.items = [] }, { workers: { result: { workers: [] } } }))
   assert.match(text(unlisted()), /^Nothing known waits for you/)
 })
 
 test('notes that could not be read are named on Home and their Project page, and then Home does not say that nothing waits', async () => {
   const unread = { project: 'shop', unknown: 'the notes do not tell: HANDOFF.md could not be read (EACCES)' }
   const at = await page(asking(unread, { project: 'library', unknown: 'the notes do not tell: there is no HANDOFF.md' }))
-  assert.match(text(at()), /^Nothing known waits for you .*Asked of you The notes of shop could not be read\. Health says why\./)
+  assert.match(text(at()), /^Nothing known waits for you For you The notes of shop could not be read\. Health says why\./)
   assert.doesNotMatch(text(at()), /library could/)
   assert.match(text(at('#project-shop')), /Asked of you The notes of shop could not be read\./)
   assert.doesNotMatch(text(at('#project-library')), /Asked of you|could not be read/)
   // Beside a question, the title says that System waits.
   const asked = await page(asking(unread, { project: 'library', text: '- Say when.' }))
-  assert.match(text(asked()), /^System waits for you .*Say when\..*The notes of shop could not be read\./)
+  assert.match(text(asked()), /^At least 1 thing waits for you .*Say when\..*The notes of shop could not be read\./)
   const named = await page(asking({ ...unread, project: '<img src=x>' }))
   assert.ok(!named().includes('<img'), named())
   assert.match(text(named()), /The notes of <img src=x> could not be read\./)
@@ -374,6 +375,7 @@ test('notes left out are counted, and then the page does not say that nothing wa
   const quiet = (omitted: number) => made((answer) => {
     answer.operator = { signedOut: { items: [], omitted: 0 }, asked: { items: [], omitted } }
     answer.accounts.items = []
+    answer.pullRequests.items = []
   }, { workers: { result: { workers: [] } } })
   assert.match(text((await page(quiet(0)))()), /^Nothing waits for you/)
   const home = text((await page(quiet(2)))())
@@ -382,8 +384,8 @@ test('notes left out are counted, and then the page does not say that nothing wa
 })
 
 test('a sign-in status lists is shown also when worker.list failed', async () => {
-  const home = text((await page(made((answer) => { answer.operator.asked.items = [] }, { workers: { failed: 'no' } })))())
-  assert.match(home, /^System waits for you 1 account needs a sign-in/)
+  const home = text((await page(made((answer) => { answer.operator.asked.items = []; answer.pullRequests.items = [] }, { workers: { failed: 'no' } })))())
+  assert.match(home, /^1 thing waits for you For you gemini-website\/2 needs a sign-in/)
 })
 
 test('Health says how many open pull requests are not shown, and Tasks how many lists of Projects', async () => {
@@ -467,13 +469,6 @@ test('the Accounts view gives each live window its name, reset time, bar and per
   assert.doesNotMatch(text(all), /% left|Quota left|Limit resets/)
 })
 
-test('Home has no Quota block, and keeps the line for a sign-in', async () => {
-  const home = (await page(made((answer) => { answer.accounts.items = []; answer.operator.signedOut.items = [] }, { workers: { result: accounts() } })))()
-  assert.match(text(home), /^System waits for you 1 account needs a sign-in/)
-  assert.doesNotMatch(text(home), /Quota|% used|% left|ready/)
-  assert.doesNotMatch(home, /data-w/)
-})
-
 const names = (entries: Record<string, Named>): Partial<Answers> => ({ names: { result: new Map(Object.entries(entries)) } })
 
 test('a label stands for the ref in running Works, tasks, Accounts and the dialog; without one the ref does', async () => {
@@ -513,7 +508,7 @@ test('a label, email or reset name is shown as text, and a ref named constructor
 })
 
 test('a limit reset shows in Accounts until it expires, and on Home only within 48 hours of that', async () => {
-  const at = await page(made((answer) => { answer.operator.asked.items = []; answer.operator.signedOut.items = []; answer.accounts.items = [] }, {
+  const at = await page(made((answer) => { answer.operator.asked.items = []; answer.operator.signedOut.items = []; answer.accounts.items = []; answer.pullRequests.items = [] }, {
     // Nothing signed out, so that only a reset could make System wait.
     workers: { result: { workers: workerList().workers.filter(({ state }) => state !== 'signed-out') } },
     ...names({
@@ -565,11 +560,12 @@ test('Accounts and Home have their headings by level, a section for each Account
   assert.match(all, /<button data-acc="claude-code\/1" aria-label="Manage Night work">Manage<\/button>/)
   assert.doesNotMatch(all, /class="tag"/)
   const home = at()
-  assert.deepEqual(headings(home), ['1 System waits for you', '2 Asked of you', '2 Running'])
-  assert.match(text(home), /Asked of you keep the old import command\? shop, notes changed 20 min ago Running/)
+  assert.deepEqual(headings(home), ['1 2 things wait for you', '2 For you', '2 Running', '2 Quota', '2 Done today'])
+  assert.match(text(home), /For you keep the old import command\? shop, notes changed 20 min ago PR 41 .* Running/)
   for (const hash of ['', '#tasks', '#research', '#accounts', '#health', '#project-shop']) noSkip(at(hash), hash)
   // What the style lays out in columns, and caps in a table, is marked so.
-  for (const hash of ['', '#research', '#health', '#project-shop']) assert.match(at(hash), /<div class="cols"><section>/, hash)
+  for (const hash of ['#research', '#health', '#project-shop']) assert.match(at(hash), /<div class="cols"><section>/, hash)
+  assert.match(at(), /<div class="home"><div><section class="you">/)
   assert.match(all, /<\/summary><div class="cards"><section class="box ac">/)
   at.press({ mode: 'table' })
   assert.match(at('#tasks'), /<tr><td><span class="text">[\s\S]*?<td><span class="text">/)
@@ -1584,7 +1580,8 @@ test('Review stands on each open pull request of the repository, on Health and o
   const buttons = (html: string) => html.match(/<button[^>]*data-review="\d+"/g) ?? []
   assert.equal(buttons(at('#health')).length, 1)
   assert.match(at('#health'), /data-review="41" aria-label="Review PR 41">Review<\/button>/)
-  assert.equal(buttons(at('')).length, 2, at(''))
+  // Two asked items link it, and it is ready itself.
+  assert.equal(buttons(at('')).length, 3, at(''))
   for (const hash of ['#tasks', '#research', '#accounts', '#project-Shop']) assert.deepEqual(buttons(at(hash)), [], hash)
   const none = await page(shown)
   for (const hash of ['', '#health']) assert.deepEqual(buttons(none(hash)), [], hash)
@@ -3017,3 +3014,210 @@ test('a new Schedule whose directory already holds Questions says how many it as
     assert.match(text(at.dialog().innerHTML), says)
   }
 })
+
+/** The HTML of one section of Home, by its class: what stands from it to the next one. */
+const part = (html: string, name: string) => new RegExp(`<section class="${name}">([\\s\\S]*?)</section>`).exec(html)?.[1] ?? ''
+const quiet = (answer: any) => {
+  answer.operator = { signedOut: { items: [], omitted: 0 }, asked: { items: [], omitted: 0 } }
+  answer.accounts.items = []
+  answer.pullRequests.items[0].open.items = []
+  answer.running.items = []
+}
+const noAccounts: Partial<Answers> = { workers: { result: { workers: [] } } }
+const pullOf = (number: number, more: object = {}) => ({ number, title: `Pull ${number}`, url: `https://github.com/example/shop/pull/${number}`, draft: false, checks: 'passed' as const, ...more })
+
+test('For you holds the questions, the ready pull requests and the signed-out Accounts, and the heading counts them', async () => {
+  const shown = made((answer) => {
+    answer.pullRequests.items = [{ repository: 'example/shop', open: { omitted: 0, items: [
+      pullOf(1, { draft: true }), pullOf(2, { checks: 'failing' }), pullOf(3, { checks: 'pending' }), pullOf(4, { checks: 'none' }),
+      pullOf(5), pullOf(6),
+    ] } }]
+    answer.todo.items = [{ project: 'shop', list: listed([item('a', { state: 'in progress' })]) }]
+  }, {
+    // PR 5 is of a task with a running Work, PR 6 is read by a review that runs.
+    lists: [['shop', { result: { project: 'shop', doneEarlier: 0, items: [{ id: 'a', title: 'a', when: 'now', state: 'in progress', because: `${RUNNING} runs; #5 is open`, works: [{ id: RUNNING, workflow: 'development', status: 'running' }], pulls: [{ repository: 'example/shop', number: 5, state: 'open' }] }] } }]],
+    works: { result: { works: [{ id: SECOND, status: 'running', workflow: 'review', admittedAt: AT, reviews: { number: 6, url: 'https://github.com/example/shop/pull/6' } }] } },
+  })
+  const at = await page({ ...shown, approve: { repository: 'example/shop', token: 'made-up' } })
+  const home = at()
+  const you = part(home, 'you')
+  assert.match(text(home), /^3 things wait for you /)
+  assert.match(text(you), /keep the old import command\?.*PR 1 Pull 1 example\/shop, checks passed, draft Review .*gemini-website\/2 needs a sign-in/)
+  for (const number of [2, 3, 4, 5, 6]) assert.doesNotMatch(you, new RegExp(`Pull ${number}`))
+  assert.match(you, /<button id="review-r-1" data-review="1" aria-label="Review PR 1">Review<\/button>/)
+  // Every pull request stays on Health.
+  for (const number of [1, 2, 3, 4, 5, 6]) assert.match(at('#health'), new RegExp(`Pull ${number}`))
+  // Where the page cannot approve, a link.
+  const linked = part((await page(shown))(), 'you')
+  assert.match(linked, /<a href="https:\/\/github\.com\/example\/shop\/pull\/1">PR 1<\/a>/)
+  assert.doesNotMatch(linked, /data-review/)
+})
+
+test('For you says nothing waits only when that is known, and counts "at least" where an answer is cut or missing', async () => {
+  const none = (await page(made(quiet, noAccounts)))()
+  assert.match(text(none), /^Nothing waits for you/)
+  assert.equal(part(none, 'you'), '')
+  const unknown = (await page(made((answer) => { quiet(answer); answer.pullRequests.items = [{ repository: 'example/shop', unknown: 'gh is not signed in' }] }, noAccounts)))()
+  assert.match(text(unknown), /^Nothing known waits for you/)
+  assert.match(text(part(unknown, 'you')), /The open pull requests of 1 repository are not known\./)
+  const cut = (await page(made((answer) => {
+    quiet(answer)
+    answer.pullRequests.items[0].open = { items: [pullOf(1)], omitted: 2 }
+    answer.operator.asked.omitted = 3
+  }, noAccounts)))()
+  assert.match(text(cut), /^At least 1 thing waits for you/)
+  assert.match(text(part(cut, 'you')), /Notes of 3 more Projects are not shown\..*2 more open pull requests not shown\./)
+})
+
+const account = (ref: string, state: string, windows?: object, more: object = {}) => ({ ref, runtime: ref.split('/')[0]!, capabilities: [], state, ...(windows ? { quota: { observedAt: AT, windows } } : {}), ...more })
+const win = (percentUsed: number, resetsAt = '2026-01-18T02:00:00.000Z') => ({ percentUsed, resetsAt })
+const usual = (hours: number, week: number) => ({ five_hour: win(hours, '2026-01-15T11:00:00.000Z'), seven_day: win(week) })
+const quotaRows = (html: string) => new Map([...part(html, 'quota').matchAll(/<button class="q" data-acc="([^"]*)">([\s\S]*?)<\/button>/g)].map(([, ref, row]) => [ref!, { html: row!, text: text(row!) }]))
+
+test('Quota has a row for each command line Account with windows, with what is urgent', async () => {
+  const until = '2026-01-16T00:00:00.000Z'
+  const workers = [
+    account('claude-code/1', 'headroom', usual(9, 38), { quotaCeilingPercent: 90 }),
+    account('claude-code/2', 'over', usual(10, 92), { until }),
+    account('claude-code/3', 'over', usual(10, 100), { until }),
+    account('claude-code/4', 'headroom', usual(10, 91), { quotaCeilingPercent: 90 }),
+    account('claude-code/5', 'headroom', { ...usual(10, 40), opus_week: win(41), sonnet_week: win(39) }),
+    account('codex/1', 'headroom', usual(1, 2), { quota: { observedAt: '2026-01-15T07:00:00.000Z', windows: usual(1, 2) } }),
+    account('codex/2', 'signed-out', usual(1, 2)),
+    account('codex/3', 'headroom'),
+    account('kimi-website/1', 'blind', { seven_day: win(5) }),
+  ]
+  const shown: Answers['shown'] = [[RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['running', 'claude-code/1']]]]) }]]
+  const at = await page(made((answer) => { answer.accounts.items = []; answer.operator.signedOut.items = [] }, { shown, workers: { result: { workers } as any }, ...names({ 'claude-code/2': { label: 'Night work' } }) }))
+  const home = at()
+  const rows = quotaRows(home)
+  assert.deepEqual([...rows.keys()], ['claude-code/1', 'claude-code/2', 'claude-code/3', 'claude-code/4', 'claude-code/5', 'codex/1', 'codex/2'])
+  assert.match(rows.get('claude-code/1')!.text, /^claude-code\/1 1 running 5-hour 9% used resets 11:00 Weekly 38% used resets 18 Jan$/)
+  assert.match(rows.get('claude-code/1')!.html, /data-w="9"/)
+  assert.match(rows.get('claude-code/1')!.html, /<span class="nm"><span>claude-code\/1<\/span>/)
+  assert.match(rows.get('claude-code/2')!.text, /^Night work In reserve until 00:00, 16 Jan 5-hour/)
+  assert.match(rows.get('claude-code/3')!.html, /<span class="bad">Out of quota until 00:00, 16 Jan<\/span>/)
+  assert.match(rows.get('claude-code/4')!.html, /<span class="bad">Weekly: at the ceiling of 90%<\/span>/)
+  assert.doesNotMatch(rows.get('claude-code/1')!.text, /at the ceiling/)
+  // Another window only where it is fuller than the weekly one.
+  assert.match(rows.get('claude-code/5')!.text, /Opus week 41% used/)
+  assert.doesNotMatch(rows.get('claude-code/5')!.text, /Sonnet/)
+  assert.match(rows.get('codex/1')!.html, /<span class="bad">Read at 07:00<\/span>/)
+  assert.doesNotMatch(rows.get('claude-code/1')!.text, /Read at/)
+  assert.match(rows.get('codex/2')!.html, /<span class="bad">Sign-in needed<\/span>/)
+  assert.match(text(at.press({ acc: 'claude-code/1' })), /^claude-code\/1 .*Running/)
+  // The names of the style: a name is not broken in the middle of a word.
+  assert.match(readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8'), /\.nm>span\{[^}]*white-space:nowrap/)
+  const unknown = (await page(made(undefined, { workers: { failed: 'no' } })))()
+  assert.match(text(part(unknown, 'quota')), /The quota is not known\. Health says why\./)
+})
+
+test('Running shows the three Works that began last, and a fold holds every other', async () => {
+  const at = await page(made((answer) => {
+    // `status` lists the running Works oldest first.
+    answer.running.items = [1, 2, 3, 4, 5].map((hour) => ({ id: `w-00000000000000a${hour}`, title: `Work ${hour}`, workflow: 'development', admittedAt: `2026-01-15T0${hour}:00:00.000Z` }))
+  }))
+  const run = part(at(), 'run')
+  const [shown, folded] = run.split('<details')
+  assert.deepEqual([...text(shown!).matchAll(/Work (\d) /g)].map(([, n]) => n), ['5', '4', '3'])
+  assert.match(folded!, /^ data-note="running"><summary>2 more<\/summary>/)
+  assert.deepEqual([...text(folded!).matchAll(/Work (\d) /g)].map(([, n]) => n), ['2', '1'])
+  // The fold stays open over a read.
+  at.emit('toggle', { dataset: { note: 'running' }, open: true })
+  assert.match(at(), /<details data-note="running" open>/)
+  const few = part((await page(made()))(), 'run')
+  assert.doesNotMatch(few, /<details/)
+  // `status` leaves out the newest.
+  const cut = part((await page(made((answer) => { answer.running.omitted = 4 })))(), 'run')
+  assert.match(text(cut), /4 running Works that began after these are not shown\./)
+})
+
+const zone = async (name: string, run: () => Promise<void>) => {
+  const before = process.env.TZ
+  process.env.TZ = name
+  try {
+    await run()
+  } finally {
+    process.env.TZ = before
+  }
+}
+const WID = (n: number) => `w-${String(n).padStart(16, '0')}`
+const latest = (n: number, endedAt: string, more: object = {}) => ({ id: WID(n), title: `Change ${n}`, workflow: 'development', project: 'shop', status: 'succeeded', endedAt, pullRequest: `https://github.com/example/shop/pull/${n}`, ...more })
+const doneItem = (id: string, because: string, more: object = {}) => ({ id, title: `Task ${id}`, when: 'now', state: 'done', because, works: [], pulls: [], ...more })
+const tasksDone = (items: object[]): Partial<Answers> => ({ lists: [['shop', { result: { project: 'shop', doneEarlier: 0, items } as any }]] })
+const result = (n: number, endedAt: string | undefined, more: object = {}) => ({ work: WID(n), status: 'succeeded', title: `Question ${n}`, project: 'shop', admittedAt: '2026-01-14T10:00:00.000Z', endedAt, answeredBy: [], findings: 0, citations: { found: 0, total: 0 }, ...more })
+/** The rows of Done today, those folded included, in their order. */
+const doneRows = (html: string) => [...part(html, 'done').matchAll(/<div class="li">([\s\S]*?)<\/div>/g)].map(([, row]) => text(row!))
+const doneNames = (html: string) => doneRows(html).map((row) => /(Change \d+|Task \w+|Question \d+)/.exec(row)![1])
+
+// The time of the answers is 16:00 of 15 January there, and midnight was at 17:00 UTC of the 14th.
+test('Done today holds what ended well since midnight in the zone of the browser, and no piece of work twice', () => zone('Asia/Ho_Chi_Minh', async () => {
+  const at = await page(made((answer) => {
+    quiet(answer)
+    answer.ended.latest.items = [
+      latest(1, '2026-01-15T08:00:00.000Z'), latest(2, '2026-01-14T17:01:00.000Z'), latest(3, '2026-01-14T16:59:00.000Z'),
+      latest(4, '2026-01-15T07:00:00.000Z'), latest(5, '2026-01-15T06:00:00.000Z', { pullRequest: undefined }),
+      latest(6, '2026-01-15T05:00:00.000Z', { status: 'failed' }), latest(7, '2026-01-15T04:00:00.000Z', { workflow: 'review' }),
+    ].map((one) => JSON.parse(JSON.stringify(one)))
+  }, {
+    ...noAccounts,
+    ...tasksDone([
+      doneItem('a', '#4 is merged, the last on 2026-01-15', { works: [{ id: WID(4), workflow: 'development', status: 'succeeded' }], pulls: [{ repository: 'example/shop', number: 4, state: 'merged' }] }),
+      doneItem('b', 'done on 2026-01-15, says the list'),
+      doneItem('c', 'done on 2026-01-14, says the list'),
+      // Merged on a day of UTC that began before midnight here: its Work tells, or nothing does.
+      doneItem('d', '#8 is merged, the last on 2026-01-14'),
+      doneItem('e', '#9 is merged, the last on 2026-01-13'),
+    ]),
+    research: { result: { results: [result(20, '2026-01-14T17:30:00.000Z'), result(21, '2026-01-14T16:30:00.000Z')] as any } },
+  }))
+  const home = at()
+  // Task a stands for Change 4; what tells no time of day comes last.
+  assert.deepEqual(doneNames(home), ['Change 1', 'Task a', 'Question 20', 'Change 2', 'Task b'])
+  assert.match(doneRows(home)[0]!, /Change 1 Change published, shop, ended 15:00 PR 1/)
+  assert.match(doneRows(home)[1]!, /Task a Task done, shop/)
+  assert.match(text(part(home, 'done')), /1 task merged on 14 Jan \(UTC\) is not listed: it is not known whether that was after midnight here\./)
+  // Three rows, then the rest in place.
+  const [shown, folded] = part(home, 'done').split('<details')
+  assert.equal((shown!.match(/class="li"/g) ?? []).length, 3)
+  assert.match(folded!, /^ data-note="today"><summary>All of today<\/summary>/)
+}))
+
+test('Done today says when a list was cut or an answer is missing, and not that nothing ended', () => zone('Asia/Ho_Chi_Minh', async () => {
+  const empty = (change: (answer: any) => void = () => {}, more: Partial<Answers> = {}) => page(made((answer) => { quiet(answer); answer.ended.latest.items = []; answer.todo.items = []; change(answer) }, { ...noAccounts, research: { result: { results: [] } }, ...more }))
+  assert.equal(text(part((await empty())(), 'done')), 'Done today Nothing ended well since midnight.')
+  const cut = (await empty((answer) => {
+    answer.ended.latest = { items: [latest(1, '2026-01-15T08:00:00.000Z')], omitted: 2 }
+    answer.todo = { ...answer.todo, omitted: 1, items: [{ project: 'shop', list: { items: [], omitted: 3, omittedNotDone: 0, doneEarlier: 0 } }] }
+  }, { research: { failed: 'no' } }))()
+  const said = text(part(cut, 'done'))
+  assert.match(said, /Change 1/)
+  assert.match(said, /More Works ended today than the Host lists\./)
+  assert.match(said, /Some done tasks of shop are not listed\./)
+  assert.match(said, /The task lists of 1 more Project are not read\./)
+  assert.match(said, /The results of research are not known\. Health says why\./)
+  // Cut before midnight, the list of Works is whole for today.
+  const whole = (await empty((answer) => { answer.ended.latest = { items: [latest(1, '2026-01-14T10:00:00.000Z')], omitted: 2 } }))()
+  assert.doesNotMatch(text(part(whole, 'done')), /More Works/)
+  assert.match(text(part(whole, 'done')), /Nothing ended well since midnight\./)
+  const missing = (await empty((answer) => { answer.todo.unknown = 'no' }, { research: { result: { results: [result(1, undefined, { admittedAt: '2026-01-14T16:00:00.000Z' })] as any, next: WID(1) } } }))()
+  assert.match(text(part(missing, 'done')), /Nothing is known to have ended well since midnight\..*The task lists are not known\..*1 result of research tells no time it ended, and is not listed\./)
+}))
+
+test('Home has its four sections in the order of a phone, and in two columns where the window is wide', async () => {
+  const home = (await page(made()))()
+  const html = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8')
+  assert.deepEqual([...home.matchAll(/<section class="(\w+)">/g)].map(([, name]) => name), ['you', 'run', 'quota', 'done'])
+  assert.match(html, /\.home \.you\{order:1\}\.home \.quota\{order:2\}\.home \.run\{order:3\}\.home \.done\{order:4\}/)
+  assert.match(html, /@media\(min-width:1100px\)\{\.home\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\.home>div\{display:block\}\}/)
+})
+
+test('a task of Done today opens its dialog over Home as it stands, also from an address without a page', () => zone('UTC', async () => {
+  const at = await page(made(undefined, tasksDone([doneItem('a', 'done on 2026-01-15, says the list')])))
+  assert.match(part(at(''), 'done'), /href="#home\?task=shop\/a"/)
+  at.location.hash = ''
+  at.byId('view').innerHTML = 'as it stands'
+  at.go('#home?task=shop/a')
+  assert.ok(at.dialog().open)
+  assert.equal(at.byId('view').innerHTML, 'as it stands')
+}))
