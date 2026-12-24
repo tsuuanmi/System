@@ -1476,7 +1476,7 @@ lists nothing for the port and the address no longer opens.
 **With a proxy of your own.** Without `serve`, give the row `port` and `allow` and run the proxy
 yourself, such as `tailscale serve --bg --https=8443 http://127.0.0.1:8787`. It must send a `Host`
 of `localhost`, `127.0.0.1` or a name ending in `.ts.net`. Such a config stays when the page is
-gone: run `tailscale serve --https=8443 off` before you turn the page off, stop the Host or change
+gone: run `tailscale serve --https=8443 off`, with the `--socket` you use if any, before you turn the page off, stop the Host or change
 the port. While
 nothing listens on the port, also during a restart or an update of the Host, another user of the
 machine can, and is then handed your requests with your login and shows their page at your address.
@@ -1486,9 +1486,9 @@ machine can, and is then handed your requests with your login and shows their pa
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
 
 A release from before the `ui` row runs no page. For its entry, which can stay, it prints
-`patch: entry "ui" not found`, which `settings.reason` of `system host status` then says too. Before going back to one while you use
+`patch: entry "ui" not found`. Before going back to one while you use
 [a proxy of your own](#open-the-dashboard) for the page, turn the address off
-(`tailscale serve --https=8443 off`): nothing of yours listens on its port afterwards. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
+(`tailscale serve --https=8443 off`, with the `--socket` you use if any): nothing of yours listens on its port afterwards. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
 ```sh
 # Once no Work runs, to the head of origin/main; a backup that fails starts no update:
