@@ -69,7 +69,8 @@ program that is not there, leaves the page running: it is started again after 10
 log says `ui: the address is not served, …` as often as it says that of the page, with the login
 and every email left out. One that still runs after 2 seconds is logged as
 `ui: the address is served on port …`, followed by what it printed: read it, since a command that
-waits for something, and serves nothing yet, is logged so too. Its environment is `HOME` and
+waits for something, and serves nothing yet, is logged so too, and one that ends by itself later than
+that is logged both ways each time. Its environment is `HOME` and
 `PATH` alone.
 
 ## Run it

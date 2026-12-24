@@ -1435,7 +1435,7 @@ you use if any, and turn off each entry that points at the page, such as one to
 Once nothing of yours listens on that port, another user of the machine can, and is then handed
 your requests with your login.
 
-Then add to `~/.system/cordis.patch.yml`:
+Then add to `~/.system/cordis.patch.yml`, in place of a `[]` that stands there:
 
 ```yaml
 - id: ui
@@ -1467,7 +1467,7 @@ use if any, frees it.
 To put labels and emails on Accounts, edit `~/.system/ui/names.json`
 ([format](../../packages/ui/README.md#names-of-accounts)).
 
-**Turn it off.** Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
+**Turn it off.** With a proxy of your own (below), turn its address off first. Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
 and the address with it. When they were the only ones, delete the file or leave `[]` in it: an
 empty file is refused, so the page and its address stay, and the next start of the Host fails.
 The address is gone when `pgrep -u "$(id -u)" -f 'serve --https=8443'` prints nothing, `tailscale serve status`
@@ -1476,7 +1476,8 @@ lists nothing for the port and the address no longer opens.
 **With a proxy of your own.** Without `serve`, give the row `port` and `allow` and run the proxy
 yourself, such as `tailscale serve --bg --https=8443 http://127.0.0.1:8787`. It must send a `Host`
 of `localhost`, `127.0.0.1` or a name ending in `.ts.net`. Such a config stays when the page is
-gone: run `tailscale serve --https=8443 off` before you stop the Host or change the port. While
+gone: run `tailscale serve --https=8443 off` before you turn the page off, stop the Host or change
+the port. While
 nothing listens on the port, also during a restart or an update of the Host, another user of the
 machine can, and is then handed your requests with your login and shows their page at your address.
 
@@ -1484,8 +1485,8 @@ machine can, and is then handed your requests with your login and shows their pa
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
 
-A release from before the `ui` row runs no page, and only prints `patch: entry "ui" not found`
-for its entry, which can stay. Before going back to one while you use
+A release from before the `ui` row runs no page. For its entry, which can stay, it prints
+`patch: entry "ui" not found`, which `settings.reason` of `system host status` then says too. Before going back to one while you use
 [a proxy of your own](#open-the-dashboard) for the page, turn the address off
 (`tailscale serve --https=8443 off`): nothing of yours listens on its port afterwards. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 

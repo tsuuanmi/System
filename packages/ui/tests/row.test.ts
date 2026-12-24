@@ -14,12 +14,16 @@ const LOGIN = 'a@example.com'
 const timer = setTimeout
 const sleep = (ms: number) => new Promise((done) => timer(done, ms))
 
-async function until<T>(what: string, ready: () => T, ms = 20_000): Promise<NonNullable<T>> {
+/** What the row of the test that runs has said, for the error of a wait. */
+let heard = () => ''
+
+/** The limit ends only a test that hangs: on a machine under load each start of a process can take seconds. */
+async function until<T>(what: string, ready: () => T, ms = 60_000): Promise<NonNullable<T>> {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) {
     const value = ready()
     if (value) return value
   }
-  throw new Error(`not in ${ms} ms: ${what}`)
+  throw new Error(`not in ${ms} ms: ${what}; the row said: ${heard()}`)
 }
 
 const lives = (pid: number) => {
@@ -99,6 +103,7 @@ function site(t: TestContext) {
   process.env.SYSTEM_HOME = home
   let said = ''
   const write = t.mock.method(process.stderr, 'write', (text: string) => ((said += text), true))
+  heard = () => said
   const disposals: (() => Promise<void>)[] = []
   const record = join(home, 'starts')
   const starts = (): Start[] => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Start) : [])
@@ -142,7 +147,7 @@ test('a row that is mounted starts nothing until it is told to, and one that is 
   assert.equal(Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(pages()[0]!.pid)])), pages()[0]!.pid)
 })
 
-test('the disposal of the row returns when the page has ended, also a page that does not answer SIGTERM, and the command ends first', { timeout: 60_000 }, async (t) => {
+test('the disposal of the row returns when the page has ended, also a page that does not answer SIGTERM, and the command ends first', { timeout: 180_000 }, async (t) => {
   const { mount, serve, starts, pages } = site(t)
   for (const signal of [undefined, 'SIGSTOP'] as const) {
     const n = starts().length
@@ -162,7 +167,7 @@ test('the disposal of the row returns when the page has ended, also a page that 
   }
 })
 
-test('the command starts when the page listens, and ends when the page ends, however it ends', { timeout: 60_000 }, async (t) => {
+test('the command starts when the page listens, and ends when the page ends, however it ends', { timeout: 180_000 }, async (t) => {
   const { tick, pause } = clock(t)
   const { mount, serve, starts, pages, count } = site(t)
   mount({ allow: LOGIN, serve: serve('stay') })
@@ -200,7 +205,7 @@ test('the command starts when the page listens, and ends when the page ends, how
   }
 })
 
-test('a command that ends by itself or is not there leaves the page running, is tried again after the pause and is told once, with no login', { timeout: 60_000 }, async (t) => {
+test('a command that ends by itself or is not there leaves the page running, is tried again after the pause and is told once, with no login', { timeout: 180_000 }, async (t) => {
   const { pause } = clock(t)
   const real = performance.now.bind(performance)
   let later = 0
@@ -235,7 +240,7 @@ test('a command that ends by itself or is not there leaves the page running, is 
   assert.equal(pages().length, 2)
 })
 
-test('a row that was disposed starts nothing afterwards, neither one whose page ran nor one in its pause', { timeout: 60_000 }, async (t) => {
+test('a row that was disposed starts nothing afterwards, neither one whose page ran nor one in its pause', { timeout: 180_000 }, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const { home, mount, pages, said } = site(t)
   const taken = await listen()
@@ -253,7 +258,7 @@ test('a row that was disposed starts nothing afterwards, neither one whose page 
   assert.deepEqual(['a', 'b'].filter((dir) => existsSync(join(home, dir))), [])
 })
 
-test('a page or command that cannot be started for want of file descriptors is tried again, and the process lives', { timeout: 60_000 }, (t) => {
+test('a page or command that cannot be started for want of file descriptors is tried again, and the process lives', { timeout: 180_000 }, (t) => {
   const { home } = site(t)
   const record = join(home, 'starts')
   const script = `
@@ -296,7 +301,7 @@ test('a page or command that cannot be started for want of file descriptors is t
   assert.deepEqual([run.status, run.stdout], [0, 'lived'], run.stderr)
 })
 
-test('the first line of a page that is read after its row was disposed, or after the page ended, starts no command', { timeout: 60_000 }, async (t) => {
+test('the first line of a page that is read after its row was disposed, or after the page ended, starts no command', { timeout: 180_000 }, async (t) => {
   const { mount, serve, pages } = site(t)
   let before!: (child: ChildProcess, pass: () => void) => void
   const seen = starting(t, { line: (child, pass) => before(child, pass) })
@@ -326,7 +331,7 @@ test('the first line of a page that is read after its row was disposed, or after
   assert.equal(pages().length, 0)
 })
 
-test('the first line of a page is read up to its end, and a page whose line is not its address did not start', { timeout: 60_000 }, async (t) => {
+test('the first line of a page is read up to its end, and a page whose line is not its address did not start', { timeout: 180_000 }, async (t) => {
   const { home, mount, pages, said } = site(t)
   const script = join(home, 'page.mjs')
   const seen = starting(t, { page: script })
@@ -346,7 +351,7 @@ test('the first line of a page is read up to its end, and a page whose line is n
   assert.equal(pages().length, 1)
 })
 
-test('a reason that changes each time, such as one with an ID, is said once in five minutes', { timeout: 60_000 }, async (t) => {
+test('a reason that changes each time, such as one with an ID, is said once in five minutes', { timeout: 180_000 }, async (t) => {
   const { pause } = clock(t)
   const real = performance.now.bind(performance)
   let later = 0
