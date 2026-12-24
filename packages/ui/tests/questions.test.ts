@@ -223,7 +223,8 @@ test('an added Question is a new file after the others, that holds the brief and
 
   // The same title again, also when the first one rests, and with the mode of its neighbours.
   chmodSync(file, 0o640)
-  await press(chosen({ goal: 'Another.' }))
+  // How many the directory held is said of a new Schedule alone.
+  assert.deepEqual(Object.keys((await press(chosen({ goal: 'Another.' }))).body).sort(), ['at', 'before', 'name'])
   mkdirSync(join(dir(), 'retired'))
   renameSync(join(dir(), 'which-retry-method-suits-us-2.yml'), join(dir(), 'retired', 'which-retry-method-suits-us-2.yml'))
   await press(chosen({ goal: 'A third.', context: '', constraints: ' \n' }))

@@ -260,6 +260,11 @@ test('a merge sends what the server read for the pressed page; after a refusal f
   const second = (await page.read()).shown!
   assert.notEqual(second, first)
   assert.deepEqual(await press(first), moved)
+  // The same reasons in another order are the same answer.
+  page.says({ read: answered('ask', ['ask: two', 'ask: one']), merge: MERGED })
+  assert.equal((await page.read()).shown, second)
+  page.says({ read: answered('ask', ['ask: one', 'ask: two']), merge: MERGED })
+  await page.read()
   assert.ok(page.asked().every((one) => one.do === 'read'))
 
   const refusal = { ok: false, number: 41, head: HEAD, merged: false, unshown: true, reason: 'not shown', answer: 'ask', reasons: ['ask: two', 'ask: three'] }

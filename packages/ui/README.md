@@ -301,15 +301,17 @@ halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
 With the setting `schedules: true` of [the row](#the-row-of-the-host), which needs `serve`, or `--schedules` with
 `--socket` and `--allow` by hand, Research shows each
 Schedule's cadence (`every 15 minutes`, `every 6 hours`, `daily at 08:00`, in the time zone of the
-Host; also `every hour from 00:20 to 08:20` for a range of hours, and `every 5 hours from 00:00` for a step
-of hours that begins again each day and runs more than once in it). Where no such words would be true, as for
+Host; also `every hour from 00:20 to 08:20` for a range of hours, and `every 5 hours from 00:00 to 20:00` for a step
+of hours that begins again each day and runs more than once in it, up to the last time of the day). Where no such words would be true, as for
 `*:0/45`, which runs once an hour, the `at` stands as it is written behind "expression". A cadence that begins
 a line or follows a full stop begins with a capital letter. The dialog of a Schedule has:
 
 - **Pause** takes its entry out of the [settings](../schedule/README.md#settings-and-questions) and
-  keeps it. It stands in the list as "Paused", with "Take up again". Where the Host stored a next time under the `at` it
-  still has, the row says before the press what that does: a time that has passed, "it asks a Question at once, unless its
-  last Work still runs", else when it asks next. Without such a time the row says neither.
+  keeps it. It stands in the list as "Paused", with "Take up again". The row says before the press what that does, as far
+  as the state file tells: a request that was still pending is sent at once; else, where the Host stored a next time under
+  the `at` it still has, a time that has passed, "it asks a Question at once, unless its last Work still runs", and else
+  when it asks next. Where the last Work is not known to have succeeded and was not asked again, the row adds that it asks
+  at once if that Work failed. Where the file tells none of this, or the Host would refuse it, the row says nothing.
 - **Change** sets `at`, by a picked cadence (every 15 or 30 minutes, every 1, 2, 3, 6 or 12 hours,
   daily at a time) or a typed expression, and for a `research` Schedule `reports`; an empty
   "Reports" takes the field out. A picked cadence keeps the minutes at which the Schedule runs today
@@ -320,7 +322,7 @@ a line or follows a full stop begins with a capital letter. The dialog of a Sche
   empty field, and a change of it in the file is not seen: a number typed there replaces it, and with
   the field left empty nothing is written.
 - **Delete** asks once more, saying that the entry is kept aside, takes it out and keeps it. Deleted ones are folded at the end
-  of their Project's list, with "Put back".
+  of their Project's list, with "Put back", and say the same of that press.
 
 The page [adds a Question and rests one](#ask-and-rest-questions-on-the-page), and with a Question a new
 Schedule. It changes no other field and the text of no Question that is there. A Schedule that is taken up
@@ -497,7 +499,8 @@ commit into `dev`; `approve.ts` reads CI and the reviews again right before.
 
 When the gate then gives [what the dialog did not show](#what-a-merge-needs), nothing is
 merged: the dialog says "Not merged" with the new reasons, shows the gate's answer and
-reasons as they are now, and has "Approve and merge" again, for a press on those.
+reasons as they are now, and has "Approve and merge" again, for a press on those. Where the read
+is no longer kept, the reasons stand with the end of the merge.
 
 A read takes seconds to minutes and a merge can take over ten, so neither waits on a
 request of the browser: the server starts it, keeps its state in memory, and the open
@@ -681,9 +684,11 @@ shows that part, and the address bar is not part of the page.
 - Home says how many results were not published in the period and how many Schedules that are
   not kept aside report a reason, a trouble or a failed last question, each with a line that leads there. Research shows
   them under the Schedule. In both, and in the reason of a Work, an ISO time is said as every time
-  of the page is; in those of a Schedule a Work ID reads "a Work" and a "Firing" a run.
+  of the page is; in those of a Schedule a Work ID reads "a Work" and a "Firing" a run, and its dialog gives each Work
+  they name by its ID, with its title while it runs.
 - "Most common reasons" holds only reasons that came at least twice, each with "a commit", "a Work",
-  "a time", "a number" or "some Workers" where its Works differ, cut at a word after 160 characters.
+  "a time", "N" for a number or "some Workers" where its Works differ, cut at a word after 300 characters, with the
+  whole reason in a fold.
 - A line of Health that begins with an operation that failed names it in the page's words.
 - The reason of a failure that the answers do not hold reads "The reason was not read."
 - Health lists the failed Works of the period and those whose result was not published: those
@@ -700,10 +705,12 @@ shows that part, and the address bar is not part of the page.
   have, no success does, since it may be one of them. One whose last publication attempt failed
   before the period is in no count of `status`, and counts as a success.
 - A failed Work is settled when a later success of the same work is known, when a later repair of
-  the same Work succeeded, or when an item of the work list that names it is done. A row is settled
+  the same Work succeeded, or when an item of the work list that names it is done. Where that list says on which day
+  the item was done, this holds for a Work that ended before that day, or on it unless the Host says it is the item's
+  last Work that failed: else which came first is not known. A row is settled
   when all its Works are, and says which: "succeeded later", "repaired later" or "its task is done".
-  The page takes what a Work repairs from the lists of `todo.list` (and from `work.list` where that
-  tells it), and a repair counts under the same rule of unpublished Works as a success. It cannot
+  The page takes what a Work repairs from the lists of `todo.list`, and a repair counts under the same rule of
+  unpublished Works as a success. A Work whose publication is still open counts as running. It cannot
   see: a task that went on in a Work that neither repairs the failed one nor has its title (a second
   try under another key) while its item is not done; a repair that no work list names; an item that
   does not name the Work; an item done over 7 days ago, which `todo.list` leaves out; and any of

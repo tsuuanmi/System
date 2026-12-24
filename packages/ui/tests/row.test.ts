@@ -466,7 +466,7 @@ test('a row with approve runs a page whose read and merge reach approve.ts with 
   await page.ended('read', (now) => now.read)
   await page.press({ do: 'merge', number: 41, head: HEAD, shown: (await page.ended('read', (now) => now.read)).shown })
   await page.ended('merge', (now) => now.merge?.merged)
-  assert.deepEqual((command.asked() as { do: string; number: number; head?: string }[]).map((one) => [one.do, one.number, one.head]), [['read', 41, undefined], ['merge', 41, HEAD]])
+  assert.deepEqual(command.asked(), [{ do: 'read', number: 41 }, { do: 'merge', number: 41, head: HEAD, answer: 'merge', reasons: [] }])
   for (const env of command.envs()) assert.deepEqual(env, { HOME: process.env.HOME, PATH: process.env.PATH, SYSTEM_HOME: home })
   await dispose()
 

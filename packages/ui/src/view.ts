@@ -212,7 +212,11 @@ export function view(answers: Answers) {
       failed: submitted.failed + scheduled.failed,
       notPublished: submitted.notPublished + scheduled.notPublished,
       // Only those that came twice: a single one repeats the row of its Work.
-      reasons: status.ended.failures.items.flatMap(({ reason, count }) => (count > 1 ? [{ reason: atWord(inWords(reason), 160), count }] : [])),
+      reasons: status.ended.failures.items.flatMap(({ reason, count }) => {
+        if (count < 2) return []
+        const words = inWords(reason)
+        return [{ reason: atWord(words, 300), full: words.length > 300 ? short(words) : undefined, count }]
+      }),
       latest: status.ended.latest.items.flatMap(({ id, title, project, status: how, endedAt, reason }) => (how === 'succeeded' ? [] : [{ id, title, project, at: endedAt, status: how, reason: reason ?? reasonOf(id) }])),
     },
     tasks,
@@ -277,8 +281,9 @@ type Failure = { id: string; status: 'failed' | 'not-published'; title?: string 
  * of `work.list` with the same Project, Workflow and title are one row, newest first, the failed ones apart from the
  * unpublished; a Work without a title, or that no page holds, is a row of its own. A row says what became of the newest of
  * them: a Work of the same three that was admitted after it succeeded, or runs. Of a success it is not known whether it was
- * published while `status` counts unpublished Works that are not here. A Work is also settled when a later repair of the
- * same Work succeeded, or an item of the work list that names it is done; a row is settled when all its Works are.
+ * published while `status` counts unpublished Works that are not here. One whose publication is still open runs. A Work is
+ * also settled when a later repair of the same Work succeeded, or an item of the work list that names it is done and it is
+ * not one that may have failed after that; a row is settled when all its Works are.
  */
 function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answered: boolean, items: ListItem[]) {
   const { since, submitted, schedules, failures, latest } = status.ended
@@ -299,12 +304,15 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
   }
 
   const keyOf = ({ id, title, project, workflow }: { id: string; title?: string | undefined; project?: string | undefined; workflow?: string | undefined }) => (title === undefined || !listed.has(id) ? id : JSON.stringify([project, workflow, title]))
+  // `work.list` says succeeded also while the result is being published; `status` and the work lists say running.
+  const going = new Set([...status.running.items, ...items.flatMap((item) => item.works ?? []).filter((work) => work.status === 'running')].map(({ id }) => id))
   /** When the newest Work of each key that succeeded, and was published, or that runs was admitted. */
   const newest = { succeeded: new Map<string, string>(), running: new Map<string, string>() }
   for (const work of listed.values()) {
     if (work.status === 'failed' || found.has(work.id)) continue
     const key = keyOf(work)
-    if (work.admittedAt > (newest[work.status].get(key) ?? '')) newest[work.status].set(key, work.admittedAt)
+    const how = going.has(work.id) ? 'running' : work.status
+    if (work.admittedAt > (newest[how].get(key) ?? '')) newest[how].set(key, work.admittedAt)
   }
   const counted = (status: Failure['status'], but = (_: Failure) => false) => [...found.values()].filter((one) => one.status === status && !but(one)).length
   // One that ran when `status` was read, or began after, is in none of its counts, so it does not stand for one of them.
@@ -319,22 +327,34 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
     if (!((newest.succeeded.get(key) ?? '') > one.at!)) return false
     return left.notPublished ? undefined : true
   }
-  const done = new Set(items.flatMap((item) => (item.state === 'done' ? (item.works ?? []).map(({ id }) => id) : [])))
-  /** The Work each repair repairs, as the work lists tell, and `work.list` where it does. */
-  const repairs = new Map([...listed.values(), ...items.flatMap((item) => item.works ?? [])].flatMap((work) => {
-    const of = (work as { repairs?: string }).repairs
-    return of === undefined ? [] : [[work.id, of] as const]
-  }))
+  /** The Works of done items, each with what its item rests on. */
+  const done = new Map(items.flatMap((item) => (item.state === 'done' ? (item.works ?? []).map(({ id }) => [id, item.because] as const) : [])))
+  /**
+   * Whether a done item settles `one`. Where the list says on which day it was done, a Work that ended later is not
+   * settled by that; one of that very day is not either when the Host says that the item's last Work failed, since
+   * which came first is then not known.
+   */
+  const doneSettles = (one: Failure) => {
+    const because = done.get(one.id)
+    if (because === undefined) return false
+    const day = /^done on (\d{4}-\d\d-\d\d), says the list/.exec(because)?.[1]
+    if (day === undefined) return true
+    const ended = (one.endedAt ?? one.at)?.slice(0, 10)
+    const last = because.includes(`its last Work ${one.id} failed`) || because.includes(`the result of its last Work ${one.id} was not published`)
+    return ended !== undefined && (last ? ended < day : ended <= day)
+  }
+  /** The Work each repair repairs, as the work lists tell. */
+  const repairs = new Map(items.flatMap((item) => item.works ?? []).flatMap(({ id, repairs }) => (repairs === undefined ? [] : [[id, repairs] as const])))
   /** When the newest repair of each Work that succeeded, and was published, was admitted. */
   const repaired = new Map<string, string>()
   for (const [id, of] of repairs) {
     const work = listed.get(id)
-    if (work?.status === 'succeeded' && !found.has(id) && work.admittedAt > (repaired.get(of) ?? '')) repaired.set(of, work.admittedAt)
+    if (work?.status === 'succeeded' && !found.has(id) && !going.has(id) && work.admittedAt > (repaired.get(of) ?? '')) repaired.set(of, work.admittedAt)
   }
   const settledAs = (key: string, one: Failure) => {
     if (succeededAfter(key, one)) return 'succeeded' as const
     if (!left.notPublished && one.at !== undefined && (repaired.get(repairs.get(one.id) ?? one.id) ?? '') > one.at) return 'repaired' as const
-    return done.has(one.id) ? 'done' as const : undefined
+    return doneSettles(one) ? 'done' as const : undefined
   }
   const groups = new Map<string, { key: string; group: Failure[] }>()
   let settled = 0
@@ -380,7 +400,7 @@ const inWords = (reason: string) => reason
   .replace(/(?:\bcommit )?<commit>/g, 'a commit')
   .replace(/(?:\bWork )?<work>/g, 'a Work')
   .replaceAll('<time>', 'a time')
-  .replaceAll('<number>', 'a number')
+  .replaceAll('<number>', 'N')
   .replaceAll('<Workers>', 'some Workers')
 
 /**

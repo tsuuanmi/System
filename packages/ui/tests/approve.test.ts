@@ -323,6 +323,8 @@ describe('merge', LINUX, () => {
       const here = site(t, state => { state.gate = { answer, reasons } })
       assert.equal((await here.run(shown)).reply.merged, true, `${answer} ${reasons}`)
     }
+    // The reasons that were shown make the line of a merge longer than 1 KiB.
+    assert.equal((await site(t).run({ ...MERGE, reasons: [...MERGE.reasons, 'x'.repeat(2000)] })).reply.merged, true)
   })
 
   test('a gate that fails merges nothing', async t => {

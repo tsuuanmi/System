@@ -1564,6 +1564,9 @@ test('after a merge stopped for what was not shown, the dialog shows what the ga
   await press({ merge: HEAD })
   assert.deepEqual(sent.at(-1), { token: 'made-up', do: 'merge', number: 41, head: HEAD, shown: 'second' })
   assert.match(text(at.byId('appr').innerHTML), /Merging into dev/)
+  // Once the read is over 30 minutes old it is not given, and the reasons stand with the end of the merge.
+  const later = await approving([is({ merge: stopped })])
+  assert.match(text(await later.open()), /Not merged\. the gate now answers ask with what was not shown: ask: a test was removed ask: a test was removed/)
 })
 
 test('after any other refusal of a merge the dialog has no button to merge', async () => {
@@ -2120,7 +2123,8 @@ test('Research shows the cadence of each Schedule, the paused ones as such and t
 test('a cadence is said in words where they are true of the expression, and else as it is written behind "Expression"', async () => {
   const entries = Object.entries({
     '*:0/20': 'Every 20 minutes', '*:0/45': 'Expression *:0/45', '*:0/40': 'Expression *:0/40', '*:20/15': 'Expression *:20/15',
-    '1/6:30': 'Every 6 hours', '*-*-* 0/13:00:00': 'Every 13 hours from 00:00', '*-*-* 0/5:00:00': 'Every 5 hours from 00:00', '5/3:20': 'Every 3 hours from 05:20', '25:00': 'Expression 25:00',
+    '1/6:30': 'Every 6 hours', '*-*-* 0/13:00:00': 'Every 13 hours from 00:00 to 13:00', '*-*-* 0/5:00:00': 'Every 5 hours from 00:00 to 20:00', '5/3:20': 'Every 3 hours from 05:20 to 23:20',
+    '20/1:00': 'Every hour from 20:00 to 23:00', '*-*-* 8/4:00': 'Every 4 hours from 08:00 to 20:00', '6/3:00': 'Every 3 hours from 06:00 to 21:00', '0/3:00': 'Every 3 hours', '25:00': 'Expression 25:00',
     '*-*-* 00..08:20:00': 'Every hour from 00:20 to 08:20', '*-*-* 08..21:40:00': 'Every hour from 08:40 to 21:40', '*-*-* 21..08:40:00': 'Expression *-*-* 21..08:40:00', '23/5:00': 'Expression 23/5:00',
   }).map(([at, said], n) => ({ name: `s${n}`, project: 'shop', workflow: 'sort', at, said }))
   const shown = text((await page(scheduled({ entries, aside: [] })))('#project-shop'))
@@ -2820,9 +2824,10 @@ test('a running Work says its step in words and that the Work, not the step, beg
 test('the most common reasons read as words, only those that came twice, and a long one is cut at a word', async () => {
   const group = (reason: string, count: number) => ({ class: 'check-failed', reason, count, works: { items: [], omitted: 0 } })
   const health = async (...groups: object[]) => text(/<h2>Most common reasons<\/h2>([\s\S]*?)<\/section>/.exec((await page(made((answer) => { answer.ended.failures.items = groups })))('#health'))![1]!)
-  assert.equal(await health(group('the Check failed on commit <commit> of <work> at <time>, <number> times, Work <work>', 3), group('once only', 1)), 'the Check failed on a commit of a Work at a time, a number times, a Work 3 times')
-  assert.equal(await health(group(`${'word '.repeat(31)}abcdefgh tail`, 2)), `${'word '.repeat(31).trim()}… 2 times`)
-  assert.equal(await health(group('x'.repeat(200), 2)), `${'x'.repeat(160)}… 2 times`)
+  assert.equal(await health(group('the Check failed on commit <commit> of <work> at <time>, exit status <number>, Work <work>', 3), group('once only', 1)), 'the Check failed on a commit of a Work at a time, exit status N, a Work 3 times')
+  assert.equal(await health(group(`${'word '.repeat(59)}abcdefgh tail`, 2)), `${'word '.repeat(59).trim()}… The whole reason ${'word '.repeat(59)}abcdefgh tail 2 times`)
+  assert.equal(await health(group('x'.repeat(400), 2)), `${'x'.repeat(300)}… The whole reason ${'x'.repeat(400)} 2 times`)
+  assert.equal(await health(group('x'.repeat(300), 2)), `${'x'.repeat(300)} 2 times`)
   assert.equal(await health(group('once only', 1)), 'No reason came twice.')
 })
 
@@ -2857,12 +2862,17 @@ test('a Schedule whose only red line is that the last question failed is counted
 
 test('before a paused Schedule is taken up, the page says that it asks at once when its stored time has passed, and else when', async () => {
   const paused = (name: string, due?: string) => ({ id: name, name, project: 'shop', workflow: 'research', at: 'hourly', as: 'paused', since: AT, ...(due ? { due } : {}) })
-  const aside = [paused('passed', '2026-01-15T08:00:00Z'), paused('now', AT), paused('coming', '2026-01-15T10:00:00Z'), paused('unknown'), { ...paused('gone', '2026-01-15T08:00:00Z'), as: 'deleted' }]
+  const aside = [paused('passed', '2026-01-15T08:00:00Z'), paused('now', AT), paused('coming', '2026-01-15T10:00:00Z'), paused('unknown'), { ...paused('gone', '2026-01-15T08:00:00Z'), as: 'deleted' },
+    { ...paused('pending', '2026-01-15T10:00:00Z'), pending: true }, { ...paused('failed', '2026-01-15T10:00:00Z'), retry: true }, { ...paused('timeless'), retry: true }]
   const html = (await page(scheduled({ aside })))('#project-shop')
   const row = (name: string) => text(html.split('<div class="li">').find((part) => part.startsWith(`<div>${name}<br>`))!.split('</button>')[0]!)
   for (const name of ['passed', 'now']) assert.match(row(name), /Taken up again, it asks a Question at once, unless its last Work still runs\. Take up again$/)
   assert.match(row('coming'), /Taken up again, it asks next at 10:00\. Take up again$/)
-  for (const name of ['unknown', 'gone']) assert.doesNotMatch(row(name), /Taken up again/)
+  assert.doesNotMatch(row('unknown'), /Taken up again/)
+  assert.match(row('pending'), /Taken up again, it sends at once the request that was still pending\. Take up again$/)
+  assert.match(row('failed'), /Taken up again, it asks next at 10:00, and at once as well if its last Work failed\. Take up again$/)
+  assert.match(row('timeless'), /Taken up again, it asks at once if its last Work failed\. Take up again$/)
+  assert.match(row('gone'), /Put back, it asks a Question at once, unless its last Work still runs\. Put back$/)
 })
 
 test('the reason and troubles of a Schedule say times as the page does, a Work ID as "a Work" and a firing as a run', async () => {
@@ -2875,6 +2885,13 @@ test('the reason and troubles of a Schedule say times as the page does, a Work I
     assert.match(shown, /Run refused until 07:30, 14 Jan for a Work/)
     assert.match(shown, /2 consecutive runs skipped while a Work runs\. Due 08:00, not 2026-99-99T00:00:00Z\./)
   }
+  // The dialog gives the Work, once, and the title of one that runs.
+  assert.match(said[1]!, new RegExp(`Work named here: ${work} `))
+  const running = scheduled()
+  running.schedules = [{ name: 'often', nextAt: AT, troubles: [`Firings skipped while Work ${RUNNING} runs.`] }] as never
+  const open = await page(running)
+  open('#research')
+  assert.match(text(open.press({ sch: 'often' })), new RegExp(`Work named here: The export command writes CSV, ${RUNNING} `))
 })
 
 test('a time in a reason of a Work is said as the page says times', async () => {
@@ -2890,6 +2907,9 @@ test('a group of Accounts says how many Works run, Delete names no file, and a l
   assert.doesNotMatch(health, /work\.|todo\./)
   const busy = await page(made(undefined, { shown: [[RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['running', 'claude-code/1']]]]) }]] }))
   assert.match(text(busy('#accounts')), /1 account, 1 Work running/)
+  // One Work with a place on two Accounts of a group is one Work.
+  const two = await page(made((answer) => { answer.accounts.items = [] }, { workers: { result: accounts() }, shown: [[RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['running', 'codex/1'], ['running', 'codex/2']]]]) }]] }))
+  assert.match(text(two('#accounts')), /Codex 2 accounts, 1 Work running/)
   const schedules = await page(scheduled())
   schedules('#research')
   schedules.press({ sch: 'often' })
@@ -2907,7 +2927,7 @@ test('the dialog of a failed Work gives 600 characters of its reason, its row 30
 test('a failed Work whose task is done, or that a later repair put right, is settled: it leaves the count and stands apart', async () => {
   const works: Listed[] = [[1, 'failed', 'Done by hand', 5], [2, 'failed', 'First try', 5], [3, 'succeeded', 'Repair of it', 6], [4, 'failed', 'Open', 5], [5, 'failed', 'Early', 5], [6, 'succeeded', 'Repair before', 4]]
   const items = [
-    item('done', { state: 'done', works: [{ id: WORK(1), workflow: 'development', status: 'failed' }] }),
+    item('done', { state: 'done', because: `done on 2026-01-16, says the list; its last Work ${WORK(1)} failed`, works: [{ id: WORK(1), workflow: 'development', status: 'failed' }] }),
     item('other', { state: 'in progress', works: [
       { id: WORK(3), workflow: 'development', status: 'succeeded', repairs: WORK(2) }, { id: WORK(2), workflow: 'development', status: 'failed' },
       { id: WORK(4), workflow: 'development', status: 'failed' }, { id: WORK(6), workflow: 'development', status: 'succeeded', repairs: WORK(5) },
@@ -2924,12 +2944,36 @@ test('a failed Work whose task is done, or that a later repair put right, is set
   // With nothing open, not all of them succeeded.
   const all = await page(failing(works.slice(0, 3), change, answers))
   assert.equal(homeLine(all()), ', all settled since')
-  // A repair that `work.list` itself tells of, without the work lists.
-  const own = await page(failing([[2, 'failed', 'First try', 5], [3, 'succeeded', 'Repair of it', 6, { repairs: WORK(2) }]]))
-  assert.match(failedPart(own('#health')), /^Settled since First try Failed · shop, began 05:00, repaired later/)
+  // A repair whose publication is still open runs: the work lists and `status` say so, `work.list` does not.
+  const open = [item('other', { state: 'in progress', works: [{ id: WORK(3), workflow: 'development', status: 'running', repairs: WORK(2) }] })]
+  const publishing = await page(failing(works.slice(1, 3), change, { lists: [['shop', { result: { project: 'shop', items: open } as never }]] }))
+  assert.doesNotMatch(failedPart(publishing('#health')), /Settled since|repaired later/)
+  const told = await page(failing(works.slice(1, 3), (answer) => { change(answer); answer.running.items = [{ id: WORK(3), title: 'Repair of it', workflow: 'development', project: 'shop', admittedAt: AT }] }, answers))
+  assert.doesNotMatch(failedPart(told('#health')), /Settled since|repaired later/)
+  // A repair that was not published repairs nothing.
+  const unsent = await page(failing(works.slice(1, 3), (answer) => { change(answer); answer.ended.submitted.notPublished = 1; answer.ended.latest.items = [latestOf(3, 'Repair of it', 'not-published')] }, answers))
+  assert.doesNotMatch(failedPart(unsent('#health')), /Settled since|repaired later/)
   // While `status` counts an unpublished Work that is not here, the repair may be it.
   const unpublished = await page(failing(works.slice(1, 3), (answer) => { change(answer); answer.ended.submitted.notPublished = 1 }, answers))
   assert.doesNotMatch(failedPart(unpublished('#health')), /Settled since/)
+})
+
+test('a done task settles a failed Work only where it is known to have failed before the task was marked done', async () => {
+  const works: Listed[] = [[1, 'failed', 'Last, later', 5], [2, 'failed', 'Last, same day', 5], [3, 'failed', 'Later, not last', 5], [4, 'failed', 'Same day, not last', 5], [5, 'failed', 'Ended later', 5, { admittedAt: '2026-01-13T05:00:00.000Z' }], [6, 'failed', 'Merged', 5], [7, 'failed', 'Two times', 6], [8, 'failed', 'Two times', 5]]
+  const done = (id: string, because: string, ...works: number[]) => item(id, { state: 'done', because, works: works.map((n) => ({ id: WORK(n), workflow: 'development', status: 'failed' })) })
+  const failed = (day: string, n: number) => `done on 2026-01-${day}, says the list; its last Work ${WORK(n)} failed`
+  const items = [done('a', failed('14', 1), 1), done('b', failed('15', 2), 2), done('c', 'done on 2026-01-14, says the list', 3), done('d', 'done on 2026-01-15, says the list', 4), done('e', 'done on 2026-01-14, says the list', 5), done('f', '#1 is merged, the last on 2026-01-15', 6), done('g', 'done on 2026-01-16, says the list', 7)]
+  const change = (answer: any) => {
+    answer.todo.items = [{ project: 'shop', list: listed([]) }]
+    answer.ended.latest.items = [latestOf(5, 'Ended later')]
+  }
+  const at = await page(failing(works, change, { lists: [['shop', { result: { project: 'shop', items } as never }]] }))
+  const [open, settled] = failedPart(at('#health')).split('Settled since ')
+  for (const title of ['Last, later', 'Last, same day', 'Later, not last', 'Ended later', 'Two times Failed 2 times']) assert.ok(open!.includes(title), `${title}: ${open}`)
+  for (const title of ['Same day, not last', 'Merged']) assert.ok(settled!.includes(title), `${title}: ${settled}`)
+  // One of the two of a row is settled and one not: the row is not.
+  assert.doesNotMatch(settled!, /Two times/)
+  assert.equal(homeLine(at()), ', 5 have not succeeded since')
 })
 
 test('a refusal that names the chosen Schedule stands at "When", and one that comes over another dialog is said on Research', async () => {
