@@ -407,6 +407,10 @@ must inspect current state. A handoff does not by itself transfer authorization:
 only a [recorded answer](#record-an-operators-answer) holds for the next
 Coordinator, for its subject alone.
 
+A takeover is complete when the Coordinator can name each Work in flight, each pull request and what it waits for.
+At a handover, tell the operator what changed for them and what needs their decision, each decision once, with your
+recommendation.
+
 ## Record an operator's answer
 
 A Coordinator writes an operator's answer down when it is given, with the time (date,
@@ -416,7 +420,7 @@ dashboard is recorded by the command instead, without the operator's words.
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
 | A merge, also of a batch approved at once | A signed comment on each pull request the answer covers: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit of that pull request |
-| A merge approved on the dashboard, whose button is not there yet | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes after the merge. It starts `**Dashboard (approve command)**`, says "approved on the dashboard" with the time in UTC, and holds no login, name or words of the operator | The head commit of that pull request |
+| A merge [approved on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes after the merge. It starts `**Dashboard (approve command)**`, says "approved on the dashboard" with the time in UTC, and holds no login, name or words of the operator | The head commit of that pull request |
 | A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged. This line does not replace the comment on each pull request |
 | A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
 | Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
@@ -566,9 +570,10 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
    or edits or closes a pull request.
 
    The operator's approval can also be carried out without a Coordinator, by the
-   [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved), for
-   which the dashboard has no button yet. A Coordinator does not run it: it merges
-   as above.
+   [button of the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page),
+   which calls the
+   [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved). A
+   Coordinator does not run it: it merges as above.
 
 A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft

@@ -1,14 +1,16 @@
 /**
- * The server of the dashboard: the page and the view it shows. It has no route that changes System, and keeps the last
- * good view in memory. Its one write is the label of an Account in the operator's names file, which it takes only with
+ * The server of the dashboard: the page and the view it shows. It has no route of its own that changes System, and keeps
+ * the last good view in memory. It writes the label of an Account in the operator's names file, which it takes only with
  * that file, a login to allow, and a Unix socket or, on Linux, a port: with a login to allow, a port there answers only
- * connections of the page's own user. The command starts no socket without a login to allow.
+ * connections of the page's own user. And it starts the operator's command that reads and merges a pull request, only
+ * with `--approve`, a login to allow and a Unix socket. The command starts no socket without a login to allow.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
 import { join } from 'node:path'
+import type { Approvals } from './approve-button.ts'
 import { readNames, writeLabel } from './names.ts'
 import { ownConnections } from './peer.ts'
 import { read, type Session } from './read.ts'
@@ -22,6 +24,8 @@ export interface Options {
   allow?: string
   /** The operator's names file, read with every read, and written by a save of a label. */
   names?: string
+  /** Reads and merges for the operator. */
+  approve?: Approvals
   now?: () => number
   readMs?: number
   /** The system the page runs on, and the file that names the user of a connection; for tests. */
@@ -159,24 +163,28 @@ export function createUi(options: Options): Server {
     if (!allowed(request, options.allow, typeof server.address() !== 'string')) return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = (request.url ?? '').split('?')
     const writes = mayWrite() ? options.names : undefined
-    if (writes !== undefined && request.method === 'POST' && path === '/label') {
-      const [status, body] = await save(request, writes)
-      return send(status, 'application/json', JSON.stringify(body))
-    }
+    // A socket has a path for address.
+    const approve = options.allow !== undefined && typeof server.address() === 'string' ? options.approve : undefined
+    const json = ([status, body]: [number, object]) => send(status, 'application/json', JSON.stringify(body))
+    if (writes !== undefined && request.method === 'POST' && path === '/label') return json(await save(request, writes))
+    if (approve && request.method === 'POST' && path === '/approve') return json(await press(request, approve))
     if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)
     if (path === '/view.json') {
       const answer = await view(query === 'refresh')
-      return send(200, 'application/json', JSON.stringify(writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }))
+      const labelled = writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }
+      return json([200, approve ? { ...labelled, approve: { repository: approve.repository, token } } : labelled])
     }
     if (path === '/item.json') {
       const answer = await view.item(query)
       if (answer) return send(200, 'application/json', JSON.stringify(answer))
     }
+    const number = /^number=([1-9]\d{0,14})$/.exec(query ?? '')?.[1]
+    if (approve && path === '/approve' && number) return json([200, approve.state(Number(number))])
     send(404, 'text/plain', 'Not found.\n')
   })
-  /** One write: the status and the answer. */
-  async function save(request: IncomingMessage, names: string): Promise<[number, { label?: string; refused?: string }]> {
+  /** The body of a write that comes from this page, or the status and the reason of its refusal. */
+  async function written(request: IncomingMessage): Promise<{ body: Record<string, unknown> } | [number, { refused: string }]> {
     const { origin, 'x-forwarded-host': name, 'content-type': type } = request.headers
     const text = await bodyOf(request)
     // `tailscale serve` gives the page an HTTPS address. To a socket it sends `Host: localhost`, and the name that was
@@ -184,14 +192,31 @@ export function createUi(options: Options): Server {
     if (name === undefined || origin !== `https://${name}`) return [403, { refused: 'the request is not from this page' }]
     // A form of another site can send text, not JSON.
     if (type?.split(';')[0]!.trim() !== 'application/json' || text === undefined) return [400, { refused: 'the request is not a short JSON one' }]
-    let body: { token?: unknown; ref?: unknown; label?: unknown } | null
+    let body: Record<string, unknown> | null
     try {
       body = JSON.parse(text) as typeof body
     } catch {
       return [400, { refused: 'the request is not a short JSON one' }]
     }
-    if (typeof body?.token !== 'string' || !same(body.token, token)) return [403, { refused: 'this page was started again since it was read: save once more' }]
-    const { ref, label } = body
+    if (typeof body?.token !== 'string' || !same(body.token, token)) return [403, { refused: 'this page was started again since it was read: try once more' }]
+    return { body }
+  }
+  /** One press of a button of an approval. */
+  async function press(request: IncomingMessage, approve: Approvals): Promise<[number, object]> {
+    const found = await written(request)
+    if (Array.isArray(found)) return found
+    const { do: verb, number, head } = found.body
+    if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) return [400, { refused: '`number` is a positive whole number' }]
+    if (verb === 'read') return [200, approve.read(number)]
+    if (verb !== 'merge' || typeof head !== 'string') return [400, { refused: '`do` is `read`, or `merge` with a `head`' }]
+    const state = approve.merge(number, head)
+    return typeof state === 'string' ? [409, { refused: state }] : [200, state]
+  }
+  /** One save of a label: the status and the answer. */
+  async function save(request: IncomingMessage, names: string): Promise<[number, { label?: string; refused?: string }]> {
+    const found = await written(request)
+    if (Array.isArray(found)) return found
+    const { ref, label } = found.body
     if (typeof ref !== 'string' || typeof label !== 'string') return [400, { refused: 'a ref and a label are texts' }]
     if (!view.accounts()?.some((account) => account.ref === ref)) return [422, { refused: 'that is no Account of System' }]
     try {
