@@ -183,6 +183,21 @@ waits for another. Only the first in line joins `dev` or runs CI again; the next
 starts when it is merged or taken out of the line. Pull requests that share no
 package need no order.
 
+Three or four ready pull requests may share one CI run as a group. Each first meets
+every condition above on its own, with a clean review and a green CI run of its own
+head, and the operator's yes where it touches what is always asked; only that its run
+still covers the newest `dev` may be missing, and that is the only `missing:` of the
+[gate](../../../packages/gate/README.md), run on each before the first merge, that the
+group's run replaces. That run tests a branch of the newest `dev` with exactly these
+heads squashed onto it, without a conflict, in the order of their merges. Its draft pull
+request is only for the run: close it, never merge it. When the run is green,
+squash-merge them one after another in that order: `dev` gets one commit for each and
+ends with the tested tree. When a head or, other than by these merges, `dev` has moved,
+stop and make the group's run again from the newest `dev`. A red group merges nothing:
+split it to find the cause. Within a group no merge waits for the run of `check` on
+`dev` of the one before; read that of the last merge as below. The states of `dev`
+between the merges were not each tested.
+
 After each merge, read the run of `check` on `dev`. While it still goes, merge only a
 pull request that changes other packages than the merges it has not yet proven and
 nothing that all packages share; a release waits for the last run. While it is red,
