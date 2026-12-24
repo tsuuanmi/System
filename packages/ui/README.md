@@ -195,7 +195,7 @@ among them, which can send any header; and the people and devices of your tailne
 
 `--names <file>` gives the page a label and an email for an Account, and the free limit
 resets the operator knows of, which the page shows where a reading
-[tells of none](#what-it-shows). The file is JSON, by Account ref:
+[says nothing of resets](#what-it-shows). The file is JSON, by Account ref:
 
 ```json
 {"claude-code/3": {"label": "Night work", "email": "someone@example.com", "resets": [{"name": "Full reset", "until": "2026-12-25T07:59:00Z"}]}}
@@ -363,8 +363,21 @@ shows that part, and the address bar is not part of the page.
   report a reason, each with a line that leads there. Research shows that reason under the
   Schedule.
 - The reason of a failure that the answers do not hold reads "The reason was not read."
-- Health lists the failed and unpublished Works among the newest ended ones that `status`
-  gives, none of them of a Schedule, and says how many more the period has.
+- Health lists the failed Works of the period and those whose result was not published: those
+  of `work.list` that began in it, and those `status` names. Each row has the title, the
+  Project, the reason, when it began (when it ended, where no page of the list holds it) and
+  what became of the same work later: "succeeded later", "running again", "failed again" or
+  nothing. The same work is a Work with the same Project, Workflow and title, and later is one
+  admitted after it; a Work without a title is the same as none. Several failed Works of the
+  same work are one row that says how often, and "failed again" is what such a row says where
+  none succeeded or runs since. Rows without a later success come first, under "Not succeeded
+  since"; where `work.list` was not read, there are no such headings. It shows 20 rows and a
+  button for the rest, and says how many failed and unpublished Works of the counts of `status`
+  it does not list, such as one that began before the period and that `status` does not name.
+- A press on a row opens a [dialog](#the-dialog-of-a-task) with its Works, read then, the pressed one
+  unfolded. A pull request that a Work published to is a link.
+- Home's line of failed Works leads to Health and says how many of them have not succeeded
+  since: "at least" so many where some are not listed, and nothing where that leaves it open.
 - What could not be read is said to be not known, not to be none: the schedules when
   `host.status` failed, the open pull requests of a repository, and the task lists, also
   beside the tasks that Tasks does show.
@@ -396,7 +409,9 @@ shows that part, and the address bar is not part of the page.
   none when several do or its address is not known. Any other `owner/name#41` is a link when
   `status` lists that pull request of that repository as open, and `#41` alone only when
   `status` lists exactly one repository and left none out. `item#41` and a number cut off
-  with "…" name none.
+  with "…" name none. Of a list from `todo.list`, `#41` alone never links to a repository that
+  a reason of the Project names before a number, as `owner/name#7`: that is not the Project's
+  own.
 - A text without a list is one item. The last item of a text that `status` cut ends with
   "…" where the cut is, and says in its fold that the notes hold more. A recommendation,
   in the form above, that the cut may have reached reads "The recommendation was cut; see the note." and what
@@ -460,16 +475,21 @@ duration, and the pull request or comment it published.
 
 ## What it reads
 
-One read asks `status`, `host.status`, `worker.list`, `research.list`, one page of
-`work.list` (200 Works), every page of `todo.list` for each Project with a list and
-`work.show` of at most 20 running Works, and nothing else of the
-[client contract](../api/README.md). It never asks `account.list`, which shows emails.
+One read asks `status`, `host.status`, `worker.list`, `research.list`, pages of `work.list`
+(200 Works each), every page of `todo.list` for each Project with a list and `work.show` of
+at most 20 running Works, and nothing else of the [client contract](../api/README.md). It
+never asks `account.list`, which shows emails. The pages of `work.list` go back until one ends
+before the period of `status`, at most 30 of them. The pages after the first have a third of
+the read, and less after a slow `status`; where one fails or is not in by then, the view has
+the Works so far and Health says why.
 
 The dialog of a task has a route of its own, `GET /item.json?project=<project>&item=<id>`,
 with `from=<n>` for the Works after the first `n`. It is answered as the other routes are,
 to the allowed login alone. It takes a task that the last read listed, asks `work.show` for
 at most 10 of its Works, and pages on through `work.list` for a title the read did not have.
-A query of another form, or a task that the last view does not list, is 404; where System
+A query of another form, or a task that the last view does not list, is 404. A row of failed
+Works is read through `GET /failed.json?work=<id>`, with `from=<n>`, in the same way: the ID is
+one of a Work that the last view lists as failed or unpublished, and any other is 404; where System
 was never read the answer says why. Requests for the same Works while they are read share that read,
 which fails after 60 seconds.
 
@@ -483,8 +503,11 @@ old view.
 A process of the command that does not end when its input is closed gets SIGTERM, then
 SIGKILL, and the read ends only when it is gone.
 
-When `status` cannot be read, System was not read. Another operation that fails or that an
-older Host lacks leaves its part empty and is named on the Health view.
+When `status` cannot be read, System was not read. Another operation that fails leaves its
+part empty and is named on the Health view. One that the Host does not have is no failure:
+Health says once, in plain words, what needs a newer release of the Host, and so does the page
+where that part would be. It is told by the code `unknown_operation`, over MCP by the whole
+answer "Tool research_list not found" of a server without that tool.
 
 ## Limits
 

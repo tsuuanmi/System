@@ -7,7 +7,7 @@ import type { OperationName, Result } from '@system/api'
 import type { Named, Names } from './names.ts'
 
 /** The answer to one operation, or why there is none. */
-export type Answer<N extends OperationName> = { result: Result<N> } | { failed: string }
+export type Answer<N extends OperationName> = { result: Result<N> } | { failed: string; missing?: true }
 
 export interface Answers {
   status: Answer<'status'>
@@ -15,6 +15,8 @@ export interface Answers {
   workers: Answer<'worker.list'>
   research: Answer<'research.list'>
   works: Answer<'work.list'>
+  /** Why the further pages of `work.list` stopped short of the period. */
+  worksShort?: string
   /** `work.show` of running Works, with the ID each was asked for. */
   shown: [id: string, answer: Answer<'work.show'>][]
   /** For each Project that `status` gives a list of, the pages of `todo.list` joined; absent where none was asked. */
@@ -39,14 +41,18 @@ export function view(answers: Answers) {
   if ('failed' in answers.status) throw new Error(answers.status.failed)
   const status = answers.status.result
   const unknown: string[] = []
+  /** The operations the Host does not have, which are no failure. */
+  const missing = new Set<string>()
   const got = <N extends OperationName>(name: string, answer: Answer<N>): Result<N> | undefined => {
     if ('result' in answer) return answer.result
-    unknown.push(`${name}: ${answer.failed}`)
+    if (answer.missing) missing.add(name.split(' ')[0]!)
+    else unknown.push(`${name}: ${answer.failed}`)
   }
   const host = got('host.status', answers.host)
   const workers = got('worker.list', answers.workers)?.workers ?? []
   const research = got('research.list', answers.research)?.results ?? []
   const works = new Map(got('work.list', answers.works)?.works.map((work) => [work.id, work]))
+  if (answers.worksShort !== undefined) unknown.push(`work.list, further pages: ${answers.worksShort}`)
   /** The Attempts that are not confirmed stopped, as far as `status` lists them. */
   const unconfirmed = new Set(status.host.unconfirmed.items)
 
@@ -81,7 +87,7 @@ export function view(answers: Answers) {
    * One that the item has (`own`, of `todo.list`) links to its address, and `#41` only when the item has one of that
    * number. Else the address is that of `status` while it is open.
    */
-  const pullsIn = (because: string, own: ListItem['pulls'] = []) => {
+  const pullsIn = (because: string, own: ListItem['pulls'] = [], others = new Set<string>()) => {
     // Once for an item: it may have very many.
     const byNumber = new Map<number, ListItem['pulls']>()
     for (const pull of own) {
@@ -93,8 +99,10 @@ export function view(answers: Answers) {
     const named = new Map([...because.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)?#(\d+)(?![\d…])/g)].map(([text, repository, number]) => [text, { repository, number: Number(number) }]))
     return [...named].map(([ref, { repository, number }]) => {
       const mine = byNumber.get(number)?.filter((pull) => repository === undefined || pull.repository === repository) ?? []
-      const open = mine.length ? [] : pulls.filter((pull) => pull.number === number && (repository !== undefined ? pull.repository === repository : sole))
-      const url = mine.length ? (mine.length === 1 ? prOf(mine[0]!).url : undefined) : open.length === 1 ? open[0]!.url : undefined
+      // `#41` alone is of the Project's own repository, so none of one that the Host names with its repository.
+      const foreign = (name: string | undefined) => repository === undefined && others.has(name!)
+      const open = mine.length ? [] : pulls.filter((pull) => pull.number === number && (repository !== undefined ? pull.repository === repository : sole && !foreign(pull.repository)))
+      const url = mine.length ? (mine.length === 1 && !foreign(mine[0]!.repository) ? prOf(mine[0]!).url : undefined) : open.length === 1 ? open[0]!.url : undefined
       return { ref, number, ...(url === undefined ? {} : { url }) }
     })
   }
@@ -123,7 +131,11 @@ export function view(answers: Answers) {
   }))
   const left = status.running.omitted > 0
 
-  const tasks = status.todo.items.flatMap(({ project, list }) => (lists.get(project)?.items ?? list?.items ?? []).map((item) => {
+  const tasks = status.todo.items.flatMap(({ project, list }) => {
+    const items = lists.get(project)?.items ?? list?.items ?? []
+    /** The repositories that a reason of the Project names before a number: not the Project's own. Once for a Project. */
+    const foreign = new Set(items.flatMap(({ because }) => because.match(/(?<![\w./#-])[\w.-]+\/[\w.-]+(?=#\d)/g) ?? []))
+    return items.map((item) => {
     const { id, title, when, state, because } = item
     // Only `todo.list` gives these; an item of `status` has neither.
     const { works: made, pulls: own, byHand } = item as Partial<ListItem>
@@ -146,11 +158,12 @@ export function view(answers: Answers) {
       column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : stopped || because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
       workers: [...new Set([...named, ...busy].flatMap((work) => runningBy.get(work)?.workers ?? shown.get(work)?.running.flatMap(({ worker }) => worker ?? []) ?? []))],
       unsure: unsure || undefined,
-      pulls: pullsIn(because, own),
+      pulls: pullsIn(because, own, own && foreign),
       prs: own?.map(prOf),
       works: made?.map((work) => ({ ...work, title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
     }
-  }))
+    })
+  })
 
   const signedOutSince = new Map(status.accounts.items.flatMap((one) => (one.signedOutSince === undefined ? [] : [[one.account, one.signedOutSince] as const])))
   const reasonOf = (id: string) => works.get(id)?.reason ?? status.ended.failures.items.find((group) => group.works.items.includes(id))?.reason
@@ -162,8 +175,12 @@ export function view(answers: Answers) {
   // A label stands for an Account only: another key of the names file, such as a branch name, rewrites no text.
   const refs = new Set([...accounts.map(({ ref }) => ref), ...signedOutSince.keys(), ...status.operator.signedOut.items.map(({ account }) => account), ...running.flatMap((one) => one.workers)])
 
+  const failures = failuresOf(status, works, 'result' in answers.works)
+
   return {
     at: status.at,
+    failures,
+    missing: [...missing],
     /** Kept for the dialog of a task, whose Works are read apart. */
     unconfirmed: [...unconfirmed],
     host: {
@@ -241,6 +258,69 @@ export function view(answers: Answers) {
 }
 
 export type View = ReturnType<typeof view>
+
+type Listed = Result<'work.list'>['works'][number]
+/** A Work of the period that failed, or whose result was not published. */
+type Failure = { id: string; status: 'failed' | 'not-published'; title?: string | undefined; project?: string | undefined; workflow?: string | undefined; at?: string | undefined; endedAt?: string | undefined; reason?: string | undefined }
+
+/**
+ * The failed and unpublished Works of the period: those of `work.list` that began in it, and those `status` names. Works
+ * with the same Project, Workflow and title are one row, newest first; a Work without a title is a row of its own. A row
+ * says what became of the newest of them: a Work of the same three that was admitted after it succeeded, or runs, or else
+ * the row has failed more than once.
+ */
+function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answered: boolean) {
+  const { since, submitted, schedules, failures, latest } = status.ended
+  const found = new Map<string, Failure>()
+  const of = (id: string, status: Failure['status'], reason?: string): Failure => {
+    const work = listed.get(id)
+    return { id, status, title: work?.title, project: work?.project, workflow: work?.workflow, at: work?.admittedAt, reason: work?.reason ?? reason }
+  }
+  for (const work of listed.values()) if (work.status === 'failed' && work.admittedAt >= since) found.set(work.id, of(work.id, 'failed'))
+  // One that began before the period and ended in it, as far as the pages hold it.
+  for (const group of failures.items) for (const id of group.works.items) if (listed.has(id)) found.set(id, of(id, group.class === 'not-published' ? 'not-published' : 'failed', group.reason))
+  const grouped = new Map(failures.items.flatMap((group) => group.works.items.map((id) => [id, group.reason] as const)))
+  for (const item of latest.items) {
+    if (item.status === 'succeeded') continue
+    const one = found.get(item.id) ?? of(item.id, item.status, grouped.get(item.id))
+    found.set(item.id, { ...one, status: item.status, title: item.title ?? one.title, project: item.project ?? one.project, workflow: item.workflow, reason: item.reason ?? one.reason, endedAt: item.endedAt })
+  }
+
+  const keyOf = ({ id, title, project, workflow }: { id: string; title?: string | undefined; project?: string | undefined; workflow?: string | undefined }) => (title === undefined ? id : JSON.stringify([project, workflow, title]))
+  /** When the newest Work of each key that succeeded, and was published, or that runs was admitted. */
+  const newest = { succeeded: new Map<string, string>(), running: new Map<string, string>() }
+  for (const work of listed.values()) {
+    if (work.status === 'failed' || found.has(work.id)) continue
+    const key = keyOf(work)
+    if (work.admittedAt > (newest[work.status].get(key) ?? '')) newest[work.status].set(key, work.admittedAt)
+  }
+  const groups = new Map<string, Failure[]>()
+  let open = 0
+  for (const one of found.values()) {
+    const key = keyOf(one)
+    const group = groups.get(key)
+    if (group) group.push(one)
+    else groups.set(key, [one])
+    // One that no page holds began before all that they hold, so any Work of them is later.
+    if (one.status === 'failed' && !((newest.succeeded.get(key) ?? '') > (one.at ?? ''))) open++
+  }
+  const time = (one: Failure) => one.at ?? one.endedAt ?? ''
+  const rows = [...groups].map(([key, group]) => {
+    group.sort((a, b) => time(b).localeCompare(time(a)))
+    const first = group[0]!
+    const after = (map: Map<string, string>) => (map.get(key) ?? '') > (first.at ?? '')
+    const later = after(newest.succeeded) ? 'succeeded' as const : after(newest.running) ? 'running' as const : group.length > 1 ? 'failed' as const : undefined
+    return {
+      sorted: time(first),
+      id: first.id, status: first.status, title: short(first.title, 300), project: first.project, at: first.at, endedAt: first.endedAt, reason: short(first.reason, 300), later,
+      works: group.map(({ id, status, workflow, title, at }) => ({ id, status: status === 'failed' ? status : 'succeeded' as const, workflow, title: short(title, 300), at })),
+    }
+  }).sort((a, b) => Number(a.later === 'succeeded') - Number(b.later === 'succeeded') || b.sorted.localeCompare(a.sorted))
+  const counted = (status: Failure['status']) => [...found.values()].filter((one) => one.status === status).length
+  const left = { failed: Math.max(0, submitted.failed + schedules.failed - counted('failed')), notPublished: Math.max(0, submitted.notPublished + schedules.notPublished - counted('not-published')) }
+  // Without `work.list`, what came later is not known.
+  return { rows: rows.map(({ sorted: _, ...row }) => row), left, open: answered ? open : undefined }
+}
 
 /**
  * Whether a part of a reason is what the Host says of the merged pull requests of an item, whole or cut at its end:

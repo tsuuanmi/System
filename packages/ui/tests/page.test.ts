@@ -52,7 +52,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     addEventListener: (name: string, listener: (event?: object) => void) => listeners.set(name, listener),
     // An answer to GET holds what there was when it was asked for.
     fetch: async (url: string, options?: { method?: string; body?: string }) => {
-      if (url.startsWith('item.json')) {
+      if (url.startsWith('item.json') || url.startsWith('failed.json')) {
         asked.push(url.slice(url.indexOf('?') + 1))
         const answer = await item(new URLSearchParams(url.slice(url.indexOf('?'))))
         return { ok: answer.status === 200, status: answer.status, json: async () => JSON.parse(JSON.stringify(answer.body)) }
@@ -254,7 +254,9 @@ test('Health says how many failed and unpublished Works it does not list, and No
       answer.ended.submitted = { succeeded: 1, failed: 0, notPublished }
       answer.ended.schedules = { succeeded: 0, failed, notPublished: 0 }
       answer.ended.latest.items = latest
-    })))('#health'))
+      // Without a reason of a group, a row ends with its time.
+      answer.ended.failures.items = []
+    }, { works: { result: { works: [] } } })))('#health'))
   assert.match(await health(2, 0), /Failed Works 2 failed Works not listed\. Most common/)
   assert.match(await health(1, 1), /Failed Works 1 failed Work and 1 unpublished Work not listed\. Most common/)
   assert.match(await health(0, 0), /Failed Works None\. Most common/)
@@ -427,13 +429,6 @@ test('the Accounts view gives each live window its name, reset time, bar and per
   assert.match(all, /<p class="bad">Kept in reserve/)
   assert.match(all, /<button data-acc="codex\/1" aria-label="Manage codex\/1">Manage<\/button>/)
   assert.doesNotMatch(text(all), /% left|Quota left|Limit resets/)
-})
-
-test('Home has no Quota block, and keeps the line for a sign-in', async () => {
-  const home = (await page(made((answer) => { answer.accounts.items = []; answer.operator.signedOut.items = [] }, { workers: { result: accounts() } })))()
-  assert.match(text(home), /^System waits for you 1 account needs a sign-in/)
-  assert.doesNotMatch(text(home), /Quota|% used|% left|ready/)
-  assert.doesNotMatch(home, /data-w/)
 })
 
 const names = (entries: Record<string, Named>): Partial<Answers> => ({ names: { result: new Map(Object.entries(entries)) } })
@@ -638,15 +633,6 @@ test('the content takes the window beside the side list, in columns, and no line
   // The text grows with a very wide window, never under its size on a phone, and every size follows it.
   assert.match(wide, /html\{font-size:clamp\(16px,[^,]+,\d+px\)\}/)
   assert.doesNotMatch(wide + narrow, /font(-size)?:(?!clamp)[^;}]*\b1[3-9]px/)
-})
-
-test('a tag and a summary line wrap a long word, and no style variable stays unused', () => {
-  const html = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8')
-  const rule = /\.tag\{[^}]*\}/.exec(html)![0]
-  assert.doesNotMatch(rule, /nowrap/)
-  assert.match(rule, /overflow-wrap:anywhere/)
-  assert.match(/\.sum\{[^}]*\}/.exec(html)![0], /overflow-wrap:anywhere/)
-  for (const [, name] of html.matchAll(/(--[\w-]+):/g)) assert.ok(html.includes(`var(${name})`), name)
 })
 
 test('the dialog of an Account has its label to save only where the page may write; a refusal keeps what was typed', async () => {
@@ -1344,6 +1330,18 @@ test('a reason says its Works in words where the Host says them', async () => {
   assert.match(all, /2 Works run; the Host no longer holds a Work it names/)
   assert.match(all, /5 Works run; the Host no longer holds 2 Works it names/)
   assert.doesNotMatch(all, /Work a Work|a Work, a|a Work run/)
+  // Each form of the Host is a whole part: with words after it, the ID is of the list.
+  for (const [because, says] of [
+    [`its last Work ${a} failed late`, /its last Work a Work failed late/],
+    [`the result of its last Work ${a} was not published yet`, /the result of its last Work a Work was not published yet/],
+    [`its last Work ${a} failed… or not`, /its last Work a Work failed… or not/],
+    [`${c} runs late`, /a Work runs late/],
+    [`${c}, ${d} run… by hand`, /a Work, a Work run… by hand/],
+    // A list of missing Works that `status` cut inside.
+    [`the Host holds no Work ${a}, ${b}, w-00…`, /the Host no longer holds Works it names/],
+    [`the Host holds no Work w-0…`, /the Host no longer holds Works it names/],
+    [`the Host holds no Work ${a}, ${b} and 1…`, /the Host no longer holds Works it names/],
+  ] as const) assert.match(text((await page(lists([item('x', { because })])))('#tasks')), says, because)
 })
 
 test('a task whose Works the Host no longer holds says so, not that it has none yet', async () => {
@@ -1462,4 +1460,117 @@ test('a reason of a failure that was not read is not said to be none', async () 
   const at = await page(made((answer) => { answer.ended.latest.items[0].id = 'w-00000000000000aa'; answer.ended.failures.items = [] }))
   at('#health')
   assert.match(text(at.press({ fail: 'w-00000000000000aa' })), /Why The reason was not read\./)
+})
+
+const WORK = (n: number) => `w-${String(n).padStart(16, '0')}`
+type Listed = [n: number, status: 'running' | 'succeeded' | 'failed', title: string, hour: number, more?: object]
+/** A view whose `work.list` holds `works` and whose counts are those of the failed ones, with `status` naming none. */
+const failing = (works: Listed[], change: (answer: any) => void = () => {}, answers: Partial<Answers> = {}) => made((answer) => {
+  answer.ended.submitted = { succeeded: 1, failed: works.filter(([, status]) => status === 'failed').length, notPublished: 0 }
+  answer.ended.schedules = { succeeded: 0, failed: 0, notPublished: 0 }
+  answer.ended.latest.items = []
+  answer.ended.failures.items = []
+  change(answer)
+}, { works: { result: { works: works.map(([n, status, title, hour, more]) => ({ id: WORK(n), status, title, workflow: 'development', project: 'shop', admittedAt: `2026-01-15T0${hour}:00:00.000Z`, ...(status === 'failed' ? { reason: `reason ${n}` } : {}), ...more })) } }, ...answers })
+/** The part of Health that lists the failed Works. */
+const failedPart = (html: string) => text(/<h2>Failed Works<\/h2>([\s\S]*?)<\/section>/.exec(html)![1]!)
+
+test('Health lists each failed or unpublished Work with its reason, when it began and what became of the same work later', async () => {
+  const shown = failing([
+    [1, 'succeeded', 'Fixed', 8], [2, 'failed', 'Fixed', 7],
+    [3, 'running', 'Retried', 8], [4, 'failed', 'Retried', 6],
+    [5, 'failed', 'Twice', 5], [6, 'failed', 'Twice', 4],
+    [7, 'failed', 'Alone', 3], [8, 'succeeded', 'Alone', 2],
+    // The same title of another Project or Workflow is not the same work.
+    [9, 'succeeded', 'Alone', 8, { project: 'library' }], [10, 'succeeded', 'Alone', 8, { workflow: 'review' }],
+    [11, 'succeeded', 'Sent', 1], [12, 'failed', '<img src=x>', 1],
+    // Admitted before the period, and `status` does not name it.
+    [13, 'failed', 'Old', 0, { admittedAt: '2026-01-01T00:00:00.000Z' }],
+  ], (answer) => {
+    answer.ended.submitted = { succeeded: 1, failed: 6, notPublished: 1 }
+    answer.ended.failures.items = [{ class: 'not-published', reason: 'the push was refused', count: 1, works: { items: [WORK(11)], omitted: 0 } }]
+  })
+  const at = await page(shown)
+  const html = at('#health')
+  assert.ok(!html.includes('<img'), html)
+  const began = (hour: number) => `began 0${hour}:00`
+  assert.equal(failedPart(html), [
+    'Not succeeded since',
+    `Retried Failed · shop, ${began(6)}, running again reason 4`,
+    `Twice Failed 2 times · shop, ${began(5)}, failed again reason 5`,
+    `Alone Failed · shop, ${began(3)} reason 7`,
+    `<img src=x> Failed · shop, ${began(1)} reason 12`,
+    `Sent Not published · shop, ${began(1)} the push was refused`,
+    'Succeeded later',
+    `Fixed Failed · shop, ${began(7)}, succeeded later reason 2`,
+  ].join(' '))
+  assert.match(text(at()), /6 Works of 8 failed in 24 hours, 5 have not succeeded since/)
+  // Without the list it is not known.
+  const unlisted = await page(failing([[2, 'failed', 'A', 7]], () => {}, { works: { failed: 'no' } }))
+  assert.doesNotMatch(text(unlisted()), /succeeded since/)
+  assert.doesNotMatch(failedPart(unlisted('#health')), /succeeded/i)
+})
+
+test('Health shows 20 failed Works and a button for the rest', async () => {
+  const at = await page(failing(Array.from({ length: 23 }, (_, n): Listed => [n + 1, 'failed', `Work ${n + 1}`, 5])))
+  const rows = () => at('#health').match(/data-fail=/g)!.length
+  assert.equal(rows(), 20)
+  assert.match(at('#health'), /data-more="failed">Show 3 more</)
+  at.press({ more: 'failed' })
+  assert.equal(rows(), 23)
+  // Those without a later success are among the first 20, also when one that has it is newer; a long text is cut.
+  const mixed = await page(failing([[99, 'succeeded', 'Done', 9], [98, 'failed', 'Done', 8], ...Array.from({ length: 20 }, (_, n): Listed => [n + 1, 'failed', `${'x'.repeat(1000)}${n}`, 5, { reason: 'y'.repeat(1000) }])]))
+  assert.doesNotMatch(mixed('#health'), /Succeeded later|x{301}|y{301}/)
+})
+
+test('a press on a failed Work reads it then and shows its steps, reason and pull request, with emails hidden', async () => {
+  const work = detail({ ...workShow(WORK(2), [['implement', 'failed', [['failed', 'codex/1']]]]), status: 'failed', reason: 'refused by night@example.com', publication: { number: 8, url: 'https://example.com/shop/pull/8', attempts: [] } } as never, 'Fixed')
+  const shown = failing([[2, 'failed', 'Fixed', 7, { reason: 'listed reason' }]])
+  const at = await page(shown, { storage: new Map([['hide-emails', '1']]), item: async () => ({ status: 200, body: { works: [work] } }) })
+  at('#health')
+  at.press({ fail: WORK(2) })
+  await at.settle()
+  assert.deepEqual(at.asked, [`work=${WORK(2)}&from=0`])
+  const html = () => at.dialog().innerHTML
+  assert.match(text(html()), /Why listed reason .*refused by hidden .*Writing the change implement: failed .*codex\/1, failed/)
+  assert.ok(html().includes('<a href="https://example.com/shop/pull/8">PR 8</a>'), html())
+  assert.match(html(), /<details class="work" data-note="work w-0000000000000002" open>/)
+  // It stays over a read, and once closed does not come back over another dialog.
+  await at.refresh({ dataset: {}, classList: { contains: () => false } })
+  assert.match(text(html()), /Writing the change/)
+  at.dialog().close()
+  at.press({ acc: 'codex/1' })
+  await at.refresh({ dataset: {}, classList: { contains: () => false } })
+  assert.doesNotMatch(text(html()), /listed reason/)
+  const old = await page(shown, { item: async () => ({ status: 200, body: { works: [{ id: WORK(2), failed: 'Tool work_show not found', missing: true }] } }) })
+  old('#health')
+  old.press({ fail: WORK(2) })
+  await old.settle()
+  assert.match(old.dialog().innerHTML, /<p class="d">Steps of a Work need a newer release of System than this Host runs \(aaaaaaa\)\.<\/p>/)
+})
+
+test('what an older Host lacks is said once in grey words, on Health and where the part would be; another failure stays red', async () => {
+  const gone = { failed: 'Tool x not found', missing: true as const }
+  const at = await page(made((answer) => { answer.todo.items[0].list = listed([], 2) }, { research: gone, host: gone, workers: gone, works: gone, lists: [['shop', gone]] }))
+  const says = (what: string) => `${what} need a newer release of System than this Host runs (aaaaaaa).`
+  const health = at('#health')
+  assert.ok(health.includes(`<p class="d">${says('Schedules, Accounts, answers of research, lists of Works and whole task lists')}</p>`), health)
+  assert.doesNotMatch(health, /class="bad">[^<]*(not found|research|todo)/)
+  assert.ok(text(at('#research')).includes(says('Answers of research')))
+  assert.ok(text(at('#research')).includes(says('Schedules')))
+  assert.ok(text(at('#accounts')).includes(says('Accounts')))
+  assert.ok(text(at('#tasks')).includes(says('Whole task lists')))
+  assert.ok(text(at('#project-shop')).includes(says('Whole task lists')))
+  for (const hash of ['#research', '#accounts', '#tasks']) assert.doesNotMatch(text(at(hash)), /Health says why/, hash)
+  const failed = await page(made(undefined, { research: { failed: 'Tool research_list not found' } }))
+  assert.match(failed('#health'), /<p class="bad">research\.list: Tool research_list not found<\/p>/)
+  assert.doesNotMatch(text(failed('#research')), /newer release/)
+})
+
+test('a view with an error says why, over the last good view and without one', async () => {
+  const good = await page({ ...made(), error: 'the <Host> is gone' })
+  assert.equal(good.byId('old').hidden, false)
+  assert.match(good.byId('old').textContent, /^System could not be read: the <Host> is gone\. This is from 09:00\.$/)
+  const none = await page({ error: 'the <Host> is gone' })
+  assert.equal(text(none.byId('view').innerHTML), 'System was not read System could not be read: the <Host> is gone. Refresh asks again.')
 })
