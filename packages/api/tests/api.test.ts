@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, operationNames, operations, perform, type Handlers, type Result } from '../src/index.ts'
 import { call, request, serve, socketPath } from '../src/socket.ts'
@@ -102,6 +102,16 @@ test('a call reaches its handler with the defaults filled in, and the result com
   assert.deepEqual(receipt, { work: 'work:1', status: 'running', base, key: 'derived', duplicate: false })
   assert.deepEqual(seen, [{ repository: '/repo', task: { title: 'Do it', goal: 'do it' }, workflow: 'development' }])
   assert.deepEqual(await call(path, 'work.show', { work: 'work:1' }), view)
+
+  // The name of a machine travels beside the parameters. One that is no text is refused, never taken for none.
+  const asked: unknown[] = []
+  const machines = join(mkdtempSync(join(tmpdir(), 'system-api-')), 'host.sock')
+  const served = await serve(machines, async (name, params, _signal, machine) => void asked.push([name, params, machine]))
+  t.after(async () => { await served.close(); rmSync(dirname(machines), { recursive: true, force: true }) })
+  await request(machines, 'status', { hours: 1 }, undefined, 'laptop')
+  await request(machines, 'status', { hours: 1 })
+  for (const machine of [null, 5, ['laptop']]) assert.deepEqual(await send(machines, JSON.stringify({ id: 1, method: 'status', machine })), { jsonrpc: '2.0', id: 1, error: { code: -32600, message: 'the machine of a request is a text' } })
+  assert.deepEqual(asked, [['status', { hours: 1 }, 'laptop'], ['status', { hours: 1 }, undefined]])
 })
 
 test('prose submission and views carry text Artifacts without repository fields', async (t) => {
@@ -155,6 +165,33 @@ test('parameters that do not fit the contract never reach the handler', async (t
     assert.deepEqual(await send(path, line), { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'a request needs an id and a method' } }, line)
   }
   await call(path, 'host.status', {})
+})
+
+test('a request line over 1 MiB is refused as invalid_params however it is cut, and neither it nor what follows it runs', async (t) => {
+  const seen: unknown[] = []
+  const path = await host(t, handlers(seen))
+  const params = (goal: string) => ({ repository: '/repo', task: { title: 'Long', goal } })
+  const line = (goal: string) => JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'work.submit', params: params(goal) })
+  const MiB = 1024 * 1024
+  const over = (bytes: number) => 'x'.repeat(MiB + bytes - line('').length)
+  // One byte over, the newline comes with the byte that is too many; 40,000 over, in a later chunk.
+  for (const bytes of [1, 40_000]) {
+    await assert.rejects(request(path, 'work.submit', params(over(bytes))), (error: unknown) => code('invalid_params')(error) && /longer than 1 MiB/.test((error as Error).message), `${bytes} over`)
+    for (const cut of [0, 1000, MiB + bytes]) {
+      const sent = `${line(over(bytes))}\n${line('short')}\n`
+      const replies = await new Promise<string>((resolve, reject) => {
+        const socket = connect(path)
+        let text = ''
+        socket.setEncoding('utf8').on('data', (chunk: string) => { text += chunk }).on('error', reject).on('close', () => resolve(text))
+        socket.write(sent.slice(0, cut), () => setImmediate(() => socket.write(sent.slice(cut))))
+      })
+      assert.deepEqual(replies.trim().split('\n').map((reply) => JSON.parse(reply).error?.code), [-32602], `${bytes} over, cut at ${cut}`)
+    }
+  }
+  await call(path, 'host.status', {})
+  assert.deepEqual(seen, [])
+  await request(path, 'work.submit', params(over(0)))
+  assert.equal(seen.length, 1, 'a line of 1 MiB runs')
 })
 
 test('an unexpected error while a request is answered is written to stderr, closes only that connection and leaves the Host serving', async (t) => {

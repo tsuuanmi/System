@@ -63,3 +63,7 @@
   name: '@system/schedule'
   config:
     schedules: []
+
+# No machine listed, no machine: a session on another device submits Works only under a name of this list.
+- id: machines
+  name: '@system/host/machines'

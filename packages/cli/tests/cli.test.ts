@@ -89,10 +89,14 @@ test('flags reach the Host with the types its parameters have, a value of - come
   assert.equal(fromFile.status, 0, fromFile.stderr)
   const read = await system(home, ['artifact.read', '--artifact', 'x', '--offset', '10', '--maxBytes', '20'])
   assert.equal(read.status, 0, read.stderr)
+  const piped = await system(home, ['artifact.read', '--artifact', '-'], 'x\n\n')
+  assert.equal(piped.status, 0, piped.stderr)
   assert.deepEqual(seen, [
     { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
     { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
     { artifact: 'x', offset: 10, maxBytes: 20 },
+    // Only the final newline goes.
+    { artifact: 'x\n', offset: 0, maxBytes: 65536 },
   ])
 })
 

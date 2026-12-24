@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
-import { git, GitError, resolve, snapshot, type GitTree } from '@system/git'
+import { git, GitError, resolve, snapshot, type GitOptions, type GitTree } from '@system/git'
 import type { WorkView } from '@system/api'
 import type { Worker } from './ports.ts'
 import { oneProvider, type WorkState } from './record.ts'
@@ -37,9 +37,9 @@ export async function ghRun(args: string[], input?: string, limitMs?: number): P
 }
 
 /** Keep the Host's transport/login environment, excluding inherited repository selectors. */
-function remoteGit(repository: string, args: string[]): Promise<string> {
+function remoteGit(repository: string, args: string[], options: GitOptions = {}): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && (!key.startsWith('GIT_') || ['GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'GIT_SSL_CAINFO'].includes(key)))) as Record<string, string>
-  return git(repository, args, env, { timeoutMs: 60_000 })
+  return git(repository, args, env, { timeoutMs: 60_000, ...options })
 }
 
 /**
@@ -112,11 +112,11 @@ export function inertMentions(text: string, mention = /(?<![\w@/])@[A-Za-z0-9][\
   for (const line of text.split('\n')) {
     if (fence) {
       out.push(line)
-      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
+      const close = /^[ \t]*(`{3,}|~{3,})[ \t]*\r?$/.exec(line)
       if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length) fence = undefined
       continue
     }
-    const open = /^\s*(`{3,}(?=[^`]*$)|~{3,})/.exec(line)
+    const open = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})/.exec(line)
     if (open) { flush(); out.push(line); fence = { char: open[1]![0]!, length: open[1]!.length }; continue }
     pending.push(line)
   }
@@ -136,15 +136,71 @@ async function rendering(repository: string, body: string): Promise<{ mention: b
   return { mention: /<[^>]*\bclass="[^"]*\b(?:user|team)-mention\b/.test(html), addresses }
 }
 
+/** A run of backticks longer than any in the text, and at least `least` long. */
+const ticks = (text: string, least: number): string => '`'.repeat(Math.max(least, ...[...text.matchAll(/`+/g)].map(match => match[0].length + 1)))
+
 /** A text fenced with a fence longer than any run of backticks in it, so nothing inside is rendered. */
 const fenced = (text: string): string => {
-  const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map(match => match[0].length + 1)))
+  const fence = ticks(text, 3)
   return `${fence}\n${text}\n${fence}`
+}
+
+/** A text with its lines broken at spaces to at most 100 characters, because the git host wraps no code block; a longer word stays whole. */
+const wrapped = (text: string): string => {
+  let width = 0
+  return text.replace(/([ \n]?)([^ \n]*)/g, (_found, gap: string, word: string) => {
+    const before = gap === ' ' && width + 1 + word.length > 100 ? '\n' : gap
+    width = before === ' ' ? width + 1 + word.length : word.length
+    return before + word
+  })
+}
+
+/** A text of one line in a code span, so nothing inside is rendered. */
+const span = (text: string): string => {
+  const tick = ticks(text, 1)
+  const pad = text.includes('`') ? ' ' : ''
+  return `${tick}${pad}${text}${pad}${tick}`
+}
+
+/**
+ * Whether a Markdown text surely ends where it ends: it leaves no fence open, and every `<` that could begin a tag or a
+ * comment stands in a whole fence or in a code span of one line. It does not parse Markdown: where the line alone does not
+ * say what is code (a fence in a list item, a code span over two lines, an escaped backtick, a cell), the answer is no.
+ * Only spaces and tabs may follow a closing fence or make a line blank: any other `\s` is text to the git host.
+ */
+function contained(text: string): boolean {
+  const tag = /<[A-Za-z/!?]/
+  let fence: { indent: string; run: string } | undefined
+  let tagged = false
+  let unsure = false
+  for (const line of text.split(/\r\n?|\n/)) {
+    if (fence) {
+      if (/[^ \t]/.test(line) && !line.startsWith(fence.indent)) return false
+      const [, indent, run] = /^(\s*)(`{3,}|~{3,})[ \t]*$/.exec(line) ?? []
+      if (!run || run[0] !== fence.run[0] || run.length < fence.run.length) continue
+      if (indent !== fence.indent) return false
+      fence = undefined
+      continue
+    }
+    const [, indent, run] = /^((?:\s|[-*+>]|\d+[.)])*)(`{3,}(?=[^`]*$)|~{3,})/.exec(line) ?? []
+    if (run) {
+      if (!/^ {0,3}$/.test(indent!)) return false
+      fence = { indent: indent!, run }
+      continue
+    }
+    const rest = line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, '')
+    if (tag.test(line)) {
+      if (tag.test(rest) || line.includes('|')) return false
+      tagged = true
+    }
+    if (rest.includes('`') || line.includes('\\`')) unsure = true
+  }
+  return !fence && !(tagged && unsure)
 }
 
 const shownAsWritten = 'This text is shown as written, because rendered it would notify a user or a team.'
 const roundShownAsWritten = 'This text is shown as written, because rendered it would notify someone or refer to an issue or a pull request.'
-const fieldsShownAsWritten = 'The fields are shown as written, because rendered they would notify a user or a team.'
+const fieldsShownAsWritten = 'The fields of the Task are shown as written, because rendered they would notify a user or a team.'
 
 /** The one rule for what the Host posts: ask the git host how the usual text renders, and post the usual text unless it would notify, then the form that cannot. */
 async function chosen(repository: string, usual: string, safe: () => string): Promise<string> {
@@ -313,75 +369,181 @@ export function withoutMemory(text: string, memory?: string): string {
   return text
 }
 
-/** Task and evidence only. Prompts supply the working-directory mapping, never their Memory. */
+/**
+ * Task and evidence only: what a reader needs first at the top, the rest folded under Details, and no part with nothing in
+ * it. Prompts supply the working-directory mapping, never their Memory. A Task field is rendered unless it could reach past
+ * its place or `fieldsFenced` asks for all of them as written; a Worker's statement is never rendered.
+ */
 export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], fieldsFenced = false, memory?: string): string {
-  const statement = (text: string): string => fenced(repositoryPaths(withoutMemory(text, memory), prompts, admitted.repository))
-  const fields = Object.entries(admitted.workflow.task ?? {}).flatMap(([name, field]) => {
-    if (!Object.hasOwn(task, name) || (name === 'title' && !admitted.repair)) return []
+  const statement = (text: string): string => fenced(wrapped(repositoryPaths(withoutMemory(text, memory), prompts, admitted.repository)))
+  const asWritten = (text: string): boolean => fieldsFenced || !contained(text)
+  const fields = Object.entries(admitted.workflow.task ?? {}).filter(([name]) => Object.hasOwn(task, name))
+  const field = ([name, { kind }]: (typeof fields)[number]): string => {
     const value = task[name]!
-    const text = field.kind === 'criteria' ? (value as Criterion[]).map(c => `- \`${c.id}\`: ${c.requirement}`).join('\n')
-      : field.kind === 'list' ? (value as string[]).map(entry => `- ${entry}`).join('\n') : value
-    return [`**${name}**\n\n${fieldsFenced ? fenced(String(text)) : text}`]
+    const text = kind === 'list' ? (value as string[]).map(entry => `- ${entry}`).join('\n') : String(value)
+    return `**${name}**\n\n${asWritten(text) ? fenced(text) : text}`
+  }
+  const first = fields.filter(([name]) => name === 'goal' || (name === 'title' && admitted.repair))
+  const others = fields.filter(([name, { kind }]) => name !== 'goal' && name !== 'title' && kind !== 'criteria')
+  const criteria = fields.flatMap(([name, { kind }]) => kind === 'criteria' ? task[name] as Criterion[] : [])
+
+  const attempts = view.steps.filter(step => step.kind === 'worker').flatMap(step => step.attempts.map(attempt => ({ by: `${step.id}, ${attempt.id}`, attempt })))
+  const summaries = attempts.flatMap(({ by, attempt }) => {
+    const text = attempt.report?.criteria.length ? attempt.report.reason : attempt.summary ?? attempt.report?.reason
+    return text?.trim() ? [{ by, text: statement(text) }] : []
   })
-  const reports = view.steps.filter(step => step.kind === 'worker').flatMap(step => step.attempts.map(attempt => {
-    const report = attempt.report
-    if (!report?.criteria.length) return statement(attempt.summary ?? report?.reason ?? '')
-    return [statement(report.reason), ...report.criteria.map(c => `\`${c.id}\` — ${c.status}\n\n${statement(c.evidence)}`)].join('\n\n')
-  }))
+  const reports = attempts.flatMap(({ by, attempt }) => attempt.report?.criteria.length ? [{ by, criteria: attempt.report.criteria }] : [])
+
+  // A cell is one line, and a pipe in it is escaped, also in a code span.
+  const cell = (text: string): string => {
+    const line = text.trim().replace(/\s*[\r\n]+\s*/g, ' ')
+    return (asWritten(line) ? span(line) : line).replaceAll('|', '\\|')
+  }
+  const status = (id: string): string => reports.flatMap(report => report.criteria).findLast(one => one.id === id)?.status ?? 'not reported'
+  const table = [
+    '| Criterion | Status the Worker reported | Requirement |', '| --- | --- | --- |',
+    ...criteria.map(c => `| \`${c.id}\` | ${status(c.id)} | ${cell(c.requirement)} |`),
+  ].join('\n')
+
   const check = view.check
-  const checkText = check ? [
-    `**${check.name}** — ${check.verdict}`,
-    `Commit: \`${check.subject}\``,
-    `Command: \`${check.run}\``,
-    `Duration: ${check.durationMs / 1000} s`,
-    `Exit status: ${check.exitCode}; timed out: ${check.timedOut}`,
-    ...(check.stdout ? [`Stdout: \`${check.stdout}\``] : []),
-    ...(check.stderr ? [`Stderr: \`${check.stderr}\``] : []),
-  ].join('\n\n') : 'No Check.'
-  const workers = view.steps.filter(step => step.kind === 'worker').flatMap(step => step.attempts.map(attempt => {
+  const workers = attempts.map(({ by, attempt }) => {
     const usage = attempt.usage
-    return `- ${step.id}, ${attempt.id}: ${attempt.worker ?? 'unknown Worker'}${usage ? [
+    return `- ${by}: ${attempt.worker ?? 'unknown Worker'}${usage ? [
       usage.inputTokens === undefined ? '' : `; input tokens: ${usage.inputTokens}`,
       usage.outputTokens === undefined ? '' : `; output tokens: ${usage.outputTokens}`,
-      usage.durationMs === undefined ? '' : `; ${usage.durationMs / 60000} min`,
+      usage.durationMs === undefined ? '' : `; ${(usage.durationMs / 60_000).toFixed(1)} min`,
       usage.costUsd === undefined ? '' : `; $${usage.costUsd}`,
     ].join('') : ''}`
-  }))
+  })
+  const record = [
+    `Work: \`${view.id}\``, `Workflow: ${view.workflow.id}, version ${view.workflow.version}`, `Tier: ${view.tier ?? 'standard'}`,
+    ...(view.base ? [`Base commit: \`${view.base.commit}\``] : []),
+    ...workers,
+    ...(check ? [
+      `Check: ${check.name}, ${check.verdict}`,
+      `Commit: \`${check.subject}\``,
+      `Command: \`${check.run}\``,
+      `Duration: ${check.durationMs / 1000} s`,
+      `Exit status: ${check.exitCode}; timed out: ${check.timedOut}`,
+      ...(check.stdout ? [`Stdout: \`${check.stdout}\``] : []),
+      ...(check.stderr ? [`Stderr: \`${check.stderr}\``] : []),
+    ] : []),
+  ]
+  const recorded = ['Workflow', ...(view.base ? ['base commit'] : []), ...(workers.length ? ['Attempts'] : []), ...(check ? ['Check'] : [])]
+
+  const section = (heading: string, parts: string[]): string[] => parts.length ? [`## ${heading}`, ...parts] : []
+  const folded = (summary: string, parts: string[]): string[] => parts.length ? [`<details>\n<summary>${summary}</summary>`, ...parts, '</details>'] : []
+  // Which Attempt says it, where more than one says something.
+  const said = (by: string, all: unknown[]): string => all.length > 1 ? ` (${by})` : ''
   return [
     `System Host: Work ${view.id}`,
-    '## Task', ...(fieldsFenced ? [fieldsShownAsWritten] : []), ...fields,
-    "## Worker's report", "The Worker's own statement, not a Verdict.", ...reports,
-    '## Check', checkText,
-    '## Work', `Work: \`${view.id}\``, `Workflow: ${view.workflow.id}, version ${view.workflow.version}`,
-    `Tier: ${view.tier ?? 'standard'}`, `Base commit: \`${view.base?.commit}\``, ...workers,
+    ...(fieldsFenced ? [fieldsShownAsWritten] : []),
+    ...section('What changes', [...first.map(field), ...summaries.flatMap(({ by, text }) => [`**Worker's summary**: the Worker's own statement, not a Verdict.${said(by, summaries)}`, text])]),
+    ...section('Acceptance criteria', criteria.length ? [table] : []),
+    ...section('Check', check ? [`**${check.name}** — ${check.verdict} on commit \`${check.subject}\` in ${(check.durationMs / 60_000).toFixed(1)} min`] : []),
+    ...section('Details', [
+      ...folded(`The other fields of the Task: ${others.map(([name]) => name).join(', ')}`, others.map(field)),
+      ...folded("The Worker's evidence for each criterion", reports.flatMap(({ by, criteria }) => [
+        `The Worker's own statement, not a Verdict.${said(by, reports)}`, ...criteria.map(c => `\`${c.id}\` — ${c.status}\n\n${statement(c.evidence)}`),
+      ])),
+      ...folded(`The record of the Work: ${recorded.join(', ')}`, record),
+    ]),
   ].join('\n\n') + '\n'
 }
 
 /** Values stay in this closure, never in the Work record or a diagnostic. */
 export async function publicationGuard(workers: readonly Worker[]): Promise<(text: string, location: string) => void> {
   const logins = await Promise.all(workers.map(async worker => ({ ref: worker.ref, values: (await worker.secrets?.() ?? []).filter(value => value.length >= 20) })))
+  // A value that holds a space is found also where a line was broken at it.
+  const flat = (text: string) => text.replaceAll('\n', ' ')
   return (text, location) => {
+    const whole = flat(text)
     for (const { ref, values } of logins) {
-      if (values.some(value => text.includes(value))) throw new Error(`${location} holds a credential of Worker ${ref}; replace that credential before publishing`)
+      if (values.some(value => whole.includes(flat(value)))) throw new Error(`${location} holds a credential of Worker ${ref}; replace that credential before publishing`)
     }
   }
 }
 
-/** Read every added line as text, including binary files; failures never echo git's output. */
+/**
+ * The commits among the tips of the branches and tags that the push URL has now. A tip this repository lacks is
+ * fetched, without moving or removing a ref, so the commits behind it are known to be held. The user's prune settings
+ * are turned off: with them a fetch deletes each tag that only the local repository has.
+ */
+async function heldCommits(repository: string, url: string): Promise<string[]> {
+  const tips = (await remoteGit(repository, ['ls-remote', '--heads', '--tags', '--', url])).split('\n').filter(Boolean).map(line => line.split('\t') as [string, string])
+  const types = async () => (await git(repository, ['cat-file', '--batch-check=%(objecttype)'], asPushed, { input: tips.map(([oid]) => `${oid}\n`).join('') })).split('\n')
+  let found = await types()
+  const lacking = tips.filter(([, ref], index) => found[index]!.endsWith(' missing') && !ref.endsWith('^{}')).map(([, ref]) => `${ref}\n`)
+  if (lacking.length) {
+    await remoteGit(repository, ['fetch', '--no-tags', '--no-prune', '--no-prune-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', '--stdin', '--', url], { input: lacking.join('') })
+    found = await types()
+    if (found.some(type => type.endsWith(' missing'))) throw new Error('a tip of the destination is missing')
+  }
+  return tips.filter((_, index) => found[index] === 'commit').map(([oid]) => oid)
+}
+
+/** A replacement ref changes what git shows, not what a push sends. */
+const asPushed = { GIT_NO_REPLACE_OBJECTS: '1' }
+
+/**
+ * The lines the commits of a log add, and their file headers. The log shows a merge once against each parent, with the
+ * whole of each binary file as text: a line is the merge's own only when it is added against every parent.
+ */
+function addedLines(log: string): string {
+  const commits = new Map<string, { parents: number; diffs: Map<string, string[]>[] }>()
+  let diff = new Map<string, string[]>()
+  let file = ''
+  for (const line of log.split('\n')) {
+    if (line.startsWith('\x01')) {
+      const [id, ...parents] = line.slice(1).split(' ').filter(Boolean) as [string, ...string[]]
+      const commit = commits.get(id) ?? { parents: parents.length, diffs: [] }
+      commits.set(id, commit)
+      commit.diffs.push(diff = new Map())
+    } else if (line.startsWith('diff --')) file = line
+    else if (line.startsWith('+')) {
+      const lines = diff.get(file)
+      // Appended in place: a copy for each line takes time that grows with the square of a long file.
+      if (lines) lines.push(line.slice(1))
+      else diff.set(file, [line.slice(1)])
+    }
+  }
+  return [...commits.values()].flatMap(({ parents, diffs: [first, ...others] }) => {
+    // A merge that is the same as one parent has no diff against it, and no line of its own.
+    if (others.length + 1 < parents) return []
+    return [...first!].flatMap(([name, lines]) => others.reduce((kept, other) => {
+      const added = new Set(other.get(name))
+      return kept.filter(line => added.has(line))
+    }, lines))
+  }).join('\n')
+}
+
+/**
+ * Read what the push sends: each commit that the destination does not hold, every added line as text, including binary
+ * files, and its message. Failures never echo git's output.
+ */
 async function inspectCandidate(work: WorkState, guard: (text: string, location: string) => void): Promise<void> {
   const repository = work.admitted.repository!
-  const base = work.admitted.base!.commit
   const head = work.view.candidate!.commit
-  let diff: string
-  let messages: string
+  const ranges: string[] = []
   try {
-    diff = await git(repository, ['diff', '--text', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=0', base, head, '--'])
-    messages = await git(repository, ['log', '--format=%B', `${base}..${head}`, '--'])
+    const urls = (await git(repository, ['remote', 'get-url', '--push', '--all', work.admitted.destination!.remote])).split('\n').filter(Boolean)
+    for (const url of urls) ranges.push([head, ...(await heldCommits(repository, url)).map(commit => `^${commit}`)].join('\n') + '\n')
   } catch {
-    throw new Error('the candidate diff or commit messages could not be read; publication refused')
+    throw new Error('which commits the destination holds could not be read; publication refused')
   }
-  guard(diff.split('\n').filter(line => line.startsWith('+')).map(line => line.slice(1)).join('\n'), "the candidate's changes")
-  guard(messages, 'a commit message')
+  for (const input of ranges) {
+    const log = (args: string[]) => git(repository, ['log', '--no-show-signature', '--no-color', ...args, '--stdin'], asPushed, { input })
+    let patch: string
+    let messages: string
+    try {
+      patch = await log(['--format=%x01%H %P', '-p', '--root', '--diff-merges=separate', '--text', '--no-ext-diff', '--no-textconv', '--no-renames', '--submodule=short', '--unified=0'])
+      messages = await log(['--format=%B'])
+    } catch {
+      throw new Error('the candidate diff or commit messages could not be read; publication refused')
+    }
+    guard(addedLines(patch), "the candidate's changes")
+    guard(messages, 'a commit message')
+  }
 }
 
 export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void): Promise<Omit<Outcome, 'at'>> {
@@ -406,7 +568,7 @@ export async function publishCandidate(work: WorkState, repository: string, body
       if (current.comments?.some(comment => comment.body.startsWith(marker))) return { outcome: 'found', number: pr.number, url: pr.url }
     }
     try {
-      await remoteGit(admitted.repository!, ['push', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
+      await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
     } catch (error) {
       if (admitted.repair && error instanceof GitError && /rejected|non-fast-forward|fetch first/.test(error.stderr)) throw new Error('the pull request branch moved; the push was refused and a new repair is needed')
       throw error

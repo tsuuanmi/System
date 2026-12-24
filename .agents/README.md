@@ -24,6 +24,12 @@ can hold it for everyone it is meant for.
 
 The first two rows hold a rule; the others advise.
 
+The instructions of the `implement` step of the
+[`development` Workflow](../packages/work/README.md#workflows) tell its Worker to read,
+before anything else, the skills of the repository whose description fits its Task and to
+follow them; everything else the Worker was told wins where a skill says otherwise. So a
+skill reaches the Workers it is written for when its description says which Tasks it fits.
+
 ## Skills
 
 - [`project.md`](project.md) is the profile the `test` and `verify` skills read first: this repository's commands, where its tests live and its evidence map.
@@ -53,6 +59,7 @@ repository without a profile, with its offer of `/craft:setup`, and the section
 | Situation | Skill |
 | --- | --- |
 | Coordinating: choosing the Workflow, writing a Task, following a Work, review, repair, merge, handover | [`orchestration`](skills/orchestration/SKILL.md) |
+| Turning what the operator said into a Task; being questioned about an idea before it becomes one | [`intent`](../packages/mcp/skills/intent/SKILL.md), which ships with a release beside `system` |
 | Implementing, fixing, refactoring or building, from the first read to the pull request | [`development`](skills/development/SKILL.md) |
 | Releasing, updating the installed Host or going back | [`release`](skills/release/SKILL.md) |
 | Adding an Account or signing one in again; an Account that shows `signed-out` | [`account-login`](skills/account-login/SKILL.md) |
@@ -62,9 +69,10 @@ repository without a profile, with its offer of `/craft:setup`, and the section
 | About to claim done, passing, merged or booted; trusting a subagent's report | [`verify`](skills/verify/SKILL.md) |
 | A fact about DSH, Cordis, a plugin's shape or a Profile row | [`dsh-doc`](skills/dsh-doc/SKILL.md) |
 | Adding, changing or retiring a Schedule or a Question; changing a cadence | [`schedule-questions`](skills/schedule-questions/SKILL.md) |
+| Reaching another machine of the operator, for Checks or a Host there; taking it away | [`add-machine`](skills/add-machine/SKILL.md) |
 | Something is broken, failing or slow | `mattpocock-skills:diagnosing-bugs`, then [`test`](skills/test/SKILL.md) |
 | A question to answer from sources: another project, a tool, this repository; a research record | [`research`](skills/research/SKILL.md) |
-| Stress-test a plan before building | `mattpocock-skills:grilling` |
+| Stress-test a plan that will not become a Task | `mattpocock-skills:grilling` |
 | Terms, `GLOSSARY.md`, an ADR | `mattpocock-skills:domain-modeling` |
 | A module's interface, a seam, testability | `mattpocock-skills:codebase-design` |
 | Writing a pull request body | `mattpocock-skills:pr` |

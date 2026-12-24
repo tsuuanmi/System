@@ -18,7 +18,8 @@ content-addressed already, and one record per Artifact goes to the storage domai
   again adds an occurrence (which Work and Attempt produced it) to the same record
   instead of making a second Artifact.
 - **Reading.** `readText` returns a part of the text and `next`, the offset of the
-  following part, when there is more. A part never cuts a UTF-8 character.
+  following part, when there is more. A part never cuts a UTF-8 character,
+  and holds at least one, even where that is longer than `maxBytes`.
 - **Removal.** `remove` deletes the bytes for good and keeps the record; reading it is
   then an error that says when and by which rule. Bytes that another kept Artifact has
   stay, and the same text put again is back. DSH's store has no removal, so the two files

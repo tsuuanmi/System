@@ -27,10 +27,10 @@ generated from this table, so the two always offer the same operations. Built on
 | `research.record` | Yes | Writes `findings` and `insights` of a `project`: changes the fields given of a known ID, or adds a whole entry; `handled` marks the results they came from in the same write. All or none. |
 | `research.cleanable` | No | What `research.clean` would remove now, by [rule](../research/README.md#what-cleaning-removes): Artifacts, Works and bytes. |
 | `research.clean` | Yes | The same answer; with `delete` it removes those texts for good, at most `limit` a call, and `left` says how many follow. Refused until the operator's settings allow it, and while a backup runs. |
-| `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, and what became of the due times of each Schedule (`dueTimes`); `since` and `until` (times) bound the period by admission, and nothing is stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, what became of the due times of each Schedule (`dueTimes`), and what each Account lost of each week at its reset (`weeks`, from the kept [quota readings](../work/README.md#quota-readings)); `since` and `until` (times) bound the period by admission, and the report is not stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `worker.list` | No | The Workers ready on the Host: what each offers, what it offers only as a stand-by (`standby`), its `state` (`headroom`, `blind`, `over` the quota ceiling, `signed-out` or `resting` after an overloaded answer), the last Quota reading, and `until` when it is over, resting or signed out and the end is known. |
 | `account.list` | No | The website Accounts of the Host: the `email` the operator declared, the `reportedEmail` the website gives, the `state` (`signed-in`, `signed-out` or `unknown`) and `warnings`. Each website that can say is asked at the call. See [which login an Account holds](../website/README.md#which-login-an-account-holds). |
-| `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. |
+| `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. A part holds at least one whole character. |
 
 No operation asks for a confirmation or an Approval: the Development phase lets a
 client run each one directly
@@ -52,7 +52,8 @@ These rules hold for every operation, through either route.
 The command line converts a value to a number when the schema says so, reads an
 object parameter such as `task` as a YAML map from a file, takes a list with commas
 between its values (`--pulls 12,15`) and `true` or `false` for a boolean, and reads
-any value given as `-` from standard input.
+any value given as `-` from standard input, without its final newline unless it is an
+object.
 
 ### Answers
 
@@ -86,6 +87,22 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 | 3 | Not connected. A Host that stops ends a waiting command this way. |
 | 4 | The Work being waited for failed. |
 | 5 | The limit of a wait passed while the Work still ran. |
+
+### A session on another machine
+
+A request can name the machine it is made for, beside its method and parameters. The
+[submit mode](../mcp/README.md#submit-mode) of the MCP server sends that name; no
+parameter does. For such a request the Host:
+
+- answers only while [its settings](../host/README.md#other-machines) list the name, read
+  at each request;
+- allows `machineOperations`: every operation that changes nothing except `account.list`,
+  and `work.submit`, `todo.add` and `todo.change`;
+- admits a Work only [for an item of the work list and within a limit](../work/README.md#works-from-another-machine).
+
+Anything else is `refused` with the reason. `submittedFrom` in `work.show`, and in
+`running` and `ended.latest` of `status`, is the machine a Work came from; a Work of the
+Host's own machine has none.
 
 ### Lists in pages
 
@@ -215,7 +232,7 @@ those of the file. They submit, stop and publish no Work.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
-| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
+| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A request made for [another machine](#a-session-on-another-machine) has its name in the field `machine`; one that is no text is refused. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 In code an error is an `ApiError` with one of the [codes](#errors); the transport
 raises `not_connected` and `not_answering`.
