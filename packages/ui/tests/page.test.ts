@@ -1499,7 +1499,7 @@ test('Health lists each failed or unpublished Work with its reason, when it bega
   assert.equal(failedPart(html), [
     'Not succeeded since',
     `Retried Failed · shop, ${began(6)}, running again reason 4`,
-    `Twice Failed 2 times · shop, ${began(5)}, failed again reason 5`,
+    `Twice Failed 2 times · shop, ${began(5)} reason 5`,
     `Alone Failed · shop, ${began(3)} reason 7`,
     `<img src=x> Failed · shop, ${began(1)} reason 12`,
     `Sent Not published · shop, ${began(1)} the push was refused`,
@@ -1547,6 +1547,20 @@ test('a success counts as later only when it is not known to be unpublished, and
   assert.equal(homeLine(none()), ', at least 1 has not succeeded since')
 })
 
+test('failed and unpublished Works of the same work are two rows, each with its own count, reason and running Work', async () => {
+  for (const [sent, failed, later] of [[8, 5, ''], [4, 5, ''], [4, 5, ', running again']] as const) {
+    const at = await page(failing([
+      [1, 'succeeded', 'Both', sent], [2, 'failed', 'Both', failed], [3, 'failed', 'Both', 3], ...(later ? [[4, 'running', 'Both', 8]] as Listed[] : []),
+    ], (answer) => {
+      answer.ended.submitted = { succeeded: 0, failed: 2, notPublished: 1 }
+      answer.ended.failures.items = [{ class: 'not-published', reason: 'the push was refused', count: 1, works: { items: [WORK(1)], omitted: 0 } }]
+    }))
+    const rows = [[failed, `Both Failed 2 times · shop, began 0${failed}:00${later} reason 2`], [sent, `Both Not published · shop, began 0${sent}:00${later} the push was refused`]] as const
+    assert.equal(failedPart(at('#health')), ['Not succeeded since', ...[...rows].sort(([a], [b]) => b - a).map(([, row]) => row)].join(' '))
+    assert.equal(homeLine(at()), ', 2 have not succeeded since')
+  }
+})
+
 test('nothing is said of what came after a failed Work that no page holds', async () => {
   const at = await page(failing([[2, 'succeeded', 'Fixed', 8]], (answer) => {
     answer.ended.submitted = { succeeded: 1, failed: 2, notPublished: 0 }
@@ -1577,6 +1591,10 @@ test('Home says at least, and not that all succeeded, while some failed Works ar
   assert.equal(homeLine((await page(failing([[1, 'failed', 'A', 5]], counts)))()), ', at least 1 has not succeeded since')
   assert.equal(homeLine((await page(failing([[2, 'succeeded', 'A', 8], [1, 'failed', 'A', 5]], counts)))()), '')
   assert.equal(homeLine((await page(failing([[2, 'succeeded', 'A', 8], [1, 'failed', 'A', 5]])))()), ', all succeeded since')
+  // Running Works that `status` leaves out may be failed ones of the list, which its count of failed ones then does not hold.
+  const omitted = (answer: any) => { answer.running.omitted = 1 }
+  assert.equal(homeLine((await page(failing([[2, 'succeeded', 'A', 8], [1, 'failed', 'A', 5]], omitted)))()), '')
+  assert.equal(homeLine((await page(failing([[1, 'failed', 'A', 5]], omitted)))()), ', at least 1 has not succeeded since')
 })
 
 test('a reason of a failed Work is text in its row and in the dialog, a Work without a title is its own row, and a Work that left the list is said to have', async () => {

@@ -265,10 +265,10 @@ type Failure = { id: string; status: 'failed' | 'not-published'; title?: string 
 
 /**
  * The failed and unpublished Works of the period: those of `work.list` that began in it, and those `status` names. Works
- * of `work.list` with the same Project, Workflow and title are one row, newest first; a Work without a title, or that no
- * page holds, is a row of its own. A row says what became of the newest of them: a Work of the same three that was
- * admitted after it succeeded, or runs, or else the row has failed more than once. Of a success it is not known whether it
- * was published while `status` counts unpublished Works that are not here.
+ * of `work.list` with the same Project, Workflow and title are one row, newest first, the failed ones apart from the
+ * unpublished; a Work without a title, or that no page holds, is a row of its own. A row says what became of the newest of
+ * them: a Work of the same three that was admitted after it succeeded, or runs. Of a success it is not known whether it was
+ * published while `status` counts unpublished Works that are not here.
  */
 function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answered: boolean) {
   const { since, submitted, schedules, failures, latest } = status.ended
@@ -309,26 +309,26 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
     if (!((newest.succeeded.get(key) ?? '') > one.at!)) return false
     return left.notPublished ? undefined : true
   }
-  const groups = new Map<string, Failure[]>()
+  const groups = new Map<string, { key: string; group: Failure[] }>()
   let open = 0
   let unsure = 0
   for (const one of found.values()) {
     const key = keyOf(one)
-    const group = groups.get(key)
-    if (group) group.push(one)
-    else groups.set(key, [one])
+    const row = groups.get(`${one.status} ${key}`)
+    if (row) row.group.push(one)
+    else groups.set(`${one.status} ${key}`, { key, group: [one] })
     if (one.status !== 'failed' || afterStatus(one)) continue
     const succeeded = succeededAfter(key, one)
     if (succeeded === undefined) unsure++
     else if (!succeeded) open++
   }
   const time = (one: Failure) => one.at ?? one.endedAt ?? ''
-  const rows = [...groups].map(([key, group]) => {
+  const rows = [...groups.values()].map(({ key, group }) => {
     group.sort((a, b) => time(b).localeCompare(time(a)))
     const first = group[0]!
     const after = (map: Map<string, string>) => (map.get(key) ?? '') > (first.at ?? '')
     const succeeded = succeededAfter(key, first)
-    const later = succeeded ? 'succeeded' as const : after(newest.running) ? 'running' as const : group.length > 1 ? 'failed' as const : undefined
+    const later = succeeded ? 'succeeded' as const : after(newest.running) ? 'running' as const : undefined
     return {
       sorted: time(first),
       unsure: succeeded === undefined || undefined,
@@ -337,8 +337,8 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
     }
   }).sort((a, b) => Number(a.later === 'succeeded') - Number(b.later === 'succeeded') || b.sorted.localeCompare(a.sorted))
   // Without `work.list`, what came later is not known. Where `status` leaves running Works out, one of them may be among
-  // those counted here: never more than its count.
-  return { rows: rows.map(({ sorted: _, ...row }) => row), left, open: answered ? Math.min(open, failed) : undefined, unsure }
+  // those counted here: never more than its count, and one of those it counts may be missing here.
+  return { rows: rows.map(({ sorted: _, ...row }) => row), left, open: answered ? Math.min(open, failed) : undefined, unsure: unsure + status.running.omitted }
 }
 
 /**

@@ -523,14 +523,14 @@ test('a Host whose further pages of work.list never answer, or fail, still gives
       ask: async (name, params) => {
         if (name === 'work.list' && (params as { after?: string }).after !== undefined) return further()
         // Slow, and beside the pages: after them it would not be in within the read.
-        if (name === 'work.show') await sleep(1_100)
+        if (name === 'work.show') await sleep(3_300)
         return perform(standIn({ 'work.list': older(PAGED), status: () => status((answer) => { answer.ended.submitted.failed = 5; answer.ended.schedules.failed = 0 }) }), name, params as never)
       },
       close: async () => {},
     })
-    const view = await read(open(), 1_500)
+    const view = await read(open(), 4_500)
     assert.deepEqual([view.failures.rows.map((row) => row.id), view.failures.left.failed, view.tasks.length, view.running[0]!.step], [[ID(31), ID(4)], 3, 1, 'implement'])
-    assert.ok(view.unknown.some((line) => /^work\.list, further pages: (they were not in within 0\.5 s|gone)$/.test(line)), view.unknown.join())
+    assert.ok(view.unknown.some((line) => /^work\.list, further pages: (they were not in within 1\.5 s|gone)$/.test(line)), view.unknown.join())
   }
 })
 
