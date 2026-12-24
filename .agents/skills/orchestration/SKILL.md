@@ -62,10 +62,7 @@ is only read and never merged, and a parked one: a draft listed as parked under
 Taking a parked one up needs a free place.
 
 Before submitting
-a change, name the files it will write and compare them with the changes in flight:
-two that write the same file run one after the other, the second submitted after the
-first is merged. A long document that many changes touch may be shared when each
-writes another section of it.
+a change, follow [Before a Task is submitted](../../../packages/mcp/skills/intent/SKILL.md#before-a-task-is-submitted).
 
 ## 3. Write the Task and submit once
 

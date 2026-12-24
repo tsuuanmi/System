@@ -16,6 +16,8 @@ const PUBLICATIONS = 3
 const ANSWER_LENGTH = 30_000
 /** The longest Task of a repair, in characters: the Host posts it with what the Worker says of the repair, and the git host takes 65536. */
 const REPAIR_LENGTH = 50_000
+/** The longest Task of a change. That of a repair repeats most of it, and has room for a review besides. */
+const CHANGE_LENGTH = 40_000
 const REASON_LENGTH = 1000
 export const cut = (text: string, length = REASON_LENGTH): string => (text.length > length ? `${text.slice(0, Math.max(length - 1, 0)).replace(/[\uD800-\uDBFF]$/, '')}…` : text)
 
@@ -39,7 +41,6 @@ export interface Step {
   unserved?: boolean
   provider?: string | undefined
   text?: string | undefined
-  base?: string | undefined
   candidate?: string | undefined
   /** The commit a review read. */
   head?: string | undefined
@@ -58,7 +59,7 @@ export function stepOf(view: WorkView, text?: string): Step {
   return {
     work: view.id, status: view.status, reason: view.reason, text,
     unserved: view.status === 'failed' && (stopped || ['no-worker', 'attempt-lost'].includes(failureClass(view))),
-    provider: providerOfWork(view), base: view.base?.commit, candidate: view.candidate?.commit, head: view.reviews?.head, published: view.publication?.attempts ?? [],
+    provider: providerOfWork(view), candidate: view.candidate?.commit, head: view.reviews?.head, published: view.publication?.attempts ?? [],
   }
 }
 
@@ -118,25 +119,29 @@ const changeTask = (run: Run, check: string, answer: Answer) => ({
 /** `said` is what the review found, fit to publish. */
 function repairTask(run: Run, check: string, answer: Answer, change: string, review: string, said: string) {
   const { title, constraints } = changeTask(run, check, answer)
-  const holding = (text: string) => ({
+  const holding = (text: string, goal = `Close every important finding of the review ${review}, which the context holds.`) => ({
     title: `Repair: ${title}`,
-    goal: `Close every important finding of the review ${review}, which the context holds.`,
+    goal,
     context: `${origin(run, check, answer)}\n\nThe review:\n\n${text}`,
     constraints,
     repairs: change,
-    acceptance: [REPRODUCED, { id: 'findings-closed', requirement: 'Each important finding of the review is closed, and the evidence says by what.' }],
+    acceptance: [REPRODUCED, { id: 'findings-closed', requirement: 'Each important finding of the review that the context holds is closed, and the evidence says by what.' }],
   })
-  const room = REPAIR_LENGTH - JSON.stringify(holding('')).length
-  if (said.length <= room) return holding(said)
-  const note = `The review is cut here, because it is too long for a comment: Work ${review} holds the whole.\n\n`
-  return holding(note + cut(said, room - note.length))
+  if (said.length <= REPAIR_LENGTH - JSON.stringify(holding('')).length) return holding(said)
+  // Its findings can stand anywhere, and its last line counts them.
+  const goal = `Close every important finding of the review ${review} that the context shows. It holds the beginning and the end of that review: its middle is left out, and its last line says how many important findings it names.`
+  const note = (count: number) => `\n\n[${count} characters of the middle are left out here, because the review is too long for a comment: Work ${review} holds the whole.]\n\n`
+  const half = Math.floor((REPAIR_LENGTH - JSON.stringify(holding(note(said.length), goal)).length) / 2)
+  const first = said.slice(0, half).replace(/[\uD800-\uDBFF]$/, '')
+  const last = said.slice(-half).replace(/^[\uDC00-\uDFFF]/, '')
+  return holding(first + note(said.length - first.length - last.length) + last, goal)
 }
 
 type Request = Pick<Params<'work.submit'>, 'workflow' | 'task' | 'tier'>
 export type Move =
   | { kind: 'wait'; reason?: string }
-  /** `expected` or `made` is what is judged before the Work is submitted. */
-  | { kind: 'submit'; step: StepName; request: Request; expected?: string[]; made?: { from: string; to: string } }
+  /** What is judged before the Work is submitted: the files that are `expected`, or the whole change of the commit `made`. */
+  | { kind: 'submit'; step: StepName; request: Request; expected?: string[]; made?: string }
   | { kind: 'publish'; work: string; reason: string }
   | { kind: 'ready' }
   | { kind: 'stop'; reason: string }
@@ -182,6 +187,8 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
   const wrong = taskErrors(task, workflows.development!.task)
   if (wrong.length) return stop(`the answer of the check ${check.work} cannot be read: its Task does not fit development: ${wrong.join('; ')}`)
   const change = ask('change', { request: { workflow: 'development', tier: 'frontier', task }, expected: answer.files })
+  const { length } = JSON.stringify(task)
+  if ('kind' in change && change.kind === 'submit' && length > CHANGE_LENGTH) return stop(`the Task of the change that the check ${check.work} wrote has ${length} characters once it is fit to publish, and at most ${CHANGE_LENGTH} are submitted`)
   if ('kind' in change) return change
 
   let newest = change
@@ -196,7 +203,7 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
     }
     const review: Step | Move = ask('review', {
       request: { workflow: 'review', task: { title: `Review: ${task.title}`, reviews: change.work, ...(earlier && { context: earlier }) } },
-      made: { from: change.base!, to: newest.candidate! },
+      made: newest.candidate!,
     })
     if ('kind' in review) return review
     if (review.head !== newest.candidate) return stop(`the review ${review.work} read ${review.head}, which is not the change of Work ${newest.work}: something else changed the branch`)
@@ -206,7 +213,7 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
     if (evidence.kinds !== 'none') return stop(`the review ${review.work} names what the operator is always asked about: ${evidence.kinds}`)
     if (!evidence.important) return { kind: 'ready' }
     if (repairs === REPAIRS) return stop(`the review ${review.work} names ${evidence.important} important finding(s) after ${REPAIRS} repairs, and a run has no third`)
-    const said = clean(review.work, review.text!)
+    const said = clean(review.work, review.text!.trimEnd())
     const repair = ask('repair', { request: { workflow: 'development', tier: 'frontier', task: repairTask(run, work, safe, change.work, review.work, said) } })
     if ('kind' in repair) return repair
     earlier = `The last reviewed head is ${review.head}. The review of it, Work ${review.work}, said:\n\n${said}`

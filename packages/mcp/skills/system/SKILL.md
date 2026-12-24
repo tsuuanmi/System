@@ -65,7 +65,7 @@ What must stay on the machine is read on the machine, and the question is asked 
 
 The Worker does not see this conversation. Before you write, read `docs/operations/work-and-clients.md`, "Write a
 Task" and "The fields of each Workflow". A Task that comes from the operator's own words goes through the skill
-`intent` first (`packages/mcp/skills/intent/SKILL.md`).
+`intent` first (`packages/mcp/skills/intent/SKILL.md`). Every change meets its section "Before a Task is submitted".
 
 ## Submit once, then follow the ID
 
