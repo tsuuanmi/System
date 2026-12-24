@@ -36,8 +36,8 @@ holds the target package layout; rows marked deferred are not part of it.
 | Component or role | Candidate package or placement | Extension and authority |
 | --- | --- | --- |
 | Client operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
-| MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Client adapters that offer the same operations; clients cannot grant Approval. The command line still works when MCP is unavailable. |
-| A dashboard that only reads System | [`ui`](../../packages/ui/README.md) | A client that serves one page on the machine it runs on. It reads the Host over its socket, or through a command that speaks MCP, and changes nothing in System. |
+| MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Client adapters that offer the same operations; none of those operations grants or records an Approval. A client grants none of its own ([who may](#who-may-grant-an-approval)). The command line still works when MCP is unavailable. |
+| A dashboard that only reads System | [`ui`](../../packages/ui/README.md) | A client that serves one page on the machine it runs on. It reads the Host over its socket, or through a command that speaks MCP, and changes nothing in System. Its separate [command](../../packages/ui/README.md#merge-what-the-operator-approved) runs on the Host's machine and merges a pull request into `dev` at the head the Operator approved. |
 | Results of research Topics in private repositories | [`reports`](../../packages/reports/README.md) | A client for a timer. It writes with the operator's own `gh` login to the repositories the operator lists, never to a public one, and merges nothing. |
 | Whether a pull request meets the merge rule | [`gate`](../../packages/gate/README.md) | A client a Coordinator runs. It reads GitHub, git and the Host, writes to none of them and merges nothing. |
 | Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown, and the install in the Host home with its update. Composition root initially lives here; no second Work controller. |
@@ -51,6 +51,22 @@ holds the target package layout; rows marked deferred are not part of it.
 | Workflow definitions | Versioned YAML files, validated before `work` pins them; eight bundled: `development`, `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
 | Research results and cleaning | [`research`](../../packages/research/README.md), the `research` row | Keeps the fields and marks of research results beside the Works and the findings and insights sorted from them, and removes raw text by the operator's limits. The Work Ledger and the final texts stay the evidence. |
 | Scheduled submission | [`schedule`](../../packages/schedule/README.md), the `schedule` row | The Host fires declared Schedules through Work admission, asks systemd for the next calendar elapse, catches up once and retries a failed Question once. No planner, queue or ledger is added. |
+
+## Who may grant an Approval
+
+Only the Operator grants an Approval. A Coordinator, a Worker, a Schedule and a client
+grant none for the Operator; a client can at most carry the Operator's to where it is used.
+
+| What is approved | How the Operator approves | Who acts on it |
+| --- | --- | --- |
+| A merge into `dev`, or a batch of them | An answer to a Coordinator, or a standing rule given beforehand, [recorded](../operations/work-and-clients.md#record-an-operators-answer) | The Coordinator |
+| A merge into `dev` of exactly the head shown | On the dashboard. The button is not there yet; the [command](../../packages/ui/README.md#merge-what-the-operator-approved) it is to call is | That command |
+| A release, or a step on the installed Host | An answer to a Coordinator | The Coordinator, or the Operator |
+
+Nothing enforces this in the [Development phase](#profile-and-the-development-phase): the
+command does not know who runs it, and a process with the Operator's access on the Host's
+machine could run it, or `gh`. That only the Operator's own Tailscale login can approve on
+the dashboard is for the button to hold.
 
 ## Composition and lifecycle
 

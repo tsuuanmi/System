@@ -4,7 +4,7 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  * sandbox, and returns what it changed as one commit.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -13,7 +13,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { checkCeilings, accountDirectory, clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { checkCeilings, accountDirectory, clip, finalResult, FINAL_RESULT_SCHEMA, gitMounts, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -121,11 +121,34 @@ export interface Deps extends Machine {
 /** A path as a permission rule: `//` is the start of the absolute path in the CLI's rule syntax. */
 const rules = (tool: 'Read' | 'Edit', path: string) => [`${tool}(/${path})`, `${tool}(/${path}/**)`]
 
+/** More than any settings file of a repository holds. */
+const SETTINGS_BYTES = 1024 * 1024
+
 /**
- * The CLI lets a Worker write the git directory of the repository its worktree belongs to, so that `git commit` works in a
- * linked worktree; that includes refs, HEAD, config and hooks of the operator's repository. Those that exist are denied
- * again. Only existing ones: a denied path that does not exist is mounted as an unreadable placeholder and breaks git. Objects
- * stay writable, a known limit (README).
+ * What takes back settings of the worktree's repository that name a program: the CLI runs it itself, outside the sandbox of
+ * its commands. Those taken back are its hooks, its `apiKeyHelper`, and its `env`, which the CLI takes for its own, also for
+ * the shell around the sandbox: each variable gets the value it has without them. They are the ones that were tried, not all
+ * there may be (README, "Project settings"). The CLI lets the settings of the run win, and
+ * does not let the repository's loosen the sandbox. A file that cannot be read here throws, because the CLI may read it.
+ */
+function withoutPrograms(worktree: string, env: Record<string, string>) {
+  const file = join(worktree, '.claude', 'settings.json')
+  let named: string[] = []
+  try {
+    const found = statSync(file, { throwIfNoEntry: false })
+    if (found) {
+      if (!found.isFile() || found.size > SETTINGS_BYTES) throw new Error(`it is not a file of at most ${SETTINGS_BYTES} bytes`)
+      named = Object.keys(z.looseObject({ env: z.looseObject({}).optional() }).parse(JSON.parse(readFileSync(file, 'utf8'))).env ?? {})
+    }
+  } catch (error) {
+    throw new Error(`the .claude/settings.json of the worktree cannot be read, so what it names cannot be kept from running outside the sandbox: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  return { disableAllHooks: true, apiKeyHelper: '', env: Object.fromEntries(named.map((name) => [name, env[name] ?? ''])) }
+}
+
+/**
+ * On macOS, which has no mounts for `gitMounts`: the parts of the repository's git directory that exist and would change the
+ * operator's repository. The CLI opens the directory to its commands, so that a worktree can commit, and these are denied again.
  */
 async function gitGuards(repository: string): Promise<string[]> {
   const common = (await git(repository, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim()
@@ -219,8 +242,8 @@ const PROXY_SOCKETS = ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock']
  * The CLI's per-run settings. Always: the Read and Edit tools are refused the Host home and any `denyRead`, and there is no
  * push, stash or GitHub CLI. With `sandbox` on, the CLI's own sandbox is on and required for every command: the same reads
  * refused, writes in the worktree and `allowWrite` only, no network but `allowedDomains`, and `denyWrite` takes back the
- * parts of the repository's git directory that would change the operator's repository (see `gitGuards`) and the directory that
- * all sessions share, where a command could reach it (see `sharedGuard`). On Linux the CLI refuses every Unix socket or none, so
+ * directory that all sessions share, where a command could reach it (see `sharedGuard`). The CLI opens the repository's git
+ * directory by itself, so that a worktree can commit; `gitMounts` guards that around the CLI. On Linux the CLI refuses every Unix socket or none, so
  * `allowLocalSockets` opens all and hides the directories that hold the machine's; the worktree and the temporary directory of
  * the Attempt stay open inside a hidden `/tmp`. On macOS every socket is refused, the machine's loopback ports too. With the sandbox off, a command the Worker runs has the operator's own access.
  */
@@ -619,8 +642,15 @@ async function turnOf(
     login.CLAUDE_ENV_FILE = join(dir, 'env.sh')
     writeFileSync(login.CLAUDE_ENV_FILE, commandEnv.join(''), { mode: 0o600 })
   }
-  const denyWrite = config.sandbox ? [...(request.base === undefined ? [] : await gitGuards(request.base.repository)), ...sharedGuard(config, onMac)] : []
-  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, denyWrite, onMac, account?.sessionDays), null, 2)}\n`, { mode: 0o600 })
+  const mounts = config.sandbox && !onMac && request.base !== undefined ? await gitMounts(request.base.repository, worktree) : []
+  const guards = onMac && request.base !== undefined ? await gitGuards(request.base.repository) : []
+  const env = { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }
+  const settings = {
+    ...settingsFor(config, worktree, denied, config.sandbox ? [...guards, ...sharedGuard(config, onMac)] : [], onMac, account?.sessionDays),
+    // The file is in view of the commands, so the token is not written there.
+    ...(config.sandbox ? withoutPrograms(worktree, { ...env, CLAUDE_CODE_OAUTH_TOKEN: '' }) : {}),
+  }
+  writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 })
   // Not recursive, so that it throws for a directory or a link that is there already.
   if (temporary !== undefined) mkdirSync(temporary, { mode: 0o700 })
   const started = Date.now()
@@ -630,9 +660,10 @@ async function turnOf(
     handle = spawn(deps.subprocess, {
       argv: argvFor(config.command, model, settingsFile, session, request.produces),
       cwd: worktree,
-      env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
+      env,
       stdin: text,
       signal,
+      mounts,
       profile: config.sandbox ? 'none' : 'signals',
       namespace: deps.namespace,
     })

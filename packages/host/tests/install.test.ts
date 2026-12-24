@@ -29,7 +29,9 @@ function machine(t: TestContext, { node = true, at = '' } = {}) {
   const origin = join(dir, 'origin')
   const bin = join(dir, 'bin')
   const calls = join(dir, 'calls.log')
-  for (const path of [user, origin, bin]) mkdirSync(path)
+  // An update removes old trials from the temporary directory, so each test has its own.
+  const tmp = join(dir, 'tmp')
+  for (const path of [user, origin, bin, tmp]) mkdirSync(path)
   git(origin, 'init', '--quiet', '--initial-branch=main')
   const first = commit(origin)
   writeFileSync(join(user, '.gitconfig'), `[url "file://${origin}"]\n\tinsteadOf = https://github.com/tsuuanmi/System.git\n`)
@@ -52,6 +54,7 @@ function machine(t: TestContext, { node = true, at = '' } = {}) {
   const src = resolve(import.meta.dirname, '..', 'src')
   const env: Record<string, string> = {
     HOME: user,
+    TMPDIR: tmp,
     PATH: `${bin}:${fixtures}:/usr/bin:/bin`,
     FAKE_SOCKET_MODULE: resolve(src, '..', '..', 'api', 'src', 'socket.ts'),
     FAKE_HOST_SRC: src,

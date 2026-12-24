@@ -2,7 +2,7 @@
 
 Recorded Tasks, each with the commit it started from, that a Coordinator runs again as a [Replay](../../GLOSSARY.md): a Work that is never published and is counted apart, by label, in `system work report`. A replay serves the three uses the [Plan](../../PLAN.md) names:
 
-- **Rehearse a release**: a Host booted from the commit to release carries an entry, as one way to [rehearse it](../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine).
+- **Rehearse a release**: a Host booted from the commit to release, on a home of its own, carries an entry. Its settings must approve a checkout of this repository: the `host scratch` of [the rehearsal](../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine) approves only the repository it made and refuses an entry.
 - **Compare** when a Worker's instructions or model change: the same entries under two labels, side by side in `replays`.
 - **[Matched tasks](#measure-the-benefit)** for checkpoint 3 of the Plan.
 
@@ -21,6 +21,8 @@ Submit one entry as a replay, from a checkout of the repository the Host approve
 ```sh
 system work submit --workflow development --repository <repository> --ref <base commit> --replay <label> --task - < .agents/replay/<entry>.yml
 ```
+
+`system` asks the installed Host. For a Host on another home, put `SYSTEM_HOME=<home> pnpm --silent system`, run from the checkout, in place of `system`, here and below.
 
 Read the report, and compare labels in its `replays`:
 

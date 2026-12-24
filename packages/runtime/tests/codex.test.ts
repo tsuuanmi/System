@@ -327,8 +327,10 @@ test('on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
     assert.equal(result.status, 'succeeded', result.reason)
     return JSON.parse(readFileSync(out, 'utf8'))
   }
+  // The mounts of Linux would make a directory for the files of Git LFS.
+  git(repo, 'config', 'filter.lfs.clean', 'cat')
   const { argv, cwd, env } = await run({ sandbox: true, denyRead: [linked] })
-  assert.equal(confined(), 0)
+  assert.deepEqual([confined(), existsSync(join(repo, '.git', 'lfs'))], [0, false], 'no mount is asked for')
   assert.equal(argv.includes('-s'), false, 'a sandbox mode would win over the profile')
   const [selected, profile, ...rest] = overrides(argv)
   assert.deepEqual([selected, rest], ['default_permissions="system"', [`shell_environment_policy.set={HOME="${commandHome}"}`]])
