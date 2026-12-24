@@ -1308,7 +1308,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
     return { asked: asked - before, worker, state, until }
   }
   const nextWeek = '2026-12-28T00:00:00.000Z'
-  const over = { quota: reading(90, nextWeek) }
+  const over = { get quota() { return reading(90, nextWeek) } }
   answer = over
   minutes(10)
   assert.deepEqual(await routed(), { asked: 1, worker: 'fake/2', state: 'over', until: nextWeek })
@@ -1835,7 +1835,7 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
 test('failures in a row rest an Account 10 minutes, twice as long each time up to 160, whatever the reason, and an end the service named, a reading with room or a new login ends that sooner', { timeout: 300_000 }, async (t) => {
   await ctx.fiber.dispose()
   await start(4)
-  let ends: ((result: Partial<WorkerResult>) => void)[] = []
+  const ends: ((result: Partial<WorkerResult>) => void)[] = []
   // A failed assertion must not leave the Host waiting for the Attempts that are still open.
   t.after(async () => { ends.forEach((done) => done({})); await ctx.fiber.dispose(); await start() })
   unregister.worker()
@@ -1896,15 +1896,15 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   remove = add('beside/1', { concurrency: 5 })
   /** Start `count` Attempts of one Account at once. The function given back ends one of them and says how the Account is marked. */
   const together = async (ref: string, count: number) => {
-    ends = []
+    const first = ends.length
     behave.worker = (request, by) => by !== ref ? succeed(request, by) : new Promise((done) => ends.push((result) => done(result.status === 'succeeded' ? succeed(request, by).then((well) => ({ ...well, ...result })) : { status: 'failed', reason: 'as told', ...result })))
     const works: string[] = []
     for (let n = 1; n <= count; n++) {
       works.push((await submit()).work)
-      await until(() => ends.length === n)
+      await until(() => ends.length === first + n)
     }
     return async (n: number, result: Partial<WorkerResult>) => {
-      ends[n]!(result)
+      ends[first + n]!(result)
       await finished(works[n]!)
       return marked(ref)
     }
@@ -1984,6 +1984,121 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   minutes(31)
   assert.deepEqual([await step('asked/1'), asked], [[false, 'signed-out', 129], 0], 'a question cannot renew a login')
   remove()
+
+  // Attempts that bring no reading leave what is known as old as it is: an Account that is never idle is asked again too.
+  asked = 0
+  answer = { quota: reading(40, 300) }
+  remove = add('busy/1', { concurrency: 2, quota: async () => (asked++, answer) })
+  end = await together('busy/1', 1)
+  minutes(6)
+  const overlapping = await together('busy/1', 1)
+  await end(0, { status: 'succeeded' })
+  minutes(3)
+  end = await together('busy/1', 1)
+  await overlapping(0, { unavailable: 'too-long' })
+  assert.equal(asked, 1)
+  answer = { quota: reading(90, 300) }
+  minutes(1)
+  assert.deepEqual([await step('busy/1'), asked], [[false, 'over', 299], 2], 'asked ten minutes after the first answer, and over the ceiling')
+  assert.deepEqual(await end(0, { status: 'succeeded' }), ['over', 299])
+  remove()
+
+  // Of two readings the one taken last routes, whichever Attempt ends last; the history has both.
+  const weekly = (percentUsed: number, resetsIn: number) => ({ observedAt: reading(0).observedAt, windows: { seven_day: reading(percentUsed, resetsIn).windows.five_hour } })
+  remove = add('newest/1', { concurrency: 2 })
+  end = await together('newest/1', 2)
+  const lower = weekly(30, 100)
+  minutes(1)
+  assert.deepEqual(await end(0, { status: 'succeeded', quota: weekly(95, 300) }), ['over', 300])
+  assert.deepEqual(await end(1, { status: 'succeeded', quota: lower }), ['over', 300])
+  minutes(300)
+  assert.deepEqual((await work.report({})).weeks!.filter(({ account }) => account === 'newest/1').map(({ percentUsed }) => percentUsed), [30, 95])
+  // A failure that names a return says more than a newer reading with room, though its own reading is dated earlier.
+  end = await together('newest/1', 2)
+  const full = reading(100, 200)
+  minutes(1)
+  assert.deepEqual(await end(0, { status: 'succeeded', quota: reading(30, 300) }), ['headroom'])
+  assert.deepEqual(await end(1, { unavailable: 'quota', quota: full }), ['over', 199])
+  minutes(199)
+  // Of two that name a return the newer one counts, also when the older comes with the failure.
+  end = await together('newest/1', 2)
+  const sooner = reading(100, 200)
+  minutes(1)
+  assert.deepEqual(await end(0, { status: 'succeeded', quota: reading(95, 300) }), ['over', 300])
+  assert.deepEqual(await end(1, { unavailable: 'quota', quota: sooner }), ['over', 300])
+  minutes(300)
+  // Nor does a reading between that date and the failure end the return.
+  end = await together('newest/1', 2)
+  const dated = reading(100, 200)
+  minutes(1)
+  const between = reading(5, 300)
+  minutes(1)
+  assert.deepEqual(await end(0, { unavailable: 'quota', quota: dated }), ['over', 198])
+  assert.deepEqual(await end(1, { status: 'succeeded', quota: between }), ['over', 198])
+  remove()
+
+  // An answer counts from when it was given, whatever time it names, so the next question is ten minutes later.
+  const timed = (observedAt: string) => ({ quota: { ...reading(20, 300), observedAt } })
+  const hours = (count: number) => new Date(Date.now() + count * 60 * 60_000).toISOString()
+  for (const observedAt of [hours(-1), '']) {
+    asked = 0
+    answer = timed(observedAt)
+    remove = add('dated/1', { quota: async () => (asked++, answer) })
+    // The Attempts bring a reading as old as they are, and none.
+    for (const result of [{}, { status: 'succeeded' as const, ...timed(hours(-0.5)) }, {}]) {
+      end = await together('dated/1', 1)
+      await end(0, { status: 'succeeded', ...result })
+      minutes(3)
+    }
+    assert.equal(asked, 1, `asked once in nine minutes: ${observedAt}`)
+    minutes(1)
+    await step('dated/1')
+    assert.equal(asked, 2, `asked again after ten: ${observedAt}`)
+    remove()
+  }
+  // The reading of an Attempt is as old as the time it names: without one as old as the Attempt, and never of later than now.
+  for (const [observedAt, wait] of [[hours(0), 0], ['', 0], [hours(9), 10]] as const) {
+    asked = 0
+    answer = {}
+    remove = add('aged/1', { quota: async () => (asked++, answer) })
+    end = await together('aged/1', 1)
+    minutes(11)
+    await end(0, { status: 'succeeded', ...timed(observedAt) })
+    if (wait > 0) {
+      await step('aged/1')
+      assert.equal(asked, 1, 'a reading of now is fresh')
+    }
+    minutes(wait)
+    await step('aged/1')
+    assert.equal(asked, 2, `asked again: ${observedAt}`)
+    remove()
+  }
+  // A question without an answer makes the reading that is known no newer: one taken since then replaces it.
+  answer = { quota: reading(5, 300) }
+  remove = add('silent/1', { concurrency: 2, quota: async () => answer })
+  end = await together('silent/1', 1)
+  minutes(1)
+  const since = reading(90, 300)
+  minutes(9)
+  answer = {}
+  await step('silent/1')
+  assert.deepEqual(await end(0, { status: 'succeeded', quota: since }), ['over', 291])
+  remove()
+  // What ends a rest early is no reason to ask again within the ten minutes.
+  for (const [unavailable, state] of [['quota', 'headroom'], ['signed-out', 'blind']] as const) {
+    asked = 0
+    answer = unavailable === 'quota' ? {} : { quota: reading(5, 300) }
+    remove = add('ended/1', { concurrency: 2, quota: async () => (asked++, answer) })
+    end = await together('ended/1', 2)
+    minutes(1)
+    await end(0, { unavailable })
+    minutes(1)
+    const taken = reading(5, 300)
+    minutes(1)
+    assert.deepEqual(await end(1, { status: 'succeeded', ...(unavailable === 'quota' ? { quota: taken } : {}) }), [state])
+    assert.deepEqual([await step('ended/1'), asked], [[true, state], 1])
+    remove()
+  }
 
   // The own ceiling of an Account decides when it is over, how soon it is asked again, which window its rest lasts to and
   // what the reason and the list say; another Account keeps the ceiling of the row.
