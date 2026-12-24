@@ -394,7 +394,8 @@ session or an emptied environment.
 - The inside part runs the command under `sandbox-exec`, with a profile that lets it
   signal its own children and nothing else. The caller names the profile (`Profile` in
   `work/src/processes.ts`): `signals`, this one, is the default, and `none` starts the
-  command without `sandbox-exec`, for a CLI with [its own sandbox on](#the-sandbox-on-macos).
+  command without `sandbox-exec`, for a CLI with [its own sandbox on](#the-sandbox-on-macos). `{ rules }` adds the caller's
+  own rules to those of `signals`, for a [contained Check](../verification/README.md#the-containment-on-macos).
   **A command sees every process of the machine**,
   so process IDs do not repeat there.
 - **A command can read the environment of the Host user's other processes** (`ps -E`, or

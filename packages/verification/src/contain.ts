@@ -1,8 +1,9 @@
 /**
- * The containment of a Check: the bubblewrap command line for a policy, and a trial run of it. The argument list is
- * built directly, so the policy is one function and can be shown and tested alone.
+ * The containment of a Check: for a policy, the bubblewrap command line (`containArgs`) or the rules of a `sandbox-exec`
+ * profile on macOS (`containRules`), and a trial run. Each is built directly, so the policy is one function and can be
+ * shown and tested alone.
  *
- * The filesystem is read-only everywhere, `/tmp` and `/var/tmp` are private, each hidden root is an empty tmpfs, and what
+ * Under bubblewrap the filesystem is read-only everywhere, `/tmp` and `/var/tmp` are private, each hidden root is an empty tmpfs, and what
  * must stay visible is bound back after the hiding (bubblewrap applies its options in order, so a later bind goes over an
  * earlier mount). A read-only bind does not stop a connection to a Unix socket, so only the system directories are left in
  * view, and a directory in view that holds a listening socket is put together again without it, or refused. Written for
@@ -11,14 +12,22 @@
 import { isUtf8 } from 'node:buffer'
 import { execFile } from 'node:child_process'
 import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs'
-import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 /** The directories of the root that hold the installed system. They stay in view. */
 const SYSTEM = ['/bin', '/etc', '/lib', '/lib32', '/lib64', '/libx32', '/sbin', '/sys', '/usr']
+const SYSTEM_MACOS = ['/Applications', '/Library', '/System', '/bin', '/dev', '/opt', '/private', '/sbin', '/usr']
 /** Mounted fresh by `containArgs`. */
 const FRESH = ['/dev', '/proc', '/tmp']
 
 const rootDirectories = (): string[] => readdirSync('/', { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => `/${entry.name}`)
+
+/**
+ * The same for macOS, with the temporary directories in `/private`, which all programs share. The last is the volume of
+ * all data under its second name: the kernel names a file by the first, `/Users/...`, and this holds should it not.
+ */
+export const dataRootsMacos = (): string[] =>
+  [...rootDirectories().filter((path) => !SYSTEM_MACOS.includes(path)), '/private/tmp', '/private/var/tmp', '/private/var/folders', '/System/Volumes/Data']
 
 /** Every other directory of the root, to be hidden: services keep their sockets in them, and the machine's users their data. */
 export const dataRoots = (): string[] => rootDirectories().filter((path) => !SYSTEM.includes(path) && !FRESH.includes(path))
@@ -32,13 +41,13 @@ export class ContainmentError extends Error {
 }
 
 export interface Policy {
-  /** Each is replaced by an empty tmpfs. */
+  /** Each is replaced by an empty tmpfs; on macOS, refused. */
   hidden: readonly string[]
-  /** Bound read-only after the hiding. A socket named here is open; one in a directory named here is not. */
+  /** Bound read-only after the hiding, on macOS allowed. A socket named here is open; one in a directory named here is not. */
   readable: readonly string[]
   /** Bound read-write after the hiding, with every socket in it. */
   writable: readonly string[]
-  /** False gives the command a network namespace of its own, with no interface. */
+  /** False gives the command a network namespace of its own, with no interface; on macOS every connection is refused. */
   network: boolean
   /** The command's working directory. */
   cwd: string
@@ -155,6 +164,62 @@ export function containArgs(policy: Policy): string[] {
   ]
 }
 
+/** What a program writes to in `/dev` without a terminal. */
+const DEVICES = ['(literal "/dev/null")', '(literal "/dev/zero")', '(literal "/dev/dtracehelper")', '(subpath "/dev/fd")']
+const quoted = (path: string): string => `"${path.replace(/["\\]/g, '\\$&')}"`
+const subpath = (path: string): string => `(subpath ${quoted(path)})`
+
+/**
+ * The rules of `policy` for a `sandbox-exec` profile that allows everything before them: the last rule that matches wins.
+ * The kernel compares real paths, so every path is resolved here, to its own upper and lower case too, and one that is to
+ * be opened and is not there is a ContainmentError. Of two paths the longer one comes later, so what is hidden in an
+ * opened directory stays hidden; a path named both ways is open.
+ */
+export function containRules(policy: Policy): string {
+  const opened = (path: string): string => {
+    try {
+      return realpathSync.native(path)
+    } catch (error) {
+      throw new ContainmentError(`containment is not available: ${path} cannot be opened to the Check (${(error as Error).message}); the Check was not run`)
+    }
+  }
+  const hidden = policy.hidden.map((path) => {
+    try {
+      return realpathSync.native(path)
+    } catch {
+      return path
+    }
+  })
+  const readable = policy.readable.map(opened)
+  const writable = policy.writable.map(opened)
+  const sockets = [...readable.filter(isSocket), ...(policy.network ? ['/private/var/run/mDNSResponder'] : [])]
+  // What leads to an opened path, under the name it was given too: a program that resolves a path looks at each part of it.
+  const leading = new Set([...policy.readable, ...policy.writable].flatMap((path) => [resolve(path), opened(path)]).flatMap((path) => {
+    const parts = [path]
+    while (parts.at(-1) !== '/') parts.push(dirname(parts.at(-1)!))
+    return parts
+  }))
+  const paths = [
+    ...hidden.map((path) => ({ path, rule: `(deny file* process-exec* ${subpath(path)})` })),
+    ...readable.map((path) => ({ path, rule: `(allow file-read* file-map-executable process-exec* ${subpath(path)})` })),
+    ...writable.map((path) => ({ path, rule: `(allow file* process-exec* ${subpath(path)})` })),
+  ]
+  return [
+    // A hard link would give a file that is only read a second name that is written.
+    '(deny file-write* file-link)',
+    `(allow file-write* ${DEVICES.join(' ')})`,
+    // The terminals of the user's other sessions.
+    '(deny file-read* (regex #"^/dev/ttys"))',
+    ...paths.sort((a, b) => a.path.length - b.path.length).map(({ rule }) => rule),
+    `(allow file-read-metadata ${[...leading].map((path) => `(literal ${quoted(path)})`).join(' ')})`,
+    policy.network ? '(deny network-outbound (remote unix-socket))' : '(deny network*)',
+    ...[...writable, ...sockets].map((path) => `(allow network-outbound (remote unix-socket ${subpath(path)}))`),
+    ...writable.map((path) => `(allow network-bind (local unix-socket ${subpath(path)}))`),
+    // Another program would act for the Check, outside these rules; and top, which a job runs outside its sandbox, writes a file.
+    '(deny lsopen)(deny appleevent-send)(deny process-exec (literal "/usr/bin/top"))',
+  ].join('')
+}
+
 /** What of a tool's own directory comes back with its `bin`. Its settings and login files (`~/.cargo/credentials.toml`) lie beside these. */
 const INSTALLED = ['bin', 'lib', 'lib64', 'libexec']
 
@@ -195,15 +260,15 @@ export function resolveBwrap(bwrap: string): string {
 }
 
 /**
- * Run `/bin/true` under the policy. The Check runs only when this succeeds: the same arguments prove that every path
- * can be bound and that unprivileged user namespaces work. A failure never falls back to running unconfined.
+ * Run a command that does nothing under the policy; `what` names the containment in the reason. The Check runs only when
+ * this succeeds: the same arguments prove, on Linux, that every path can be bound and that unprivileged user namespaces
+ * work, and on macOS that the profile can be applied. A failure never falls back to running unconfined.
  */
-export async function probe(bwrap: string, args: readonly string[], env: Record<string, string> = {}): Promise<void> {
-  const executable = resolveBwrap(bwrap)
+export async function probe(what: string, [file, ...args]: readonly string[], env: Record<string, string | undefined> = {}, cwd?: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    execFile(executable, [...args, '/bin/true'], { env, timeout: 30_000, killSignal: 'SIGKILL' }, (error, _stdout, stderr) => {
+    execFile(file!, args, { env, cwd, timeout: 30_000, killSignal: 'SIGKILL' }, (error, _stdout, stderr) => {
       if (!error) return resolve()
-      reject(new ContainmentError(`containment is not available: a trial run of ${bwrap} failed (${stderr.trim() || error.message}); the Check was not run`))
+      reject(new ContainmentError(`containment is not available: a trial run of ${what} failed (${stderr.trim() || error.message}); the Check was not run`))
     })
   })
 }
