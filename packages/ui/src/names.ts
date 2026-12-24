@@ -1,0 +1,126 @@
+/**
+ * The operator's names file: the label, the email and the limit resets of Accounts, by ref. It is only read. A reason
+ * for refusing it names a place in the file and repeats nothing the file holds, because the page shows it.
+ */
+import { constants } from 'node:fs'
+import { open } from 'node:fs/promises'
+
+export interface Named {
+  label?: string
+  email?: string
+  /** Free limit resets; `until` is when one expires, as `toISOString` writes it. */
+  resets?: { name?: string; until?: string }[]
+}
+
+export type Names = { result: Map<string, Named> } | { failed: string }
+
+/** A larger file is refused: parsing it holds the server. */
+const MOST_BYTES = 1024 * 1024
+/** With `Z` or an offset: without one a time means another on another machine. */
+const TIME = /^(\d{4}-\d\d-\d\d)T([01]\d|2[0-3]):\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/
+const MOST_RESETS = 20
+const MOST_LABEL = 40
+/** What a page draws as nothing: controls, format and filler characters, and the empty Braille pattern. */
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu
+/** The form of a ref, `name/number`. */
+const REF = /^[\w-]+\/\d+$/
+
+export async function readNames(path: string): Promise<Names> {
+  try {
+    return { result: namesIn(await textOf(path)) }
+  } catch (error) {
+    return { failed: (error as Error).message }
+  }
+}
+
+async function textOf(path: string): Promise<string> {
+  // Without O_NONBLOCK, opening a pipe waits for a writer.
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(({ code }: NodeJS.ErrnoException) => {
+    throw new Error(code === 'ENOENT' ? 'there is no such file' : `the file cannot be opened (${code})`)
+  })
+  try {
+    const stat = await file.stat()
+    must(stat.isFile(), 'it is not a file')
+    must(stat.size <= MOST_BYTES, 'it is over 1 MiB')
+    return await file.readFile('utf8')
+  } finally {
+    await file.close()
+  }
+}
+
+function must(holds: boolean, otherwise: string): asserts holds {
+  if (!holds) throw new Error(otherwise)
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const only = (value: object, fields: string[]) => Object.keys(value).every((key) => fields.includes(key))
+
+function namesIn(text: string): Map<string, Named> {
+  let file: unknown
+  try {
+    file = JSON.parse(text)
+  } catch {
+    // The parser's own message quotes the file.
+    throw new Error('it is not JSON')
+  }
+  must(isObject(file), 'it is not an object')
+  const labels = new Set<string>()
+  return new Map(Object.entries(file).map(([ref, entry], n) => {
+    const at = `entry ${n + 1}`
+    const named = namedIn(entry, at)
+    if (named.label !== undefined) {
+      const seen = seenAs(named.label)
+      must(!REF.test(seen) || seen === ref, `${at}: label has the form of the ref of another Account`)
+      must(!labels.has(seen), `${at}: label is also that of another entry`)
+      labels.add(seen)
+    }
+    return [ref, named]
+  }))
+}
+
+function namedIn(entry: unknown, at: string): Named {
+  must(isObject(entry), `${at} is not an object`)
+  must(only(entry, ['label', 'email', 'resets']), `${at} has a field that is not label, email or resets`)
+  const { label, email, resets } = entry
+  must(resets === undefined || Array.isArray(resets), `${at}: resets is not a list`)
+  must(resets === undefined || resets.length <= MOST_RESETS, `${at}: resets are more than ${MOST_RESETS}`)
+  return given({ label: labelIn(label, at), email: textIn(email, `${at}: email`), resets: resets?.map((reset) => resetIn(reset, at)) })
+}
+
+function resetIn(reset: unknown, at: string): { name?: string; until?: string } {
+  must(isObject(reset), `${at}: a reset is not an object`)
+  must(only(reset, ['name', 'until']), `${at}: a reset has a field that is not name or until`)
+  const { name, until } = reset
+  must(until === undefined || (typeof until === 'string' && isTime(until)), `${at}: until of a reset is not a time such as 2026-12-25T07:59:00Z`)
+  return given({ name: textIn(name, `${at}: name of a reset`), until: until === undefined ? undefined : new Date(until as string).toISOString() })
+}
+
+/** `Date.parse` moves a day that its month does not have, such as 30 February, to the next month. */
+function isTime(text: string): boolean {
+  const date = TIME.exec(text)?.[1]
+  if (date === undefined || Number.isNaN(Date.parse(text))) return false
+  const day = Date.parse(date)
+  return !Number.isNaN(day) && new Date(day).toISOString().startsWith(date)
+}
+
+/** A text as a reader of the page sees it: two that look the same are the same. */
+const seenAs = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').replace(HIDDEN, '').replace(/ +/g, ' ').trim()
+
+/** A label stands for a ref, so one that shows nothing or is very long would hide which Account is meant. */
+function labelIn(value: unknown, at: string): string | undefined {
+  if (value === undefined) return
+  const label = textIn(value, `${at}: label`)
+  // The length first: what follows is then done on a short text only.
+  must(label === undefined || [...label].length <= MOST_LABEL, `${at}: label is over ${MOST_LABEL} characters`)
+  must(label !== undefined && seenAs(label) !== '', `${at}: label shows nothing`)
+  return label
+}
+
+/** A blank text is none. */
+function textIn(value: unknown, what: string): string | undefined {
+  must(value === undefined || typeof value === 'string', `${what} is not text`)
+  return (value as string | undefined)?.trim() || undefined
+}
+
+/** Without the fields that have no value. */
+const given = <T extends object>(fields: T) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T
