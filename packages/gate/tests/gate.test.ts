@@ -510,18 +510,18 @@ describe('the command', () => {
       /missing: .*`check` ended skipped/, /missing: .*w-0000000000000001 .*fixed line/,
     ],
     [
-      'a large change that only one provider read with the fixed line, an important finding and a running review,',
+      'a large change that only one Account read with the fixed line, an important finding and a running review,',
       {
         change: { 'packages/api/src/a.ts': lines(200) },
         reviews: [
-          { worker: 'codex/1' }, { worker: 'codex/2', text: line(2, 0, 'none') }, { worker: 'claude-code/1', status: 'running' },
+          { worker: 'codex/1' }, { worker: 'codex/1', text: line(2, 0, 'none') }, { worker: 'claude-code/1', status: 'running' },
           // The fixed line before the end, and with a kind it does not have.
           { worker: 'claude-code/1', text: `${CLEAN}\nimportant: it is broken.\n` }, { worker: 'claude-code/1', text: line(0, 0, 'money') },
         ],
       },
       () => {},
       /missing: .*w-0000000000000003 .*still running/, /missing: .*w-0000000000000002 names 2 important/, /missing: .*w-0000000000000004 .*fixed line/, /missing: .*w-0000000000000005 .*fixed line/,
-      /missing: 201 lines .*two providers .* there is codex$/,
+      /missing: 201 lines .*two Accounts .* there is codex\/1$/,
     ],
   ]
   for (const [name, setup, arrange, ...reasons] of missing) {
@@ -533,8 +533,10 @@ describe('the command', () => {
     })
   }
 
-  test('a large change with reviews by two providers is `merge`, also when one writes the fixed line in backticks', { timeout: LIMIT }, async t => {
-    const here = await site(t, { change: { 'packages/api/src/a.ts': lines(200) }, reviews: [{ worker: 'codex/1' }, { worker: 'claude-code/1', text: 'Read.\n\n`Merge evidence: important=0; tests-weakened=0; always-asked=none`\n' }] })
+  test('a large change with reviews by two Accounts, also of one provider, is `merge`, also when one writes the fixed line in backticks', { timeout: LIMIT }, async t => {
+    const here = await site(t, { change: { 'packages/api/src/a.ts': lines(200) }, reviews: [{ worker: 'codex/1' }] })
+    await answers(here, 'not-yet', /missing: 201 lines .*two Accounts .* there is codex\/1$/)
+    here.review({ worker: 'codex/2', text: 'Read.\n\n`Merge evidence: important=0; tests-weakened=0; always-asked=none`\n' })
     await answers(here, 'merge', /met: /, /met: /, /met: /, /met: .*w-0000000000000001 and .*w-0000000000000002; 201 lines/)
   })
 

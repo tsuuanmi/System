@@ -18,6 +18,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Work | One durable run of a Task. A retry can create another Attempt without replacing the Work. |
 | Pull request | The record of a Work that changed a repository: where its Task and its evidence are read, where it is reviewed, and what a Coordinator merges. A Work that changes no repository has none. |
 | Research | Asking sources for a decision. `research` asks outside sources opened on the web; `investigate` asks the project's own repository at a pinned commit. Both return a text with evidence and Findings. |
+| Line of research | Research on one proposed direction that goes on and changes with its findings and the Operator's steering, until it ends in a result that can be put to use or in a stated reason to stop. A Coordinator carries it from one Work to the next. |
 | Topic | A set of Questions that serve one decision or watch one thing a Project depends on. |
 | Round | The pull request a Topic's research results are posted on. |
 | Schedule | A Topic's Questions, or those of several Topics, asked in order at a declared cadence, for one Project. |
@@ -43,7 +44,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It is observed at a time and goes stale. |
 | Provider | Who answers a Worker's steps, such as Google, OpenAI or DeepSeek: the part of the Worker's ref before the slash, as in `gemini-website/2`. Steps of one Work that ask for the same capability are answered by different Providers; a pool's [lanes](packages/work/README.md#lanes) prefer that. |
 | Lane | One of the parallel members of a Workflow's pool, such as one report of a `research` with its citation note. Any able Account takes it, and no two lanes of a pool have the same Account. |
-| Headroom | How much of an Account's quota is left: what the fullest window of its Quota reading leaves. A step goes to the Account whose login runs the fewest Attempts, and among those first to one whose week is about to reset, then to the one with the most ([routing](packages/work/README.md#routing)). |
+| Headroom | How much of an Account's quota System may still use: what the fullest window of its Quota reading leaves below the Account's quota ceiling. A step goes to the Account whose login runs the fewest Attempts, and among those first to one whose week is about to reset, then to the one with the most ([routing](packages/work/README.md#routing)). |
 | Slot | Room on a Host for one Attempt of a Worker to run. The `work` row sets any positive whole number of Slots, default 1; a Check takes none. |
 | Machine | A computer that supplies execution resources to Workers. |
 | Release | One commit of the release branch, installed in a Host home. A Host runs one release at a time; an update moves it to another one and back. |

@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
-import { addWorktree, git, type GitTree } from '@system/git'
+import { addWorktree, git, inTurn, type GitTree } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '@system/work'
+import { crowdedGit } from '../../git/tests/support/crowded-git.ts'
 import { engineeringWorkers } from '../src/engineering.ts'
 import { bootTree, makeRepo, type Tree } from './support/index.ts'
 
@@ -261,15 +262,43 @@ test('a command and what it started end before the step answers, also when the A
   await assertCleaned(failing.repository)
 })
 
-test('the settlement of an Attempt that an earlier Host left removes its scratch directory, and its registration in the repository it is given', async t => {
+test('the settlements of Attempts that an earlier Host left, at once in one repository, remove their scratch directories and every registration, whatever is in the place of a directory', { timeout: 120_000 }, async t => {
   const { repository, trees } = await repoWith(t, JSON.stringify(caseOf()))
-  for (const worker of engineeringWorkers(tree.subprocess).filter(({ ref }) => ref !== 'engineering/verdict')) {
-    const [work, step] = [`w-${RUN}`, 'left']
+  const [work, step] = [`w-${RUN}`, 'left']
+  const [measure, faults] = engineeringWorkers(tree.subprocess)
+  const leave = async (worker = measure!) => {
     const attempt = `${work}.${step}.${++attempts}`
     const scratch = join(tmp, `system-case-${attempt}`)
     mkdirSync(scratch)
     await addWorktree(repository, join(scratch, 'work'), trees[0]!.commit)
-    assert.equal(await worker.settle!(attempt, { work, step, produces: 'text', base: trees[0]! }), true)
-    await assertCleaned(repository)
+    // What git takes for this checkout, and would delete, when a link to it has the name.
+    const outside = join(tmp, `outside-${attempts}`)
+    mkdirSync(join(outside, 'work'), { recursive: true })
+    writeFileSync(join(outside, 'work', '.git'), readFileSync(join(scratch, 'work', '.git')))
+    return { scratch, outside, settle: () => worker.settle!(attempt, { work, step, produces: 'text', base: trees[0]! }) }
   }
+  const [gone, linked, swapped, taken] = [await leave(), await leave(), await leave(), await leave()]
+  const left = [await leave(), await leave(faults), gone, linked, swapped, taken]
+  const link = ({ scratch, outside }: typeof gone) => {
+    rmSync(scratch, { recursive: true, force: true })
+    symlinkSync(outside, scratch)
+  }
+  for (const { scratch } of [gone, taken]) rmSync(scratch, { recursive: true })
+  link(linked)
+  const asked = crowdedGit(t)
+  // Another removal has its turn, and links take the place of one directory and the name of one that is gone when every settlement has asked for its own.
+  let settled!: Promise<unknown[]>
+  await inTurn(repository, {}, async () => {
+    const before = asked()
+    settled = Promise.all(left.map(one => one.settle()))
+    while (asked() < before + left.length) await new Promise(wake => setImmediate(wake))
+    link(swapped)
+    link(taken)
+  })
+  assert.deepEqual(await settled, left.map(() => true))
+  for (const { scratch, outside } of [linked, swapped, taken]) {
+    assert.deepEqual(readdirSync(join(outside, 'work')), ['.git'], 'git ran behind no link')
+    rmSync(scratch)
+  }
+  await assertCleaned(repository)
 })
