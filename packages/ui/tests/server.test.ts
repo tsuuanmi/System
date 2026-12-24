@@ -1,0 +1,211 @@
+/** The dashboard as a command and as a server, against a stand-in Host on a real socket in a temporary home. */
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { request as httpRequest, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http'
+import { connect, type AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { test, type TestContext } from 'node:test'
+import { ApiError, perform, type Handlers } from '@system/api'
+import { serve, socketPath } from '@system/api/socket'
+import { hostSession, type Session } from '../src/read.ts'
+import { createUi, type Options } from '../src/server.ts'
+import { hostStatus, researchList, RUNNING, status, workerList, workList, workShow } from './support/answers.ts'
+
+const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
+const MCP = join(import.meta.dirname, '..', '..', 'mcp', 'bin', 'mcp.ts')
+const ID = (n: number) => `w-${String(n).padStart(16, '0')}`
+
+const standIn = (change: Partial<Handlers> = {}) => ({
+  status: () => status(),
+  'host.status': () => hostStatus(),
+  'worker.list': () => workerList(),
+  'research.list': () => researchList(),
+  'work.list': () => workList(),
+  'work.show': ({ work }: { work: string }) => workShow(work, [['implement', 'running', [['running', 'claude-code/1']]]]),
+  ...change,
+}) as unknown as Handlers
+
+/** A Host of a temporary home; `asked` takes each operation that reaches it, with its parameters. */
+async function host(t: TestContext, change: Partial<Handlers> = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'system-ui-'))
+  const asked: [string, unknown][] = []
+  const served = await serve(socketPath(home), (name, params) => (asked.push([name, params]), perform(standIn(change), name, params)))
+  let closed = false
+  const close = async () => { if (!closed) { closed = true; await served.close() } }
+  t.after(async () => {
+    await close()
+    rmSync(home, { recursive: true, force: true })
+  })
+  return { home, asked, close, reads: () => asked.filter(([name]) => name === 'status').length }
+}
+
+interface Reply { status: number; headers: IncomingHttpHeaders; body: string }
+const ask = (port: number, path: string, headers: OutgoingHttpHeaders = {}, method = 'GET') =>
+  new Promise<Reply>((resolve, reject) => {
+    httpRequest({ host: '127.0.0.1', port, path, method, headers, agent: false }, (answer) => {
+      let body = ''
+      answer.setEncoding('utf8').on('data', (chunk) => (body += chunk)).on('end', () => resolve({ status: answer.statusCode!, headers: answer.headers, body }))
+    }).on('error', reject).end()
+  })
+const viewOf = async (port: number, query = '') => JSON.parse((await ask(port, `/view.json${query}`)).body)
+
+/** The command, started with `args`; the port is read from the address it prints. */
+async function command(t: TestContext, home: string, args: string[] = []): Promise<{ port: number; line: string }> {
+  const child = spawn(process.execPath, [UI, '--port', '0', ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] })
+  t.after(() => void child.kill())
+  let errors = ''
+  child.stderr.on('data', (chunk) => (errors += chunk))
+  const line = await new Promise<string>((resolve, reject) => {
+    createInterface({ input: child.stdout }).once('line', resolve)
+    child.once('exit', (code) => reject(new Error(`ui ended with ${code}: ${errors}`)))
+  })
+  return { port: Number(/:(\d+)\/$/.exec(line)?.[1]), line }
+}
+
+/** The server in this process, where a test sets the clock or the Host's route. */
+async function server(t: TestContext, home: string, options: Partial<Options> = {}): Promise<number> {
+  const ui = createUi({ open: () => hostSession(home), ...options })
+  await new Promise<void>((resolve) => ui.listen(0, '127.0.0.1', resolve))
+  t.after(() => void ui.close())
+  return (ui.address() as AddressInfo).port
+}
+
+test('the command prints its address on 127.0.0.1 and answers the page and the view of the Host in SYSTEM_HOME', { timeout: 60_000 }, async (t) => {
+  const { home } = await host(t)
+  const { port, line } = await command(t, home)
+  assert.equal(line, `ui: http://127.0.0.1:${port}/`)
+
+  const page = await ask(port, '/')
+  assert.equal(page.status, 200)
+  assert.match(page.headers['content-type']!, /^text\/html/)
+  assert.match(page.body, /^<!DOCTYPE html>/)
+  assert.doesNotMatch(page.body, /id="sample"/)
+
+  const view = await viewOf(port)
+  assert.equal(view.error, undefined)
+  assert.deepEqual(view.running.map((work: any) => [work.id, work.workers]), [[RUNNING, ['claude-code/1']]])
+  assert.deepEqual(view.accounts.map((account: any) => account.ref), ['claude-code/1', 'codex/1', 'gemini-website/2'])
+
+  // Bound to every address, it would answer on another address of the loopback too.
+  await assert.rejects(new Promise((resolve, reject) => connect({ host: '127.0.0.2', port }).on('connect', resolve).on('error', reject)))
+})
+
+test('with a command after --, the view is the one over the socket, read over MCP with no other route to the Host', { timeout: 90_000 }, async (t) => {
+  const { home, asked } = await host(t)
+  const elsewhere = mkdtempSync(join(tmpdir(), 'system-ui-none-'))
+  t.after(() => rmSync(elsewhere, { recursive: true, force: true }))
+  const overSocket = await viewOf((await command(t, home)).port)
+  asked.length = 0
+  const { port } = await command(t, elsewhere, ['--', '/usr/bin/env', `SYSTEM_HOME=${home}`, process.execPath, MCP, '--read-only'])
+  const overCommand = await viewOf(port)
+  assert.equal(overCommand.error, undefined)
+  assert.deepEqual(overCommand, overSocket)
+  assert.deepEqual([...new Set(asked.map(([name]) => name))].sort(), ['host.status', 'research.list', 'status', 'work.list', 'work.show', 'worker.list'])
+})
+
+test('a read asks the Host only these six operations, one page of 200 Works and at most 20 running Works', async (t) => {
+  const running = Array.from({ length: 25 }, (_, n) => ({ id: ID(n + 1), workflow: 'development', admittedAt: '2026-01-15T08:00:00.000Z' }))
+  const { home, asked } = await host(t, { status: () => status((answer) => { answer.running = { items: running, omitted: 0 } }) })
+  const view = await viewOf(await server(t, home))
+  assert.equal(view.error, undefined)
+  assert.deepEqual(asked.filter(([name]) => name !== 'work.show').map(([name]) => name).sort(), ['host.status', 'research.list', 'status', 'work.list', 'worker.list'])
+  assert.deepEqual(asked.filter(([name]) => name === 'work.show').map(([, params]) => (params as { work: string }).work), running.slice(0, 20).map(({ id }) => id))
+  assert.deepEqual(asked.find(([name]) => name === 'work.list')![1], { limit: 200 })
+})
+
+test('an operation the Host refuses leaves its part empty and is named in unknown', async (t) => {
+  const { home } = await host(t, { 'research.list': () => { throw new ApiError('refused', 'not on this Host') } })
+  const view = await viewOf(await server(t, home))
+  assert.deepEqual(view.results, [])
+  assert.deepEqual(view.unknown, ['research.list: not on this Host'])
+  assert.equal(view.running.length, 1)
+})
+
+test('after a good read, a Host that stops answering leaves the last good view with error; without one, only error', async (t) => {
+  const stand = await host(t)
+  let clock = 1_000_000
+  const port = await server(t, stand.home, { now: () => clock })
+  const good = await viewOf(port)
+  await stand.close()
+  clock += 16_000
+  const after = await viewOf(port, '?refresh')
+  assert.match(after.error, /^not connected/)
+  assert.deepEqual({ ...after, error: undefined }, { ...good, error: undefined })
+
+  const never = await viewOf(await server(t, stand.home))
+  assert.deepEqual(Object.keys(never), ['error'])
+})
+
+test('two refreshes within 15 seconds make one read, a view older than 5 minutes is read again, and requests during a read share it', async (t) => {
+  const stand = await host(t)
+  let clock = 1_000_000
+  const port = await server(t, stand.home, { now: () => clock })
+  await Promise.all([viewOf(port), viewOf(port, '?refresh'), viewOf(port)])
+  assert.equal(stand.reads(), 1)
+  clock += 14_000
+  await viewOf(port, '?refresh')
+  await viewOf(port, '?refresh')
+  assert.equal(stand.reads(), 1)
+  clock += 1_000
+  await viewOf(port, '?refresh')
+  assert.equal(stand.reads(), 2)
+  clock += 299_000
+  await viewOf(port)
+  assert.equal(stand.reads(), 2, 'a view younger than 5 minutes is given as it is')
+  clock += 1_000
+  await viewOf(port)
+  assert.equal(stand.reads(), 3)
+})
+
+test('a read that takes too long fails, and its route to the Host is closed, as after a read that fails at once', async (t) => {
+  let closed = 0
+  const silent = (answer: () => Promise<unknown>) => (): Session => ({ ask: answer, close: async () => void closed++ })
+  const slow = await viewOf(await server(t, '', { open: silent(() => new Promise(() => {})), readMs: 50 }))
+  assert.deepEqual(slow, { error: 'the read took over 0.05 s' })
+  assert.equal(closed, 1)
+  const failed = await viewOf(await server(t, '', { open: silent(async () => { throw new Error('gone') }) }))
+  assert.deepEqual(failed, { error: 'gone' })
+  assert.equal(closed, 2)
+})
+
+test('with --allow, only a request with that login is answered, on every path', { timeout: 60_000 }, async (t) => {
+  const { home } = await host(t)
+  const { port } = await command(t, home, ['--allow', 'a@example.com'])
+  for (const path of ['/', '/view.json', '/view.json?refresh', '/nothing']) {
+    assert.equal((await ask(port, path)).status, 403, `${path} without a login`)
+    assert.equal((await ask(port, path, { 'Tailscale-User-Login': 'b@example.com' })).status, 403, `${path} with another login`)
+  }
+  // `tailscale serve` passes on the name the phone asked for.
+  const headers = { 'Tailscale-User-Login': 'a@example.com', Host: 'machine.example.ts.net' }
+  assert.equal((await ask(port, '/', headers)).status, 200)
+  assert.equal((await ask(port, '/view.json', headers)).status, 200)
+})
+
+test('without --allow, a request that names another host or carries a login is refused', async (t) => {
+  const { home } = await host(t)
+  const port = await server(t, home)
+  for (const name of ['localhost', `localhost:${port}`, '127.0.0.1', `127.0.0.1:${port}`]) assert.equal((await ask(port, '/', { Host: name })).status, 200, name)
+  for (const name of ['example.com', 'localhost.example.com', '127.0.0.1.example.com', 'machine.example.ts.net']) assert.equal((await ask(port, '/view.json', { Host: name })).status, 403, name)
+  assert.equal((await ask(port, '/', { 'Tailscale-User-Login': 'a@example.com' })).status, 403)
+})
+
+test('every answer allows only the page\'s own script and style and requests to its own origin, and is not stored', async (t) => {
+  const { home } = await host(t)
+  const port = await server(t, home)
+  const page = await ask(port, '/')
+  const hash = (tag: string) => {
+    const [, ...rest] = page.body.split(`<${tag}`)
+    assert.equal(rest.length, 1, `the page has one ${tag}`)
+    return `'sha256-${createHash('sha256').update(rest[0]!.slice(1, rest[0]!.indexOf(`</${tag}>`))).digest('base64')}'`
+  }
+  const policy = `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+  // A style attribute, and anything loaded from elsewhere, is what that policy refuses.
+  assert.doesNotMatch(page.body, /\sstyle="|<link|<img|src=|@import|url\(/)
+  const answers = [page, await ask(port, '/view.json'), await ask(port, '/nothing'), await ask(port, '/', { Host: 'example.com' }), await ask(port, '/view.json', {}, 'POST')]
+  assert.deepEqual(answers.map((one) => one.status), [200, 200, 404, 403, 405])
+  for (const { headers } of answers) assert.deepEqual([headers['content-security-policy'], headers['cache-control']], [policy, 'no-store'])
+})

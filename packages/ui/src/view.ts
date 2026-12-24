@@ -1,0 +1,127 @@
+/**
+ * What the page shows, made from the answers of a Host. A pure function: it asks nothing and keeps nothing.
+ * A failed `status` means System could not be read; any other operation that failed leaves its part empty and adds one
+ * line to `unknown`, because an older Host lacks some operations.
+ */
+import type { OperationName, Result } from '@system/api'
+
+/** The answer to one operation, or why there is none. */
+export type Answer<N extends OperationName> = { result: Result<N> } | { failed: string }
+
+export interface Answers {
+  status: Answer<'status'>
+  host: Answer<'host.status'>
+  workers: Answer<'worker.list'>
+  research: Answer<'research.list'>
+  works: Answer<'work.list'>
+  /** `work.show` of running Works, with the ID each was asked for. */
+  shown: [id: string, answer: Answer<'work.show'>][]
+}
+
+/** The runtimes whose Workers are programs of the Host, not Accounts. */
+const PROGRAMS = ['citations', 'engineering']
+
+export function view(answers: Answers) {
+  if ('failed' in answers.status) throw new Error(answers.status.failed)
+  const status = answers.status.result
+  const unknown: string[] = []
+  const got = <N extends OperationName>(name: string, answer: Answer<N>): Result<N> | undefined => {
+    if ('result' in answer) return answer.result
+    unknown.push(`${name}: ${answer.failed}`)
+  }
+  const host = got('host.status', answers.host)
+  const workers = got('worker.list', answers.workers)?.workers ?? []
+  const research = got('research.list', answers.research)?.results ?? []
+  const works = new Map(got('work.list', answers.works)?.works.map((work) => [work.id, work]))
+
+  /** For each running Work that was shown: the step that runs, and the Workers of its running Attempts. */
+  const shown = new Map(answers.shown.flatMap(([id, answer]) => {
+    const work = got(`work.show ${id}`, answer)
+    if (!work) return []
+    const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running'))
+    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, workers: [...new Set(running.flatMap(({ worker }) => worker ?? []))] }] as const]
+  }))
+
+  for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
+  if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
+  const pulls = status.pullRequests.items.flatMap((one) => (one.open?.items ?? []).map((pull) => ({ repository: one.repository, ...pull })))
+
+  /** The pull requests a `because` names: `#41`, or `owner/name#41` for one of another repository than the Project's. */
+  const pullsIn = (because: string) => {
+    const named = new Map([...because.matchAll(/([\w.-]+\/[\w.-]+)?#(\d+)/g)].map(([text, repository, number]) => [text, { repository, number: Number(number) }]))
+    return [...named.values()].map(({ repository, number }) => {
+      const open = pulls.filter((pull) => pull.number === number && (repository === undefined || pull.repository === repository))
+      // A number alone that two repositories have open names neither for sure.
+      return { number, ...(open.length === 1 ? { url: open[0]!.url } : {}) }
+    })
+  }
+
+  const tasks = status.todo.items.flatMap(({ project, list }) => (list?.items ?? []).map(({ id, title, when, state, because }) => ({
+    project, id, title, when, because,
+    column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
+    workers: [...new Set((because.match(/w-[0-9a-f]{16}/g) ?? []).flatMap((work) => shown.get(work)?.workers ?? []))],
+    pulls: pullsIn(because),
+  })))
+
+  const signedOutSince = new Map(status.accounts.items.flatMap((one) => (one.signedOutSince === undefined ? [] : [[one.account, one.signedOutSince] as const])))
+  const reasonOf = (id: string) => works.get(id)?.reason ?? status.ended.failures.items.find((group) => group.works.items.includes(id))?.reason
+  const { asked } = status.operator
+  const { submitted, schedules: scheduled } = status.ended
+
+  return {
+    at: status.at,
+    host: {
+      ready: status.host.ready,
+      release: /^[0-9a-f]{40}$/.test(status.host.release) ? status.host.release.slice(0, 7) : status.host.release,
+      problems: problemsOf(status.host),
+    },
+    projects: [...new Set([...status.todo.items, ...asked.items, ...status.running.items].flatMap(({ project }) => project ?? []))],
+    asked: [
+      ...asked.items.map(({ project, text, omitted, changedAt, unknown }) => ({ project, text: omitted ? `${text}\n… ${omitted} more characters` : text, changedAt, unknown })),
+      ...(asked.unknown === undefined ? [] : [{ project: 'All projects', unknown: asked.unknown }]),
+    ],
+    signedOut: status.operator.signedOut.items,
+    running: status.running.items.map(({ id, title, project, admittedAt, waiting }) => ({ id, title, project, since: admittedAt, step: shown.get(id)?.step, workers: shown.get(id)?.workers ?? [], waiting })),
+    runningLeft: status.running.omitted,
+    ended: {
+      since: status.ended.since,
+      succeeded: submitted.succeeded + scheduled.succeeded,
+      failed: submitted.failed + scheduled.failed,
+      notPublished: submitted.notPublished + scheduled.notPublished,
+      reasons: status.ended.failures.items.map(({ reason, count }) => ({ reason, count })),
+      latest: status.ended.latest.items.flatMap(({ id, title, project, status: how, endedAt, reason }) => (how === 'succeeded' ? [] : [{ id, title, project, at: endedAt, status: how, reason: reason ?? reasonOf(id) }])),
+    },
+    tasks,
+    tasksLeft: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => (list?.omitted ? [[project, list.omitted]] : []))),
+    tasksUnknown: Object.fromEntries(status.todo.items.flatMap((one) => (one.unknown === undefined ? [] : [[one.project, one.unknown]]))),
+    accounts: workers.filter(({ runtime }) => !PROGRAMS.includes(runtime)).map(({ ref, state, until, quota }) => ({
+      ref,
+      // `status` keeps the time until a sign-in succeeds, so such an Account waits for the operator.
+      state: signedOutSince.has(ref) ? 'signed-out' as const : state,
+      until,
+      signedOutSince: signedOutSince.get(ref),
+      windows: Object.entries(quota?.windows ?? {}).map(([name, { percentUsed, resetsAt }]) => ({ name, used: percentUsed, resetsAt, readAt: quota!.observedAt })),
+    })),
+    schedules: (host?.schedules ?? []).map(({ name, nextAt, last, reason, trouble }) => {
+      const work = last && works.get(last.work)
+      return { name, title: work?.title, project: work?.project, nextAt, reason, last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
+    }),
+    results: research.map(({ work, title, project, admittedAt, status, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, evidence, conclusion })),
+    pulls: pulls.map(({ repository: _, ...pull }) => pull),
+    unknown,
+  }
+}
+
+export type View = ReturnType<typeof view>
+
+function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'status'>['host']): string[] {
+  const names = ({ items, omitted }: { items: string[]; omitted: number }) => `${items.join(', ')}${omitted ? ` and ${omitted} more` : ''}`
+  const earlier = unconfirmed.items.length + unconfirmed.omitted
+  return [
+    ...(earlier ? [`${earlier} ${earlier === 1 ? 'Attempt of an earlier Host is' : 'Attempts of an earlier Host are'} not confirmed stopped`] : []),
+    ...(notMounted.items.length ? [`not mounted: ${names(notMounted)}`] : []),
+    ...Object.entries(sandbox).flatMap(([row, state]) => (state === 'off' ? [`the sandbox of ${row} is off`] : state === 'unknown' ? [`whether the sandbox of ${row} is on is not known`] : [])),
+    ...(settings.pendingRestart.items.length ? [`settings wait for a restart: ${names(settings.pendingRestart)}`] : []),
+    ...(settings.reason === undefined ? [] : [`an edit of the settings was refused: ${settings.reason}`]),
+  ]
+}
