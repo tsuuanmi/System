@@ -1,0 +1,37 @@
+acceptance:
+- id: declared
+  requirement: A true quotation with accents is found on a windows-1252 page that says so in the header, and on one that says
+    so only in a `meta` element. Both seen red before the change.
+- id: otherwise-utf8
+  requirement: A page that declares nothing, or a label nobody knows, is read as UTF-8 as today, and no such page fails to
+    open.
+- id: still-absent
+  requirement: A quotation that is not on the windows-1252 page is still not found.
+- id: documented
+  requirement: The README of the package says in one sentence which encoding a page is read in.
+- id: checks
+  requirement: The whole Check, `docs.py check` and `docs.py sync --check` pass on the final commit.
+constraints:
+- No dependency, setting or new test function; extend the test that opens pages.
+- The size limit, the refusals and everything else about a match stay as they are.
+- This machine is shared and overloaded (load average above 300). Run the tests you need with `nice -n 19 taskset -c 0-7`,
+  make no load of your own and leave no process behind. A test that this change does not touch and that fails by its time
+  limit is named in the report, not repaired.
+context: '`openPage` in `packages/verification/src/citations.ts` ends with `Buffer.concat(chunks).toString(''utf8'')` whatever
+  the page declares. Reproduced on dev: a page served as
+
+  `text/html; charset=windows-1252` with "The café is open on Sundays." gives `fail` for that sentence.
+
+  Node''s `TextDecoder` knows the encodings of the web by their labels. A page can declare its encoding in the `content-type`
+  header, or in a `meta` element
+
+  within its first 1024 bytes when the header names none.
+
+  '
+goal: 'A true quotation from a page that is not UTF-8 is found. Today every page is decoded as UTF-8, so a word with an accent
+  on such a page never matches,
+
+  and the quotation counts as absent, which fails a true research report.
+
+  '
+title: The citation check reads a page in the encoding the page declares
