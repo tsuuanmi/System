@@ -482,6 +482,11 @@ test('each number of a reason that is a pull request of the task links to it, al
   assert.deepEqual(pullsOf('#306, #298, #293 and 2 more are open', [own(306), own(298), own(293), own(290), own(289)]).map((pull: any) => pull.url), [url(306), url(298), url(293)])
   // Two pull requests of the task have the number: which is the Project's own is not known, though status lists a #41.
   assert.deepEqual(pullsOf('#41 and example/other#41 are open', [own(41), own(41, 'example/other')]), [{ ref: '#41', number: 41 }, { ref: 'example/other#41', number: 41, url: url(41, 'example/other') }])
+  // Where the Host names the only one as of another repository, `#41` is not it: no link, also not that of `status`.
+  const other = 'example/other'
+  assert.deepEqual(pullsOf('#41 is open; example/other#41 is open', [own(41, other)]), [{ ref: '#41', number: 41 }, { ref: 'example/other#41', number: 41, url: url(41, other) }])
+  const elsewhere = made({ lists: [['shop', { result: { project: 'shop', items: [listItem('a', { because: '#41 is open', pulls: [own(41, other)] }), listItem('b', { because: 'example/other#7 is open', pulls: [own(7, other)] }), listItem('c', { because: '#41 is open', pulls: [] })] } }]] }, (answer) => { answer.pullRequests.items[0].repository = other }).tasks
+  assert.deepEqual([elsewhere[0].pulls, elsewhere[2].pulls], [[{ ref: '#41', number: 41 }], [{ ref: '#41', number: 41 }]])
   // A number that the task does not have is that of status.
   assert.deepEqual(pullsOf('see #41', [own(7)]), [{ ref: '#41', number: 41, url: 'https://example.com/shop/pull/41' }])
 })
@@ -515,10 +520,12 @@ test('a task that todo.list says stopped is stalled though its reason is cut in 
     [`${stop}; #12 is merged`, [merged(12), { repository: 'example/shop', number: 3, state: 'closed' }]],
     // Words of the list, also cut, say that something goes on.
     [`${stop}; #12 is being tried by ha…`, pulls],
+    [`${stop}; #12 is merged by hand, and tried`, [merged(12)]],
+    [`${stop}; #12, example/other#13, #14 and 1 more are tried`, pulls],
     [`${stop}; ask the oper…`, pulls],
   ]
   const { tasks } = made({ lists: [['shop', { result: { project: 'shop', items: rows.map(([because, own], n) => listItem(`t${n}`, { state: 'in progress', because, pulls: own })) } }]] })
-  assert.deepEqual(tasks.map((task: any) => task.column), ['stalled', 'stalled', 'stalled', 'stalled', 'stalled', 'progress', 'progress'])
+  assert.deepEqual(tasks.map((task: any) => task.column), ['stalled', 'stalled', 'stalled', 'stalled', 'stalled', 'progress', 'progress', 'progress', 'progress'])
 })
 
 test('a Project is whole from todo.list, without a list file, or from a status list that left nothing out', () => {

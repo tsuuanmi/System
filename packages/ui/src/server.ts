@@ -67,19 +67,25 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
    * The Works of a task that the last good view lists, at most `WORKS` of them from the one at `from`; none for any other
    * query. Presses that ask for the same Works while they are read share that read.
    */
-  const item = async (query: string | undefined) => {
+  const item = (query: string | undefined) => some(query, ['project', 'item'], (view, params) => {
+    const task = view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
+    return task && (task.works ?? [])
+  })
+  /** The Works of the row of failed Works that holds the Work `work`, in the same way. */
+  const failed = (query: string | undefined) => some(query, ['work'], (view, params) => view.failures.rows.find((row) => row.works.some(({ id }) => id === params.get('work')))?.works)
+  const some = async (query: string | undefined, keys: string[], listed: (view: View, params: URLSearchParams) => { id: string; title?: string | undefined }[] | undefined) => {
     const params = new URLSearchParams(query)
     const from = params.get('from') ?? '0'
-    if ([...params.keys()].some((key) => !['project', 'item', 'from'].includes(key)) || !/^\d{1,6}$/.test(from)) return
+    if ([...params.keys()].some((key) => !['from', ...keys].includes(key)) || !/^\d{1,6}$/.test(from)) return
     if (!good) await view(false)
     // Without a view it is not known whether the task is listed.
     if (!good) return { failed: error ?? 'System was not read' }
-    const task = good?.view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
-    if (!task) return
-    const some = (task.works ?? []).slice(Number(from), Number(from) + WORKS)
-    const key = some.map(({ id }) => id).join()
+    const all = listed(good.view, params)
+    if (!all) return
+    const asked = all.slice(Number(from), Number(from) + WORKS)
+    const key = asked.map(({ id }) => id).join()
     let shown = details.get(key)
-    if (!shown && some.length) details.set(key, (shown = readWorks(open(), some, good.view.worksNext, readMs, good.view.unconfirmed).finally(() => details.delete(key))))
+    if (!shown && asked.length) details.set(key, (shown = readWorks(open(), asked, good.view.worksNext, readMs, good.view.unconfirmed).finally(() => details.delete(key))))
     try {
       return { works: (await shown) ?? [] }
     } catch (failure) {
@@ -87,7 +93,7 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     }
   }
   /** The Accounts of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts, item })
+  return Object.assign(view, { accounts: () => good?.view.accounts, item, failed })
 }
 
 /**
@@ -175,8 +181,8 @@ export function createUi(options: Options): Server {
       const labelled = writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }
       return json([200, approve ? { ...labelled, approve: { repository: approve.repository, token } } : labelled])
     }
-    if (path === '/item.json') {
-      const answer = await view.item(query)
+    if (path === '/item.json' || path === '/failed.json') {
+      const answer = await (path === '/item.json' ? view.item : view.failed)(query)
       if (answer) return send(200, 'application/json', JSON.stringify(answer))
     }
     const number = /^number=([1-9]\d{0,14})$/.exec(query ?? '')?.[1]
