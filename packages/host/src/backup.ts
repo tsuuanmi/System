@@ -114,19 +114,18 @@ function reach<T>(read: () => T): T | undefined {
 }
 
 /**
- * The files of the logins: the real path of each, and the identity of each that had more than one link. A file with one
- * link is known by its path alone, because its number goes to another file as soon as it is replaced.
+ * The logins: the real path of each file and directory, and of each file its identity and whether it had more than one
+ * link. The identity of a file with one link says nothing about another file with one link, which gets the same number
+ * when the login is replaced.
  */
-interface Logins { paths: Set<string>; linked: Set<string> }
+interface Logins { paths: Set<string>; files: Map<string, boolean> }
 
 /** Add `path` and every file below it to `found`. */
 function findLogins(path: string, found: Logins, visited = new Set<string>()): void {
   const stat = reach(() => statSync(path))
-  if (stat?.isFile()) {
-    const real = reach(() => realpathSync(path))
-    if (real !== undefined) found.paths.add(real)
-    if (stat.nlink > 1) found.linked.add(identity(stat))
-  }
+  const real = reach(() => realpathSync(path))
+  if (real !== undefined) found.paths.add(real)
+  if (stat?.isFile()) found.files.set(identity(stat), stat.nlink > 1)
   if (!stat?.isDirectory() || visited.has(identity(stat))) return
   visited.add(identity(stat))
   for (const entry of readdirSync(path)) findLogins(join(path, entry), found, visited)
@@ -149,10 +148,20 @@ interface Copy {
   bytes: number
 }
 
+/** Whether the file `real` is a login: by its path, by a directory of logins it is in, where one may be saved meanwhile, or by a hard link. */
+function isLogin({ paths, files }: Logins, real: string, stat: Stats): boolean {
+  const linked = files.get(identity(stat))
+  if (linked === true || (linked === false && stat.nlink > 1)) return true
+  for (let at = real; ; at = dirname(at)) {
+    if (paths.has(at)) return true
+    if (at === dirname(at)) return false
+  }
+}
+
 /** Whether `real`, which is `path` of the home, is in a copy. */
 const taken = (state: Copy, path: string, real: string, stat: Stats) =>
   !within(STAGING, path) && !state.excluded.some((excluded) => within(excluded, real)) &&
-  (stat.isDirectory() || (stat.isFile() && !state.logins.paths.has(real) && !state.logins.linked.has(identity(stat))))
+  (stat.isDirectory() || (stat.isFile() && !isLogin(state.logins, real, stat)))
 
 /** Make the link at `path` again, relative and to the same file of the copy, or leave it out. */
 function relink(state: Copy, path: string): void {
@@ -286,7 +295,7 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
       const excluded = ['.credentials.yaml', 'accounts'].map((login) => realPath(join(source, login)))
       const state: Copy = {
         home: source, into: partial, previous: previous === undefined ? undefined : join(destination, previous),
-        excluded: [...excluded, realpathSync(destination)], logins: { paths: new Set(), linked: new Set() }, roots: [], copied: new Map(), leftOut: [], bytes: 0,
+        excluded: [...excluded, realpathSync(destination)], logins: { paths: new Set(), files: new Map() }, roots: [], copied: new Map(), leftOut: [], bytes: 0,
       }
       for (const login of excluded) findLogins(login, state.logins)
       // The entries themselves may be links, and are followed.

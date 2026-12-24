@@ -25,19 +25,21 @@ function site(t: TestContext) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-update-')))
   const home = join(dir, "h o'me")
   const origin = join(dir, 'origin')
+  // An update removes old trials from the temporary directory, so each test has its own.
+  const tmp = join(dir, 'tmp')
   mkdirSync(home, { mode: 0o700 })
-  mkdirSync(origin)
+  for (const path of [origin, tmp]) mkdirSync(path)
   git(origin, 'init', '--quiet', '--initial-branch=main')
   const first = commit(origin)
   git(dir, 'clone', '--quiet', origin, join(home, 'source'))
-  const env: Record<string, string | undefined> = { ...process.env, SYSTEM_HOME: home, PATH: `${join(fixtures, 'bin')}:${process.env.PATH}`, FAKE_SOCKET_MODULE: resolve(import.meta.dirname, '..', '..', 'api', 'src', 'socket.ts') }
+  const env: Record<string, string | undefined> = { ...process.env, SYSTEM_HOME: home, TMPDIR: tmp, PATH: `${join(fixtures, 'bin')}:${process.env.PATH}`, FAKE_SOCKET_MODULE: resolve(import.meta.dirname, '..', '..', 'api', 'src', 'socket.ts') }
   t.after(() => {
     try {
       process.kill(Number(readFileSync(join(home, 'host.pid'), 'utf8')), 'SIGKILL')
     } catch {}
     rmSync(dir, { recursive: true, force: true })
   })
-  return { home, origin, first, env }
+  return { home, origin, first, env, tmp }
 }
 
 type Site = ReturnType<typeof site>
@@ -232,9 +234,7 @@ const alive = (id: number) => { try { return process.kill(id, 0) } catch { retur
 
 test('an update that is ended during its boot trial leaves no copy of the settings, and the next one removes what a killed update left but nothing in use', { timeout: 300_000 }, async (t) => {
   const s = site(t)
-  const tmp = join(s.home, '..', 'tmp')
-  mkdirSync(tmp)
-  s.env.TMPDIR = tmp
+  const { tmp } = s
   writeFileSync(join(s.home, '.credentials.yaml'), 'a login')
   assert.equal((await update(s).done).status, 0)
   const other = site(t)

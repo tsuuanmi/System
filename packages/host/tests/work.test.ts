@@ -1518,7 +1518,7 @@ test('a backup keeps each file its own when others are saved by rename meanwhile
   t.after(() => rmSync(user, { recursive: true, force: true }))
   const home = join(user, '.system')
   const notes = join(home, 'projects', 'repo')
-  for (const directory of [notes, join(home, 'projects', 'account'), join(home, 'accounts', 'codex', '1')]) mkdirSync(directory, { recursive: true })
+  for (const directory of [notes, join(home, 'projects', 'account'), join(home, 'projects', 'signed'), join(home, 'schedules'), join(home, 'accounts', 'codex', '1')]) mkdirSync(directory, { recursive: true })
   new DatabaseSync(join(home, 'state.sqlite')).close()
   for (const name of ['a', 'm', 'y', 'z']) writeFileSync(join(notes, `${name}.txt`), `${name} old`)
   writeFileSync(join(notes, 'pair-1'), 'two names')
@@ -1530,6 +1530,12 @@ test('a backup keeps each file its own when others are saved by rename meanwhile
   linkSync(join(home, '.credentials.yaml'), join(notes, 'token'))
   writeFileSync(join(home, 'projects', 'account', 'auth.json'), 'a login')
   symlinkSync(join(home, 'projects', 'account'), join(home, 'accounts', 'codex', '2'))
+  // A login that is one file among the notes.
+  writeFileSync(join(notes, 'secret'), 'a login')
+  symlinkSync(join(notes, 'secret'), join(home, 'accounts', 'codex', '1', 'secret'))
+  // Where a login is first saved, and the login that gets its first hard link, both meanwhile.
+  symlinkSync(join(home, 'projects', 'signed'), join(home, 'accounts', 'codex', '3'))
+  writeFileSync(join(home, 'accounts', 'codex', '1', 'key'), 'a login')
 
   // Once `m.txt` is copied, files are saved by rename: `z.txt` gets the inode number `a.txt` had, and `y.txt` that of a login.
   const saves = `import fs from 'node:fs'
@@ -1558,6 +1564,8 @@ fs.copyFileSync = (from, to, mode) => {
   save(home + '/.credentials.yaml', 'a login')
   reuse(notes + '/a.txt', 'a new', notes + '/z.txt', 'z new')
   reuse(home + '/accounts/codex/1/auth.json', 'a login', notes + '/y.txt', 'y new')
+  fs.writeFileSync(home + '/projects/signed/auth.json', 'a login')
+  fs.linkSync(home + '/accounts/codex/1/key', home + '/schedules/key')
 }
 syncBuiltinESMExports()`
   const run = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(saves)}`, launcher, 'backup'], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
@@ -1566,7 +1574,7 @@ syncBuiltinESMExports()`
   if (run.stderr) t.diagnostic(run.stderr)
   const report = JSON.parse(run.stdout) as { path: string; leftOut: string[] }
   const copied = (name: string) => readFileSync(join(report.path, 'projects', 'repo', name), 'utf8')
-  assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/token'], 'the logins, and no note')
+  assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', 'projects/signed/auth.json', 'schedules/key'], 'the logins, and no note')
   assert.deepEqual(['a.txt', 'm.txt', 'y.txt', 'z.txt'].map(copied), ['a old', 'm old', 'y new', 'z new'])
   const pair = ['pair-1', 'pair-2'].map((name) => statSync(join(report.path, 'projects', 'repo', name)).ino)
   assert.equal(pair[0], pair[1], 'two names of one file stay one')
