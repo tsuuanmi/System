@@ -99,7 +99,8 @@ const admitted = z
       .object({ work: id, number: z.number().int().positive(), url: z.string(), repository: z.string(), head: gitTree, mergeBase: sha, evidence: id, writers: z.array(z.string()) })
       .strict()
       .optional(),
-    repair: z.object({ work: id, branch: z.string(), number: z.number().int().positive(), url: z.string(), repository: z.string() }).strict().optional(),
+    /** A repair: the Work it repairs, its branch and pull request, and the Artifact with what its Worker is given of them; absent in a record of a release that gave none. */
+    repair: z.object({ work: id, branch: z.string(), number: z.number().int().positive(), url: z.string(), repository: z.string(), record: id.optional() }).strict().optional(),
   })
   .strict()
   .refine((event) => {
