@@ -705,6 +705,46 @@ export const operations = {
     }).strict(),
     result: cleaning,
   }),
+  'evolution.start': operation({
+    summary:
+      'Start the run that carries one finding through its check, change, review and repairs, up to a draft pull request that waits for the operator. The same finding with the same Task finds its run. ' +
+      'Refused while the operator has the row evolution off, and while three runs are open. It merges nothing.',
+    read: false,
+    params: z.object({
+      project,
+      finding: findingId.describe('The ID of the finding, <topic>/F<number>.'),
+      task: z.record(z.string(), z.unknown()).describe('The Task of the check: the fields of the Workflow investigate.'),
+      proposedBy: workId.optional().describe('The Work that proposed the finding: a check by the same provider is then asked again.'),
+    }).strict(),
+    result: z.object({ run: id, duplicate: z.boolean() }).strict(),
+  }),
+  'evolution.list': operation({
+    summary: 'List the runs of findings, newest first: of each its state, the reason, the pull request, and every step with its Work. A run that is ready waits for the operator. next, sent as after, gives those that follow.',
+    read: true,
+    params: z.object({
+      run: id.optional().describe('Only this run.'),
+      after: id.optional().describe('The run after which the page starts.'),
+      limit: z.number().int().min(1).max(100).default(20).describe('The most runs to return, at most 100.'),
+    }).strict(),
+    result: z.object({
+      /** Whether the operator has the row on. While it is off, no run goes on. */
+      on: z.boolean(),
+      runs: z.array(z.object({
+        run: id,
+        finding: z.string(),
+        project: z.string(),
+        proposedBy: id.optional(),
+        state: z.enum(['running', 'waiting', 'ready', 'merged', 'closed', 'stopped']),
+        /** Why it waits or how it ended. */
+        reason: z.string().optional(),
+        began: z.string(),
+        ended: z.string().optional(),
+        pullRequest: z.string().optional(),
+        steps: z.array(z.object({ step: z.string(), work: id, status: workStatus }).strict()),
+      }).strict()),
+      next: id.optional(),
+    }).strict(),
+  }),
   'work.report': operation({
     summary:
       'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, why Works failed, what each Project ran, has waiting and used, and which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +

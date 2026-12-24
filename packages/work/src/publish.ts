@@ -47,7 +47,7 @@ function remoteGit(repository: string, args: string[], options: GitOptions = {})
  * FETCH_HEAD is one file of the checkout that every fetch there writes, so it may name what another process fetched.
  * An empty `--refmap` keeps the remote-tracking branches where they are.
  */
-async function fetchBranch(repository: string, remote: string, branch: string): Promise<string> {
+export async function fetchBranch(repository: string, remote: string, branch: string): Promise<string> {
   const ref = `refs/system/fetch/${randomUUID()}`
   try {
     await remoteGit(repository, ['fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', '--', remote, `refs/heads/${branch}:${ref}`])
