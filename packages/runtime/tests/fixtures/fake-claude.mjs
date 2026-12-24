@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
  * Stands in for the `claude` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
- * `mode` is what to do (edit, write, text, noop, blocked, exit3, hang, quota, signedout, nostructured), `quotaTokens` the logins that are out
+ * `mode` is what to do (edit, write, text, noop, blocked, exit3, hang, quota, apierror, signedout, nostructured), `quotaTokens` the logins that are out
  * of quota whatever the mode, `hangTokens` the logins that hang, `out` a file to write what the CLI saw
  * (argv, environment, prompt, working directory, the settings file it was given), `model` the model the init event names, `until` a file the mode `write` waits for, for five minutes at most.
  * `pids` is a file written once the CLI hangs; its name is on the command line of the process the CLI started. `run` is a
  * command run before the mode, whose exit status goes to the file `ran`.
  * `modelUsages` gives the mode `noop` one result for each, with that `modelUsage`.
+ * `message` and `apiStatus` are the text and the HTTP status of the mode `apierror`; `reason` is that of the final result of `text`, `noop` and `blocked`.
  * `refuseResume` makes it refuse to go on in a session.
  * It prints stream-json events like the real CLI, ending with a `result` event.
  */
@@ -105,11 +106,11 @@ switch (mode) {
     result({ structured_output: { status: 'done', reason: `wrote ${Object.keys(plan.files).join(', ')}` } })
     break
   case 'noop':
-    for (const modelUsage of plan.modelUsages ?? [undefined]) result({ structured_output: { status: plan.status ?? 'done', reason: 'nothing to change' }, modelUsage })
+    for (const modelUsage of plan.modelUsages ?? [undefined]) result({ structured_output: { status: plan.status ?? 'done', reason: plan.reason ?? 'nothing to change' }, modelUsage })
     break
   case 'blocked':
     writeFileSync('half.txt', 'half done\n')
-    result({ structured_output: { status: 'blocked', reason: 'the schema is missing' } })
+    result({ structured_output: { status: 'blocked', reason: plan.reason ?? 'the schema is missing' } })
     if (plan.exit) process.exit(plan.exit)
     break
   case 'nostructured':
@@ -118,6 +119,11 @@ switch (mode) {
   case 'quota':
     writeFileSync('half.txt', 'interrupted edit\n')
     say({ type: 'result', subtype: 'success', is_error: true, result: 'You have hit your usage limit', api_error_status: 429, usage: {}, total_cost_usd: 0 })
+    process.exit(1)
+    break
+  case 'apierror':
+    writeFileSync('half.txt', 'interrupted edit\n')
+    say({ type: 'result', subtype: 'success', is_error: true, result: plan.message, api_error_status: plan.apiStatus ?? null, usage: {}, total_cost_usd: 0 })
     process.exit(1)
     break
   case 'overloaded':
