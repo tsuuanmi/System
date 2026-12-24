@@ -32,14 +32,6 @@ export const dataRootsMacos = (): string[] =>
 /** Every other directory of the root, to be hidden: services keep their sockets in them, and the machine's users their data. */
 export const dataRoots = (): string[] => rootDirectories().filter((path) => !SYSTEM.includes(path) && !FRESH.includes(path))
 
-/** A failure to establish the containment: the command was not run. */
-export class ContainmentError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'ContainmentError'
-  }
-}
-
 export interface Policy {
   /** Each is replaced by an empty tmpfs; on macOS, refused. */
   hidden: readonly string[]
@@ -110,7 +102,7 @@ const NEIGHBOURS = 200
 /**
  * The options that take the listening Unix sockets under `roots` out of view, but those under `hidden`, which are out of
  * view already. bubblewrap cannot mount over a socket, so the directory of one becomes a tmpfs with every other entry bound
- * back; a socket made there later is not seen either. A directory that cannot be put together so is a ContainmentError.
+ * back; a socket made there later is not seen either. A directory that cannot be put together so is an Error.
  */
 function withoutSockets(roots: readonly string[], hidden: readonly string[] = []): string[] {
   const sockets = listening().filter((path) => !hidden.some((root) => within(path, fromText(root))))
@@ -132,7 +124,7 @@ function withoutSockets(roots: readonly string[], hidden: readonly string[] = []
           : ['--ro-bind-try', text(path), text(path)]
       })]
     } catch (error) {
-      throw new ContainmentError(`containment is not available: a Unix socket listens in ${bytes(directory)}, and the directory cannot be shown without it (${(error as Error).message}); the Check was not run. `
+      throw new Error(`containment is not available: a Unix socket listens in ${bytes(directory)}, and the directory cannot be shown without it (${(error as Error).message}); the Check was not run. `
         + 'Stop what listens there, or keep the directory out of view: a system directory by naming it in `hide`, another by taking it off `readable` or PATH and naming in `readable` only what the Check needs of it')
     }
   })
@@ -180,7 +172,7 @@ const FILES = 'file* file-read* file-write* file-link file-map-executable proces
  * The rules of `policy` for a `sandbox-exec` profile that allows everything before them: the last rule that matches wins,
  * among those for the same class of operations.
  * The kernel compares real paths, so every path is resolved here, to its own upper and lower case too, and one that is to
- * be opened and is not there is a ContainmentError. Of two paths the longer one comes later, so what is hidden in an
+ * be opened and is not there is an Error. Of two paths the longer one comes later, so what is hidden in an
  * opened directory stays hidden; a path named both ways is open.
  */
 export function containRules(policy: Policy): string {
@@ -188,7 +180,7 @@ export function containRules(policy: Policy): string {
     try {
       return realpathSync.native(path)
     } catch (error) {
-      throw new ContainmentError(`containment is not available: ${path} cannot be opened to the Check (${(error as Error).message}); the Check was not run`)
+      throw new Error(`containment is not available: ${path} cannot be opened to the Check (${(error as Error).message}); the Check was not run`)
     }
   }
   // One that is not there can be made while the Check runs, so it is refused where it would be.
@@ -209,7 +201,7 @@ export function containRules(policy: Policy): string {
   const writable = policy.writable.map(opened)
   // Who writes a directory can rename what is in it, and no rule names a hidden path under its new name.
   for (const path of hidden) for (const root of writable) {
-    if (![...readable, ...writable].includes(path) && within(path, root)) throw new ContainmentError(`containment is not available: ${path} cannot be hidden in ${root}, which the Check can write; the Check was not run`)
+    if (![...readable, ...writable].includes(path) && within(path, root)) throw new Error(`containment is not available: ${path} cannot be hidden in ${root}, which the Check can write; the Check was not run`)
   }
   const sockets = [...readable.filter(isSocket), ...(policy.network ? ['/private/var/run/mDNSResponder'] : [])]
   // What leads to an opened path, through every link on the way: a program that resolves a path looks at each part of it.
@@ -285,7 +277,7 @@ export function resolveBwrap(bwrap: string): string {
       // Not here; try the next directory.
     }
   }
-  throw new ContainmentError(`containment is not available: ${bwrap} was not found or cannot be run; the Check was not run`)
+  throw new Error(`containment is not available: ${bwrap} was not found or cannot be run; the Check was not run`)
 }
 
 /**
@@ -297,7 +289,7 @@ export async function probe(what: string, [file, ...args]: readonly string[], en
   await new Promise<void>((resolve, reject) => {
     execFile(file!, args, { env, cwd, timeout: 30_000, killSignal: 'SIGKILL' }, (error, _stdout, stderr) => {
       if (!error) return resolve()
-      reject(new ContainmentError(`containment is not available: a trial run of ${what} failed (${stderr.trim() || error.message}); the Check was not run`))
+      reject(new Error(`containment is not available: a trial run of ${what} failed (${stderr.trim() || error.message}); the Check was not run`))
     })
   })
 }
