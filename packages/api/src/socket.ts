@@ -12,6 +12,8 @@ import { ApiError, type ErrorCode, type Input, type OperationName, type Result }
 
 /** A line longer than this is refused on either side; a long Artifact is read in parts. */
 const MAX_FRAME = 1024 * 1024
+/** How long a client waits for an answer when it names no time. */
+export const ANSWER_LIMIT_MS = 30_000
 /** How long `close` waits for requests in flight. */
 const STOP_GRACE_MS = 2000
 
@@ -115,6 +117,8 @@ export async function serve(path: string, handle: (operation: string, params: un
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
     // `listen` binds a path before it returns, so the socket is made with this umask and nothing else on this thread is.
+    // The umask is the whole process's and the file threads of Node share it: no asynchronous making of a file or
+    // directory may be under way here, or it could get this umask too.
     const umask = process.umask(0o177)
     try {
       server.listen(path, () => {
@@ -146,7 +150,7 @@ export async function serve(path: string, handle: (operation: string, params: un
  * `work.submit` the message says how to get the Work ID.
  */
 export function call<N extends OperationName>(path: string, name: N, params: Input<N>, options: { timeoutMs?: number } = {}): Promise<Result<N>> {
-  return request(path, name, params, options.timeoutMs ?? 30_000) as Promise<Result<N>>
+  return request(path, name, params, options.timeoutMs ?? ANSWER_LIMIT_MS) as Promise<Result<N>>
 }
 
 /**
@@ -164,7 +168,7 @@ function afterLateSubmit(params: unknown, sentAt: string): string {
 }
 
 /** `call` for an operation name and parameters that are only known at run time, as a CLI or an MCP tool has them; `machine` names the other machine it is made for. */
-export function request(path: string, name: string, params: unknown, timeoutMs = 30_000, machine?: string): Promise<unknown> {
+export function request(path: string, name: string, params: unknown, timeoutMs = ANSWER_LIMIT_MS, machine?: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const sentAt = new Date().toISOString()
     const socket = connect(path)

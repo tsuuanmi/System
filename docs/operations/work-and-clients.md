@@ -112,6 +112,8 @@ usage stays 2. A shell or client may run the command in the background and handl
 its completion.
 
 A call the Host answers too late (`not_answering`) is sent again until the limit.
+Each call has what is left of the limit and 2 seconds more, at most 30 seconds, so a
+Host that does not answer ends the wait about 2 seconds after its limit at the latest.
 If no call was answered by then, the command exits 1 with `not_answering`;
 otherwise it gives the last answer. No Host, or a Host that stops while the
 command waits, ends it with exit 3. The Work goes on when the Host is back: run
