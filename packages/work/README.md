@@ -48,6 +48,7 @@ The operator sets them in `cordis.patch.yml` in the Host home:
           run: corepack pnpm install --frozen-lockfile && node --run check
           timeoutSeconds: 600   # the default
         name: System        # optional: the Project's name
+        slots: { floor: 1 }   # optional: the Project's floor and cap of Slots
 ```
 
 A workspace is a **Project**. Its `name` is letters, digits, `.`, `_` and `-`, not
@@ -360,9 +361,26 @@ room for one Worker's Attempt, taken at dispatch and held until its outcome is
 recorded. `host.status` reports `slots` and the IDs of `unconfirmed` Attempts from
 an earlier Host.
 
+A workspace may give its Project a share of the Slots with `slots`, holding `floor`,
+`cap` or both, each a whole number of at least 1. Without them the Project shares the
+Slots with all others.
+
+- **Floor.** While the Project runs fewer Worker Attempts than its floor, its waiting
+  Worker steps go before all others. A floor holds no Slot empty: what a Project with
+  nothing to run leaves is free to the others. It stops no running Attempt, so the
+  Project waits for the next Slot that is free.
+- **Cap.** The Project never starts a Worker Attempt beyond its cap, also while Slots
+  are free. `waiting` says `the cap of the Project <name>: n of m Slots taken`, and names
+  each unconfirmed Worker Attempt of that Project, which counts toward the cap.
+
+The row is refused at boot when a floor is above its cap, or the floors together
+exceed `slots`. A change to these settings, as to the whole row, applies at the next
+[restart](../host/README.md#edits-while-the-host-serves) and stops nothing by itself.
+
 The controller's lane starts every move that can start now; a blocked Work waits and
 the lane goes on. Direct Works come before Works of Schedules, oldest first in each
-group. This decides who takes the next free Slot, Check or Account; it interrupts no
+group; the Worker steps of Projects under their floor go before all others, in that
+same order among themselves. This decides who takes the next free Slot, Check or Account; it interrupts no
 running Attempt. A Schedule's Works can wait as long as direct Works fill every Slot.
 The admission key `schedule/<name>/<firing>`, with or without `/retry`, marks a
 Schedule's Work; a replay counts as direct. The key proves nothing about who
@@ -406,12 +424,12 @@ Ownership comes from records and active execution in this process, with no secon
 ledger. What a record folds to is kept until the record is replaced, and the list of
 running Attempts until a record or the Workers change, so a pass of the lane costs
 what the unfinished Works cost, however many ended Works are stored. `waiting` names
-what is full: `a slot: n of m taken`, `an Account: <login> runs k of k Attempts`, or
+what is full: `a slot: n of m taken`, the cap of the Project, `an Account: <login> runs k of k Attempts`, or
 `a Check: k of k running`; or the Worker a step waits for to be
 [back](#waiting-for-a-worker-to-be-back): `the Worker fake/2 for step implement, until <time>`.
 An earlier Host's unconfirmed Attempt is named when it prevents progress.
 
-No free Slot, full untried capable Accounts, a missing capable Worker, or the full
+No free Slot, a Project at its cap, full untried capable Accounts, a missing capable Worker, or the full
 Check count means waiting. When every Worker is over the quota ceiling, resting, signed out
 or already tried, the step [waits for one that is back within the hour](#waiting-for-a-worker-to-be-back),
 or fails.

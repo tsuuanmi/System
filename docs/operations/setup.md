@@ -164,6 +164,8 @@ to that home before starting.
    | `check.name` | Yes | Nonempty name recorded with the Check Verdict. |
    | `check.run` | Yes | Nonempty shell command run on the exact candidate. Choose the repository's own Check; the example is System's. |
    | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out; default 600. |
+   | `slots.floor` | No | While the Project runs fewer Worker Attempts than this, its waiting Worker steps go before all others. It holds no Slot empty. |
+   | `slots.cap` | No | The Project never runs more Worker Attempts than this at once. A floor above its cap, or floors that together exceed the Host's Slots, refuse boot. |
 
    Publishing needs the Host's environment to let `git` fetch and push branches,
    and a signed-in `gh` on its `PATH` to list, view and create draft pull requests
@@ -263,9 +265,16 @@ and [Add an Account](#add-an-account).
 
 7. **Two Projects on one Host.** They share the Host's Slots, the limit of Checks
    at once (`checks` on the `work` row, and the places on
-   [other machines](../../packages/verification/README.md#checks-on-other-machines)), and Accounts. These are Host-wide pools,
-   not allocations per Project. Each Project has its own workspace, Check,
-   Memory and optional pull request destination.
+   [other machines](../../packages/verification/README.md#checks-on-other-machines)), and Accounts. These are Host-wide pools.
+   So that one Project with many Works does not hold back another, give a workspace
+   a [floor or a cap of Slots](../../packages/work/README.md#slots-ownership-and-restart):
+
+   ```yaml
+   slots: { floor: 1, cap: 3 }   # on the workspace; `slots` on the row is the Host's
+   ```
+
+   Each Project has its own workspace, Check, Memory and optional pull request
+   destination.
 
 8. **Questions on a schedule.** Continue with
    [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).

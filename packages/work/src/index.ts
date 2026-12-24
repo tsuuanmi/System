@@ -52,6 +52,8 @@ const configSchema = z
             name: projectNameSchema.optional(),
             pullRequest: pullRequestDestination.optional(),
             check: checkSchema.extend({ timeoutSeconds: checkSchema.shape.timeoutSeconds.default(600) }),
+            /** The Project's share of the Slots. Under `floor` running Worker Attempts its waiting Worker steps go first; it runs at most `cap`. */
+            slots: z.object({ floor: z.number().int().min(1).optional(), cap: z.number().int().min(1).optional() }).strict().optional(),
           })
           .strict(),
       )
@@ -216,7 +218,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   for (const [index, one] of config.workspaces.entries()) {
     const twin = config.workspaces.slice(0, index).find((earlier) => projectName(earlier) === projectName(one))
     if (twin) throw new Error(`the workspaces ${twin.path} and ${one.path} are both the Project ${projectName(one)}; give one of them a name`)
+    const { floor, cap } = one.slots ?? {}
+    if (floor !== undefined && cap !== undefined && floor > cap) throw new Error(`the floor ${floor} of the Project ${projectName(one)} is above its cap ${cap}`)
   }
+  const floors = config.workspaces.reduce((sum, one) => sum + (one.slots?.floor ?? 0), 0)
+  if (floors > config.slots) throw new Error(`the floors of the Projects take ${floors} Slots and the Host has ${config.slots}`)
   const artifacts: Artifacts = ctx.artifacts
   const domain = await ctx.storageDomain.open(domainSpec)
   const readings = await openReadings(ctx.storageDomain)
@@ -792,9 +798,21 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const concurrency = (worker: Worker) => Math.min(...workers.filter(other => login(other) === login(worker)).map(other => other.concurrency ?? 1))
   const loginAttempts = (worker: Worker) => attempts().filter(one => one.step.kind === 'worker' && one.login === login(worker))
   const busy = (worker: Worker) => loginAttempts(worker).length >= concurrency(worker)
+  const notStopped = (attempt: string) => `; Attempt ${attempt} of an earlier Host is not confirmed stopped`
   const earlier = (work: WorkState) => {
     const old = unconfirmed().find(one => one.work.view.id === work.view.id)
-    return old ? `; Attempt ${old.attempt.id} of an earlier Host is not confirmed stopped` : ''
+    return old ? notStopped(old.attempt.id) : ''
+  }
+  /** The floor and the cap of the Work's Project, and the Slots it holds now. A Work without a Project has neither. */
+  const share = (work: WorkState): { floor?: number | undefined; cap?: number | undefined; held: number } => {
+    const { project } = work.view
+    const set = project === undefined ? undefined : config.workspaces.find(one => projectName(one) === project)?.slots
+    return { ...set, held: set ? attempts().filter(one => one.step.kind === 'worker' && one.work.view.project === project).length : 0 }
+  }
+  /** Whether the Work's Project runs fewer Attempts than its floor. */
+  const underFloor = (work: WorkState): boolean => {
+    const { floor, held } = share(work)
+    return floor !== undefined && held < floor
   }
   const blocked = (work: WorkState, move: Move, at: number): string | undefined => {
     if (move.kind !== 'worker' && move.kind !== 'check') return undefined
@@ -807,6 +825,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return undefined
     }
     if (staged) return 'the Workers: an edit of their settings is being applied'
+    const { cap, held } = share(work)
+    if (cap !== undefined && held >= cap) {
+      const old = unconfirmed().filter(one => one.step.kind === 'worker' && one.work.view.project === work.view.project)
+      return `the cap of the Project ${work.view.project}: ${held} of ${cap} Slots taken${old.map(one => notStopped(one.attempt.id)).join('')}`
+    }
     const taken = active.filter(one => one.step.kind === 'worker').length
     if (taken >= config.slots) return `a slot: ${taken} of ${config.slots} taken${unconfirmed().filter(one => one.step.kind === 'worker').map(one => earlier(one.work)).join('')}`
     const barred = barredFor(work, move)
@@ -873,11 +896,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  /** Inspect unfinished Works in their turn order, dispatching each move that can start. */
+  /**
+   * Inspect unfinished Works in their turn order, dispatching each move that can start. The Worker steps of Projects under
+   * their floor come before all others. A dispatch ends the pass, so the next one counts the Slot it took.
+   */
   const advance = async (): Promise<boolean> => {
     nextReturn = Infinity
     await endRenewed()
-    for (const work of running()) for (const move of nextMoves(work)) {
+    const due = running().flatMap(work => nextMoves(work).map(move => ({ work, move, first: move.kind === 'worker' && underFloor(work) })))
+    // The sort is stable: within the floors and behind them the order stays that of `running`.
+    for (const { work, move } of due.sort((a, b) => Number(b.first) - Number(a.first))) {
       const { id } = work.view
       const at = Date.now()
       try {
