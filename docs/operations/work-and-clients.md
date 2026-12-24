@@ -734,8 +734,12 @@ not its own commit reached the pull request: a repair that failed is still a rep
   reset time after a reading of 0 percent, read before the old one had passed, is the same week that has not started (a
   provider that starts a week at its first use moves the reset time until then): the old time gives no entry and no
   loss. Any other new reset time read before the old one has passed means the week was reset early: the week ends then,
-  `resetEarlyBy` is the time of that reading, and no loss is counted. An Account of which no week is known has one entry, whatever the
-  period, with `account` and `unknown`: its provider gives no quota reading, none of it is kept, none names the reset of
+  `resetEarlyBy` is the time that reading counts from, and no loss is counted. A reading can be dated earlier than it
+  was taken ([Quota](../../packages/runtime/README.md#accounts)). One dated before the week it names could begin, 7 days before
+  that week's reset, therefore counts from an hour after that beginning, or from the end of its Attempt, or two minutes
+  after its date for one an asked Account gave, where that is sooner. So a reset less than an hour early can be told as
+  one on time. Of readings of one week that count from the same time, the one with the most used
+  is the last. An Account of which no week is known has one entry, whatever the period, with `account` and `unknown`: its provider gives no quota reading, none of it is kept, none names the reset of
   a week, or the kept readings cannot be read.
   It cannot tell what one Attempt cost, because several run at once and the operator uses the same Accounts; what was
   used after the last reading; a week in which no reading was taken, which is not listed; or a week whose readings are

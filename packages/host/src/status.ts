@@ -7,7 +7,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSyn
 import { basename, join } from 'node:path'
 import { ApiError, type Params, type Result } from '@system/api'
 import { git } from '@system/git'
-import { countingWindows, destinationRepository, failureClass, openPullRequests, pullRequestStates, type Facts, type PullRequestState, type WorkService } from '@system/work'
+import { countingWindows, destinationRepository, failureClass, openPullRequests, pullRequestStates, scheduleKey, type Facts, type PullRequestState, type WorkService } from '@system/work'
 import type { Readiness } from './index.ts'
 import { inRelease } from './release.ts'
 import { linkerOf, nameOf, readList, runs, stateOf, type Item, type Linked, type Lookup, type Stated } from './todo.ts'
@@ -66,7 +66,7 @@ const line = (text: string, most = REASON) => {
 }
 
 const endOf = ({ events }: Work) => events.findLast((event) => event.type === 'terminal')?.at
-const scheduled = ({ events }: Work) => events[0]?.type === 'admitted' && events[0].key.startsWith('schedule/')
+const scheduled = ({ events }: Work) => events[0]?.type === 'admitted' && scheduleKey(events[0]) !== null
 
 async function describe({ view, title }: Work) {
   const text = await title()
