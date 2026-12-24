@@ -1076,10 +1076,25 @@ looks through the root:
 
 1. **Keep.** The worktree of a change step is captured as one commit on the base and kept
    under `refs/system/attempts/<attempt>`; a cancelled Attempt's change is kept there
-   too. A Host that stops before it has recorded the change finds it there at the next
-   start. A text step keeps nothing, and an unchanged worktree gives no change.
+   too. A whole worktree is captured even when the ref already names a change, which the new
+   capture then replaces; the kept change is the answer only when the worktree is gone or no
+   longer whole. So when a Host stops after it kept the change and before it recorded it, the
+   next start answers with the kept change if the removal had begun, and captures the worktree
+   again if it is still whole. When that capture fails, the Attempt is given nothing, while the
+   ref still names the change. A text step keeps nothing, and an unchanged worktree gives no
+   change.
 2. **Remove.** The worktree, its registration in the repository and the Attempt's directory.
-   This happens also when nothing could be kept.
+   This happens also when nothing could be kept. Nothing is removed through a link: git is
+   asked to remove the worktree only when it is known that neither it nor the Attempt's directory
+   is a link, and a link goes as a link.
+
+A command can have closed the Attempt's directory (taken its owner's access to it). Settling
+opens it before it looks at the worktree, and the removal does so before it asks what is a link.
+
+An Attempt can get the ID of an earlier one, after a restore or when the store no longer
+holds the Work. When an Attempt with a repository starts, `runAttempt` therefore moves what is kept under
+its ID to `refs/system/earlier/<attempt>`, where settling does not look. That ref keeps the
+last change moved there. Nothing removes the refs under `refs/system/earlier`.
 
 Each of the two has 30 seconds (`LOST_LIMIT_MS`), because the Attempt holds its Slot
 meanwhile: a capture reads what the Worker changed, which takes seconds even in a large
