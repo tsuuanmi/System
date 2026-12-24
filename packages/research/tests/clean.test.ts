@@ -50,6 +50,11 @@ test('raw text goes once the days of its rule have passed, and nothing else ever
   assert.deepEqual(chosen(records, 9999), ['web-log', 'web-prompt', 'failed-log', 'code-log', 'report'])
 })
 
+test('the days of a website report count from its mark, not from the end of the Work', () => {
+  const marked = (days: number) => choose(works, [artifact('report', 'worker-output', ['w-1', 'good'])], () => new Date(after(50)).toISOString(), limits, after(days)).length
+  assert.deepEqual([marked(89.99), marked(90)], [0, 1])
+})
+
 test('an Artifact of several Works goes only when each of them lets it go', () => {
   const both = artifact('both', 'worker-log', ['w-1', 'good'], ['code', 'cli'])
   assert.deepEqual([chosen([both], 8), chosen([both], 30)], [[], ['both']])

@@ -201,7 +201,7 @@ function copy(state: Copy, path: string, real: string): void {
   }
 }
 
-/** Open the copy: its integrity, and the bytes of every Artifact it has a record of. */
+/** Open the copy: its integrity, and the bytes of every Artifact it has a record of and that was not removed. */
 function check(directory: string): { works: number; artifacts: number } {
   const store = new DatabaseSync(join(directory, STORE))
   try {
