@@ -25,6 +25,7 @@ if (gate.escapes) {
 }
 if (gate.delay) await new Promise(done => setTimeout(done, gate.delay))
 if (gate.move) updateState(file, now => { now.pull.headRefOid = gate.move })
+if (gate.merges) updateState(file, now => { now.pull.state = 'MERGED' })
 if (gate.floods) process.stdout.write('met: x\n'.repeat(1_000_000))
 if (gate.fails) {
   process.stderr.write(`gate: ${gate.fails}\n`)

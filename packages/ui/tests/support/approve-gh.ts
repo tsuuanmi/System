@@ -33,6 +33,8 @@ if (state.hang === step) {
   await new Promise(done => setTimeout(done, 600_000))
 }
 if (state.fail === step) fail(`could not ${step}`)
+// It is ended by a signal from outside, with nothing said.
+if (state.dies === step) process.kill(process.pid, 'SIGKILL')
 
 if (step === 'view') {
   if (state.fail === 'view-after-merge' && pull.state === 'MERGED') fail('could not reach github.com')
@@ -41,9 +43,11 @@ if (step === 'view') {
 if (step === 'checks') answer({ total_count: state.checks.length, check_runs: state.checks })
 if (step === 'comments') answer(state.comments.map((body: string) => ({ body })))
 if (step === 'ready') {
-  updateState(file, now => { now.pull.isDraft = false; if (now.moveOnReady) now.pull.headRefOid = now.moveOnReady })
+  updateState(file, now => { now.pull.isDraft = false; Object.assign(now.pull, now.onReady) })
 }
 if (step === 'merge') {
+  // What someone else did just before the call arrived.
+  updateState(file, now => { Object.assign(now.pull, now.onMerge) })
   updateState(file, now => {
     if (now.pull.state !== 'OPEN') fail('Pull request is not mergeable: it is closed')
     if (now.pull.isDraft) fail('Pull request is still a draft')
