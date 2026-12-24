@@ -1,0 +1,315 @@
+/** The dashboard's edits of the Schedules: what they leave in the settings and beside them, and who may ask for one. */
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { createSchedules } from '../src/schedules.ts'
+import { createUi, type Options } from '../src/server.ts'
+
+const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
+const LOGIN = 'a@example.com'
+
+const SETTINGS = `# Mine, see a@example.com
+- id: work
+  config:
+    workspaces: []   # none yet
+
+- id: schedule
+  config:
+    schedules:
+      # The daily look.
+      - name: daily-look
+        project: System
+        workflow: research
+        at: '*-*-* 08:00:00'   # in the morning
+        tier: standard
+
+      # Often.
+      - name: often
+        project: shop
+        workflow: research
+        at: "*:0/15"
+        reports: 4   # few
+          # and a note under it
+      - { name: braces, project: shop, workflow: sort, at: daily }
+- id: ui
+  config: {}
+`
+
+/** A home of its own with these settings. The calendar answers as systemd does, and takes a text that says "wrong" as one it cannot read. */
+function site(t: TestContext, settings = SETTINGS, step?: (name: string) => void) {
+  const home = mkdtempSync(join(tmpdir(), 'system-ui-s-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const file = join(home, 'cordis.patch.yml')
+  writeFileSync(file, settings)
+  const aside = join(home, 'ui', 'schedules-aside.yml')
+  const asked: string[] = []
+  const calendar = async (at: string) => {
+    asked.push(at)
+    if (at.includes('wrong')) throw new Error('systemd-analyze calendar: Failed to parse calendar specification')
+    if (at.includes('never')) return 'Next elapse: never\n'
+    return 'Next elapse: Thu 2026-01-15 09:00:00 UTC\nIter. #2: Fri 2026-01-16 09:00:00 UTC\nIteration #3: Sat 2026-01-17 09:00:00 UTC\n'
+  }
+  const hooks = { step }
+  const schedules = createSchedules(home, { calendar, now: () => Date.parse('2026-01-15T08:00:00Z'), step: (name) => hooks.step?.(name) })
+  return { home, file, aside, asked, hooks, schedules, text: () => readFileSync(file, 'utf8') }
+}
+
+const idOf = (schedules: ReturnType<typeof createSchedules>, name: string) => schedules.view().aside.find((one: any) => one.name === name)!.id
+const names = (schedules: ReturnType<typeof createSchedules>) => [schedules.view().entries.map((one: any) => one.name), schedules.view().aside.map((one: any) => `${one.name} ${one.as}`)]
+
+test('a change of at and reports rewrites those values alone, in every form of an entry', async (t) => {
+  const { schedules, text } = site(t)
+  await schedules.change('daily-look', '*-*-* 0/3:00:00', 3)
+  await schedules.change('often', '*:0/30', null)
+  await schedules.change('braces', 'hourly')
+  assert.equal(text(), SETTINGS
+    .replace("'*-*-* 08:00:00'", "'*-*-* 0/3:00:00'")
+    .replace('        tier: standard\n', '        tier: standard\n        reports: 3\n')
+    .replace('"*:0/15"', '"*:0/30"')
+    .replace('        reports: 4   # few\n', '')
+    .replace('at: daily }', 'at: "hourly" }'))
+})
+
+test('pausing or deleting an entry and putting it back gives the file it was, byte by byte', (t) => {
+  for (const settings of [SETTINGS, SETTINGS.replaceAll('\n', '\r\n'), SETTINGS.replace(/- id: ui[\s\S]*/, '').slice(0, -1)]) {
+    for (const name of ['daily-look', 'often', 'braces']) {
+      const { schedules, text, aside } = site(t, settings)
+      schedules.setAside(name, 'paused')
+      assert.doesNotMatch(text(), new RegExp(`name: ${name}`))
+      assert.match(text(), /# Mine[\s\S]*workspaces: \[\]   # none yet/)
+      assert.equal(statSync(aside).mode & 0o777, 0o600)
+      assert.deepEqual(names(schedules)[1], [`${name} paused`])
+      schedules.restore(idOf(schedules, name))
+      assert.equal(text(), settings, name)
+      assert.deepEqual(names(schedules)[1], [])
+    }
+  }
+})
+
+test('the last entry leaves an empty list, and entries are put back into it, in any order', (t) => {
+  const { schedules, text } = site(t)
+  for (const name of ['braces', 'daily-look', 'often']) schedules.setAside(name, 'deleted')
+  assert.match(text(), /\n    schedules: \[\]\n- id: ui/)
+  assert.deepEqual(names(schedules), [[], ['braces deleted', 'daily-look deleted', 'often deleted']])
+  for (const name of ['often', 'daily-look', 'braces']) schedules.restore(idOf(schedules, name))
+  assert.equal(text(), SETTINGS)
+})
+
+test('a file without an end of line at its end, and a list with lines of its own above the only entry, are kept so', async (t) => {
+  const open = '- id: schedule\n  config:\n    schedules:\n      - name: a\n        project: p\n        workflow: research\n        at: daily'
+  const last = site(t, open)
+  await last.schedules.change('a', 'daily', 3)
+  assert.equal(last.text(), `${open}\n        reports: 3`)
+  const apart = `${open.replace('schedules:\n', 'schedules:\n      # Ours.\n\n')}\n`
+  const only = site(t, apart)
+  only.schedules.setAside('a', 'paused')
+  assert.match(only.text(), /# Ours\.\n\n {6}\[\]\n/)
+  only.schedules.restore(idOf(only.schedules, 'a'))
+  assert.equal(only.text(), apart)
+})
+
+test('the mode of the file stays and a link stays a link; a new copy is not left behind', (t) => {
+  const { home, file, schedules } = site(t)
+  const real = join(home, 'real.yml')
+  writeFileSync(real, SETTINGS)
+  chmodSync(real, 0o640)
+  rmSync(file)
+  symlinkSync(real, file)
+  schedules.setAside('often', 'paused')
+  assert.equal(lstatSync(file).isSymbolicLink(), true)
+  assert.equal(statSync(real).mode & 0o777, 0o640)
+  assert.doesNotMatch(readFileSync(real, 'utf8'), /name: often/)
+  assert.deepEqual(readdirSync(home).sort(), ['cordis.patch.yml', 'real.yml', 'ui'])
+})
+
+test('settings that are not one row schedule with a list are not written, and no reason quotes them', async (t) => {
+  for (const [settings, why] of [
+    ['- id: work\n  config: a@example.com\n', /one row schedule/],
+    [`${SETTINGS}- id: schedule\n  config: { schedules: [] }\n`, /one row schedule/],
+    ['- id: schedule\n  config: { schedules: a@example.com }\n', /no list/],
+    ['- id: schedule\n  config: [a@example.com\n', /not YAML.* line \d/],
+    ['[{"id":"schedule","config":{"schedules":[{"name":"often","project":"a@example.com","workflow":"research","at":"daily"}]}}]\n', /brackets/],
+    [SETTINGS.replace('- name: often', '- name: daily-look'), /twice/],
+    [SETTINGS.replace("at: '*-*-* 08:00:00'", "at: &when '*-*-* 08:00:00'").replace('at: daily', 'at: *when'), /by hand/],
+  ] as const) {
+    const { schedules, text, aside } = site(t, settings)
+    const run = async () => {
+      if (why.source === 'by hand') schedules.setAside('daily-look', 'paused')
+      else if (why.source === 'brackets') schedules.setAside('often', 'paused')
+      else await schedules.change('daily-look', 'hourly')
+    }
+    await assert.rejects(run, (error: Error) => why.test(error.message) && !error.message.includes('example.com'), why.source)
+    assert.equal(text(), settings)
+    assert.equal(existsSync(aside), false, why.source)
+  }
+})
+
+test('a file that changed since it was read is not written', (t) => {
+  const { schedules, file, aside, hooks, text } = site(t)
+  hooks.step = (name) => void (name === 'settings' && writeFileSync(file, `${SETTINGS}# by hand\n`))
+  assert.throws(() => schedules.setAside('often', 'paused'), /changed/)
+  assert.equal(text(), `${SETTINGS}# by hand\n`)
+  // The copy kept aside is the same as the entry, which is shown as running.
+  assert.deepEqual(names(schedules), [['daily-look', 'often', 'braces'], []])
+  hooks.step = (name) => void (name === 'aside' && writeFileSync(aside, '{"aside":[]}'))
+  assert.throws(() => schedules.setAside('often', 'deleted'), /changed/)
+  assert.equal(readFileSync(aside, 'utf8'), '{"aside":[]}')
+  assert.match(text(), /name: often/)
+})
+
+test('a stop between the two writes loses no entry, and the next press works', async (t) => {
+  const { schedules, hooks, text, aside } = site(t)
+  const stop = (at: string) => (name: string) => { if (name === at) throw new Error('stopped') }
+  hooks.step = stop('settings')
+  assert.throws(() => schedules.setAside('often', 'paused'))
+  assert.equal(text(), SETTINGS)
+  assert.match(readFileSync(aside, 'utf8'), /often/)
+  assert.deepEqual(names(schedules), [['daily-look', 'often', 'braces'], []], 'in both files it is shown as running')
+
+  hooks.step = undefined
+  schedules.setAside('often', 'paused')
+  assert.deepEqual(names(schedules)[1], ['often paused'])
+  hooks.step = stop('aside')
+  assert.throws(() => schedules.restore(idOf(schedules, 'often')))
+  assert.equal(text(), SETTINGS)
+  assert.deepEqual(names(schedules), [['daily-look', 'often', 'braces'], []])
+  // A change then drops the copy, which would else show the entry as paused too.
+  hooks.step = undefined
+  await schedules.change('often', 'hourly')
+  assert.deepEqual(names(schedules)[1], [])
+})
+
+test('a name that has an entry again is not overwritten, and both entries kept aside stay', (t) => {
+  const { schedules, file, text } = site(t)
+  schedules.setAside('often', 'deleted')
+  const again = text().replace('- { name: braces', '- { name: often, project: new, workflow: sort, at: daily }\n      - { name: braces')
+  writeFileSync(file, again)
+  assert.throws(() => schedules.restore(idOf(schedules, 'often')), /has an entry again/)
+  assert.equal(text(), again)
+  schedules.setAside('often', 'paused')
+  assert.deepEqual(names(schedules)[1], ['often deleted', 'often paused'])
+})
+
+test('an at that is not valid or never elapses is refused before a write; a check gives the next three times', async (t) => {
+  const { schedules, text, asked } = site(t)
+  assert.deepEqual(await schedules.check('daily'), ['2026-01-15T09:00:00.000Z', '2026-01-16T09:00:00.000Z', '2026-01-17T09:00:00.000Z'])
+  for (const [at, why] of [['wrong', /Failed to parse/], ['never', /never elapses/], ['--help', /not a calendar expression/], ['a\nb', /not a calendar expression/], ['x'.repeat(201), /not a calendar expression/], [7, /not a calendar expression/]] as const) {
+    await assert.rejects(schedules.change('often', at), why)
+    await assert.rejects(schedules.check(at), why)
+  }
+  assert.ok(!asked.includes('--help'))
+  for (const [name, reports, why] of [['often', 1, /from 2 to 100/], ['often', 101, /from 2 to 100/], ['often', 2.5, /whole number/], ['often', '3', /whole number/], ['braces', 3, /only a research/]] as const) await assert.rejects(schedules.change(name, 'daily', reports), why)
+  await assert.rejects(schedules.change('none', 'daily'), /no Schedule of this name/)
+  assert.equal(text(), SETTINGS)
+})
+
+test('nothing is written that could not be read again', (t) => {
+  const { schedules, aside, text } = site(t)
+  mkdirSync(join(aside, '..'))
+  const one = { id: 'i', name: 'big', as: 'deleted', since: '2026-01-15T08:00:00.000Z', after: null, lead: '', trail: '', indent: 0, block: `- { name: big, at: ${'x'.repeat(1024 * 1024 - 300)} }\n` }
+  writeFileSync(aside, JSON.stringify({ aside: [one] }))
+  assert.throws(() => schedules.setAside('often', 'deleted'), /would be over 1 MiB/)
+  assert.equal(text(), SETTINGS)
+  assert.equal(schedules.view().failed, undefined)
+})
+
+test('a file that is no file or no UTF-8, and a file aside that the dashboard did not write, are not taken', (t) => {
+  const { schedules, file, aside, text } = site(t)
+  schedules.setAside('often', 'paused')
+  const without = text()
+  writeFileSync(aside, '{"aside":[{"id":1}]}')
+  assert.match(schedules.view().failed!, /not as the dashboard wrote it/)
+  assert.equal(text(), without)
+
+  writeFileSync(file, Buffer.concat([Buffer.from(without), Buffer.from([0x23, 0xff, 0x0a])]))
+  assert.throws(() => schedules.setAside('braces', 'paused'), /not UTF-8/)
+  rmSync(file)
+  // A named pipe, which would hold a reader that waits for its writer.
+  assert.equal(spawnSync('mkfifo', [file]).status, 0)
+  assert.match(schedules.view().failed!, /not a file/)
+})
+
+/** One request of the page over TCP. */
+const ask = (port: number, path: string, headers: OutgoingHttpHeaders, body?: string) => new Promise<{ status: number; body: any }>((resolve, reject) => {
+  httpRequest({ host: '127.0.0.1', port, path, method: body === undefined ? 'GET' : 'POST', headers, agent: false }, (answer) => {
+    let text = ''
+    answer.setEncoding('utf8').on('data', (chunk) => (text += chunk)).on('end', () => resolve({ status: answer.statusCode!, body: text.startsWith('{') ? JSON.parse(text) : text }))
+  }).on('error', reject).end(body)
+})
+
+async function served(t: TestContext, options: Partial<Options>) {
+  const ui = createUi({ open: () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} }), ...options })
+  await new Promise<void>((resolve) => ui.listen(0, '127.0.0.1', resolve))
+  t.after(() => void ui.close())
+  return (ui.address() as AddressInfo).port
+}
+
+const PAGE = 'machine.example.ts.net'
+const READER = { 'Tailscale-User-Login': LOGIN, Host: PAGE }
+const WRITER = { ...READER, 'X-Forwarded-Host': PAGE, Origin: `https://${PAGE}`, 'content-type': 'application/json' }
+
+test('the server writes only with the setting, the login, the origin and the token; two presses at once both hold', { skip: process.platform !== 'linux' && 'a port writes on Linux alone' }, async (t) => {
+  const { schedules, text } = site(t)
+  let reads = 0
+  const port = await served(t, { allow: LOGIN, schedules, open: () => (reads++, { ask: async () => { throw new Error('no Host') }, close: async () => {} }) })
+  const view = (await ask(port, '/view.json', READER)).body
+  assert.deepEqual(view.settings.entries.map((one: any) => [one.name, one.project, one.at]), [['daily-look', 'System', '*-*-* 08:00:00'], ['often', 'shop', '*:0/15'], ['braces', 'shop', 'daily']])
+  const token = view.settings.token
+  const press = (body: object, headers: OutgoingHttpHeaders = WRITER) => ask(port, '/schedule', headers, JSON.stringify({ token, ...body }))
+  const pause = { do: 'pause', name: 'often' }
+
+  for (const [body, headers, status] of [
+    [pause, { ...WRITER, 'Tailscale-User-Login': 'b@example.com' }, 403],
+    [pause, { ...WRITER, Origin: 'https://other.example.ts.net' }, 403],
+    [pause, { ...WRITER, 'content-type': 'text/plain' }, 400],
+    [{ ...pause, token: 'x'.repeat(token.length) }, WRITER, 403],
+    [{ do: 'forget', name: 'often' }, WRITER, 400],
+  ] as const) assert.equal((await press(body, headers)).status, status)
+  assert.equal(text(), SETTINGS)
+
+  const bad = await press({ do: 'change', name: 'often', at: 'never' })
+  assert.deepEqual([bad.status, /never elapses/.test(bad.body.refused)], [422, true])
+  assert.equal(text(), SETTINGS)
+  assert.equal((await press({ do: 'check', at: 'daily' })).body.times.length, 3)
+  // A check writes nothing, so it does not have System read again sooner than usual.
+  await ask(port, '/view.json?refresh', READER)
+  const before = reads
+  await press({ do: 'check', at: 'daily' })
+  await ask(port, '/view.json?refresh', READER)
+  assert.equal(reads, before)
+
+  const both = await Promise.all([press({ do: 'change', name: 'often', at: 'hourly' }), press({ do: 'delete', name: 'braces' }), press({ do: 'change', name: 'daily-look', at: 'weekly' })])
+  assert.deepEqual(both.map((one) => one.status), [200, 200, 200])
+  assert.match(text(), /at: '\*-\*-\* 08:00:00'|at: 'weekly'/)
+  assert.match(text(), /at: "hourly"/)
+  assert.match(text(), /at: 'weekly'/)
+  assert.doesNotMatch(text(), /name: braces/)
+  await ask(port, '/view.json', READER)
+  assert.equal(reads, before + 1, 'after a write System is read again, however soon')
+  const id = (await ask(port, '/view.json', READER)).body.settings.aside[0].id
+  assert.equal((await press({ do: 'restore', id })).status, 200)
+  assert.match(text(), /name: braces/)
+
+  for (const options of [{ allow: LOGIN }, { allow: LOGIN, schedules, platform: 'darwin' as const }]) {
+    const off = await served(t, options)
+    const shown = (await ask(off, '/view.json', READER)).body
+    assert.equal(shown.settings?.token, undefined)
+    assert.equal(shown.settings === undefined, options.schedules === undefined)
+    const before = text()
+    assert.equal((await ask(off, '/schedule', WRITER, JSON.stringify({ token, ...pause }))).status, 405)
+    assert.equal(text(), before)
+  }
+})
+
+test('--schedules needs a login to allow and reads no Host through a command', () => {
+  for (const [args, why] of [[['--schedules'], /--schedules needs --allow/], [['--schedules', '--allow', LOGIN, '--', 'true'], /--schedules .*command/]] as const) {
+    const run = spawnSync(process.execPath, [UI, '--port', '0', ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: mkdtempSync(join(tmpdir(), 'system-ui-s-')) }, encoding: 'utf8', timeout: 20_000 })
+    assert.equal(run.status, 2)
+    assert.match(run.stderr, why)
+  }
+})

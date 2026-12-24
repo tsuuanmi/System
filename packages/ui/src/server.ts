@@ -16,6 +16,8 @@ import type { Approvals } from './approve-button.ts'
 import { readNames, writeLabel } from './names.ts'
 import { ownConnections } from './peer.ts'
 import { read, type Session } from './read.ts'
+import type { Schedules } from './schedules.ts'
+import { pressSchedule } from './schedules-press.ts'
 import type { View } from './view.ts'
 import { readWorks } from './read.ts'
 
@@ -28,6 +30,8 @@ export interface Options {
   names?: string
   /** Reads and merges for the operator. */
   approve?: Approvals
+  /** The Schedules of the page's own Host home, which it shows and, where it may write, edits. */
+  schedules?: Schedules
   now?: () => number
   readMs?: number
   /** The system the page runs on, and the file that names the user of a connection; for tests. */
@@ -95,7 +99,9 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     }
   }
   /** The Accounts of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts, item, failed })
+  // After a write of the settings the next ask reads System again, however soon.
+  const written = () => { began = undefined; if (good) good.began = -Infinity }
+  return Object.assign(view, { accounts: () => good?.view.accounts, item, failed, written })
 }
 
 /**
@@ -175,12 +181,15 @@ export function createUi(options: Options): Server {
     const json = ([status, body]: [number, object]) => send(status, 'application/json', JSON.stringify(body))
     if (writes !== undefined && request.method === 'POST' && path === '/label') return json(await save(request, writes))
     if (approve && request.method === 'POST' && path === '/approve') return json(await press(request, approve))
+    const schedules = mayWrite() ? options.schedules : undefined
+    if (schedules && request.method === 'POST' && path === '/schedule') return json(await pressSchedule(await written(request), schedules, view.written))
     if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)
     if (path === '/view.json') {
       const answer = await view(query === 'refresh')
       const labelled = writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }
-      return json([200, approve ? { ...labelled, approve: { repository: approve.repository, token } } : labelled])
+      const scheduled = options.schedules ? { ...labelled, settings: { ...options.schedules.view(), ...(schedules ? { token } : {}) } } : labelled
+      return json([200, approve ? { ...scheduled, approve: { repository: approve.repository, token } } : scheduled])
     }
     if (path === '/item.json' || path === '/failed.json') {
       const answer = await (path === '/item.json' ? view.item : view.failed)(query)

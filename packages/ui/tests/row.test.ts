@@ -601,3 +601,31 @@ test('approve is two settings, a repository and a full path, with allow, and is 
     assert.throws(() => rowConfig(config), { message: `the config of the ui row is not valid: ${why}` }, JSON.stringify(config))
   }
 })
+
+test('with schedules the page is started to edit them, with the PATH and time zone of the Host; it needs a login', { timeout: 60_000 }, async (t) => {
+  for (const [config, why] of [[{ schedules: true }, /schedules needs allow/], [{ port: 8787, allow: LOGIN, schedules: 'yes' }, /schedules is true or false/]] as const) assert.throws(() => rowConfig(config), why)
+  assert.equal('schedules' in rowConfig({ port: 8787, allow: LOGIN, schedules: false })!, false)
+
+  const zone = process.env.TZ
+  process.env.TZ = 'Asia/Ho_Chi_Minh'
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  })
+  const started: { args: string[]; envPairs: string[] }[] = []
+  const proto = ChildProcess.prototype as unknown as { spawn(this: ChildProcess, options: (typeof started)[number]): unknown }
+  const original = proto.spawn
+  t.mock.method(proto, 'spawn', function (this: ChildProcess, options: (typeof started)[number]) {
+    started.push(options)
+    return original.call(this, options)
+  })
+  const { mount, pages } = site(t)
+  for (const [n, schedules] of [true, false].entries()) {
+    const dispose = mount({ port: await freePort(), allow: LOGIN, schedules })
+    await until('the page runs', () => pages()[n])
+    const { args, envPairs } = started.at(-1)!
+    assert.equal(args.includes('--schedules'), schedules)
+    assert.deepEqual(envPairs.map((pair) => pair.split('=')[0]).sort().filter((key) => key === 'PATH' || key === 'TZ'), schedules ? ['PATH', 'TZ'] : [])
+    await dispose()
+  }
+})

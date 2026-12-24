@@ -255,3 +255,53 @@ test('a change of the row that cannot be applied leaves the page of the config b
   await until('the change is refused', () => follow.status().reason)
   assert.deepEqual([calls, starts], [2, 1])
 })
+
+test('a Schedule paused, changed and taken up again on the page is so in the running Host, with no restart', { timeout: 120_000, skip: process.platform !== 'linux' && 'a page on a port writes on Linux alone' }, async (t) => {
+  const { home, env } = site(t)
+  const port = await freePort()
+  // Without a Question, a Firing admits nothing and says so, which shows that it was made.
+  writeFileSync(join(home, 'cordis.patch.yml'), `- id: ui
+  config: { port: ${port}, allow: ${LOGIN}, schedules: true }
+- id: schedule
+  config:
+    schedules:
+      - name: often
+        project: shop
+        workflow: research
+        at: "*-*-* *:*:0/2"
+      - name: rare
+        project: shop
+        workflow: research
+        at: "2099-01-01 00:00:00"
+`)
+  const host = await serve(t, env)
+  await until('the page runs', () => host.pages()[0])
+  const status = async () => (await call(socketPath(home), 'host.status', {})).schedules
+  const of = async (name: string) => (await status()).find((one) => one.name === name)
+  const state = () => readFileSync(join(home, 'schedules', 'often.json'), 'utf8')
+  await until('it fires', async () => (await of('often'))?.reason)
+
+  const view = await (await get(port, '/view.json')).json() as { settings: { token: string } }
+  const page = 'machine.example.ts.net'
+  const press = async (body: object) => {
+    const answer = await fetch(`http://127.0.0.1:${port}/schedule`, { method: 'POST', headers: { 'Tailscale-User-Login': LOGIN, 'X-Forwarded-Host': page, Origin: `https://${page}`, 'content-type': 'application/json' }, body: JSON.stringify({ token: view.settings.token, ...body }) })
+    assert.equal(answer.status, 200, await answer.text())
+  }
+
+  await press({ do: 'change', name: 'rare', at: '2098-01-01 00:00:00' })
+  await until('the changed at is used', async () => (await of('rare'))?.nextAt?.startsWith('209') && (await of('rare'))!.nextAt! < '2098-06')
+
+  await press({ do: 'pause', name: 'often' })
+  await until('it is gone', async () => !(await of('often')))
+  const paused = state()
+  await sleep(4_500)
+  assert.equal(state(), paused, 'a paused Schedule does not fire')
+
+  const id = (await (await get(port, '/view.json')).json() as { settings: { aside: { id: string }[] } }).settings.aside[0]!.id
+  await press({ do: 'restore', id })
+  await until('it is back', () => of('often'))
+  const back = state()
+  await until('it fires again', () => state() !== back)
+  assert.equal((await call(socketPath(home), 'host.status', {})).settings?.reason, undefined)
+  assert.equal(await host.kill('SIGTERM'), 0)
+})

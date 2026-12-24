@@ -1520,6 +1520,10 @@ use if any, frees it.
 To put labels and emails on Accounts, edit `~/.system/ui/names.json`
 ([format](../../packages/ui/README.md#names-of-accounts)).
 
+To change, pause and delete [Schedules on the page](../../packages/ui/README.md#change-the-schedules-on-the-page),
+add `schedules: true` beside `allow`. Whoever the page answers can then edit them. A paused or
+deleted entry is kept in `~/.system/ui/schedules-aside.yml`; a backup does not copy it.
+
 **Turn it off.** With a proxy of your own (below), turn its address off first. Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
 and the address with it. When they were the only ones, delete the file or leave `[]` in it: an
 empty file is refused, so the page and its address stay, and the next start of the Host fails.
@@ -1539,8 +1543,9 @@ login and shows their page at your address.
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
 
-A release whose `ui` row has no setting `approve` refuses a config that names it, so the update to
-it stops: remove the `approve` lines from `cordis.patch.yml` before you go back to one.
+A release whose `ui` row has no setting `approve` or `schedules` refuses a config that names it, and
+a Host does not boot with a row that is refused: remove such lines from `cordis.patch.yml` before you
+go back to one.
 
 A release from before the `ui` row runs no page. For its entry, which can stay, it prints
 `patch: entry "ui" not found`. Before going back to one while you use
@@ -1806,7 +1811,8 @@ git commit -m "Track Host settings and Project files"
 ```
 
 Keep `cordis.patch.yml`, `reports.yml` when there is one, and `projects/`, including the Questions under each
-Project. The ignored top-level `schedules/` holds runtime state. A value from
+Project. When the dashboard keeps paused or deleted Schedules, stage `ui/schedules-aside.yml`
+too. The ignored top-level `schedules/` holds runtime state. A value from
 `.credentials.yaml` must never appear in a tracked file: keep credential
 references in settings and inspect the staged diff before committing.
 

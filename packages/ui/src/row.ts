@@ -19,6 +19,8 @@ export interface Config {
   allow: string
   /** The names file, as a full path. */
   names: string
+  /** Whether the page shows and edits the Schedules of the Host home. */
+  schedules?: true
   serve?: {
     /** The port of the address that `command` serves. */
     https: number
@@ -73,7 +75,7 @@ export function rowConfig(raw: unknown): Config | undefined {
   const refuse = (why: string) => new Error(`the config of the ui row is not valid: ${why}`)
   const config = raw ?? {}
   if (!isSettings(config)) throw refuse('it is no list of settings')
-  const unknown = Object.keys(config).filter((key) => !['port', 'allow', 'names', 'serve', 'approve'].includes(key))
+  const unknown = Object.keys(config).filter((key) => !['port', 'allow', 'names', 'serve', 'approve', 'schedules'].includes(key))
   if (unknown.length > 0) throw refuse(`it has no setting ${unknown.join(', ')}`)
   const { port, allow, names = join('ui', 'names.json'), serve, approve } = config
   if (typeof names !== 'string' || names === '' || names.includes('\0')) throw refuse('names is a path')
@@ -85,10 +87,13 @@ export function rowConfig(raw: unknown): Config | undefined {
   if (approve !== undefined && allow === undefined) throw refuse('approve needs allow')
   // Another user could serve a page of the same origin on a port that nothing of ours listens on, and its script would live on.
   if (approve !== undefined && serve === undefined) throw refuse('approve needs serve, with which the address goes when the page goes')
+  const { schedules = false } = config
+  if (typeof schedules !== 'boolean') throw refuse('schedules is true or false')
+  if (schedules && allow === undefined) throw refuse('schedules needs allow')
   if (port === undefined && allow === undefined && serve === undefined) return undefined
   if (serve === undefined && (port === undefined || allow === undefined)) throw refuse('give both port and allow, or neither')
   if (allow === undefined) throw refuse('serve needs allow')
-  return { ...(port === undefined ? {} : { port }), allow, names: resolve(hostHome(), names), ...(serve === undefined ? {} : { serve: serveConfig(serve, refuse) }), ...(approve === undefined ? {} : { approve: approveConfig(approve, refuse) }) }
+  return { ...(schedules ? { schedules } : {}), ...(port === undefined ? {} : { port }), allow, names: resolve(hostHome(), names), ...(serve === undefined ? {} : { serve: serveConfig(serve, refuse) }), ...(approve === undefined ? {} : { approve: approveConfig(approve, refuse) }) }
 }
 
 function approveConfig(approve: unknown, refuse: (why: string) => Error): NonNullable<Config['approve']> {
@@ -260,7 +265,7 @@ async function endGroups(groups: Set<number>): Promise<void> {
 }
 
 /** Keeps one page running, and with `serve` its command, until the returned function is called, which ends both. */
-function keepPage({ port, allow, names, serve, approve }: Config): () => Promise<void> {
+function keepPage({ port, allow, names, serve, approve, schedules }: Config): () => Promise<void> {
   const told: Told = {}
   const toldServe: Told = {}
   let stopServing: (() => Promise<void>) | undefined
@@ -271,12 +276,14 @@ function keepPage({ port, allow, names, serve, approve }: Config): () => Promise
     // channel closes however this process ends, and the page ends with it. A group of its own keeps from it a signal to
     // the Host's group, such as Ctrl-C: the Host ends the page itself.
     const env: NodeJS.ProcessEnv = { SYSTEM_HOME: hostHome(), SYSTEM_UI_ALLOW: allow }
+    // To say when an `at` elapses as the Host would, the page needs its time zone and its `systemd-analyze`.
+    if (schedules) for (const key of ['PATH', 'TZ']) if (process.env[key] !== undefined) env[key] = process.env[key]
     if (approve) {
       // `bin/approve.ts` finds `git` and `gh` on the Host's `PATH`, and the sign-in of `gh` under its `HOME`.
       for (const key of ['HOME', 'PATH']) if (process.env[key] !== undefined) env[key] = process.env[key]
       env.SYSTEM_UI_APPROVE = JSON.stringify({ repository: approve.repository, command: [process.execPath, APPROVE, approve.checkout] })
     }
-    const child = spawn(process.execPath, [UI, '--port', String(port ?? 0), '--names', names], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true })
+    const child = spawn(process.execPath, [UI, '--port', String(port ?? 0), '--names', names, ...(schedules ? ['--schedules'] : [])], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true })
     /** The process groups of the commands the page says it runs. */
     const commands = new Set<number>()
     child.on('message', (message) => {
