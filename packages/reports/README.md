@@ -82,18 +82,19 @@ the command. A running or failed Work writes nothing.
 file, writes the other results of the Topic, and does not list the Work as written, so a later
 run writes it once it can be read. Until then the day's report shows the newest result of that
 day that can be read, and the page the newest of all. A Topic with nothing else to write gets no
-commit and no pull request. A result that is shown stays while the Task of its Work cannot be read.
+commit and no pull request. A shown result stays only against an older one, also while its Task
+cannot be read.
 A Host that is not connected or does not answer is no fault of one result: the run ends there
 with one line that says so.
 
 **Two entries, one place.** Entries may share a Topic's files, each Question with its own part.
 A Question whose file name gives the same Topic and Question as one of an earlier entry, in
 the same repository and `directory` and with the same `page` or `reports`, would overwrite that
-one's answers. It is named, not asked and not carried, whatever the `base` of the two. The earlier
-file keeps its place also while it is itself refused. While an entry is refused, or its directory
+one's answers. It is named, not asked and not carried, whatever the `base`. A file
+keeps its place also while refused or held back. While an entry is refused, or its directory
 cannot be listed, a later entry with the same repository, `directory` and the same `page` or
-`reports` is neither asked nor carried in that run, and one line names it and the cause. A refused
-entry whose fields do not give these holds back nothing.
+`reports` is neither asked nor carried, and holds its place too. One line names it and the cause.
+A refused entry whose fields do not give these holds back nothing.
 
 **The markers.** The command owns what is between these two lines and nothing else:
 

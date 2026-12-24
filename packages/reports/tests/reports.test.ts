@@ -320,8 +320,21 @@ test('while the Task of a Work cannot be read nothing is asked for its Project, 
   await s.run()
   Object.assign(s.works.get(shown)!, { task: 'not stored' })
   s.work(question('Which soil?'), '2026-12-11T01:00:00.000Z', 'Loam.')
+  s.work(question('How much water?'), '2026-12-11T00:30:00.000Z', 'A sip.')
   await s.run()
   assert.ok(page().includes('Three litres.') && page().includes('Loam.'), page())
+  const day = (date: string) => s.read('research/beans', `beans/reports/${date}.md`)
+  assert.ok(day('2026-12-11').includes('Three litres.') && !day('2026-12-11').includes('A sip.'), day('2026-12-11'))
+
+  // A newer one replaces it in that run, of the same day and of a later one.
+  const four = s.work(question('How much water?'), '2026-12-11T02:00:00.000Z', 'Four litres.')
+  await s.run()
+  for (const text of [page(), day('2026-12-11')]) assert.ok(text.includes('Four litres.') && !text.includes('Three litres.'), text)
+  Object.assign(s.works.get(four)!, { task: 'not stored' })
+  s.work(question('How much water?'), '2026-12-12T01:00:00.000Z', 'Five litres.')
+  await s.run()
+  assert.ok(page().includes('Five litres.') && !page().includes('Four litres.'), page())
+  assert.ok(day('2026-12-12').includes('Five litres.') && day('2026-12-11').includes('Four litres.'))
 })
 
 test('a result that cannot be read is left out by name, the others of its Topic are written, a later run writes it, and a lost Host ends the run', async t => {
@@ -388,10 +401,12 @@ test('a result that cannot be read is left out by name, the others of its Topic 
 })
 
 test('of two entries whose answers would go to one place the second is refused by name, and what else they hold is carried', async t => {
-  // GitHub takes `Example/Answers` for the same repository. That entry shares only the reports with the first, and the last one only the page.
-  const s = await site(t, [SETTINGS, { ...SETTINGS, project: 'kitchen' }, { ...SETTINGS, project: 'cellar', repository: 'Example/Answers', page: 'other.md' }, { ...SETTINGS, project: 'shed', reports: 'days' }])
+  // GitHub takes `Example/Answers` for the same repository. That entry shares only the reports with the first, and the shed only the page.
+  // The attic shares a part only with these two, which are held back, and the loft shares none.
+  const s = await site(t, [SETTINGS, { ...SETTINGS, project: 'kitchen' }, { ...SETTINGS, project: 'cellar', repository: 'Example/Answers', page: 'other.md' }, { ...SETTINGS, project: 'shed', reports: 'days' },
+    { ...SETTINGS, project: 'attic', page: 'other.md', reports: 'days' }, { ...SETTINGS, project: 'loft', page: 'own.md', reports: 'own' }])
   s.push('main', { 'README.md': 'Mine.\n' })
-  for (const project of ['garden', 'kitchen', 'cellar', 'shed']) {
+  for (const project of ['garden', 'kitchen', 'cellar', 'shed', 'attic', 'loft']) {
     s.ask('beans--water.yml', question(`Water in the ${project}?`), `${project}/weekly`)
     s.work(question(`Water in the ${project}?`), '2026-12-10T01:00:00.000Z', `The answer of the ${project}.`, { project })
   }
@@ -407,8 +422,10 @@ test('of two entries whose answers would go to one place the second is refused b
     const run = await s.run()
     assert.equal(run.status, 1)
     const lines = run.stderr.trim().split('\n')
-    assert.equal(lines.length, broken ? 4 : 3, run.stderr)
+    assert.equal(lines.length, broken ? 5 : 4, run.stderr)
     for (const project of ['kitchen', 'cellar', 'shed']) assert.ok(lines.some(line => line.startsWith(`${project}/weekly beans--water.yml: `) && line.includes('garden/weekly beans--water.yml')), run.stderr)
+    assert.ok(lines.some(line => line.startsWith('attic/weekly beans--water.yml: ') && line.includes('cellar/weekly beans--water.yml')), run.stderr)
+    for (const file of ['beans/own.md', 'beans/own/2026-12-10.md']) assert.ok(s.read('research/beans', file).includes('The answer of the loft.'))
     for (const file of ['beans/known.md', 'beans/reports/2026-12-10.md']) {
       const text = s.read('research/beans', file)
       assert.ok(text.includes('The answer of the garden.') && text.includes('Loam.') && !/answer of the (kitchen|cellar|shed)/.test(text), text)
@@ -432,21 +449,25 @@ test('of two entries whose answers would go to one place the second is refused b
     s.work(question('Which soil?'), `2026-12-1${turn + 1}T01:00:00.000Z`, `Sand ${turn}.`, { project: 'kitchen' })
     s.ask(`beans--new${turn}.yml`, question(`New ${turn}?`), 'kitchen/weekly')
     s.ask(`corn--new${turn}.yml`, question(`New ${turn}?`), 'barn/weekly')
+    s.ask(`corn--new${turn}.yml`, question(`New ${turn}?`), 'loft/weekly')
+    s.work(question('Water in the loft?'), `2026-12-1${turn + 1}T01:00:00.000Z`, `Rain ${turn}.`, { project: 'loft' })
     const before = page()
     fault()
     const run = await s.run()
     assert.equal(run.status, 1)
     assert.ok(run.stderr.startsWith(`${name}: `), run.stderr)
     const lines = run.stderr.trim().split('\n').slice(1)
-    assert.deepEqual(lines.map(line => line.split(': ')[0]), ['kitchen/weekly', 'cellar/weekly', 'shed/weekly'], run.stderr)
+    assert.deepEqual(lines.map(line => line.split(': ')[0]), ['kitchen/weekly', 'cellar/weekly', 'shed/weekly', 'attic/weekly'], run.stderr)
     for (const line of lines) assert.ok(line.includes(` ${name} `), line)
-    assert.deepEqual([page(), s.submitted.map(one => one.project)], [before, ['barn']])
+    assert.deepEqual([page(), s.submitted.map(one => one.project)], [before, ['loft', 'barn']])
+    assert.ok(s.read('research/beans', 'beans/own.md').includes(`Rain ${turn}.`))
     mend()
     const next = await s.run()
-    assert.equal(next.stderr.trim().split('\n').length, 3, next.stderr)
-    assert.deepEqual(s.submitted.map(one => one.project), ['barn', 'kitchen'])
+    assert.equal(next.stderr.trim().split('\n').length, 4, next.stderr)
+    assert.deepEqual(s.submitted.map(one => one.project), ['loft', 'barn', 'kitchen'])
     assert.ok(page().includes('The answer of the garden.') && page().includes(`Sand ${turn}.`) && !/answer of the (kitchen|cellar|shed)/.test(page()), page())
   }
+  assert.deepEqual(git(s.remote, ['ls-tree', '--name-only', 'research/beans:notes/topics/beans']).trim().split('\n'), ['known.md', 'own.md', 'own', 'reports'])
 })
 
 test('of two Questions of a Project with one title in two directories the second is refused by name, and two entries may name one directory', async t => {

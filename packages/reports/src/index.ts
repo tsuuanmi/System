@@ -34,8 +34,8 @@ type Entry = z.infer<typeof entrySchema>
 type Task = Record<string, unknown>
 interface Question { topic: string; question: string; title: string; file: string }
 interface Asked { id: string; project: string; at: string; task: Task; result?: string }
-/** What the Host holds of the Projects. Of those in `unsure` a Work's Task could not be read, so what was asked is not known; `unread` has those Works. */
-interface Past { works: Asked[]; unsure: Set<string>; unread: Set<string> }
+/** What the Host holds of the Projects. `unsure` has the Works whose Task could not be read, so what they asked is not known. */
+interface Past { works: Asked[]; unsure: Map<string, Pick<Asked, 'project' | 'at'>> }
 /** A result of a Question, and the one before it on the same day. */
 interface Answer extends Question { day: string; at: string; work: string; result: string; older?: Answer | undefined }
 
@@ -85,23 +85,21 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   /** The research Works of these Projects, with the Task each was asked. */
   const asked = async (projects: Set<string>): Promise<Past> => {
     const found: Asked[] = []
-    const unsure = new Set<string>()
-    const unread = new Set<string>()
-    for (const { id, workflow, project } of await everyWork(params => call('work.list', params))) {
+    const unsure: Past['unsure'] = new Map()
+    for (const { id, workflow, project, admittedAt: at } of await everyWork(params => call('work.list', params))) {
       if (workflow === undefined) throw new Error(`the Host does not say the Workflow of ${id}, so what was asked is not known`)
       if (workflow !== 'research' || project === undefined || !projects.has(project)) continue
       try {
         const work = await call('work.show', { work: id })
         if (work.replay !== undefined) continue
-        found.push({ id, project, at: work.admittedAt, task: z.record(z.string(), z.unknown()).parse(JSON.parse(await artifact(work.task))), ...(work.status === 'succeeded' && work.result !== undefined ? { result: work.result } : {}) })
+        found.push({ id, project, at, task: z.record(z.string(), z.unknown()).parse(JSON.parse(await artifact(work.task))), ...(work.status === 'succeeded' && work.result !== undefined ? { result: work.result } : {}) })
       } catch (error) {
         if (hostLost(error)) throw error
-        unsure.add(project)
-        unread.add(id)
+        unsure.set(id, { project, at })
         fail(`Work ${id}`, `${message(error)}; what it was asked is not known, so nothing is asked for ${project} in this run`)
       }
     }
-    return { works: found, unsure, unread }
+    return { works: found, unsure }
   }
 
   /** The Question that has each title of a Project. */
@@ -109,13 +107,12 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   /** The directory of Questions that each place for an answer belongs to: a page or a directory of reports, and the Question's part there. */
   const holders = new Map<string, string>()
 
-  /** The other directory of Questions whose answer goes where this one would. The first one asked about holds the place. */
+  /** The other directory of Questions whose answer goes where this one would. The first one asked about holds the place, also when it is held back itself. */
   const holderOf = (entry: Entry, own: string, { topic, question }: Pick<Question, 'topic' | 'question'>): string | undefined => {
     // GitHub takes the name of a repository in either case.
     const places = [entry.page, entry.reports].map(name => `${entry.repository.toLowerCase()}/${entry.directory}/${topic}/${name} ${question}`)
-    const other = places.map(one => holders.get(one)).find(holder => holder !== undefined && holder !== own)
-    if (other === undefined) for (const one of places) holders.set(one, own)
-    return other
+    for (const one of places) if (!holders.has(one)) holders.set(one, own)
+    return places.map(one => holders.get(one)).find(holder => holder !== own)
   }
 
   /** The Questions of a Schedule's directory. One that no Work ever asked is submitted now, unless that is not known. */
@@ -140,7 +137,7 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
         if (same.schedule !== entry.schedule || same.file !== file) throw new Error(`has the title of ${same.schedule === entry.schedule ? '' : `${entry.project}/${same.schedule} `}${same.file}, so a result could belong to either`)
         if (holder !== undefined) throw new Error(`its answers would overwrite those of ${holder} ${file} in ${entry.repository}, ${entry.directory}/${topic}`)
         found.push({ topic, question, title, file })
-        if (unsure.has(entry.project)) continue
+        if ([...unsure.values()].some(work => work.project === entry.project)) continue
         // A Schedule writes its Round into the Task, which leaves the Question the same.
         const present = JSON.parse(JSON.stringify(task)) as Task
         if (works.some(work => work.project === entry.project && isDeepStrictEqual('round' in present ? work.task : { ...work.task, round: undefined }, 'round' in present ? present : { ...present, round: undefined }))) continue
@@ -248,9 +245,11 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
       from = tip ?? base
     }
 
+    /** Show an answer, unless it or a newer one is shown already. False when its result cannot be read. */
     const put = async (parts: Held['parts'], answer: Answer): Promise<boolean> => {
-      // Whether the Work shown is the newer one is not known while its Task cannot be read, so it stays.
-      if (past.unread.has(parts.get(answer.question)?.work ?? '')) return true
+      const shown = parts.get(answer.question)?.work ?? ''
+      const at = past.unsure.get(shown)?.at ?? past.works.find(one => one.id === shown && one.task.title === answer.title)?.at
+      if (shown === answer.work || (at !== undefined && Date.parse(at) > Date.parse(answer.at))) return true
       const text = await textOf(answer)
       if (text !== undefined) parts.set(answer.question, partOf(answer.question, answer.work, answer.title, answer.day, text))
       return text !== undefined
@@ -267,20 +266,8 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
       }
       const present = await file(from, pagePath)
       const { parts, works } = await held(from, pagePath)
-      const settled = new Set<string>()
-      // The answers are in order of the days, so the last one of a Question that can be read is its newest.
-      const all = answers.toReversed().flatMap(answer => {
-        const day: Answer[] = []
-        for (let one: Answer | undefined = answer; one; one = one.older) day.push(one)
-        return day
-      })
-      for (const answer of all) {
-        if (settled.has(answer.question)) continue
-        const shown = parts.get(answer.question)?.work
-        // With a later result left out, the page can show one that is newer than this answer.
-        const newer = past.works.some(one => one.id === shown && one.task.title === answer.title && Date.parse(one.at) > Date.parse(answer.at))
-        if (shown === answer.work || newer || await put(parts, answer)) settled.add(answer.question)
-      }
+      // The newest day goes first, so that no result is read for a Question that already shows a newer one.
+      for (let one of answers.toReversed() as (Answer | undefined)[]) while (one && !await put(parts, one)) one = one.older
       for (const { work } of [...kept, ...due]) works.add(work)
       writes.set(pagePath, place(present, topic, parts, works))
       const commit = await repository.commit(from, writes, `Research results: ${topic}`)
@@ -312,17 +299,15 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     fail('reports', error)
     return status
   }
-  /** The entries refused so far, and those whose directory could not be listed. */
+  /** The entries refused so far, those whose directory could not be listed, and those held back by one of these, which `what` names. */
   const unread: { what: string; value: unknown }[] = []
   for (const { what, value, entry } of entries) {
-    if (!entry) {
-      unread.push({ what, value })
-      continue
-    }
+    const first = entry ? unread.find(one => samePlace(one.value, entry)) : { what }
+    if (first) unread.push({ what: first.what, value })
+    if (!entry) continue
     const own = `${entry.project}/${entry.schedule}`
-    const first = unread.find(one => samePlace(one.value, entry))
     if (first) {
-      fail(own, `not asked and not written in this run, because ${first.what} cannot be read and has the same place`)
+      fail(own, `not asked and not written in this run: its place is held while ${first.what} cannot be read`)
       continue
     }
     try {
