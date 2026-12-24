@@ -3,8 +3,8 @@
  * the last good view in memory. It writes in three cases, and takes both only with a login to allow and a Unix socket or, on
  * Linux, a port: with a login to allow, a port there answers only connections of the page's own user. It writes the label
  * of an Account in the operator's names file, when it has that file; and it starts the command that reads and merges a
- * pull request, when it was given one; and it edits the Schedules in the settings file of its Host home, when it was given
- * them. `bin/ui.ts` gives it either of these two on a port only for the row, which does so with `serve`
+ * pull request, when it was given one; and it edits the Schedules in the settings file of its Host home and their
+ * Question files, when it was given them. `bin/ui.ts` gives it either of these two on a port only for the row, which does so with `serve`
  * alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
  * to allow.
  */
@@ -18,7 +18,8 @@ import { HOME_SCREEN } from './icons.ts'
 import { readNames, writeLabel } from './names.ts'
 import { ownConnections } from './peer.ts'
 import { read, readWorks, type Session } from './read.ts'
-import type { Schedules } from './schedules.ts'
+import { createQuestions } from './questions.ts'
+import { Refused, type Schedules } from './schedules.ts'
 import { pressSchedule } from './schedules-press.ts'
 import type { View } from './view.ts'
 
@@ -50,6 +51,8 @@ const RETRY_MS = 60_000
 const WORKS = 10
 /** A write is a ref, a label and a token. */
 const MOST_BODY = 4096
+/** A new Question holds a brief. */
+const MOST_BRIEF = 512 * 1024
 
 /** The last good view, and why the last read failed. */
 function keeper({ open, names, now = Date.now, readMs }: Options) {
@@ -112,8 +115,8 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   }
   // After a write of the settings the next ask reads System again, however soon.
   const written = () => { writes++; began = failedAt = undefined; if (good) good.began = -Infinity }
-  /** The Accounts of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts, item, failed, written })
+  /** The Accounts and the Projects are those of the last good view. */
+  return Object.assign(view, { accounts: () => good?.view.accounts, projects: () => good?.view.projects ?? [], item, failed, written })
 }
 
 /**
@@ -135,16 +138,16 @@ async function relabelled(view: Partial<View>, path: string): Promise<Partial<Vi
 }
 
 /** The body of a request, or none when it is too long or did not arrive whole. */
-async function bodyOf(request: IncomingMessage): Promise<string | undefined> {
+async function bodyOf(request: IncomingMessage, most: number): Promise<string | undefined> {
   const chunks: Buffer[] = []
   let size = 0
   try {
     // A body that is too long is still read, so that the answer arrives.
-    for await (const chunk of request as AsyncIterable<Buffer>) if ((size += chunk.length) <= MOST_BODY) chunks.push(chunk)
+    for await (const chunk of request as AsyncIterable<Buffer>) if ((size += chunk.length) <= most) chunks.push(chunk)
   } catch {
     return
   }
-  return size <= MOST_BODY ? Buffer.concat(chunks).toString('utf8') : undefined
+  return size <= most ? Buffer.concat(chunks).toString('utf8') : undefined
 }
 
 const same = (a: string, b: string) => Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
@@ -175,6 +178,7 @@ export function createUi(options: Options): Server {
   const page = readFileSync(join(import.meta.dirname, 'page.html'), 'utf8')
   const policy = policyOf(page)
   const view = keeper(options)
+  const questions = options.schedules && createQuestions(options.schedules)
   /** Given only in the view, so that a write comes from a page that could read it. */
   const token = randomBytes(32).toString('hex')
   /** On Linux a port with a login to allow answers only connections of this user: any other could send that header. */
@@ -194,7 +198,7 @@ export function createUi(options: Options): Server {
     if (writes !== undefined && request.method === 'POST' && path === '/label') return json(await save(request, writes))
     if (approve && request.method === 'POST' && path === '/approve') return json(await press(request, approve))
     const schedules = mayWrite() ? options.schedules : undefined
-    if (schedules && request.method === 'POST' && path === '/schedule') return json(await pressSchedule(await written(request), schedules, view.written))
+    if (schedules && request.method === 'POST' && path === '/schedule') return json(await pressSchedule(await written(request, MOST_BRIEF), schedules, questions!, view.projects(), view.written))
     if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)
     const file = HOME_SCREEN.get(path!)
@@ -205,6 +209,10 @@ export function createUi(options: Options): Server {
       const scheduled = options.schedules ? { ...labelled, settings: { ...options.schedules.view(), ...(schedules ? { token } : {}) } } : labelled
       return json([200, approve ? { ...scheduled, approve: { repository: approve.repository, token } } : scheduled])
     }
+    if (questions && path === '/questions.json') {
+      const listed = await questions.list(new URLSearchParams(query).get('schedule')).catch((error: unknown) => ({ failed: error instanceof Refused ? error.message : 'the Questions could not be read' }))
+      return json([200, listed])
+    }
     if (path === '/item.json' || path === '/failed.json') {
       const answer = await (path === '/item.json' ? view.item : view.failed)(query)
       if (answer) return send(200, 'application/json', JSON.stringify(answer))
@@ -214,9 +222,9 @@ export function createUi(options: Options): Server {
     send(404, 'text/plain', 'Not found.\n')
   })
   /** The body of a write that comes from this page, or the status and the reason of its refusal. */
-  async function written(request: IncomingMessage): Promise<{ body: Record<string, unknown> } | [number, { refused: string }]> {
+  async function written(request: IncomingMessage, most = MOST_BODY): Promise<{ body: Record<string, unknown> } | [number, { refused: string }]> {
     const { origin, 'x-forwarded-host': name, 'content-type': type } = request.headers
-    const text = await bodyOf(request)
+    const text = await bodyOf(request, most)
     // `tailscale serve` gives the page an HTTPS address. To a socket it sends `Host: localhost`, and the name that was
     // asked for in `X-Forwarded-Host`, which it sets itself over anything a client sent.
     if (name === undefined || origin !== `https://${name}`) return [403, { refused: 'the request is not from this page' }]
