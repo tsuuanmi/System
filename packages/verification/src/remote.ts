@@ -44,12 +44,13 @@ export interface Everywhere {
   sandbox: { network: boolean } | undefined
 }
 
-/** Take `machines` off the config of the row. A mistake is an Error that names the field. */
-export function splitMachines(raw: unknown): { machines: Machine[]; own: unknown; everywhere: Everywhere } {
+/** Take `machines` off the config of the row. A mistake is an Error that names the field, and so is any on macOS: only Linux takes a Check for a Host, and only for one on Linux. */
+export function splitMachines(raw: unknown, platform: NodeJS.Platform): { machines: Machine[]; own: unknown; everywhere: Everywhere } {
   const none: Everywhere = { env: {}, sandbox: undefined }
   if (typeof raw !== 'object' || raw === null || !('machines' in raw)) return { machines: [], own: raw, everywhere: none }
   const { machines: listed, ...own } = raw as { machines: unknown; sandbox?: boolean; network?: boolean; env?: Record<string, string> }
   if (listed === undefined) return { machines: [], own, everywhere: none }
+  if (platform === 'darwin') throw new Error('checks: machines means nothing on macOS, because other machines run Checks for a Host on Linux only: leave it out')
   const parsed = z.array(machineSchema).safeParse(listed)
   if (!parsed.success) throw new Error(`checks: ${parsed.error.issues.map((issue) => `${['machines', ...issue.path].join('.')}: ${issue.message}`).join('; ')}`)
   const machines = parsed.data
