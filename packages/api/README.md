@@ -135,9 +135,9 @@ doing. Every list in it is `items` and `omitted`, the number left out.
 
 | Part | What it gives | Most items |
 | --- | --- | --- |
-| `host` | `ready`, the `release` (the commit of a release of the install, else the path the code runs from), `slots`, `unconfirmed` Attempts, rows `notMounted`, the `sandbox` of each mounted row `claude-code`, `codex` and `checks` (`on` or `off` as the row runs now, whatever the settings file says, and `unknown` where the row runs another plugin than System's), and the `settings` that wait for a restart or were refused. | 10 of each |
+| `host` | `ready`, the `release` (the commit of a release of the install, else the path the code runs from), [`servingSince`](#since-when), `slots`, `unconfirmed` Attempts, rows `notMounted`, the `sandbox` of each mounted row `claude-code`, `codex` and `checks` (`on` or `off` as the row runs now, whatever the settings file says, and `unknown` where the row runs another plugin than System's), and the `settings` that wait for a restart or were refused. | 10 of each |
 | `running` | The running Works, oldest first, each with `waiting`. A Work whose result is still being published is here and says so, as `host.status` counts it. | 30 |
-| `ended` | Counts of the Works that ended since `since`, each counted once as `succeeded`, `failed` or [`notPublished`](#not-published): `submitted` by a Coordinator, and of `schedules` (their key starts with `schedule/`). `failures` groups the failed and the not published ones of both by class and reason, the largest group first; `<work>`, `<commit>`, `<time>`, `<number>` and `<Workers>` (the list after "no Worker is left for ...:") stand where the reasons of a group differ only in those. `latest` holds the last ones a Coordinator submitted, with the pull request (for a review, the one it read) or the result's Artifact. | 10 groups with 3 Work IDs each; 10 latest |
+| `ended` | Counts of the Works that ended since `since`, each counted once as `succeeded`, `failed` or [`notPublished`](#not-published): `submitted` by a Coordinator, and of `schedules` (their key starts with `schedule/`). `failures` groups the failed and the not published ones of both by class and reason, the largest group first, each with [`lastAt`](#since-when); `<work>`, `<commit>`, `<time>`, `<number>` and `<Workers>` (the list after "no Worker is left for ...:") stand where the reasons of a group differ only in those. `latest` holds the last ones a Coordinator submitted, with the pull request (for a review, the one it read) or the result's Artifact. | 10 groups with 3 Work IDs each; 10 latest |
 | `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until` as in `worker.list`, `used` (the percent of each quota window that has not reset) and `signedOutSince`. The built-in programs are not listed. | 15 |
 | `schedules` | How many there are, and those with a reason or trouble. | 10 |
 | `pullRequests` | For each repository a workspace names as its destination, the `open` pull requests with `checks` (`passed`, `failing`, `pending` or `none`), or `unknown` with the reason. Of a check that was run again the last attempt counts, one that has not finished first. Where its workflow ran more than once for the head, each run counts, except a cancelled one that a later one replaced. | 5 repositories; 15 pull requests in all, shared equally |
@@ -168,6 +168,12 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   left out. Its `unknown` names the repositories whose open pull requests were not
   read, and `atLeast` says that more are open than were read.
 
+- <a id="since-when"></a>**`lastAt`** of a failure group is when its newest Work
+  ended; a `not-published` one counts from the failed attempt, as below.
+  **`servingSince`** is when the Host's process started, so a restart moves it, also
+  one of the same release. A group whose `lastAt` is before it has no failure since
+  that start in the period asked for; that does not show that the fault is repaired.
+  A Host that does not report these leaves them out.
 - <a id="not-published"></a>**`notPublished`**: the Work succeeded and its last
   publication attempt failed, a review whose comment was not posted among them. It
   has the status `not-published` with the `reason` in `latest`, the class

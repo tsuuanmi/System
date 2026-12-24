@@ -52,6 +52,9 @@ Answer in the operator's language and time zone, in at most about 120 words unle
 for them, whether the Host is well, what runs, what failed and why, what comes next. Name what you could not read,
 such as why CI failed where `gh` is denied: `status` says only whether the checks passed.
 
+A failure group whose `lastAt` is before `host.servingSince` last happened before the Host started: tell it as
+that, not as a present fault, and not as repaired, which `status` cannot know.
+
 The live state wins over a note; when the answer rests on a note, tell its age. Correct a line you have just shown
 to be wrong when you own it or it is on the first page. Otherwise reading for an answer submits, changes and merges
 nothing. Who writes and removes a line under `## Asked of the operator` is in
