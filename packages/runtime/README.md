@@ -734,14 +734,20 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
   `StructuredOutput`, `ToolSearch`, `Workflow` and `Write`, and, loaded on demand,
   `EnterWorktree`, `ExitWorktree`, `NotebookEdit`, `SendMessage` and `TaskStop`.
 - Its instruction files are `CLAUDE.md` and `AGENTS.md` of its worktree.
-- Not tried: the same with the sandbox on, or a Worker of another model.
+- Not tried: the same listing of skills and instruction files with the sandbox on, or by a Worker of another model.
 
-The list of the [Confinement](#confinement) table, in direct calls of Claude Code 2.1.354, by 2026-12-24:
+The tool list of the [Confinement](#confinement) table, Claude Code 2.1.354, 2026-12-24:
 
-- `--tools Bash,Read,Edit,Write,Skill,Task` offered exactly these six. With `--json-schema` the CLI
-  added `StructuredOutput` by itself, seen with the list without `Task`.
-- The fixed context of a turn was about 13,100 tokens, against about 19,300 with the tools forbidden by name.
-- Not tried: a whole Attempt with this list, and which tools a subagent is offered.
+- Three whole Attempts through the adapter, the sandbox on, `--model sonnet`, succeeded. Each was offered `Task`, `Bash`,
+  `Edit`, `Read`, `Skill`, `Write` and the `StructuredOutput` that the CLI adds. One loaded a repository skill and worked by it;
+  one started two subagents at once and got both answers; in one `git push`, `curl` to the network and a `Write` outside the
+  worktree were refused. The Claude Code test of `real-cli.test.ts` passed too, with the sandbox on and `haiku`.
+- **The list binds a subagent too.** In a direct call, the sandbox off, a subagent listed `Agent`, `Bash`, `Edit`, `Read`,
+  `Skill` and `Write`, and had no `WebFetch`, `WebSearch`, `CronCreate`, `Workflow` or `SendMessage`. With the twelve names
+  above forbidden in place of the list, the subagent of the same call also had `ListAgents`, `ReportFindings`, `ToolSearch`,
+  `SendMessage`, `EnterWorktree`, `ExitWorktree`, `NotebookEdit` and `TaskStop`, and used `SendMessage`.
+- In direct calls, the fixed context of a turn was about 13,100 tokens, against about 19,300 with the tools forbidden by name.
+- Not tried: a subagent's own listing of its tools with the sandbox on.
 
 ### Known limits
 
