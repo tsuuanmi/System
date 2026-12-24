@@ -101,7 +101,7 @@ test('a waiting reason, an asked note, a title and a Project name are shown as t
   const shown = await page(made((answer) => {
     answer.running.items = [{ ...answer.running.items[0], title: bad('work'), project, waiting: bad('waiting') }]
     answer.todo.items = [{ project, list: { items: [{ id: 'a', title: bad('task'), when: 'now', state: 'to do', because: 'nothing is linked' }], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } }, { project, unknown: 'TODO.yml is not YAML' }]
-    answer.operator.asked.items = [{ project, text: `${bad('intro')}\n- ${bad('note')}`, omitted: 0 }]
+    answer.operator.asked.items = [{ project, text: `${bad('intro')}\n- ${bad('note')}\n- 2026-01-15 07:00 UTC: Keep "all"?\n\n  ${bad('folded')}`, omitted: 0 }]
     answer.ended.latest.items = [{ ...answer.ended.latest.items[0], title: bad('failure'), project }]
   }, { research: { result: research } }))
   const slug = `#project-${encodeURIComponent(project)}`
@@ -109,15 +109,98 @@ test('a waiting reason, an asked note, a title and a Project name are shown as t
     assert.ok(!html.includes('<img'), html)
     for (const one of what) assert.ok(text(html).includes(bad(one)), `${one}: ${html}`)
   }
-  see(shown(), 'project', 'intro', 'note', 'work', 'waiting')
+  // What stands before the first item is not shown.
+  see(shown(), 'project', 'note', 'work', 'waiting', 'folded')
+  // A quote in a question does not end the name of its fold.
+  assert.match(shown(), /<details data-note="[^"]*Keep &#34;all&#34;\?">/)
+  assert.doesNotMatch(text(shown()), /intro/)
   see(shown('#tasks'), 'project', 'task')
   shown.press({ mode: 'table' })
   see(shown('#tasks'), 'task')
   see(shown('#research'), 'project')
   see(shown('#health'), 'failure')
   see(shown.press({ fail: 'w-0000000000000004' }), 'failure', 'project')
-  see(shown(slug), 'project', 'intro', 'note', 'work', 'waiting', 'task')
+  see(shown(slug), 'project', 'note', 'work', 'waiting', 'task')
   see(shown.nav(), 'project')
+})
+
+const asking = (...items: { project: string; text?: string; omitted?: number; unknown?: string }[]) => made((answer) => {
+  answer.operator.signedOut.items = []
+  answer.accounts.items = []
+  answer.operator.asked.items = items.map((one) => ({ changedAt: '2026-01-15T08:00:00.000Z', ...one }))
+}, { workers: { result: { workers: [] } } })
+
+test('a question of the notes is its heading, with what is recommended, the Project and how long ago it was asked', async () => {
+  const bad = '<img src=x onerror="a()">'
+  const at = await page(asking(
+    { project: 'shop', text: `- 2026-01-14 09:00 UTC: Keep ${bad}? Recommend: ${bad}.` },
+    { project: 'library', text: '- 2026-01-15 07:00 UTC: Raise the limit?' },
+  ))
+  const home = at()
+  assert.ok(!home.includes('<img'), home)
+  assert.deepEqual(headings(home), ['1 System waits for you', '2 Asked of you', '3 Raise the limit?', `3 Keep ${bad}?`, '2 Running'])
+  assert.match(text(home), new RegExp(`Raise the limit\\? library, asked 2 h ago Keep .*\\? Recommended: <img .*>\\. shop, asked 24 h ago`))
+  assert.doesNotMatch(home.split('<h3>')[1]!, /Recommended|<details/)
+  // On its Project's page the Project is not said again.
+  assert.match(text(at('#project-library')), /Asked of you Raise the limit\? asked 2 h ago Running/)
+})
+
+test('a note in another form shows its first sentence and folds out the rest, which stays open over a read and says when it was cut', async () => {
+  const at = await page(asking(
+    { project: 'shop', text: `- The release waits. It needs a look at ${'x'.repeat(2000)}` },
+    { project: 'library', text: '- 2026-01-15 07:00 UTC: Raise the limit? Recommend: ye', omitted: 1801 },
+  ))
+  const folds = () => at().match(/<details data-note="[^"]*"( open)?>[\s\S]*?<\/details>/g)!
+  const [cut, long] = folds()
+  assert.match(text(cut!), /^Show the note Recommend: ye… There is more in this Project’s notes than is shown here\.$/)
+  // A cut recommendation is not shown as one.
+  assert.match(at(), /<h3>Raise the limit\?<\/h3><p>The recommendation was cut; see the note\.<\/p>/)
+  assert.doesNotMatch(text(at()), /Recommended/)
+  assert.match(text(long!), /^Show the note It needs a look at x+$/)
+  assert.match(at(), /<div class="note">The release waits\.<\/div><p class="d">shop, [^<]*<\/p><details/)
+  assert.doesNotMatch(text(at()), /1801|more characters/)
+  const name = /data-note="([^"]*)"/.exec(long!)![1]!
+  at.emit('toggle', { dataset: { note: name }, open: true })
+  assert.deepEqual(await at.refresh({ tagName: 'SUMMARY', dataset: {}, parentElement: { dataset: { note: name } }, classList: { contains: () => false } }), [`[data-note="${name}"]>summary`])
+  assert.match(folds()[1]!, /^<details data-note="[^"]*" open>/)
+  assert.match(folds()[0]!, /^<details data-note="[^"]*">/)
+})
+
+test('a Project without the heading or without notes is not on Home and leaves its title, and Health names it', async () => {
+  const at = await page(asking(
+    { project: 'shop', text: '- Nothing.' },
+    { project: 'library', unknown: 'the notes do not tell: there is no HANDOFF.md' },
+    { project: 'garden', unknown: 'the notes do not tell: HANDOFF.md has no heading "## Asked of the operator"' },
+  ))
+  assert.match(text(at()), /^Nothing waits for you/)
+  assert.doesNotMatch(text(at()), /Asked of you|do not tell|Not known/)
+  assert.doesNotMatch(text(at('#project-library')), /Asked of you|do not tell/)
+  assert.match(text(at('#health')), /notes of library: the notes do not tell: there is no HANDOFF\.md notes of garden: .*has no heading/)
+  // Notes that could not be listed may hold a question.
+  const unlisted = await page(made((answer) => { answer.operator = { signedOut: { items: [], omitted: 0 }, asked: { items: [], omitted: 0, unknown: 'no' } }; answer.accounts.items = [] }, { workers: { result: { workers: [] } } }))
+  assert.match(text(unlisted()), /^Nothing known waits for you/)
+})
+
+test('notes that could not be read are named on Home and their Project page, and then Home does not say that nothing waits', async () => {
+  const unread = { project: 'shop', unknown: 'the notes do not tell: HANDOFF.md could not be read (EACCES)' }
+  const at = await page(asking(unread, { project: 'library', unknown: 'the notes do not tell: there is no HANDOFF.md' }))
+  assert.match(text(at()), /^Nothing known waits for you .*Asked of you The notes of shop could not be read\. Health says why\./)
+  assert.doesNotMatch(text(at()), /library could/)
+  assert.match(text(at('#project-shop')), /Asked of you The notes of shop could not be read\./)
+  assert.doesNotMatch(text(at('#project-library')), /Asked of you|could not be read/)
+  // Beside a question, the title says that System waits.
+  const asked = await page(asking(unread, { project: 'library', text: '- Say when.' }))
+  assert.match(text(asked()), /^System waits for you .*Say when\..*The notes of shop could not be read\./)
+  const named = await page(asking({ ...unread, project: '<img src=x>' }))
+  assert.ok(!named().includes('<img'), named())
+  assert.match(text(named()), /The notes of <img src=x> could not be read\./)
+})
+
+test('the options of a question of the notes stand under it unfolded, as text', async () => {
+  const at = await page(asking({ project: 'shop', text: 'Which of these?\n1. Delete <img src=x>.\n2. Keep it.' }))
+  assert.ok(!at().includes('<img'), at())
+  assert.match(at(), /<h3>Which of these\?<\/h3><div class="note">1\. Delete &#60;img src=x&#62;\.\n2\. Keep it\.<\/div>/)
+  assert.doesNotMatch(at(), /<details/)
 })
 
 test('an answer shows its outcome and how many points were found, or whether its evidence was, and only what it has', async () => {
@@ -414,9 +497,14 @@ test('Accounts and Home have their headings by level, a section for each Account
   assert.match(all, /<button data-acc="claude-code\/1" aria-label="Manage Night work">Manage<\/button>/)
   assert.doesNotMatch(all, /class="tag"/)
   const home = at()
-  assert.deepEqual(headings(home), ['1 System waits for you', '2 Asked of you', '3 shop', '3 library', '2 Running'])
-  assert.match(home, /<h3>shop<\/h3> <span class="d">notes changed 20 min ago<\/span>/)
+  assert.deepEqual(headings(home), ['1 System waits for you', '2 Asked of you', '2 Running'])
+  assert.match(text(home), /Asked of you keep the old import command\? shop, notes changed 20 min ago Running/)
   for (const hash of ['', '#tasks', '#research', '#accounts', '#health', '#project-shop']) noSkip(at(hash), hash)
+  // What the style lays out in columns, and caps in a table, is marked so.
+  for (const hash of ['', '#research', '#health', '#project-shop']) assert.match(at(hash), /<div class="cols"><section>/, hash)
+  assert.match(all, /<\/summary><div class="cards"><section class="box ac">/)
+  at.press({ mode: 'table' })
+  assert.match(at('#tasks'), /<tr><td><span class="text">[\s\S]*?<td><span class="text">/)
 })
 
 test('a group stays opened or closed, and focus on its summary or a Manage button, after a refresh', async () => {
@@ -492,6 +580,34 @@ test('a date in another year shows its year, and one in this year does not', asy
 test('with worker.list failed, Accounts says that the Accounts are not known', async () => {
   const at = await page(made(undefined, { workers: { failed: 'no' } }))
   assert.match(text(at('#accounts')), /^Accounts The Accounts are not known\. Health says why\.$/)
+})
+
+test('the content takes the window beside the side list, in columns, and no line of text is over the line length', () => {
+  const html = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8')
+  const [wide, narrow] = html.split('@media(max-width:820px)') as [string, string]
+  assert.match(wide, /body\{[^}]*grid-template-columns:240px minmax\(0,1fr\)/)
+  // One margin, which grows with the window, and no width of its own for the content.
+  const main = /[}\n]main\{([^}]*)\}/.exec(wide)![1]!
+  assert.match(main, /padding:20px clamp\(16px,3vw,\d+px\) 64px/)
+  assert.doesNotMatch(html, /main[^{}]*\{[^}]*(max-width|margin:0 auto)|classList\.toggle\('wide'/)
+  // Sections stand beside each other, and lists and cards of Accounts in as many columns as fit; one on a phone.
+  assert.match(wide, /\.cols\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,\d+px\),1fr\)\)/)
+  assert.match(wide, /\.box:not\(\.ac\)\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(min\(100%,\d+px\),1fr\)\)/)
+  assert.match(wide, /\.cards\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(min\(100%,340px\),1fr\)\)/)
+  assert.match(wide, /:where\(([^)]*)\)\{max-width:var\(--measure\)\}/)
+  const kept = /:where\(([^)]*)\)\{max-width:var\(--measure\)\}/.exec(wide)![1]!.split(',')
+  for (const one of ['p', 'li', 'h1', 'h2', 'h3', '.li>div', '.acc>span', '.note', '.card', '.text']) assert.ok(kept.includes(one), one)
+  // A line of about 80 characters, and columns that a window of a computer holds side by side.
+  const measure = Number(/--measure:(\d+)em\}/.exec(wide)![1])
+  assert.ok(measure >= 25 && measure <= 40, `${measure}em`)
+  const least = [...wide.matchAll(/minmax\(min\(100%,(\d+)px\),1fr\)/g)].map(([, px]) => Number(px))
+  assert.equal(least.length, 3)
+  for (const px of least) assert.ok(px >= 280 && px <= 480, `${px}px`)
+  // A width holds no inline text.
+  assert.match(wide, /\.text\{display:block\}/)
+  // The text grows with a very wide window, never under its size on a phone, and every size follows it.
+  assert.match(wide, /html\{font-size:clamp\(16px,[^,]+,\d+px\)\}/)
+  assert.doesNotMatch(wide + narrow, /font(-size)?:(?!clamp)[^;}]*\b1[3-9]px/)
 })
 
 test('a tag and a summary line wrap a long word, and no style variable stays unused', () => {
