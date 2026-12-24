@@ -13,7 +13,7 @@ import { git, type GitTree } from '@system/git'
 import type { Check, Checker, CheckRequest } from '@system/work'
 import { apply, checkRunner } from '../src/checks.ts'
 import { resolveBwrap } from '../src/contain.ts'
-import { splitMachines, withMachines, type Machine } from '../src/remote.ts'
+import { withMachines, type Machine } from '../src/remote.ts'
 import { bootTree, makeRepo, type Tree } from './support/index.ts'
 
 const program = resolve(import.meta.dirname, '..', 'bin', 'check-machine.ts')
@@ -125,7 +125,7 @@ async function until(done: () => boolean, what: string): Promise<void> {
   for (const end = Date.now() + 120_000; !done(); await delay(50)) if (Date.now() > end) assert.fail(`${what} did not happen`)
 }
 /** The runner with the other machine before it, on short clocks where a test waits for one to run out. */
-const runner = (machines: Machine[], clocks: Parameters<typeof withMachines>[3] = {}, env = {}) => withMachines(checkRunner({ env }, { subprocess: tree.subprocess }), machines, { env, sandbox: undefined }, { askMs: 50, askMostMs: 200, partingMs: 60_000, ...clocks })
+const runner = (machines: Machine[], clocks: Parameters<typeof withMachines>[2] = {}, env = {}) => withMachines(checkRunner({ env }, { subprocess: tree.subprocess }), { machines, env }, { askMs: 50, askMostMs: 200, partingMs: 60_000, ...clocks })
 /** What the `checks` row registers for `config`. */
 function row(config: object): Checker {
   let registered: Checker | undefined
@@ -510,7 +510,7 @@ test('an abort stops the Check elsewhere; after a restart the settlement does to
   await other.assertClean('after a settlement', 'at once')
   let given: unknown[] = []
   const local: Checker = { run: () => assert.fail('no Check'), settle: async (...asked) => (given = asked, false) }
-  assert.equal(await withMachines(local, [], { env: {}, sandbox: undefined }).settle!('an Attempt', '/a repository'), false, "the Attempt is not settled while the Host's own runner says so")
+  assert.equal(await withMachines(local, {}).settle!('an Attempt', '/a repository'), false, "the Attempt is not settled while the Host's own runner says so")
   assert.deepEqual(given, ['an Attempt', '/a repository'], "the Host's own runner removes the registration of the checkout there")
 
   // The machine goes down in the middle of two Checks, and no Host asks for them again.
@@ -540,9 +540,9 @@ test('a mistake in the machines of the checks row is refused with the name of th
     [{ machines: [{ ...machine, ssh: '-oProxyCommand=true' }] }, /machines\.0\.ssh: must be one ssh destination/],
     [{ machines: [{ ...machine, checkout: 'System' }] }, /machines\.0\.checkout: must be an absolute path/],
     [{ machines: [{ ...machine, checks: 0 }] }, /machines\.0\.checks: /],
-    [{ machines: [machine, machine] }, /machines must have distinct names/],
+    [{ machines: [machine, machine] }, /checks: machines: must have distinct names/],
     [{ machines: [{ ...machine, readable: ['/data', 'templates'] }] }, /machines\.0\.readable\.1: must be an absolute path/],
   ]
-  for (const [config, message] of bad) assert.throws(() => splitMachines(config, 'linux'), message)
-  assert.throws(() => splitMachines({ machines: [machine] }, 'darwin'), /checks: machines .*macOS/)
+  for (const [config, message] of bad) assert.throws(() => apply({} as never, config, { platform: 'linux' }), message)
+  assert.throws(() => apply({} as never, { machines: [machine] }, { platform: 'darwin' }), /checks: machines .*macOS/)
 })
