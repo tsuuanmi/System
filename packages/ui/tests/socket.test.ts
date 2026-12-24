@@ -110,7 +110,8 @@ test('--socket replaces the socket of a page that ended, and leaves a live page 
 
 const LOGIN = 'a@example.com'
 const PAGE = 'machine.example.ts.net'
-const READER = { 'Tailscale-User-Login': LOGIN, Host: PAGE }
+// Over a socket `tailscale serve` sends `Host: localhost`, and the name that was asked for in `X-Forwarded-Host`.
+const READER = { 'Tailscale-User-Login': LOGIN, Host: 'localhost', 'X-Forwarded-Host': PAGE }
 const WRITER = { ...READER, Origin: `https://${PAGE}`, 'content-type': 'application/json' }
 const NAMES = {
   'claude-code/1': { label: 'Night work', email: 'night@example.com', resets: [{ name: 'Full reset', until: '2026-12-25T14:59:00+07:00' }] },
@@ -150,6 +151,9 @@ test('a label is written only with the allowed login, the Origin of the page and
     ['no Origin', body, without('Origin')],
     ['the Origin of another site', body, { ...WRITER, Origin: 'https://example.com' }],
     ['an Origin without TLS', body, { ...WRITER, Origin: `http://${PAGE}` }],
+    ['the Origin of the Host header', body, { ...WRITER, Origin: 'https://localhost' }],
+    ['no X-Forwarded-Host', body, { ...without('X-Forwarded-Host'), Origin: 'https://localhost' }],
+    ['no X-Forwarded-Host and an Origin that names nothing', body, { ...without('X-Forwarded-Host'), Origin: 'https://undefined' }],
     ['the Origin null', body, { ...WRITER, Origin: 'null' }],
     ['no token', { ref: 'codex/1', label: 'New' }, WRITER],
     ['a wrong token', { ...body, token: 'f'.repeat(64) }, WRITER],

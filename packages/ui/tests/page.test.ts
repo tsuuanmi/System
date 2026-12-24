@@ -136,6 +136,36 @@ test('a Due filter that no task of the shown set has does not hide its tasks', a
   assert.match(text(at('#project-shop')), /Sell the stock/)
 })
 
+test('a Project filter whose Project is gone at a refresh does not hide the tasks of the others', async () => {
+  const list = (title: string) => ({ items: [{ id: title, title, when: 'now', state: 'to do', because: 'nothing is linked' }], omitted: 0, omittedNotDone: 0, doneEarlier: 0 })
+  const of = (...projects: [string, string][]) => made((answer) => {
+    answer.running.items = []
+    answer.operator.asked.items = []
+    answer.todo.items = projects.map(([project, title]) => ({ project, list: list(title) }))
+  })
+  const shown = of(['shop', 'Sell the stock'], ['library', 'Sort the books'])
+  const at = await page(shown)
+  at('#tasks')
+  at.emit('change', { id: 'project', value: 'library' })
+  assert.doesNotMatch(text(at('#tasks')), /Sell the stock/)
+  Object.assign(shown, of(['shop', 'Sell the stock'], ['garden', 'Cut the hedge']))
+  at.press({ now: '1' })
+  await at.settle()
+  assert.match(text(at('#tasks')), /Sell the stock/)
+  assert.match(text(at('#tasks')), /Cut the hedge/)
+})
+
+test('a Project page without Schedules says that some have no known Project', async () => {
+  const unknown = await page(made())
+  assert.match(text(unknown('#project-library')), /Research schedules No schedule of this Project is known\. Schedules without a known Project are on Research\./)
+  assert.doesNotMatch(text(unknown('#project-library')), /No schedule yet/)
+  const host = hostStatus()
+  host.schedules = host.schedules.filter(({ name }) => name === 'shop-formats')
+  const all = await page(made(undefined, { host: { result: host } }))
+  assert.match(text(all('#project-library')), /Research schedules No schedule yet\./)
+  assert.doesNotMatch(text(all('#project-library')), /without a known Project/)
+})
+
 test('what could not be read is said to be not known, not to be none', async () => {
   const schedules = await page(made(undefined, { host: { failed: 'no' } }))
   for (const hash of ['#research', '#project-shop']) {
@@ -150,6 +180,11 @@ test('what could not be read is said to be not known, not to be none', async () 
   assert.doesNotMatch(text(lists('#project-shop')), /No task list/)
   assert.match(text(lists('#tasks')), /The task lists are not known\./)
   assert.doesNotMatch(text(lists('#tasks')), /No task here/)
+  // Also beside the tasks it does show.
+  const some = await page(made((answer) => { answer.todo.unknown = 'no' }))
+  assert.match(text(some('#tasks')), /The export command writes CSV .*Other task lists are not known\. Health says why\./)
+  assert.doesNotMatch(text(some('#project-shop')), /Other task lists/)
+  assert.doesNotMatch(text((await page(made()))('#tasks')), /not known\. Health/)
 })
 
 test('in a reason, only the pull request the view names is a link, not item#41 or a number that was cut', async () => {

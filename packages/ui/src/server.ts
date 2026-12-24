@@ -128,10 +128,11 @@ export function createUi(options: Options): Server {
   })
   /** One write: the status and the answer. */
   async function save(request: IncomingMessage, names: string): Promise<[number, { label?: string; refused?: string }]> {
-    const { origin, host, 'content-type': type } = request.headers
+    const { origin, 'x-forwarded-host': name, 'content-type': type } = request.headers
     const text = await bodyOf(request)
-    // `tailscale serve` gives the page an HTTPS address and passes on the name that was asked for.
-    if (origin !== `https://${host}`) return [403, { refused: 'the request is not from this page' }]
+    // `tailscale serve` gives the page an HTTPS address. To a socket it sends `Host: localhost`, and the name that was
+    // asked for in `X-Forwarded-Host`, which it sets itself over anything a client sent.
+    if (name === undefined || origin !== `https://${name}`) return [403, { refused: 'the request is not from this page' }]
     // A form of another site can send text, not JSON.
     if (type?.split(';')[0]!.trim() !== 'application/json' || text === undefined) return [400, { refused: 'the request is not a short JSON one' }]
     let body: { token?: unknown; ref?: unknown; label?: unknown } | null

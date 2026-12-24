@@ -72,8 +72,12 @@ the header that arrives through it is the login that Tailscale proved.
 ```sh
 mkdir -p -m 700 ~/.system-ui && chmod 700 ~/.system-ui
 node packages/ui/bin/ui.ts --socket ~/.system-ui/ui.sock --allow you@example.com --names ~/names.json
-tailscale serve --bg unix:$HOME/.system-ui/ui.sock
+sudo tailscale serve --bg unix:$HOME/.system-ui/ui.sock
 ```
+
+The last command needs `sudo` because only root may serve a Unix socket: `tailscale`
+refuses it from any other user, also one set as `--operator`. Your shell puts your own
+home in place of `$HOME` before `sudo` runs.
 
 The directory of the socket must be yours and closed to every other user (mode 0700), else
 the page does not start and says why; the socket in it has mode 0600. The page prints
@@ -132,8 +136,10 @@ three the page has no field and every write is refused.
 A write is a `POST /label` of JSON `{"token", "ref", "label"}` that carries all of:
 
 - the allowed login, over the socket;
-- an `Origin` of `https://` and the `Host` of the request, which is the address that
-  `tailscale serve` gives the page (an HTTP one cannot write);
+- an `Origin` of `https://` and the `X-Forwarded-Host` of the request, which is the
+  address that `tailscale serve` gives the page (an HTTP one cannot write). To a socket it
+  sends `Host: localhost` and the name that was asked for in `X-Forwarded-Host`, which it
+  sets itself over anything a client sent. A request without that header cannot write;
 - the token that this start of the page made and gives only in `/view.json`.
 
 Anything else is refused and nothing is written. So is a label that breaks a rule above
@@ -184,11 +190,15 @@ shows that part, and the address bar is not part of the page.
   the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
 - Under "Asked of you" on Home each Project has a heading, with when its notes changed.
-- The Due filter narrows the tasks of a page only when one of them has its value.
+- The Due filter narrows the tasks of a page only when one of them has its value, and the
+  Project filter of Tasks only while its Project is there.
 - Health lists the failed and unpublished Works among the newest ended ones that `status`
   gives, none of them of a Schedule, and says how many more the period has.
 - What could not be read is said to be not known, not to be none: the schedules when
-  `host.status` failed, the open pull requests of a repository, and the task lists.
+  `host.status` failed, the open pull requests of a repository, and the task lists, also
+  beside the tasks that Tasks does show.
+- A Schedule whose Project is not known stands on Research alone. A Project without a
+  Schedule then says so in place of "No schedule yet."
 - A running Work whose Attempt runs shows its step and Workers. What `status` says it
   waits for is shown only while none of its Attempts runs. A Work that was not read one by
   one and whose `status` names its Check reads "At the Check": the page does not know
