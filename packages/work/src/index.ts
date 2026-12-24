@@ -73,9 +73,18 @@ export interface Facts {
   projects: { name: string; path: string; pullRequest?: { remote: string; base: string } | undefined }[]
 }
 
+/** Another machine that asks for a Work, and what admission holds it to. */
+export interface Sender {
+  machine: string
+  /** The most Works of the machine that may run or wait at once. */
+  works: number
+  /** Throws the refusal of an item that the work list of the Project does not have. */
+  requireItem(project: string, item: string): void
+}
+
 export interface WorkService extends Registry {
-  /** Admit a Work, or find the one this request already admitted. */
-  submit(params: Params<'work.submit'>): Promise<Receipt>
+  /** Admit a Work, or find the one this request already admitted. Without a `sender` it is asked for on the Host's own machine. */
+  submit(params: Params<'work.submit'>, sender?: Sender): Promise<Receipt>
   show(id: string): WorkView | undefined
   wait(id: string, seconds: number, signal?: AbortSignal): Promise<Result<'work.wait'>>
   inspect(id: string): Promise<WorkView | undefined>
@@ -1103,8 +1112,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  const admit = async (params: Params<'work.submit'>): Promise<Receipt> => {
+  const admit = async (params: Params<'work.submit'>, sender?: Sender): Promise<Receipt> => {
     if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and admits no Work')
+    const item = /^([a-z0-9]+(?:-[a-z0-9]+)*)\/\d+$/.exec(params.key ?? '')?.[1]
+    if (sender && item === undefined) throw new ApiError('refused', 'key: a Work from another machine needs the key <item>/<n>: the id of an item in the work list of its Project and a number not used for it yet, such as report/1; todo.add adds an item')
     const declared = workflows[params.workflow]
     if (!declared) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)
     const workflow = shapeOf(declared)
@@ -1205,6 +1216,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }
         return { work: id, status: existing.view.status, ...(existing.admitted.base === undefined ? {} : { base: existing.admitted.base }), key, duplicate: true }
       }
+      if (sender) {
+        if (project === undefined) throw new ApiError('refused', `project: a Work from another machine belongs to an item of the work list of a Project; name the Project of the item ${item}`)
+        sender.requireItem(project, item!)
+        // In turn: the Work of an admission before this one is recorded, so two cannot both take the last place.
+        const open = running().filter((work) => work.admitted.submittedFrom === sender.machine).map((work) => work.view.id)
+        if (open.length >= sender.works) throw new ApiError('refused', `the machine ${sender.machine} has ${open.length} Works that have not ended, and may have ${sender.works}: ${open.join(', ')}; submit this one when one of them has ended`)
+      }
       const expanded = (() => {
         try {
           return expandPools(declared, (capability, min) => {
@@ -1239,7 +1257,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       // Not through the lane, which may be waiting for a Worker's quota: nothing else writes a record that is not there yet.
       await add({
         id,
-        events: [{ type: 'admitted', at: now(), key, request, workflow: expanded, ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
+        events: [{ type: 'admitted', at: now(), key, request, workflow: expanded, ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(sender ? { submittedFrom: sender.machine } : {}), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
       })
       kick()
       return { work: id, status: 'running', ...(prose || base === undefined ? {} : { base }), key, duplicate: false }
@@ -1408,8 +1426,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (checkRunner === runner) checkRunner = undefined
       }
     },
-    submit(params) {
-      const admission = admit(params)
+    submit(params, sender) {
+      const admission = admit(params, sender)
       admitting.add(admission)
       const done = () => void admitting.delete(admission)
       admission.then(done, done)

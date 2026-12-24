@@ -82,6 +82,23 @@ or `project` together with `repository`, is refused. Without `project` a prose W
 has no Memory. `work.show` shows the Project's name as `project` when one is pinned;
 a record admitted without a Project name shows none.
 
+## Works from another machine
+
+A Work that a session on [another machine](../host/README.md#other-machines) asks for is
+admitted like any other, and `submit` holds it to three more rules, given by the Host as
+its `sender`:
+
+- Its `key` is `<item>/<n>`, and the [work list](../../docs/operations/coordinator-notes.md#the-list-of-the-work)
+  of its Project has that item. A Work without a Project is refused.
+- The machine has fewer unfinished Works than its limit; the refusal names them. This is
+  decided in the turn that records the Work, so two requests cannot both take the last place.
+- A request sent again returns its Work before either rule is asked.
+
+The admission event records the machine as `submittedFrom`, and `work.show` gives it. No
+pull request, comment, commit, branch or prompt has it. The event of any other Work has no
+such field, because a release that does not know it [refuses the
+record](../../docs/operations/setup.md#update-and-go-back).
+
 ## The Task and criterion report
 
 `work.submit` takes a Task object matching the pinned Workflow's `task` declaration.

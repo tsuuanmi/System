@@ -305,6 +305,7 @@ test('the same request finds its Work instead of admitting another, and one key 
   const later = await submit({ task: taskObject('Sent twice.') })
   assert.deepEqual(later, { ...first, status: 'succeeded', duplicate: true }, 'a finished Work is still found by its request')
   assert.equal(seen.worker.length, 1, 'the Worker ran once')
+  assert.equal('submittedFrom' in work.facts().works.find(({ view }) => view.id === first.work)!.events[0]!, false, 'an earlier release, which refuses a field it does not know, reads the record')
 
   const [one, two] = await Promise.all([submit({ task: taskObject('Raced.'), key: 'race' }), submit({ task: taskObject('Raced.'), key: 'race' })])
   assert.equal(one.work, two.work)

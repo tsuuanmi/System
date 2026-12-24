@@ -152,6 +152,8 @@ export const workView = z
     /** The repository tree a text Work reads, separate from a change's base. */
     source: gitTree.optional(),
     project: z.string().optional(),
+    /** The other machine a session submitted it from, by its name in the settings; absent for the Host's own. It is published nowhere and told to no Worker. */
+    submittedFrom: z.string().optional(),
     /** The commit the Task was pinned to at admission. */
     base: gitTree.optional(),
     /** The Artifact holding the Task's instructions. */
@@ -240,6 +242,9 @@ const endedCount = z.object({ succeeded: count, failed: count, notPublished: cou
 /** The name of a Project, which is also its directory under `projects/` in the Host home. */
 export const projectName = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/, 'a Project name is letters, digits, ".", "_" and "-", and does not start with a dot')
 
+/** The name the operator gives another machine that may submit Works: the settings list it, and the command of its key carries it. */
+export const machineName = slug.max(40)
+
 const line = z.string().trim().min(1)
 /** The fields of an item in the `TODO.yml` of a Project; `docs/operations/coordinator-notes.md` says what each holds. */
 export const todoFields = {
@@ -322,7 +327,7 @@ export const operations = {
         settings: z.object({ pendingRestart: cutList(z.string()), reason: z.string().optional() }).strict(),
       }).strict(),
       /** Oldest first. */
-      running: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), admittedAt: z.string(), waiting: z.string().optional() }).strict()),
+      running: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), submittedFrom: z.string().optional(), admittedAt: z.string(), waiting: z.string().optional() }).strict()),
       ended: z.object({
         since: z.iso.datetime(),
         /** Works a Coordinator submitted, and Works of Schedules. */
@@ -331,7 +336,7 @@ export const operations = {
         /** Failures of both and what was not published, the largest group first. A reason has `<work>`, `<commit>`, `<time>`, `<number>` or `<Workers>` where Works differ only in those. */
         failures: cutList(z.object({ class: z.enum([...failureClass.options, 'not-published']), reason: z.string(), count, works: cutList(id) }).strict()),
         /** The latest a Coordinator submitted. `result` is the Artifact of a text; `pullRequest` is a URL, for a review of the one it read; `reason` says why a Work was not published. */
-        latest: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), status: z.enum(['succeeded', 'failed', 'not-published']), reason: z.string().optional(), endedAt: z.string(), pullRequest: z.string().optional(), result: id.optional() }).strict()),
+        latest: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), submittedFrom: z.string().optional(), status: z.enum(['succeeded', 'failed', 'not-published']), reason: z.string().optional(), endedAt: z.string(), pullRequest: z.string().optional(), result: id.optional() }).strict()),
       }).strict(),
       /** The Accounts a Provider limits, those that need attention first. `used` is the percent used of each quota window that has not reset. */
       accounts: cutList(z.object({ account: z.string(), state: workerState, until: z.string().optional(), signedOutSince: z.string().optional(), used: z.record(z.string(), z.number()) }).strict()),
@@ -664,6 +669,10 @@ export type Params<N extends OperationName> = z.output<(typeof operations)[N]['p
 export type Input<N extends OperationName> = z.input<(typeof operations)[N]['params']>
 export type Result<N extends OperationName> = z.output<(typeof operations)[N]['result']>
 export const operationNames = Object.keys(operations) as OperationName[]
+/** What a session on another device may ask to read: what changes nothing, less `account.list`, which shows the emails of Accounts. */
+export const readOnlyOperations: readonly OperationName[] = operationNames.filter((name) => operations[name].read && name !== 'account.list')
+/** What a machine the settings name may ask: the Host refuses it anything else. */
+export const machineOperations: readonly OperationName[] = [...readOnlyOperations, 'work.submit', 'todo.add', 'todo.change']
 
 /** Why an operation was not carried out. `not_connected` and `not_answering` are raised by the client's side of a transport. */
 export type ErrorCode = 'invalid_params' | 'unknown_operation' | 'not_found' | 'refused' | 'internal' | 'not_connected' | 'not_answering'
