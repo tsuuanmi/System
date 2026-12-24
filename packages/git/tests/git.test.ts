@@ -89,6 +89,7 @@ test('a nested repository is captured as the ID of its commit and runs nothing, 
   const names = ['link', 'plain', 'with "quotes" and ünicode', 'gone', 'file', 'under/moved', 'unborn', 'updated']
   await git(repo, ['update-index', '--index-info'], {}, { input: names.map((name) => `160000 ${first} 0\t${name}\n`).join('') })
   await git(repo, ['commit', '--quiet', '-m', 'submodules'])
+  await git(repo, ['config', 'core.quotePath', 'false'])
   const base = (await git(repo, ['rev-parse', 'HEAD'])).trim()
   const work = await worktree(t, repo, base)
   const links = async (commit: string) => Object.fromEntries((await git(repo, ['ls-tree', '-r', '-z', commit])).split('\0').flatMap((line) => (line.startsWith('160000 ') ? [[line.split('\t')[1]!, line.split(' ')[2]!.split('\t')[0]!]] : [])))
@@ -106,8 +107,8 @@ test('a nested repository is captured as the ID of its commit and runs nothing, 
   rmSync(join(work, 'link'), { recursive: true })
   symlinkSync(outside, join(work, 'link'))
   const updated = await programmed(join(work, 'updated'), marker)
-  const committed = await programmed(join(work, 'committed'), marker)
-  await git(work, ['add', 'committed'])
+  const committed = await programmed(join(work, 'committed "ü"'), marker)
+  await git(work, ['add', 'committed "ü"'])
   await git(work, ['commit', '--quiet', '-m', 'a nested repository'])
   const untracked = await programmed(join(work, 'untracked'), marker)
   rmSync(marker, { force: true })
@@ -115,7 +116,7 @@ test('a nested repository is captured as the ID of its commit and runs nothing, 
   const { commit } = await captureTree(repo, work, base, 'system: capture')
 
   assert.equal(existsSync(marker), false, 'no program of a nested repository ran')
-  assert.deepEqual(await links(commit), { plain: first, 'with "quotes" and ünicode': first, unborn: first, updated, committed, untracked })
+  assert.deepEqual(await links(commit), { plain: first, 'with "quotes" and ünicode': first, unborn: first, updated, 'committed "ü"': committed, untracked })
   assert.deepEqual([await git(repo, ['show', `${commit}:file`]), await git(repo, ['show', `${commit}:under`])], ['a file now\n', 'elsewhere'])
 
   await git(work, ['init', '--quiet', 'empty'])
@@ -147,6 +148,9 @@ test('a capture reads only the git directory that the worktree was made with, an
   await named(async (file, work) => writeFileSync(file, `gitdir: ${await own(work)}${'/.'.repeat(50_000)}\n`))
   await named((file) => rmSync(file))
   await named((file) => (rmSync(file), symlinkSync(join(foreign, '.git'), file)))
+  // A link to a file that says the right thing, and a pipe that nothing writes to.
+  await named((file, work) => (renameSync(file, join(work, 'pointer')), symlinkSync('pointer', file)))
+  await named((file) => (rmSync(file), execFileSync('mkfifo', [file])))
   await named((file) => (rmSync(file), renameSync(join(foreign, '.git'), file)))
 
   // Its own git directory is the Worker's to write: what it says there of the common directory and the configuration is not read.

@@ -110,7 +110,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   })
   const store = join(scratch(t), 'pnpm-store')
   const secret = join(scratch(t), 'secrets')
-  const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku' })
+  const { repo, root, subprocess, worker, instructions, seen } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku' })
   const shared = sharedDirectory(t)
   const projectSettings = (text: string) => {
     mkdirSync(join(repo, '.claude'), { recursive: true })
@@ -175,11 +175,19 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.match(prompt, /Name a file by its path in the repository\./)
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
 
-  // Settings that the row cannot read may still say something to the CLI.
-  projectSettings('{ "env": { "BASH_ENV": "./env" }, }')
-  const unread = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
-  assert.equal(unread.status, 'failed')
-  assert.match(unread.reason!, /\.claude\/settings\.json of the worktree cannot be read/)
+  // The commands can read the settings file, so the token of an Account is not in it, whatever the repository names.
+  projectSettings(JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'other' } }))
+  const [account] = claudeCodeWorkers({ command: fakeClaude, root, sandbox: true, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN' }] }, { subprocess, credentials: { resolve: async () => ({ value: 'token-one' }) } })
+  assert.equal((await account!.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))).status, 'succeeded')
+  assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, seen().settings.env], ['token-one', { CLAUDE_CODE_OAUTH_TOKEN: '' }])
+
+  // Settings that the row does not read may still say something to the CLI.
+  for (const text of ['{ "env": { "BASH_ENV": "./env" }, }', `{}${' '.repeat(1024 * 1024)}`]) {
+    projectSettings(text)
+    const unread = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+    assert.equal(unread.status, 'failed')
+    assert.match(unread.reason!, /\.claude\/settings\.json of the worktree cannot be read/)
+  }
 })
 
 test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the Host homes, the sockets of /tmp and those that programs hold elsewhere", SANDBOXED, async (t) => {

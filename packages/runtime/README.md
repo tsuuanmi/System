@@ -296,7 +296,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | Network, with the sandbox on | None but `allowedDomains`, through the CLI's proxy. A command has a loopback interface of its own, where it may listen; the machine's is out of reach. |
 | The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
 | The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
-| Programs that the repository's `.claude/settings.json` names, with the sandbox on | The CLI would run them itself, outside the sandbox: [Project settings](#project-settings). |
+| Programs that the repository's `.claude/settings.json` names, with the sandbox on | Hooks, the `apiKeyHelper` and `env` are taken back by the settings of the run: [Project settings](#project-settings). |
 | Tools that act outside the machine or outlive the Attempt | `--disallowedTools` names `CronCreate`, `CronDelete`, `CronList`, `RemoteTrigger`, `PublishPlugin`, `SavePlugin`, `ShareOnboardingGuide` and `PushNotification`, with `AskUserQuestion`, `WebFetch`, `WebSearch` and `Monitor`. |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
@@ -307,8 +307,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 With the sandbox on, the [process namespace](#the-process-namespace) of an Attempt that has a repository mounts the git
 directory of that repository read-only (`gitMounts` in `src/index.ts`), for the `claude-code` and the `codex` row alike. It
 is read-only as a whole, so a command can neither change a part of it nor make one that is not there: `refs`, `HEAD`,
-`packed-refs`, `config`, `config.worktree`, `hooks`, `info`, `commondir` (which would send the next git to another
-configuration) and the worktrees of other Attempts. The CLI makes its own sandbox inside, and what it opens for
+`packed-refs`, `config`, `config.worktree`, `hooks`, `info`, `commondir` and the worktrees of other Attempts. The CLI makes its own sandbox inside, and what it opens for
 writing stays read-only.
 
 - **Open are** `objects` and the worktree's own directory in `worktrees`, without its `commondir` and `gitdir`, so
@@ -316,22 +315,21 @@ writing stays read-only.
 - It holds for the CLI itself too, which is not in its own sandbox.
 - **It needs git 2.31 or later.** With an older one, which cannot say where the git directory is, the Attempt fails before the
   CLI starts and the reason names the version.
-- **Known limit**: it guards the git directory and not the way to it. Where commands may write a directory that holds the
-  repository, through `allowWrite` or because the repository is in `/tmp`, they can rename a directory on the way and put another in its place.
-  Keep the repository out of those.
+- **Known limit**: it guards the git directory and not the directories above it. Keep the repository out of every directory that
+  commands may write: a path of `allowWrite`, the `commandHome` and `/tmp`.
 
 ### Project settings
 
 The CLI loads the repository's `.claude/settings.json`, because without it a Worker has neither the repository's skills nor
-its `CLAUDE.md`. A commit of an earlier Attempt can have written that file. With the sandbox on, the settings of the run,
+its `CLAUDE.md`. With the sandbox on, the settings of the run,
 which win over it, take back what the CLI would run itself, outside the sandbox (`withoutPrograms` in `src/claude-code.ts`):
 
 - `disableAllHooks: true`, so **no hook of the repository runs in a sandboxed Worker**;
 - an empty `apiKeyHelper`;
-- each variable that its `env` names gets the value it has without that file, or an empty one. The CLI takes `env` for its own
-  environment, and a `BASH_ENV` there runs in the shell around the sandbox.
+- each variable that its `env` names gets the value it has without that file, or an empty one, because the CLI takes `env` for its
+  own environment. `CLAUDE_CODE_OAUTH_TOKEN` always gets an empty one: commands can read the settings of the run.
 
-A file that is not JSON, or is larger than 1 MiB, fails the Attempt before the CLI starts, because the CLI may still read something in it.
+A file that is not JSON, has an `env` that is no object or is larger than 1 MiB, fails the Attempt before the CLI starts, because the CLI may still read something in it.
 With the sandbox off all of it applies: a command has the operator's access anyway.
 
 ### Paths of your own: `denyRead`
@@ -670,8 +668,8 @@ sandbox on:
 - A denied path: the Read tool and `cat` are refused by rule; `sh -c cat` and Node's
   `readFileSync` get "No such file or directory", because the sandbox hides it.
 - A write outside the worktree fails with "Read-only file system"; `curl` is blocked.
-- The CLI opens the git directory of the repository to the commands of a worktree: without a guard they could write `refs`,
-  `config` and `hooks`.
+- The CLI opens the git directory of the repository to the commands of a worktree, so the row
+  [guards it](#the-git-directory-of-the-repository) around the CLI.
 - Without the isolation flags a run loaded 27 MCP servers, 76 skills and the
   operator's hooks; with them none.
 - The CLI opens a temporary directory for writing by itself, `/tmp/claude-<uid>` unless it is given
@@ -698,24 +696,22 @@ sandbox on:
   `unavailable: quota`, and the next step passed that Worker over until the reset
   time its `rate_limit_event` gave.
 
-Programs and the git directory, Claude Code 2.1.354, 2026-12-24, throwaway repositories, an empty `HOME`, no login. A stand-in
-for the API on a loopback port asked for one Bash command, so tool hooks were reached too:
+Programs and the git directory, Claude Code 2.1.354, 2026-12-24, the sandbox on, throwaway repositories, an empty `HOME`, no login. A
+stand-in for the API on a loopback port asked for one Bash command, so tool hooks were reached too:
 
-- Without a login or an API at all, the project hooks `SessionStart`, `UserPromptSubmit` and `SessionEnd` had run, and its `apiKeyHelper`. With the
-  stand-in `PreToolUse`, `PostToolUse`, `PostToolBatch` and `Stop` ran too, all outside the sandbox.
-- With `disableAllHooks: true` in the file of `--settings` none ran, also where the project settings say `false`. The
-  `apiKeyHelper` still ran, until the same file gave an empty one. `BASH_ENV` in the project's `env` ran
-  outside the sandbox, until the same file gave an empty one.
-- The project settings could not loosen the sandbox: `enabled: false`, `excludedCommands` and `allowWrite` there had no effect. A shell
+- With `disableAllHooks: true` in the file of `--settings` no hook of the project settings ran, also where those say `false`:
+  tried with `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolBatch`, `Stop` and `SessionEnd`. With an empty
+  `apiKeyHelper` and an empty `BASH_ENV` in the same file, those of the project settings did not run either.
+- `enabled: false`, `excludedCommands` and `allowWrite` in the project settings had no effect on the sandbox. A shell
   command in the text of a skill ran in the sandbox. A command could not write `.claude/settings.json`.
-- Left out with `--restricted`, or with other `--setting-sources`: the hooks, and also `CLAUDE.md`, the skills and the agents
-  of the repository.
-- `denyWrite` alone does not guard the git directory. With its existing parts listed, a command could still make `commondir`; with
-  `commondir` listed too, git failed in the worktree (`not a git repository`); with the whole directory denied, `git add` failed, also with
-  `objects` in `allowWrite`.
+- `--restricted`, and other `--setting-sources`, leave out `CLAUDE.md`, the skills and the agents of the repository with its hooks, so
+  the row uses neither.
+- `denyWrite` is not used for the git directory: with the whole directory denied `git add` failed, also with `objects` in
+  `allowWrite`, and with a `commondir` denied that is not there git failed in the worktree.
 - A turn of the row as it is, with and without `allowLocalSockets`: no program of the project settings ran; `commondir`, `packed-refs`,
   `config`, `config.worktree`, a ref, a hook and a worktree could not be written; `git add` and `git commit` worked, the commit with a line on standard error about
   `packed-refs.lock`; and the change was captured.
+- Not tried: a project setting that names a program and is not in the list above.
 
 What a Worker starts with, Claude Code 2.1.353, `--model sonnet`, the sandbox off, a
 `development` Task that asked the Worker to list the skills, instruction files and
@@ -917,7 +913,7 @@ profile of `allowLocalSockets`, bubblewrap messages as printed, 2026-12-23:
 - A denied directory inside a writable one inside a denied one: the command starts, the writable one is open and the inner
   denied one is not. `/tmp` named writable beside a denied `:slash_tmp` stays denied.
 
-`real-cli.test.ts` runs the sandbox inside the namespace of an Attempt. It asks that no part of the [git directory](#the-git-directory-of-the-repository) can be made where `allowWrite` holds the repository. It repeats the third and the first half of the last, and a `denyRead` of each kind of entry, with the login, a stand-in, as `CODEX_HOME`, as in a turn. It shows the row only the socket the test itself holds, not
+`real-cli.test.ts` runs the sandbox inside the namespace of an Attempt. It asks that `commondir`, `packed-refs`, `config.worktree`, a ref and a worktree cannot be made in the [git directory](#the-git-directory-of-the-repository) where `allowWrite` holds the repository. It repeats the third and the first half of the last, and a `denyRead` of each kind of entry, with the login, a stand-in, as `CODEX_HOME`, as in a turn. It shows the row only the socket the test itself holds, not
 those of the machine's other programs, so the limit in the second cannot decide its result.
 
 What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,

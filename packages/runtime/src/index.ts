@@ -455,8 +455,8 @@ export function listeningDirectories(hidden: readonly string[], writable: readon
 
 /**
  * The mounts, as options of bubblewrap, that keep the git directory of the repository from every command of a sandboxed Attempt:
- * read-only as a whole, so that a part which is not there cannot be made either. `commondir` is such a part: it would send the
- * next git to another configuration, and so to the programs named there. Open are the objects and the worktree's own git
+ * read-only as a whole, so that a part which is not there cannot be made either. `commondir` is such a part: git takes
+ * the configuration from where it says. Open are the objects and the worktree's own git
  * directory, for a commit, without the two files in it that say where it belongs. Each open one is a mount, which cannot be
  * renamed away. The CLI's own sandbox is made inside these and cannot undo them.
  */
