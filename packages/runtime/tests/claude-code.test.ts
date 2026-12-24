@@ -425,7 +425,7 @@ test('a very deep tree with long names costs a good turn nothing and the Host li
     })
     process.stdout.write(JSON.stringify([result.status, result.text]))`
   const run = (root: string, limits: string) => {
-    mkdirSync(root)
+    mkdirSync(root, { mode: 0o700 })
     const { status, stdout, stderr } = spawnSync('sh', ['-c', `${limits} exec "$@"`, 'sh', process.execPath, '--max-old-space-size=64', '--input-type=module', '--eval', turn, root], { encoding: 'utf8' })
     return { ended: [status, stdout, readdirSync(root).length], stderr }
   }
@@ -704,6 +704,15 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(await ask(one!, { mode: 'signedout' }), { unavailable: 'signed-out' })
   assert.deepEqual((await ask(one!, { mode: 'quota', rate })).unavailable, 'quota')
   assert.deepEqual(await ask(one!, {}), {}, 'a CLI that prints no reading gives none')
+  chmodSync(root, 0o775)
+  rmSync(out)
+  const said: string[] = []
+  const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
+  assert.deepEqual(await ask(one!, { rate }), {}, 'a root that others may write gives no reading')
+  write.mock.restore()
+  assert.deepEqual([existsSync(out), readdirSync(root)], [false, []], 'the CLI is not started and nothing is written there')
+  assert.equal(said.length, 1)
+  assert.ok(said[0]!.startsWith(`claude-code: the quota of claude-code/1 was not read: the attempt root ${root} `), said[0])
   delete tokens.TOKEN_ONE
   assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
 })

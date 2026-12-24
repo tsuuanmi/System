@@ -163,6 +163,7 @@ export async function removeDirectory(path: string, attempt: string, source: str
   if (blocked !== undefined) process.stderr.write(`${source}: removing ${path}, the ${what} of Attempt ${attempt}: ${(stopped + blocked).replace(/\s+/g, ' ')}\n`)
 }
 
+const CANCELLED = 'cancelled; the Worker was stopped'
 /**
  * How long the change of a cancelled Attempt may take. The Host gives its whole stop 10 seconds, and a Worker may use 5 of
  * them to end: this leaves 2 to remove the worktree and record the Attempt.
@@ -277,6 +278,19 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
 }
 
 /**
+ * The real path of the attempt root `root`, made when it is not there. It throws for one of another user or one that group or
+ * others may write, a link judged by the directory it leads to: the settings and the environment of a Worker are written there.
+ */
+export function openRoot(root: string): string {
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  const real = realpathSync(root)
+  const { uid, mode } = statSync(real)
+  if (uid !== process.geteuid!()) throw new Error(`the attempt root ${real} belongs to another user: make a directory of your own with mkdir -m 700 and set root to it`)
+  if (mode & 0o022) throw new Error(`the attempt root ${real} may be written by other users: close it with chmod go-w '${real.replaceAll("'", "'\\''")}'`)
+  return real
+}
+
+/**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
  * failure, then success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
  * the Worker was unavailable and when it reached the time limit; one whose files equal the base then returns its base, so a
@@ -285,19 +299,25 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
  * the Attempt directory are removed whatever happens; one that cannot be removed costs the result nothing.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
-  const { root } = o
   let { request } = o
-  let place = placeOf(root, request.attempt)
-  let { dir, worktree, env: attemptEnv } = place
   const text = request.produces === 'text'
+  const unprepared = (error: unknown): WorkerResult => ({ status: 'failed', reason: `could not prepare the ${text && !request.base ? 'working directory' : 'worktree'}: ${message(error)}` })
+  if (request.signal.aborted) return { status: 'cancelled', reason: CANCELLED }
+  let place: Place
+  try {
+    // The Attempt runs under the real path of the root. Nothing is made or removed in one that is refused.
+    place = placeOf(openRoot(o.root), request.attempt)
+  } catch (error) {
+    return unprepared(error)
+  }
+  const { dir, worktree, env: attemptEnv } = place
   const stopper = new AbortController()
   const forward = () => stopper.abort()
-  if (request.signal.aborted) forward()
   request.signal.addEventListener('abort', forward, { once: true })
   let timer: NodeJS.Timeout | undefined
   let timedOut = false
   let outcome: TurnOutcome = {}
-  const cancelled = (): WorkerResult => ({ ...carry(outcome), status: 'cancelled', reason: 'cancelled; the Worker was stopped' })
+  const cancelled = (): WorkerResult => ({ ...carry(outcome), status: 'cancelled', reason: CANCELLED })
   const cancelledTurn = async (): Promise<WorkerResult> => {
     if (text) return cancelled()
     try {
@@ -312,12 +332,8 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
   }
   try {
-    if (request.signal.aborted) return cancelled()
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
-      // The Attempt runs under the real path of the root.
-      place = placeOf(realpathSync(root), request.attempt)
-      ;({ dir, worktree, env: attemptEnv } = place)
       if (text && !request.base) mkdirSync(worktree)
       else {
         const { repository, commit } = request.base!
@@ -331,7 +347,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       }
       writeFileSync(place.turn, '')
     } catch (error) {
-      return { status: 'failed', reason: `could not prepare the ${text && !request.base ? 'working directory' : 'worktree'}: ${message(error)}` }
+      return unprepared(error)
     }
     let failure: string | undefined
     if (!stopper.signal.aborted) {

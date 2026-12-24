@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -62,6 +62,34 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
   assert.ok(existsSync(join(home, 'state.sqlite')), 'the store is created in the Host home')
   const lockFiles = defaultPlatform === 'darwin' ? ['host.lock'] : []
   assert.deepEqual(readdirSync(home).filter((name) => !name.startsWith('state.sqlite')).sort(), lockFiles, 'a boot writes nothing but the store')
+})
+
+test('a Host home that is open to others is closed and said once, a private one gives no line, and one of another user is refused', (t) => {
+  const real = scratch(t)
+  const link = join(scratch(t), 'link')
+  symlinkSync(real, link)
+  for (const mode of [0o755, 0o775, 0o710]) {
+    chmodSync(real, mode)
+    const run = host(['check'], { SYSTEM_HOME: link })
+    assert.equal(run.status, 0, run.stderr)
+    assert.equal(statSync(real).mode & 0o777, 0o700)
+    assert.equal(run.stderr, `host: the Host home ${real} had mode ${mode.toString(8)}, open to other users, and now has 700\n`)
+  }
+  assert.equal(host(['check'], { SYSTEM_HOME: link }).stderr, '')
+  // A test cannot make a directory of another user; this one is root's.
+  if (process.getuid?.() === 0) return
+  for (const command of ['check', 'serve', 'update']) {
+    const refused = host([command], { SYSTEM_HOME: '/usr' })
+    assert.deepEqual([refused.status, refused.stdout], [1, ''])
+    assert.match(refused.stderr, /^host: the Host home \/usr belongs to another user: set SYSTEM_HOME to a directory of your own\n$/)
+  }
+})
+
+test('a start of the Host copies no native library into the temporary directory', (t) => {
+  const tmp = scratch(t)
+  const run = host(['check'], { SYSTEM_HOME: scratch(t), TMPDIR: tmp })
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(readdirSync(tmp), [])
 })
 
 test('the Host home is ~/.system, never the DSH home of the environment', (t) => {

@@ -351,7 +351,7 @@ test('a denyRead that the sandbox cannot hide fails the Attempt before the CLI s
   t.after(() => (process.env.PATH = path))
   const own = scratch(t, undefined, '/var/tmp')
   const at = (name: string) => join(own, name)
-  for (const directory of ['root', 'store', 'house', 'bin']) mkdirSync(at(directory))
+  for (const directory of ['root', 'store', 'house', 'bin']) mkdirSync(at(directory), { mode: 0o700 })
   symlinkSync(at('store'), at('alias'))
   symlinkSync(at('other'), join(at('store'), 'link'))
   // As an installer leaves it: a link on the PATH to the program, which is in a directory that the entry holds.

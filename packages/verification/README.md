@@ -619,17 +619,17 @@ The path holds the repository templates of that `git`. Without it tests that wri
 installed in `/usr` has its templates in view and needs no `readable`; that was not run.
 
 With `sandbox: true` the Check's `HOME` is empty and new on every run, so a package manager downloads everything each
-time; otherwise it is the operator's. Give a contained Check a persistent cache with `writable` and `env`; the directory exists before the Check starts:
+time; otherwise it is the operator's. Give a contained Check a persistent cache with `writable` and `env`. Make the directory first, for yourself alone: `mkdir -m 700 ~/.system-check-cache`.
 
 ```yaml
 - id: checks
   name: '@system/verification/checks'
   config:
     sandbox: true
-    writable: [/var/tmp/system-check-cache]
+    writable: [/home/<operator>/.system-check-cache]
     env:
-      npm_config_store_dir: /var/tmp/system-check-cache/store
-      COREPACK_HOME: /var/tmp/system-check-cache/corepack
+      npm_config_store_dir: /home/<operator>/.system-check-cache/store
+      COREPACK_HOME: /home/<operator>/.system-check-cache/corepack
 ```
 
 The cache is shared by every Check that gets it, so it is a path from one Check to the next: give it only to repositories

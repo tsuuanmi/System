@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -71,9 +71,12 @@ const pid = (home: string) => Number(readFileSync(join(home, 'host.pid'), 'utf8'
 
 test('a first update installs a release and writes a launcher that runs it; one that cannot write it says which release current names', async (t) => {
   const s = site(t)
+  chmodSync(s.home, 0o775)
   const run = await update(s).done
   assert.equal(run.status, 0, run.stderr)
   assert.deepEqual(JSON.parse(run.stdout), { release: s.first, previous: null, restarted: false })
+  assert.equal(statSync(s.home).mode & 0o777, 0o700, 'a home that was open to others is closed')
+  assert.equal(run.stderr.split('open to other users').length, 2, run.stderr)
 
   const release = join(s.home, 'releases', s.first)
   assert.equal(current(s.home), `releases/${s.first}`, 'current is a relative symlink')

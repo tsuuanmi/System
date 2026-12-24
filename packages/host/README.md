@@ -25,6 +25,7 @@ only the plugins the Profile names are installed.
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
 | `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host update` and `Host backup`. |
+| `src/home.ts` | Opens the [Host home](#the-host-home), closed to other users. |
 | `src/awake.ts` | Keeps a [Mac awake](#a-mac-stays-awake) while `serve` runs. |
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
@@ -84,7 +85,7 @@ pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code
 | Exit status | Meaning |
 | --- | --- |
 | 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `update` and `backup`: done. |
-| 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start, and leaves every [Work](../work/README.md#routing) as it is. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. |
+| 1 | `check`, `serve`, `update`: the [home](#the-host-home) belongs to another user. `check`: a row did not mount, so the Host is not ready; `serve` does not start, and leaves every [Work](../work/README.md#routing) as it is. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. |
 | 2 | Usage. `unit` on macOS: it was run [as root](#under-launchd-on-macos). |
 | 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running, or a [cleaning](#locks) of this home. |
 
@@ -191,6 +192,13 @@ it, the Host does not read, except what [`status`](../api/README.md#the-status) 
 Coordinator calls `todo.add` or `todo.change`: it writes a new file beside it,
 `TODO.yml.new`, and renames that into place with the same mode, so a write that is cut
 off leaves the earlier file whole. It keeps no copy and does not run git in the home.
+
+The home is its user's alone. `check`, `serve` and `update` make it with mode 0700 when it is not there, set one that is
+open to others to 0700 with one line on stderr, and refuse one of another user with exit 1. A home that is a link is judged
+by the directory it leads to.
+
+DSH's native modules are loaded from the release itself: the launcher sets `NARB_DISABLE_NATIVE_CACHE=1`, without which
+their loader keeps a copy of them in the temporary directory and loads that.
 
 An operator's own settings go in `cordis.patch.yml` in the Host home, a list of
 patches over the Profile in DSH's patch format:
@@ -338,7 +346,7 @@ launchd loads the job from `/Library/LaunchDaemons/system-host.plist`, owned by
 `root:wheel` with mode `0644`. Only the last two commands need root:
 
 ```sh
-mkdir -p ~/.system/logs
+mkdir -p -m 700 ~/.system ~/.system/logs
 pnpm --silent host unit > system-host.plist
 sudo install -o root -g wheel -m 0644 system-host.plist /Library/LaunchDaemons/system-host.plist
 sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist
