@@ -682,6 +682,11 @@ test("macOS: a contained Check runs in its job under a profile that hides the op
   const saved = process.env.DSH_HOME
   process.env.DSH_HOME = hostHome
   t.after(() => (process.env.DSH_HOME = saved))
+  const tool = join(realpathSync(dir), 'tool', 'bin')
+  mkdirSync(tool, { recursive: true })
+  const path = process.env.PATH
+  process.env.PATH = `${path}:${tool}`
+  t.after(() => (process.env.PATH = path))
   // An Account keeps its login wherever its row says, here in a directory that is opened to the Check.
   const login = join(realpathSync(dir), 'open', 'login')
   mkdirSync(login)
@@ -715,7 +720,7 @@ test("macOS: a contained Check runs in its job under a profile that hides the op
   assert.deepEqual([trial, more], [profile, []], 'the trial has the profile of the run')
   const says = (operation: string, path: string) => allows(profile!, operation, path)
   for (const path of [...secrets, join(realpathSync(homedir()), 'f'), '/dev/ttys001', '/usr/share/dict/words', '/private/tmp/f', '/private/var/tmp/f', '/private/var/folders/f', '/System/Volumes/Data/f']) assert.equal(says('file-read-data', path), false, path)
-  for (const path of [work, home, temporary, join(realpathSync(dir), 'open')]) assert.equal(says('file-read-data', join(path!, 'f')), true, path)
+  for (const path of [work, home, temporary, tool, join(realpathSync(dir), 'open')]) assert.equal(says('file-read-data', join(path!, 'f')), true, path)
   assert.equal(says('file-read-data', join(realpathSync(repository), '.git', 'HEAD')), true, 'git works in the checkout')
   for (const path of [work, home, temporary]) assert.equal(says('file-write-create', join(path!, 'f')), true, path)
   for (const path of [...secrets, join(realpathSync(repository), '.git', 'HEAD'), '/usr/local/f']) assert.equal(says('file-write-create', path), false, path)

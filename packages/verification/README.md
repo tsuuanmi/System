@@ -634,6 +634,7 @@ Not enforced:
   Host home and so refused; name the directory in `hide` when it holds a login too.
 - With `network: true` the Check shares the machine's network, every port on the loopback address among it.
 - System services that a program asks by a Mach message, the Keychain among them, are not closed. What they give a Check is not known.
+- Shared memory of the same user's other programs, and the files directly in `/`, are open.
 - No resource limits, as on Linux.
 
 **No sandbox and no launchd job inside.** A second `sandbox-exec` fails with `sandbox_apply: Operation not permitted`, and
