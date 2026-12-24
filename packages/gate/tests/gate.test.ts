@@ -4,6 +4,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers, type WorkView } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
@@ -19,6 +20,8 @@ const GH = join(import.meta.dirname, 'fixtures', 'gh.ts')
 const LIMIT = 10 * 60_000
 const ADDRESS = 'https://github.com/example/system.git'
 const URL = 'https://github.com/example/system/pull/7'
+/** When the pull request was opened, as GitHub writes it. */
+const OPENED = '2026-12-01T00:00:00Z'
 const CLEAN = 'The change holds.\n\nMerge evidence: important=0; tests-weakened=0; always-asked=none\n'
 const line = (important: number, tests: number, asked: string) => `Read.\n\nMerge evidence: important=${important}; tests-weakened=${tests}; always-asked=${asked}\n`
 
@@ -86,7 +89,7 @@ const BASE = {
   'package.json': '{ "name": "system" }\n',
 }
 
-interface Review { worker?: string; text?: string; head?: string; url?: string; status?: WorkView['status'] }
+interface Review { worker?: string; text?: string; head?: string; url?: string; status?: WorkView['status']; admittedAt?: string }
 type Files = Record<string, string | Buffer | undefined>
 interface Setup {
   /** Files of `dev` beside those of BASE. */
@@ -116,7 +119,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
   git(remote, ['update-ref', 'refs/heads/topic', head])
   const github = {
     repository: 'example/system', remote,
-    pull: { number: 7, state: 'open', html_url: URL, head: { sha: head }, base: { ref: 'dev' } },
+    pull: { number: 7, created_at: OPENED, state: 'open', html_url: URL, head: { sha: head }, base: { ref: 'dev' } },
     checks: [ran(2, 'check'), ran(1, 'docs')],
     statuses: [] as { context: string; state: string }[],
     threads: [{ isResolved: true, path: 'README.md' }],
@@ -129,12 +132,12 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
 
   const works = new Map<string, WorkView>()
   const artifacts = new Map<string, string>()
-  const review = ({ worker = 'codex/1', text = CLEAN, head: read = head, url = URL, status = 'succeeded' }: Review = {}): string => {
+  const review = ({ worker = 'codex/1', text = CLEAN, head: read = head, url = URL, status = 'succeeded', admittedAt = '2026-12-01T00:00:00.000Z' }: Review = {}): string => {
     const id = `w-${String(works.size + 1).padStart(16, '0')}`
     artifacts.set(`result-${id}`, text)
     works.set(id, {
       id, status, workflow: { id: 'review', version: 2 }, task: `task-${id}`, integration: { state: 'none' }, acceptance: 'unverified', events: 1,
-      admittedAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
+      admittedAt, updatedAt: '2026-12-01T00:00:00.000Z',
       reviews: { work: 'w-reviewed', number: 7, url, head: read, mergeBase: base },
       steps: [{ id: 'review', kind: 'worker', state: 'succeeded', attempts: [{ id: `${id}.review.1`, status: 'succeeded', worker }] }],
       ...(status === 'succeeded' ? { result: `result-${id}` } : {}),
@@ -142,9 +145,23 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     return id
   }
   for (const one of reviews) review(one)
+  /** The Works asked for with `work.show`, in order. */
+  const shown: string[] = []
+  /** When `hold` is set, `work.show` answers nothing until that many calls wait, and a moment more, so that any further call joins them. */
+  const reading = { hold: 0, now: 0, most: 0, gate: Promise.withResolvers<void>() }
   const handlers = {
     'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, workflow }) => ({ id, status, admittedAt, workflow: workflow.id })) }),
-    'work.show': ({ work }) => works.get(work)!,
+    'work.show': async ({ work }) => {
+      shown.push(work)
+      reading.most = Math.max(reading.most, ++reading.now)
+      if (reading.hold) {
+        if (reading.now === reading.hold) setTimeout(reading.gate.resolve, 500)
+        // A command that reads fewer at a time is let go after a while, and `most` says how many it read.
+        await Promise.race([reading.gate.promise, delay(5000, undefined, { ref: false })])
+      }
+      reading.now--
+      return works.get(work)!
+    },
     // A text comes in short parts, as a long one does, so its last line is never in the first.
     'artifact.read': ({ artifact, offset = 0 }) => {
       const text = artifacts.get(artifact)!
@@ -160,7 +177,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
   })
 
   return {
-    dir, base, head, remote, checkout, github, save, review, works, commit, local, close: () => served.close(),
+    dir, base, head, remote, checkout, github, save, review, works, shown, reading, commit, local, close: () => served.close(),
     calls: () => (existsSync(`${state}.calls`) ? readFileSync(`${state}.calls`, 'utf8').trim().split('\n') : []),
     /** The head of the pull request moves to `sha`. */
     at: (sha: string) => { github.pull.head.sha = sha; git(remote, ['update-ref', 'refs/heads/topic', sha]); save() },
@@ -532,6 +549,34 @@ describe('the command', () => {
       await answers(here, 'not-yet', ...reasons)
     })
   }
+
+  test('a `review` Work admitted more than an hour before the pull request was opened is not asked for', { timeout: LIMIT }, async t => {
+    const here = await site(t, { reviews: [] })
+    here.review({ admittedAt: '2026-11-02T00:00:00.000Z' })
+    here.review({ admittedAt: '2026-11-30T22:59:59.999Z' })
+    const opened = [here.review({ admittedAt: '2026-11-30T23:00:00.000Z' }), here.review({ admittedAt: '2026-12-02T00:00:00.000Z' })]
+
+    assert.equal((await here.run()).answer, 'merge')
+    assert.deepEqual(here.shown.toSorted(), opened)
+  })
+
+  test('a review admitted within the hour before the opening, after it, or at an unknown time counts', { timeout: LIMIT }, async t => {
+    const here = await site(t, { reviews: [] })
+    here.review({ admittedAt: '2026-11-30T23:00:00.000Z', status: 'running' })
+    here.review({ admittedAt: '', text: line(1, 0, 'none') })
+    here.review({ admittedAt: 'unknown', text: line(2, 0, 'none') })
+    here.review({ admittedAt: '2026-12-02T00:00:00.000Z', text: line(0, 3, 'none') })
+
+    await answers(here, 'not-yet', /missing: .*w-0000000000000001 .*still running/, /missing: .*w-0000000000000002 names 1 important/, /missing: .*w-0000000000000003 names 2 important/, /ask: .*w-0000000000000004 names 3 test/)
+  })
+
+  test('the `review` Works are asked for eight at a time', { timeout: LIMIT }, async t => {
+    const here = await site(t, { reviews: Array.from({ length: 20 }, () => ({})) })
+    here.reading.hold = 8
+
+    assert.equal((await here.run()).answer, 'merge')
+    assert.deepEqual([here.reading.most, here.shown.length], [8, 20])
+  })
 
   test('a large change with reviews by two Accounts, also of one provider, is `merge`, also when one writes the fixed line in backticks', { timeout: LIMIT }, async t => {
     const here = await site(t, { change: { 'packages/api/src/a.ts': lines(200) }, reviews: [{ worker: 'codex/1' }] })

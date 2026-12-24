@@ -42,6 +42,13 @@ newest `dev`, the [log of the job `check`](https://docs.github.com/en/rest/actio
 **From the Host**: the `review` Works of the pull request that succeeded or still run, each
 with the head it reads, its Worker and its text. A comment on the pull request is not read.
 
+A review names a pull request that is open, so of the Host's `review` Works the command opens,
+with `work.show`, only those admitted at most an hour before the pull request was opened, or
+later. The hour allows for a difference between the clocks of the Host and GitHub. A Work whose
+time of admission is missing or cannot be read is opened too. A Host clock more than an hour
+behind GitHub's can leave out a review admitted soon after the opening. The command opens eight
+Works at a time.
+
 `not-yet` is answered when any of these lacks:
 
 - The pull request is open.

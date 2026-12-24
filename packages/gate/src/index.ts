@@ -21,9 +21,13 @@ const STATUS = { merge: 0, 'not-yet': 3, ask: 4 } as const
 const BASE = 'dev'
 /** More lines than this, outside tests and documents, need reviews of two Accounts. */
 const LARGE = 200
+/** How far the clock of the Host and that of GitHub may differ, in milliseconds. */
+const SKEW = 60 * 60_000
+/** How many Works are asked for at once. The Host may read GitHub for each. */
+const AT_ONCE = 8
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
-const pullRequest = z.object({ number: z.number().int(), state: z.enum(['open', 'closed']), html_url: z.string(), head: z.object({ sha }), base: z.object({ ref: z.string() }) })
+const pullRequest = z.object({ number: z.number().int(), created_at: z.iso.datetime(), state: z.enum(['open', 'closed']), html_url: z.string(), head: z.object({ sha }), base: z.object({ ref: z.string() }) })
 const checkRuns = z.object({ check_runs: z.array(z.object({ id: z.number().int(), name: z.string(), status: z.string(), conclusion: z.string().nullable() })) })
 const statuses = z.object({ statuses: z.array(z.object({ context: z.string(), state: z.string() })) })
 const threads = z.object({ data: z.object({ repository: z.object({ pullRequest: z.object({ reviewThreads: z.object({
@@ -94,26 +98,37 @@ async function open(repository: Repository, number: number): Promise<string[]> {
 
 interface Review { work: string; head: string; running: boolean; account?: string; evidence?: Evidence }
 
-/** The `review` Works of one pull request that succeeded or still run. The line of one that read none of `heads` is not read. */
-async function reviewsOf(call: Io['call'], url: string, heads: string[]): Promise<Review[]> {
+/**
+ * The `review` Works of one pull request that succeeded or still run. The line of one that read none of `heads` is not read.
+ * A review names a pull request that is open, so a Work admitted before it was `opened` is of another and is not asked for.
+ */
+async function reviewsOf(call: Io['call'], url: string, opened: string, heads: string[]): Promise<Review[]> {
   const found: Review[] = []
-  for (const { id, workflow } of await everyWork(params => call('work.list', params))) {
+  const earliest = Date.parse(opened) - SKEW
+  const asked: string[] = []
+  for (const { id, workflow, admittedAt } of await everyWork(params => call('work.list', params))) {
     if (workflow === undefined) throw new Error(`the Host does not say the Workflow of ${id}, so its reviews are not known`)
-    if (workflow !== 'review') continue
-    const work = await call('work.show', { work: id })
-    if (!['succeeded', 'running'].includes(work.status) || work.reviews?.url.toLowerCase() !== url.toLowerCase()) continue
-    const review: Review = { work: id, head: work.reviews.head, running: work.status === 'running' }
-    found.push(review)
-    if (review.running || !heads.includes(review.head)) continue
-    if (work.result === undefined) throw new Error(`the review Work ${id} has no result`)
-    let text = ''
-    for (let offset: number | undefined = 0; offset !== undefined;) {
-      const part: Result<'artifact.read'> = await call('artifact.read', { artifact: work.result, offset })
-      text += part.text
-      offset = part.next
+    // A time that cannot be read compares as false, so its Work is asked for.
+    if (workflow !== 'review' || Date.parse(admittedAt) < earliest) continue
+    asked.push(id)
+  }
+  for (let at = 0; at < asked.length; at += AT_ONCE) {
+    for (const work of await Promise.all(asked.slice(at, at + AT_ONCE).map(id => call('work.show', { work: id })))) {
+      const { id } = work
+      if (!['succeeded', 'running'].includes(work.status) || work.reviews?.url.toLowerCase() !== url.toLowerCase()) continue
+      const review: Review = { work: id, head: work.reviews.head, running: work.status === 'running' }
+      found.push(review)
+      if (review.running || !heads.includes(review.head)) continue
+      if (work.result === undefined) throw new Error(`the review Work ${id} has no result`)
+      let text = ''
+      for (let offset: number | undefined = 0; offset !== undefined;) {
+        const part: Result<'artifact.read'> = await call('artifact.read', { artifact: work.result, offset })
+        text += part.text
+        offset = part.next
+      }
+      review.account = work.steps.flatMap(step => step.attempts).findLast(attempt => attempt.status === 'succeeded')?.worker
+      review.evidence = evidenceOf(text)
     }
-    review.account = work.steps.flatMap(step => step.attempts).findLast(attempt => attempt.status === 'succeeded')?.worker
-    review.evidence = evidenceOf(text)
   }
   return found
 }
@@ -227,7 +242,7 @@ async function judge(number: number, { directory, call }: Io): Promise<Answer> {
   else missing.push(join.missing)
   need(await open(repository, number), 'no conversation is open')
 
-  const found = await reviewsOf(call, pull.html_url, heads)
+  const found = await reviewsOf(call, pull.html_url, pull.created_at, heads)
   for (const { work, head: other, running } of found) if (running && heads.includes(other)) missing.push(`the review Work ${work} of this head is still running`)
   const reviews = found.filter(review => !review.running)
   const read = reviews.filter(review => heads.includes(review.head))
