@@ -49,8 +49,9 @@ of the same release and the checkout, started without a shell or SSH. No file ho
 and another user of the machine cannot change it. The command gets `HOME`, `PATH` and `SYSTEM_HOME`
 and no other variable, so `gh` has to find its sign-in under `HOME`: a `GH_TOKEN`, `GH_CONFIG_DIR`
 or `XDG_CONFIG_HOME` of the Host does not reach it. A `PATH` of the Host without `gh` makes each
-read fail, and the dialog says that `gh pr view` could not start. With `schedules` it has the Host's
-`PATH` and `TZ`, where the Host has them, so that the page reads an `at` as the Host does. A names
+read fail, and the dialog says that `gh pr view` could not start. It has the Host's `TZ`, where the
+Host has one, so that its days are those of the Host; with `schedules` also the Host's `PATH`, so
+that the page reads an `at` as the Host does. A names
 file that is not there is made
 as `{}` with mode 0600, and a directory that is not there with mode 0700; what is there is left as
 it is.
@@ -110,6 +111,11 @@ page's path. The row gives it to the page in its environment and names it in the
 command, and the proxy of `tailscale serve` puts the path of its target before the path of each
 request. So the browser's address has no path in it, and the page's links and requests are as they
 are without it. Opening `http://127.0.0.1:<port>/` with a header of your own gets 403.
+
+This rests on the proxy of `tailscale serve` joining the path of its target before the path of each
+request, as Tailscale v1.102.4 does: `reverseProxy.ServeHTTP` in `ipn/ipnlocal/serve.go`, and
+`ExpandProxyTargetValue` in `ipn/serve.go`, which keeps the path of a target. With a Tailscale that
+does not, the requests arrive without the path and the address answers 403.
 
 The page puts the path in no answer and no error, and it is not among the page's arguments; the
 row leaves it out of the Host's log. It can still be learnt:
@@ -217,8 +223,8 @@ Where the page can [approve a merge](#approve-a-merge-on-the-page) or
 [change the Schedules](#change-the-schedules-on-the-page), each process that reaches it can do that too.
 
 On another system than Linux there is no such guard: any process of any user can connect and send
-the header, and, without the path of a row with `serve`, is answered; the page on a port writes
-nothing and approves nothing.
+the header, and is answered, where the row has `serve` only with its path. The page on a port there
+writes nothing and approves nothing.
 
 ### Over a socket
 
@@ -332,7 +338,8 @@ a line or follows a full stop begins with a capital letter. The dialog of a Sche
 
 - **Pause** takes its entry out of the [settings](../schedule/README.md#settings-and-questions) and
   keeps it. It stands in the list as "Paused", with "Take up again". The row says before the press what that does, as far
-  as the state file tells: a request that was still pending is sent at once; else, where the Host stored a next time under
+  as the state file tells: a request that was still pending is sent at once, and the row adds when it asks next, where
+  the stored next time is still ahead and was not the one that request was made for; else, where the Host stored a next time under
   the `at` it still has, a time that has passed, "it asks a Question at once, unless its last Work still runs", and else
   when it asks next. Where the last Work is not known to have succeeded and was not asked again, the row adds that it asks
   at once if that Work failed. Where the file tells none of this, or the Host would refuse it, the row says nothing.
@@ -734,7 +741,8 @@ shows that part, and the address bar is not part of the page.
 - A failed Work is settled when a later success of the same work is known, when a later repair of
   the same Work succeeded, or when an item of the work list that names it is done. Where that list says on which day
   the item was done, this holds for a Work that ended before that day, or on it unless the Host says it is the item's
-  last Work that failed: else which came first is not known. A row is settled
+  last Work and failed or was not published: else which came first is not known. The day a Work ended is taken in the
+  time zone of the Host, and a Work whose end time `status` does not give is not settled by a day. A row is settled
   when all its Works are, and says which: "succeeded later", "repaired later" or "its task is done".
   The page takes what a Work repairs from the lists of `todo.list`, and a repair counts under the same rule of
   unpublished Works as a success. A Work whose publication is still open counts as running. It cannot

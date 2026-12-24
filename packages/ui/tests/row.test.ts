@@ -659,7 +659,7 @@ test('approve is two settings, a repository and a full path, with allow, and is 
   }
 })
 
-test('with schedules the page is started to edit them, with the PATH and time zone of the Host; it needs a login and serve', { timeout: 60_000 }, async (t) => {
+test('the page is given the time zone of the Host, and with schedules is started to edit them, with its PATH too; that needs a login and serve', { timeout: 60_000 }, async (t) => {
   for (const [config, why] of [[{ schedules: true }, /schedules needs allow/], [{ port: 8787, allow: LOGIN, schedules: 'yes' }, /schedules is true or false/], [{ port: 8787, allow: LOGIN, schedules: true }, /schedules needs serve/]] as const) assert.throws(() => rowConfig(config), why)
   assert.equal('schedules' in rowConfig({ port: 8787, allow: LOGIN, schedules: false })!, false)
 
@@ -682,7 +682,7 @@ test('with schedules the page is started to edit them, with the PATH and time zo
     await until('the page runs', () => pages()[n])
     const { args, envPairs } = started.findLast((one) => one.args[1] === UI)!
     assert.equal(args.includes('--schedules'), schedules)
-    assert.deepEqual(envPairs.map((pair) => pair.split('=')[0]).sort().filter((key) => key === 'PATH' || key === 'TZ'), schedules ? ['PATH', 'TZ'] : [])
+    assert.deepEqual(envPairs.map((pair) => pair.split('=')[0]).sort().filter((key) => key === 'PATH' || key === 'TZ'), schedules ? ['PATH', 'TZ'] : ['TZ'])
     await dispose()
   }
 })

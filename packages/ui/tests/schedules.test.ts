@@ -105,6 +105,12 @@ test('a paused Schedule tells the time the Host stored for it, only where the Ho
   assert.deepEqual(told({ pending: { firing: 1, request: { project: 'library' }, retry: false } }), [undefined, undefined])
   assert.deepEqual(told({ last }), [undefined, true])
   for (const more of [{ last, settledFiring: 0 }, { last: { ...last, retry: true } }, { last: { ...last, retryAsked: true } }, { last: { ...last, request: { project: 'library' } } }]) assert.deepEqual(told(more), [undefined, undefined], JSON.stringify(more))
+  // A stored time that the pending request was made for is dropped as it is answered, so it is not told.
+  const nextAt = '2026-01-15T07:45:00.000Z'
+  for (const [pending, told] of [[{ due: nextAt, retry: false }, undefined], [{ due: '2026-01-15T07:30:00.000Z', retry: false }, nextAt], [{ due: nextAt, retry: true }, nextAt]] as const) {
+    state(JSON.stringify({ next: 1, at: '*:0/15', nextAt, pending: { firing: 1, request, ...pending } }))
+    assert.equal(due(), told, JSON.stringify(pending))
+  }
   rmSync(join(home, 'schedules', 'often.json'))
   assert.equal(due(), undefined)
   // Put back, a deleted Schedule fires by the same rule.

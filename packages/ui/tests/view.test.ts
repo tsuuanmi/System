@@ -1,6 +1,7 @@
 /** The rules that turn the answers of a Host into what the page shows, on made-up answers that fit `@system/api`. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { stateOf } from '../../host/src/todo.ts'
 import { detail, view, type Answers } from '../src/view.ts'
 import { AT, FAILED, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
 
@@ -534,4 +535,62 @@ test('a Project is whole from todo.list, without a list file, or from a status l
     answer.todo.items = [{ project: 'listed', list: list(3) }, { project: 'bare', none: true }, { project: 'all', list: list(0) }, { project: 'cut', list: list(1) }, { project: 'bad', unknown: 'no' }]
   })
   assert.deepEqual(tasksWhole, ['listed', 'bare', 'all'])
+})
+
+/**
+ * What the page says became of a failed or unpublished Work whose task is done on `done`: `because` is what the Host's
+ * own `stateOf` says of an item whose last Work it is, and `endedAt` is absent where `status` does not name the Work.
+ */
+function settledBy(done: string, how: 'failed' | 'not-published', endedAt?: string): string | undefined {
+  const status = how === 'failed' ? 'failed' as const : 'succeeded' as const
+  const at = endedAt ?? '2026-01-13T05:00:00.000Z'
+  const work = {
+    view: { id: FAILED, status, ...(how === 'failed' ? {} : { publication: { attempts: [{ outcome: 'failed', at }] } }) },
+    events: [{ type: 'admitted', key: 'by-hand', at }, { type: 'terminal', at }],
+    publishing: false,
+  }
+  const item = { id: 'a', title: 'A', when: 'now', works: [FAILED], done }
+  const stated = stateOf(item, { works: [work as never], pulls: [] }, 'example/shop', () => ({ unknown: 'not asked' }))
+  const { failures } = made({
+    works: { result: { works: [{ id: FAILED, status, title: 'A', workflow: 'development', project: 'shop', admittedAt: '2026-01-13T05:00:00.000Z' }] } as never },
+    lists: [['shop', { result: { project: 'shop', items: [listItem('a', { state: stated.state, because: stated.because, works: [{ id: FAILED, workflow: 'development', status }] })] } }]],
+  }, (answer) => {
+    answer.ended.since = '2026-01-12T00:00:00.000Z'
+    answer.ended.failures.items = []
+    answer.ended.latest.items = endedAt === undefined ? [] : [{ id: FAILED, workflow: 'development', project: 'shop', status: how, endedAt }]
+  })
+  assert.equal(failures.rows.length, 1)
+  return failures.rows[0].later
+}
+
+/** Runs `run` with the process in the time zone `zone`. */
+function inZone(zone: string, run: () => void): void {
+  const before = process.env.TZ
+  process.env.TZ = zone
+  try {
+    run()
+  } finally {
+    if (before === undefined) delete process.env.TZ
+    else process.env.TZ = before
+  }
+}
+
+test('a done task does not settle the last Work of its item that ended on that very day, failed or not published, as the Host words it', () => {
+  inZone('UTC', () => {
+    for (const how of ['failed', 'not-published'] as const) {
+      assert.equal(settledBy('2026-01-15', how, '2026-01-15T06:00:00.000Z'), undefined, how)
+      assert.equal(settledBy('2026-01-16', how, '2026-01-15T06:00:00.000Z'), 'done', how)
+    }
+  })
+})
+
+test('a done task with a day settles no Work whose end time the Host did not give', () => {
+  assert.equal(settledBy('2026-01-15', 'failed'), undefined)
+})
+
+test('the day a Work ended is the day in the time zone of the Host', () => {
+  // 01:00 on the 15th there.
+  inZone('Asia/Ho_Chi_Minh', () => assert.equal(settledBy('2026-01-15', 'failed', '2026-01-14T18:00:00.000Z'), undefined))
+  // 18:00 on the 14th there.
+  inZone('America/Los_Angeles', () => assert.equal(settledBy('2026-01-15', 'failed', '2026-01-15T02:00:00.000Z'), 'done'))
 })

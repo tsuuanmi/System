@@ -287,8 +287,9 @@ function keepPage({ port, allow, names, serve, approve, schedules }: Config): ()
     // channel closes however this process ends, and the page ends with it. A group of its own keeps from it a signal to
     // the Host's group, such as Ctrl-C: the Host ends the page itself.
     const env: NodeJS.ProcessEnv = { SYSTEM_HOME: hostHome(), SYSTEM_UI_ALLOW: allow }
-    // To say when an `at` elapses as the Host would, the page needs its time zone and its `systemd-analyze`.
-    if (schedules) for (const key of ['PATH', 'TZ']) if (process.env[key] !== undefined) env[key] = process.env[key]
+    // The days of a work list are of the Host's time zone, in which the page takes the day a Work ended. To say when an
+    // `at` elapses as the Host would, it needs that zone and the Host's `systemd-analyze` too.
+    for (const key of schedules ? ['PATH', 'TZ'] : ['TZ']) if (process.env[key] !== undefined) env[key] = process.env[key]
     if (serve) env.SYSTEM_UI_PATH = path
     if (approve) {
       // `bin/approve.ts` finds `git` and `gh` on the Host's `PATH`, and the sign-in of `gh` under its `HOME`.

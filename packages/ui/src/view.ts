@@ -331,17 +331,18 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
   const done = new Map(items.flatMap((item) => (item.state === 'done' ? (item.works ?? []).map(({ id }) => [id, item.because] as const) : [])))
   /**
    * Whether a done item settles `one`. Where the list says on which day it was done, a Work that ended later is not
-   * settled by that; one of that very day is not either when the Host says that the item's last Work failed, since
-   * which came first is then not known.
+   * settled by that, nor one whose end time the Host did not give; one that ended that very day is not either when the
+   * Host says that it is the item's last Work and failed or was not published, since which came first is then not known.
    */
   const doneSettles = (one: Failure) => {
     const because = done.get(one.id)
     if (because === undefined) return false
     const day = /^done on (\d{4}-\d\d-\d\d), says the list/.exec(because)?.[1]
     if (day === undefined) return true
-    const ended = (one.endedAt ?? one.at)?.slice(0, 10)
+    if (one.endedAt === undefined) return false
+    const ended = dayOf(one.endedAt)
     const last = because.includes(`its last Work ${one.id} failed`) || because.includes(`the result of its last Work ${one.id} was not published`)
-    return ended !== undefined && (last ? ended < day : ended <= day)
+    return last ? ended < day : ended <= day
   }
   /** The Work each repair repairs, as the work lists tell. */
   const repairs = new Map(items.flatMap((item) => item.works ?? []).flatMap(({ id, repairs }) => (repairs === undefined ? [] : [[id, repairs] as const])))
@@ -391,6 +392,12 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
   // Without `work.list`, what came later is not known. Where `status` leaves running Works out, one of them may be among
   // those counted here: never more than its count, and one of those it counts may be missing here.
   return { rows: rows.map(({ sorted: _, ...row }) => row), left, open: answered ? Math.min(open, failed) : undefined, unsure: unsure + status.running.omitted, settled }
+}
+
+/** The day of a time in the time zone of this process, which is the Host's: the days of a work list are of that zone. */
+const dayOf = (time: string) => {
+  const date = new Date(time)
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
 }
 
 const isSettled = (later: string | undefined) => later !== undefined && later !== 'running'
