@@ -271,30 +271,34 @@ test('the settlements of Attempts that an earlier Host left, at once in one repo
     const scratch = join(tmp, `system-case-${attempt}`)
     mkdirSync(scratch)
     await addWorktree(repository, join(scratch, 'work'), trees[0]!.commit)
-    return { scratch, settle: () => worker.settle!(attempt, { work, step, produces: 'text', base: trees[0]! }) }
+    // What git takes for this checkout, and would delete, when a link to it has the name.
+    const outside = join(tmp, `outside-${attempts}`)
+    mkdirSync(join(outside, 'work'), { recursive: true })
+    writeFileSync(join(outside, 'work', '.git'), readFileSync(join(scratch, 'work', '.git')))
+    return { scratch, outside, settle: () => worker.settle!(attempt, { work, step, produces: 'text', base: trees[0]! }) }
   }
-  const [gone, linked, swapped] = [await leave(), await leave(), await leave()]
-  const left = [await leave(), await leave(faults), gone, linked, swapped]
-  // Behind the link is what git takes for the checkout of the last one, and would delete.
-  const outside = join(tmp, 'outside')
-  mkdirSync(join(outside, 'work'), { recursive: true })
-  writeFileSync(join(outside, 'work', '.git'), readFileSync(join(swapped.scratch, 'work', '.git')))
-  const link = (scratch: string) => {
-    rmSync(scratch, { recursive: true })
+  const [gone, linked, swapped, taken] = [await leave(), await leave(), await leave(), await leave()]
+  const left = [await leave(), await leave(faults), gone, linked, swapped, taken]
+  const link = ({ scratch, outside }: typeof gone) => {
+    rmSync(scratch, { recursive: true, force: true })
     symlinkSync(outside, scratch)
   }
-  rmSync(gone.scratch, { recursive: true })
-  link(linked.scratch)
-  crowdedGit(t)
-  // Another removal has its turn, and the link takes the place of the last one while that one waits.
+  for (const { scratch } of [gone, taken]) rmSync(scratch, { recursive: true })
+  link(linked)
+  const asked = crowdedGit(t)
+  // Another removal has its turn, and links take the place of one directory and the name of one that is gone when every settlement has asked for its own.
   let settled!: Promise<unknown[]>
   await inTurn(repository, {}, async () => {
+    const before = asked()
     settled = Promise.all(left.map(one => one.settle()))
-    while (existsSync(join(swapped.scratch, 'work'))) await new Promise(wake => setImmediate(wake))
-    link(swapped.scratch)
+    while (asked() < before + left.length) await new Promise(wake => setImmediate(wake))
+    link(swapped)
+    link(taken)
   })
   assert.deepEqual(await settled, left.map(() => true))
-  assert.deepEqual(readdirSync(join(outside, 'work')), ['.git'], 'git ran behind no link')
-  for (const { scratch } of [linked, swapped]) rmSync(scratch)
+  for (const { scratch, outside } of [linked, swapped, taken]) {
+    assert.deepEqual(readdirSync(join(outside, 'work')), ['.git'], 'git ran behind no link')
+    rmSync(scratch)
+  }
   await assertCleaned(repository)
 })

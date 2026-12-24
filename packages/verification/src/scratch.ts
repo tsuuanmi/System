@@ -102,7 +102,8 @@ export async function removeScratch(kind: Kind, attempt: string, repository?: st
   const turn = <T>(run: () => Promise<T>) => repository ? inTurn(repository, { [ATTEMPT_ENV]: attempt }, run) : run()
   try {
     if (!found) {
-      if (repository) await turn(() => unregister(repository, scratch, attempt, limitMs))
+      // Looked at again in the turn: something may have taken the name meanwhile, and git deletes behind a link.
+      if (repository) await turn(() => lstatSync(scratch, { throwIfNoEntry: false }) ? leave(scratch, attempt, repository, limitMs) : unregister(repository, scratch, attempt, limitMs))
       return
     }
     if (!found.isDirectory() || found.uid !== process.getuid?.()) return await turn(() => leave(scratch, attempt, repository, limitMs))

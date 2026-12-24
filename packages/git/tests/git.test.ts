@@ -150,11 +150,12 @@ test('an empty directory argument is refused instead of running in the caller\'s
   await assert.rejects(git('', ['status']), /empty working directory/)
 })
 
-test('removals of worktrees and a look for one, asked for at once in one repository and in a linked checkout of it, do not meet', async (t) => {
+test('removals of worktrees and a look for one, asked for at once in one repository and in a linked checkout of it, do not meet, also after one that fails', { timeout: 120_000 }, async (t) => {
   const { repo, base } = await repository(t)
   const [linked, first, second] = [await worktree(t, repo, base), await worktree(t, repo, base), await worktree(t, repo, base)]
   crowdedGit(t)
-  const [, , found] = await Promise.all([removeWorktree(repo, first), removeWorktree(linked, second), hasWorktree(repo, linked)])
+  const failed = inTurn(repo, {}, () => Promise.reject(new Error('git failed')))
+  const [, , , found] = await Promise.all([assert.rejects(failed, /git failed/), removeWorktree(repo, first), removeWorktree(linked, second), hasWorktree(repo, linked)])
   assert.equal(found, true)
   const left = (await git(repo, ['worktree', 'list', '--porcelain'])).split('\n').filter((line) => line.startsWith('worktree '))
   assert.deepEqual(left, [`worktree ${repo}`, `worktree ${linked}`])
