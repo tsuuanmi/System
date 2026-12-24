@@ -282,6 +282,7 @@ time and zone) and the operator's words as they were said.
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
 | A merge, also of a batch approved at once | A signed comment on each pull request the answer covers: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit of that pull request |
+| A merge approved on the dashboard, whose button is not there yet | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes after the merge. It starts `**Dashboard (approve command)**`, says "approved on the dashboard" with the time in UTC, and holds no login, name or words of the operator | The head commit of that pull request |
 | A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged. This line does not replace the comment on each pull request |
 | A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
 | Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
@@ -289,7 +290,9 @@ time and zone) and the operator's words as they were said.
 The files are a [project's notes](coordinator-notes.md), and each project has
 its own. A pull request may be public: quote in the comment only
 what answers the question and may be published. Rely only on a comment posted from
-the account the Coordinator posts with.
+the account the Coordinator posts with; the command posts with the account of `gh` on
+the Host's machine. When the command says that it merged and the comment failed, the
+merge stands without its record.
 
 A recorded answer holds for the next Coordinator for exactly its subject and no
 wider: a merge answer for that pull request at that head, a release answer for that
@@ -387,6 +390,11 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
    merge or the operator said yes to it, the Coordinator marks the pull request
    ready and squash-merges it. The Host never merges, deletes a remote branch,
    or edits or closes a pull request.
+
+   The operator's approval can also be carried out without a Coordinator, by the
+   [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved), for
+   which the dashboard has no button yet. A Coordinator does not run it: it merges
+   as above.
 
 A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft
