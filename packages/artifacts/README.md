@@ -18,7 +18,8 @@ content-addressed already, and one record per Artifact goes to the storage domai
   again adds an occurrence (which Work and Attempt produced it) to the same record
   instead of making a second Artifact.
 - **Reading.** `readText` returns a part of the text and `next`, the offset of the
-  following part, when there is more. A part never cuts a UTF-8 character.
+  following part, when there is more. A part never cuts a UTF-8 character,
+  and holds at least one, even where that is longer than `maxBytes`.
 - An ID grants no permission: who may read is the client route's question.
 
 The Work Controller stores a Work's Task, the prompt and log of each Attempt and

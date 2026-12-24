@@ -224,10 +224,102 @@ and [Add an Account](#add-an-account).
    restart interrupts a running Attempt, so do not use it to try the settings.
    Ask for status again: it must report `ready: true` from the installed release.
 
-5. **The Memory.** [Give the Project its Memory](#give-a-project-its-memory) before
+5. **Prove the Check.** Before the first Task, run the repository's Check on the
+   commit it would start from: a red Check, a missing tool or secret or a wrong
+   destination then shows before a Worker is paid for. The block needs Linux, for
+   coreutils' `timeout`. Save it without the list's indentation and run the file
+   with `sh` as the Host's user: pasted into an interactive shell, history
+   expansion can drop a line that holds `!word`. Set its settings to the
+   workspace's row (`repo` is `path`; `check.run`, as it is, goes before
+   `END_OF_CHECK`; `check.name`; `check.timeoutSeconds` or 600;
+   `pullRequest.remote` and `.base`, or both empty; `ref`, that commit), and add
+   each variable of the `env` of the `checks` row to the `env -i` line as
+   `NAME='value'`, each `'` in a value written `'\''`:
+
+   ```sh
+   (
+     repo=/home/me/workspaces/Website
+     run=$(cat <<'END_OF_CHECK'
+   corepack pnpm install --frozen-lockfile && node --run check
+   END_OF_CHECK
+     )
+     name='check'
+     limit=600
+     remote=origin
+     base=main
+     ref=HEAD
+
+     [ -n "$run" ] || { echo "the Check has no command" >&2; exit 125; }
+     host_path=$(sed -n 's/^Environment="PATH=\(.*\)"$/\1/p' "$HOME/.config/systemd/user/system-host.service" 2>/dev/null)
+     [ -n "$host_path" ] || echo "no PATH in the Host's unit: this shell's is used, so a tool the Host lacks goes unnoticed" >&2
+     scratch=$(mktemp -d) || exit 125
+     group=
+     clean() {
+       trap '' HUP INT TERM
+       [ -z "$group" ] || kill -s KILL -- "-$group" 2>/dev/null || kill -s KILL "$group" 2>/dev/null
+       chmod -R u+rwx "$scratch" 2>/dev/null
+       git -C "$repo" worktree remove --force "$scratch/work" 2>/dev/null
+       rm -rf "$scratch"
+     }
+     trap clean EXIT
+     trap 'exit 130' HUP INT TERM
+     GIT_LFS_SKIP_SMUDGE=1 git -C "$repo" -c core.hooksPath=/dev/null worktree add --detach --quiet "$scratch/work" "$ref" || exit 125
+
+     status=0
+     cd "$scratch/work" || exit 125
+     # `timeout` leads a process group: what the Check leaves in it is killed.
+     timeout -s INT -k 10 "$limit" env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME="$name" \
+       /bin/sh -c "$run" </dev/null & group=$!
+     wait "$group" || status=$?
+     kill -s KILL -- "-$group" 2>/dev/null
+     group=
+     case $status in
+       0) echo "the Check passed" >&2 ;;
+       124|137) echo "the Check was ended with status $status: the limit of $limit s, or a kill from outside" >&2 ;;
+       *) echo "the Check failed with status $status" >&2 ;;
+     esac
+
+     destination=0
+     wrong() { echo "destination: $1" >&2; destination=1; }
+     if [ -n "$remote" ]; then
+       url=$(git -C "$repo" config --get "remote.$remote.url")
+       if [ -z "$url" ]; then
+         wrong "the repository has no remote $remote"
+       elif ! printf '%s\n' "$url" | grep -Eq '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)[^/[:space:]]+/[^/[:space:]]+/?$'; then
+         wrong "the remote $remote is not a github.com URL that the Host accepts"
+       else
+         # In the foreground, where ssh can ask for a passphrase.
+         timeout --foreground -s KILL 60 env GIT_TERMINAL_PROMPT=0 git -C "$repo" ls-remote --exit-code "$remote" "refs/heads/$base" >/dev/null
+         case $? in
+           0) ;;
+           2) wrong "the remote $remote has no branch $base" ;;
+           *) wrong "the remote $remote could not be read" ;;
+         esac
+       fi
+     fi
+     [ "$status" -ne 0 ] || status=$destination
+     exit "$status"
+   )
+   ```
+
+   It ends with the Check's status, or 1 when only the destination is wrong. It
+   runs the repository's code with your access: use it only on a repository you
+   would [approve](#add-a-project). The `env` of the `checks` row reaches the
+   Check of **every** repository, so put no secret there that one of them should
+   not see. **This is not the Host's Check:**
+
+   - It has no [process namespace](../../packages/runtime/README.md#the-process-namespace):
+     what leaves the command's group, by `setsid` or its own `timeout`, lives on.
+   - It has no [sandbox](#turn-the-sandbox-on-or-off) and keeps your `HOME`; the
+     Host's sandboxed Check gets an empty one.
+   - It looks up the remote with this shell's login, not the Host's.
+   - It runs here, even where the Host's runs on
+     [another machine](../../packages/verification/README.md#checks-on-other-machines).
+
+6. **The Memory.** [Give the Project its Memory](#give-a-project-its-memory) before
    submitting its first Work.
 
-6. **See that it works.** With Accounts offering the brainstorm capabilities as
+7. **See that it works.** With Accounts offering the brainstorm capabilities as
    in [Ask for a brainstorm](#ask-for-a-brainstorm), ask one small question. Here
    `Website` is the row's Project name; substitute yours:
 
@@ -261,13 +353,13 @@ and [Add an Account](#add-an-account).
    small [development Work](#run-a-work) on the approved workspace and read its
    Check Verdict and publication in `work show`.
 
-7. **Two Projects on one Host.** They share the Host's Slots, the limit of Checks
+8. **Two Projects on one Host.** They share the Host's Slots, the limit of Checks
    at once (`checks` on the `work` row, and the places on
    [other machines](../../packages/verification/README.md#checks-on-other-machines)), and Accounts. These are Host-wide pools,
    not allocations per Project. Each Project has its own workspace, Check,
    Memory and optional pull request destination.
 
-8. **Questions on a schedule.** Continue with
+9. **Questions on a schedule.** Continue with
    [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
 
 ## Turn the sandbox on or off
@@ -1008,8 +1100,8 @@ such as Tasks, Worker logs and Check output, goes to the provider of its client.
    ~/.system/bin/system mcp --help </dev/null; echo "exit $?"
    ```
 
-   A release with the read-only mode prints `usage: system mcp [--read-only]` and
-   `exit 2`. One without it prints only `exit 0`: it ignores its arguments and would
+   A release with the read-only mode prints a line `usage: system mcp` that names
+   `--read-only`, and `exit 2`. One without it prints only `exit 0`: it ignores its arguments and would
    serve every tool to the key. [Update](#update-and-go-back) before you go on.
 
 3. **Allow it on the Host's machine**: add one line to `~/.ssh/authorized_keys`,
@@ -1067,7 +1159,7 @@ mode, revoke the key: such a release serves every tool to it.
    ```
 
    The list does not say which key opened a connection. Searching for the server
-   instead (`pgrep -af 'mcp\.ts --read-only'`) finds only sessions: an empty answer
+   instead (`pgrep -af 'mcp\.ts --(read-only|submit)'`) finds only sessions: an empty answer
    does not prove that no connection is open.
 
    To be sure, end them all. **This also ends your own SSH connections to this
@@ -1100,11 +1192,101 @@ connection without a port:
 
 Not tried: the three registrations over SSH from another machine.
 
+### Submit from another device
+
+A second kind of key lets a session on another device also submit Works and keep
+the work list, under a name you give that machine:
+[`system mcp --submit <machine>`](../../packages/mcp/README.md#submit-mode).
+Publishing, merging, releasing and settings stay on the Host's machine. The name is
+in the command of the key, so the device cannot choose it, and the Host answers it
+only while [its settings](../../packages/host/README.md#other-machines) list it. The
+name is shown to every client of the Host and is written to no pull request.
+
+Give a device such a key of its own, beside a [read-only one](#read-from-another-device)
+or in place of it. The steps there hold here, with these differences:
+
+1. **Hide private files from the Workers first.** Whoever holds the key writes the
+   Tasks, and reads the results and logs: what a Worker or a Check can read, the device
+   can read. Before the key is live, for the Workers of both CLIs:
+
+   - [Turn the sandbox on](#turn-the-sandbox-on-or-off), for the Checks too. With it
+     off, a command reads and writes whatever you can.
+   - **Claude Code:** name each private file and directory in
+     [`denyRead`](../../packages/runtime/README.md#the-row) of the `claude-code` row.
+     Most of the disk stays readable without that.
+   - **Codex:** name the same paths in
+     [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread) of the
+     `codex` row. It hides them from commands only with `sandbox: true` and
+     `allowLocalSockets: true`, and with the sandbox on it refuses some entries: read
+     there which. If you cannot set the row so, disable it (`disabled: true`, at the
+     next restart) for as long as the key is live.
+
+2. **Make a key** for this use alone: `~/.ssh/system_submit`.
+
+3. **Check the release and the Host.** The `usage` line of `system mcp --help` must name
+   `--submit <machine>`, and `rows` of `system host status` must have `machines` as
+   `mounted`: a Host that still runs an earlier release does not know the name of a
+   machine and would hold it to nothing.
+
+4. **Name the machine** in `cordis.patch.yml` of the Host home. Choose a name of
+   lower-case letters, digits and single hyphens, at most 40 characters:
+
+   ```yaml
+   - id: machines
+     config:
+       names: [laptop]
+       works: 3        # the most unfinished Works of one machine; the default
+   ```
+
+   The next call finds it; nothing restarts.
+
+5. **Allow the key for one month.** Print the date with `date -d '+1 month' +%Y%m%d`
+   (on macOS `date -v+1m +%Y%m%d`) and put it in the line of `~/.ssh/authorized_keys`:
+
+   ```text
+   restrict,expiry-time="<date>",command="/home/me/.system/bin/system mcp --submit laptop" ssh-ed25519 AAAA... system-submit
+   ```
+
+   The date refuses new connections only, so each month decide again: a new date, or
+   [take the key back](#take-back-a-key-that-submits).
+
+6. **Connect once by hand**, then register the server under a name of its own:
+
+   ```sh
+   # Claude Code
+   claude mcp add --scope user system-submit -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_submit me@host
+   # Codex CLI
+   codex mcp add system-submit -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_submit me@host
+   # Antigravity CLI
+   agy mcp add system-submit ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_submit me@host
+   ```
+
+   Have each client ask before a tool that writes, as in
+   [Connect a Coordinator](#connect-a-coordinator).
+
+7. **Try it.** The client lists `work_submit`, `todo_add` and `todo_change`, and neither
+   `work_publish` nor `account_list`. Ask it for `status`, then to submit a small Work for
+   an item of the list. `system work show --work <id>` on the Host's machine has the name
+   as `submittedFrom`.
+
+#### Take back a key that submits
+
+1. **Remove the name** from `names` and save. The Host refuses the next call of that
+   machine, over open connections too. Its Works go on. Settings that cannot be read
+   refuse every machine; `settings.reason` of `system host status` says why.
+2. **See it refused:** a call from the device answers that the settings do not list the
+   machine.
+3. [**Revoke the key**](#revoke-a-key) as well, so that the name can be used again later
+   without letting the old key in.
+
+Tried with a real Host in a temporary home and the real `system mcp --submit`, without
+SSH, on 2026-12-23. Not tried: such a key over SSH, and the three registrations.
+
 ## Update and go back
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
 
-Before going back to a release without the read-only mode, [revoke the key](#revoke-a-key) of a Coordinator on another device.
+Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
 ```sh
 system update                  # to the head of origin/main
@@ -1139,7 +1321,19 @@ It prints `{ "release", "previous", "restarted" }` and keeps two releases: the
 one `current` names and the one before it, which is what `--to` goes back to
 without a new install. An update switches code only. It never reads or rewrites
 the store, so going back to a release that cannot read what a newer one wrote is
-not made safe by it ([Recovery and releases](recovery-and-releases.md)). A store with a
+not made safe by it ([Recovery and releases](recovery-and-releases.md)).
+
+A release whose `packages/work/src/record.ts` names `storedRecordSchema` reads a
+Work record that holds a field it does not know, and writes the field back with
+the record. From such a release on, a field that a newer release added to a Work
+record does not close the way back to it; a release without that name refuses the
+record. A field added later must be safe to ignore; what an older release may not
+ignore is a new event type. The way back stays closed by an event type or a value
+of a known field that the older release does not know, by a record that lacks a
+field it requires, and by an Artifact record with a field it does not know. The
+rest of this section says what else closes it.
+
+A store with a
 `research` Work of version 8 or later, finished or unfinished, cannot be opened by an older
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
@@ -1160,6 +1354,13 @@ exits 1 and prints
 with the path `unavailable`, `change` or `reason` of an event. The boot trial does not catch it, because
 it uses an empty store.
 
+The same holds for a store with a Work that [another machine submitted](#submit-from-another-device),
+ended or not, and a release without that mode: the path of the event is then
+`submittedFrom`. Taking the name out of the settings does not change the record. A store
+without such a Work opens there, and a `machines` row left in the settings only prints
+`patch: entry "machines" not found`. Both were tried on 2026-12-23 with the release
+before the mode.
+
 - When the update restarts the unit `system-host`, the older release does not
   answer `ready`, so the update goes back to the release the Host ran before and
   exits 1. Stay on that release or a newer one;
@@ -1169,7 +1370,7 @@ it uses an empty store.
   it left, which the update printed as `previous`, and start the Host again.
 
 Nothing converts the store for the older release: go back no further than a
-release that reads the value.
+release that reads what the store holds.
 
 | Case | What the update does |
 | --- | --- |

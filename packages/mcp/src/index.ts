@@ -1,29 +1,26 @@
 /**
  * The MCP route of the client contract: one tool per operation of the table in `@system/api`, and nothing else. In the
- * read-only mode, only the operations the table marks `read` are served, less those in `WITHHELD`.
+ * read-only mode and in the mode of another machine, only the operations that `@system/api` lists for it are served.
  *
  * No tool is named here. The table gives each tool its name (the operation's, with `.` shown as `_`), its description,
  * its input and output schema and its read-only hint, so this route cannot offer an operation the command line lacks.
  * No tool asks for a confirmation: the Development phase lets a client run each operation directly.
  */
 import { McpServer } from '@modelcontextprotocol/server'
-import { errorLine, operationNames, operations, type Operation, type OperationName } from '@system/api'
+import { errorLine, machineOperations, operationNames, operations, readOnlyOperations, type Operation, type OperationName } from '@system/api'
 import type { z } from 'zod'
 
 /** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. */
 export type CallHost = (name: OperationName, params: unknown) => Promise<unknown>
 
-/** How to read what System holds: the part of the instructions that both modes share. */
+/** How to read what System holds: the part of the instructions that every mode shares. */
 const reading = `Read a Work this way: candidate is the commit the Worker produced and integration.branch is where it sits; check.verdict is the Check Verdict for that exact commit (pass or fail); acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed and nothing was integrated.
 Each change Attempt has a report with status, reason and criteria: id, status (met, unmet, blocked) and evidence. Any criterion not met blocks the step; an invalid report fails it. The report is the Worker’s statement, not a Verdict; the Host matches IDs and presence without judging evidence. A Task Artifact holds canonical JSON text.
 A Work of a Workflow that changes no repository has no candidate and no Check; result names the Artifact holding its text, read with artifact_read.
 Artifacts named by a Work (the task, the Worker log, the Check output) are read with artifact_read; use offset for a long one.`
 
-/**
- * What a session of any repository knows of System before it looks for a tool. Claude Code shows only the first 4096
- * characters, so the choice of a Workflow comes first; the longer guidance is the skill in `skills/system`.
- */
-export const instructions = `Use System to have a Worker carry a whole task on this machine's Host and keep the record: a change to a repository, a question to answer from sources, a report to check, a choice to prepare. Choose the Workflow by the kind of work:
+/** Which Workflow takes which work, and what a Task holds: what both modes that submit say. */
+const choosing = `Choose the Workflow by the kind of work:
 - development: a change to a repository the operator approved.
 - investigate: a question that the files of an approved repository answer.
 - research: a question for sources on the web.
@@ -31,11 +28,18 @@ export const instructions = `Use System to have a Worker carry a whole task on t
 - attest: a report written elsewhere, to be checked against the sources it cites.
 - sort: research results to merge into findings and compare with the known ones, from the Task's text alone.
 - brainstorm: ideas, or a choice between candidates.
-- review: a second reading of the open pull request of an earlier Work.
+- review: a second reading of the open pull request of an earlier Work.`
+const taskShape = `Give work_submit a task object matching its Workflow: development requires title (one line), goal (text), acceptance (a list of unique lower-case slug id and requirement); context (text) and constraints (a list of texts) are optional. Brainstorm requires title and goal, allows context and constraints, and declares no acceptance. A refusal names every wrong path and the declared fields. The tier, Workflow, repository, ref, Project and the number of reports of a research (reports) are submission parameters, not Task fields.`
+
+/**
+ * What a session of any repository knows of System before it looks for a tool. Claude Code shows only the first 4096
+ * characters, so the choice of a Workflow comes first; the longer guidance is the skill in `skills/system`.
+ */
+export const instructions = `Use System to have a Worker carry a whole task on this machine's Host and keep the record: a change to a repository, a question to answer from sources, a report to check, a choice to prepare. ${choosing}
 A Task of research, attest, sort or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker started by the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
 
 System holds durable Works. For a Workflow that changes a repository, a Worker runs in a worktree and the Check runs on the exact result.
-Give work_submit a task object matching its Workflow: development requires title (one line), goal (text), acceptance (a list of unique lower-case slug id and requirement); context (text) and constraints (a list of texts) are optional. Brainstorm requires title and goal, allows context and constraints, and declares no acceptance. A refusal names every wrong path and the declared fields. The tier, Workflow, repository, ref, Project and the number of reports of a research (reports) are submission parameters, not Task fields. Memory stays separate.
+${taskShape} Memory stays separate.
 Submit a Work once with work_submit and keep the Work ID. Without an explicit key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch starts a new Work, as does a new key.
 When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the Accounts, the open pull requests and what waits for the operator. unknown there means not known, never that nothing waits.
 To see a Work again, use work_show with its ID; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", the Host is not running: say so and stop.
@@ -50,6 +54,19 @@ System holds durable Works, each carried by Workers on the operator's Host. Find
 When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the open pull requests and what waits for the operator. unknown there means not known, never that nothing waits.
 If a call says "not connected", the Host is not running or cannot be reached: say so and stop.
 ${reading}`
+
+/** The instructions of the mode of another machine. */
+const submitInstructions = `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the id of each item, and what waits for the operator. unknown there means not known, never that nothing waits.
+You can read, submit a Work with work_submit, and keep the work list with todo_add and todo_change. You cannot publish a Work, see Accounts, change settings, merge or release. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
+
+Give each work_submit the key <item>/<n>: the id of the item in the list of the Work's Project, and the next number not used for that item, from 1. For a new item call todo_add first. If the key belongs to a different request, take the next number. After a lost or late answer send exactly the same request again, with the same key: it returns the same Work.
+Only a few Works of this device may be unfinished at once; the refusal names them: follow them with work_wait. If the Host says that its settings do not list this machine, say so and stop.
+A repository is an absolute path on the Host's machine, as work_list shows it. The Worker starts from ref as it is there and sees no file of this device.
+
+${choosing}
+A Task of research, attest, sort or brainstorm can go to outside websites: put nothing private in it.
+${taskShape}
+candidate is the commit the Worker produced; check.verdict is the Check Verdict for it. A pass is not a verified result, and a report is the Worker's statement. Read a result, a Task or a log with artifact_read.`
 
 /** The name an MCP client sees: `work.submit` is `work_submit`. */
 const toolName = (name: string): string => name.replaceAll('.', '_')
@@ -69,14 +86,18 @@ function advertised(params: z.ZodObject) {
   return { '~standard': { ...params['~standard'], validate: (value: unknown) => ({ value }) } }
 }
 
-/** Operations that change nothing and that the read-only mode still leaves out: `account.list` shows the emails of Accounts. */
-const WITHHELD: readonly OperationName[] = ['account.list']
+/** What the server serves: everything, what a session on another device may read, or what a machine the settings name may ask. */
+export type Mode = 'all' | 'read-only' | 'submit'
+const MODES: Record<Mode, { served: readonly OperationName[]; instructions: string }> = {
+  all: { served: operationNames, instructions },
+  'read-only': { served: readOnlyOperations, instructions: readOnlyInstructions },
+  submit: { served: machineOperations, instructions: submitInstructions },
+}
 
-export function createServer(callHost: CallHost, { readOnly = false } = {}): McpServer {
-  const server = new McpServer({ name: 'system', version: '0.0.0' }, { instructions: readOnly ? readOnlyInstructions : instructions })
-  for (const name of operationNames) {
+export function createServer(callHost: CallHost, mode: Mode = 'all'): McpServer {
+  const server = new McpServer({ name: 'system', version: '0.0.0' }, { instructions: MODES[mode].instructions })
+  for (const name of MODES[mode].served) {
     const operation: Operation = operations[name]
-    if (readOnly && (!operation.read || WITHHELD.includes(name))) continue
     server.registerTool(
       toolName(name),
       {

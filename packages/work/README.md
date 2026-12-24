@@ -82,6 +82,23 @@ or `project` together with `repository`, is refused. Without `project` a prose W
 has no Memory. `work.show` shows the Project's name as `project` when one is pinned;
 a record admitted without a Project name shows none.
 
+## Works from another machine
+
+A Work that a session on [another machine](../host/README.md#other-machines) asks for is
+admitted like any other, and `submit` holds it to three more rules, given by the Host as
+its `sender`:
+
+- Its `key` is `<item>/<n>`, and the [work list](../../docs/operations/coordinator-notes.md#the-list-of-the-work)
+  of its Project has that item. A Work without a Project is refused.
+- The machine has fewer unfinished Works than its limit; the refusal names them. This is
+  decided in the turn that records the Work, so two requests cannot both take the last place.
+- A request sent again returns its Work before either rule is asked.
+
+The admission event records the machine as `submittedFrom`, and `work.show` gives it. No
+pull request, comment, commit, branch or prompt has it. The event of any other Work has no
+such field, because a release that does not know it [refuses the
+record](../../docs/operations/setup.md#update-and-go-back).
+
 ## The Task and criterion report
 
 `work.submit` takes a Task object matching the pinned Workflow's `task` declaration.
@@ -241,6 +258,19 @@ The passed repair is pushed plainly to the original branch. A moved branch is
 refused and asks for a new repair. Its Task and evidence are posted as one comment,
 identified by the first line `System Host: Work <id>`; retry looks for it first.
 
+A repair goes back to the login that changed the pull request last (by the original Work or
+its latest repair whose commit is in the head this one starts from), when one of its Workers can take the step now: it is
+among those that [Routing](#routing) allows and is not busy. It comes before the login
+that runs fewer Attempts, so a pull request has fewer writers and more Accounts may
+[review](#review) it. A repair never waits for that login: any other Worker does it from the Task.
+
+Within 55 minutes of that Attempt, and at the same tier, the request also names the Attempt
+and its commit (`WorkerRequest.continues`), so that a Worker that still holds the session
+goes on in it ([Claude Code](../runtime/README.md#going-on-in-a-session)). Later, or at
+another tier, reading the long session again costs more than starting from the Task. No process, Slot or Account is
+held while the pull request is reviewed. Only the Task reaches the Worker: no comment of
+the pull request is read or passed on.
+
 Before a push, render request, pull request or comment, the Host asks every registered
 Worker's optional `secrets()` port member for its current login values. The member
 never throws; values it cannot read are omitted. Values shorter than 20 characters
@@ -248,12 +278,14 @@ are ignored. The Codex adapter omits values under `oauth_provenance` (public
 constants shared by logins) and `last_refresh` (a time), at any depth; it returns
 every other string of at least 20 characters, including identifiers and unknown
 fields ([runtime](../runtime/README.md#the-codex-row)). The Host looks for exact
-values in the candidate's added lines against the pinned base (the pinned pull request head for a repair), reading every file as
-text and the whole diff regardless of size, and in its commit messages. Removed
-lines alone do not refuse publication. It also checks
+values in every commit the push would send: each commit of the candidate's history that the destination does not
+hold, its added lines and its message, reading every file as text and the whole of each patch regardless of size. Of a
+merge, the added lines are those that no parent has. The destination holds what its branches and tags reach at the
+push URL when publication starts; a tip the repository lacks is fetched without moving or removing a ref, and a commit the
+destination holds is not read again. The push sends no tag. Removed lines alone do not refuse publication. It also checks
 the title, each requirement as submitted and both forms of the body or repair comment before rendering, and the
 forms of a review comment before rendering or posting. It guesses at no other secret.
-An unreadable diff or commit message refuses publication. A matching value refuses
+An unreadable list of what the destination holds, diff or commit message refuses publication. A matching value refuses
 the whole publication: nothing is pushed, created or posted, and no value is masked.
 The existing `failed` outcome names the location and the Worker's `ref`, asks for the
 credential to be replaced, and includes none of its value. The Work keeps its status
@@ -338,8 +370,8 @@ submitted it.
 
 Steps of one Work run in sequence, except text steps that read nothing of each other
 ([Workflows](#workflows)). Among available capable Workers the controller
-chooses the one whose login runs the fewest Attempts, then by [Routing](#routing)'s
-order; it does not wait for a better busy Worker. `Worker.login` names the
+chooses by [Routing](#routing)'s order, where a repair prefers the login that wrote the
+change and else the login running the fewest Attempts goes first; it does not wait for a better busy Worker. `Worker.login` names the
 login, defaulting to the Worker's `ref`. `Worker.concurrency` limits its running
 Attempts, defaulting to 1. Workers sharing a login share the smallest of their
 limits. A full login is not asked for quota. The Runtime rows and the website rows
@@ -430,7 +462,9 @@ candidate, once, as described above.
 
 #### What a port returns is checked
 
-A stored record that does not fit its schema stops the `work` row from starting, so what a
+A stored record that does not fit its schema stops the `work` row from starting. A field that no
+schema names is not such a misfit: it is read and kept ([the rule for later
+fields](../../docs/operations/setup.md#update-and-go-back)). So what a
 Worker or the Check runner returns is checked before its outcome is queued. Of a Worker's result
 and of its `quota` answer, only the fields of the port's type are read by name, once, a getter of a
 class like any value; a part of them, such as `change` or `usage`, is not read field by field but
@@ -471,7 +505,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 6
+version: 7
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -485,6 +519,7 @@ steps:
     kind: worker
     capability: develop.implement
     instructions: |
+      Before you change anything, read the skills of the repository whose description fits your Task ...
       Write the test first: a change of behaviour starts with a test you have seen fail ...
   - id: check
     kind: check
@@ -501,6 +536,11 @@ steps:
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
 | A step of `kind: pool` | Its `steps`, Worker steps, once for each **lane**. A Work has as many lanes as its submission asks for (`reports`), or else one for each provider that offers the capability of the first step when it is admitted ([stand-by providers](#routing) only to reach `min`), and at least `min`. A lane's steps are named `<pool>-<n>.<step>`; its first step goes to the able Account [Routing](#lanes) picks when it starts, and a `reads` inside the pool names the lane's own steps. A later step that reads the pool reads the last step of every lane left. `min` (one by default) is how many reports the pool needs, of any provider: with fewer different Accounts on the Host that offer the capability the submission is refused, naming the Accounts there are. A lane drops out when one of its steps fails, or when no able Account is left for it (the step records why); the pool goes on while `min` reports can still come, and the Work's reason says how many reports are missing. Otherwise the Work fails once no other step runs, saying how many reports were needed and how many there were. When all reports left are by one provider the Work's reason says so and names it. The Work pins its lanes, and who took each is read from its Attempts, so a restart goes on with the same ones. |
+
+The `implement` step of `development` first tells its Worker to read the skills of the
+repository whose description fits its Task and to follow them, wherever the repository keeps
+them. Everything else the Worker was told wins where a skill says otherwise, and a
+repository without skills needs nothing.
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there. JSON is a part of YAML, so the same reader
@@ -719,7 +759,8 @@ one registered first. A reading with no `seven_day` window, or whose `seven_day`
 window has no reset time or one that has passed, gives no preference for its week.
 
 One thing comes before all of this: of the idle regular Workers that can take the step, one never asked for it
-comes before one already asked, whatever each runs and whatever headroom each has.
+comes before one already asked, whatever each runs and whatever headroom each has. Among those, a repair prefers
+[the login that wrote the change](#repairs-and-publication-safety).
 
 A Worker may offer a capability only as a **stand-by** (`standby` on the Worker port, beside
 `capabilities`; the Accounts of the [Runtime rows](../runtime/README.md#accounts), `claude-code` and `codex`, and of the

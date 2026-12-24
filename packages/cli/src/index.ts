@@ -20,7 +20,7 @@ export interface Io {
   call(name: OperationName, params: unknown): Promise<unknown>
   stdout(text: string): void
   stderr(text: string): void
-  /** All of standard input, for `--<parameter> -`. */
+  /** All of standard input, for `--<parameter> -`. A value that is not an object is taken without its final newline. */
   readStdin(): Promise<string>
 }
 
@@ -123,7 +123,7 @@ async function parameters(name: OperationName, args: string[], io: Io): Promise<
       } catch (error) {
         throw new Usage(`--${flag.name} ${source}: ${error instanceof Error ? error.message : String(error)}`)
       }
-    } else given[flag.name] = convert(flag, value === '-' ? await io.readStdin() : value)
+    } else given[flag.name] = convert(flag, value === '-' ? (await io.readStdin()).replace(/\r?\n$/, '') : value)
   }
   return given
 }

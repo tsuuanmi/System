@@ -168,7 +168,7 @@ Account reference; the credentials service reloads the file for later Attempts.
 AGX names `__Secure-1PSID`, `__Secure-3PSID`, `__Secure-1PSIDTS` and
 `__Secure-1PSIDCC` as core login cookies. Copy the complete header, since the
 website may require more. The Cookie header and every cookie value of 20
-characters or more are redacted from the model prompt and all recorded strings,
+characters or more, one in double quotes also without them, are redacted from the model prompt and all recorded strings,
 including echoed website responses. A shorter value is a setting such as `1` or
 `true`, not a credential: redacting it would corrupt the answer, and the Host
 ignores values that short too. The streams carry credential-like values that the log would

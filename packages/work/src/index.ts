@@ -11,7 +11,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { ApiError, projectName as projectNameSchema, pullRequestDestination, type Params, type Quota, type Receipt, type Unavailable, type Result, type WorkView } from '@system/api'
+import { ApiError, projectName as projectNameSchema, pullRequestDestination, type Params, type Quota, type Receipt, type Unavailable, type Result, type Tier, type WorkView } from '@system/api'
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
@@ -20,9 +20,9 @@ import { laterEvent } from './record.ts'
 import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
 import { openReadings, weeksOf } from './readings.ts'
-import type { Checker, Left, Registry, Worker, WorkerResult } from './ports.ts'
+import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 import { places } from './places.ts'
-import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, storedRecordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
@@ -73,9 +73,18 @@ export interface Facts {
   projects: { name: string; path: string; pullRequest?: { remote: string; base: string } | undefined }[]
 }
 
+/** Another machine that asks for a Work, and what admission holds it to. */
+export interface Sender {
+  machine: string
+  /** The most Works of the machine that may run or wait at once. */
+  works: number
+  /** Throws the refusal of an item that the work list of the Project does not have. */
+  requireItem(project: string, item: string): void
+}
+
 export interface WorkService extends Registry {
-  /** Admit a Work, or find the one this request already admitted. */
-  submit(params: Params<'work.submit'>): Promise<Receipt>
+  /** Admit a Work, or find the one this request already admitted. Without a `sender` it is asked for on the Host's own machine. */
+  submit(params: Params<'work.submit'>, sender?: Sender): Promise<Receipt>
   show(id: string): WorkView | undefined
   wait(id: string, seconds: number, signal?: AbortSignal): Promise<Result<'work.wait'>>
   inspect(id: string): Promise<WorkView | undefined>
@@ -115,7 +124,7 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-const domainSpec = defineDomain({ name: 'system_work', version: 1, tables: { work: domainTable<string, WorkRecord>(recordSchema) } })
+const domainSpec = defineDomain({ name: 'system_work', version: 1, tables: { work: domainTable<string, WorkRecord>(storedRecordSchema) } })
 
 /** The Work a key admits: the ID is derived, so a request sent again finds its Work without a second index. */
 export function workIdOf(key: string): string {
@@ -153,6 +162,11 @@ interface Rest {
 }
 /** How long after a step became ready it may still wait for a Worker that is known to be back. */
 const RETURN_MS = 60 * 60_000
+/**
+ * How long after an Attempt its session is worth going on in: the Claude API keeps what a session read for an hour, and
+ * reading a long one again costs more than starting anew. Less than the hour, for the turn that must still reach it.
+ */
+const SESSION_MS = 55 * 60_000
 /** The longest delay a Node timer keeps; it fires at once for a longer one. */
 const TIMER_MAX_MS = 2 ** 31 - 1
 
@@ -596,7 +610,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const baseOf = ({ admitted }: WorkState, step: { produces?: 'text' | 'change'; repository?: 'read' }): GitTree | undefined =>
     step.produces !== 'text' ? admitted.base : step.repository === 'read' ? admitted.source ?? admitted.review?.head : undefined
 
-  const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: Worker): Promise<Exclude<WorkEvent, Admitted>> => {
+  const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: Worker, continues?: WorkerRequest['continues']): Promise<Exclude<WorkEvent, Admitted>> => {
     const { id } = work.view
     const task = await artifacts.readText(work.admitted.task)
     if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
@@ -626,6 +640,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         ...(memory === undefined ? {} : { memory: memory.text }),
         ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
         ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: baseOf(work, move), ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: baseOf(work, move), check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
+        ...(continues === undefined ? {} : { continues }),
         ...(move.tier === undefined ? {} : { tier: move.tier }),
         signal: stopping.signal,
       }), move.attempt)
@@ -885,15 +900,17 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           // A lane passes over by what the readings say, so all it may go to are read first.
           const idle = capable(move.capabilities, barred, otherLanes(work, move.step) ? undefined : passedOver(work, move, at)).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
           const asked = await refresh(idle, at)
+          const last = asked ? undefined : await lastWriter(work)
           if (holding) continue
           // The Workers are being replaced, and the end of that wakes the lane; or they were while asked, or the answers took time: decide again.
           if (staged) continue
           if (asked || workers !== before) return true
           const passed = passedOver(work, move, at)
-          // One never asked for the step first, then the login running the fewest Attempts; the sort is stable, so ties keep the order of the ranking.
+          const wrote = (worker: Worker) => last !== undefined && last.login === login(worker)
+          // One never asked for the step first, then the login that wrote the change a repair is of, then the login running the fewest Attempts; the sort is stable, so ties keep the order of the ranking.
           const [worker] = candidates(work, move, barred, passed, at).filter(worker => !busy(worker))
             .map(worker => ({ worker, again: Number(askedFor(work, move.step).includes(worker.ref)), running: loginAttempts(worker).length }))
-            .sort((a, b) => a.again - b.again || a.running - b.running)
+            .sort((a, b) => a.again - b.again || Number(wrote(b.worker)) - Number(wrote(a.worker)) || a.running - b.running)
             .map(one => one.worker)
           if (worker) {
             const there = await branchThere(work)
@@ -905,7 +922,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
               return true
             }
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
-            launch(work, move, () => runWorker(work, move, worker))
+            const continues = last && wrote(worker) && last.tier === (work.admitted.tier ?? 'standard') && at - last.at < SESSION_MS
+            launch(work, move, () => runWorker(work, move, worker, continues ? { attempt: last.attempt, commit: last.commit } : undefined))
             return true
           }
           const back = awaited(work, move, at)
@@ -1046,6 +1064,27 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return work.view.steps.flatMap(step => step.kind === 'worker' ? step.attempts.flatMap(attempt => leftNothing.has(attempt.id) ? [] : loginOf(work, attempt) ?? []) : [])
   }
 
+  /** For a repair: the last Attempt whose change is on the pull request, at the head the repair starts from. */
+  const lastWriter = async ({ admitted }: WorkState): Promise<{ attempt: string; commit: string; login: string | undefined; tier: Tier; at: number } | undefined> => {
+    const root = admitted.repair?.work
+    if (root === undefined) return undefined
+    const written = [...table.entries()].map(([, record]) => stateOf(record))
+      .filter(other => other.view.id === root || other.admitted.repair?.work === root)
+      .flatMap(other => {
+        const commit = other.view.candidate?.commit
+        const end = table.get(other.view.id)!.events.findLast(event => event.type === 'observed' && event.change !== undefined && event.change.commit === commit)
+        const attempt = other.view.steps.flatMap(step => step.attempts).find(one => end?.type === 'observed' && one.id === end.attempt)
+        return end === undefined || attempt === undefined ? [] : [{ attempt: attempt.id, commit: commit!, login: loginOf(other, attempt), tier: other.admitted.tier ?? 'standard', at: Date.parse(end.at) }]
+      })
+      .sort((a, b) => b.at - a.at)
+    for (const one of written) {
+      // A push can have been refused, or come after this repair took the head.
+      const shared = await git(admitted.repository!, ['merge-base', one.commit, admitted.base!.commit]).catch(() => '')
+      if (shared.trim() === one.commit) return one
+    }
+    return undefined
+  }
+
   /** What a review reads: the pull request the Host recorded for a Work, open now, its head and merge base as the remote has them, and the evidence. */
   const admitReview = async (named: string): Promise<{ review: NonNullable<Admitted['review']> & { evidence: string }; evidence: string }> => {
     const refuse = (why: string): never => { throw new ApiError('refused', `reviews: ${why}`) }
@@ -1103,8 +1142,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  const admit = async (params: Params<'work.submit'>): Promise<Receipt> => {
+  const admit = async (params: Params<'work.submit'>, sender?: Sender): Promise<Receipt> => {
     if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and admits no Work')
+    const item = /^([a-z0-9]+(?:-[a-z0-9]+)*)\/\d+$/.exec(params.key ?? '')?.[1]
+    if (sender && item === undefined) throw new ApiError('refused', 'key: a Work from another machine needs the key <item>/<n>: the id of an item in the work list of its Project and a number not used for it yet, such as report/1; todo.add adds an item')
     const declared = workflows[params.workflow]
     if (!declared) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)
     const workflow = shapeOf(declared)
@@ -1205,6 +1246,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }
         return { work: id, status: existing.view.status, ...(existing.admitted.base === undefined ? {} : { base: existing.admitted.base }), key, duplicate: true }
       }
+      if (sender) {
+        if (project === undefined) throw new ApiError('refused', `project: a Work from another machine belongs to an item of the work list of a Project; name the Project of the item ${item}`)
+        sender.requireItem(project, item!)
+        // In turn: the Work of an admission before this one is recorded, so two cannot both take the last place.
+        const open = running().filter((work) => work.admitted.submittedFrom === sender.machine).map((work) => work.view.id)
+        if (open.length >= sender.works) throw new ApiError('refused', `the machine ${sender.machine} has ${open.length} Works that have not ended, and may have ${sender.works}: ${open.join(', ')}; submit this one when one of them has ended`)
+      }
       const expanded = (() => {
         try {
           return expandPools(declared, (capability, min) => {
@@ -1239,7 +1287,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       // Not through the lane, which may be waiting for a Worker's quota: nothing else writes a record that is not there yet.
       await add({
         id,
-        events: [{ type: 'admitted', at: now(), key, request, workflow: expanded, ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
+        events: [{ type: 'admitted', at: now(), key, request, workflow: expanded, ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(sender ? { submittedFrom: sender.machine } : {}), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
       })
       kick()
       return { work: id, status: 'running', ...(prose || base === undefined ? {} : { base }), key, duplicate: false }
@@ -1408,8 +1456,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (checkRunner === runner) checkRunner = undefined
       }
     },
-    submit(params) {
-      const admission = admit(params)
+    submit(params, sender) {
+      const admission = admit(params, sender)
       admitting.add(admission)
       const done = () => void admitting.delete(admission)
       admission.then(done, done)

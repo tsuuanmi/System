@@ -18,6 +18,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Work | One durable run of a Task. A retry can create another Attempt without replacing the Work. |
 | Pull request | The record of a Work that changed a repository: where its Task and its evidence are read, where it is reviewed, and what a Coordinator merges. A Work that changes no repository has none. |
 | Research | Asking sources for a decision. `research` asks outside sources opened on the web; `investigate` asks the project's own repository at a pinned commit. Both return a text with evidence and Findings. |
+| Line of research | Research on one proposed direction that goes on and changes with its findings and the Operator's steering, until it ends in a result that can be put to use or in a stated reason to stop. A Coordinator carries it from one Work to the next. |
 | Topic | A set of Questions that serve one decision or watch one thing a Project depends on. |
 | Round | The pull request a Topic's research results are posted on. |
 | Schedule | A Topic's Questions, or those of several Topics, asked in order at a declared cadence, for one Project. |

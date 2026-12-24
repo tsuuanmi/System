@@ -1,7 +1,7 @@
 import type { WorkerRequest } from '@system/work'
 import { textStepContent } from '@system/work/step-text'
 
-/** The prompt of the CLI Workers: the role, step, Memory, Task and the instructions for its kind of result. */
+/** The prompt of the CLI Workers: the role, the earlier session a repair goes on in, step, Memory, Task and the instructions for its kind of result. */
 export function prompt(request: WorkerRequest, worktree: string): string {
   if (request.produces === 'text') return [
     'You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.',
@@ -21,6 +21,12 @@ export function prompt(request: WorkerRequest, worktree: string): string {
   return [
     'You are a Worker for System, a work control plane. Complete this one step, then stop.',
     '',
+    ...(request.continues ? [
+      'This goes on from your earlier work in this session: you wrote the change that the Task below repairs.',
+      `Your directory of that time is gone; use only the one named below. Others may have changed files since: \`git diff ${request.continues.commit} HEAD\` shows what differs from what you left.`,
+      'Check each finding against the code before you act on it. Where one is wrong, change nothing for it and say why in the evidence of its criterion.',
+      '',
+    ] : []),
     `Step: ${request.step}`,
     ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
     ...(request.memory ? ['', 'Memory of this Project: facts about it that stay true, written by the operator and by coordinators.', '', request.memory.trimEnd()] : []),

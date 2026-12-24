@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn as startProcess, spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -598,6 +598,39 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.equal(model(), 'sonnet', 'without a tier, the standard model of the Account')
   assert.equal(announced.model, 'claude-sonnet-9-9', 'the model the CLI announces is recorded, not the alias it was passed')
 
+  // A repair goes on in the session of the Attempt that wrote the change while the CLI keeps it, and else starts its own.
+  const continues = { attempt: 'w-0/a-1', commit: 'c0ffee' }
+  const repair = async (more: Record<string, unknown> = {}) => {
+    const { status, usage, log } = await one!.run(await makeRequest(repo, { continues, instructions: `Repair the README.\nFAKE ${JSON.stringify({ out, mode: 'noop', ...more })}` }))
+    const { argv, prompt } = seen()
+    const value = (flag: string) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined)
+    assert.equal(status, more.mode === 'exit3' ? 'failed' : 'succeeded')
+    assert.equal(log!.includes('resume_target_not_found'), more.refuseResume === true, 'the log tells of the session that was refused')
+    return { resumed: value('--resume'), own: value('--session-id'), forked: argv.includes('--fork-session'), told: prompt.includes('git diff c0ffee HEAD'), used: [usage!.inputTokens, usage!.outputTokens, usage!.costUsd] }
+  }
+  await one!.run(await makeRequest(repo, { attempt: continues.attempt, instructions: `Write.\nFAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
+  const written = seen().argv[seen().argv.indexOf('--session-id') + 1]!
+  assert.match(written, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/)
+  const anew = await repair()
+  assert.deepEqual([anew.resumed, anew.forked, anew.told], [undefined, false, false], 'the CLI no longer keeps the session')
+  const kept = join(dir, 'projects', '-tmp-of-the-earlier-attempt')
+  mkdirSync(kept, { recursive: true })
+  writeFileSync(join(kept, `${written}.jsonl`), '{"type":"mode"}\n')
+  assert.equal((await repair()).resumed, undefined, 'a session that does not say what it used is not gone on in')
+  const state = (inputTokens: number, costUSD: number) => JSON.stringify({ type: 'cost-state', modelUsage: { m: { inputTokens, outputTokens: 20, cacheReadInputTokens: 5, costUSD } } })
+  writeFileSync(join(kept, `${written}.jsonl`), `${state(1, 0.001)}\n${state(95, 0.0023)}\n{"type":"mode"}\n`)
+  const total = (inputTokens: number, outputTokens: number, costUSD: number) => ({ m: { inputTokens, outputTokens, cacheReadInputTokens: 5, costUSD } })
+  const went = await repair({ modelUsages: [total(500, 30, 0.005), total(1105, 50, 0.0123)] })
+  assert.deepEqual(went.used.map((n) => Number(n!.toFixed(4))), [1010, 30, 0.01], 'each result of the CLI includes the ones before it and what the session used before')
+  assert.deepEqual(went, { resumed: written, own: anew.own, forked: true, told: true, used: went.used })
+  assert.notEqual(anew.own, written)
+  assert.deepEqual((await repair({ refuseResume: true })), anew, 'a session the CLI cannot go on in costs the repair nothing: it starts from the Task')
+  assert.equal((await repair({ mode: 'exit3' })).resumed, written, 'a run that failed for another reason is not done twice in one worktree')
+  writeFileSync(join(kept, `${written}.jsonl`), `${state(5000, 0.5)}\n`)
+  assert.deepEqual((await repair()).used, [undefined, undefined, undefined], 'figures below what the session used before tell nothing')
+  writeFileSync(join(kept, `${anew.own}.jsonl`), '')
+  assert.equal((await repair()).own, undefined, 'the CLI refuses a session ID it already keeps')
+
   const limited = await run(one!, { quotaTokens: ['token-one'] })
   assert.deepEqual([limited.status, limited.unavailable], ['failed', 'quota'])
   const unset = await run(two!)
@@ -611,7 +644,16 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   // The reading the CLI prints travels on a succeeded and on a quota-failed result.
   const rate = { status: 'allowed', resetsAt: 1797692400, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.15, resetsAt: 1797692400, status: 'allowed' }, seven_day: { utilization: 0.98, resetsAt: 1797706800, status: 'allowed_warning' } } }
   const windows = { five_hour: { percentUsed: 15, resetsAt: new Date(1797692400_000).toISOString() }, seven_day: { percentUsed: 98, resetsAt: new Date(1797706800_000).toISOString() } }
-  assert.deepEqual((await run(one!, { rate })).quota?.windows, windows)
+  const pause = { run: ['sleep', '0.2'], ran: `${listing}.paused` }
+  const begun = Date.now()
+  const early = (await run(one!, { rate, ...pause })).quota!
+  assert.deepEqual(early.windows, windows)
+  const observed = Date.parse(early.observedAt)
+  assert.ok(begun <= observed && observed <= statSync(pause.ran).mtimeMs - 200, 'the reading is not dated after it came, however long the turn goes on')
+  const timed = await run(one!, { rate, timed: true, ...pause })
+  const [before, after] = timed.log!.split('\n').flatMap((line) => /"timestamp":"([^"]+)"/.exec(line)?.[1] ?? [])
+  assert.ok(before! < after!)
+  assert.equal(timed.quota!.observedAt, before, 'the last time the CLI named before the reading dates it')
   const full = await run(one!, { rate: { status: 'rejected', resetsAt: 1797692400, rateLimitType: 'five_hour' }, quotaTokens: ['token-one'] })
   assert.deepEqual([full.unavailable, full.quota?.windows], ['quota', { five_hour: { percentUsed: 100, resetsAt: new Date(1797692400_000).toISOString() } }])
 

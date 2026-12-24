@@ -5,6 +5,8 @@ import { setTimeout } from 'node:timers/promises'
 import { reconcileProfilePatches } from '@deepseek-ai/dsh-app-boot'
 import { followSettings as follow } from '../../src/settings.ts'
 
+export { configNow } from '../../src/settings.ts'
+
 export function followSettings(...[ctx, profile, path, patches]: Parameters<typeof follow>) {
   const home = dirname(path)
   const record = (event: object) => appendFileSync(join(home, 'settings-events.jsonl'), `${JSON.stringify(event)}\n`)

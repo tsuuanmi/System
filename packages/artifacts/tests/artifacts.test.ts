@@ -55,26 +55,28 @@ test('equal text of one kind is one Artifact with an occurrence per producer; an
 test('a long Artifact is read in parts that never cut a character, each naming the offset of the next', async () => {
   const text = 'aé€😀'.repeat(50) + 'end'
   const stored = await artifacts.putText({ kind: 'worker-log', text })
-  let offset = 0
-  let joined = ''
-  let parts = 0
-  for (;;) {
-    const part = await artifacts.readText(stored.id, { offset, maxBytes: 7 })
-    assert.ok(part)
-    assert.ok(Buffer.byteLength(part.text) <= 7 && part.text.length > 0, 'a part holds at most maxBytes and at least one character')
-    assert.ok(!part.text.includes('�'), 'no character is cut in two')
-    assert.equal(part.offset, offset)
-    joined += part.text
-    parts++
-    if (!part.more) {
-      assert.equal(part.next, undefined)
-      break
+  for (const maxBytes of [7, 1]) {
+    let offset = 0
+    let joined = ''
+    let parts = 0
+    for (;;) {
+      const part = await artifacts.readText(stored.id, { offset, maxBytes })
+      assert.ok(part)
+      assert.ok(part.text.length > 0 && (Buffer.byteLength(part.text) <= maxBytes || [...part.text].length === 1), 'a part holds at most maxBytes, or one character that is longer')
+      assert.ok(!part.text.includes('�'), 'no character is cut in two')
+      assert.equal(part.offset, offset)
+      joined += part.text
+      parts++
+      if (!part.more) {
+        assert.equal(part.next, undefined)
+        break
+      }
+      assert.equal(part.next, offset + Buffer.byteLength(part.text))
+      offset = part.next!
     }
-    assert.equal(part.next, offset + Buffer.byteLength(part.text))
-    offset = part.next!
+    assert.equal(joined, text)
+    assert.ok(parts > 50)
   }
-  assert.equal(joined, text)
-  assert.ok(parts > 50)
   assert.deepEqual(await artifacts.readText(stored.id, { offset: stored.bytes + 10 }), { id: stored.id, kind: 'worker-log', bytes: stored.bytes, offset: stored.bytes, text: '', more: false })
 })
 
