@@ -60,7 +60,7 @@ in them.
   `[DONE]`. Two turns in `gpt-6-thinking` with `thinking_effort: extended` were served as asked
   in 3.6 and 6.6 seconds, with a `reasoning_recap` message before the answer.
 - **DeepSeek, 2026-12-21:** `chat` in 4.2 seconds, `think-search` in 11.2 with citations as
-  addresses, and `search` in 7.2 as a Work on a scratch Host. The session was deleted.
+  addresses. The session was deleted. `search` in 7.2 as a Work on a scratch Host.
 - **Kimi, 2026-12-21:** `k28-instant` in 2.3 seconds, `k28-instant:low` with search in 44 with
   citations as addresses. The chat was deleted. A Work on a scratch Host then failed as `quota`
   before any chat was made (`REASON_SERVER_OVERLOADED_FOR_FREE_USER`): the paywall named a

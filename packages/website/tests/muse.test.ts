@@ -332,7 +332,8 @@ test('a refused login, no reply, a failed command and a refused request end the 
   ] as const) {
     await t.test(behave, async t => {
       const { worker, calls } = setup(t, behave)
-      const result = await worker.run(request())
+      // The time limit ends a delete that is repeated without end.
+      const result = await worker.run(request({ signal: AbortSignal.timeout(60_000) }))
       assert.equal(result.status, 'failed', behave)
       assert.equal(result.unavailable, 'unavailable' in expected ? expected.unavailable : undefined, behave)
       if ('reason' in expected) assert.match(result.reason!, expected.reason, behave)
