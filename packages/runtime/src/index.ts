@@ -211,8 +211,8 @@ const attemptRef = (attempt: string) => `refs/system/attempts/${pathSafe(attempt
 const keepChange = (attempt: string, { repository, commit }: GitTree, env: Record<string, string>, signal?: AbortSignal) =>
   git(repository, ['update-ref', attemptRef(attempt), commit], env, { signal })
 
-/** The reason of a capture that left something out, for a result. */
-const notWhole = (leftOut: string | undefined) => (leftOut === undefined ? {} : { reason: clip(`the change is not whole: ${leftOut} could not be read or is a repository of its own`) })
+/** The reason of a capture that left something out, for a result. The paths come last: the cut of a long reason takes its end. */
+const notWhole = (leftOut: string | undefined) => (leftOut === undefined ? {} : { reason: clip(`the change is not whole: what could not be added or is a repository of its own is left out: ${leftOut}`) })
 
 /** The change kept before under the ref of the Attempt, if any, with a reason when it is not whole. */
 async function keptChange(attempt: string, { repository, commit: base }: GitTree): Promise<Left | undefined> {

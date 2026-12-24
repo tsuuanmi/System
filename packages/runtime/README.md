@@ -79,7 +79,8 @@ then the Task. The prompt tells it to run the tests its change can affect and th
 before reporting, fixing the change until they pass. When it cannot, it reports
 the affected criteria as unmet or blocked and says what failed. This is a
 Preflight. The prompt names the workspace Check command as the one to leave to the
-Host, which runs it on the exact candidate, and only that run is a Verdict. Workers never push. It ends with a
+Host, which runs it on the exact candidate, and only that run is a Verdict. Workers never push. The prompt also says that a nested
+repository or a file the Worker cannot read, when it is not ignored, [fails the Attempt](#what-a-capture-takes). It ends with a
 structured result with `status` (`done` or `blocked`), `reason` and `criteria`.
 Each criterion entry holds its `id`, `status` (`met`, `unmet`, `blocked`) and
 nonempty `evidence`. Evidence for `met` names a test, a file and line, or a command
@@ -132,13 +133,15 @@ success, on a cancel and at settlement.
 - **What git cannot read is left out, and the rest is kept.** That is a file or directory that its owner may not read, a path
   longer than the system takes, and a pipe or socket in the place of a tracked file. A tracked file stays as the Worker's last commit has it, or as
   its index has it when an ignore rule matches it.
-  The capture is then not whole: the Attempt never ends `succeeded`, and its reason names the first three paths.
+  The capture is then not whole: the Attempt never ends `succeeded`, and its reason says why and then names the first three paths,
+  as far as its length holds them.
   In a directory that can be listed and not entered, or that holds such a long path, nothing new is captured. Where a `.gitignore` cannot be read,
   the files that it would ignore are captured.
 - **A repository inside the worktree is left out in the same way**, with a commit or without one, also when the Worker committed it or
   added it as a submodule. Its files are not in the change, and a link to its commit would name one that nobody has. The
   Host starts no git in it, so nothing that its configuration names runs. One whose `.git` cannot be read is no repository for git: its
-  other files are captured, and nothing says so.
+  other files are captured, and nothing says so. One made inside a directory that has tracked files is an ordinary directory
+  for git: its files are in the change, without its `.git`, and nothing says so.
 - A submodule that the base has is recorded as the ID of the commit it is at, also when it moved with that commit. One that is not checked
   out, or whose directory cannot be read, stays as it is. Files put in its directory are not captured, and nothing says so.
 - **A tracked file that the Worker took out of the index (`git rm --cached`) and that is ignored is not in the change**, with or
@@ -1147,7 +1150,9 @@ looks through the root:
    next start answers with the kept change if the removal had begun, and captures the worktree
    again if it is still whole. When that capture fails, the Attempt is given nothing, while the
    ref still names the change. The answer for a capture that is not whole has the change and a reason that names what was left out; the
-   message of its commit holds the names (`Left-Out`), so a later start gives the same answer. A text step keeps nothing, and an unchanged worktree gives no
+   message of its commit holds the names (`Left-Out`), so a later start gives the same answer. When nothing but left-out
+   paths was there, there is no commit and no ref is written: the first answer has the reason
+   alone, and a settlement after the removal began says that nothing was kept. A text step keeps nothing, and an unchanged worktree gives no
    change: no ref is written for it, so one whose removal had begun reads as one of which nothing was kept.
 2. **Remove.** The Attempt's directory with the worktree, then its registration in the repository.
    This happens also when nothing could be kept. Nothing is removed through a link: git is
