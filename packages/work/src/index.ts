@@ -32,7 +32,7 @@ import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria
 export { countingWindows } from './headroom.ts'
 export { destinationRepository, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
 export { pullRequestStates as recordedPullRequestStates } from './pull-requests.ts'
-export { failureClass } from './report.ts'
+export { failureClass, scheduleKey } from './report.ts'
 export { reportsRefusal } from './workflows.ts'
 export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 
@@ -1549,14 +1549,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     async report({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)
       const to = until === undefined ? Infinity : Date.parse(until)
+      const ends = new Map<string, string>()
       const all = [...table.entries()].map(([, record]) => {
         const state = stateOf(record)
+        for (const event of record.events) if (event.type === 'observed') ends.set(event.attempt, event.at)
         return { ...state.view, key: record.events[0].key, dispatchedAt: record.events.find(event => event.type === 'dispatched')?.at, endedAt: record.events.findLast(event => event.type === 'terminal')?.at, endedBy: endingStep(state)?.id }
       })
       const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
       const pullRequests = await pullRequestStates(views.filter(opensPullRequest))
       const accounts = workers.flatMap(({ ref, login, quota }) => (login === undefined ? [] : [{ ref, asks: quota !== undefined }]))
-      return { ...buildReport({ views, all, pullRequests }), weeks: weeksOf({ readings: readings.all(), accounts, from, to, now: Date.now() }) }
+      return { ...buildReport({ views, all, pullRequests }), weeks: weeksOf({ readings: readings.all(), accounts, endOf: (attempt) => ends.get(attempt), from, to, now: Date.now() }) }
     },
     workers() {
       const { states } = rank(workers, Date.now())

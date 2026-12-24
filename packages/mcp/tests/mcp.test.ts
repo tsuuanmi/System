@@ -66,6 +66,7 @@ test('initialize tells the client when to use System, which Workflow takes which
     assert.equal(tool.annotations.readOnlyHint, operations[name].read, name)
     assert.ok(tool.outputSchema, name)
   }
+  assert.match(tools.find((tool: any) => tool.name === 'status').description, /lastAt is before host\.servingSince .*not as repaired/)
   const submit = tools.find((tool: any) => tool.name === 'work_submit')
   assert.deepEqual(Object.keys(submit.inputSchema.properties).sort(), ['key', 'project', 'ref', 'replay', 'reports', 'repository', 'task', 'tier', 'workflow'])
   assert.deepEqual(submit.inputSchema.required.sort(), ['task'])
@@ -125,7 +126,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
   assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|account_list/, 'no line sends the session to a tool it does not have')
   assert.match(c.initialized.instructions, /asks how System is doing, call status first/)
-  for (const phrase of ['what waits for them first', 'unless they ask for more', 'lastAt is before host.servingSince', 'not as a present fault', 'a note that the live state can contradict']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
+  for (const phrase of ['what waits for them first', 'unless they ask for more', 'lastAt is before host.servingSince', 'not as a present fault', 'and not as repaired, which status cannot know', 'follows from its Works and pull requests', 'a note that the live state can contradict']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
   const { tools } = (await c.rpc('tools/list')).result
   assert.deepEqual(
@@ -156,7 +157,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
   await c.call('work_list', {})
   assert.deepEqual(reached, [['work.submit', 'laptop-1'], ['work.list', 'laptop-1']], 'the name is the one of the command, whatever the client sends')
   const { instructions } = c.initialized
-  for (const phrase of ['Call status first', 'the key <item>/<n>', 'todo_add', 'You cannot', "Merging and releasing are done on the Host's machine", 'exactly the same request again']) assert.ok(instructions.includes(phrase), phrase)
+  for (const phrase of ['Call status first', 'the key <item>/<n>', 'todo_add', 'You cannot', "Merging and releasing are done on the Host's machine", 'exactly the same request again', 'lastAt is before host.servingSince', 'and not as repaired, which status cannot know']) assert.ok(instructions.includes(phrase), phrase)
   assert.doesNotMatch(instructions, /work_publish|account_list|laptop-1/)
   assert.ok(instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${instructions.length}`)
 })
