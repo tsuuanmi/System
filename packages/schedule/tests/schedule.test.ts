@@ -1395,7 +1395,8 @@ test('a calendar command waiting for one Schedule does not delay another Schedul
   let release!: (output: string) => void
   const pending = new Promise<string>(done => { release = done })
   let next = '03'
-  h.calendar(async at => at === 'stuck' || next === '06' ? pending : `Next elapse: Mon 2026-12-21 ${next}:00:00 UTC`)
+  let waits = 0
+  h.calendar(async at => at === 'stuck' || next === '06' ? (waits++, pending) : `Next elapse: Mon 2026-12-21 ${next}:00:00 UTC`)
   const daily = { ...declaration, name: 'healthy', at: 'daily' }
   const row = createSchedules({ schedules: [{ ...declaration, at: 'stuck' }, daily] }, h.io)
   const turns = [row.tick()]
@@ -1410,8 +1411,11 @@ test('a calendar command waiting for one Schedule does not delay another Schedul
     assert.equal(h.submitted[0]!.key, 'schedule/healthy/0')
     // The Host ends here, before the next time is known, and the next one reads what is on disk. A running Work would skip the Firing.
     h.works.get('w-1')!.status = 'succeeded'
+    const before = waits
     turns.push(createSchedules({ schedules: [daily] }, h.io).tick())
-    await new Promise<void>(done => setImmediate(done))
+    // It asks for the next time once it has dealt with the due one, which it would fire first.
+    for (const end = Date.now() + 10_000; waits === before && h.submitted.length === 1 && Date.now() < end;) await delay(1)
+    assert.equal(waits, before + 1, 'the next Host asks for the next time')
     assert.equal(h.submitted.length, 1, 'the due time was taken when it fired')
   } finally {
     release('Next elapse: Mon 2026-12-21 06:00:00 UTC')
