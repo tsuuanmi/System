@@ -96,9 +96,10 @@ const rules = (tool: 'Read' | 'Edit', path: string) => [`${tool}(/${path})`, `${
 const SETTINGS_BYTES = 1024 * 1024
 
 /**
- * What takes back the settings of the worktree's repository that name a program: the CLI runs it itself, outside the sandbox of
- * its commands. Those are its hooks, its `apiKeyHelper`, and its `env`, which the CLI takes for its own, also for
- * the shell around the sandbox: each variable gets the value it has without them. The CLI lets the settings of the run win, and
+ * What takes back settings of the worktree's repository that name a program: the CLI runs it itself, outside the sandbox of
+ * its commands. Those taken back are its hooks, its `apiKeyHelper`, and its `env`, which the CLI takes for its own, also for
+ * the shell around the sandbox: each variable gets the value it has without them. They are the ones that were tried, not all
+ * there may be (README, "Project settings"). The CLI lets the settings of the run win, and
  * does not let the repository's loosen the sandbox. A file that cannot be read here throws, because the CLI may read it.
  */
 function withoutPrograms(worktree: string, env: Record<string, string>) {

@@ -207,6 +207,15 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.equal((await account!.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))).status, 'succeeded')
   assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, seen().settings.env], ['token-one', { CLAUDE_CODE_OAUTH_TOKEN: '' }])
 
+  // With the sandbox off the project settings apply as they are, and one that cannot be read is the CLI's own affair.
+  const [open] = claudeCodeWorkers({ command: fakeClaude, root }, { subprocess })
+  for (const text of [JSON.stringify({ apiKeyHelper: './helper', env: { BASH_ENV: './env' } }), 'not JSON']) {
+    projectSettings(text)
+    const applied = await open!.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+    assert.equal(applied.status, 'succeeded', applied.reason)
+    assert.deepEqual(['disableAllHooks', 'apiKeyHelper', 'env'].filter((name) => name in seen().settings), [])
+  }
+
   // Settings that the row does not read may still say something to the CLI.
   for (const text of ['{ "env": { "BASH_ENV": "./env" }, }', `{}${' '.repeat(1024 * 1024)}`]) {
     projectSettings(text)

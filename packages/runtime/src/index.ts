@@ -466,9 +466,24 @@ export function listeningDirectories(hidden: readonly string[], writable: readon
 }
 
 /**
+ * Where Git LFS keeps the files of the repository, which its filter writes on `git add`. Only what is there can be mounted, so
+ * it is made for a repository whose configuration names that filter; any other has none.
+ */
+async function lfsDirectory(repository: string, common: string): Promise<string[]> {
+  const directory = join(common, 'lfs')
+  if (!existsSync(directory)) {
+    // Without a match git exits with 1.
+    const filter = await git(repository, ['config', '--get-regexp', '^filter\\.lfs\\.(clean|process)$']).catch(() => '')
+    if (filter === '') return []
+    mkdirSync(directory, { recursive: true })
+  }
+  return [directory]
+}
+
+/**
  * The mounts, as options of bubblewrap, that keep the git directory of the repository from every command of a sandboxed Attempt:
  * read-only as a whole, so that a part which is not there cannot be made either. `commondir` is such a part: git takes
- * the configuration from where it says. Open are the objects and the worktree's own git
+ * the configuration from where it says. Open are the objects, the files of Git LFS and the worktree's own git
  * directory, for a commit, without the two files in it that say where it belongs. Each open one is a mount, which cannot be
  * renamed away. The CLI's own sandbox is made inside these and cannot undo them.
  */
@@ -478,7 +493,8 @@ export async function gitMounts(repository: string, worktree: string): Promise<s
   if (!isAbsolute(common)) throw new Error('the sandbox needs git 2.31 or later: this git does not say where the git directory of the repository is, so it cannot be kept from the commands of the Attempt')
   const own = worktreeGitDirectory(common, worktree)
   const mount = (kind: '--bind' | '--ro-bind', path: string) => [kind, path, path]
-  return [...mount('--ro-bind', realpathSync(common)), ...mount('--bind', realpathSync(join(common, 'objects'))), ...mount('--bind', own), ...['commondir', 'gitdir'].flatMap((part) => mount('--ro-bind', join(own, part)))]
+  const lfs = await lfsDirectory(repository, common)
+  return [...mount('--ro-bind', realpathSync(common)), ...[join(common, 'objects'), ...lfs].flatMap((part) => mount('--bind', realpathSync(part))), ...mount('--bind', own), ...['commondir', 'gitdir'].flatMap((part) => mount('--ro-bind', join(own, part)))]
 }
 
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024

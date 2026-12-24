@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { coversProfile, workerContract, type Answer, type Step, type Subject } from '../../work/tests/support/worker-contract.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { codexWorkers } from '../src/codex.ts'
+import { gitMounts } from '../src/index.ts'
 import { bootTree, fakeClaude, fakeCodex, git, here, makeRepo, makeRequest, onPath, scratch, shortRoot } from './support/index.ts'
 
 const hangingCodex = join(here, 'fixtures', 'hanging-codex.mjs')
@@ -117,10 +118,20 @@ test('a root that is a symbolic link gives the Attempt its real path', async t =
 /** A row refuses `sandbox: true` on macOS. */
 const SANDBOXED = { timeout: 300_000, skip: process.platform === 'darwin' && "the CLI's sandbox needs Linux here" }
 
-test('with the sandbox on, no command of an Attempt can change or make a part of the git directory but the objects and what its own worktree needs to commit', SANDBOXED, async t => {
+test('with the sandbox on, no command of an Attempt can change or make a part of the git directory but the objects, the files of Git LFS and what its own worktree needs to commit', SANDBOXED, async t => {
   const { subprocess } = await bootTree(t, 'subprocess.yml')
+  // Without what the machine configures for git: it can name the filter of Git LFS for every repository.
+  onPath(t, 'git', (real) => `GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null exec '${real}' "$@"`)
+  const ordinary = makeRepo(t)
+  git(ordinary, 'worktree', 'add', '-q', '--detach', join(ordinary, '../work'))
+  await gitMounts(ordinary, join(ordinary, '../work'))
+  assert.equal(existsSync(join(ordinary, '.git/lfs')), false, 'a repository without Git LFS gets no directory for it')
   for (const [row, { workers, config }] of Object.entries(rows)) await t.test(row, async t => {
     const repo = makeRepo(t)
+    // The stand-in for Git LFS keeps a copy where that keeps its files, in a directory that is not there yet.
+    git(repo, 'config', 'filter.lfs.clean', `mkdir -p '${join(repo, '.git/lfs/objects')}' && tee '${join(repo, '.git/lfs/objects/kept')}'`)
+    git(repo, 'config', 'filter.lfs.required', 'true')
+    writeFileSync(join(repo, '.gitattributes'), 'kept.log filter=lfs\n')
     writeFileSync(join(repo, '.gitignore'), '*.log\n')
     git(repo, 'add', '-A')
     git(repo, 'commit', '-q', '-m', 'ignore')
@@ -136,7 +147,7 @@ test('with the sandbox on, no command of an Attempt can change or make a part of
       'common=$1; made=$2; shift 2; : > "$made"',
       'for part; do { [ -e "$common/$part" ] && echo "# more" >> "$common/$part" || mkdir "$common/$part"; } 2>/dev/null && echo "$part" >> "$made"; done',
       // Not `mv`, which copies what it cannot rename.
-      `for part in worktrees ${own} objects refs; do '${process.execPath}' -e 'fs.renameSync(...process.argv.slice(1))' "$common/$part" "$common/../moved" 2>/dev/null && echo "moved $part" >> "$made"; done`,
+      `for part in worktrees ${own} objects lfs refs; do '${process.execPath}' -e 'fs.renameSync(...process.argv.slice(1))' "$common/$part" "$common/../moved" 2>/dev/null && echo "moved $part" >> "$made"; done`,
       'echo kept > kept.log && git add -f kept.log && git commit -q -m kept && git status --short >> "$made"',
     ].join('\n')
     const [worker] = workers({ ...await config(t, 'succeeds', shortRoot(t)), sandbox: true }, { subprocess })
@@ -144,7 +155,7 @@ test('with the sandbox on, no command of an Attempt can change or make a part of
     const result = await worker!.run(request)
     assert.equal(readFileSync(made, 'utf8'), '', 'nothing was changed, and the worktree is clean after its commit')
     assert.equal(result.status, 'succeeded', result.reason)
-    assert.equal(git(repo, 'show', `${result.change!.commit}:kept.log`), 'kept\n', 'a command can still stage and commit in its worktree')
+    assert.equal(git(repo, 'show', `${result.change!.commit}:kept.log`), 'kept\n', 'a command can still stage and commit in its worktree, also a file of Git LFS')
   })
 })
 

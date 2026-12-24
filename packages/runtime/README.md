@@ -125,8 +125,17 @@ success, on a cancel and at settlement.
 - **A worktree whose `.git` is not the file that `git worktree add` wrote is refused** before any git reads it: a link, a
   directory, a file of more than 16 KiB, or one that names another git directory, also that of another
   worktree. The change is not kept, and the reason ends with `is not a git repository of its own`.
-- The configuration, `info/attributes` and the sparse checkout are those of the repository. The worktree's own git
-  directory gives only its `HEAD` and its index.
+- The configuration and `info/attributes` are those of the repository. The worktree's own git directory gives only its
+  `HEAD`, its index and its sparse checkout, all read as data.
+- **The sparse checkout is the worktree's own**, whatever that of the repository's own checkout is or becomes. A file that is in
+  the worktree is captured, wherever it is. One that is left out stays as the worktree's index holds it, and one deleted inside
+  the sparse checkout is recorded as deleted.
+- **Where a file that is not there may be deleted or left out, the capture fails** (`cannot be told whether … was deleted or is
+  left out`): the index and the patterns of the worktree disagree. That is so after the index was removed or read
+  anew, for a file marked by hand with `--skip-worktree` and then deleted, and for one left out whose removal is
+  staged and not committed. A file deleted before it was left out counts as left out, as it does for `git status`.
+- A worktree with a sparse checkout from which files are missing needs git 2.41 or later, for `git sparse-checkout check-rules`. Its
+  patterns are read from a file of at most 1 MiB.
 
 ### When a directory cannot be removed
 
@@ -301,7 +310,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | What | How |
 | --- | --- |
 | Reads of the Host home, `~/.dsh`, the CLI's login file and `denyRead` | Denied to the Read and Edit tools; with the sandbox on, to commands too. |
-| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory only the objects and the worktree's own part: [below](#the-git-directory-of-the-repository). The directory that all Claude Code sessions of the user share, `/tmp/claude-<uid>`, is not writable either: [Temporary directories](#temporary-directories). |
+| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory only the objects, the files of Git LFS and the worktree's own part: [below](#the-git-directory-of-the-repository). The directory that all Claude Code sessions of the user share, `/tmp/claude-<uid>`, is not writable either: [Temporary directories](#temporary-directories). |
 | Network, with the sandbox on | None but `allowedDomains`, through the CLI's proxy. A command has a loopback interface of its own, where it may listen; the machine's is out of reach. |
 | The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
 | The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
@@ -319,8 +328,13 @@ is read-only as a whole, so a command can neither change a part of it nor make o
 `packed-refs`, `config`, `config.worktree`, `hooks`, `info`, `commondir` and the worktrees of other Attempts. The CLI makes its own sandbox inside, and what it opens for
 writing stays read-only.
 
-- **Open are** `objects` and the worktree's own directory in `worktrees`, without its `commondir` and `gitdir`, so
+- **Open are** `objects`, `lfs` and the worktree's own directory in `worktrees`, without its `commondir` and `gitdir`, so
   `git add` and `git commit` work in the worktree. A branch, a tag, a stash or another worktree cannot be made.
+- `lfs` is where Git LFS keeps its files. When it is not there it is made before the CLI starts, for a repository whose configuration,
+  or the operator's, names the filter `lfs`. Another filter that writes in the git directory fails, and so does Git LFS with
+  an `lfs.storage` elsewhere that commands may not write.
+- **Known limit**: a cherry-pick or a rebase that was resolved and committed can still show as in progress in `git status`,
+  because git cannot remove what marks it while `packed-refs` cannot be locked. The commit is made, and the capture takes it.
 - It holds for the CLI itself too, which is not in its own sandbox.
 - **It needs git 2.31 or later.** With an older one, which cannot say where the git directory is, the Attempt fails before the
   CLI starts and the reason names the version.
@@ -339,6 +353,7 @@ which win over it, take back what the CLI would run itself, outside the sandbox 
   own environment. `CLAUDE_CODE_OAUTH_TOKEN` always gets an empty one: commands can read the settings of the run.
 
 A file that is not JSON, has an `env` that is no object or is larger than 1 MiB, fails the Attempt before the CLI starts, because the CLI may still read something in it.
+These are the settings that were tried ([with the real CLI](#seen-with-the-real-cli)); another one that names a program was not.
 With the sandbox off all of it applies: a command has the operator's access anyway.
 
 ### Paths of your own: `denyRead`
