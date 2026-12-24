@@ -4,7 +4,7 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  * sandbox, and returns what it changed as one commit.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -13,7 +13,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { checkCeilings, accountDirectory, clip, finalResult, FINAL_RESULT_SCHEMA, gitMounts, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, removeDirectory, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { checkCeilings, accountDirectory, clip, finalResult, FINAL_RESULT_SCHEMA, gitMounts, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -456,22 +456,13 @@ function argvFor(command: string, model: string | undefined, settingsFile: strin
     '{"mcpServers":{}}',
     '--json-schema',
     produces === 'text' ? TEXT_FINAL_RESULT_SCHEMA : FINAL_RESULT_SCHEMA,
+    // The built-in tools a Worker is offered, so that one a later CLI adds is not. `Task` is the subagent tool, whose calls show as `Agent`.
+    // One value, with a flag after it: the CLI reads every value up to the next flag as a tool.
+    '--tools',
+    'Bash,Read,Edit,Write,Skill,Task',
+    // Compound commands were refused without it.
     '--allowedTools',
     'Bash',
-    '--disallowedTools',
-    'AskUserQuestion',
-    'WebFetch',
-    'WebSearch',
-    'Monitor',
-    // Tools that act outside the machine or outlive the Attempt.
-    'CronCreate',
-    'CronDelete',
-    'CronList',
-    'RemoteTrigger',
-    'PublishPlugin',
-    'SavePlugin',
-    'ShareOnboardingGuide',
-    'PushNotification',
   ]
 }
 
@@ -538,15 +529,21 @@ const QUOTA_TIMEOUT_MS = 60_000
 
 /**
  * Asks an Account how much quota is used: one small run of the CLI at the economy model, in an empty directory of its own.
- * It never throws; what it cannot read is `{}`.
+ * It never throws; what it cannot read is `{}`. A root that is refused is said on the Host's stderr.
  */
 async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: Unavailable }> {
   let dir: string | undefined
   try {
     const signed = await signIn(deps, account)
     if ('signedOut' in signed) return { unavailable: 'signed-out' }
-    mkdirSync(config.root, { recursive: true, mode: 0o700 })
-    dir = mkdtempSync(join(realpathSync(config.root), 'quota-'))
+    let root: string
+    try {
+      root = openRoot(config.root)
+    } catch (error) {
+      process.stderr.write(`claude-code: the quota of ${account.ref} was not read: ${(error as Error).message}\n`)
+      return {}
+    }
+    dir = mkdtempSync(join(root, 'quota-'))
     const model = account.models.economy ?? account.models.standard ?? config.model
     const started = Date.now()
     const handle = spawn(deps.subprocess, {
@@ -681,12 +678,12 @@ async function turnOf(
     if (parsed.noResult) return { ...kept, failure: clip(`${config.command} ${exited ? status : 'printed no result event'}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
     if (parsed.message.startsWith('invalid structured final result:')) return { ...kept, failure: parsed.message }
     if (parsed.blocked) return { ...kept, completed: !exited, failure: clip(parsed.message) }
-    // The HTTP status the CLI reports says it first; its words are read only where it gives none.
+    // The HTTP status the CLI reports says it first. Its words for a connection that failed are read only where it gives none.
     // A 5xx (529 is Anthropic's "overloaded") is the service's: the Account and the Task are not at fault.
     if (parsed.apiStatus !== undefined && parsed.apiStatus >= 500) return { ...kept, unavailable: 'overloaded', failure: clip(`the Claude API is overloaded or down: ${parsed.message}`) }
-    const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message)
-    // Out of quota or signed out is about the login, not the Task: the controller may ask another Worker.
-    const unavailable = kind === 'quota' || kind === 'signed-out' ? { unavailable: kind } : {}
+    const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message, parsed.apiStatus === undefined ? 'claude' : undefined)
+    // None of these is about the Task: the controller may ask another Worker.
+    const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' ? { unavailable: kind } : {}
     return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'claude')}: ${parsed.message}` : parsed.message) }
   }
   if (exited) return { ...kept, failure: clip(`${config.command} ${status}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }

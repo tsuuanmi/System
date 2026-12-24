@@ -5,9 +5,10 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { ApiError, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
@@ -91,8 +92,9 @@ test('the command prints its address on 127.0.0.1 and answers the page and the v
   assert.deepEqual(view.running.map((work: any) => [work.id, work.workers]), [[RUNNING, ['claude-code/1']]])
   assert.deepEqual(view.accounts.map((account: any) => account.ref), ['claude-code/1', 'codex/1', 'gemini-website/2'])
 
-  // Bound to every address, it would answer on another address of the loopback too.
-  await assert.rejects(new Promise((resolve, reject) => connect({ host: '127.0.0.2', port }).on('connect', resolve).on('error', reject)))
+  // Bound to every address, it would answer on another one of this machine too. The loopback of macOS has only the first.
+  const another = process.platform === 'darwin' ? Object.values(networkInterfaces()).flat().find((one) => one?.family === 'IPv4' && !one.internal)?.address : '127.0.0.2'
+  if (another) await assert.rejects(new Promise((resolve, reject) => connect({ host: another, port }).on('connect', resolve).on('error', reject)))
 })
 
 /** A temporary directory with a names file that does not exist yet. */
@@ -521,13 +523,15 @@ test('a Host whose further pages of work.list never answer, or fail, still gives
     const open = (): Session => ({
       ask: async (name, params) => {
         if (name === 'work.list' && (params as { after?: string }).after !== undefined) return further()
+        // Slow, and beside the pages: after them it would not be in within the read.
+        if (name === 'work.show') await sleep(3_300)
         return perform(standIn({ 'work.list': older(PAGED), status: () => status((answer) => { answer.ended.submitted.failed = 5; answer.ended.schedules.failed = 0 }) }), name, params as never)
       },
       close: async () => {},
     })
-    const view = await read(open(), 1_500)
-    assert.deepEqual([view.failures.rows.map((row) => row.id), view.failures.left.failed, view.tasks.length], [[ID(31), ID(4)], 3, 1])
-    assert.ok(view.unknown.some((line) => /^work\.list, further pages: (they were not in within 0\.5 s|gone)$/.test(line)), view.unknown.join())
+    const view = await read(open(), 4_500)
+    assert.deepEqual([view.failures.rows.map((row) => row.id), view.failures.left.failed, view.tasks.length, view.running[0]!.step], [[ID(31), ID(4)], 3, 1, 'implement'])
+    assert.ok(view.unknown.some((line) => /^work\.list, further pages: (they were not in within 1\.5 s|gone)$/.test(line)), view.unknown.join())
   }
 })
 

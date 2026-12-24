@@ -13,6 +13,7 @@ that enable them; this page does not repeat them.
 | [`api`](api/README.md) | The client contract: one table of typed operations, their errors and receipts, with no fixed transport. A client's identity claim is not proof of authority. | None; a contract library. |
 | [`artifacts`](artifacts/README.md) | Immutable Artifact identity, content and provenance. An ID grants no read or export permission. | `artifacts`, which provides the store. Fixed wiring, not a choice. |
 | [`cli`](cli/README.md) | The command-line route to a Host, generated from the table of `api`. | None; a client. |
+| [`evolution`](evolution/README.md) | Carrying one finding through its check, change, review and repairs as one run, within the grant of the findings loop. It chooses no finding and merges nothing. | `evolution`, which submits through `work`; off until the operator sets `on: true`. |
 | [`gate`](gate/README.md) | Saying whether a pull request into `dev` meets the merge rule. One command that merges nothing, run by a Coordinator and by the merge command of `ui`. | None; a client. |
 | [`git`](git/README.md) | Exact Git identity, snapshots and isolated worktrees. A worktree is not a Sandbox and grants no merge or publication authority. | None; a library. |
 | [`host`](host/README.md) | Host lifecycle (readiness, serving, shutdown), the composition root, the readiness report, and the install and its update. It keeps no second Work ledger. | None; it loads the Profile. |
@@ -40,6 +41,7 @@ someone else. The last column is the part System writes itself.
 | `api` | [zod](https://zod.dev) for schemas, validation and JSON Schema; JSON-RPC 2.0 over a Unix socket of `node:net` | The operation table and its error codes |
 | `artifacts` | DSH attachments for content-addressed bytes and the DSH storage domain for records, both on SQLite; SHA-256 of `node:crypto` | The identity of an Artifact and its occurrences |
 | `cli` | The operation table of `api`; zod's JSON Schema for flags and help | A flag reader. No command-line framework |
+| `evolution` | Cordis lifecycle; the DSH storage domain for the runs; the Work service and its Workflows; the merge rule of `gate`; `git` and the `gh` command; zod | The order of the steps, the limits of the findings loop and when a run stops. No engine for Workflows of Workflows |
 | `gate` | The operations of `api`; `git` and its `merge-tree`; the `gh` reader of `reports`; `yaml`; zod | What of the merge rule is read from the change, the reviews and the checks |
 | `git` | The `git` executable | A safe way to call it, and five operations |
 | `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox | The Profile, the launcher, the readiness report, the locks and the install with its update |
@@ -72,6 +74,7 @@ name with a path only that entry. The general rule of dependency direction is in
 | 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement; `api`, `git`, `artifacts` |
 | 2. Results of research | `research` | `work` for the records; `api`, `git`, `artifacts` |
 | 2. Declared submission | `schedule` | `work` for admission and status; `api`, `git`, `artifacts` |
+| 2. A finding carried through Workflows | `evolution` | `work` for admission, status and publication; `gate/rule` and `gate/changes` for the merge rule, which load no client; `api`, `git`, `artifacts` |
 | 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the rows of layer 2 and the `ui` row in the Profile and imports none of their code |
 | Clients, outside the Host | `mcp`, `cli`, `reports`, `ui` | `api`; they reach a Host through its socket, `ui` also through `mcp` run as a command |
 | A client that reads a change | `gate` | `api`, `git` and the GitHub reader, `reports/github` |
@@ -102,6 +105,7 @@ stored, as a schema that is checked at run time.
 | `research` | `ctx.research` (`ResearchService`) for the Host; the stored results, marks, findings and insights; the row's config | `research/src/index.ts`, as zod schemas, and the [README](research/README.md#settings) |
 | `work` | `ctx.work` (`WorkService`) for the Host; `Worker` and `Checker` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema; `textStepContent` (the lines of a text step's prompt, shared by the `runtime` and `website` prompts) is in `work/src/step-text.ts`, exported as `@system/work/step-text` |
 | `runtime` | The `claude-code` and `codex` rows and their config; it implements `Worker` | `ClaudeCodeConfig`, `CodexConfig` and the [README](runtime/README.md#the-row) |
+| `evolution` | `ctx.evolution` (`EvolutionService`) for the Host; the stored run; the row's config | `evolution/src/index.ts` and `runSchema` in `evolution/src/run.ts`, as zod schemas, and the [README](evolution/README.md) |
 | `verification` | The `checks` row and its config implement `Checker`; `verifiers` has no config and registers the citation and engineering `Worker`s | `ChecksConfig` and the [README](verification/README.md#checks-config) |
 | `website` | The five website rows and their config; it implements `Worker` | `GeminiConfig`, `ChatgptConfig`, `DeepseekConfig`, `KimiConfig`, `MuseConfig` and the [README](website/README.md#the-rows) |
 | `host` | The Profile, the launcher's commands and exit statuses, the readiness report, the install in the Host home | `host/cordis.yml` and the [README](host/README.md#use) |
@@ -140,7 +144,7 @@ the table above.
   `kimi-website` and `muse-website` are built, each with no Worker until an
   Account is listed, with session isolation and readback tested under
   [ADR-0006](../docs/decisions/ADR-0006-replaceable-worker-runtimes.md); a browser
-  transport comes later. [RES-0013](../docs/research/RES-0013-website-workers.md)
+  transport is [optional, not planned](website/README.md#direct-protocol-and-browser-automation). [RES-0013](../docs/research/RES-0013-website-workers.md)
   gives the `website` package's qualification: a TypeScript port of AGX's MIT
   protocol code, no Python at run time, retaining source, revision and license.
   A scheduled probe of the real site is still required before unattended use.

@@ -50,6 +50,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
 | Workflow definitions | Versioned YAML files, validated before `work` pins them; eight bundled: `development`, `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
 | Research results and cleaning | [`research`](../../packages/research/README.md), the `research` row | Keeps the fields and marks of research results beside the Works and the findings and insights sorted from them, and removes raw text by the operator's limits. The Work Ledger and the final texts stay the evidence. |
+| A finding carried to a draft pull request | [`evolution`](../../packages/evolution/README.md), the `evolution` row | Submits `investigate`, `development` and `review` Works for a finding a client started, within the grant of [ADR-0003](../decisions/ADR-0003-host-and-caller.md#the-findings-loop). Off by default. It chooses no finding, grants no Approval and merges nothing; the steps of a run are read from its Works, not from a second ledger. |
 | Scheduled submission | [`schedule`](../../packages/schedule/README.md), the `schedule` row | The Host fires declared Schedules through Work admission, asks systemd for the next calendar elapse, catches up once and retries a failed Question once. No planner, queue or ledger is added. |
 
 ## Who may grant an Approval
@@ -144,7 +145,9 @@ only when all five are in the Check and the [condition](#full-checks-condition) 
 
 Two things stay outside it, because their answer for one commit can change: `docs.py impact`, a CI
 job that reads the pull request's body and base, and the upgrade rehearsal with real Accounts, a
-[step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit).
+[step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit). The
+[tests on macOS](../../.agents/project.md#the-run-on-macos) stay outside it too, because GitHub does not
+always have a macOS runner: they run once a day and before a release, and hold no pull request.
 
 <a id="full-checks-condition"></a>The condition of the full set of Checks is that all three hold:
 

@@ -28,11 +28,11 @@ release beside the Host, so a new release brings its new page. The
 | `approve.repository` | `owner/name`: where the buttons stand. |
 | `approve.checkout` | The full path of the checkout that [`bin/approve.ts`](#merge-what-the-operator-approved) acts in; its `origin` is to name the same repository. |
 
-Without `port`, `allow`, `serve` and `approve` the row starts nothing. Else it needs `allow`, and `port` or
-`serve`; with `approve` it needs `serve`. A config that does not fit, or has a setting the row does
-not know, is wrong: the reason is given without the values, a Host does not boot with it, and a running Host that reads it from
-`cordis.patch.yml` keeps the page it has and says the reason in `host.status`. A change that fits
-is applied by the running Host.
+Without `port`, `allow`, `serve` and `approve` the row starts nothing. Else it needs `allow`, and
+`port` or `serve`; with `approve` it needs `serve`. A config that does not fit, or has a setting the
+row does not know, is wrong: the reason is given without the values, a Host does not boot with it,
+and a running Host that reads it from `cordis.patch.yml` keeps the page it has and says the reason in
+`host.status`. A change that fits is applied by the running Host.
 
 The page starts when the Host serves. `host check`, also the one an update makes of a new release,
 checks the config and starts nothing. The page is a process of its own, run by the Host's Node, so
@@ -91,7 +91,8 @@ program that is not there, leaves the page running: it is started again after 10
 log says `ui: the address is not served, …` as often as it says that of the page, with the login
 and every email left out. One that still runs after 2 seconds is logged as
 `ui: the address is served on port …`, followed by what it printed: read it, since a command that
-waits for something, and serves nothing yet, is logged so too. Its environment is `HOME` and
+waits for something, and serves nothing yet, is logged so too, and one that ends by itself later than
+that is logged both ways each time. Its environment is `HOME` and
 `PATH` alone.
 
 ## Run it
@@ -362,15 +363,15 @@ commit into `dev`; `approve.ts` reads CI and the reviews again right before.
 A read takes seconds to minutes and a merge can take over ten, so neither waits on a
 request of the browser: the server starts it, keeps its state in memory, and the open
 dialog asks for it every 3 seconds while it goes on. Closing the page or losing the
-connection stops nothing, and "Review" again shows where it is. One merge runs at a time,
-and two presses for it, also from two devices, start one. The server passes a merge on only
-for a number and head that a read since its start answered with `merge` or `ask` within the
-last 30 minutes, and never sends one again by itself. A read may take 11 minutes and a merge
-35; the command is then ended with its process group (SIGTERM, and 2 seconds later
-SIGKILL), as when the server gets SIGTERM, SIGINT or SIGHUP, or ends on an error of its
-listening socket. A command that cannot be started, also for want of file descriptors, is
-told as one that did not start. Over SSH that ends `ssh`
-here, not what already runs on the Host's machine.
+connection stops nothing, and "Review" again shows where it is while the pull request is in
+the list. One merge runs at a time, and two presses for it, also from two devices, start one.
+The server passes a merge on only for a number and head that a read since its start
+answered with `merge` or `ask` within the last 30 minutes, and never sends one again by
+itself. A read may take 11 minutes and a merge 35; the command is then ended with its
+process group (SIGTERM, and 2 seconds later SIGKILL), as when the server gets SIGTERM,
+SIGINT or SIGHUP, or ends on an error of its listening socket. A command that cannot be
+started, also for want of file descriptors, is told as one that did not start. Over SSH
+that ends `ssh` here, not what already runs on the Host's machine.
 
 The dialog then names the commit and the time its merge ended, and says what the command
 answered: merged; merged but the record failed; not
@@ -398,10 +399,16 @@ over the socket or the guarded port, the page's own `Origin` and the token of th
 Another user of the machine who listens on a port after the page can serve a page of the same
 origin, whose script, or service worker, lives on when the real page is back, takes its token and
 merges. So the row approves only with [`serve`](#the-address-of-the-row), and a page run by hand
-only over a socket. With `serve` this is left: the moment between the end of the page and the end of
-the command, and the two cases in which [the command stays](#the-address-of-the-row), a kill of its
-guard and the Host together and a program that leaves the group. `serve` does nothing to a proxy of
-your own to the same port, such as one made with `--bg`: turn it off.
+only over a socket. With `serve` this is left:
+
+- the moment between the end of the page and the end of the `tailscale serve` that serves it, and the
+  two cases in which [that one stays](#the-address-of-the-row): a kill of its guard and the Host
+  together, and a program that leaves the group;
+- a proxy of your own that still serves the same address, such as one made with `--bg`: the page runs
+  behind it with the button, and the log says that the address is not served. Turn it off;
+- a script that somebody left in a browser earlier, while the same address (its name and port) was
+  served by such a proxy. Turning the proxy off does not take it away: give `serve.https` a port that
+  no proxy of yours ever served, or clear the data of that address in each browser that opened it.
 
 Past the page:
 
@@ -522,20 +529,32 @@ shows that part, and the address bar is not part of the page.
   Schedule.
 - The reason of a failure that the answers do not hold reads "The reason was not read."
 - Health lists the failed Works of the period and those whose result was not published: those
-  of `work.list` that began in it, and those `status` names. Each row has the title, the
+  of `work.list` that began in it, and those `status` names, save that a Work named only in a
+  group of reasons and held by no page is counted as not listed, not listed. Each row has the
+  title (that of `work.list` where a page holds the Work: `status` may cut its own), the
   Project, the reason, when it began (when it ended, where no page of the list holds it) and
-  what became of the same work later: "succeeded later", "running again", "failed again" or
-  nothing. The same work is a Work with the same Project, Workflow and title, and later is one
-  admitted after it; a Work without a title is the same as none. Several failed Works of the
-  same work are one row that says how often, and "failed again" is what such a row says where
-  none succeeded or runs since. Rows without a later success come first, under "Not succeeded
-  since"; where `work.list` was not read, there are no such headings. It shows 20 rows and a
-  button for the rest, and says how many failed and unpublished Works of the counts of `status`
-  it does not list, such as one that began before the period and that `status` does not name.
+  what became of the same work later: "succeeded later", "running again" or nothing. The same
+  work is a Work with the same Project, Workflow and title, and later is one admitted after it;
+  a Work without a title is the same as none. Several failed Works of the same work are one row
+  that says how often, and its unpublished Works are another. Of a Work that no page holds,
+  nothing is said of what came after it, and it is a row of its own. A success that is known as
+  unpublished does not count; while `status` counts unpublished Works that the list does not
+  have, no success does, since it may be one of them. One whose last publication attempt failed
+  before the period is in no count of `status`, and counts as a success.
+- Rows without a later success come first, under "Not succeeded since"; those of which that
+  is not known stand under "Not known whether succeeded since", and the others under
+  "Succeeded later". Where `work.list` was not read, there are no such headings. Health shows
+  20 rows and a button for the rest, and says how many failed and unpublished Works of the
+  counts of `status` it does not list, such as one that began before the period and that
+  `status` does not name. A failed Work that ran when `status` was read, or began after, is
+  listed and stands for none of its counts; where `status` leaves running Works out, one of
+  those that failed before its page was read may stand for one that is not listed.
 - A press on a row opens a [dialog](#the-dialog-of-a-task) with its Works, read then, the pressed one
   unfolded. A pull request that a Work published to is a link.
 - Home's line of failed Works leads to Health and says how many of them have not succeeded
-  since: "at least" so many where some are not listed, and nothing where that leaves it open.
+  since, never more than the count of `status`: "at least" so many where some are not listed,
+  it is not known of some or `status` leaves running Works out, and nothing where that leaves
+  it open.
 - What could not be read is said to be not known, not to be none: the schedules when
   `host.status` failed, the open pull requests of a repository, and the task lists, also
   beside the tasks that Tasks does show.

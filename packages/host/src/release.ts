@@ -41,7 +41,7 @@ export function unitLauncher(home: string, root: string, own: string): string {
   return inRelease(home, root) ? join(home, 'current', 'packages', 'host', 'bin', 'host.ts') : own
 }
 
-const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
+export const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 
 /** The text of `bin/system`: it runs the bin of the release `current` names.
  * Contract between releases: updaters of earlier and later releases call this export with (home, node).

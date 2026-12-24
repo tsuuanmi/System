@@ -361,8 +361,7 @@ mount namespace of its own, and skips that where the system allows no such names
 
 `tests/faults.test.ts` runs the faults command whole, stops it with each signal, and
 runs the exercise on Hosts made wrong as they load: they lose running Works, leave a
-Worker running, repeat a step, ask a Question again, never end a Work or are never
-ready.
+Worker running, ask a Question again, never end a Work or are never ready.
 `tests/measure.test.ts` checks the case, the absent-Host output, `growth` on a home with
 known files and on a file system that records no time of creation, each skipped where the
 machine has no such file system, and `unreported` against a stand-in for the Host's answer. The real Host

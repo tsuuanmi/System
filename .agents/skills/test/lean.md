@@ -1,15 +1,14 @@
----
-name: lean
-description: Use in this repository before adding or changing a test, and before calling a change done. It decides which tests a change needs, which existing test to extend instead of adding one, and what to delete - tests that repeat another, and files and logic nothing uses.
----
-
 # Lean
+
+Read this before adding or changing a test, and before calling a change done. It decides
+which tests a change needs, which existing test to extend instead of adding one, and what to
+delete: tests that repeat another, and files and logic nothing uses.
 
 A test earns its place by being the one test that goes **red** for some way the
 behaviour can break. A file, an export or a branch earns its place by having a
 caller. The rest is **surplus**, and surplus is deleted in the same change.
 
-How a test is written and seen red is the [`test`](../test/SKILL.md) skill. This skill decides which
+How a test is written and seen red is [the skill itself](SKILL.md). This file decides which
 tests exist, and [`verify`](../verify/SKILL.md) decides what a claim of done needs.
 
 ## 1. List the behaviours

@@ -53,8 +53,8 @@ async function until<T>(what: () => T | undefined | false | Promise<T | undefine
 }
 const alive = (pid: number) => {
   try {
-    // A process that ended and was not collected still takes a signal.
-    return !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, 'utf8'))
+    // On Linux a process that ended and was not collected still takes a signal.
+    return process.platform === 'linux' ? !/^\d+ \(.*\) Z/s.test(readFileSync(`/proc/${pid}/stat`, 'utf8')) : process.kill(pid, 0)
   } catch {
     return false
   }
@@ -169,17 +169,25 @@ test('on a port of Linux with a login to allow, a read and then a merge go throu
   assert.equal(stand.asked().length, 2)
 })
 
-test('without --approve there is no token and every request of the button is refused; so on a port without the guard', { timeout: 60_000 }, async (t) => {
+test('without --approve or a login to allow there is no token and every request of the button is refused; so on a port without the guard', { timeout: 60_000 }, async (t) => {
   const stand = standIn(t)
   const body = JSON.stringify({ do: 'read', number: 41 })
   const open = () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} })
   const path = join(stand.dir, 'ui.sock')
   const plain = createUi({ open, allow: LOGIN, names: join(stand.dir, 'names.json') })
   await listenOn(plain, path)
-  t.after(() => void plain.close())
-  assert.equal((await over(path, '/view.json', READER)).body.approve, undefined)
-  assert.equal((await over(path, '/approve', WRITER, 'POST', body)).status, 405)
-  assert.equal((await over(path, '/approve?number=41', READER)).status, 404)
+  const anybody = createUi({ open, approve: approvals(stand.setup) })
+  const loose = join(stand.dir, 'any.sock')
+  await listenOn(anybody, loose)
+  t.after(() => { plain.close(); anybody.close() })
+  // Without a login to allow, the page is given to whoever is on this machine.
+  const local = { 'X-Forwarded-Host': 'localhost', Origin: 'https://localhost', 'content-type': 'application/json' }
+  for (const [one, reader, writer] of [[path, READER, WRITER], [loose, { Host: 'localhost' }, { Host: 'localhost', ...local }]] as const) {
+    const view = await over(one, '/view.json', reader)
+    assert.deepEqual([view.status, view.body.approve], [200, undefined])
+    assert.equal((await over(one, '/approve', writer, 'POST', body)).status, 405)
+    assert.equal((await over(one, '/approve?number=41', reader)).status, 404)
+  }
 
   // Another system than Linux has no guard, and without a login to allow there is none either.
   for (const [options, login] of [[{ platform: 'darwin' }, true], [{ allow: undefined }, false]] as const) {
@@ -343,7 +351,11 @@ test('each answer of the command, and each way to have none, is kept as what is 
   assert.deepEqual(await read({ out: line({ ok: false, reason: 'gh failed' }), status: 1 }), { failed: 'gh failed' })
   assert.deepEqual(await read({ out: 'hello' }), { failed: 'the command\'s answer is not the one JSON line that was expected' })
   assert.deepEqual(await read({ err: 'Permission\ndenied\n', status: 255 }), { failed: 'the command ended without an answer (status 255): Permission denied' })
-  assert.deepEqual(await read(readAnswer('merge', 7)), { failed: 'the command\'s answer is not one to this read' })
+  // Another number, a head that is no whole commit, and reasons that are no list of texts.
+  const good = readAnswer('merge').out
+  for (const part of [readAnswer('merge', 7), ...[HEAD.slice(1), `${HEAD}a`, 'g'.repeat(40)].map((head) => ({ out: good.replace(HEAD, head) })), { out: good.replace('"met: all"', '1') }]) {
+    assert.deepEqual(await read(part), { failed: 'the command\'s answer is not one to this read' })
+  }
 
   const told = { ok: false, number: 41, head: HEAD, merged: false, reason: 'the gate answers not-yet', answer: 'not-yet', reasons: ['missing: x'] }
   assert.deepEqual(await merge({ out: line(told), status: 1 }), { ok: false, merged: false, reason: told.reason, answer: 'not-yet', reasons: told.reasons })

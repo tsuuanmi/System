@@ -14,6 +14,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { acquireLock } from './lock.ts'
+import { quote } from './release.ts'
 
 /** No backup was made and every older one is as it was; the message says why. */
 export class BackupFailed extends Error {}
@@ -262,14 +263,28 @@ function check(directory: string): { works: number; artifacts: number } {
   }
 }
 
-/** The complete backups this command made of `home` in `to`, oldest first. */
+/** How a disk answers what it cannot do. */
+const REFUSED = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS'])
+const unfit = (path: string) => `the disk of ${path} does not keep the modes and links of a backup: name a directory on another disk with --to, such as one with ext4 or APFS`
+
+/** Refuses the destination `path` when another user may write in it: they could put a directory there that passes for a backup. */
+function closedToOthers(path: string): void {
+  const { uid, mode } = statSync(path)
+  if (uid !== process.geteuid!()) throw new BackupFailed(`${path} belongs to another user: make a directory of your own with mkdir -m 700 and name it with --to`)
+  if (mode & 0o022) throw new BackupFailed(`${path} may be written by other users: close it with chmod go-w ${quote(path)}; where that changes nothing, its disk keeps no modes: name a directory on another disk with --to`)
+}
+
+/** The complete backups this command made of `home` in `to`, oldest first: directories of this user that hold a store and the whole manifest. */
 function complete(to: string, home: string): string[] {
   return readdirSync(to, { withFileTypes: true })
     .filter((entry) => {
+      const path = join(to, entry.name)
       if (!entry.isDirectory() || !NAMED.test(entry.name)) return false
       try {
-        const manifest = JSON.parse(readFileSync(join(to, entry.name, MANIFEST), 'utf8')) as { made?: unknown; home?: unknown }
-        return manifest.made === MADE_BY && manifest.home === home
+        if (lstatSync(path).uid !== process.geteuid!()) return false
+        const manifest = JSON.parse(readFileSync(join(path, MANIFEST), 'utf8')) as Record<string, unknown>
+        return manifest.made === MADE_BY && manifest.home === home && typeof manifest.at === 'string' &&
+          ['works', 'artifacts', 'bytes'].every((count) => typeof manifest[count] === 'number') && lstatSync(join(path, STORE)).isFile()
       } catch {
         return false
       }
@@ -278,24 +293,38 @@ function complete(to: string, home: string): string[] {
     .sort()
 }
 
+/** Do `removal`, which takes `path` away, or say why it could not: what stays costs no run its copy. */
+function orSay(path: string, removal: () => void, say: (line: string) => void): boolean {
+  try {
+    removal()
+    return true
+  } catch (error) {
+    say(`could not remove ${path}: ${(error as Error).message}`)
+    return false
+  }
+}
+
 /**
  * Back up the Host home `home` into a new directory of `to`, and keep the newest `keep` complete backups of it there.
+ * `say` gets a line for each older backup and leftover that cannot be removed.
  * Rejects with LockHeld when a backup of this home, or into this destination, is running, or a cleaning of this home.
  */
-export async function backupHome({ home, to = `${home}-backups`, keep }: { home: string; to?: string; keep: number }): Promise<Report> {
+export async function backupHome({ home, to = `${home}-backups`, keep, say }: { home: string; to?: string; keep: number; say: (line: string) => void }): Promise<Report> {
   if (!existsSync(join(home, STORE))) throw new BackupFailed(`there is no ${STORE} in ${home}: no Host has served this home`)
   const source = realpathSync(home)
   const destination = resolve(to)
   const target = realPath(destination)
   if (within(source, target)) throw new BackupFailed(`${destination} is inside the Host home, and a backup writes nothing there`)
   if (within(target, source)) throw new BackupFailed(`${destination} contains the Host home: name a directory beside it`)
+  const remove = (path: string) => orSay(path, () => rmSync(path, { recursive: true, force: true }), say)
   const locks = [await acquireLock(source, 'Host backup')]
   try {
     mkdirSync(destination, { recursive: true, mode: 0o700 })
+    closedToOthers(destination)
     // Another home's backup into this destination must not take this one's partial copy for a leftover.
     locks.push(await acquireLock(destination, 'Host backup'))
     // What a killed run left.
-    for (const name of readdirSync(destination)) if (name.startsWith(PARTIAL) && NAMED.test(name.slice(PARTIAL.length))) rmSync(join(destination, name), { recursive: true, force: true })
+    for (const name of readdirSync(destination)) if (name.startsWith(PARTIAL) && NAMED.test(name.slice(PARTIAL.length))) remove(join(destination, name))
 
     const at = new Date().toISOString()
     const name = at.replaceAll(':', '-')
@@ -305,6 +334,8 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
     let report: Report
     mkdirSync(partial, { mode: 0o700 })
     try {
+      // On a disk without modes every account could read the copy.
+      if (statSync(partial).mode & 0o077) throw new BackupFailed(unfit(destination))
       const excluded = [realpathSync(destination)]
       const logins: Logins = { paths: new Set(), files: new Map(), births: new Set() }
       const look = () => {
@@ -341,7 +372,9 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
       renameSync(partial, path)
       flush(destination)
     } catch (error) {
-      rmSync(partial, { recursive: true, force: true })
+      remove(partial)
+      const { code = '', syscall = '' } = error as NodeJS.ErrnoException
+      if (REFUSED.has(code) && ['chmod', 'link', 'symlink'].includes(syscall)) throw new BackupFailed(unfit(destination))
       throw error
     }
 
@@ -349,8 +382,7 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
     for (const old of older.slice(0, Math.max(0, older.length - (keep - 1)))) {
       // Renamed first: a removal that is killed halfway leaves nothing that looks complete.
       const doomed = join(destination, `${PARTIAL}${old}`)
-      renameSync(join(destination, old), doomed)
-      rmSync(doomed, { recursive: true, force: true })
+      if (orSay(join(destination, old), () => renameSync(join(destination, old), doomed), say)) remove(doomed)
     }
     return report
   } finally {

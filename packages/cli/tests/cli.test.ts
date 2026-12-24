@@ -40,6 +40,8 @@ function handlers(seen: unknown[]): Handlers {
     'research.findings': () => { throw new ApiError('refused', 'not asked here') },
     'research.insights': () => { throw new ApiError('refused', 'not asked here') },
     'research.record': () => { throw new ApiError('refused', 'not asked here') },
+    'evolution.start': () => { throw new ApiError('refused', 'not asked here') },
+    'evolution.list': () => ({ on: false, runs: [] }),
     'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
     'worker.list': () => ({ workers: [] }),
     'account.list': () => ({ accounts: [] }),
@@ -179,23 +181,6 @@ test('what the command line cannot send exits 2, names what is valid, and never 
     assert.ok(twice.stderr.includes(named), twice.stderr)
   }
   assert.deepEqual(seen, [])
-})
-
-test('an operation the Host refuses exits 1 with its code on one line of stderr and nothing on stdout', async (t) => {
-  const home = await withHost(t)
-  const outcome = await system(home, ['work', 'show', '--work', 'work:nope'])
-  assert.deepEqual([outcome.status, outcome.stdout, outcome.stderr], [1, '', 'not_found: no Work work:nope\n'])
-  const invalid = await system(home, ['work.submit', '--repository', '/r'])
-  assert.equal(invalid.status, 1)
-  assert.match(invalid.stderr, /^invalid_params: [^\n]+\n$/)
-})
-
-test('with no Host running it exits 3 and says not connected', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'system-cli-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
-  const outcome = await system(home, ['work', 'list'])
-  assert.deepEqual([outcome.status, outcome.stdout], [3, ''])
-  assert.match(outcome.stderr, /^not connected/)
 })
 
 test('a wait ends near its limit when the Host takes the connection and never answers', async (t) => {

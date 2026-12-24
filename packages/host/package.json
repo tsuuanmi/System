@@ -22,6 +22,7 @@
     "@deepseek-ai/node-addon-system": "catalog:",
     "@system/api": "workspace:*",
     "@system/artifacts": "workspace:*",
+    "@system/evolution": "workspace:*",
     "@system/git": "workspace:*",
     "@system/research": "workspace:*",
     "@system/runtime": "workspace:*",

@@ -15,8 +15,9 @@ import { join } from 'node:path'
 import type { Approvals } from './approve-button.ts'
 import { readNames, writeLabel } from './names.ts'
 import { ownConnections } from './peer.ts'
-import { read, readWorks, type Session } from './read.ts'
+import { read, type Session } from './read.ts'
 import type { View } from './view.ts'
+import { readWorks } from './read.ts'
 
 export interface Options {
   /** A new route to the Host, for one read. */
