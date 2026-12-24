@@ -218,17 +218,23 @@ shows that part, and the address bar is not part of the page.
   Project (on Home) and how long ago it was asked. Its detail, as that of any item, is folded
   under "Show the note": what follows an empty line, and, right below the item, the indented lines from the
   first that begins a list or follows a line ending a sentence. A line goes with the text
-  above while the question or a `Recommend:` of the item is still to come.
+  above while the question or a `Recommend:` of the item is still to come. A line that begins
+  with a small letter begins no detail unless it begins a list. A numbered line begins a list
+  where the line above ends a sentence or with ":", or where it is 1 and a 2 follows.
 - An item in another form shows its first sentence, at most 160 characters, and folds the
   rest under "Show the note"; an opened fold stays open over a read. It says how long ago
   it was asked when it begins with a date and time as above, else when its notes changed.
+- A question in prose before a list is shown when its paragraph, the last one before the
+  list, ends with "?" and the list begins with a numbered entry without a date and time as
+  above: the paragraph is the question, and the numbered entries from there up to the first one
+  that is not numbered, or has a date and time, stand unfolded under it.
 - An item begins with `-`, `*` or a number of at most three digits with `.` or `)`. In the first
   sentence of a note, a dot after a number or an abbreviation such as "e.g." ends no sentence
   where the paragraph goes on, nor does "no." before a number.
 - Items with a time stand first, the newest first over all Projects, then the others. What
-  stands before the first item of a list is not shown, nor are backticks, the `**`, the `#`
-  of a heading below `##` and the boxes `[ ]` of Markdown; a `**` beside a `/`, as in a path
-  pattern, stays.
+  stands before the first item of a list is not shown, save such a question, nor are backticks,
+  the `**`, the `#` of a heading below `##` and the boxes `[ ]` of Markdown; a `**` beside a
+  `/`, as in a path pattern, stays.
 - The tasks of Tasks and of a Project page have filters for status, Worker ("Nobody" among
   them) and due date, beside the Project filter of Tasks. Each lists only the values that
   occur, and they hold for the board and the table and stay when the page reads again. One
@@ -267,7 +273,8 @@ shows that part, and the address bar is not part of the page.
 - A text without a list is one item. The last item of a text that `status` cut ends with
   "…" where the cut is, and says in its fold that the notes hold more. A recommendation,
   in the form above, that the cut may have reached reads "The recommendation was cut; see the note." and what
-  there is of it is in the fold.
+  there is of it is in the fold. A cut just after a marker adds no item: what stands before it says
+  that the notes hold more, and only where nothing does is there an item "…".
 - A text or an item that is empty, or says only `Nothing.` or `None.`, with or without
   `- `, counts as nothing asked, unless it was cut there.
 - A Project whose notes do not tell has nothing under "Asked of you", and Health names it.

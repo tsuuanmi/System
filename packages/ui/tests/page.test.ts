@@ -191,6 +191,16 @@ test('notes that could not be read are named on Home and their Project page, and
   // Beside a question, the title says that System waits.
   const asked = await page(asking(unread, { project: 'library', text: '- Say when.' }))
   assert.match(text(asked()), /^System waits for you .*Say when\..*The notes of shop could not be read\./)
+  const named = await page(asking({ ...unread, project: '<img src=x>' }))
+  assert.ok(!named().includes('<img'), named())
+  assert.match(text(named()), /The notes of <img src=x> could not be read\./)
+})
+
+test('the options of a question of the notes stand under it unfolded, as text', async () => {
+  const at = await page(asking({ project: 'shop', text: 'Which of these?\n1. Delete <img src=x>.\n2. Keep it.' }))
+  assert.ok(!at().includes('<img'), at())
+  assert.match(at(), /<h3>Which of these\?<\/h3><div class="note">1\. Delete &#60;img src=x&#62;\.\n2\. Keep it\.<\/div>/)
+  assert.doesNotMatch(at(), /<details/)
 })
 
 test('Health says how many failed and unpublished Works it does not list, and None only when there are none', async () => {
