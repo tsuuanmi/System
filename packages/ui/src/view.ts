@@ -62,6 +62,14 @@ export function view(answers: Answers) {
     })
   }
 
+  /** The open pull requests a text names, by number as above or by address. */
+  const linkedIn = (text: string) => {
+    const refs = pullsIn(text)
+    // Not an address that only starts another, such as that of 41 in that of 410.
+    return pulls.filter((pull) => refs.some(({ url }) => url === pull.url) || text.split(pull.url).slice(1).some((after) => !/^[\d…]/.test(after)))
+      .map(({ repository, number }) => ({ repository, number }))
+  }
+
   const tasks = status.todo.items.flatMap(({ project, list }) => (list?.items ?? []).map(({ id, title, when, state, because }) => ({
     project, id, title, when, because,
     column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
@@ -97,7 +105,7 @@ export function view(answers: Answers) {
     projects: [...new Set([...status.todo.items, ...asked.items, ...status.running.items].flatMap(({ project }) => project ?? []))],
     asked: [
       ...asked.items.flatMap(({ project, text, omitted, changedAt, unknown }) =>
-        text !== undefined && !omitted && NOTHING.test(text) ? [] : [{ project, ...askedIn(text), omitted: omitted || undefined, changedAt, unknown }]),
+        text !== undefined && !omitted && NOTHING.test(text) ? [] : [{ project, ...linked(askedIn(text), linkedIn), omitted: omitted || undefined, changedAt, unknown }]),
       ...(asked.unknown === undefined ? [] : [{ project: 'All projects', unknown: asked.unknown }]),
     ],
     askedLeft: asked.omitted,
@@ -130,7 +138,7 @@ export function view(answers: Answers) {
       return { name, title: work?.title, project: work?.project, nextAt, reason, last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
     }),
     results: research.map(({ work, title, project, admittedAt, status, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, evidence, conclusion })),
-    pulls: pulls.map(({ repository: _, ...pull }) => pull),
+    pulls,
     /** What `status` left out of the open pull requests and of the Projects' task lists. */
     pullsLeft: {
       count: status.pullRequests.items.reduce((sum, one) => sum + (one.open?.omitted ?? 0), 0),
@@ -165,6 +173,12 @@ function askedIn(text: string | undefined): { intro?: string; items?: string[] }
   const [before, ...items] = text.split(/^- /m).map((part) => part.trim())
   if (!items.length) return { items: [before!] }
   return { ...(before ? { intro: before } : {}), items }
+}
+
+/** With the pull requests that each item names, what stands before the first counting to it; without, when none does. */
+function linked<T extends { intro?: string; items?: string[] }>(asked: T, linkedIn: (text: string) => { repository: string; number: number }[]) {
+  const found = asked.items?.map((item, i) => linkedIn(i || !asked.intro ? item : `${asked.intro}\n${item}`))
+  return found?.some((one) => one.length) ? { ...asked, linked: found } : asked
 }
 
 function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'status'>['host']): string[] {

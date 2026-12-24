@@ -113,7 +113,7 @@ test('the page gets the Host, the ended Works, the asked, the results and the op
     latest: [{ id: FAILED, title: 'The import skips empty lines', project: 'shop', at: '2026-01-15T06:00:00.000Z', status: 'failed', reason: 'the Check "check" failed on 1a2b3c4' }],
   })
   assert.deepEqual(all.results, [{ id: 'w-0000000000000005', title: 'How do shops round tax?', project: 'shop', at: '2026-01-15T05:00:00.000Z', status: 'succeeded', evidence: 'found', conclusion: 'Once, on the total.' }])
-  assert.deepEqual(all.pulls, [{ number: 41, title: 'A receipt shows the tax', url: 'https://example.com/shop/pull/41', draft: false, checks: 'passed' }])
+  assert.deepEqual(all.pulls, [{ repository: 'example/shop', number: 41, title: 'A receipt shows the tax', url: 'https://example.com/shop/pull/41', draft: false, checks: 'passed' }])
   assert.deepEqual(all.unknown, [])
 })
 
