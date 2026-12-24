@@ -61,9 +61,9 @@ In their language, short enough for one phone screen:
 - what you chose for them, each in a few words;
 - what is left out.
 
-If nothing is open, submit right after it, without waiting for a yes, so that a wrong reading is corrected early; a
-Task that [waits](#before-a-task-is-submitted) is not submitted then, and the reading tells them what it waits for. A
-correction after that is a new Task, because the Task of a Work never changes. Write the
+A Task that [waits](#before-a-task-is-submitted) is not submitted yet, and the reading tells them what it waits for.
+Otherwise, if nothing is open, submit right after the reading, without waiting for a yes, so that a wrong reading is
+corrected early. A correction after that is a new Task, because the Task of a Work never changes. Write the
 correction in `HANDOFF.md` at once, with the Work it holds, so that nobody merges that Work uncorrected. While the first
 Work runs, wait for it. If it opens a pull request, repair that Work (skill `system`, "Prove the result"). If it ends
 without one, or its pull request is already merged or closed, submit the corrected Task.
@@ -120,11 +120,12 @@ No file in common: they may run in parallel. A file in common: join the two into
 they are one whole; otherwise submit the second after the first is merged or closed, or no longer counts, and say in the
 `waiting` field of its item in `TODO.yml` what it waits for.
 
-A repair of an open pull request never waits under this rule, nor does a fix for an integration branch whose Check
+A Task never waits under this rule for the change it repairs or goes on with, a pull request or a branch, nor for
+one that cannot be merged before this Task's change is. Neither does a fix for an integration branch whose Check
 fails, for a Host that stops or loses Works, or for a security fault.
 
-When a shared file is found after both were submitted, both Works go on. The one merged second takes in the integration
-branch, which then holds the first, and is checked again before its merge.
+When a shared file is found after both were submitted, both Works go on. The one merged second is checked together with
+the first before its merge.
 
 ## 7. Keep what was settled
 
