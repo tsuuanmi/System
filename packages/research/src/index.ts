@@ -146,8 +146,10 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     async clean({ delete: remove, limit }) {
       if (remove && !config.delete) throw new ApiError('refused', 'this Host may not remove anything: the operator sets delete: true on the row research first')
       const began = Date.now()
+      const failed = new Map<string, unknown>()
       const answer = ({ views, waiting }: { views: Map<string, Facts['works'][number]>; waiting: number }, all: readonly Chosen[], left: number): Result<'research.clean'> => ({
         allowed: config.delete, removed: remove, rules: counted(all, (id) => endedAt(views.get(id)!)!), waiting, ...(left > 0 ? { left } : {}),
+        ...(failed.size > 0 ? { failed: { artifacts: failed.size, error: String(failed.values().next().value).replace(/^Error: /, '') } } : {}),
       })
       const pick = () => {
         const { works } = work.facts()
@@ -177,10 +179,14 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
         const now = await inTurn(async () => {
           // Chosen again for each part: a mark, a Work or its publication may have changed meanwhile.
           const now = free()
-          const part = now.free.slice(0, Math.min(PART, limit - done.length))
-          for (const [rule, all] of Map.groupBy(part, ({ rule, days }) => `${rule}, kept ${days} days`)) await artifacts.remove(all.map(({ artifact }) => artifact), rule)
-          done.push(...part)
-          return { ...now, left: now.free.length - part.length }
+          const open = now.free.filter(({ artifact }) => !failed.has(artifact.id))
+          const part = open.slice(0, Math.min(PART, limit - done.length))
+          // Also for none: it ends the removals that broke off.
+          const result = await artifacts.remove(part.map(({ artifact, rule, days }) => ({ artifact, rule: `${rule}, kept ${days} days` })))
+          for (const [id, error] of result.failed) failed.set(id, error)
+          const gone = new Set(result.removed)
+          done.push(...part.filter(({ artifact }) => gone.has(artifact.id)))
+          return { ...now, left: open.length - part.length }
         })
         if (now.left === 0 || done.length >= limit || Date.now() - began >= PARTS_MS) return answer(now, done, now.left)
       }

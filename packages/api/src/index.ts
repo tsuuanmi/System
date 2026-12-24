@@ -370,6 +370,8 @@ const cleaning = z.object({
   waiting: count,
   /** Set after a removal that reached its limit: how many Artifacts are left for the next. */
   left: count.optional(),
+  /** The Artifacts that could not be removed, with the first error. The next removal tries them again. */
+  failed: z.object({ artifacts: count, error: z.string() }).strict().optional(),
 }).strict()
 const todoResult = z.object({
   /** The file that was changed. */
@@ -645,7 +647,7 @@ export const operations = {
     result: cleaning,
   }),
   'research.clean': operation({
-    summary: 'Remove the raw text that research.cleanable names. Without delete it removes nothing and gives the same answer. The removal cannot be undone, and is refused until the settings of the Host allow it. Tasks, final results, findings, quotations, reviews, Check outputs and Work records are never removed.',
+    summary: 'Remove the raw text that research.cleanable names. Without delete it removes nothing and gives the same answer. The removal cannot be undone, and is refused until the settings of the Host allow it. Tasks, final results with their quotations, findings, reviews, Check outputs and Work records are never removed.',
     read: false,
     params: z.object({
       delete: z.boolean().default(false).describe('true to remove for good what the answer names; only when the operator asked for it.'),

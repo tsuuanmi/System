@@ -88,7 +88,8 @@ output of Checks, and every record. A result that was never marked keeps its rep
   pull request is open or cannot be read, a repair included; `waiting` counts the latter.
 - The choice is made again after the git host has answered, so what was marked, started or
   produced meanwhile counts. A removal that broke off is ended by the next one,
-  also when its text is no longer chosen.
+  also when its text is no longer chosen. A text that cannot be deleted holds up no other;
+  the answer counts it in `failed`.
 - A removal goes in parts of 200, and other writes take their turn between two of them. After
   15 seconds no further part begins: call again while the answer has `left`.
 - A text that several Works share goes only when each of them lets it go.

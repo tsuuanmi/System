@@ -83,12 +83,12 @@ export interface Artifacts {
   /** When and by which rule the bytes of an Artifact were removed; `undefined` for one that is kept or not known. */
   removed(id: string): Removal | undefined
   /**
-   * Remove the bytes of these Artifacts, given as they were chosen, for good and say how many bytes that freed. Each
+   * Remove the bytes of these Artifacts, given as they were chosen, for good, and say which are gone. Each
    * record stays, marked with the rule. Bytes that a kept Artifact also has stay, and so does an Artifact that was
-   * produced again since it was chosen. A text that cannot be deleted holds up no other: the first failure is thrown at
-   * the end. Any call also ends the removals that a failure or a stop broke off, each under its own rule.
+   * produced again since it was chosen. A text that cannot be deleted holds up no other and is
+   * in `failed` with its error. Any call also ends the removals that a failure or a stop broke off, each under its own rule.
    */
-  remove(chosen: readonly ArtifactRecord[], rule: string): Promise<number>
+  remove(chosen: readonly { artifact: ArtifactRecord; rule: string }[]): Promise<{ removed: string[]; failed: Map<string, unknown> }>
   /**
    * Read part of an Artifact as text, from byte `offset`, at most `maxBytes` long. A part never ends inside a character,
    * and one that would be empty for that holds the one character at `offset`, so that reading always moves on.
@@ -158,19 +158,19 @@ export async function apply(ctx: Context): Promise<void> {
     )
   }
 
-  const take = async (chosen: readonly ArtifactRecord[], rule: string): Promise<number> => {
+  const take = async (chosen: Parameters<Artifacts['remove']>[0]): ReturnType<Artifacts['remove']> => {
     await Promise.allSettled(puts)
     const at = new Date().toISOString()
     const begun = [...removed.entries()].flatMap(([id, { unfinished }]) => (unfinished ? [[id, table.get(id)!] as const] : []))
-    const taken = new Map([...begun, ...chosen.flatMap(({ id, occurrences }) => {
+    const taken = new Map([...begun, ...chosen.flatMap(({ artifact: { id, occurrences } }) => {
       const now = table.get(id)
       const mark = removed.get(id)
       return !now || (mark && !mark.unfinished) || now.occurrences.length !== occurrences.length ? [] : [[id, now] as const]
     })])
     const kept = new Set([...table.entries()].flatMap(([id, { content }]) => (taken.has(id) || removed.get(id) ? [] : content)))
-    const mark = (id: string): Removal => { const { unfinished: _unfinished, ...known } = removed.get(id) ?? { id, at, rule }; return known }
-    let freed = 0
-    const failures: unknown[] = []
+    const rules = new Map(chosen.map(({ artifact, rule }) => [artifact.id, rule]))
+    const mark = (id: string): Removal => { const { unfinished: _unfinished, ...known } = removed.get(id) ?? { id, at, rule: rules.get(id)! }; return known }
+    const failed = new Map<string, unknown>()
     const removeText = async (content: string, all: readonly ArtifactRecord[]) => {
       if (!kept.has(content)) {
         // Marked first: a stop in between never leaves a record that says its bytes are there when they are not.
@@ -181,13 +181,11 @@ export async function apply(ctx: Context): Promise<void> {
         if (path === undefined) throw new Error('the attachment store keeps its files where this Host cannot remove them')
         await rm(dirname(path), { recursive: true, force: true })
         await rm(join(dirname(path), '..', '..', '..', 'file-objects', hex.slice(0, 2), hex), { force: true })
-        freed += all[0]!.bytes
       }
       for (const { id } of all) await removed.put(id, mark(id))
     }
-    for (const [content, all] of Map.groupBy(taken.values(), (one) => one.content)) await removeText(content, all).catch((error: unknown) => failures.push(error))
-    if (failures.length > 0) throw failures[0]
-    return freed
+    for (const [content, all] of Map.groupBy(taken.values(), (one) => one.content)) await removeText(content, all).catch((error: unknown) => { for (const { id } of all) failed.set(id, error) })
+    return { removed: [...taken.keys()].filter((id) => !failed.has(id)), failed }
   }
 
   const artifacts: Artifacts = {
@@ -202,9 +200,9 @@ export async function apply(ctx: Context): Promise<void> {
     list: () => [...table.entries()].flatMap(([id, one]) => (removed.get(id) && !removed.get(id)!.unfinished ? [] : one)),
     removed: (id) => removed.get(id),
 
-    remove(chosen, rule) {
+    remove(chosen) {
       waiting++
-      const removal = removing.then(() => take(chosen, rule)).finally(() => waiting--)
+      const removal = removing.then(() => take(chosen)).finally(() => waiting--)
       removing = removal.catch(() => {})
       return removal
     },

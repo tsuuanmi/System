@@ -21,6 +21,8 @@ async function start(): Promise<void> {
   artifacts = mounted
 }
 
+const remove = (...chosen: ArtifactRecord[]) => artifacts.remove(chosen.map((artifact) => ({ artifact, rule: 'too old' })))
+
 before(start)
 after(async () => {
   await ctx.fiber.dispose()
@@ -100,14 +102,14 @@ test('a removed Artifact keeps its record and says why it cannot be read, its by
   const twin = await artifacts.putText({ kind: 'worker-output', text: 'shared text', work: 'w-1' })
   const full = files()
   // A put that starts beside the removal keeps its bytes, whichever comes first.
-  const [freed, beside] = await Promise.all([artifacts.remove([log, shared, { ...log, id: 'sha256:unknown' }], 'too old'), artifacts.putText({ kind: 'worker-prompt', text: 'raw log' })])
-  assert.equal(freed, 7)
+  const [gone, beside] = await Promise.all([remove(log, shared, { ...log, id: 'sha256:unknown' }), artifacts.putText({ kind: 'worker-prompt', text: 'raw log' })])
+  assert.deepEqual(gone, { removed: [log.id, shared.id], failed: new Map() })
   assert.equal((await artifacts.readText(beside.id))?.text, 'raw log')
-  assert.equal(await artifacts.remove([beside], 'too old'), 7)
+  assert.deepEqual((await remove(beside)).removed, [beside.id])
   const old = await artifacts.putText({ kind: 'worker-log', text: 'met halfway' })
-  const [halfway] = await Promise.all([artifacts.putText({ kind: 'worker-output', text: 'met halfway' }), artifacts.remove([old], 'too old')])
+  const [halfway] = await Promise.all([artifacts.putText({ kind: 'worker-output', text: 'met halfway' }), remove(old)])
   assert.equal((await artifacts.readText(halfway.id))?.text, 'met halfway')
-  await artifacts.remove([halfway], 'too old')
+  await remove(halfway)
   assert.equal(files(), full - (full - before) / 2, 'both files of the one text that nothing holds any more are gone')
   assert.deepEqual(artifacts.get(log.id), log)
   assert.equal((await artifacts.readText(twin.id))?.text, 'shared text')
@@ -125,11 +127,13 @@ test('a removal that fails is named again and ended by the next one, and an Arti
   const files = (one: ArtifactRecord) => readdirSync(join(home, 'attachments', 'v1'), { recursive: true }).filter((name) => String(name).includes(one.content.slice('sha256:'.length))).length
   const { fileHostPath } = ctx.attachments
   ctx.attachments.fileHostPath = (ref) => (ref.attachmentId === stuck.content ? undefined : fileHostPath.call(ctx.attachments, ref))
-  await assert.rejects(artifacts.remove([stuck, next], 'too old'), /cannot remove them/)
+  const { removed, failed } = await remove(stuck, next)
+  assert.deepEqual([removed, [...failed.keys()]], [[next.id], [stuck.id]])
+  assert.match(String(failed.get(stuck.id)), /cannot remove them/)
   ctx.attachments.fileHostPath = fileHostPath
   assert.ok(files(stuck) > 0)
   assert.deepEqual([stuck, next].map(({ id }) => artifacts.list().some((one) => one.id === id)), [true, false], 'one that cannot go holds up no other')
-  assert.equal(await artifacts.remove([], 'another rule'), 5, 'also when it is not chosen again')
+  assert.deepEqual((await remove()).removed, [stuck.id], 'also when it is not chosen again')
   assert.equal(artifacts.removed(stuck.id)?.rule, 'too old')
   assert.deepEqual([files(stuck), files(next), artifacts.list().some(({ id }) => id === stuck.id), artifacts.removed(stuck.id)?.unfinished], [0, 0, false, undefined])
   // The second put has stored its bytes and not yet its record when the removal is asked for.
@@ -139,9 +143,9 @@ test('a removal that fails is named again and ended by the next one, and an Arti
   const putting = artifacts.putText({ kind: 'worker-log', text: 'again', work: 'w-2' })
   await saved.promise
   ctx.attachments.saveFile = saveFile
-  const removal = artifacts.remove([again], 'too old')
+  const removal = remove(again)
   setTimeout(record.resolve, 50)
   await putting
-  assert.equal(await removal, 0)
+  assert.deepEqual((await removal).removed, [])
   assert.equal((await artifacts.readText(again.id))?.text, 'again')
 })

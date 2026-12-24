@@ -71,7 +71,13 @@ async function row(t: test.TestContext, all: Work[], records: ArtifactRecord[], 
   let research!: ResearchService
   await apply({
     storageDomain: { open: async () => ({ table: (name: 'results' | 'handled' | 'findings' | 'insights' | 'pending') => tables[name], close: async () => {} }) },
-    artifacts: { list: () => records.filter(({ id }) => !removed.some(([ids]) => ids.includes(id))), readText: async () => ({ text: 'Yes.' }), remove: async (chosen: ArtifactRecord[], rule: string) => { await during(); removed.push([chosen.map(({ id }) => id), rule]); return 0 } },
+    artifacts: { list: () => records.filter(({ id }) => !removed.some(([ids]) => ids.includes(id))), readText: async () => ({ text: 'Yes.' }), remove: async (chosen: { artifact: ArtifactRecord; rule: string }[]) => {
+      await during()
+      const failed = new Map(chosen.flatMap(({ artifact: { id } }) => (id.startsWith('stuck') ? [[id, new Error('no permission')] as const] : [])))
+      const gone = chosen.filter(({ artifact }) => !failed.has(artifact.id))
+      removed.push([gone.map(({ artifact }) => artifact.id), [...new Set(gone.map(({ rule }) => rule))].join('; ')])
+      return { removed: gone.map(({ artifact }) => artifact.id), failed }
+    } },
     work: { facts: () => ({ works: all }) }, fiber: { uid: 1 }, effect: () => {}, provide: (_: string, service: ResearchService) => { research = service },
   } as unknown as Context, config)
   return { research, removed, tables }
@@ -125,6 +131,17 @@ test('a long removal goes in parts, so that others are answered meanwhile, and e
   await marking
   const { rules, left } = await cleaning
   assert.deepEqual([removed.map(([ids]) => ids.length), rules[0]!.artifacts, left], [[200, 200], 400, 1])
+})
+
+test('a text that cannot be removed holds up none of another rule or part and is reported, and one that broke off is taken up also when nothing is chosen', async (t) => {
+  const records = [...Array.from({ length: 200 }, (_, i) => artifact(`stuck-${i}`, 'worker-log', ['w-1', 'good'])), artifact('log', 'worker-log', ['w-1', 'cli'])]
+  const { research, removed } = await row(t, works, records, { delete: true, keepDays: { logs: 0 } })
+  const { rules, left, failed } = await research.clean({ delete: true, limit: 1000 })
+  assert.deepEqual([rules.map(({ artifacts }) => artifacts), left, failed], [[1], undefined, { artifacts: 200, error: 'no permission' }])
+  assert.deepEqual(removed.flatMap(([ids]) => ids), ['log'])
+  const empty = await row(t, works, [], { delete: true })
+  await empty.research.clean({ delete: true, limit: 1000 })
+  assert.deepEqual(empty.removed, [[[], '']])
 })
 
 test('a mark is written on every result named or on none, a later one replaces it, and no takes it away', async (t) => {
