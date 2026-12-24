@@ -3734,14 +3734,18 @@ test('a repair waits for the Account that wrote the change, which keeps a place 
   ends = one => one.produces === 'text' ? { status: 'succeeded', text: `It starts here.\n${line.repeat(8_000)}` } : undefined
   const tall = await review(pull, 'Long')
   await finished(tall)
+  ends = one => one.produces === 'text' ? { status: 'succeeded', text: `It is one line: ${'ệ'.repeat(50_000)}` } : undefined
+  const wide = await review(pull, 'One line')
+  await finished(wide)
   ends = undefined
   const newest = await review(pull, 'Newest')
   await finished(newest)
   const long = await publication(await repair(pull, line.repeat(8_000)))
   const cut = request(long.id).record!.reviews
+  assert.ok(cut.includes(`It is one line: ${'ệ'.repeat(30_000)}`), 'the start of a line longer than its room is kept')
   assert.ok(Buffer.byteLength(cut) > 100 * 1024 && Buffer.byteLength(cut) < 129 * 1024)
   for (const part of [`Finding in ${short}: line 3 is wrong.`, 'It starts here.\na long line', `Finding in ${newest}: line 3 is wrong.`]) assert.ok(cut.includes(part), part)
-  assert.deepEqual(cut.match(/^\[.* cut here.*$/gm)?.map(one => one.replace(/\d+ bytes/, 'N bytes')), [`[The review of Work ${tall} is cut here: N bytes were left out.]`])
+  assert.deepEqual(cut.match(/^\[.* cut here.*$/gm)?.map(one => one.replace(/\d+ bytes/, 'N bytes')), [tall, wide].map(id => `[The review of Work ${id} is cut here: N bytes were left out.]`))
   const after = await publication(await repair(pull))
   const { works: shortened } = request(after.id).record!
   assert.ok(Buffer.byteLength(shortened) < 129 * 1024)
@@ -3760,9 +3764,12 @@ exec ${realGit} "$@"
     const from = Date.now()
     const unsure = await repair(pull)
     await says(unsure, /^the Host to read which Account wrote the change: git merge-base .*fatal: a passing failure$/)
-    assert.equal((await finished(await add('Meanwhile', 'frontier'))).status, 'succeeded')
-    await until(() => readFileSync(asks, 'utf8').split('\n').length > 3)
-    const [asked, seconds] = [readFileSync(asks, 'utf8').split('\n').length - 1, (Date.now() - from) / 1_000]
+    assert.equal((await publication(await add('Meanwhile', 'frontier'))).status, 'succeeded')
+    // Nothing else is open, so only the timer wakes the lane: more questions than the end of that publication can cause.
+    const count = () => readFileSync(asks, 'utf8').split('\n').length - 1
+    const quiet = count()
+    await until(() => count() > quiet + 3)
+    const [asked, seconds] = [count(), (Date.now() - from) / 1_000]
     assert.ok(asked < 12 + 2 * seconds, `asked ${asked} times in ${seconds} s`)
     assert.deepEqual(by(unsure), [])
     rmSync(failing)

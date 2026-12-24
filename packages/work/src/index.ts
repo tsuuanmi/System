@@ -196,13 +196,17 @@ function boundedLog(log: string): string {
   return `${bytes.subarray(0, head).toString('utf8')}\n[${omitted} bytes of the log left out]\n${bytes.subarray(tail).toString('utf8')}`
 }
 
-/** A text within the bound: a longer one is cut at the last line that fits, and a line says how much was left out. */
+/**
+ * A text within the bound: a longer one is cut at the last line that fits, or inside the next line when that is longer
+ * than half the bound, and a line says how much was left out.
+ */
 function bounded(text: string, most: number, name: string): string {
   const bytes = Buffer.from(text, 'utf8')
   if (bytes.length <= most) return text
   let end = bytes.subarray(0, most).lastIndexOf(0x0a) + 1
-  if (end === 0) {
-    // One line longer than the bound: cut it between characters.
+  const next = bytes.indexOf(0x0a, end)
+  if ((next === -1 ? bytes.length : next) - end > most / 2) {
+    // Without this line little would be kept: cut it between characters.
     end = most
     while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--
   }
