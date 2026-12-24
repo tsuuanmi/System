@@ -623,10 +623,12 @@ Not enforced:
 
 Tried on GitHub's macOS 15 and 26 on 2026-12-23, with profiles written by hand: one profile limits reads and writes, also through
 symlinks, and the network; `launchctl` from inside is refused; so is a second sandbox; and the environment of another process
-is read whatever the rules.
+is read whatever the rules. A rule for a wider class of operations does not go over an earlier one for a narrower class in it:
+after `(deny file-write*)`, `(allow file* ...)` allows no write.
 
-**Not tried on a Mac:** the profile that `containRules` writes, and a Check under it. On Linux its rules are read by the tests
-(`allows` in `tests/support/`), and a Check runs in a job of stand-ins that enforce nothing.
+The profile that `containRules` writes, and a Check in its job under it, passed the tests there on 2026-12-24. On Linux the
+rules are read by the tests (`allows` in `tests/support/`), and a Check runs in a job of stand-ins that enforce nothing.
+**Not tried:** the Check of a real project on a Mac.
 
 ## What a repository's Check needs from the operator
 

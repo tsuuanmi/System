@@ -517,10 +517,11 @@ containment of a Check refuses there, and that it was not yet tried on a Mac, is
 
 `allowLocalSockets`, `allowNestedNamespaces` and an Account's `tokenRef` are refused there
 and named. Every Claude Code Account needs [a login of its own kind](#a-claude-code-account-for-the-sandbox-on-macos)
-first; a Codex Account stays as it is.
+first; a Codex Account stays as it is. A Claude Code row without Accounts is `signed-out` there unless your own login is in
+`~/.claude/.credentials.json`.
 
 - **Hidden from a Worker's command**: the Host home, the login directory of every Account
-  of both rows and `denyRead`, and from Codex `/tmp` too.
+  of both rows, your own `~/.claude/.credentials.json` and `~/.codex/auth.json`, and `denyRead`, and from Codex `/tmp` too.
 - **Not hidden**: every process of the machine and its environment, most of the disk, and
   perhaps the Keychain. A Check or a row with the sandbox off runs without this
   confinement, and a token in the environment of such a CLI can be read. So turn it on in
