@@ -99,6 +99,22 @@ Do this before every submission. Put the message of step 1 beside the Task and g
 Change the Task until both hold. If you cannot write a criterion they would recognise, something is still open: back to
 step 3.
 
+## Before a Task is submitted
+
+Two pull requests that change the same file conflict. This holds in every project, for every Task that changes a
+repository, also one that did not begin with the operator's words, such as the successor of a repair or a finding.
+
+Name the files the Task will likely change, with their tests, READMEs and documents. Compare them with:
+
+- the files of each open pull request (`gh pr diff <number> --name-only`);
+- what the Tasks of the running Works will change (`work_list`, `work_show`);
+- the other Tasks about to be submitted.
+
+No file in common: they may run in parallel. A file in common: join the two into one Task when neither is submitted and
+they are one whole; otherwise submit the second after the first is merged, and say in the `waiting` field of its item in
+`TODO.yml` what it waits for. When a running Work turns out to write a file that was not named, the later one waits from
+then on. A repair of a pull request changes that pull request and is not a second change of its files.
+
 ## 7. Keep what was settled
 
 | What | Where |
