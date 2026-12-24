@@ -1523,7 +1523,8 @@ no administrator and opens no port of the machine to its network. Never use `tai
 **Approve merges there.** The page can also
 [merge a pull request](../../packages/ui/README.md#approve-a-merge-on-the-page) you approve, with no
 SSH key. It needs `serve`, as above, so that the address goes when the page goes; turn off each
-proxy of your own at its address, wherever it points. It needs Linux, and `git` and `gh` on the Host's `PATH`, with
+proxy of your own at its address, wherever it points, and each one to the page's port, from whatever
+address. It needs Linux, and `git` and `gh` on the Host's `PATH`, with
 `gh` signed in under the Host's `HOME` to an account that may merge and comment. Add `approve` to
 the same `config`, with a checkout of the repository by its full path:
 
@@ -1533,9 +1534,9 @@ the same `config`, with a checkout of the repository by its full path:
       checkout: /home/me/name
 ```
 
-If a proxy of your own ever served the page at this address, on the same port, first take another
-port for `serve.https`. Or, in each browser that opened it, close every tab and installed app of that
-address and then clear its data: a script that somebody left there while nothing of yours listened
+If a proxy of your own ever served the page at this address, on the same port, first give
+`serve.https` a port that no proxy of yours ever served. Or, in each browser that opened it, close every
+tab and installed app of that address and then clear its data and cached files: a script that somebody left there while nothing of yours listened
 [could merge](../../packages/ui/README.md#what-can-still-reach-it).
 
 Read [who else can then press it](../../packages/ui/README.md#what-can-still-reach-it) first: every
