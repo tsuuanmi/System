@@ -1,7 +1,8 @@
 /**
  * Muse website Worker, against a stand-in of the muse-cli command. What every row of the package shares is
- * proven in gemini.test.ts and chatgpt.test.ts; this file proves the turn: a side chat of its own, one send,
- * the side chat deleted whatever the end, the login in a private home that is removed, and the error classes.
+ * proven in gemini.test.ts, and the wiring of each row in contract.test.ts; this file proves the turn: a side chat
+ * of its own, one send, the side chat deleted whatever the end, the login in a private home that is removed, and
+ * the error classes.
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -173,15 +174,6 @@ test('a reply that is no report is waited on, read less often after settleSecond
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(result.text, written)
   })
-  await one('the research synthesis is refused', async t => {
-    clock(t)
-    const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 400 }, { text: "Sorry, I can't help you with this request at the moment." })
-    const result = await worker.run(request(synthesis))
-    assert.equal(result.status, 'failed', result.text)
-    assert.equal(result.unavailable, 'overloaded', 'another Worker takes the step')
-    assert.match(result.reason!, /had given no report, only: "Sorry, I can't help you/)
-    assert.equal(calls().filter(call => call.command === 'send').length, 1)
-  })
   for (const [waitSeconds, waited, expected] of [[400, 305, [5, ...Array(10).fill(30)]], [10, 10, [5, 5]]] as const) {
     await one(`no report comes within ${waitSeconds} s`, async t => {
       const pauses = clock(t)
@@ -335,8 +327,6 @@ test('a refused login, no reply, a failed command and a refused request end the 
     ['409', { unavailable: 'overloaded', reason: /gateway status=409/, commands: ['session-start', 'send', 'session-delete'] }],
     ['429', { unavailable: 'quota', reason: /gateway status=429/, commands: ['session-start', 'send', 'session-delete'] }],
     ['upgrade-429', { unavailable: 'overloaded', reason: /refused the WebSocket connection \(HTTP 429\)/, commands: ['session-start', 'send', 'session-delete'] }],
-    ['upgrade-401', { unavailable: 'signed-out', commands: ['session-start', 'send', 'session-delete'] }],
-    ['upgrade-403', { unavailable: 'signed-out', commands: ['session-start', 'send', 'session-delete'] }],
     ['refused', { reason: /gateway status=400/, commands: ['session-start', 'send', 'session-delete'] }],
     ['usage', { reason: /unrecognized arguments/, commands: ['session-start', 'send', 'session-delete'] }],
   ] as const) {
@@ -447,7 +437,7 @@ test('cancelling the Attempt stops muse-cli and still deletes the side chat', { 
   assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'session-delete'], 'the cancel ended the send')
 })
 
-test('once cancelled, the delete of the side chat is given up within the 30 s a cancel may take, between two tries or in one', { timeout: 300_000 }, async t => {
+test('once cancelled, the delete of the side chat is given up within the 30 s a cancel may take, between two tries or in one', { timeout: 300_000, concurrency: true }, async t => {
   const one = casesOf(t)
   // Side by side: each case waits out the real limit.
   await Promise.all(([

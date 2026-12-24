@@ -6,10 +6,9 @@
 import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { test, type TestContext } from 'node:test'
-import { Context } from '@deepseek-ai/cordis'
-import type { Worker, WorkerRequest } from '@system/work'
+import type { WorkerRequest } from '@system/work'
 import { GraphQLStream, sessionFromPage, payload, extension, errorCode, unavailableForCode, isWrongRequest, isXsrf400, emptyAnswer, summarize } from '../src/providers/gemini/protocol.ts'
-import { apply, geminiWorkers, type GeminiConfig } from '../src/providers/gemini/index.ts'
+import { geminiWorkers, type GeminiConfig } from '../src/providers/gemini/index.ts'
 
 const accounts = [{ ref: 'gemini-website/1', cookiesRef: 'GEMINI_WEBSITE_COOKIES_1' }]
 const credentials = { async resolve() { return undefined } }
@@ -33,7 +32,7 @@ const frame = (phase: string, text: string, reported: string | false = 'MODE_CAT
 } } })
 
 interface Seen { headers: IncomingMessage['headers']; body: any }
-async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, n: number) => void, cookie: string | null = COOKIE, config: GeminiConfig = {}, fetchError?: Error, email?: string, xsrfAnswer?: string) {
+async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, n: number) => void, cookie: string | null = COOKIE, config: GeminiConfig = {}, fetchError?: Error, email?: string, xsrfAnswer?: string | ((res: ServerResponse) => void)) {
   const sent: Seen[] = []
   const visits: string[] = []
   let tokens = 0
@@ -45,6 +44,7 @@ async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, 
       res.end(`<html><script>window.WIZ_global_data = ${JSON.stringify({ cfb2h: 'website-build', eptZe: PREFIX, TuX5cc: 'en-US', ...(email === undefined ? {} : { oPEP7c: email }) })}; var q={"graphqlSubscriptionChatTransportSubscription":"${SIGNATURE}"};</script></html>`)
     } else if (req.method === 'GET' && req.url === `${PREFIX}/graphql/xsrfToken`) {
       res.setHeader('Content-Type', 'text/plain')
+      if (typeof xsrfAnswer === 'function') return xsrfAnswer(res)
       // Signed out, the website still serves the page, without an email, and an empty token.
       res.end(xsrfAnswer ?? (email === '' ? '' : `token-${++tokens}`))
     } else if (req.method === 'POST' && req.url === `${PREFIX}/graphql/schemas/GEMINI_WEB_GRAPHQL/executeSubscription`) {
@@ -99,7 +99,7 @@ async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, 
   return { worker: worker!, sent, visits, tokens: () => tokens }
 }
 
-test('the row is off without Accounts, registers each Account, and refuses invalid config by field name', async () => {
+test('the row is off without Accounts, gives a Worker for each Account, and refuses invalid config by field name', () => {
   assert.deepEqual(geminiWorkers({}, { credentials }), [])
   assert.deepEqual(geminiWorkers(undefined, { credentials }), [])
   const workers = geminiWorkers({ accounts }, { credentials })
@@ -130,22 +130,8 @@ test('the row is off without Accounts, registers each Account, and refuses inval
       assert.throws(() => geminiWorkers({ accounts: [{ ...accounts[0], models: { [tier]: mode } }] }, { credentials }), /models/, `${tier}: ${mode}`)
     }
   }
-  const ctx = new Context()
-  const registered: Worker[] = []
-  try {
-    ctx.provide('credentials', credentials)
-    ctx.provide('work', { registerWorker(worker: Worker) {
-      registered.push(worker)
-      return () => { registered.splice(registered.indexOf(worker), 1) }
-    } })
-    apply(ctx, {})
-    assert.equal(registered.length, 0)
-    apply(ctx, { accounts: [...accounts, { ref: 'gemini-website/2', cookiesRef: 'GEMINI_WEBSITE_COOKIES_2', capabilities: ['custom'], models: { economy: 'auto', frontier: 'auto' } }] })
-    assert.deepEqual(registered.map(w => w.ref), ['gemini-website/1', 'gemini-website/2'])
-    assert.deepEqual(registered[1]!.capabilities, ['custom', 'tier.economy', 'tier.frontier'])
-    assert.equal(registered[1]!.login, 'GEMINI_WEBSITE_COOKIES_2')
-  } finally { await ctx.fiber.dispose() }
-  assert.deepEqual(registered, [], 'unmounting the row removes its Workers')
+  const [named] = geminiWorkers({ accounts: [{ ref: 'gemini-website/2', cookiesRef: 'GEMINI_WEBSITE_COOKIES_2', capabilities: ['custom'], models: { economy: 'auto', frontier: 'auto' } }] }, { credentials })
+  assert.deepEqual([named!.capabilities, named!.login], [['custom', 'tier.economy', 'tier.frontier'], 'GEMINI_WEBSITE_COOKIES_2'])
 })
 
 test('cancellation stops the request, the timeout bounds it, and an Account never sends concurrent turns', { timeout: 300_000 }, async t => {
@@ -309,7 +295,9 @@ test('the Account says which email its cookies are signed in as, without a turn,
   const config = { accounts: [{ ...accounts[0]!, email: 'one@example.org' }] }
   const signedIn = await setup(t, undefined, COOKIE, config, undefined, 'two@example.org')
   assert.equal(signedIn.worker.account!.email, 'one@example.org')
+  const limits = t.mock.method(AbortSignal, 'timeout').mock
   assert.deepEqual(await signedIn.worker.account!.ask!(new AbortController().signal), { email: 'two@example.org' })
+  assert.deepEqual(limits.calls.map(call => call.arguments), [[20_000]], 'a silent website is not waited for longer')
   assert.deepEqual(signedIn.visits, ['GET /agent'])
   const signedOut = await setup(t, undefined, COOKIE, config, undefined, '')
   assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
@@ -330,7 +318,7 @@ test('sign-out, challenges and usage limits make the Account unavailable without
     assert.deepEqual(visits, [])
   })
   // The answer may hold login data, so neither the reason nor the log may repeat it.
-  for (const [label, token] of [['line break', 'private-first\nprivate-second'], ['too long', 'private'.repeat(74)]] as const) await t.test(`token answer: ${label}`, async t => {
+  for (const [label, token] of [['line break', 'private-first\nprivate-second'], ['too long', 'private'.repeat(74)], ['redirect', (res: ServerResponse) => { res.writeHead(302, { Location: '/login' }).end() }]] as const) await t.test(`token answer: ${label}`, async t => {
     const { worker, sent } = await setup(t, undefined, COOKIE, {}, undefined, undefined, token)
     const result = await worker.run(request())
     assert.equal(result.unavailable, 'signed-out')
@@ -341,6 +329,7 @@ test('sign-out, challenges and usage limits make the Account unavailable without
   for (const [label, status, body, unavailable] of [
     ['401', 401, 'not signed in', 'signed-out'],
     ['403', 403, 'forbidden', 'signed-out'],
+    ['redirect', 302, '', 'signed-out'],
     ['429', 429, 'limit', 'quota'],
     ['challenge', 200, '<html>A person must sign in</html>', 'signed-out'],
     ['UNAUTHENTICATED', 200, JSON.stringify([{ errors: [{ extensions: { code: 'UNAUTHENTICATED' } }] }]), 'signed-out'],
@@ -349,7 +338,7 @@ test('sign-out, challenges and usage limits make the Account unavailable without
   ] as const) await t.test(label, async t => {
     const { worker, sent } = await setup(t, res => {
       if (label === 'challenge') res.setHeader('Content-Type', 'text/html')
-      res.writeHead(status).end(body)
+      res.writeHead(status, status === 302 ? { Location: '/login' } : {}).end(body)
     })
     const result = await worker.run(request())
     assert.equal(result.unavailable, unavailable)

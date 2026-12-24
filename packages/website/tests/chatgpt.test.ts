@@ -45,10 +45,13 @@ const defaultStream = (res: ServerResponse) => {
   // The website cites with a marker whose address sits deep in the message metadata; one marker has no address, one a malformed one.
   const sources = { p: '/message/metadata', o: 'patch', v: { genui: { results: { x: { items: [{ ref_id: 'turn1view0', url: 'https://example.org/page?utm_source=chatgpt.com', title: 'Page' }, { ref_id: 'turn2view0', url: 'http://' }] } } } } }
   const recap = { p: '', o: 'add', v: { message: { author: { role: 'assistant' }, content: { content_type: 'reasoning_recap', content: 'Worked for a second' }, metadata: { model_slug: 'gpt-6' } }, conversation_id: 'c_test' } }
-  for (const frame of [recap, add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'The ' }, { v: 'answer: 1 is true' },
+  const text = [recap, add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'The ' }, { v: 'answer: 1 is true' },
     { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: '. <Cite ref="turn1view0"/> \ue200cite\ue202turn9view9\ue201<Cite ref="turn2view0"/>' }] }, sources,
-    add('tool'), { v: 'hidden tool text' }]) res.write('data: ' + JSON.stringify(frame) + '\n\n')
-  res.end('data: [DONE]\n\n')
+    add('tool'), { v: 'hidden tool text' }].map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('') + 'data: [DONE]\n\n'
+  // Two parts, cut inside a frame of the answer. The pause keeps them two chunks.
+  const at = text.indexOf('swer: 1')
+  res.write(text.slice(0, at))
+  setTimeout(() => res.end(text.slice(at)), 20)
 }
 
 interface Seen { headers: IncomingMessage['headers']; body: any }
@@ -69,6 +72,7 @@ async function setup(t: TestContext, options: Options = {}) {
     visits.push(`${req.method} ${req.url}`)
     res.setHeader('X-Large-Website-Header', 'h'.repeat(20 * 1024))
     const body = await new Promise<string>(resolve => { let b = ''; req.on('data', c => (b += c)); req.on('end', () => resolve(b)) })
+    if (req.headers.cookie !== COOKIE || req.headers['user-agent'] !== UA) return res.writeHead(403).end('not the login of the Account')
     if (req.method === 'GET' && req.url === '/api/auth/session') {
       if (options.session) return options.session(res)
       res.setHeader('Content-Type', 'application/json')
@@ -163,9 +167,9 @@ test('a text step answers the website prompt, returns the streamed answer, repor
     assert.ok(at > previous, `prompt order: ${part}`)
     previous = at
   }
-  // A mode names a model and, after a colon, the website's thinking effort: High is `gpt-6-thinking:extended`.
-  const thinking = await setup(t, { config: { accounts: [{ ...accounts[0]!, models: { standard: 'gpt-6-thinking:extended' } }] } })
-  const high = await thinking.worker.run(request())
+  // The step's tier chooses the mode. A mode names a model and, after a colon, the website's thinking effort: High is `gpt-6-thinking:extended`.
+  const thinking = await setup(t, { config: { accounts: [{ ...accounts[0]!, models: { standard: 'auto', frontier: 'gpt-6-thinking:extended' } }] } })
+  const high = await thinking.worker.run(request({ tier: 'frontier' }))
   assert.equal(high.status, 'succeeded', high.reason)
   assert.equal(thinking.turns[0]!.body.model, 'gpt-6-thinking')
   assert.equal(thinking.turns[0]!.body.thinking_effort, 'extended')
@@ -180,10 +184,12 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
   // A message without text parts; by default it says nothing of its end.
   const textless = (content_type: string, extra: Record<string, unknown> = {}) => ({ message: { author: { role: 'assistant' }, content: { content_type }, ...extra } })
   const finish = { p: '/message/status', o: 'replace', v: 'finished_successfully' }
+  // Two timers, so the event loop has read what was sent before the connection breaks.
+  const broken = { turn: (res: ServerResponse) => { half(res); setTimeout(() => setTimeout(() => res.destroy(), 20), 20) } }
   for (const [options, unavailable, reason] of [
     // A failure that is not the connection's says nothing of the website.
     [{ failTurn: new Error('a fault of the Worker') }, undefined],
-    [{ turn: (res: ServerResponse) => { half(res); setTimeout(() => res.destroy(), 20) } }, 'overloaded'],
+    [broken, 'overloaded'],
     [{ turn: (res: ServerResponse) => { half(res); res.end() } }, 'overloaded'],
     [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: [DONE]\n\n') } }, 'overloaded'],
     // The last text must be finished, and so must every assistant message after it.
@@ -198,6 +204,11 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     assert.equal(result.unavailable, unavailable, result.reason)
     if (reason) assert.match(result.reason!, reason)
     assert.equal(posts(), 1, 'the turn reached the transport once')
+    if (options === broken) {
+      assert.equal(result.model, 'gpt-6', 'what the stream said before it broke is kept')
+      assert.match(result.summary ?? '', /c_test/)
+      assert.match(result.log!, /reported model: gpt-6\nconversation: c_test\n/)
+    }
   }
   // Without [DONE] too, a turn succeeds when its last text and every assistant message after it are finished, whole or by a later patch.
   for (const sent of [
@@ -244,6 +255,8 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     [{ cookie: null }, 'signed-out'],
     [{ session: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end('{}') } }, 'signed-out'],
     [{ session: (res: ServerResponse) => res.writeHead(403).end() }, 'signed-out'],
+    [{ session: (res: ServerResponse) => res.writeHead(302, { Location: '/login' }).end() }, 'signed-out'],
+    [{ requirements: (res: ServerResponse) => res.writeHead(302, { Location: '/login' }).end() }, 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(403, { 'cf-mitigated': 'challenge' }).end() }, 'signed-out'],
     [{ turn: html }, 'signed-out'],
     [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ detail: 'sentinel refused the turn' })) } }, 'signed-out'],
@@ -277,10 +290,11 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     [{ turn: (res: ServerResponse) => res.writeHead(502).end('<html>cf-error</html>') }, 'overloaded'],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"invalid model"}') }, undefined],
   ] as const) {
-    const { worker } = await setup(t, options)
+    const { worker, posts } = await setup(t, options)
     const result = await worker.run(request())
     assert.equal(result.status, 'failed', JSON.stringify(options))
     assert.equal(result.unavailable, unavailable, JSON.stringify(options))
+    assert.equal(posts(), 'turn' in options ? 1 : 0, 'a refused turn is not sent again')
   }
 })
 
