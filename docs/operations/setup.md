@@ -126,6 +126,13 @@ to that home before starting.
    Project's Memory reach every Worker of the Work, including a website Worker:
    keep secrets out of both.
 
+   With the sandbox on, a Claude Code Worker's commands reach only the hosts of
+   `allowedDomains`, and a Codex Worker's none
+   ([the sandbox](#turn-the-sandbox-on-or-off)). For a repository of another
+   language, fill its package store or cache under `commandHome` before the first
+   Task, or, for Claude Code, have the operator add its registry to
+   `allowedDomains`.
+
 2. **The row.** Edit `cordis.patch.yml` in the Host home. Add the workspace to the
    existing `workspaces` list under the `work` row's `config`; keep every approved
    workspace and the other settings there. A patch's `config` replaces the whole
@@ -361,6 +368,50 @@ and [Add an Account](#add-an-account).
 
 9. **Questions on a schedule.** Continue with
    [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
+
+## Remove a Project
+
+This takes a workspace off the Host and deletes nothing. It changes the Host's
+settings and restarts the Host, so the operator approves it. In this order:
+
+1. **Its Schedules.** In `cordis.patch.yml`, remove from the `schedule` row each
+   entry whose `project` is this one; write `schedules: []` when none is left.
+   This applies without a restart. An entry of
+   [`reports.yml`](../../packages/reports/README.md#settings) that names the
+   Project can still ask new Questions: remove it once its answers are carried.
+   Once the Host has restarted without the row, a Schedule left behind is refused
+   at each due time, with the reason in `system host status`, and so are such
+   Questions.
+2. **Its running Works.** Wait until `system status` shows none of them among
+   `running`, with `running.omitted` at 0. Removing the row does not stop a Work:
+   it goes on with the Check and the destination it was admitted with. While the
+   Project is still listed, ask for the reviews and repairs you want, and post
+   each research round's comment that failed
+   (`system work publish --work <id>`).
+3. **The row.** Delete its entry from `workspaces` of the `work` row and keep the
+   others, since a patch's `config` replaces the whole row config. After the last
+   one, write `workspaces: []`: an empty `workspaces:` is refused.
+4. **The trial.** [Try the settings](#add-a-project), as in step 3 of "Add a
+   Project".
+5. **The restart.** Restart as in step 4 there. Until then the Host still has the
+   workspace.
+
+Refused afterwards:
+
+- unless another entry of `workspaces` has the same path, a Work in the
+  repository: `development`, repairs included, `investigate` and `engineering`;
+- unless another entry takes its name, a Work with `project` set to it, a review
+  of one of its Works and posting the comment of one of its research rounds.
+
+What stays:
+
+- the Works and their Artifacts, which `work show` and `research list` still
+  give, and `work publish` still retries a `development` Work's pull request or a
+  review's comment;
+- `projects/<name>/` in the Host home, with the notes, the Memory and the
+  Questions. `status` still shows what its notes ask of the operator and its
+  `TODO.yml`, where an item with a pull request can show `unknown`. A workspace
+  added again under the same name uses the directory again.
 
 ## Turn the sandbox on or off
 
