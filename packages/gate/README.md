@@ -68,6 +68,11 @@ a time.
   root `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`,
   `scripts/` and `.github/`. The reason line names the tested commit, and each package and
   file that made the run out of date.
+- The head merges into the newest `dev` without a conflict, in any file. The command makes
+  git's own merge of the two with `git merge-tree --write-tree`, in the temporary directory
+  of the fetch. It is a conflict when git ends with status 1 and prints a tree. Any other end
+  but success is said as a failure with exit status 1 and not taken for a conflict, and the line
+  names git 2.38 only where git does not know the option.
 - No review thread is open.
 - No `review` Work of the head is still running.
 - A `review` Work read the head and its text ends with the fixed line that the
@@ -159,6 +164,8 @@ or between comments counts with the declaration before it.
   and was edited counts as new, because it may now skip another.
 - Whether a review is right. It takes the numbers of the fixed line and reads no other text.
   That the reviewer is another Account than the writer is the Host's rule.
+- The login behind a Worker, a known limit. It counts Accounts by the name of the Worker's
+  row, so two rows signed in to one login count as the two Accounts a large change needs.
 - Whether an important finding is disputed, which goes to the operator: only a new head or
   review closes it here.
 - A check that GitHub does not list yet, and who reported a check or status. It takes the
