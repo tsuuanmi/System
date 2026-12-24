@@ -10,7 +10,7 @@ import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, gitMounts, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolved, resolveWritable, runAttempt, sandboxSetting, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { checkCeilings, clip, finalResult, FINAL_RESULT_SCHEMA, gitMounts, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolved, resolveWritable, runAttempt, sandboxSetting, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -35,6 +35,8 @@ const accountSchema = z
     capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
     /** The steps it takes only when no regular Worker is left for them. */
     standby: z.array(z.string().min(1)).min(1).optional(),
+    /** The percent used, 1 to 100, from which it takes no step; absent, that of the `work` row. */
+    quotaCeilingPercent: z.number().optional(),
   })
   .strict()
 
@@ -244,6 +246,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
   const refs = config.accounts.map((account) => account.ref)
   const twice = refs.find((ref, index) => refs.indexOf(ref) !== index)
   if (twice !== undefined) throw new Error(`the config of the codex row lists the Account ${twice} twice`)
+  checkCeilings('codex', config.accounts)
   for (const { ref, capabilities, standby } of config.accounts) {
     const both = standby?.find((capability) => capabilities.includes(capability))
     if (both !== undefined) throw new Error(`the config of the codex row: the Account ${ref} names ${both} in both capabilities and standby`)
@@ -279,6 +282,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
       },
       capabilities: [...account.capabilities, ...tiers],
       ...(account.standby === undefined ? {} : { standby: account.standby }),
+      ...(account.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
       run(request) {
         return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, signed) })
       },
@@ -358,9 +362,9 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime },
   }
 }
 
-async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, { request, worktree, dir, signal }: TurnContext, account: Signed): Promise<TurnOutcome> {
+async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, { request, worktree, dir, signal, limit }: TurnContext, account: Signed): Promise<TurnOutcome> {
   // The CLI is run without keeping its sessions, so there is none to go on in.
-  const text = prompt({ ...request, continues: undefined }, worktree)
+  const text = prompt({ ...request, continues: undefined }, worktree, limit)
   if (!existsSync(join(account.home, 'auth.json')))
     return { failure: `the Account ${account.ref} is signed out: run CODEX_HOME=${account.home} codex login --device-auth`, unavailable: 'signed-out', prompt: text }
   config = resolveWritable(config)

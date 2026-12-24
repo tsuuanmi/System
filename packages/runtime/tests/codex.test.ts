@@ -38,7 +38,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   const saved = process.env.SYSTEM_TEST_CANARY
   t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
   process.env.SYSTEM_TEST_CANARY = 'canary'
-  const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, denyRead: ['/store'], allowWrite: ['/store'], commandHome: '/srv/worker' })
+  const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, denyRead: ['/store'], allowWrite: ['/store'], commandHome: '/srv/worker', timeoutMinutes: 45 })
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
   const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
   // A directory left without write permission is removed like the rest.
@@ -62,6 +62,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   const flag = (name: string) => argv[argv.indexOf(name) + 1]
   assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
   assert.ok(prompt.includes('Change the README.') && prompt.includes(cwd))
+  assert.match(prompt, /^This Attempt is stopped at \d{4}-\d\d-\d\d \d\d:\d\d UTC, 45 minutes after it started, /m, 'the Worker is told when the time limit of the row stops it')
   assert.ok(!prompt.includes('c0ffee'), 'the CLI keeps no session, so the Worker is told of none')
   assert.deepEqual([flag('-m'), flag('-s'), flag('-C'), argv.at(-1)], ['small', 'danger-full-access', cwd, '-'])
   assert.deepEqual([overrides(argv), env.TMPDIR], [[], undefined], 'the options of the sandbox do nothing while it is off')
@@ -212,6 +213,10 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.throws(() => codexWorkers({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
   assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
   assert.throws(() => codexWorkers({ accounts: [{ ...standing, standby: [] }] }, { subprocess }), /standby/)
+  const capped = codexWorkers({ accounts: [{ ...account, quotaCeilingPercent: 50 }, { ref: 'codex/2', home }] }, { subprocess })
+  assert.deepEqual(capped.map(worker => worker.quotaCeilingPercent), [50, undefined])
+  for (const quotaCeilingPercent of [0.9, 100.1]) assert.throws(() => codexWorkers({ accounts: [{ ref: 'codex/2', home }, { ...account, quotaCeilingPercent }] }, { subprocess }), /codex row: the Account codex\/1 .*quotaCeilingPercent/)
+  for (const quotaCeilingPercent of [1, 100]) assert.equal(codexWorkers({ accounts: [{ ...account, quotaCeilingPercent }] }, { subprocess })[0]!.quotaCeilingPercent, quotaCeilingPercent)
   const real = process.platform
   t.mock.property(process, 'platform', 'darwin')
   assert.throws(() => codexWorkers({ sandbox: true }, { subprocess }), /on macOS a command already runs under sandbox-exec[^]*sandbox/)

@@ -59,7 +59,9 @@ Rules, checks and parts are added for what happened, not for what might:
 
 Harm that cannot be undone once it happens is prevented before it happens: the
 Host refuses to publish a credential its Workers sign in with. A further exception
-to adding on evidence is a decision of the operator, written here.
+to adding on evidence is a decision of the operator, written here. One is made:
+within its grant, the [findings loop](../decisions/ADR-0003-host-and-caller.md#the-findings-loop)
+may also start from a gap that research names, the code confirms and a number measures.
 
 Each release reports its size beside its changes: source lines, test lines, packages and documents, plus counts of the operations of the client contract, the kinds of event of a Work's record and the Workflows distributed with the Host. There is no ceiling; a Task that raises one of these three counts says so in its goal. Growth that nobody decided is then seen.
 
