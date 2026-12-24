@@ -14,6 +14,7 @@ import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/wo
 import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
 import { workerReport, type WorkerReport } from '@system/api'
 import { z } from 'zod'
+import type { TimeLimit } from './prompt.ts'
 
 /** Claude Code does not support the draft declaration emitted by zod. */
 function cliSchema(schema: z.ZodType): string {
@@ -57,6 +58,8 @@ export interface TurnContext {
   dir: string
   /** Aborted on a cancel and on the time limit; the turn must then stop what it started. */
   signal: AbortSignal
+  /** The time limit, for the prompt; undefined when the Attempt has none. */
+  limit: TimeLimit | undefined
 }
 
 /** What the adapter found. A `failure` is the one-line reason the turn failed; without one the turn is taken as done. */
@@ -332,13 +335,16 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
     let failure: string | undefined
     if (!stopper.signal.aborted) {
-      if (o.timeoutMs !== undefined)
+      let limit: TimeLimit | undefined
+      if (o.timeoutMs !== undefined) {
+        limit = { length: describe(o.timeoutMs), stopsAt: Date.now() + o.timeoutMs }
         timer = setTimeout(() => {
           timedOut = true
           forward()
         }, o.timeoutMs)
+      }
       try {
-        outcome = await o.turn({ request, worktree, dir, signal: stopper.signal })
+        outcome = await o.turn({ request, worktree, dir, signal: stopper.signal, limit })
         failure = outcome.failure
       } catch (error) {
         failure = `the Worker could not be run: ${message(error)}`

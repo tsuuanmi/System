@@ -385,7 +385,8 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the
    merge or the operator said yes to it, the Coordinator marks the pull request
-   ready and squash-merges it. The Host never merges, deletes a remote branch,
+   ready and squash-merges it. A yes does not lift the hold of a noted correction;
+   the merge rule says when that hold ends. The Host never merges, deletes a remote branch,
    or edits or closes a pull request.
 
 A workspace without a destination keeps a local branch and says why no pull
