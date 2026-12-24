@@ -224,10 +224,76 @@ and [Add an Account](#add-an-account).
    restart interrupts a running Attempt, so do not use it to try the settings.
    Ask for status again: it must report `ready: true` from the installed release.
 
-5. **The Memory.** [Give the Project its Memory](#give-a-project-its-memory) before
+5. **Prove the Check.** Before the first Task, run the repository's Check on the
+   commit the Task would start from. A red Check, a missing tool, an unset
+   secret, a service that is down or a wrong destination then shows before a
+   Worker is paid for. Set the first six lines to the workspace's row (`check.run`,
+   `check.timeoutSeconds` or 600, `pullRequest.remote` and `.base`; leave both
+   empty without `pullRequest`; `ref` stays `HEAD` unless the first Task starts
+   elsewhere), add each variable of the `env` of the `checks` row to the `env -i`
+   line as `NAME='value'`, and run the block as the Host's user:
+
+   ```sh
+   (
+     repo=/home/me/workspaces/Website
+     run='corepack pnpm install --frozen-lockfile && node --run check'
+     limit=600
+     remote=origin
+     base=main
+     ref=HEAD
+
+     host_path=$(sed -n 's/^Environment="PATH=\(.*\)"$/\1/p' "$HOME/.config/systemd/user/system-host.service" 2>/dev/null)
+     [ -n "$host_path" ] || echo "no PATH in the Host's unit: this shell's is used, so a tool the Host lacks goes unnoticed" >&2
+     scratch=$(mktemp -d) || exit 125
+     trap 'git -C "$repo" worktree remove --force "$scratch/work" 2>/dev/null; rm -rf "$scratch"' EXIT
+     trap 'exit 130' HUP INT TERM
+     git -C "$repo" -c core.hooksPath=/dev/null worktree add --detach --quiet "$scratch/work" "$ref" || exit 125
+
+     status=0
+     (cd "$scratch/work" && env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME=check \
+       timeout -s INT -k 10 "$limit" /bin/sh -c "$run" </dev/null) || status=$?
+     case $status in
+       0) echo "the Check passed" >&2 ;;
+       124|137) echo "the Check was ended with status $status: the limit of $limit s, or a kill from outside" >&2 ;;
+       *) echo "the Check failed with status $status" >&2 ;;
+     esac
+
+     destination=0
+     wrong() { echo "destination: $1" >&2; destination=1; }
+     if [ -n "$remote" ]; then
+       url=$(git -C "$repo" config --get "remote.$remote.url")
+       if [ -z "$url" ]; then
+         wrong "the repository has no remote $remote"
+       else
+         printf '%s\n' "$url" | grep -Eq '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)[^/[:space:]]+/[^/[:space:]]+/?$' ||
+           wrong "the remote $remote is not a github.com URL that the Host accepts"
+         GIT_TERMINAL_PROMPT=0 git -C "$repo" ls-remote --exit-code "$remote" "refs/heads/$base" >/dev/null
+         case $? in
+           0) ;;
+           2) wrong "the remote $remote has no branch $base" ;;
+           *) wrong "the remote $remote could not be read" ;;
+         esac
+       fi
+     fi
+     [ "$status" -ne 0 ] || status=$destination
+     exit "$status"
+   )
+   ```
+
+   It ends with the Check's own status, or with 1 when the Check passed and the
+   destination is wrong. **This is not the Host's Check:** it has no
+   [process namespace](../../packages/runtime/README.md#the-process-namespace) and
+   no [sandbox](#turn-the-sandbox-on-or-off), and it looks up the remote with this
+   shell's login, not the Host's. It runs the repository's code with the
+   operator's own access, so run it only on a repository you would
+   [approve](#add-a-project). A value in the `env` of the `checks` row reaches the
+   Check of **every** repository on the Host, so put no secret there that one of
+   them should not see.
+
+6. **The Memory.** [Give the Project its Memory](#give-a-project-its-memory) before
    submitting its first Work.
 
-6. **See that it works.** With Accounts offering the brainstorm capabilities as
+7. **See that it works.** With Accounts offering the brainstorm capabilities as
    in [Ask for a brainstorm](#ask-for-a-brainstorm), ask one small question. Here
    `Website` is the row's Project name; substitute yours:
 
@@ -261,13 +327,13 @@ and [Add an Account](#add-an-account).
    small [development Work](#run-a-work) on the approved workspace and read its
    Check Verdict and publication in `work show`.
 
-7. **Two Projects on one Host.** They share the Host's Slots, the limit of Checks
+8. **Two Projects on one Host.** They share the Host's Slots, the limit of Checks
    at once (`checks` on the `work` row, and the places on
    [other machines](../../packages/verification/README.md#checks-on-other-machines)), and Accounts. These are Host-wide pools,
    not allocations per Project. Each Project has its own workspace, Check,
    Memory and optional pull request destination.
 
-8. **Questions on a schedule.** Continue with
+9. **Questions on a schedule.** Continue with
    [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
 
 ## Turn the sandbox on or off

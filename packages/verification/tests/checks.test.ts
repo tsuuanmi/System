@@ -894,3 +894,81 @@ test('a mistake in the config of the checks row is refused with the name of the 
   ]
   for (const [config, message] of bad) assert.throws(() => checkRunner(config, { subprocess: tree.subprocess }), message)
 })
+
+/**
+ * The shell block of "Add a Project" in the setup guide that runs a repository's Check before its first Task, run as the
+ * operator would: its setting lines replaced, `/bin/sh`, a HOME of its own with the unit file that names the Host's PATH.
+ */
+function guideCheck(t: TestContext) {
+  const dir = mkdtempSync(join(tmp, 'guide-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const repo = join(dir, 'repo')
+  const unit = join(dir, '.config', 'systemd', 'user')
+  const onlyHere = join(dir, 'shell-bin')
+  for (const made of [repo, unit, onlyHere]) mkdirSync(made, { recursive: true })
+  writeFileSync(join(unit, 'system-host.service'), '[Service]\nEnvironment="PATH=/usr/bin:/bin"\n')
+  writeFileSync(join(onlyHere, 'only-here'), '#!/bin/sh\n', { mode: 0o755 })
+  const inRepo = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], { encoding: 'utf8' })
+  inRepo('init', '--quiet', '--initial-branch=main')
+  writeFileSync(join(repo, 'file'), 'committed\n')
+  inRepo('add', 'file')
+  inRepo('commit', '--quiet', '-m', 'first')
+
+  const guide = readFileSync(join(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
+  const section = /^## Add a Project\n[^]*?(?=^## )/m.exec(guide)![0]
+  const block = [...section.matchAll(/^( *)```sh\n([^]*?)^ *```$/gm)].map((found) => found[2]!.replaceAll(new RegExp(`^${found[1]}`, 'gm'), '')).find((code) => code.includes('env -i'))
+  assert.ok(block, '"Add a Project" has a shell block that runs the Check under env -i')
+  const run = (settings: Record<string, string>) => {
+    let code = block
+    for (const [name, value] of Object.entries({ repo, ...settings })) {
+      const line = new RegExp(`^( *)${name}=.*$`, 'm')
+      assert.match(code, line)
+      code = code.replace(line, (_, indent: string) => `${indent}${name}='${value}'`)
+    }
+    return spawnSync('/bin/sh', ['-c', code], { encoding: 'utf8', timeout: 60_000, env: { HOME: dir, PATH: `${onlyHere}:${process.env.PATH}`, CALLER_SECRET: 'set' } })
+  }
+  return { dir, repo, git: inRepo, run }
+}
+
+test('the block of the setup guide runs a red Check on the base commit as the Host would see it and leaves the checkout as it was', { skip: onlyLinux }, async (t) => {
+  const { repo, git: inRepo, run } = guideCheck(t)
+  writeFileSync(join(repo, 'file'), 'changed, not committed\n')
+  writeFileSync(join(repo, 'untracked'), 'not committed\n')
+  const state = () => [inRepo('rev-parse', 'HEAD'), inRepo('symbolic-ref', 'HEAD'), inRepo('status', '--porcelain'), inRepo('worktree', 'list', '--porcelain')]
+  const before = state()
+
+  const red = run({ run: 'echo "secret=${CALLER_SECRET-unset} ci=$CI name=$SYSTEM_CHECK_NAME file=$(cat file)"; test -e untracked || echo untracked=absent; command -v only-here || echo tool=absent; touch left-behind; echo broken >&2; exit 7' })
+
+  assert.equal(red.status, 7, red.stderr)
+  assert.match(red.stderr, /^broken$/m)
+  assert.equal(red.stdout, 'secret=unset ci=1 name=check file=committed\nuntracked=absent\ntool=absent\n')
+  assert.deepEqual(state(), before)
+})
+
+test('the block of the setup guide ends a Check that passes its limit and says so', { skip: onlyLinux }, (t) => {
+  const { run } = guideCheck(t)
+  const started = Date.now()
+  const slow = run({ run: 'sleep 40', limit: '1' })
+  assert.equal(slow.status, 124, slow.stderr)
+  assert.match(slow.stderr, /the limit of 1 s/)
+  assert.ok(Date.now() - started < 30_000)
+})
+
+test('the block of the setup guide names a missing remote, a remote off github.com and a missing base branch', { skip: onlyLinux }, (t) => {
+  const { dir, git: inRepo, run } = guideCheck(t)
+  const remote = join(dir, 'remote.git')
+  inRepo('init', '--quiet', '--bare', remote)
+  inRepo('push', '--quiet', remote, 'main')
+  inRepo('remote', 'add', 'elsewhere', remote)
+  inRepo('remote', 'add', 'origin', 'https://github.com/test/project.git')
+  inRepo('config', `url.${remote}.insteadOf`, 'https://github.com/test/project.git')
+  const destination = (name: string, base: string) => {
+    const result = run({ run: 'true', remote: name, base })
+    return [result.status, result.stderr.split('\n').filter((line) => line.startsWith('destination:'))]
+  }
+
+  assert.deepEqual(destination('origin', 'main'), [0, []])
+  assert.deepEqual(destination('nowhere', 'main'), [1, ['destination: the repository has no remote nowhere']])
+  assert.deepEqual(destination('elsewhere', 'main'), [1, ['destination: the remote elsewhere is not a github.com URL that the Host accepts']])
+  assert.deepEqual(destination('origin', 'release'), [1, ['destination: the remote origin has no branch release']])
+})
