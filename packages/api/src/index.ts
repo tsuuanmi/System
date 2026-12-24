@@ -14,8 +14,10 @@ const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not a slug')
 /** A bound of a period: a date alone (the start of that day in UTC), or a date and a time that ends with `Z` or an offset. */
 const time = z
   .string()
-  .refine((value) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/.test(value), 'not a time: write a date alone (2026-12-01, UTC) or a time with its zone, ending with Z or an offset (2026-12-01T08:30:00+07:00)')
-  .refine((value) => !Number.isNaN(Date.parse(value)), 'not a time')
+  .refine((value) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/.test(value), { error: 'not a time: write a date alone (2026-12-01, UTC) or a time with its zone, ending with Z or an offset (2026-12-01T08:30:00+07:00)', abort: true })
+  .refine((value) => !Number.isNaN(Date.parse(value)), { error: 'not a time', abort: true })
+  // `Date.parse` reads 30 February as 2 March.
+  .refine((value) => new Date(value.slice(0, 10)).toISOString().startsWith(value.slice(0, 10)), 'not a time: its month does not have that day')
 
 /** An exact state of a repository. `parent` is the commit a captured change was made on. */
 export const gitTree = z.object({ repository: z.string(), commit: sha, tree: sha, parent: sha.optional() }).strict()
@@ -697,7 +699,7 @@ export const operations = {
         pullRequests: z
           .object({
             recorded: count, open: count, merged: count, closed: count, mergedWithoutRepair: count, repairWorks: count, repairsPerPullRequest: z.number().nonnegative(),
-            /** Pull requests whose state the git host could not give, with the Work that opened each and why. They are in no count of a state. */
+            /** Pull requests whose state the git host could not give, with the Work that opened each and why. They are in no count of a state. A long list is cut, and the reason of its last entry ends with how many are left out. */
             unknown: z.array(z.object({ work: id, url: z.string().optional(), reason: z.string() }).strict()),
           })
           .strict(),

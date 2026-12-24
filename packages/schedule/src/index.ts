@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { LineCounter, parseDocument, visit, type Document, type YAMLError } from 'yaml'
 import { ApiError, operations, type Params, type Result } from '@system/api'
+import { questionEntries } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import { reportsRefusal, workIdOf, type WorkService } from '@system/work'
 import { machineCalendar, type Calendar } from './calendar.ts'
@@ -23,7 +24,18 @@ interface Io {
   work: Pick<WorkService, 'submit' | 'show'>
   now(): number
   calendar: Calendar
+  /** What the Host keeps when an edit makes the row anew. Without it, the row begins with a Host of its own. */
+  host?: Serving
 }
+/** How the turns of a Schedule went since its last settled time. */
+interface Turns {
+  /** When the last turn ended. */
+  ended: number
+  /** The waits of a minute or more until the next turn began. */
+  idle: { from: number; until: number }[]
+  calendarError?: { at: number; reason: string }
+}
+interface Serving { since?: number; turns: Map<string, Turns> }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 function validateSchedules(raw: unknown): Declaration[] {
@@ -73,8 +85,14 @@ interface State {
   lastQuestion?: string
   last?: Pending & { work: string; retryAsked?: boolean }
   pending?: Pending
+  /** Both `reasons` in one text. A release that keeps no `reasons` changes only this. */
   reason?: string
+  /** The files the last Firing refused while it asked another. It stays when a Work is admitted, which ends `reason`. */
+  refusedFiles?: string
+  /** Why no Firing was admitted, until one is, and why the next time is not known, until the calendar gives one. */
+  reasons?: Reasons
 }
+interface Reasons { firing?: string; calendar?: string }
 export interface ScheduleService {
   validate(config: unknown): void
   start(): void
@@ -93,13 +111,14 @@ const GAP_LIMIT = 1000
 const GAPS_SHOWN = 100
 const LIST_SIZE = 1000
 const LIST_PAGES = 100
+/** How many refused files a reason names. */
+const REFUSED_SHOWN = 10
 const iso = (time: number) => new Date(time).toISOString()
 
 /** A parser's own message quotes the file and every client reads a reason, so a fault is told by its kind and place only. */
 const fault = (kind: string, at?: { line: number; col: number }) => `${kind}${at ? ` at line ${at.line}, column ${at.col}` : ''}`
 
-function readQuestion(path: string): unknown {
-  const contents = readFileSync(path, 'utf8')
+function parseQuestion(contents: string): unknown {
   const lines = new LineCounter()
   let document: Document.Parsed | undefined
   try {
@@ -118,7 +137,7 @@ function readQuestion(path: string): unknown {
         return visit.BREAK
       } })
     }
-    throw new Error(`${path}: ${fault(code, at)}`)
+    throw new Error(fault(code, at))
   }
 }
 
@@ -143,6 +162,24 @@ function contentsOf(state: State): string {
   state.seal = digest(state)
   return `${JSON.stringify(state, null, 2)}\n`
 }
+
+const joined = (...reasons: (string | undefined)[]) => reasons.filter(reason => reason !== undefined).join('; ') || undefined
+
+function explain(state: State, change: Reasons): void {
+  const { firing, calendar } = { ...state.reasons, ...change }
+  const reason = joined(firing, calendar)
+  if (reason === undefined) {
+    delete state.reasons
+    delete state.reason
+    return
+  }
+  state.reasons = { ...(firing === undefined ? {} : { firing }), ...(calendar === undefined ? {} : { calendar }) }
+  state.reason = reason
+}
+
+/** Whether the stored time is still the one the pending request was made for, as after a kill before the admission answered. */
+const unanswered = ({ pending, nextAt, dueFrom }: State) => pending !== undefined && !pending.retry && nextAt !== undefined
+  && (pending.due === undefined ? nextAt < dueFrom! : nextAt === pending.due)
 
 function writeState(path: string, contents: string): void {
   mkdirSync(dirname(path), { recursive: true })
@@ -175,12 +212,23 @@ function record(state: State, gap: Gap, now: number): void {
   })
 }
 
-/** End the open cadence. Due times it reached and never settled are recorded, because nothing asks them any more. */
+/**
+ * End the open cadence. Due times it reached and never settled are recorded, because nothing asks them any more. An
+ * expression for which the calendar never gave a time is not kept: asking for its due times would fail again.
+ */
 function closeCadence(state: State, now: number): void {
   const open = state.cadences?.at(-1)
   if (!open || open.until !== undefined) return
   open.until = iso(now)
-  if (state.dueFrom !== undefined && state.dueFrom <= open.until) record(state, { kind: 'dropped', since: state.dueFrom, until: open.until }, now)
+  let since = state.dueFrom
+  const due = state.pending?.due
+  if (due !== undefined && unanswered(state)) {
+    // Its request is still to be sent again, so only what came after it is dropped.
+    record(state, { kind: 'uncertain', since: due, until: due, detail: 'the Host ended before the answer' }, now)
+    since = now - Date.parse(due) < MINUTE ? undefined : iso(Date.parse(due) + 1)
+  }
+  if (since !== undefined && since <= open.until) record(state, { kind: 'dropped', since, until: open.until }, now)
+  if (state.at !== open.at) state.cadences = state.cadences!.filter(cadence => cadence !== open)
 }
 
 /** Whether the file was last written without keeping the record, so due times may have passed unrecorded. */
@@ -194,7 +242,7 @@ function gapMessage({ kind, since, until, count, work, detail }: Gap): string {
     case 'refused': return `${span} admitted no Work: ${detail}`
     case 'uncertain': return `${span} got no receipt at once, and the request was kept to be sent again: ${detail}`
     case 'calendar': return `${span} passed while the calendar could not be read: ${detail}`
-    case 'delayed': return `${span} passed while an earlier turn of the Schedule was not finished; one late Firing at most stands for them.`
+    case 'delayed': return `${span} passed while an earlier turn of the Schedule was not finished or its state could not be written; one late Firing at most stands for them.`
     case 'idle': return `${span} passed while no turn of the Schedule ran: the machine slept, the Host stood still or the clock was set forward; one late Firing at most stands for them.`
     case 'dropped': return `${span} fired nothing: the cadence was changed or the Schedule removed first.`
   }
@@ -202,6 +250,7 @@ function gapMessage({ kind, since, until, count, work, detail }: Gap): string {
 
 /** Time and the machine's calendar command can be controlled without replacing the row's rules. */
 export function createSchedules(raw: unknown, io: Io): ScheduleService {
+  const host: Serving = io.host ?? { turns: new Map() }
   const entries = validateSchedules(raw).map(plan => {
     const path = join(io.home, 'schedules', `${plan.name}.json`)
     let state: State = { next: 0 }
@@ -217,6 +266,12 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         state.recordedSince = iso(now)
         state.cadences = []
       }
+      // Another release changed the reason. It had no next time only while the calendar failed.
+      if (state.reason !== joined(state.reasons?.firing, state.reasons?.calendar)) {
+        const { reason } = state
+        delete state.reasons
+        explain(state, state.nextAt === undefined ? { calendar: reason } : { firing: reason })
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') unreadable = `${path}: ${message(error)}`
       // A Schedule with a Work is not new: its state file is lost.
@@ -231,21 +286,29 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       // The stored time of a Schedule added again still fires, but was due when the Schedule did not exist.
       state.dueFrom = state.nextAt !== undefined && (served || Date.parse(state.nextAt) > now) ? state.nextAt : iso(now)
     }
-    return { plan, path, state, unreadable, persisted, adopted, created: now,
-      /** When the last turn ended, and since the last settled time the waits of a minute or more until the next one began. */
-      ended: now, idle: [] as { from: number; until: number }[],
-      calendarError: undefined as { at: number; reason: string } | undefined, calendarAfter: 0, admissionAfter: 0, turning: undefined as Promise<void> | undefined }
+    const turns: Turns = (adopted ? undefined : host.turns.get(plan.name)) ?? { ended: now, idle: [] }
+    host.turns.set(plan.name, turns)
+    return { plan, path, state, unreadable, persisted, adopted, created: now, turns,
+      /** Why the state on disk is not the one here. */
+      unwritten: undefined as string | undefined,
+      calendarAfter: 0, admissionAfter: 0, turning: undefined as Promise<void> | undefined }
   })
   function save(entry: typeof entries[number]): void {
     const contents = contentsOf(entry.state)
-    if (contents === entry.persisted) return
-    writeState(entry.path, contents)
-    entry.persisted = contents
+    if (contents !== entry.persisted) {
+      try { writeState(entry.path, contents) } catch (error) {
+        entry.unwritten = message(error)
+        throw error
+      }
+      entry.persisted = contents
+    }
+    entry.unwritten = undefined
   }
+  const reasonOf = ({ unreadable, state, unwritten }: typeof entries[number]) => unreadable ?? joined(state.reason, state.refusedFiles, unwritten)
   /** Why nothing settled the due times from `since` until now, a gap for each reason. A part under a minute joins its neighbour. */
   function passed(entry: typeof entries[number], since: number, now: number): Gap[] {
     const found: Gap[] = []
-    const failed = entry.calendarError
+    const failed = entry.turns.calendarError
     let start = since
     const part = (gap: Pick<Gap, 'kind' | 'detail'>, until: number, least = MINUTE) => {
       if (until - start < least) return
@@ -258,7 +321,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     }
     // A cadence adopted now began just before the row served.
     if (since < entry.created) part({ kind: 'missed' }, Math.min(servingSince, now), 1)
-    for (const { from, until } of entry.idle) {
+    for (const { from, until } of entry.turns.idle) {
       awake(from)
       part({ kind: 'idle' }, until)
     }
@@ -266,16 +329,19 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     found.at(-1)!.until = iso(now)
     return found
   }
+  /** Ask for the next time, or keep the reason why it is not known. */
   async function calendar(entry: typeof entries[number]): Promise<void> {
-    const { state, plan } = entry
+    const { state, plan, turns } = entry
     try {
       state.nextAt = parseCalendar(await io.calendar(plan.at))
       state.at = plan.at
     } catch (error) {
-      entry.calendarError = { at: entry.calendarError?.at ?? io.now(), reason: message(error) }
+      turns.calendarError = { at: turns.calendarError?.at ?? io.now(), reason: message(error) }
       entry.calendarAfter = io.now() + 60_000
-      throw error
+      explain(state, { calendar: message(error) })
+      return
     }
+    explain(state, { calendar: undefined })
     // systemd gives the next time from now, so whatever was due since the last settled time is passed over.
     const now = io.now()
     const since = state.dueFrom!
@@ -284,8 +350,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       for (const gap of passed(entry, Date.parse(since), now)) record(state, gap, now)
     } else if (since === cadence.since) cadence.since = iso(now)
     state.dueFrom = state.nextAt
-    entry.calendarError = undefined
-    entry.idle = []
+    delete turns.calendarError
+    turns.idle = []
   }
   function outcome(entry: typeof entries[number]): void {
     const { plan, state } = entry
@@ -308,17 +374,28 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   function refused(entry: typeof entries[number], due: string | undefined, error: unknown): void {
     if (due !== undefined) record(entry.state, { kind: 'refused', since: due, until: due, detail: message(error).slice(0, 300) }, io.now())
   }
-  /** The request of the next Question, read afresh. */
-  function question({ plan, state }: typeof entries[number]): Pick<Pending, 'file' | 'request'> {
+  /** The request of the next Question. Every file is read afresh, so that each refused one is named at each Firing. */
+  async function question({ plan, state }: typeof entries[number]): Promise<Pick<Pending, 'file' | 'request'> & { refusedFiles?: string }> {
     const directory = join(io.home, 'projects', plan.project, 'schedules', plan.name)
-    const files = readdirSync(directory).filter(file => file.endsWith('.yml')).sort()
-    if (!files.length) throw new Error(`${directory}: Question directory is empty`)
-    const file = files.find(file => state.lastQuestion === undefined || file > state.lastQuestion) ?? files[0]!
-    const path = join(directory, file)
-    const task = readQuestion(path)
-    if (!isMap(task)) throw new Error(`${path}: Question must be a YAML map`)
-    if (plan.round !== undefined && 'round' in task) throw new Error(`${path}: Question holds round beside the Schedule's round`)
-    return { file, request: {
+    type Found = { file: string; task: Record<string, unknown> }
+    let first: Found | undefined
+    let next: Found | undefined
+    const refusals: string[] = []
+    let refusedCount = 0
+    for await (const entry of questionEntries(directory, parseQuestion)) {
+      const refusal = entry.refusal ?? (plan.round !== undefined && 'round' in entry.task ? "holds round beside the Schedule's round" : undefined)
+      if (refusal !== undefined) {
+        if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${refusal}`)
+      } else if (entry.refusal === undefined) {
+        first ??= entry
+        if (state.lastQuestion === undefined || entry.file > state.lastQuestion) next ??= entry
+      }
+    }
+    if (refusedCount > REFUSED_SHOWN) refusals.push(`and ${refusedCount - REFUSED_SHOWN} more`)
+    const found = next ?? first
+    if (!found) throw new Error(refusals.join('; ') || `${directory}: Question directory is empty`)
+    const { file, task } = found
+    return { ...(refusals.length ? { refusedFiles: refusals.join('; ') } : {}), file, request: {
       workflow: plan.workflow, project: plan.project, ...(plan.tier === undefined ? {} : { tier: plan.tier }), ...(plan.reports === undefined ? {} : { reports: plan.reports }),
       task: { ...task, ...(plan.round === undefined ? {} : { round: String(plan.round) }) },
     } }
@@ -327,8 +404,10 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     const { plan, state } = entry
     const pending = state.pending!
     const key = `schedule/${plan.name}/${pending.firing}${pending.retry ? '/retry' : ''}`
+    let work = workIdOf(key)
+    // Any answer takes the due time away in the write that keeps the answer, so a kill cannot leave it to be handled again.
+    const own = unanswered(state)
     try {
-      let work = workIdOf(key)
       if (pending.request.project === plan.project) {
         const receipt = await io.work.submit({ ...pending.request, key })
         if (receipt.key !== key) throw new Error(`receipt is for ${receipt.key}, expected ${key}`)
@@ -337,23 +416,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         // Settings no longer name that Project: a Work it already admitted is kept, and nothing new is admitted there.
         throw new ApiError('refused', `the Project is now ${plan.project}, so the request for ${pending.request.project} is dropped: it was never admitted`)
       }
-      if (!pending.retry) {
-        delete state.skipped
-        state.trouble = state.trouble?.filter(item => item.kind !== 'overrun' && item.kind !== 'missed')
-      }
-      if (!pending.retry && pending.missedAt !== undefined) {
-        state.trouble = [...(state.trouble ?? []), {
-          kind: 'missed', since: pending.missedAt, work,
-          message: `Firing due ${pending.missedAt} was made more than one minute late.`,
-        }]
-      }
-      state.last = { ...pending, work }
-      state.next = pending.firing + 1
-      state.lastQuestion = pending.file
-      delete state.pending
-      delete state.reason
-      save(entry)
     } catch (error) {
+      if (own) delete state.nextAt
       if (error instanceof ApiError && (error.code === 'refused' || error.code === 'invalid_params')) {
         delete state.pending
         if (pending.retry) outcome(entry)
@@ -367,18 +431,39 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       }
       throw error
     }
+    if (own) delete state.nextAt
+    if (!pending.retry) {
+      delete state.skipped
+      state.trouble = state.trouble?.filter(item => item.kind !== 'overrun' && item.kind !== 'missed')
+    }
+    if (!pending.retry && pending.missedAt !== undefined) {
+      state.trouble = [...(state.trouble ?? []), {
+        kind: 'missed', since: pending.missedAt, work,
+        message: `Firing due ${pending.missedAt} was made more than one minute late.`,
+      }]
+    }
+    state.last = { ...pending, work }
+    state.next = pending.firing + 1
+    state.lastQuestion = pending.file
+    delete state.pending
+    explain(state, { firing: undefined })
+    save(entry)
   }
+  /** Whether a Firing for `due` made now is late because no Host served at that time. */
+  const missed = (due: string) => Date.parse(due) < servingSince && io.now() - Date.parse(due) > MINUTE
   async function turn(entry: typeof entries[number]): Promise<void> {
-    const { plan, state } = entry
-    if (entry.unreadable) { state.reason = entry.unreadable; return }
-    // The start of a cadence is on disk before anything else can end this Host.
-    if (entry.adopted) { save(entry); entry.adopted = false }
-    if (io.now() - entry.ended >= MINUTE) entry.idle.push({ from: entry.ended, until: io.now() })
-    let askedCalendar = false
+    const { plan, state, turns } = entry
+    if (entry.unreadable) return
+    if (io.now() - turns.ended >= MINUTE) turns.idle.push({ from: turns.ended, until: io.now() })
+    // The start of a cadence, and what an earlier turn could not write, are on disk before anything is submitted.
+    if (entry.adopted || entry.unwritten !== undefined) { save(entry); entry.adopted = false }
     try {
       // A request with an uncertain receipt keeps the original Task and idempotency key.
       if (state.pending) {
         if (io.now() < entry.admissionAfter) return
+        const { pending } = state
+        const due = pending.due ?? (unanswered(state) ? state.nextAt : undefined)
+        if (!pending.retry && due !== undefined && missed(due)) pending.missedAt = due
         await submit(entry)
       }
       if (stopped) return
@@ -394,48 +479,50 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         outcome(entry)
       }
       if (state.nextAt !== undefined && Date.parse(state.nextAt) <= io.now()) {
+        const at = state.nextAt
         // One from before the Schedule was added again fires, and is in no gap.
-        const due = Date.parse(state.nextAt) < Date.parse(state.dueFrom!) ? undefined : state.nextAt
-        try {
-          if (!state.last || io.work.show(state.last.work)?.status !== 'running') {
-            const at = state.nextAt
-            let asked: ReturnType<typeof question>
-            try { asked = question(entry) } catch (error) {
-              refused(entry, due, error)
-              throw error
-            }
-            state.pending = { firing: state.next, retry: false, ...(due === undefined ? {} : { due }), ...(Date.parse(at) < servingSince && io.now() - Date.parse(at) > 60_000 ? { missedAt: at } : {}), ...asked }
-            save(entry)
-            await submit(entry)
-          } else {
-            if (due !== undefined) record(state, { kind: 'overrun', since: due, until: due, count: 1, work: state.last.work }, io.now())
-            state.skipped ??= { since: state.nextAt, count: 0 }
-            state.skipped.count++
-            if (state.skipped.count >= 2) {
-              state.trouble = [...(state.trouble ?? []).filter(item => item.kind !== 'overrun'), {
-                kind: 'overrun', since: state.skipped.since, count: state.skipped.count, work: state.last.work,
-                message: `${state.skipped.count} consecutive Firings skipped while Work ${state.last.work} runs.`,
-              }]
-            }
+        const due = Date.parse(at) < Date.parse(state.dueFrom!) ? undefined : at
+        const running = state.last && io.work.show(state.last.work)?.status === 'running'
+        const asked = running ? undefined : await question(entry).catch((error: unknown) => ({ error }))
+        // The due time is not consumed: the next start finds it.
+        if (stopped) return
+        // Otherwise it is, also on a skipped or refused Firing. A restart never queues missed times.
+        if (asked) {
+          delete state.refusedFiles
+          if ('error' in asked) {
+            refused(entry, due, asked.error)
+            delete state.nextAt
+            throw asked.error
           }
-        } finally {
-          // Consume this due time even on a skipped or refused Firing. A restart never queues missed times.
+          const { refusedFiles, ...next } = asked
+          if (refusedFiles !== undefined) state.refusedFiles = refusedFiles
+          state.pending = { firing: state.next, retry: false, ...(due === undefined ? {} : { due }), ...(missed(at) ? { missedAt: at } : {}), ...next }
+          save(entry)
+          await submit(entry)
+        } else {
+          const { work } = state.last!
+          if (due !== undefined) record(state, { kind: 'overrun', since: due, until: due, count: 1, work }, io.now())
+          state.skipped ??= { since: at, count: 0 }
+          state.skipped.count++
+          if (state.skipped.count >= 2) {
+            state.trouble = [...(state.trouble ?? []).filter(item => item.kind !== 'overrun'), {
+              kind: 'overrun', since: state.skipped.since, count: state.skipped.count, work,
+              message: `${state.skipped.count} consecutive Firings skipped while Work ${work} runs.`,
+            }]
+          }
           delete state.nextAt
           save(entry)
         }
       }
-      if (state.nextAt === undefined && io.now() >= entry.calendarAfter) {
-        askedCalendar = true
-        await calendar(entry)
-        delete state.reason
-        save(entry)
-      }
     } catch (error) {
-      state.reason = message(error)
-      // Still ask for the next time after a Question or admission failure.
-      if (state.nextAt === undefined && !askedCalendar && io.now() >= entry.calendarAfter) {
-        try { await calendar(entry) } catch (error) { state.reason += `; ${message(error)}` }
-      }
+      // A state that cannot be written is no fault of the Question or its admission, and nothing goes on without it.
+      if (entry.unwritten !== undefined) throw error
+      explain(state, { firing: message(error) })
+      save(entry)
+    }
+    // Also after a Question or admission failure.
+    if (state.nextAt === undefined && io.now() >= entry.calendarAfter) {
+      await calendar(entry)
       save(entry)
     }
   }
@@ -522,15 +609,15 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   }
   let timer: NodeJS.Timeout | undefined
   let stopped = false
-  // Only a time that passed before the row served can have been missed.
-  let servingSince = io.now()
+  // Only a time that passed before the Host served can have been missed.
+  let servingSince = host.since ?? io.now()
   const service: ScheduleService = {
     validate(config) { validateSchedules(config) },
     start() {
       retire()
+      servingSince = host.since ??= io.now()
       if (timer || !entries.length) return
       stopped = false
-      servingSince = io.now()
       timer = setInterval(() => { void service.tick() }, 1_000)
       timer.unref()
       void service.tick()
@@ -545,8 +632,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       if (stopped) return
       retire()
       await Promise.all(entries.map(entry => entry.turning ??= turn(entry)
-        .catch(error => { entry.state.reason = message(error) })
-        .finally(() => { entry.turning = undefined; entry.ended = io.now() })))
+        .catch(error => { entry.unwritten ??= message(error) })
+        .finally(() => { entry.turning = undefined; entry.turns.ended = io.now() })))
     },
     async history({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)
@@ -561,7 +648,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       const known = [
         ...entries.map(entry => ({ name: entry.plan.name, active: true, read: () => {
           if (entry.unreadable) throw new Error(entry.unreadable)
-          return structuredClone(entry.state)
+          return { ...structuredClone(entry.state), reason: reasonOf(entry) }
         } })),
         ...removed.map(path => ({ name: basename(path, '.json'), active: false, read: () => {
           try { return readState(path) } catch (error) { throw new Error(`${path}: ${message(error)}`) }
@@ -586,9 +673,9 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       })))
     },
     status() {
-      return entries.map(({ plan, state }) => ({ name: plan.name, ...(state.nextAt === undefined ? {} : { nextAt: state.nextAt }),
+      return entries.map(entry => ({ ...entry, reason: reasonOf(entry) })).map(({ plan, state, reason }) => ({ name: plan.name, ...(state.nextAt === undefined ? {} : { nextAt: state.nextAt }),
         ...(state.last === undefined ? {} : { last: { work: state.last.work, status: io.work.show(state.last.work)?.status ?? 'failed', retry: state.last.retry } }),
-        ...(state.reason === undefined ? {} : { reason: state.reason }),
+        ...(reason === undefined ? {} : { reason }),
         ...(!state.trouble?.length ? {} : { trouble: state.trouble }),
       }))
     },
@@ -624,9 +711,12 @@ declare module '@deepseek-ai/cordis' {
   interface Context { schedule: ScheduleService }
 }
 
+/** One Host runs in a process, and the row is applied again at each edit of its config. */
+const host: Serving = { turns: new Map() }
+
 export function apply(ctx: Context, config: unknown): void {
   const service = createSchedules(config ?? { schedules: [] }, {
-    home: hostHome(), work: ctx.work, now: Date.now, calendar: machineCalendar(process.platform, Date.now),
+    home: hostHome(), work: ctx.work, now: Date.now, calendar: machineCalendar(process.platform, Date.now), host,
   })
   ctx.provide('schedule', service)
   ctx.effect(() => () => service.stop(), 'Schedules')

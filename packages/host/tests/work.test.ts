@@ -1704,7 +1704,7 @@ fs.chmodSync = (...args) => {
 
   // The block of the recovery guide, on this home.
   const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/recovery-and-releases.md'), 'utf8')
-  const block = /```sh\n(\s*\(\n\s*old=~\/\.system-replaced\/[^]*?)```/.exec(guide)![1]!.replaceAll('<time>', report.path.slice(`${home}-backups/`.length))
+  const block = /```sh\n(\s*\(\n\s*backup=~\/\.system-backups\/[^]*?)```/.exec(guide)![1]!.replaceAll('<time>', report.path.slice(`${home}-backups/`.length))
   writeFileSync(join(home, 'reports.yml'), 'later')
   const restore = spawnSync('sh', ['-c', block], { env: { ...process.env, HOME: user }, encoding: 'utf8', timeout: 60_000 })
   assert.equal(restore.status, 0, restore.stderr)

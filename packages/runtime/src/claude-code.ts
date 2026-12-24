@@ -45,6 +45,8 @@ const accountSchema = z
     models: z.object({ economy: z.string().min(1).optional(), standard: z.string().min(1).optional(), frontier: z.string().min(1).optional() }).strict().default({}),
     /** Concurrent Attempts for this Account; absent, the row's default. */
     maxConcurrentAttempts: z.number().int().min(1).optional(),
+    /** The CLI removes files of sessions in `configDir` that are older than this many days. Absent: it is not told to. */
+    sessionDays: z.number().int().min(1).optional(),
     /** The steps this Account may take. */
     capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
     /** The steps it takes only when no regular Worker is left for them. */
@@ -222,7 +224,7 @@ const PROXY_SOCKETS = ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock']
  * `allowLocalSockets` opens all and hides the directories that hold the machine's; the worktree and the temporary directory of
  * the Attempt stay open inside a hidden `/tmp`. On macOS every socket is refused, the machine's loopback ports too. With the sandbox off, a command the Worker runs has the operator's own access.
  */
-function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>, worktree: string, denied: string[], denyWrite: string[], onMac: boolean) {
+function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>, worktree: string, denied: string[], denyWrite: string[], onMac: boolean, sessionDays?: number) {
   const writable = [worktree, ...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
   const hidden = [...denied, ...(onMac ? [] : SOCKET_DIRECTORIES), ...(config.allowLocalSockets ? ['/tmp'] : [])]
   return {
@@ -246,6 +248,7 @@ function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDo
       deny: [...denied.flatMap((p) => [...rules('Read', p), ...rules('Edit', p)]), 'Bash(git push *)', 'Bash(git stash *)', 'Bash(gh *)'],
     },
     autoMemoryEnabled: false,
+    ...(sessionDays === undefined ? {} : { cleanupPeriodDays: sessionDays }),
   }
 }
 
@@ -611,7 +614,7 @@ async function turnOf(
     writeFileSync(login.CLAUDE_ENV_FILE, commandEnv.join(''), { mode: 0o600 })
   }
   const denyWrite = config.sandbox ? [...(request.base === undefined ? [] : await gitGuards(request.base.repository)), ...sharedGuard(config, onMac)] : []
-  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, denyWrite, onMac), null, 2)}\n`, { mode: 0o600 })
+  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, denyWrite, onMac, account?.sessionDays), null, 2)}\n`, { mode: 0o600 })
   // Not recursive, so that it throws for a directory or a link that is there already.
   if (temporary !== undefined) mkdirSync(temporary, { mode: 0o700 })
   const started = Date.now()
