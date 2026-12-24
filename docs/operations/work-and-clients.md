@@ -363,10 +363,12 @@ reported; and under Check the Verdict, commit and minutes. Details holds the res
 folded: the other fields of the Task, the Worker's evidence for each criterion, and the
 record of the Work with the Check's command and output hashes, the Workflow, tier,
 base commit, and each Attempt's Worker and usage. A part with nothing in it is left out.
-A repair comment has the same order, with its Task's title first.
+A repair comment has the same order, with its Task's title first. Each Task field outside the
+table, and the Worker's summary, stands under a smaller heading of its own.
 
 Worker statements are inert fenced text: mentions, issue references and markup
-cannot act on GitHub. A Task field that could reach past its place is fenced too.
+cannot act on GitHub. A Task field that could reach past its place, or that holds a
+heading of its own, is fenced too.
 Only Worker statements have paths mapped to repository
 paths or redacted for other absolute paths; a path under the home or the temporary
 directory is redacted wherever it stands, and so is one in the title. Memory is excluded:

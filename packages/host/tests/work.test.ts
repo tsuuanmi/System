@@ -1017,7 +1017,7 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   assert.equal(github(home).prs.length, 1)
   assert.equal(github(home).prs[0].comments.length, 1)
   const comment: string = github(home).prs[0].comments[0].body
-  assert.ok(comment.startsWith(`System Host: Work ${repair.work}\n\n## What changes\n\n**title**\n\nRepair sum.\n\n**goal**\n\n`), comment)
+  assert.ok(comment.startsWith(`System Host: Work ${repair.work}\n\n## What changes\n\n### Title\n\nRepair sum.\n\n### Goal\n\n`), comment)
   assert.deepEqual(parts(comment), ordered, comment)
 })
 
