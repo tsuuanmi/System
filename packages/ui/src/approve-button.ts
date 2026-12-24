@@ -41,8 +41,8 @@ export interface State {
   merge?: Merge
 }
 
-const READ_MS = 7 * 60_000
-const MERGE_MS = 25 * 60_000
+const READ_MS = 11 * 60_000
+const MERGE_MS = 35 * 60_000
 /** How long a read's answer can be acted on. */
 const GOOD_MS = 30 * 60_000
 /** Between SIGTERM, on which `bin/approve.ts` ends what it started in other groups, and SIGKILL. */

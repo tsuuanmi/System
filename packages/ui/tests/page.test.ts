@@ -691,13 +691,12 @@ const HEAD = '0123456789ab'.padEnd(40, 'c')
 const PULL = 'https://github.com/example/shop/pull/41'
 
 /** A page that may approve in example/shop, whose dashboard answers a press or a question with the next of `replies`. */
-async function approving(replies: ({ status?: number; body: object } | 'lost')[], shown: object = made()) {
+async function approving(replies: ({ status?: number; body: object } | 'lost' | Promise<{ status?: number; body: object }>)[], shown: object = made()) {
   const sent: unknown[] = []
-  let reads = 0
   const view = { ...shown, approve: { repository: 'Example/Shop', token: 'made-up' } }
   const at = await page(view, { approve: async (url, body) => {
     sent.push(body ?? url)
-    const next = replies.shift()
+    const next = await replies.shift()
     if (!next) throw new Error(`nothing more to answer: ${url}`)
     if (next === 'lost') throw new TypeError('no connection')
     return { status: next.status ?? 200, body: next.body }
@@ -717,7 +716,7 @@ async function approving(replies: ({ status?: number; body: object } | 'lost')[]
     await at.later()
     return at.byId('appr').innerHTML
   }
-  return { at, sent, open, press, next, reads: () => reads }
+  return { at, sent, open, press, next }
 }
 
 const read = (answer = 'ask', more: object = {}) => ({ title: 'A <img src=x onerror="a()"> receipt', head: HEAD, url: PULL, answer, reasons: ['met: <b>one</b>', 'ask: a test file', 'missing: a review'], ...more })
@@ -784,12 +783,14 @@ test('each end of a merge has its own sentence, none says merged or failed when 
     [{ ok: true, merged: true, commented: true }, /^Merged into dev\.$/],
     [{ ok: true, merged: true, reason: 'it was merged already' }, /^Merged into dev\. it was merged already$/],
     [{ ok: true, merged: true, commented: false, reason: 'no comment' }, /^Merged into dev, but the record of your approval failed\. no comment$/],
-    [{ ok: false, merged: true, reason: 'it was merged at another head' }, /^This approval merged nothing\. it was merged at another head$/],
-    [{ ok: false, merged: false, reason: 'the gate answers not-yet', reasons: ['missing: a review'] }, /^Not merged\. the gate answers not-yet missing: a review$/],
-    [{ ok: false, merged: 'unknown', reason: 'gh pr merge failed' }, /^The outcome is not known\. Look at PR #41 before you do anything else\. The command said: gh pr merge failed$/],
+    // A signal or the time limit after its own merge, and a pull request that was merged before at another head.
+    [{ ok: false, merged: true, reason: 'stopped by SIGTERM during gh pr comment' }, /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: stopped by SIGTERM during gh pr comment$/],
+    [{ ok: false, merged: true, reason: 'it was merged already, at the head <i>other</i>' }, /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: it was merged already, at the head <i>other<\/i>$/],
+    [{ ok: false, merged: false, reason: 'the gate answers <i>not-yet</i>', reasons: ['missing: a review'] }, /^Not merged\. the gate answers <i>not-yet<\/i> missing: a review$/],
+    [{ ok: false, merged: 'unknown', reason: 'gh pr merge <i>failed</i>' }, /^The outcome is not known\. Look at PR #41 before you do anything else\. The command said: gh pr merge <i>failed<\/i>$/],
     [{ ok: false, merged: 'unknown', reason: 'the command\'s answer is not the one JSON line that was expected' }, /^The outcome is not known\./],
     [{ ok: false, merged: 'unknown', reason: 'the command ended without an answer (status 1)' }, /^The outcome is not known\./],
-    [{ ok: false, merged: 'unknown', reason: 'the command did not answer within 25 min' }, /^The outcome is not known\..*did not answer within 25 min$/],
+    [{ ok: false, merged: 'unknown', reason: 'the command did not answer within 35 min' }, /^The outcome is not known\..*did not answer within 35 min$/],
   ]
   for (const [end, sentence] of ends) {
     const { at, open } = await approving([is({ merge: { ...merge, ...end } })])
@@ -800,6 +801,7 @@ test('each end of a merge has its own sentence, none says merged or failed when 
     assert.equal(loaded, 1, 'System is read again')
     const said = text(/<div id="end">([\s\S]*?)<\/div>/.exec(html)![1]!)
     assert.match(said, sentence)
+    assert.doesNotMatch(said, /merged nothing/)
     assert.match(html, /data-reread/)
   }
 })
@@ -810,9 +812,18 @@ test('a read that failed, a press that was refused and a dashboard that forgot a
   await failed.press({ reread: '1' })
   assert.deepEqual(failed.sent.at(-1), { token: 'made-up', do: 'read', number: 41 })
 
-  const refused = await approving([is({ read: read() }), { status: 409, body: { refused: 'another merge is under way, of pull request #7' } }, is({ read: read() })])
+  const refused = await approving([is({ read: read() }), { status: 409, body: { refused: 'another merge is under way, of pull request <i>#7</i>' } }, is({ read: read() })])
   await refused.open()
-  assert.match(text(await refused.press({ merge: HEAD })), /Nothing was started: another merge is under way, of pull request #7\./)
+  assert.match(text(await refused.press({ merge: HEAD })), /Nothing was started: another merge is under way, of pull request <i>#7<\/i>\./)
+
+  // A proxy may fail after the server took the press: only a refusal of the server says that nothing was started.
+  const proxied = await approving([is({ read: read() }), { status: 502, body: {} }, is({ read: read(), merge: { head: HEAD, url: PULL } })])
+  await proxied.open()
+  const unknown = text(await proxied.press({ merge: HEAD }))
+  assert.match(unknown, /Whether anything was started is not known\. Asking the dashboard for the state\./)
+  assert.doesNotMatch(unknown, /Nothing was started/)
+  assert.match(text(await proxied.next()), /Merging into dev/)
+  assert.equal(proxied.sent.at(-1), 'approve?number=41')
 
   // The dashboard was started again during a merge: what became of it is not known.
   const forgot = await approving([is({ read: read() }), is({ merge: { head: HEAD, url: PULL } }), is({})])
@@ -826,7 +837,7 @@ test('a read that failed, a press that was refused and a dashboard that forgot a
   // The press may not have arrived: then the page says so, and the server's state decides.
   const lost = await approving([is({ read: read() }), 'lost', is({ read: read() })])
   await lost.open()
-  assert.match(text(await lost.press({ merge: HEAD })), /could not be asked; asking again/)
+  assert.match(text(await lost.press({ merge: HEAD })), /Whether anything was started is not known\./)
   assert.match(await lost.next(), /data-merge/)
 })
 
@@ -867,4 +878,38 @@ test('with Hide emails on, the dialog of a pull request holds no email', async (
   const { at, open } = await approving([is({ read: read('ask', { title: 'By night@example.com', reasons: ['ask: day@example.com'] }) })])
   at.press({ hide: '1' })
   assert.doesNotMatch(await open(), /@example\.com/)
+})
+
+test('a late answer for one pull request does not reach the dialog of another', async () => {
+  // The late one is the answer to a question, or to a press.
+  for (const pressed of [false, true]) {
+    let arrive = (_: { body: object }) => {}
+    const late = new Promise<{ body: object }>((resolve) => (arrive = resolve))
+    const other = is({ read: read('ask', { title: 'The other one' }) })
+    const { at, open, press } = await approving(pressed ? [is({ read: read() }), late, other] : [late, other])
+    await open()
+    if (pressed) await press({ merge: HEAD })
+    const shown = await press({ review: '42' })
+    assert.match(text(shown), /The other one/)
+    arrive(is({ merge: { head: HEAD, url: PULL, ok: true, merged: true } }))
+    await at.settle()
+    assert.equal(at.byId('appr').innerHTML, shown, String(pressed))
+  }
+})
+
+test('the dialog is not written again while nothing changed, also when the browser gives its quotes back as plain signs', async () => {
+  const state = is({ read: read('ask', { title: 'The "new" receipt\'s total' }), merge: { head: HEAD, url: PULL } })
+  const { at, open, next } = await approving([state, state, state])
+  let html = ''
+  let written = 0
+  let focused = 0
+  // A browser writes these two as signs in the HTML of a text.
+  Object.defineProperty(at.byId('appr'), 'innerHTML', { get: () => html.replace(/&#34;/g, '"').replace(/&#39;/g, "'"), set: (value: string) => void (written++, (html = value)) })
+  Object.assign(at.byId('appr'), { contains: () => true })
+  Object.assign(at.byId('dh'), { focus: () => focused++ })
+  assert.match(text(await open()), /The "new" receipt's total/)
+  const before = [written, focused]
+  await next()
+  await next()
+  assert.deepEqual([written, focused], before)
 })

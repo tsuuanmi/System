@@ -259,6 +259,7 @@ test('each answer of the command, and each way to have none, is kept as what is 
   assert.deepEqual(await merge({ status: 1 }), { ok: false, merged: 'unknown', reason: 'the command ended without an answer (status 1)' })
   assert.deepEqual(await merge({ out: line({ ok: true }) }), { ok: false, merged: 'unknown', reason: 'the command\'s answer does not say what happened' })
   assert.deepEqual(await merge({ out: line({ ok: true, merged: true, head: OTHER }) }), { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' })
+  assert.deepEqual(await merge({ out: line({ ok: true, merged: true, number: 42 }) }), { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' })
   assert.deepEqual(await merge({ out: 'x'.repeat(2 * 1024 * 1024) }), { ok: false, merged: 'unknown', reason: 'the command said more than 1 MiB' })
 
   // A command that cannot start has merged nothing. It is there for the read, and gone for the merge.
@@ -277,7 +278,7 @@ test('each answer of the command, and each way to have none, is kept as what is 
   assert.match((await until(() => going.state(41).read)).failed!, /^the command could not start/)
 })
 
-test('at its time limit, 7 minutes for a read and 25 for a merge, the command and its process group are ended', { timeout: 60_000 }, async (t) => {
+test('at its time limit, 11 minutes for a read and 35 for a merge, the command and its process group are ended', { timeout: 60_000 }, async (t) => {
   const stand = standIn(t)
   const approve = approvals(stand.setup)
   t.after(() => approve.stop())
@@ -300,14 +301,14 @@ test('at its time limit, 7 minutes for a read and 25 for a merge, the command an
     await gone(pids)
   }
   stand.says({ read: { hang: true } })
-  await limit(7, () => approve.read(41), () => approve.state(41).read)
-  assert.deepEqual(approve.state(41).read, { failed: 'the command did not answer within 7 min' })
+  await limit(11, () => approve.read(41), () => approve.state(41).read)
+  assert.deepEqual(approve.state(41).read, { failed: 'the command did not answer within 11 min' })
 
   stand.says({ read: readAnswer('merge'), merge: { hang: true, deaf: true } })
   approve.read(41)
   await until(() => approve.state(41).read)
-  await limit(25, () => approve.merge(41, HEAD), () => approve.state(41).merge?.merged)
-  assert.deepEqual([approve.state(41).merge!.merged, approve.state(41).merge!.reason], ['unknown', 'the command did not answer within 25 min'])
+  await limit(35, () => approve.merge(41, HEAD), () => approve.state(41).merge?.merged)
+  assert.deepEqual([approve.state(41).merge!.merged, approve.state(41).merge!.reason], ['unknown', 'the command did not answer within 35 min'])
 })
 
 test('what the command leaves in its group is ended, one that left holds up no answer, and a stopped dashboard starts nothing', { timeout: 60_000 }, async (t) => {

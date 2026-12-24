@@ -219,14 +219,19 @@ dialog asks for it every 3 seconds while it goes on. Closing the page or losing 
 connection stops nothing, and "Review" again shows where it is. One merge runs at a time,
 and two presses for it, also from two devices, start one. The server passes a merge on only
 for a number and head that a read since its start answered with `merge` or `ask` within the
-last 30 minutes, and never sends one again by itself. A read may take 7 minutes and a merge
-25; the command is then ended with its process group (SIGTERM, and 2 seconds later
+last 30 minutes, and never sends one again by itself. A read may take 11 minutes and a merge
+35; the command is then ended with its process group (SIGTERM, and 2 seconds later
 SIGKILL), as when the server gets SIGTERM, SIGINT or SIGHUP. Over SSH that ends `ssh`
 here, not what already runs on the Host's machine.
 
 The dialog then says what the command answered: merged; merged but the record failed; not
 merged and why; or, when no answer came or it does not know, that the outcome is not known,
-with a link to look. After a server that was started again, the state is gone: a dialog
+with a link to look. When the pull request is merged and the command did not carry out the
+request, as when it was stopped after its merge or the merge was of another head, the dialog
+says that it is merged, gives the reason and says to look at it on GitHub, where the comment
+that records the approval may be missing. Only a refusal of the server says that a press
+started nothing: after any other failure of one, the dialog says that this is not known and
+asks for the state. After a server that was started again, the state is gone: a dialog
 that was watching a merge says that the outcome is not known. After a merge ends, the page
 reads System again when the dialog shows it.
 
