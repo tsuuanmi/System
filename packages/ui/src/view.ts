@@ -17,9 +17,13 @@ export interface Answers {
   works: Answer<'work.list'>
   /** `work.show` of running Works, with the ID each was asked for. */
   shown: [id: string, answer: Answer<'work.show'>][]
+  /** For each Project that `status` gives a list of, the pages of `todo.list` joined; absent where none was asked. */
+  lists?: [project: string, answer: Answer<'todo.list'>][]
   /** What the operator's names file holds; absent when none was given. */
   names?: Names
 }
+
+type ListItem = NonNullable<Result<'todo.list'>['items']>[number]
 
 /** The runtimes whose Workers are programs of the Host, not Accounts. */
 const PROGRAMS = ['citations', 'engineering']
@@ -55,6 +59,13 @@ export function view(answers: Answers) {
   // `status` does not say which repository a Project has, so a number alone is sure only when there is just one.
   const sole = status.pullRequests.items.length === 1 && !status.pullRequests.omitted
 
+  /** A pull request of an item, with its address: that of `status` while it is open, else the one of GitHub. */
+  const prOf = ({ repository, number, state, unknown: why }: ListItem['pulls'][number]) => {
+    const url = pulls.find((pull) => pull.number === number && pull.repository === repository)?.url
+      ?? (state && /^[\w.-]+\/[\w.-]+$/.test(repository ?? '') ? `https://github.com/${repository}/pull/${number}` : undefined)
+    return { number, state, unknown: why, url }
+  }
+
   /** The pull requests a `because` names: `#41`, or `owner/name#41` for one of another repository than the Project's. */
   const pullsIn = (because: string) => {
     // Not `item#41`, and not a number that `status` cut, which ends with "…". The page splits a `because` by the same rule.
@@ -65,21 +76,6 @@ export function view(answers: Answers) {
     })
   }
 
-  const tasks = status.todo.items.flatMap(({ project, list }) => (list?.items ?? []).map(({ id, title, when, state, because }) => ({
-    project, id, title, when, because,
-    // Words of the list, not of a Work or a pull request.
-    byHand: state === 'waiting' || /^done on [^,]+, says the list/.test(because) || undefined,
-    column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
-    workers: [...new Set((because.match(/w-[0-9a-f]{16}/g) ?? []).flatMap((work) => shown.get(work)?.workers ?? []))],
-    pulls: pullsIn(because),
-  })))
-
-  const signedOutSince = new Map(status.accounts.items.flatMap((one) => (one.signedOutSince === undefined ? [] : [[one.account, one.signedOutSince] as const])))
-  const reasonOf = (id: string) => works.get(id)?.reason ?? status.ended.failures.items.find((group) => group.works.items.includes(id))?.reason
-  const { asked } = status.operator
-  const { submitted, schedules: scheduled } = status.ended
-  const named = answers.names && 'result' in answers.names ? answers.names.result : new Map<string, Named>()
-
   const running = status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
     const read = shown.get(id)
     // A Work that was not read one by one may "wait" for the Worker that runs it: then that is its step and Worker.
@@ -88,6 +84,46 @@ export function view(answers: Answers) {
     const atCheck = !read && waiting?.startsWith('the Check "')
     return { id, title, project, since: admittedAt, step: atCheck ? 'check' : read?.step ?? step, workers: read?.workers ?? (worker ? [worker] : []), waiting: read?.busy || step || atCheck ? undefined : waiting, atCheck: atCheck || undefined }
   })
+  const runningBy = new Map(running.map((one) => [one.id, one]))
+
+  /** The list of each Project that `todo.list` gave whole. */
+  const lists = new Map((answers.lists ?? []).flatMap(([project, answer]) => {
+    const list = got(`todo.list ${project}`, answer)
+    if (list && !list.items) unknown.push(`todo.list ${project}: ${list.unknown ?? 'it has no list'}`)
+    return list?.items ? [[project, { items: list.items, doneEarlier: list.doneEarlier ?? 0 }] as const] : []
+  }))
+  const left = status.running.omitted > 0
+
+  const tasks = status.todo.items.flatMap(({ project, list }) => (lists.get(project)?.items ?? list?.items ?? []).map((item) => {
+    const { id, title, when, state, because } = item
+    // Only `todo.list` gives these; an item of `status` has neither.
+    const { works: made, pulls: own, byHand } = item as Partial<ListItem>
+    const named = because.match(/w-[0-9a-f]{16}/g) ?? []
+    const busy = made ? made.filter((work) => work.status === 'running').map((work) => work.id) : named.filter((work) => runningBy.has(work) || (left && /\bruns?\b/.test(because)))
+    // A Work that was not read one by one, or that `status` left out, may have a Worker the page does not know.
+    const unsure = busy.some((work) => {
+      const one = runningBy.get(work)
+      return one ? !shown.has(work) && !one.workers.length && !one.waiting && !one.atCheck : left
+    })
+    return {
+      project, id, title, when, because,
+      // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
+      byHand: (made ? byHand !== undefined : state === 'waiting' || /^done on [^,]+, says the list/.test(because)) || undefined,
+      column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
+      workers: [...new Set([...named, ...busy].flatMap((work) => runningBy.get(work)?.workers ?? shown.get(work)?.workers ?? []))],
+      unsure: unsure || undefined,
+      pulls: pullsIn(because),
+      prs: own?.map(prOf),
+      works: made?.map((work) => ({ ...work, title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
+    }
+  }))
+
+  const signedOutSince = new Map(status.accounts.items.flatMap((one) => (one.signedOutSince === undefined ? [] : [[one.account, one.signedOutSince] as const])))
+  const reasonOf = (id: string) => works.get(id)?.reason ?? status.ended.failures.items.find((group) => group.works.items.includes(id))?.reason
+  const { asked } = status.operator
+  const { submitted, schedules: scheduled } = status.ended
+  const named = answers.names && 'result' in answers.names ? answers.names.result : new Map<string, Named>()
+
   const accounts = workers.filter(({ runtime }) => !PROGRAMS.includes(runtime))
   // A label stands for an Account only: another key of the names file, such as a branch name, rewrites no text.
   const refs = new Set([...accounts.map(({ ref }) => ref), ...signedOutSince.keys(), ...status.operator.signedOut.items.map(({ account }) => account), ...running.flatMap((one) => one.workers)])
@@ -116,7 +152,13 @@ export function view(answers: Answers) {
       latest: status.ended.latest.items.flatMap(({ id, title, project, status: how, endedAt, reason }) => (how === 'succeeded' ? [] : [{ id, title, project, at: endedAt, status: how, reason: reason ?? reasonOf(id) }])),
     },
     tasks,
-    tasksLeft: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => (list?.omitted ? [[project, list.omitted]] : []))),
+    tasksLeft: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => (list?.omitted && !lists.has(project) ? [[project, list.omitted]] : []))),
+    doneEarlier: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => {
+      const count = (lists.get(project) ?? list)?.doneEarlier
+      return count ? [[project, count]] : []
+    })),
+    /** Where `work.list` has more than the page that was read, what to ask it for after. */
+    worksNext: answers.works && 'result' in answers.works ? answers.works.result.next : undefined,
     tasksUnknown: Object.fromEntries(status.todo.items.flatMap((one) => (one.unknown === undefined ? [] : [[one.project, one.unknown]]))),
     accounts: accounts.map(({ ref, state, until, quota, quotaCeilingPercent: ceiling }) => ({
       ref,
@@ -159,6 +201,44 @@ export function view(answers: Answers) {
 }
 
 export type View = ReturnType<typeof view>
+
+/** The text, cut to `most` characters and "…". */
+const cut = (text: string, most: number) => (text.length <= most ? text : `${text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')}…`)
+const short = (text: string | undefined, most = 600) => (text === undefined ? undefined : cut(text, most))
+
+/** The most Attempts of a step and criteria of a report that a dialog holds; the newest Attempts stay. */
+const ATTEMPTS = 20
+const CRITERIA = 50
+
+/** One Work of a task, as its dialog shows it, with its long texts cut. A time that `work.show` does not give is absent. */
+export function detail(work: Result<'work.show'>, title?: string) {
+  const { id, status, workflow, publication, check } = work
+  const tried = publication?.attempts ?? []
+  const last = tried.at(-1)
+  const url = publication?.url
+  const comment = publication?.comment
+  return {
+    id, status, workflow: workflow.id, title: short(title, 300), repairs: work.repairs, reviews: work.reviews?.work,
+    admittedAt: work.admittedAt,
+    // A publication that was tried again moved the last event past the end.
+    took: status === 'running' || tried.length > 1 ? undefined : Date.parse(work.updatedAt) - Date.parse(work.admittedAt),
+    reason: short(work.reason), waiting: status === 'running' ? short(work.waiting) : undefined,
+    check: check && { verdict: check.verdict, ms: check.durationMs },
+    published: url || comment ? { number: publication!.number, url, comment } : undefined,
+    notPublished: last?.outcome === 'failed' ? short(last.reason ?? 'no reason was given') : undefined,
+    steps: work.steps.map((step) => ({
+      id: step.id, kind: step.kind, state: step.state, reason: short(step.reason),
+      earlier: Math.max(0, step.attempts.length - ATTEMPTS) || undefined,
+      attempts: step.attempts.slice(-ATTEMPTS).map(({ status, worker, model, reason, unavailable, usage, report }) => ({
+        status, worker, model, unavailable, reason: short(reason),
+        ms: usage?.durationMs, inputTokens: usage?.inputTokens, outputTokens: usage?.outputTokens,
+        criteria: report?.criteria.slice(0, CRITERIA).map((one) => ({ id: cut(one.id, 100), status: one.status, evidence: cut(one.evidence, 1500) })),
+        criteriaLeft: Math.max(0, (report?.criteria.length ?? 0) - CRITERIA) || undefined,
+      })),
+    })),
+  }
+}
+export type Work = ReturnType<typeof detail>
 
 /** A text that says only that nothing is asked, or says nothing. */
 const NOTHING = /^\s*(?:(?:- )?(?:nothing|none)\.?|-)?\s*$/i

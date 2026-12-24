@@ -1,9 +1,10 @@
 # ui
 
 A dashboard: one page, for a computer or a phone, that shows how System is doing. It
-shows what waits for the operator, the running Works and their Workers, the work list of
-each Project, the research Schedules, the Accounts with how much of each limit is used,
-and failures. It only reads System: neither the page nor its server can change anything
+shows what waits for the operator, the running Works and their Workers, the whole work list
+of each Project with [what was done for each task](#the-dialog-of-a-task), the research
+Schedules, the Accounts with how much of each limit is used, and failures. It only reads
+System: neither the page nor its server can change anything
 there. The one thing it can write is the label of an Account in the operator's own
 [names file](#save-a-label-on-the-page).
 
@@ -208,7 +209,7 @@ shows that part, and the address bar is not part of the page.
   System waits for. Both need `worker.list`: without it no Account is listed, and no reset.
 - A date that is not today's has its day and month, and one in another year its year.
 - A label stands for the ref of an Account that the answers name, in running Works, the tags
-  of tasks, the Account's dialog, Home, and where the text of what a Work waits for names
+  of tasks, the steps in a task's dialog, the Account's dialog, Home, and where the text of what a Work waits for names
   the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
 - "Asked of you", on Home and on a Project page, holds the items of each Project's
@@ -226,21 +227,26 @@ shows that part, and the address bar is not part of the page.
 - The tasks of Tasks and of a Project page have filters for status, Worker ("Nobody" among
   them) and due date, beside the Project filter of Tasks. Each lists only the values that
   occur, and they hold for the board and the table and stay when the page reads again. One
-  whose value no task of the page has, and the Project filter while its Project is not
-  there, hold nothing back. While a filter holds, the page says how many of how many tasks
+  whose value no task has after a read that knows the task lists, and the Project filter
+  whose Project is gone, are
+  set back to all and stay so. One whose value no task of a Project page has, holds nothing
+  back there. "Nobody" leaves out a task with a running Work whose Worker the page does not
+  know. While a filter holds, the page says how many of how many tasks
   are shown and has "Clear filters", which clears the filters that the page has and leaves
   the focus on the first of them; else it says how many tasks there are.
 - The table starts in the order of the columns of the board. The heading of a column sorts
-  by it and a second press turns the order round: Status in the order of the board, Worker
+  by it and a second press turns the order round, and "Usual order" goes back: Status in the order of the board, Worker
   by the labels or refs it shows, Why by the reason without the words of the next point, Due with "now" first, then the `before-` and `after-`
-  days from January to December, then other words. Empty cells stay last both ways, and
+  days by date, then other words. A day names no year and is taken as the one nearest to
+  today, at most half a year away, so December stands before the January that follows it. Empty cells stay last both ways, and
   equal rows keep their order. At 820 px and narrower the table is a stack without
   headings, and "Sort" above it does the same. With headings, only Task and Why break a
   word that is longer than its cell; a status stands on one line, and no word of a Worker
   or a due date is broken. A word of a Worker wider than 24em is the exception: it wraps, so
-  that the table stays on the page.
-- The reason of a task that waits, or that the list says is done, is marked "Written by
-  hand". One whose state is not known reads "Could not be checked:" and why.
+  that the table stays on the page; from 821 to 960 px that width is 12em.
+- The reason of a task whose state rests on words of the list (waiting, doing or done) is
+  marked "Written by hand"; of a list that `todo.list` did not give, only waiting and done
+  are. One whose state is not known reads "Could not be checked:" and why.
 - Health lists the failed and unpublished Works among the newest ended ones that `status`
   gives, none of them of a Schedule, and says how many more the period has.
 - What could not be read is said to be not known, not to be none: the schedules when
@@ -268,11 +274,53 @@ shows that part, and the address bar is not part of the page.
   not say that nothing waits, open pull requests on Health, and tasks and task lists on
   Tasks and Project pages, in place of "No task here." where no task is left to show.
 
+### The whole list
+
+Tasks, Home and the Project pages hold every item that `todo.list` gives for each Project
+that `status` gives a list of, over all its pages, in place of the items of `status`. For a
+Project where that fails, as with a Host that does not know the operation, they hold what
+`status` gives, the page says how many tasks are left out and Health says why. Items done
+more than 7 days ago are in neither; the page says how many. A column of the board shows its
+first 30 cards and has a button for the rest.
+
+### The dialog of a task
+
+The title of a task, on the board and in the table, opens its dialog: the title, the Project
+and ID, the state with its reason, the pull requests with their state and a link, and its
+Works, newest first. A Work's row says what it was ("Change", "Repair", "Review",
+"Research" and so on, with the ID of its Workflow), its title, how it ended, when it began
+and how long it took. A repair and a review stand under the change they belong to where that
+change is among the rows. The row folds out the Work's ID, why it ended or what it waits
+for, its steps with each Attempt (Worker, model, duration, tokens, outcome and reason, and
+the criteria of its report with their evidence folded), the verdict of the Check with its
+duration, and the pull request or comment it published.
+
+- The address names the open task (`#<view>?task=<project>/<id>`), so a link and a reload
+  open it, and going back closes it.
+- The Works are read when the dialog opens, 10 at a time, newest first, with a button for
+  older ones. They are not read again while it stays open; its state, reason and pull
+  requests follow the reads of the page. A read that failed says so and can be asked again.
+- A Work is said to have taken the time from its admission to its last event. A running one,
+  and one whose publication was tried more than once, says no duration. A time, Worker or
+  title that the answers do not give is left out.
+- A long title or reason is cut, evidence at 1500 characters. Of a step, the newest 20
+  Attempts are shown, and of a report the first 50 criteria; the dialog says how many more
+  there are.
+- Without the whole list the Works are not known, and the dialog says so.
+
 ## What it reads
 
 One read asks `status`, `host.status`, `worker.list`, `research.list`, one page of
-`work.list` (200 Works) and `work.show` of at most 20 running Works, and nothing else of the
+`work.list` (200 Works), every page of `todo.list` for each Project with a list and
+`work.show` of at most 20 running Works, and nothing else of the
 [client contract](../api/README.md). It never asks `account.list`, which shows emails.
+
+The dialog of a task has a route of its own, `GET /item.json?project=<project>&item=<id>`,
+with `from=<n>` for the Works after the first `n`. It is answered as the other routes are,
+to the allowed login alone. It takes a task that the last read listed, asks `work.show` for
+at most 10 of its Works, and pages on through `work.list` for a title the read did not have.
+Any other query is 404. Requests for the same Works while they are read share that read,
+which fails after 60 seconds.
 
 The server keeps the last good view in memory. It reads again when that view is older than
 5 minutes and is asked for, or when the page's Refresh asks, but not sooner than 15 seconds
@@ -300,7 +348,8 @@ older Host lacks leaves its part empty and is named on the Health view.
   knew the login.
 - The view holds what `status` and the other operations hold, such as titles, notes and
   reasons of failures, and with `--names` the labels, emails and resets of that file.
-- The lists are cut as `status` cuts them, so the page says how many tasks, running
+- The lists are cut as `status` cuts them, apart from the work lists that `todo.list`
+  gives, so the page says how many tasks, running
   Works, open pull requests, task lists and notes of Projects it does not show. Where
   `status` gives a lower bound, it says "at least".
 - Of more than 20 running Works, those beyond the 20 show the step and Worker that `status`

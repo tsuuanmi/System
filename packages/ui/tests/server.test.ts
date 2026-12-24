@@ -25,6 +25,7 @@ const standIn = (change: Partial<Handlers> = {}) => ({
   'worker.list': () => workerList(),
   'research.list': () => researchList(),
   'work.list': () => workList(),
+  'todo.list': ({ project }: { project: string }) => ({ project, items: (status().todo.items.find((one) => one.project === project)?.list?.items ?? []).map((item) => ({ ...item, works: [], pulls: [] })) }),
   'work.show': ({ work }: { work: string }) => workShow(work, [['implement', 'running', [['running', 'claude-code/1']]]]),
   ...change,
 }) as unknown as Handlers
@@ -148,15 +149,15 @@ test('with a command after --, the view is the one over the socket, read over MC
   const overCommand = await viewOf(port)
   assert.equal(overCommand.error, undefined)
   assert.deepEqual(overCommand, overSocket)
-  assert.deepEqual([...new Set(asked.map(([name]) => name))].sort(), ['host.status', 'research.list', 'status', 'work.list', 'work.show', 'worker.list'])
+  assert.deepEqual([...new Set(asked.map(([name]) => name))].sort(), ['host.status', 'research.list', 'status', 'todo.list', 'work.list', 'work.show', 'worker.list'])
 })
 
-test('a read asks the Host only these six operations, one page of 200 Works and at most 20 running Works', async (t) => {
+test('a read asks the Host only these seven operations, one page of 200 Works and at most 20 running Works', async (t) => {
   const running = Array.from({ length: 25 }, (_, n) => ({ id: ID(n + 1), workflow: 'development', admittedAt: '2026-01-15T08:00:00.000Z' }))
   const { home, asked } = await host(t, { status: () => status((answer) => { answer.running = { items: running, omitted: 0 } }) })
   const view = await viewOf(await server(t, home))
   assert.equal(view.error, undefined)
-  assert.deepEqual(asked.filter(([name]) => name !== 'work.show').map(([name]) => name).sort(), ['host.status', 'research.list', 'status', 'work.list', 'worker.list'])
+  assert.deepEqual(asked.filter(([name]) => name !== 'work.show').map(([name]) => name).sort(), ['host.status', 'research.list', 'status', 'todo.list', 'work.list', 'worker.list'])
   assert.deepEqual(asked.filter(([name]) => name === 'work.show').map(([, params]) => (params as { work: string }).work), running.slice(0, 20).map(({ id }) => id))
   assert.deepEqual(asked.find(([name]) => name === 'work.list')![1], { limit: 200 })
 })
@@ -283,4 +284,111 @@ test('every answer allows only the page\'s own script and style and requests to 
   const answers = [page, await ask(port, '/view.json'), await ask(port, '/nothing'), await ask(port, '/', { Host: 'example.com' }), await ask(port, '/view.json', {}, 'POST')]
   assert.deepEqual(answers.map((one) => one.status), [200, 200, 404, 403, 405])
   for (const { headers } of answers) assert.deepEqual([headers['content-security-policy'], headers['cache-control']], [policy, 'no-store'])
+})
+
+const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', works: [] as object[], pulls: [], ...more })
+/** A Host whose Project "shop" lists an item "many" of 23 Works, over two pages of the list. */
+const listing = (change: Partial<Handlers> = {}): Partial<Handlers> => ({
+  status: () => status((answer) => { answer.running.items = []; answer.todo.items = [{ project: 'shop', list: { items: [], omitted: 2, omittedNotDone: 2, doneEarlier: 0 } }] }),
+  'todo.list': (({ after }: { after?: string }) => after === undefined
+    ? { project: 'shop', items: [item('many', { works: Array.from({ length: 23 }, (_, n) => ({ id: ID(100 - n), workflow: 'development', status: 'succeeded' })) })], next: 'many', doneEarlier: 1 }
+    : { project: 'shop', items: [item('last')], doneEarlier: 0 }) as never,
+  'work.list': (({ after }: { after?: string }) => after === undefined
+    ? { works: [{ id: ID(100), status: 'succeeded', title: 'Newest', admittedAt: '2026-01-15T08:00:00.000Z' }], next: ID(100) }
+    : { works: [{ id: ID(99), status: 'succeeded', title: 'On the second page', admittedAt: '2026-01-15T08:00:00.000Z' }] }) as never,
+  ...change,
+})
+
+test('a read asks todo.list for each Project with a list, all its pages; with a Host that does not know it, the view has what status gives', async (t) => {
+  const stand = await host(t, listing())
+  const view = await viewOf(await server(t, stand.home))
+  assert.deepEqual(view.tasks.map((one: any) => one.id), ['many', 'last'])
+  assert.deepEqual([view.tasksLeft, view.doneEarlier], [{}, { shop: 1 }])
+  assert.deepEqual(stand.asked.filter(([name]) => name === 'todo.list').map(([, params]) => [(params as any).project, (params as any).after]), [['shop', undefined], ['shop', 'many']])
+  const older = await host(t, listing({ 'todo.list': () => { throw new ApiError('invalid_params', 'unknown operation todo.list') } }))
+  const left = await viewOf(await server(t, older.home))
+  assert.deepEqual([left.tasks, left.tasksLeft], [[], { shop: 2 }])
+  // A Host whose pages never end does not hold the read for ever.
+  let page = 0
+  const endless = await host(t, listing({ 'todo.list': (() => ({ project: 'shop', items: [], next: `n${++page}` })) as never }))
+  const stopped = await viewOf(await server(t, endless.home))
+  assert.deepEqual([page, stopped.tasksLeft, stopped.unknown.includes('todo.list shop: it has over 100 pages')], [100, { shop: 2 }, true])
+})
+
+const itemOf = (port: number, query: string, headers: OutgoingHttpHeaders = {}, method = 'GET') => ask(port, `/item.json?${query}`, headers, method)
+
+test('the route of a task asks for at most 10 of its Works at a time, the newest first, with their titles', async (t) => {
+  const stand = await host(t, listing())
+  const port = await server(t, stand.home)
+  const shows = () => stand.asked.filter(([name]) => name === 'work.show').map(([, params]) => (params as { work: string }).work)
+  await viewOf(port)
+  stand.asked.length = 0
+  const first = JSON.parse((await itemOf(port, 'project=shop&item=many')).body)
+  assert.deepEqual(shows().sort(), Array.from({ length: 10 }, (_, n) => ID(91 + n)))
+  assert.deepEqual([first.works.length, first.works[0].id, first.works[0].title, first.works[1].title], [10, ID(100), 'Newest', 'On the second page'])
+  stand.asked.length = 0
+  const last = JSON.parse((await itemOf(port, 'project=shop&item=many&from=20')).body)
+  assert.deepEqual([last.works.map((one: any) => one.id), shows().length], [[ID(80), ID(79), ID(78)], 3])
+})
+
+test('the route of a task answers only GET, only the allowed login and only for a listed item', async (t) => {
+  const stand = await host(t, listing())
+  const port = await server(t, stand.home, { allow: 'a@example.com' })
+  const me = { 'Tailscale-User-Login': 'a@example.com' }
+  await ask(port, '/view.json', me)
+  stand.asked.length = 0
+  assert.equal((await itemOf(port, 'project=shop&item=many')).status, 403)
+  assert.equal((await itemOf(port, 'project=shop&item=many', { 'Tailscale-User-Login': 'b@example.com' })).status, 403)
+  for (const method of ['POST', 'PUT', 'DELETE']) assert.equal((await itemOf(port, 'project=shop&item=many', me, method)).status, 405, method)
+  for (const query of ['project=shop&item=none', 'project=other&item=many', 'item=many', `work=${ID(100)}`, `project=shop&item=many&work=${ID(5)}`, 'project=shop&item=many&from=-1', 'project=shop&item=many&from=x']) assert.equal((await itemOf(port, query, me)).status, 404, query)
+  assert.deepEqual(stand.asked, [])
+  assert.equal((await itemOf(port, 'project=shop&item=many', me)).status, 200)
+})
+
+test('a task asked for before any read is read first, and a title is not looked for past the page that names its Work', async (t) => {
+  const later: string[] = []
+  const stand = await host(t, listing({ 'work.list': (({ after }: { after?: string }) => {
+    if (after !== undefined) later.push(after)
+    // The second page names every Work asked for, none with a title, and says there are more.
+    const works = after === undefined ? [] : Array.from({ length: 10 }, (_, n) => ({ id: ID(100 - n), status: 'succeeded', admittedAt: '2026-01-15T08:00:00.000Z' }))
+    return { works, next: ID(1) }
+  }) as never }))
+  const reply = await itemOf(await server(t, stand.home), 'project=shop&item=many')
+  assert.equal(JSON.parse(reply.body).works.length, 10)
+  assert.deepEqual(later, [ID(1)])
+})
+
+test('two presses at once start one read of the same Works, and a Work or a read that fails says so', async (t) => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const asked: string[] = []
+  let closed = 0
+  const open = (): Session => ({
+    ask: async (name, params) => {
+      if (name !== 'work.show') return perform(standIn(listing()), name, params as never)
+      const { work } = params as { work: string }
+      asked.push(work)
+      await held
+      if (work === ID(99)) throw new Error('gone')
+      return workShow(work, [])
+    },
+    close: async () => void closed++,
+  })
+  const port = await server(t, '', { open })
+  await viewOf(port)
+  closed = 0
+  const both = [itemOf(port, 'project=shop&item=many'), itemOf(port, 'project=shop&item=many')]
+  while (asked.length < 10) await new Promise((resolve) => setTimeout(resolve, 5))
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  release()
+  const [one, two] = (await Promise.all(both)).map((reply) => JSON.parse(reply.body))
+  assert.deepEqual([asked.length, closed], [10, 1])
+  assert.deepEqual(one, two)
+  assert.deepEqual([one.works[1].id, one.works[1].failed, one.works[0].id], [ID(99), 'gone', ID(100)])
+  const never = (): Session => ({ ask: () => new Promise(() => {}), close: async () => {} })
+  let route = open
+  const later = await server(t, '', { open: () => route(), readMs: 50 })
+  await viewOf(later)
+  route = never
+  assert.match(JSON.parse((await itemOf(later, 'project=shop&item=many')).body).failed, /took over/)
 })

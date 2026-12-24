@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createContext, runInContext } from 'node:vm'
 import type { Named } from '../src/names.ts'
-import { view, type Answers } from '../src/view.ts'
+import { detail, view, type Answers } from '../src/view.ts'
 import { AT, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
 
 process.env.TZ = 'UTC'
@@ -15,15 +15,34 @@ const made = (statusChange?: (answer: any) => void, change: Partial<Answers> = {
   view({ status: { result: status(statusChange) }, host: { result: hostStatus() }, workers: { result: workerList() }, research: { result: researchList() }, works: { result: workList() }, shown: [], ...change })
 
 /** Open the page on `shown` at the time of the answers; `at` goes to another of its views and gives its HTML. */
-async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> } } = {}) {
+async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> }, hash = '', item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }) } = {}) {
   const element = () => ({ id: '', value: '', hidden: false, dataset: {} as Record<string, string>, innerHTML: '', textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {}, querySelector: (_selector: string): object | null => null })
   const elements = new Map<string, ReturnType<typeof element>>()
-  const byId = (id: string) => elements.get(id) ?? elements.set(id, element()).get(id)!
   const listeners = new Map<string, (event?: object) => void>()
-  const location = { hash: '' }
+  const byId = (id: string) => {
+    if (!elements.has(id)) elements.set(id, Object.assign(element(), id !== 'dlg' ? {} : {
+      open: false, showModal() { this.open = true }, querySelector: () => ({ focus() {} }),
+      close() { this.open = false; listeners.get('close')?.({ target: { id: 'dlg' } }) },
+    }))
+    return elements.get(id)!
+  }
+  const location = { hash }
+  /** The entries of the browser's history, for links and for going back. */
+  const entries: { hash: string; state: unknown }[] = [{ hash, state: null }]
+  let entry = 0
+  const moved = (to: string) => { location.hash = to; listeners.get('hashchange')!() }
+  const history = {
+    get state() { return entries[entry]!.state },
+    replaceState: (state: unknown, _: string, url?: string) => {
+      entries[entry] = { hash: url ?? entries[entry]!.hash, state }
+      location.hash = entries[entry]!.hash
+    },
+    back: () => moved(entries[--entry]!.hash),
+  }
+  const asked: string[] = []
   const placed = new Map<string, { style: Record<string, string> }[]>()
   const context = createContext({
-    location, CSS: { escape: (s: string) => s }, document: { getElementById: byId, querySelector: (selector: string) => (selector === 'main' ? byId('main') : null), querySelectorAll: (selector: string) => {
+    location, history, URLSearchParams, CSS: { escape: (s: string) => s }, document: { getElementById: byId, querySelector: (selector: string) => (selector === 'main' ? byId('main') : null), querySelectorAll: (selector: string) => {
       // Only `tag[data-name]`, found in what the view holds; what the page sets on each is kept.
       const [, tag, name] = /^(\w+)\[data-(\w+)\]$/.exec(selector)!
       const found = [...byId('view').innerHTML.matchAll(new RegExp(`<${tag} data-${name}="([^"]*)"`, 'g'))].map(([, value]) => ({ dataset: { [name!]: value! }, style: {} as Record<string, string> }))
@@ -33,6 +52,11 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     addEventListener: (name: string, listener: (event?: object) => void) => listeners.set(name, listener),
     // An answer to GET holds what there was when it was asked for.
     fetch: async (url: string, options?: { method?: string; body?: string }) => {
+      if (url.startsWith('item.json')) {
+        asked.push(url.slice(url.indexOf('?') + 1))
+        const answer = await item(new URLSearchParams(url.slice(url.indexOf('?'))))
+        return { ok: answer.status === 200, status: answer.status, json: async () => JSON.parse(JSON.stringify(answer.body)) }
+      }
       if (options?.method !== 'POST') {
         const then = JSON.stringify(shown)
         await gate.held
@@ -56,7 +80,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   }
   /** Press the button that carries `dataset`, and give the HTML of the dialog. */
   const press = (dataset: Record<string, string>) => {
-    Object.assign(byId('dlg'), { showModal() { Object.assign(this, { open: true }) }, close() { Object.assign(this, { open: false }) }, querySelector: () => ({ focus() {} }) })
+    byId('dlg')
     listeners.get('click')!({ target: { closest: (selector: string) => (selector === 'button' ? { dataset } : null) } })
     return byId('dlg').innerHTML
   }
@@ -72,7 +96,13 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   const emit = (name: string, target: object, event: object = {}) => listeners.get(name)!({ target, ...event })
   const settle = async () => { for (let n = 0; n < 5; n++) await settled() }
   const chrome = () => ['nav', 'view', 'sync', 'old'].map((id) => byId(id).innerHTML + byId(id).textContent).join(' ') + context.document.title
-  return Object.assign(at, { press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
+  /** Follow a link of the page. */
+  const go = (to: string) => {
+    entries.splice(++entry, Infinity, { hash: to, state: null })
+    moved(to)
+  }
+  const dialog = () => byId('dlg') as ReturnType<typeof element> & { open: boolean; close(): void }
+  return Object.assign(at, { go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
 }
 
 const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', ...more })
@@ -812,9 +842,9 @@ test('the heading of each column sorts the table by it and turns it round, with 
   assert.deepEqual(sorted('why'), ['descending', ['Ask', 'Eat', '', 'Cut', 'Bake', 'Dig']])
   assert.deepEqual(sorted('worker'), ['ascending', ['Bake', 'Cut', 'Ask', '', 'Dig', 'Eat']])
   assert.deepEqual(sorted('worker'), ['descending', ['Cut', 'Bake', 'Ask', '', 'Dig', 'Eat']])
-  // Now, then by the date, then other words.
-  assert.deepEqual(sorted('due'), ['ascending', ['Bake', 'Ask', 'Eat', 'Cut', '', 'Dig']])
-  assert.deepEqual(sorted('due'), ['descending', ['', 'Cut', 'Eat', 'Ask', 'Bake', 'Dig']])
+  // Now, then by the date, then other words. Read on 15 January, 30 December is the one just past.
+  assert.deepEqual(sorted('due'), ['ascending', ['Bake', 'Cut', 'Ask', 'Eat', '', 'Dig']])
+  assert.deepEqual(sorted('due'), ['descending', ['', 'Eat', 'Ask', 'Cut', 'Bake', 'Dig']])
 })
 
 test('the Worker filter lists and the Worker column sorts by the labels', async () => {
@@ -998,6 +1028,8 @@ test('the table breaks a word only under Task and Why; a Status, a word of a Wor
   // A word of a Worker takes its whole width, up to one that would push the table off the page.
   assert.match(wide, /\.stack \.word\{display:inline-block;width:max-content;max-width:24em;overflow-wrap:break-word\}/)
   assert.match(wide, /\.stack td:last-child\{white-space:nowrap\}/)
+  // Where the table is narrowest, a long word of a label wraps sooner, so that it does not cut Due off.
+  assert.match(wide, /@media\(min-width:821px\) and \(max-width:960px\)\{\.stack \.word\{max-width:12em\}\}/)
   // A phone has no columns: there a word longer than the screen still breaks, and nothing scrolls sideways.
   assert.match(narrow, /\.stack \.word\{width:auto;overflow-wrap:anywhere\}/)
 })
@@ -1019,4 +1051,223 @@ test('Clear filters is there only while a filter is on, and after a press the fo
     assert.deepEqual(focused, ['.bar select'], id)
     assert.deepEqual(bar('#tasks'), [false, '5 tasks'], id)
   }
+})
+
+/** The view with one list of the Project "shop", as `todo.list` gives it. */
+const lists = (items: object[], more: object = {}, change?: (answer: any) => void) => made((answer) => {
+  answer.todo.items = [{ project: 'shop', list: listed([]) }]
+  change?.(answer)
+}, { lists: [['shop', { result: { project: 'shop', doneEarlier: 0, items: items.map((one) => ({ works: [], pulls: [], ...one })) } as any }]], ...more })
+const ref = (n: number) => `w-${String(n).padStart(16, '0')}`
+/** The address a title of the page links to. */
+const linkOf = (html: string, title: string) => new RegExp(`href="(#[^"]*\\?task=[^"]*)">${title}<`).exec(html)![1]!
+
+/** A Work as the route answers it, from a `work.show` of these steps. */
+const shownWork = (n: number, steps: Parameters<typeof workShow>[1], change: (work: any) => void = () => {}, title = `Title ${n}`) => {
+  const work: any = workShow(ref(n), steps)
+  Object.assign(work, { status: 'succeeded', updatedAt: '2026-01-15T09:05:00.000Z' })
+  change(work)
+  return detail(work, title)
+}
+
+test('the board shows at most 30 cards of a column at first, the table every task, and what stays out is said', async () => {
+  const many = Array.from({ length: 300 }, (_, n) => item(`t${n}`))
+  const at = await page(lists(many, {}, (answer) => { answer.todo.items[0].list.doneEarlier = 9 }))
+  at.byId('view')
+  assert.equal(titles(at('#tasks')).length, 30)
+  assert.match(text(at('#tasks')), /To do 300 .*Show 270 more/)
+  at.press({ more: 'todo' })
+  assert.equal(titles(at('#tasks')).length, 300)
+  at.press({ mode: 'table' })
+  assert.equal(titles(at('#tasks')).length, 300)
+  const done = await page(made((answer) => { answer.todo.items = [{ project: 'shop', list: { ...listed([item('a')]), doneEarlier: 4 } }] }))
+  for (const hash of ['#tasks', '#project-shop']) assert.match(text(done(hash)), /4 tasks done over 7 days ago are not shown\./, hash)
+})
+
+test('a press on a task in the board and in the table opens its dialog with state, reason and pull requests, also with HTML in a title and with no Work', async () => {
+  const at = await page(lists([item('a', { title: '<img src=x> Sell', state: 'waiting', because: 'a word from night@example.com', byHand: 'waiting', pulls: [{ repository: 'example/shop', number: 41, state: 'open' }, { repository: 'example/shop', number: 7, state: 'merged' }, { number: 9, unknown: 'no destination' }] })]))
+  for (const mode of ['board', 'table']) {
+    at('#tasks')
+    at.press({ mode })
+    const link = linkOf(at('#tasks'), '&#60;img src=x&#62; Sell')
+    at.go(link)
+    assert.equal(at.dialog().open, true, mode)
+    const html = at.dialog().innerHTML
+    assert.ok(!html.includes('<img'), html)
+    assert.match(text(html), /^<img src=x> Sell shop, a Waiting: a word from night@example\.com Written by hand Pull requests PR 41 open PR 7 merged PR 9 state not known: no destination Works No Work yet\. Close$/)
+    assert.match(html, /<a href="https:\/\/example\.com\/shop\/pull\/41">PR 41<\/a>.*<a href="https:\/\/github\.com\/example\/shop\/pull\/7">PR 7<\/a>/)
+    at.dialog().close()
+    assert.equal(at.dialog().open, false)
+  }
+  assert.deepEqual(at.asked, [])
+  at.press({ hide: '1' })
+  at.go(linkOf(at('#tasks'), '&#60;img src=x&#62; Sell'))
+  assert.match(text(at.dialog().innerHTML), /a word from hidden/)
+  // Without the whole list there is no saying which Works it has.
+  const older = await page(made((answer) => { answer.todo.items = [{ project: 'shop', list: listed([item('a', { because: '#41 is open' })]) }] }))
+  older.go(linkOf(older('#tasks'), 'a'))
+  assert.match(text(older.dialog().innerHTML), /Pull requests PR 41 Works The Works are not known: the Host gave no whole list of this Project\./)
+})
+
+test('a Work folds out its steps with Worker, duration, outcome, criteria, Check verdict and what it published', async () => {
+  const change = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]], ['check', 'succeeded', [['succeeded', 'host']]]], (work) => {
+    Object.assign(work.steps[0].attempts[0], { model: 'gpt-x', usage: { durationMs: 240_000, inputTokens: 1200, outputTokens: 30 }, report: { status: 'done', reason: '', criteria: [{ id: 'first', status: 'met', evidence: '<b>proof</b>' }, { id: 'second', status: 'unmet', evidence: 'none' }, { id: 'third', status: 'blocked', evidence: 'no network' }] } })
+    work.check = { verdict: 'pass', subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 0, timedOut: false, durationMs: 90_000 }
+    work.publication = { attempts: [{ at: AT, outcome: 'opened', number: 41, url: 'https://example.com/shop/pull/41' }], number: 41, url: 'https://example.com/shop/pull/41' }
+  })
+  const review = shownWork(2, [['review', 'succeeded', [['succeeded', 'claude-code/1']]]], (work) => {
+    work.workflow = { id: 'review', version: 1 }
+    work.publication = { attempts: [{ at: AT, outcome: 'opened', comment: 'https://example.com/c/1' }], comment: 'https://example.com/c/1' }
+  })
+  const research = shownWork(3, [['reports-1.report', 'succeeded', [['succeeded', 'codex/1']]], ['synthesis', 'succeeded', []]], (work) => { work.workflow = { id: 'research', version: 1 } })
+  const failed = shownWork(4, [['implement', 'failed', [['failed', 'codex/1']]]], (work) => { Object.assign(work, { status: 'failed', reason: 'a criterion was not met' }); work.steps[0].attempts[0].reason = 'gave up, ask night@example.com' })
+  const running = shownWork(5, [['implement', 'running', [['running', 'codex/1']]], ['check', 'pending', []]], (work) => { Object.assign(work, { status: 'running', waiting: 'a free Slot' }) })
+  const works = [change, review, research, failed, running]
+  // Newest first, as the list gives them.
+  const made = [review, running, research, failed, change].map((one) => ({ id: one.id, workflow: one.workflow, status: one.status, title: one.title, at: one.admittedAt, ...(one === review ? { reviews: change.id } : {}), ...(one === failed ? { repairs: change.id } : {}) }))
+  const view = lists([item('a', { works: made.map(({ title: _, at: __, ...one }) => one) })], { works: { result: { works: works.map((one) => ({ id: one.id, status: one.status, title: one.title, admittedAt: one.admittedAt })) } }, ...names({ 'codex/1': { label: 'Night' } }) })
+  const at = await page(view, { item: async () => ({ status: 200, body: { works } }) })
+  at.go(linkOf(at('#tasks'), 'a'))
+  await at.settle()
+  assert.deepEqual(at.asked, ['project=shop&item=a&from=0'])
+  const html = at.dialog().innerHTML
+  const rows = new Map(html.split(/(?=<details class="work)/).slice(1).map((row) => [/data-note="work (w-\d+)"/.exec(row)![1]!, row]))
+  const see = (n: number) => text(rows.get(ref(n))!.replace(/<\/details>(?![\s\S]*<\/details>)[\s\S]*/, ''))
+  // The review and the repair stand under their change.
+  assert.deepEqual([...rows.keys()], [ref(1), ref(2), ref(4), ref(5), ref(3)])
+  assert.deepEqual([...rows.values()].map((row) => row.startsWith('<details class="work under"')), [false, true, true, false, false])
+  assert.match(see(1), /Change development Title 1 Succeeded, began 09:00, took 5 min w-0000000000000001 Writing the change implement: succeeded Night, gpt-x, 4 min, 1,200 tokens in, 30 out, succeeded Met first Evidence <b>proof<\/b> Unmet second Evidence none Blocked third Evidence no network Running the Check check: succeeded host, succeeded Check passed in 2 min Published: PR 41/)
+  assert.ok(!html.includes('<b>proof'))
+  assert.match(see(2), /Review review Title 2 Succeeded.*Review review: succeeded claude-code\/1, succeeded Published: comment/)
+  assert.match(see(3), /Research research Title 3 .*Report, lane 1 reports-1\.report: succeeded Night, succeeded Synthesis synthesis: succeeded/)
+  assert.match(see(4), /Repair development Title 4 Failed.*a criterion was not met.*Writing the change implement: failed Night, failed gave up/)
+  assert.match(see(5), /Change development Title 5 Running, began 09:00 w-0000000000000005 Waiting for a free Slot Writing the change implement: running Night, running Running the Check check: not begun/)
+  assert.doesNotMatch(see(5), /took|Check passed/)
+  const hidden = await page(view, { storage: new Map([['hide-emails', '1']]), item: async () => ({ status: 200, body: { works } }) })
+  hidden.go(linkOf(hidden('#tasks'), 'a'))
+  await hidden.settle()
+  assert.match(text(hidden.dialog().innerHTML), /gave up, ask hidden/)
+  assert.doesNotMatch(hidden.dialog().innerHTML, /night@example/)
+  // A fold stays open over a repaint.
+  at.emit('toggle', { dataset: { note: `work ${ref(1)}` }, open: true })
+  at.press({ now: '1' })
+  await at.settle()
+  assert.match(at.dialog().innerHTML, new RegExp(`data-note="work ${ref(1)}" open>`))
+})
+
+test('a dialog shows 10 Works and asks for older ones on a press, one read at a time, and says when a read failed', async () => {
+  const made = Array.from({ length: 45 }, (_, n) => ({ id: ref(100 - n), workflow: 'development', status: 'succeeded' }))
+  let fail = false
+  const held: (() => void)[] = []
+  const at = await page(lists([item('a', { works: made })]), {
+    item: async (query) => {
+      await new Promise<void>((resolve) => held.push(resolve))
+      if (fail) return { status: 200, body: { failed: 'the read took over 60 s' } }
+      const from = Number(query.get('from'))
+      return { status: 200, body: { works: [{ id: made[from]!.id, failed: 'gone' }] } }
+    },
+  })
+  const rows = () => at.dialog().innerHTML.split('<details class="work').length - 1
+  at.go(linkOf(at('#tasks'), 'a'))
+  at.press({ older: '1' })
+  assert.deepEqual(at.asked, ['project=shop&item=a&from=0'])
+  assert.match(text(at.dialog().innerHTML), /Reading the Works/)
+  held.shift()!()
+  await at.settle()
+  assert.equal(rows(), 10)
+  assert.match(text(at.dialog().innerHTML), /Its steps could not be read: gone\..*Show older Works \(35 more\)/)
+  fail = true
+  at.press({ older: '1' })
+  held.shift()!()
+  await at.settle()
+  assert.equal(rows(), 20)
+  assert.match(text(at.dialog().innerHTML), /The Works could not be read: the read took over 60 s\./)
+  assert.match(text(at.dialog().innerHTML), /^a shop, a To do: .*Its steps could not be read: gone/)
+  fail = false
+  at.press({ older: '1' })
+  held.shift()!()
+  await at.settle()
+  assert.deepEqual(at.asked, ['project=shop&item=a&from=0', 'project=shop&item=a&from=10', 'project=shop&item=a&from=10'])
+  assert.equal(rows(), 20)
+  assert.doesNotMatch(text(at.dialog().innerHTML), /could not be read: the read/)
+  const unlisted = await page(lists([item('a', { works: made })]))
+  unlisted.go(linkOf(unlisted('#tasks'), 'a'))
+  await unlisted.settle()
+  assert.match(text(unlisted.dialog().innerHTML), /The Works could not be read: the dashboard no longer lists this task\. Read again/)
+})
+
+test('the address names the open task: it opens again after a reload, and going back or Close leaves it', async () => {
+  const view = lists([item('a b', { title: 'Sell' })])
+  const at = await page(view)
+  at.go('#project-shop')
+  const link = linkOf(at.byId('view').innerHTML, 'Sell')
+  assert.equal(link, '#project-shop?task=shop/a%20b')
+  at.byId('view').innerHTML = 'as it was'
+  at.go(link)
+  assert.equal(at.dialog().open, true)
+  at.history.back()
+  assert.deepEqual([at.dialog().open, at.location.hash], [false, '#project-shop'])
+  // Opening and closing a dialog leaves the page under it as it was.
+  assert.equal(at.byId('view').innerHTML, 'as it was')
+  at.go(link)
+  at.dialog().close()
+  assert.deepEqual([at.dialog().open, at.location.hash], [false, '#project-shop'])
+  const again = await page(view, { hash: link })
+  assert.equal(again.dialog().open, true)
+  assert.match(text(again.dialog().innerHTML), /^Sell shop, a b/)
+  again.dialog().close()
+  assert.equal(again.location.hash, '#project-shop')
+  // Close after a link went back to the entry before it, and added none.
+  at.history.back()
+  assert.equal(at.location.hash, '')
+  const gone = await page(view, { hash: '#tasks?task=shop/none' })
+  assert.match(text(gone.dialog().innerHTML), /This task is not in the list\./)
+})
+
+test('a filter that fell back to all because its value was gone does not switch itself on again', async () => {
+  const shown = filtered()
+  const at = await page(shown)
+  at('#tasks')
+  at.emit('change', { id: 'status', value: 'waiting' })
+  const without = made((answer) => { answer.todo.items[0].list.items = [item('Cut')] }, { shown: RUNS })
+  for (const next of [without, filtered()]) {
+    Object.assign(shown, next)
+    at.press({ now: '1' })
+    await at.settle()
+  }
+  assert.equal(titles(at('#tasks')).length, 5)
+})
+
+test('a sorted table has a way back to the usual order, and due dates sort across the turn of a year', async () => {
+  const at = await page(made((answer) => { answer.todo.items[0].list.items = [item('Jan', { when: 'before-01-15' }), item('Dec', { when: 'before-12-30' }), item('Now')] }))
+  at.press({ mode: 'table' })
+  assert.doesNotMatch(at('#tasks'), /data-usual/)
+  // The page reads at 15 January: 30 December is the one just past, not the one a year ahead.
+  at.press({ sort: 'due' })
+  assert.deepEqual(titles(at('#tasks')), ['Now', 'Dec', 'Jan'])
+  assert.match(at('#tasks'), /<button class="usual" data-usual="1">Usual order<\/button>/)
+  at.press({ usual: '1' })
+  assert.deepEqual(titles(at('#tasks')), ['Jan', 'Dec', 'Now'])
+  assert.doesNotMatch(at('#tasks'), /aria-sort|data-usual/)
+})
+
+test('Nobody is a task without a Worker, not one whose Worker is not known', async () => {
+  const at = await page(lists([item('unread', { works: [{ id: RUNNING, workflow: 'development', status: 'running' }] }), item('free')]))
+  at('#tasks')
+  at.emit('change', { id: 'worker', value: '-' })
+  assert.deepEqual(titles(at('#tasks')), ['free'])
+})
+
+test('the mark of the ceiling stays on a meter after a label is saved', async () => {
+  const windows = { five_hour: { percentUsed: 9 } }
+  const view = made((answer) => { answer.accounts.items = []; answer.operator.signedOut.items = [] }, { workers: { result: { workers: [{ ref: 'codex/1', runtime: 'codex', capabilities: [], state: 'headroom', quota: { observedAt: AT, windows }, quotaCeilingPercent: 50 }] } as any } })
+  const shown: any = { ...view, write: 'made-up' }
+  const at = await page(shown, { label: async () => (shown.labels = { 'codex/1': 'Day' }, { status: 200, body: { label: 'Day' } }) })
+  at('#accounts')
+  at.press({ acc: 'codex/1' })
+  Object.assign(at.byId('label'), { value: 'Day' })
+  at.press({ save: 'codex/1' })
+  await at.settle()
+  assert.match(at.byId('view').innerHTML, /Day[\s\S]*<b data-c="50"><\/b>/)
+  assert.deepEqual(at.placed('b[data-c]'), [{ left: '50%' }])
 })

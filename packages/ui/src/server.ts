@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { join } from 'node:path'
 import { readNames, writeLabel } from './names.ts'
-import { read, type Session } from './read.ts'
+import { read, readWorks, type Session } from './read.ts'
 import type { View } from './view.ts'
 
 export interface Options {
@@ -26,6 +26,8 @@ export interface Options {
 const STALE_MS = 5 * 60_000
 /** No read begins sooner than this after the one before began. */
 const FLOOR_MS = 15_000
+/** The most Works of a task one answer holds. */
+const WORKS = 10
 /** A write is a ref, a label and a token. */
 const MOST_BODY = 4096
 
@@ -47,8 +49,30 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     await reading
     return { ...good?.view, ...(error === undefined ? {} : { error }) }
   }
+  const details = new Map<string, ReturnType<typeof readWorks>>()
+  /**
+   * The Works of a task that the last good view lists, at most `WORKS` of them from the one at `from`; none for any other
+   * query. Presses that ask for the same Works while they are read share that read.
+   */
+  const item = async (query: string | undefined) => {
+    const params = new URLSearchParams(query)
+    const from = params.get('from') ?? '0'
+    if ([...params.keys()].some((key) => !['project', 'item', 'from'].includes(key)) || !/^\d{1,6}$/.test(from)) return
+    if (!good) await view(false)
+    const task = good?.view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
+    if (!task) return
+    const some = (task.works ?? []).slice(Number(from), Number(from) + WORKS)
+    const key = some.map(({ id }) => id).join()
+    let shown = details.get(key)
+    if (!shown && some.length) details.set(key, (shown = readWorks(open(), some, good!.view.worksNext, readMs).finally(() => details.delete(key))))
+    try {
+      return { works: (await shown) ?? [] }
+    } catch (error) {
+      return { failed: (error as Error).message }
+    }
+  }
   /** The Accounts of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts })
+  return Object.assign(view, { accounts: () => good?.view.accounts, item })
 }
 
 /**
@@ -126,6 +150,10 @@ export function createUi(options: Options): Server {
     if (path === '/view.json') {
       const answer = await view(query === 'refresh')
       return send(200, 'application/json', JSON.stringify(writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }))
+    }
+    if (path === '/item.json') {
+      const answer = await view.item(query)
+      if (answer) return send(200, 'application/json', JSON.stringify(answer))
     }
     send(404, 'text/plain', 'Not found.\n')
   })

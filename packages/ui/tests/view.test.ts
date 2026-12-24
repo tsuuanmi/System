@@ -1,7 +1,7 @@
 /** The rules that turn the answers of a Host into what the page shows, on made-up answers that fit `@system/api`. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { view, type Answers } from '../src/view.ts'
+import { detail, view, type Answers } from '../src/view.ts'
 import { AT, FAILED, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
 
 const answers = (change: Partial<Answers> = {}, statusChange?: (answer: any) => void): Answers => ({
@@ -242,4 +242,56 @@ test('any other operation that fails leaves its part empty and adds one line to 
   assert.deepEqual(unlisted.unknown, ['work.list: no', NOTES])
   const unshown = made({ shown: [[RUNNING, { failed: 'no Work' }]] })
   assert.deepEqual([unshown.running[0].workers, unshown.running[0].step, unshown.unknown], [[], undefined, [`work.show ${RUNNING}: no Work`, NOTES]])
+})
+
+const listItem = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do' as const, because: 'nothing is linked', works: [], pulls: [], ...more })
+const statusItem = (id: string) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked' })
+const twoProjects = (answer: any) => {
+  const list = (id: string) => ({ items: [statusItem(id)], omitted: 7, omittedNotDone: 7, doneEarlier: 3 })
+  answer.todo.items = [{ project: 'shop', list: list('s1') }, { project: 'library', list: list('l1') }]
+}
+
+test('a Project has every item of todo.list with what it was made of; where that fails, what status gives and what it leaves out', () => {
+  const whole = { project: 'shop', doneEarlier: 2, items: [listItem('a', { state: 'in progress', because: `${FAILED} runs`, byHand: 'doing', works: [{ id: FAILED, workflow: 'development', status: 'running' }], pulls: [{ repository: 'example/shop', number: 41, state: 'open' }, { repository: 'example/shop', number: 7, state: 'merged' }, { number: 9, unknown: 'no destination' }] }), listItem('b')] }
+  const { tasks, tasksLeft, doneEarlier, unknown } = made({ lists: [['shop', { result: whole }], ['library', { failed: 'unknown operation todo.list' }]] }, twoProjects)
+  assert.deepEqual(tasks.map((task: any) => [task.project, task.id]), [['shop', 'a'], ['shop', 'b'], ['library', 'l1']])
+  assert.equal(tasks[0].byHand, true)
+  assert.deepEqual(tasks[0].prs, [{ number: 41, state: 'open', url: 'https://example.com/shop/pull/41' }, { number: 7, state: 'merged', url: 'https://github.com/example/shop/pull/7' }, { number: 9, unknown: 'no destination' }])
+  assert.equal(tasks[0].works[0].title, 'The import skips empty lines')
+  assert.equal(tasks[2].works, undefined)
+  assert.deepEqual(tasksLeft, { library: 7 })
+  assert.deepEqual(doneEarlier, { shop: 2, library: 3 })
+  assert.ok(unknown.includes('todo.list library: unknown operation todo.list'), unknown.join())
+  // A file that went bad between the two reads: what status gave stays, and Health says why.
+  const bad = made({ lists: [['shop', { result: { project: 'shop', unknown: 'TODO.yml is not YAML' } }]] }, twoProjects)
+  assert.deepEqual([bad.tasks.map((task: any) => task.id), bad.tasksLeft], [['s1', 'l1'], { shop: 7, library: 7 }])
+  assert.ok(bad.unknown.includes('todo.list shop: TODO.yml is not YAML'), bad.unknown.join())
+})
+
+test('a task whose running Work has a Worker the page does not know is not without one', () => {
+  const work = (id: string) => [{ id, workflow: 'development', status: 'running' as const }]
+  const { tasks } = made({ shown: [], lists: [['shop', { result: { project: 'shop', items: [listItem('unread', { works: work(RUNNING) }), listItem('left-out', { works: work(SECOND) }), listItem('waits', { works: work(FAILED) }), listItem('named', { works: work('w-0000000000000009') }), listItem('none')] } }]] }, (answer) => {
+    const run = answer.running.items[0]
+    answer.running = { items: [run, { ...run, id: FAILED, waiting: 'a free Slot' }, { ...run, id: 'w-0000000000000009', waiting: 'the Worker codex/1 on step implement' }], omitted: 1 }
+  })
+  assert.deepEqual(tasks.map((task: any) => [task.id, task.unsure ?? false, task.workers]), [['unread', true, []], ['left-out', true, []], ['waits', false, []], ['named', false, ['codex/1']], ['none', false, []]])
+})
+
+test('a Work of a dialog has its steps and Attempts with long texts cut, and no time the answer does not give', () => {
+  const work = workShow(RUNNING, [['implement', 'succeeded', [['succeeded', 'codex/1']]]])
+  Object.assign(work, { status: 'succeeded', updatedAt: '2026-01-15T09:10:00.000Z', reason: 'r'.repeat(5000) })
+  Object.assign(work.steps[0]!.attempts[0]!, { model: 'gpt', usage: { durationMs: 1000, inputTokens: 10, outputTokens: 2 }, report: { status: 'done', reason: '', criteria: [{ id: 'one', status: 'unmet', evidence: 'e'.repeat(9000) }] } })
+  const one = sent(detail(work, 'T'.repeat(900)))
+  assert.equal(one.took, 600_000)
+  assert.ok(one.title.length <= 301 && one.reason.length <= 601 && one.steps[0].attempts[0].criteria[0].evidence.length <= 1501)
+  assert.deepEqual({ ...one.steps[0].attempts[0], criteria: undefined }, { status: 'succeeded', worker: 'codex/1', model: 'gpt', ms: 1000, inputTokens: 10, outputTokens: 2, criteria: undefined })
+  const many = workShow(RUNNING, [['implement', 'running', Array.from({ length: 23 }, (): [string, string] => ['lost', 'codex/1'])]])
+  Object.assign(many.steps[0]!.attempts.at(-1)!, { report: { status: 'done', reason: '', criteria: Array.from({ length: 52 }, (_, n) => ({ id: `c${n}`, status: 'met', evidence: 'x' })) } })
+  const [step] = sent(detail(many)).steps
+  assert.deepEqual([step.attempts.length, step.earlier, step.attempts.at(-1).criteria.length, step.attempts.at(-1).criteriaLeft], [20, 3, 50, 2])
+  // A publication that was tried again moved the time of the last event: the end is not known.
+  Object.assign(work, { publication: { attempts: [{ at: AT, outcome: 'failed', reason: 'no network' }, { at: AT, outcome: 'opened', number: 3, url: 'https://example.com/pull/3' }], number: 3, url: 'https://example.com/pull/3' } })
+  assert.equal(sent(detail(work)).took, undefined)
+  assert.deepEqual(sent(detail(work)).published, { number: 3, url: 'https://example.com/pull/3' })
+  assert.equal(sent(detail(Object.assign(work, { status: 'running', publication: undefined }))).took, undefined)
 })
