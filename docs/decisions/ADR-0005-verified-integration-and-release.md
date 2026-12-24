@@ -2,7 +2,7 @@
 id: ADR-0005
 type: decision
 status: proposed
-date: 2026-12-20
+date: 2026-12-24
 summary: "Pin the tested candidate and approval, and separate integration from release."
 related: [requirements/stability, operations/recovery-and-releases]
 ---
@@ -31,8 +31,10 @@ An otherwise-supported partial source answer stays inconclusive and held; citati
 
 [ADR-0010](ADR-0010-task-and-pull-request.md) owns the Task and its pull request:
 a Work publishes its passed candidate as one draft, and repairs continue on that
-pull request. The Coordinator reviews and squash-merges to `dev`; the Host never
-merges. There is no milestone branch.
+pull request. The Coordinator reviews and squash-merges to `dev`, or the
+[command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved) merges on
+the Operator's approval ([ADR-0010](ADR-0010-task-and-pull-request.md#review-and-merge));
+the Host never merges. There is no milestone branch.
 
 `main` moves only by a release: a merge of `dev` into `main` at a fixed commit
 on which the Check passed. In the Development phase the operator or the coordinating
@@ -63,6 +65,8 @@ Lighter PR gates may delay discovery but cannot weaken final verification. Appro
 
 ## Changes
 
+- 2026-12-24: a command of `ui` also merges into `dev`, on the Operator's approval
+  ([ADR-0010](ADR-0010-task-and-pull-request.md#review-and-merge)); the text named the Coordinator alone.
 - 2026-12-19: milestones. One branch and one draft pull request for each step of the
   Plan, squash-merged into `dev` when its exit evidence is met. Small pull requests
   stacked on each other left `dev` behind the work for days; one branch for each
