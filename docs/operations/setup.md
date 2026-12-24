@@ -1139,7 +1139,19 @@ It prints `{ "release", "previous", "restarted" }` and keeps two releases: the
 one `current` names and the one before it, which is what `--to` goes back to
 without a new install. An update switches code only. It never reads or rewrites
 the store, so going back to a release that cannot read what a newer one wrote is
-not made safe by it ([Recovery and releases](recovery-and-releases.md)). A store with a
+not made safe by it ([Recovery and releases](recovery-and-releases.md)).
+
+A release whose `packages/work/src/record.ts` names `storedRecordSchema` reads a
+Work record that holds a field it does not know, and writes the field back with
+the record. From such a release on, a field that a newer release added to a Work
+record does not close the way back to it; a release without that name refuses the
+record. A field added later must be safe to ignore; what an older release may not
+ignore is a new event type. The way back stays closed by an event type or a value
+of a known field that the older release does not know, by a record that lacks a
+field it requires, and by an Artifact record with a field it does not know. The
+rest of this section says what else closes it.
+
+A store with a
 `research` Work of version 8 or later, finished or unfinished, cannot be opened by an older
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it

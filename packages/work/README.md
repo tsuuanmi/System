@@ -430,7 +430,9 @@ candidate, once, as described above.
 
 #### What a port returns is checked
 
-A stored record that does not fit its schema stops the `work` row from starting, so what a
+A stored record that does not fit its schema stops the `work` row from starting. A field that no
+schema names is not such a misfit: it is read and kept ([the rule for later
+fields](../../docs/operations/setup.md#update-and-go-back)). So what a
 Worker or the Check runner returns is checked before its outcome is queued. Of a Worker's result
 and of its `quota` answer, only the fields of the port's type are read by name, once, a getter of a
 class like any value; a part of them, such as `change` or `usage`, is not read field by field but

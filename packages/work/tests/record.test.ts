@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { fold, nextMove, nextMoves, readySince, recordSchema, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
+import { fold, nextMove, nextMoves, readySince, recordSchema, storedRecordSchema, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { expandPools, parseWorkflow, workflows } from '../src/workflows.ts'
 import { failureClass } from '../src/report.ts'
 
@@ -276,6 +276,12 @@ test('admission records require repository, base and Check together', () => {
     const parsed = recordSchema.safeParse({ id: 'w', events: [{ ...rest, ...Object.fromEntries(fields.map((field) => [field, admitted[field as keyof Admitted]])) }] })
     assert.equal(parsed.success, fields.length === 0 || fields.length === 3, fields.join(', '))
   }
+})
+
+test('the store reads an unknown field and refuses what else does not fit', () => {
+  const stored = (event: object) => storedRecordSchema.safeParse({ id: 'w', events: [{ ...admitted, later: 1 }, { ...observed, later: 1, ...event }] }).success
+  assert.equal(stored({}), true)
+  for (const [what, event] of Object.entries({ 'unknown event type': { type: 'later' }, 'unknown value': { status: 'later' }, 'missing field': { attempt: undefined } })) assert.equal(stored(event), false, what)
 })
 
 test('prose Workflows refuse mixed steps and reads that are not unique earlier texts', () => {
