@@ -101,8 +101,8 @@ machine.
 
 The command line (`packages/cli`) and this server are both generated from the table
 in `packages/api/src/index.ts`. Neither names an operation, so they cannot drift: an
-operation added to the table appears in both, and the sync test fails if one route
-misses it.
+operation added to the table appears in both. `tests/mcp.test.ts` fails if this server
+misses one, and `packages/cli/tests/cli.test.ts` if the command line does.
 
 ## Tests
 
@@ -110,7 +110,7 @@ misses it.
 stand-in Host on a real socket in a temporary `SYSTEM_HOME`, and speaks JSON-RPC to
 it (`tests/support/client.ts`). Against a real Host it runs in
 [`packages/host/tests/work.test.ts`](../host/tests/work.test.ts). The comparison
-with the command line, of operations, answers and errors, is
+with the command line, of answers and errors, is
 `packages/cli/tests/sync.test.ts`.
 
 Only the 2025 `initialize` handshake is driven by the tests, not the newer

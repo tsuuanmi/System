@@ -828,6 +828,12 @@ test('the due times are unknown with the reason, never 0, where the state, its s
       const [entry] = await createSchedules({ schedules }, h.io).history(day)
       assert.deepEqual([entry!.unknown, entry!.due, entry!.unreported], [`${h.state}: ${fault}`, undefined, undefined])
     }
+    const sent = h.submitted.length
+    row = createSchedules({ schedules: [threeHourly] }, h.io)
+    // A state begun anew would have its due time from the first turn and fire in the second.
+    for (let turn = 0; turn < 2; turn++) { await row.tick(); h.advance(180 * 60_000) }
+    assert.equal(h.submitted.length, sent, 'a Schedule whose state cannot be read sends nothing')
+    assert.equal(readFileSync(h.state, 'utf8'), contents, 'and its file stays as it is')
   }
   rmSync(join(h.home, 'schedules'), { recursive: true })
   writeFileSync(join(h.home, 'schedules'), '')
@@ -1373,9 +1379,11 @@ test('stopping the row prevents new Firings while the Host shuts down', { timeou
   resumed = createSchedules({ schedules: [declaration] }, pending.io)
   const turn = resumed.tick()
   await entered
+  const during = resumed.tick()
+  assert.equal(pending.submitted.length, 2, 'a tick while an admission waits sends no second request')
   const stopped = resumed.stop()
   release()
-  await Promise.all([turn, stopped])
+  await Promise.all([turn, during, stopped])
   assert.equal(pending.submitted.length, 2, 'an admission finishing during shutdown starts no retry')
 })
 
