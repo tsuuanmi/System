@@ -312,13 +312,18 @@ sections, each left out with its heading when it has nothing in it:
 | Check | One line: its name, Verdict, commit and minutes |
 | Details | Folded, each under a line that says what is inside: the other fields of the Task, the Worker's evidence for each criterion, and the record of the Work |
 
+The sections are headings of level 2. Each field of the Task shown under What changes or Details, and
+`Worker's summary`, is a heading of level 3, a field by its name with a capital first letter (`### Goal`).
 Where more than one Attempt says something, its step and ID stand beside it. The fields
 of the Task follow the Workflow's declared order, with paragraphs and list bullets
 preserved. The Task must be fit to publish. A field is posted as submitted; one that could
 reach past its place when rendered (a fence left open, an HTML tag or comment outside
-code, or a form where the Host cannot tell) is posted in a fenced block. A requirement
-stands on one line of its cell with its pipes escaped, in a code span where a field would
-be fenced. Worker statements are fenced as inert text, with a fence
+code, or a form where the Host cannot tell) is posted in a fenced block. So is one that holds a heading of its own, which would
+look like a section or a field of the body: a line of `#`, also in a list item or a quote, or a text underlined with
+`=` or `-`. A `#` line inside a fence of the field is code and changes nothing; a rule right under a list item or a
+quote counts as an underline, because the Host does not parse Markdown. A requirement
+stands on one line of its cell with its pipes escaped, in a code span where it could reach past its cell;
+a `#` there makes no heading. Worker statements are fenced as inert text, with a fence
 longer than any backtick run in the statement: markup, mentions and issue
 references cannot act on GitHub. GitHub wraps no code block, so their lines are broken at spaces to at
 most 100 characters; a longer word stays whole. Only their paths are mapped from Attempt and
