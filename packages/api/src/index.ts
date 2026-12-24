@@ -33,11 +33,21 @@ export const unavailable = z.enum(['quota', 'signed-out', 'overloaded', 'too-lon
 export type Unavailable = z.infer<typeof unavailable>
 export type WorkStatus = z.infer<typeof workStatus>
 
+/** The free resets of its limits that a Provider said an Account has left: how many, and of each one it named, until when. */
+const quotaResets = z
+  .object({
+    available: z.number().int().min(0),
+    /** May be shorter than `available`. A reset without `until` was said not to expire. */
+    known: z.array(z.object({ name: z.string(), until: z.string().optional() }).strict()),
+  })
+  .strict()
+
 /** How much of an Account's quota a Provider said was used, window by window; window names are the Provider's own. */
 export const quota = z
   .object({
     observedAt: z.string(),
     windows: z.record(z.string(), z.object({ percentUsed: z.number().min(0).max(100), resetsAt: z.string().optional() }).strict()),
+    resets: quotaResets.optional(),
   })
   .strict()
 export type Quota = z.infer<typeof quota>

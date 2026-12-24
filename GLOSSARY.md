@@ -42,7 +42,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Host | The System service responsible for durable Work, policy and evidence. Distinct from the machine it runs on. |
 | Worker | An eligible executor; it may use an account, model, deterministic tool or runtime. |
 | Runtime | The tool that executes an Attempt, such as a coding-agent CLI or a browser session. |
-| Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It is observed at a time and goes stale. |
+| Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets, and, where it says, which free resets of them are left. It is observed at a time and goes stale. |
 | Provider | Who answers a Worker's steps, such as Google, OpenAI or DeepSeek: the part of the Worker's ref before the slash, as in `gemini-website/2`. Steps of one Work that ask for the same capability are answered by different Providers; a pool's [lanes](packages/work/README.md#lanes) prefer that. |
 | Lane | One of the parallel members of a Workflow's pool, such as one report of a `research` with its citation note. Any able Account takes it, and no two lanes of a pool have the same Account. |
 | Headroom | How much of an Account's quota System may still use: what the fullest window of its Quota reading leaves below the Account's quota ceiling. A step goes to the Account whose login runs the fewest Attempts, and among those first to one whose week is about to reset, then to the one with the most ([routing](packages/work/README.md#routing)). |
