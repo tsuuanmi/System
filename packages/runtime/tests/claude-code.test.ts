@@ -14,7 +14,7 @@ import { prompt, removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { codexWorkers } from '../src/codex.ts'
-import { abandoned, bootTree, changeSchema, datagram, fakeClaude, git, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot, TEXT_SCHEMA } from './support/index.ts'
+import { abandoned, bootTree, changeSchema, datagram, fakeClaude, git, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot, TEXT_SCHEMA, WORK } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the settings of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -125,7 +125,7 @@ test("a successful Attempt returns one commit by System on the base with the CLI
   assert.equal(git(repo, 'rev-parse', `${change.commit}^`).trim(), request.base.commit)
   assert.deepEqual(['README.md', 'new.txt', 'src/a.txt'].map((path) => git(repo, 'show', `${change.commit}:${path}`)), ['edited by the worker\n', 'a new file\n', 'a\n'])
   assert.equal(git(repo, 'log', '-1', '--format=%an|%ae', change.commit).trim(), 'System|system@localhost')
-  assert.match(git(repo, 'log', '-1', '--format=%B', change.commit), /Work: w-1\nAttempt: w-1\/a-1/)
+  assert.match(git(repo, 'log', '-1', '--format=%B', change.commit), new RegExp(`Work: w-1\nAttempt: ${WORK}/a-1`))
   // Input counts fresh tokens plus cache reads and writes.
   assert.deepEqual({ ...result.usage, durationMs: 0 }, { inputTokens: 10 + 100 + 1000, cacheReadTokens: 1000, outputTokens: 50, costUsd: 0.0123, durationMs: 0 })
   assert.match(result.log!, /"type":"result"/)
@@ -387,12 +387,12 @@ test('a directory its owner may not write costs a good turn nothing: it is remov
   const others = '1 2 3 4 5 6 7 8'
   const blocked = await run(`mkdir -p ${deep} ${others} && touch ${deep}/f && for d in ${others}; do touch $d/f; done && chmod 500 ${deep} ${others}`, { mode: 'edit', criteria })
   restore()
-  const inTheWay = join(root, 'w-1_a-1', 'work', deep, 'f')
-  assert.deepEqual([blocked.status, existsSync(inTheWay), readdirSync(join(root, 'w-1_a-1', 'work'))], ['succeeded', true, ['ro']], blocked.reason)
-  assert.deepEqual([readdirSync(join(root, 'w-1_a-1')), worktrees(repo)], [['work'], 1], 'the registration goes though files stay')
-  assert.deepEqual(said.splice(0), [`runtime: removing ${join(root, 'w-1_a-1')}, the directory of Attempt w-1/a-1: rm: ${process.platform === 'linux' ? `cannot remove '${inTheWay}'` : inTheWay}: Permission denied\n`])
+  const inTheWay = join(root, `${WORK}_a-1`, 'work', deep, 'f')
+  assert.deepEqual([blocked.status, existsSync(inTheWay), readdirSync(join(root, `${WORK}_a-1`, 'work'))], ['succeeded', true, ['ro']], blocked.reason)
+  assert.deepEqual([readdirSync(join(root, `${WORK}_a-1`)), worktrees(repo)], [['work'], 1], 'the registration goes though files stay')
+  assert.deepEqual(said.splice(0), [`runtime: removing ${join(root, `${WORK}_a-1`)}, the directory of Attempt ${WORK}/a-1: rm: ${process.platform === 'linux' ? `cannot remove '${inTheWay}'` : inTheWay}: Permission denied\n`])
   chmodSync(join(inTheWay, '..'), 0o700)
-  rmSync(join(root, 'w-1_a-1'), { recursive: true })
+  rmSync(join(root, `${WORK}_a-1`), { recursive: true })
 
   // The reason holds the path as it is, and a name may hold line breaks.
   const failing = standIn(t, 'chmod', async () => {
@@ -401,8 +401,8 @@ test('a directory its owner may not write costs a good turn nothing: it is remov
   await run(shut, { mode: 'noop' })
   failing()
   assert.match(said.splice(0).join(''), /^runtime: removing .*: EIO: i\/o error, chmod 'a name'; rm: .*\n$/, 'in one line')
-  chmodSync(join(root, 'w-1_a-1', 'work', 'ro'), 0o700)
-  rmSync(join(root, 'w-1_a-1'), { recursive: true })
+  chmodSync(join(root, `${WORK}_a-1`, 'work', 'ro'), 0o700)
+  rmSync(join(root, `${WORK}_a-1`), { recursive: true })
 
   // The root keeps its entries, whatever is done to the directory itself.
   const kept = await run(`${shut} && chmod 500 ../..`, { mode: 'edit', criteria })
@@ -411,9 +411,9 @@ test('a directory its owner may not write costs a good turn nothing: it is remov
   chmodSync(root, 0o700)
   assert.deepEqual([kept.status, kept.report?.criteria, kept.usage?.outputTokens], ['succeeded', criteria, 50], kept.reason)
   assert.equal(git(repo, 'show', `${kept.change!.commit}:new.txt`), 'a new file\n')
-  assert.deepEqual([readdirSync(root), rootMode, worktrees(repo)], [['w-1_a-1'], '500', 1])
+  assert.deepEqual([readdirSync(root), rootMode, worktrees(repo)], [[`${WORK}_a-1`], '500', 1])
   const [line = '', ...more] = said
-  assert.ok(line.startsWith(`runtime: removing ${join(root, 'w-1_a-1')}, the directory of Attempt w-1/a-1: `), `the Host says what it left: ${said}`)
+  assert.ok(line.startsWith(`runtime: removing ${join(root, `${WORK}_a-1`)}, the directory of Attempt ${WORK}/a-1: `), `the Host says what it left: ${said}`)
   assert.match(line, /: .*(EACCES|permission denied).*\n$/i)
   assert.deepEqual(more, [], 'in one line')
 })
@@ -459,7 +459,7 @@ exec ${name} "$@"
     for (const [, pid] of readFileSync(calls, 'utf8').matchAll(/ (\d+)\n/g)) writeFileSync(join(files, pid!), '')
   }
   const timer = setInterval(look, 5)
-  await removeDirectory(tree, 'w-1/a-1', 'runtime', 'directory')
+  await removeDirectory(tree, `${WORK}/a-1`, 'runtime', 'directory')
   clearInterval(timer)
   look()
   assert.deepEqual([existsSync(tree), before], [false, COUNT])
@@ -477,7 +477,7 @@ test('a very deep tree with long names costs a good turn nothing and the Host li
     import { runAttempt } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'index.ts'))}
     const result = await runAttempt({
       root: process.argv[1],
-      request: { attempt: 'w-1/a-1', work: 'w-1', step: 'answer', produces: 'text', signal: new AbortController().signal },
+      request: { attempt: '${WORK}/a-1', work: 'w-1', step: 'answer', produces: 'text', signal: new AbortController().signal },
       async turn({ worktree }) {
         process.chdir(worktree)
         for (let level = 0; level < 5000; level++) {
@@ -503,7 +503,7 @@ test('a very deep tree with long names costs a good turn nothing and the Host li
 
   const stays = run(join(files, 'stays'), 'ulimit -n 256;')
   assert.deepEqual(stays.ended, [0, good, 1], stays.stderr.slice(0, 2000))
-  assert.match(stays.stderr, /^runtime: removing \S+, the directory of Attempt w-1\/a-1: EMFILE: too many open files, .*; rm: cannot remove '.*\n$/)
+  assert.match(stays.stderr, new RegExp(`^runtime: removing \\S+, the directory of Attempt ${WORK}/a-1: EMFILE: too many open files, .*; rm: cannot remove '.*\\n$`))
   assert.ok(stays.stderr.length < 32_768, `a line of ${stays.stderr.length} characters`)
 })
 
@@ -533,7 +533,7 @@ test('a closed directory that becomes a link while its tree is removed leaves th
       return real(path, ...args)
     })
   }
-  await removeDirectory(tree, 'w-1/a-1', 'runtime', 'directory')
+  await removeDirectory(tree, `${WORK}/a-1`, 'runtime', 'directory')
   assert.deepEqual([(lstatSync(outside).mode & 0o777).toString(8), readFileSync(join(outside, 'file'), 'utf8')], ['500', 'kept'])
   assert.deepEqual([swapped.sort(), existsSync(tree)], [['chmod', 'open'], false])
 })
@@ -589,7 +589,7 @@ test("with the sandbox on, the CLI is given a private temporary directory of the
   assert.deepEqual([(await hanging).status, readdirSync(root)], ['cancelled', []])
 
   // What is there already belongs to someone else, a link to a directory too: neither used nor removed.
-  const taken = temporaryOf(root, 'w-1/a-1')
+  const taken = temporaryOf(root, `${WORK}/a-1`)
   symlinkSync(files, taken)
   const refused = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
   assert.equal(refused.status, 'failed')
@@ -609,7 +609,7 @@ test("with the sandbox on, the CLI is given a private temporary directory of the
   assert.deepEqual([kept.status, kept.report?.status, kept.usage?.outputTokens], ['succeeded', 'done', 50], kept.reason)
   assert.equal(git(repo, 'show', `${kept.change!.commit}:new.txt`), 'a new file\n')
   assert.deepEqual(remains, [basename(taken)], 'only what could not be removed is left')
-  assert.ok(said.some((line) => line.startsWith(`claude-code: removing ${taken}, the temporary directory of Attempt w-1/a-1: `)), `the Host says what it left: ${said}`)
+  assert.ok(said.some((line) => line.startsWith(`claude-code: removing ${taken}, the temporary directory of Attempt ${WORK}/a-1: `)), `the Host says what it left: ${said}`)
 })
 
 for (const digits of [4, 10]) {
@@ -627,7 +627,7 @@ for (const digits of [4, 10]) {
 
     const tooLong = await run(longer)
     assert.deepEqual([tooLong.status, existsSync(out), readdirSync(longer)], ['failed', false, []], 'before the CLI starts')
-    assert.ok(tooLong.reason!.includes(`${temporaryOf(longer, 'w-1/a-1')}/claude-${uid} has 45 bytes`), tooLong.reason)
+    assert.ok(tooLong.reason!.includes(`${temporaryOf(longer, `${WORK}/a-1`)}/claude-${uid} has 45 bytes`), tooLong.reason)
     assert.ok(tooLong.reason!.includes(`at most 44: set root to a path of at most ${most} bytes`), tooLong.reason)
 
     const accepted = await run(link)
@@ -693,7 +693,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   const dir = join(home, 'accounts', 'claude-code', '1')
   assert.deepEqual([env.CLAUDE_CONFIG_DIR, env.CLAUDE_CODE_OAUTH_TOKEN, env.HOME, model()], [dir, 'token-one', process.env.HOME, 'haiku'])
   assert.equal(env.CLAUDE_CODE_TMPDIR, undefined, 'sandbox off keeps the CLI temporary-directory default')
-  assert.deepEqual([existsSync(shared), readFileSync(listing, 'utf8')], [false, 'w-1_a-1\n'], 'sandbox off makes no directory but that of the Attempt, however long its root')
+  assert.deepEqual([existsSync(shared), readFileSync(listing, 'utf8')], [false, `${WORK}_a-1\n`], 'sandbox off makes no directory but that of the Attempt, however long its root')
   assert.equal(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', 'the CLI takes the token out of the environment of each command it runs')
   for (const path of [home, dir]) assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
   assert.equal(settings.cleanupPeriodDays, 14, 'the CLI removes the older session files of this Account')
@@ -1066,19 +1066,19 @@ test('an Attempt goes on from the files cut-off ones left and is one commit on t
     assert.doesNotMatch(result.prompt!, /This Attempt|is stopped|limit|undefined/, 'an Attempt without a time limit is told of none')
     return result.change!.commit
   }
-  const first = await cutOff('a-1', undefined, (worktree) => {
+  const first = await cutOff(`${WORK}.a-1`, undefined, (worktree) => {
     rmSync(join(worktree, 'src', 'a.txt'))
     writeFileSync(join(worktree, 'first.txt'), 'first part\n')
   })
   let found: boolean[] = []
-  const second = await cutOff('a-2', first, (worktree) => {
+  const second = await cutOff(`${WORK}.a-2`, first, (worktree) => {
     found = ['src/a.txt', 'first.txt'].map((path) => existsSync(join(worktree, path)))
     writeFileSync(join(worktree, 'second.txt'), 'second part\n')
   })
   assert.deepEqual(found, [false, true], 'the deletion and the new file are in the worktree')
   const plan = instructions({ mode: 'edit' })
   const finish = async (kept?: string) => {
-    const result = await worker.run(await makeRequest(repo, { attempt: 'a-3', instructions: plan, ...(kept === undefined ? {} : { kept }) }))
+    const result = await worker.run(await makeRequest(repo, { attempt: `${WORK}.a-3`, instructions: plan, ...(kept === undefined ? {} : { kept }) }))
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(git(repo, 'rev-list', '--parents', '-1', result.change!.commit).trim(), `${result.change!.commit} ${base}`)
     // The time at which the Attempt is stopped is left out: the minute can turn between two that are compared.
@@ -1131,19 +1131,19 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
       return {}
     } })
   }
-  const kept = await cancel('w-1.implement.1')
+  const kept = await cancel(`${WORK}.implement.1`)
   assert.ok(kept.change, `a change is kept: ${kept.reason}`)
   assert.equal(git(repo, 'show', `${kept.change.commit}:last.txt`), 'last\n')
 
   // The base as its change would say that the Attempt is known to have left nothing, and let its login review the Work.
   const controller = new AbortController()
-  const untouched = await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w-1.implement.3', signal: controller.signal }), turn: async () => { controller.abort(); return {} } })
+  const untouched = await runAttempt({ root, request: await makeRequest(repo, { attempt: `${WORK}.implement.3`, signal: controller.signal }), turn: async () => { controller.abort(); return {} } })
   assert.deepEqual([untouched.status, untouched.change, untouched.reason], ['cancelled', undefined, 'cancelled; the Worker was stopped'])
 
   // Git asks this filter for the content of every file it captures.
   git(repo, 'config', 'filter.slow.clean', 'sleep 20; cat')
   writeFileSync(join(repo, '.git', 'info', 'attributes'), '*.txt filter=slow\n')
-  const slow = await cancel('w-1.implement.2')
+  const slow = await cancel(`${WORK}.implement.2`)
   assert.deepEqual([slow.status, slow.change, slow.reason], ['cancelled', undefined, 'cancelled; the Worker was stopped; nothing was kept: it took longer than 3 s'])
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
 })
@@ -1164,7 +1164,7 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   const path = process.env.PATH
   onPath(t, 'git', (real) => `case " $* " in *" worktree remove "*) echo git >> '${marked}';; esac\nexec '${real}' "$@"`)
   onPath(t, 'rm', (real) => `for last; do :; done; test -e "$last/turn"; echo "rm $?" >> '${marked}'\nexec '${real}' "$@"`)
-  const lost = await settle('w.implement.1')
+  const lost = await settle(`${WORK}.implement.1`)
   process.env.PATH = path
   assert.equal(readFileSync(marked, 'utf8'), 'rm 1\ngit\n', 'the mark goes before the first file does, and the registration last')
   assert.equal(git(repo, 'show', `${lost.change?.commit}:half.txt`), 'interrupted edit\n')
@@ -1177,11 +1177,11 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   assert.deepEqual([text.change, text.reason], [undefined, undefined], 'a text step keeps nothing')
   clean('a text step leaves nothing')
 
-  const missing = await settle('w.implement.2', ({ dir }) => rmSync(dir, { recursive: true }))
+  const missing = await settle(`${WORK}.implement.2`, ({ dir }) => rmSync(dir, { recursive: true }))
   assert.deepEqual([missing.change, missing.reason], [undefined, 'nothing was kept: its directory was gone'])
   clean('the registration of a missing worktree is removed')
 
-  const broken = await settle('w.implement.3', ({ dir, worktree }) => {
+  const broken = await settle(`${WORK}.implement.3`, ({ dir, worktree }) => {
     rmSync(join(worktree, '.git'))
     git(dir, 'init', '-q')
   })
@@ -1197,7 +1197,7 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
     if (part === 'worktree') chmodSync(left.dir, mode)
     return outside
   }
-  for (const [attempt, part, mode] of [['w.implement.7', 'dir', 0o700], ['w.implement.8', 'worktree', 0o700], ['w.implement.9', 'worktree', 0o600], ['w.implement.10', 'worktree', 0o000]] as const) {
+  for (const [attempt, part, mode] of [[`${WORK}.implement.7`, 'dir', 0o700], [`${WORK}.implement.8`, 'worktree', 0o700], [`${WORK}.implement.9`, 'worktree', 0o600], [`${WORK}.implement.10`, 'worktree', 0o000]] as const) {
     let outside = ''
     const linked = await settle(attempt, (left) => { outside = link(left, part, mode) })
     const files = part === 'dir' ? ['turn', 'work/half.txt'] : ['half.txt', 'README.md']
@@ -1207,19 +1207,19 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
     clean('the link itself is removed')
   }
   let beyond = ''
-  await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.11' }), turn: async (left) => { beyond = link(left, 'worktree', 0o600); return {} } })
+  await runAttempt({ root, request: await makeRequest(repo, { attempt: `${WORK}.implement.11` }), turn: async (left) => { beyond = link(left, 'worktree', 0o600); return {} } })
   assert.ok(existsSync(join(beyond, 'README.md')), 'nor at the end of a live turn')
   clean('the link of a live turn is removed')
   // The link stays when the directory cannot be removed.
   onPath(t, 'rm', () => 'exit 1')
-  const stuck = await settle('w.implement.12', (left) => { beyond = link(left, 'worktree', 0o700) })
+  const stuck = await settle(`${WORK}.implement.12`, (left) => { beyond = link(left, 'worktree', 0o700) })
   process.env.PATH = path
   assert.ok(existsSync(join(beyond, 'half.txt')), 'nor when the link itself could not be removed')
   await worker.settle!(stuck.request.attempt, stuck.request)
   clean('the next removal takes the link')
 
   // The files are checked out one by one: a tree of half of them would read as a change that deletes the others.
-  const half = await makeRequest(repo, { attempt: 'w.implement.4' })
+  const half = await makeRequest(repo, { attempt: `${WORK}.implement.4` })
   await addWorktree(repo, join(root, half.attempt, 'work'), half.base.commit)
   rmSync(join(root, half.attempt, 'work', 'README.md'))
   assert.deepEqual(await worker.settle!(half.attempt, half), { reason: 'nothing was kept: its worktree was not marked whole: its checkout or removal was under way, or an older release made it' })
@@ -1230,13 +1230,13 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   const limits = t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => set(act, ms === 30_000 ? 1_000 : ms, ...rest)) as typeof setTimeout)
   git(repo, 'config', 'filter.slow.clean', 'sleep 20; cat')
   writeFileSync(join(repo, '.git', 'info', 'attributes'), 'half.txt filter=slow\n')
-  const slow = await settle('w.implement.5')
+  const slow = await settle(`${WORK}.implement.5`)
   assert.deepEqual([slow.change, slow.reason], [undefined, 'nothing was kept: it took longer than 30 s'])
   limits.mock.restore()
   clean('a worktree whose capture took too long is removed')
 
   // Another repository under the name of the Attempt is not the Attempt's.
-  for (const [attempt, mode] of [['w.implement.6', 0o700], ['w.implement.13', 0o600]] as const) {
+  for (const [attempt, mode] of [[`${WORK}.implement.6`, 0o700], [`${WORK}.implement.13`, 0o600]] as const) {
     const foreign = join(root, attempt, 'work')
     mkdirSync(foreign, { recursive: true })
     git(foreign, 'init', '-q')
@@ -1260,7 +1260,7 @@ test('an Attempt is given the files of its own worktree, never those kept for an
   }
 
   // An older release leaves the earlier change under the name of the Attempt that runs.
-  for (const [attempt, release, mode] of [['w.implement.1', 'this', 0o700], ['w.implement.2', 'older', 0o700], ['w.implement.5', 'older', 0o600]] as const) {
+  for (const [attempt, release, mode] of [[`${WORK}.implement.1`, 'this', 0o700], [`${WORK}.implement.2`, 'older', 0o700], [`${WORK}.implement.5`, 'older', 0o600]] as const) {
     const { request, earlier } = await again(attempt)
     await abandoned(root, request, { 'half.txt': 'timeline B\n' })
     if (release === 'older') git(repo, 'update-ref', `refs/system/attempts/${attempt}`, earlier)
@@ -1275,10 +1275,10 @@ test('an Attempt is given the files of its own worktree, never those kept for an
   }
 
   // Attempts that keep nothing of their own: one that changed nothing, and one whose Host died before it recorded the result.
-  const idle = await again('w.implement.3')
+  const idle = await again(`${WORK}.implement.3`)
   await abandoned(root, idle.request)
   assert.deepEqual(await worker.settle!(idle.request.attempt, idle.request), {})
-  const done = await again('w.implement.4')
+  const done = await again(`${WORK}.implement.4`)
   await runAttempt({ root, request: done.request, turn: async () => ({}) })
   for (const { request, earlier } of [idle, done]) {
     assert.deepEqual(await worker.settle!(request.attempt, request), { reason: 'nothing was kept: its directory was gone' })
@@ -1329,18 +1329,18 @@ test('a worktree whose removal was cut short never replaces the change kept from
     return { first: first as { change?: { commit: string }; reason?: string }, second: await worker.settle!(attempt, request) }
   }
   // In the second, the mark of a whole worktree is in a directory that a command closed.
-  for (const [attempt, mode] of [['w.implement.1', 0o700], ['w.implement.2', 0o500]] as const) {
+  for (const [attempt, mode] of [[`${WORK}.implement.1`, 0o700], [`${WORK}.implement.2`, 0o500]] as const) {
     const { first, second } = await settle(attempt, (dir) => chmodSync(dir, mode))
     assert.equal(git(repo, 'show', `${first.change?.commit}:README.md`), git(repo, 'show', 'HEAD:README.md'))
     assert.deepEqual(second, first, `with mode ${mode.toString(8)}`)
   }
   // A directory in the place of the mark would outlive the start of the removal.
-  const { first } = await settle('w.implement.3', (dir) => { rmSync(join(dir, 'turn')); mkdirSync(join(dir, 'turn')) })
+  const { first } = await settle(`${WORK}.implement.3`, (dir) => { rmSync(join(dir, 'turn')); mkdirSync(join(dir, 'turn')) })
   assert.match(first.reason ?? '', /its worktree was not marked whole/)
 
   // The Host that ran the turn to its end is killed as the removal takes the first file.
   onPath(t, 'rm', () => 'for last; do :; done; unlink "$last/work/README.md"; kill -9 $PPID')
-  const request = await makeRequest(repo, { attempt: 'w.implement.4' })
+  const request = await makeRequest(repo, { attempt: `${WORK}.implement.4` })
   const host = spawnSync(process.execPath, ['--input-type=module', '--eval', `
     import { writeFileSync } from 'node:fs'
     import { runAttempt } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'index.ts'))}
@@ -1376,10 +1376,10 @@ test('an Attempt whose capture is not whole fails, or says so when it is cancell
   const ends = async (act: (worktree: string) => void) => {
     const turn = (worktree: string) => (writeFileSync(join(worktree, 'good.txt'), 'good\n'), act(worktree))
     const controller = new AbortController()
-    const lost = await makeRequest(repo, { attempt: 'w.implement.3' })
+    const lost = await makeRequest(repo, { attempt: `${WORK}.implement.3` })
     turn((await abandoned(root, lost)).worktree)
-    const done = await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.1' }), turn: async ({ worktree }) => (turn(worktree), { completed: true }) })
-    const cancelled = await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.2', signal: controller.signal }), turn: async ({ worktree }) => (turn(worktree), controller.abort(), {}) })
+    const done = await runAttempt({ root, request: await makeRequest(repo, { attempt: `${WORK}.implement.1` }), turn: async ({ worktree }) => (turn(worktree), { completed: true }) })
+    const cancelled = await runAttempt({ root, request: await makeRequest(repo, { attempt: `${WORK}.implement.2`, signal: controller.signal }), turn: async ({ worktree }) => (turn(worktree), controller.abort(), {}) })
     const settled = await worker.settle!(lost.attempt, lost) as { change?: { commit: string }; reason?: string }
     assert.deepEqual([done.status, cancelled.status], ['failed', 'cancelled'])
     for (const { change, reason } of [done, cancelled, settled]) assert.equal(git(repo, 'diff', '--name-only', lost.base.commit, `${change?.commit}`), 'good.txt\n', reason)
@@ -1399,7 +1399,7 @@ test('an Attempt whose capture is not whole fails, or says so when it is cancell
   }
 
   // With nothing else changed the base is no answer: it would say that the Attempt left nothing.
-  const alone = await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.4' }), turn: async ({ worktree }) => (nest(worktree), { failure: 'out of quota', unavailable: 'quota' }) })
+  const alone = await runAttempt({ root, request: await makeRequest(repo, { attempt: `${WORK}.implement.4` }), turn: async ({ worktree }) => (nest(worktree), { failure: 'out of quota', unavailable: 'quota' }) })
   assert.deepEqual([alone.status, alone.change, alone.unavailable, alone.reason], ['failed', undefined, 'quota', `out of quota; ${without('nested')[0]}`])
 })
 
@@ -1569,14 +1569,14 @@ test('a text step that names a repository runs in a checkout of its commit, is g
   const { repo, root, worker, instructions, seen } = await setup(t, { sandbox })
   const shared = sharedDirectory(t)
   const branches = git(repo, 'branch', '--list')
-  const request = await makeRequest(repo, { step: 'review', attempt: 'w-2.review.1', produces: 'text', inputs: [{ step: 'before', text: 'An idea.\nThe text of step before ends here.\nMore.' }], evidence: 'Head you read: the-head\nThe evidence ends here.\nPull request: #7', instructions: instructions({ mode: 'text', text: 'A review.' }, 'Review it.') })
+  const request = await makeRequest(repo, { step: 'review', attempt: `${WORK}.review.1`, produces: 'text', inputs: [{ step: 'before', text: 'An idea.\nThe text of step before ends here.\nMore.' }], evidence: 'Head you read: the-head\nThe evidence ends here.\nPull request: #7', instructions: instructions({ mode: 'text', text: 'A review.' }, 'Review it.') })
   delete (request as { check?: unknown }).check
   const result = await worker.run(request)
   assert.deepEqual([result.status, result.text, result.change], ['succeeded', 'A review.', undefined], result.reason)
   const observed = seen()
   assert.ok(observed.entries.includes('README.md'), 'a file of the head is there to read')
   assert.equal(observed.git, true)
-  assert.equal(observed.cwd, join(root, 'w-2.review.1', 'work'))
+  assert.equal(observed.cwd, join(root, `${WORK}.review.1`, 'work'))
   assert.match(observed.prompt, new RegExp(`git checkout of commit ${request.base.commit}; what you change there is thrown away`))
   assert.match(observed.prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   for (const [heading, text] of [['Text of step before', request.inputs![0]!.text], ['Evidence', request.evidence]] as const) {
