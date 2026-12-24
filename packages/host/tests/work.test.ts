@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
-import { test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
@@ -116,6 +116,9 @@ const TEST = "import assert from 'node:assert/strict'\nimport { test } from 'nod
 const adds = { mode: 'write', files: { 'sum.mjs': 'export const sum = (a, b) => a + b\n', 'sum.test.mjs': TEST } }
 const subtracts = { mode: 'write', files: { 'sum.mjs': 'export const sum = (a, b) => a - b\n', 'sum.test.mjs': TEST } }
 
+// Each test has a home, a repository and Hosts of its own and mostly waits for them.
+// Not indented, so that the texts of several lines in it stay as they are.
+describe('Works on a real Host', { concurrency: 4 }, () => {
 test('a client submits a Task through MCP: a Worker changes a worktree, the Check passes on the exact candidate, and a new client reopens the Work by its ID', { timeout: 300_000 }, async (t) => {
   const { home, repo } = site(t)
   mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
@@ -553,14 +556,9 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   do uid = randomInt(100_000, 1_000_000)
   while (existsSync(`/tmp/claude-${uid}`))
   t.after(() => rmSync(`/tmp/claude-${uid}`, { recursive: true, force: true }))
-  const asUser = sandbox ? ['--import', `data:text/javascript,process.getuid = () => ${uid}`] : []
   // Not the test's own temporary directory, which can be too long for the sandbox.
-  const temp = process.env.TMPDIR
-  t.after(() => {
-    if (temp === undefined) delete process.env.TMPDIR
-    else process.env.TMPDIR = temp
-  })
-  process.env.TMPDIR = '/var/tmp'
+  const elsewhere = ['--import', `data:text/javascript,process.env.TMPDIR = '/var/tmp'`]
+  const asUser = sandbox ? [...elsewhere, '--import', `data:text/javascript,process.getuid = () => ${uid}`] : elsewhere
 
   const unknown = spawnSync(process.execPath, [launcher, 'scratch', '--accounts', 'claude-code/9'], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
   assert.deepEqual([unknown.status, unknown.stderr], [1, 'host scratch: the settings list no Account claude-code/9; they list claude-code/2, claude-code/3, codex/1\n'])
@@ -576,6 +574,7 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   const seen = join(dir, 'seen.json')
   const mode = join(dir, 'mode')
   const looks = { out: seen, run: [process.execPath, '-e', `fs.writeFileSync(${JSON.stringify(mode)}, (fs.statSync('../..').mode & 0o7777).toString(8))`], ran: `${mode}.ran` }
+  await assert.rejects(call(socket, 'work.submit', { repository: repo, task: task('Add sum elsewhere.', adds) }), /is not a workspace of this Host/, 'a refused Work takes no place')
   // Two at once: the second is asked while the first is being admitted.
   const asked = await Promise.allSettled(['Add sum with a test.', 'Add sum in another way.'].map((words) => call(socket, 'work.submit', { repository: scratch.repository, task: task(words, { ...adds, ...looks }) })))
   const admitted = asked.flatMap((answer) => (answer.status === 'fulfilled' ? [answer.value] : []))
@@ -597,7 +596,7 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   assert.equal(await exited(child), 0)
   assert.deepEqual([existsSync(dirname(scratch.home)), existsSync(root)], [false, false])
 
-  const second = await serve(t, home, ['scratch', '--accounts', 'codex/1'], (heard) => (line = heard))
+  const second = await serve(t, home, ['scratch', '--accounts', 'codex/1'], (heard) => (line = heard), elsewhere)
   const left = JSON.parse(line) as typeof scratch
   const other = await call(socketPath(left.home), 'worker.list', {})
   assert.deepEqual(other.workers.map((worker) => worker.ref).filter((ref) => /^(claude-code|codex)/.test(ref)), ['codex/1'], "a Runtime with no Account named is off: Claude Code would run on the operator's own login")
@@ -2156,6 +2155,12 @@ test('work wait follows a running Work through repeated calls, returns only its 
   const client = await connect(t, home)
   const { tools } = (await client.rpc('tools/list')).result
   assert.match(tools.find((tool: any) => tool.name === 'work_wait')?.description ?? '', /call.*again/i)
+  const child = spawn(process.execPath, [commandLine, 'work', 'wait', '--work', receipt.work, '--limit', '150'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.on('data', chunk => { stdout += chunk })
+  child.stderr.on('data', chunk => { stderr += chunk })
+  t.after(() => { if (child.exitCode === null) child.kill('SIGKILL') })
   const started = performance.now()
   const running = await client.call('work_wait', { work: receipt.work })
   assert.equal(running.isError, undefined, JSON.stringify(running))
@@ -2177,12 +2182,6 @@ test('work wait follows a running Work through repeated calls, returns only its 
   const limited = system(home, 'work', 'wait', '--work', receipt.work, '--limit', '0.1')
   assert.equal(limited.status, 5, limited.stderr)
   assert.deepEqual(JSON.parse(limited.stdout), { id: receipt.work, status: 'running' })
-  const child = spawn(process.execPath, [commandLine, 'work', 'wait', '--work', receipt.work, '--limit', '150'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
-  let stdout = ''
-  let stderr = ''
-  child.stdout.on('data', chunk => { stdout += chunk })
-  child.stderr.on('data', chunk => { stderr += chunk })
-  t.after(() => { if (child.exitCode === null) child.kill('SIGKILL') })
   // A wait that nothing wakes answers after its twenty seconds, never sooner: a sooner answer is the transition's.
   const wait = async () => {
     const asked = performance.now()
@@ -2194,9 +2193,8 @@ test('work wait follows a running Work through repeated calls, returns only its 
     while (last.answer.status === 'running') last = await wait()
     return last
   }
-  // Keep it running for more than one Host call, then let the Worker end. Two callers wait five seconds apart, so the
-  // transition cannot meet both at the end of their twenty seconds.
-  await client.call('work_wait', { work: receipt.work })
+  // The command line has waited for more than one Host call by the end of this. Two callers wait five seconds apart, so
+  // the transition cannot meet both at the end of their twenty seconds.
   const callers = [follow()]
   await client.call('work_wait', { work: receipt.work, limit: 5 })
   callers.push(follow())
@@ -2239,4 +2237,5 @@ test('a waiting caller does not hold Host stop', { timeout: 300_000 }, async (t)
   // The stop answers the waiting caller. One it does not answer holds the stop until its grace for requests in flight is over, and then its connection is closed.
   // That an answered one does not hold it either is proven where the grace is: packages/api/tests/api.test.ts.
   assert.deepEqual(answers.slice(1).map(({ id, result }) => ({ id, result })), [{ id: 1, result: { id: receipt.work, status: 'running' } }])
+})
 })

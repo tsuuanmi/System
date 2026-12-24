@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { call, socketPath } from '@system/api/socket'
 import { followSettings } from '../src/settings.ts'
@@ -67,6 +67,9 @@ const lives = (pid: number) => {
 }
 const get = (port: number, path: string) => fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'Tailscale-User-Login': LOGIN } })
 
+// Each test has a Host of its own and mostly waits for it.
+// Not indented, so that the texts of several lines in it stay as they are.
+describe('the row ui of a Host', { concurrency: 3 }, () => {
 test('the row runs the page beside the Host and ends it with the Host, also a killed one; without its config there is none', { timeout: 120_000 }, async (t) => {
   const { home, settings, env } = site(t)
   const bare = await serve(t, env)
@@ -194,7 +197,8 @@ test('the command of serve runs while the page listens, and none stays after the
   const ended = async (n: number, what: string) => until(`no command stays ${what}`, () => !lives(starts()[n]!.pid))
   const running = async (host: Awaited<ReturnType<typeof serve>>, n: number) => {
     const start = await until('the command runs', () => starts()[n])
-    const port = /^ui: the page runs at http:\/\/127\.0\.0\.1:(\d+)\//m.exec(host.said())![1]
+    // The command can run before the line of the Host has arrived here.
+    const [, port] = await until('the Host says where the page runs', () => /^ui: the page runs at http:\/\/127\.0\.0\.1:(\d+)\//m.exec(host.said()))
     assert.deepEqual([start.listens, start.args.slice(0, -1)], [true, ['serve', '--https=8443']])
     assert.match(start.args.at(-1)!, new RegExp(`^http://127\\.0\\.0\\.1:${port}/[0-9a-f]{32}$`))
     return host.pages().at(-1)!
@@ -308,4 +312,5 @@ test('a Schedule paused, changed and taken up again on the page is so in the run
   await until('it fires again', () => state() !== back)
   assert.equal((await call(socketPath(home), 'host.status', {})).settings?.reason, undefined)
   assert.equal(await host.kill('SIGTERM'), 0)
+})
 })
