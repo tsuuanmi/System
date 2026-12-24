@@ -460,9 +460,8 @@ file, may be a link only to a place below that `schedules/`.
 
 With `--socket`, `--allow` and `--approve` together, or on Linux with the setting `approve` of
 [the row](#the-row-of-the-host), which needs `serve`, "Review" stands on each open pull
-request of one repository: in the list on Health, on each [ready one of Home](#home), and on an asked item of Home that names
-one, by its address, as `owner/name#41`, or as `#41` under the rule of
-[a task's reason](#what-it-shows). Otherwise the page has no such button and
+request of one repository: in the list on Health, on each [ready one of Home](#home), and on an
+asked item of Home that [names one](#home). Otherwise the page has no such button and
 every such request is refused. `--approve` without `--socket` and `--allow`, or with a file that
 is not right, stops the start with the reason: a proxy to a port can stay when the page has ended,
 and [then serves whoever listens there](#on-a-phone). The row's page on another system than Linux
@@ -822,18 +821,37 @@ shows that part, and the address bar is not part of the page.
 
 ### Home
 
-Home has four sections. A phone, or a window narrower than 1100 px, shows them in this order;
-a wider window shows "For you" and "Running" on the left, "Quota" and "Done today" on the right.
+Home has four sections: "For you", "Quota", "Running" and "Done today". The document holds them
+in this order, so that a screen reader and the Tab key follow it, and a phone, or a window
+narrower than 1100 px, shows them so. In a wider window the style puts "For you" and "Running"
+on the left, "Quota" and "Done today" on the right; where "For you" is the shorter of its row,
+"Running" begins level with "Done today". A title here shows without the backticks of its
+Markdown.
 
-**For you.** The heading of the page counts what waits: the questions and notes that
-[the notes of the Projects](#what-it-shows) ask (`operator.asked` of `status`), the ready pull
-requests and the signed-out Accounts (`operator.signedOut` of `status` and `worker.list`), one
-row each, in that order. A signed-out row leads to Accounts. A ready pull request is an open one
-of `status` whose checks passed, a draft too, unless it is known to belong to work that still
-runs: a running review of `work.list` names it, or `todo.list` (else the reason in `status`) links
-it to a task with a running Work. It has "Review", the button of Health, where the page can
-[approve](#approve-a-merge-on-the-page), and else its link. The page says "At least N things"
-where notes or open pull requests were left out or not read, and then not that nothing waits.
+**For you.** The heading of the page counts what is asked of the operator: the questions and
+notes that [the notes of the Projects](#what-it-shows) ask (`operator.asked` of `status`) and the
+signed-out Accounts (`operator.signedOut` of `status` and `worker.list`), one row each, in that
+order. A signed-out row leads to Accounts. The page says "At least N things" where some of these
+may be left out: notes of Projects that were left out or not read, a note that was cut, or
+sign-ins that `status` left out; and then not that nothing waits. Pull requests are not counted.
+
+Below the rows, the ready pull requests are one fold, "N pull requests passed their checks",
+closed until the operator opens it, with a row for each and the line on the open pull requests
+that are left out or not known. Where none is ready, that line stands alone. A ready pull request
+is an open one of `status` whose checks passed, a draft too, unless it is known to belong to work
+that still runs: a running review of `work.list` names it, or `todo.list` (else the reason in
+`status`) links it to a task with a running Work. It has "Review", the button of Health, where
+the page can [approve](#approve-a-merge-on-the-page), and else its link.
+
+A question or note that names open pull requests of `status` has "Review" of each, or its link,
+in its own row, and the fold does not list them. It names one by its address, as `owner/name#41`,
+or, where `status` lists only one repository, as `#41`, "pull request 41" or "PR 41", and after
+"pull requests" or "PRs" each number of a list. A number without a repository names none where
+the words can mean another repository's: they give an address of GitHub or `owner/name#41` of
+another one, say "upstream", "fork", "repo" or "repository", put "of", "in", "on", "for" or "from"
+and a name after the number, or before it a word that may be a name: any but a few common ones,
+such as "merge", "the", "open" or "and", and the repository's own name.
+
 Under the section, in small text, are the lines on stalled tasks, the Host, failed and
 unpublished Works, Schedules that report a problem and limit resets that expire.
 

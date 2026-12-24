@@ -34,6 +34,31 @@ const STOPPED = /^(?:its last Work w-[0-9a-f]{16} failed|the result of its last 
 /** A further part of such a reason that tells of nothing that goes on. */
 const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged)$/
 
+/** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
+const SPOKEN = /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
+
+/** The words that may stand before "pull request", "PR" or "#41" and name no repository. */
+const BEFORE = new Set(('a after all also an and approve are as at before both by can close did do does drop first for from has have hold if in is keep land last may merge merged merging new next no not now of ' +
+  'on only open or rebase revert review shall ship should take than that the then these this those three to two until wait was when will with').split(' '))
+
+/**
+ * Whether the words of a text can mean a pull request of another repository than `own`: it gives an address of GitHub or
+ * `owner/name#41` of another one; it says "upstream", "fork", "repo" or "repository"; a pull request is "of", "in", "on", "for"
+ * or "from" a name; or a word that may be a name stands before it.
+ */
+function meansAnother(text: string, own: string): boolean {
+  const mine = own.toLowerCase()
+  const name = mine.split('/')[1]!
+  const given = [...text.matchAll(/github\.com\/([\w.-]+\/[\w.-]+)|(?<![\w./#-])([\w.-]+\/[\w.-]+)#\d/gi)]
+  if (given.some(([, address, ref]) => (address ?? ref)!.toLowerCase() !== mine)) return true
+  if (/\b(?:upstream|fork|repo|repository)\b/i.test(text)) return true
+  // "PR 41 of DSH", and not "of shop", "into dev" or "in the morning".
+  const after = [...text.matchAll(/(?:\b(?:pull requests?|PRs?)\s+|(?<![\w/])#)\d+\s+(?:of|in|on|from|for)\s+([\w./-]*\w)/gi)]
+  if (after.some(([, word]) => ![name, mine, 'dev', 'main', 'the', 'a', 'this', 'its', 'order'].includes(word!.toLowerCase()))) return true
+  // "cordis PR 41", "the library's pull request 41": a word before that is none of these may be a name.
+  return [...text.matchAll(/([\w.'’-]*\w)[ \t]+(?:pull requests?\b|PRs?\b|#\d)/gi)].some(([, word]) => word!.toLowerCase() !== name && !BEFORE.has(word!.toLowerCase()))
+}
+
 /** The runtimes whose Workers are programs of the Host, not Accounts. */
 const PROGRAMS = ['citations', 'engineering']
 
@@ -107,9 +132,14 @@ export function view(answers: Answers) {
     })
   }
 
-  /** The open pull requests a text names, by number as above or by address. */
+  /**
+   * The open pull requests an asked text names: by number as above, as "pull request 41" or "PR 41", or by address. A
+   * number without a repository names none in a text that can mean another repository's.
+   */
   const linkedIn = (text: string) => {
-    const refs = pullsIn(text, [])
+    const spoken = [...text.matchAll(SPOKEN)].flatMap(([, many, list]) => list!.match(/\d+/g)!.slice(0, many ? undefined : 1)).map((number) => `#${number}`)
+    const other = sole && meansAnother(text, status.pullRequests.items[0]!.repository)
+    const refs = pullsIn(`${text}\n${spoken.join(' ')}`).filter(({ ref }) => !other || !ref.startsWith('#'))
     // Not an address that only starts another, such as that of 41 in that of 410.
     return pulls.filter((pull) => refs.some(({ url }) => url === pull.url) || text.split(pull.url).slice(1).some((after) => !/^[\d…]/.test(after)))
       .map(({ repository, number }) => ({ repository, number }))
@@ -208,6 +238,7 @@ export function view(answers: Answers) {
     // A missing file or heading says that nothing is asked there; every other cause may hide a question.
     askedUnread: asked.items.flatMap(({ project, unknown }) => (unknown === undefined || /there is no HANDOFF\.md$|has no heading "/.test(unknown) ? [] : [project])),
     signedOut: status.operator.signedOut.items,
+    signedOutLeft: status.operator.signedOut.omitted,
     running,
     runningLeft: status.running.omitted,
     ended: {

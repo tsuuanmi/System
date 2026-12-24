@@ -50,10 +50,10 @@ input{font:400 1rem system-ui,sans-serif;color:var(--ink);background:var(--card)
 @media(min-width:821px){.board{display:flex}.col{flex:1 1 0}.col.none{flex:none}.col.none .ch{white-space:nowrap}}
 /* A phone, also on its side: a bar of the pages at the bottom, the side list for the Projects, dialogs from the bottom. */
 .filters{display:contents}.fold,#tabs{display:none}
-/* Home: one column in the order of the sections below, two where there is room. */
-.home{display:grid;grid-template-columns:minmax(0,1fr);column-gap:32px;align-items:start}.home>div{display:contents}
-.home .you{order:1}.home .quota{order:2}.home .run{order:3}.home .done{order:4}.home>div>.sum{order:1}
-@media(min-width:1100px){.home{grid-template-columns:repeat(2,minmax(0,1fr))}.home>div{display:block}}
+/* Home: one column in the order of the document, two where there is room. There For you and Running stand on the left,
+   Quota and Done today on the right. The last row takes what the others leave, so For you does not push Done today down. */
+.home{display:grid;grid-template-columns:minmax(0,1fr);column-gap:32px;align-items:start}
+@media(min-width:1100px){.home{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto 1fr}.home>.top{grid-area:1/1/3}.home>.quota{grid-area:1/2}.home>.run{grid-area:3/1}.home>.done{grid-area:2/2/4}}
 .q{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:100%;text-align:start;border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0;background:none;font-weight:400;overflow-wrap:anywhere}.q:first-child{border-top:0}
 .nm>span{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;font-weight:600}
 .qw{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px}.w{display:grid;gap:3px;align-content:start}.w .meter{grid-column:auto;grid-row:auto}
@@ -171,11 +171,13 @@ const called=r=>own(D.labels,r)??r,named=t=>t.replace(/(?<![\w./-])[\w-]+\/[\w-]
 const because=t=>times(named(t));
 // A reason or trouble of a Schedule. Its words say "a Work"; the dialog names the Works apart.
 const told=t=>times(t).replace(/(?:\bWork )?\bw-[0-9a-f]{16}\b/g,'a Work').replace(/\b[Ff]iring(s?)\b/g,(_,s,at,all)=>(at&&!/\. $/.test(all.slice(at-2,at))?'run':'Run')+s);
+// A title is shown without the backticks of its Markdown.
+const bare=t=>String(t??'').replace(/`/g,'');
 const pr=p=>link(p.url)?`<a href="${e(p.url)}">PR ${e(p.number)}</a>`:`PR ${e(p.number)}`,box=h=>`<div class="box">${h}</div>`,none=t=>`<p class="empty d">${t}</p>`,more=(c,w)=>c?`<p class="d gap">${c} more ${w} not shown.</p>`:'';
 // In the table each word of a Worker is apart, so that its column breaks between words only.
 const words=t=>t.split(' ').map(w=>`<span class="word">${e(w)}</span>`).join(' '),tags=(L,x,say=e)=>L.length?L.map(w=>`<span class="tag">${say(called(w))}</span>`).join(''):x;
 // On the page of one Project its name is left out.
-const work=(r,own)=>`<div class="li"><div>${e(r.title||r.id)}<br><span class="d">${e(r.waiting?`Waiting for ${because(r.waiting)}`:r.atCheck?'At the Check':r.step?stepName(r.step):'Step not known')}, the Work began ${ago(r.since)} ago${own?'':`, ${e(r.project||'no project')}`}</span></div><div>${tags(r.workers,r.waiting||r.atCheck?'':r.step==='check'?'<span class="tag">Host</span>':'')}</div></div>`;
+const work=(r,own)=>`<div class="li"><div>${e(bare(r.title||r.id))}<br><span class="d">${e(r.waiting?`Waiting for ${because(r.waiting)}`:r.atCheck?'At the Check':r.step?stepName(r.step):'Step not known')}, the Work began ${ago(r.since)} ago${own?'':`, ${e(r.project||'no project')}`}</span></div><div>${tags(r.workers,r.waiting||r.atCheck?'':r.step==='check'?'<span class="tag">Host</span>':'')}</div></div>`;
 // What `status` left out may be of any Project and on any Account, so then none is not said.
 const left=()=>D.runningLeft?`<p class="d gap">${n(D.runningLeft,'running Work')} not shown.</p>`:'';
 const works=p=>{const L=D.running.filter(r=>!p||r.project===p),c=Math.max(0,L.length-10)+D.runningLeft;return L.length?box(L.slice(0,10).map(r=>work(r,p)).join(''))+more(c,'running Works'):left()||none('Nothing is running.')};
@@ -185,7 +187,7 @@ const unread=()=>D.askedLeft?`<p class="d gap">Notes of ${D.askedLeft} more ${D.
 const review=(x,at)=>D.approve&&x.repository.toLowerCase()===D.approve.repository.toLowerCase()?` <button id="review-${at}-${x.number}" data-review="${x.number}" aria-label="Review PR ${x.number}">Review</button>`:'';
 // Notes that could not be read, of `p` or of every Project.
 const lost=p=>{const L=D.askedUnread.filter(x=>!p||x===p);return L.length?`<p class="bad">The notes of ${e(L.join(', '))} could not be read. Health says why.</p>`:''};
-const askedRows=p=>{const L=D.asked.filter(a=>!p||a.project===p);return L.map((a,j)=>{const k=`note ${a.project} ${a.at||''} ${a.question||a.note}`,who=[!p&&a.project,a.at?`asked ${ago(a.at)} ago`:a.changedAt&&`notes changed ${ago(a.changedAt)} ago`].filter(Boolean).join(', ');return `<div class="li"><div>${a.question?`<h3>${e(a.question)}</h3>${a.recommend?`<p>Recommended: ${e(a.recommend)}</p>`:''}${a.recommendCut?'<p>The recommendation was cut; see the note.</p>':''}${a.options?`<div class="note">${e(a.options)}</div>`:''}`:`<div class="note">${e(a.note)}</div>`}${who?`<p class="d">${e(who)}</p>`:''}${a.rest||a.cut?`<details data-note="${e(k)}"${S.open[k]?' open':''}><summary>Show the note</summary>${a.rest?`<div class="note">${e(a.rest)}</div>`:''}${a.cut?'<p class="d">There is more in this Project’s notes than is shown here.</p>':''}</details>`:''}</div>${p?'':(a.linked||[]).map(y=>review(y,j)).join('')}</div>`}).join('')};
+const askedRows=p=>{const L=D.asked.filter(a=>!p||a.project===p);return L.map((a,j)=>{const k=`note ${a.project} ${a.at||''} ${a.question||a.note}`,who=[!p&&a.project,a.at?`asked ${ago(a.at)} ago`:a.changedAt&&`notes changed ${ago(a.changedAt)} ago`].filter(Boolean).join(', ');return `<div class="li"><div>${a.question?`<h3>${e(a.question)}</h3>${a.recommend?`<p>Recommended: ${e(a.recommend)}</p>`:''}${a.recommendCut?'<p>The recommendation was cut; see the note.</p>':''}${a.options?`<div class="note">${e(a.options)}</div>`:''}`:`<div class="note">${e(a.note)}</div>`}${who?`<p class="d">${e(who)}</p>`:''}${a.rest||a.cut?`<details data-note="${e(k)}"${S.open[k]?' open':''}><summary>Show the note</summary>${a.rest?`<div class="note">${e(a.rest)}</div>`:''}${a.cut?'<p class="d">There is more in this Project’s notes than is shown here.</p>':''}</details>`:''}</div>${p?'':(a.linked||[]).map(y=>review(y,j)||' '+pr(D.pulls.find(x=>x.repository===y.repository&&x.number===y.number))).join('')}</div>`}).join('')};
 const asked=p=>{const h=askedRows(p);return h?box(h):''};
 const tasks=p=>{const all=D.tasks.filter(t=>!p||t.project===p),fixed=view0()!=='tasks',total=fixed?all.length:D.tasks.length;
 // A filter is its id in S, its name, the word for all, the values that occur, and whether a task has one.
@@ -280,13 +282,15 @@ const summary=()=>{const st=D.tasks.filter(t=>t.column==='stalled').length,f=D.e
 return `<ul class="sum d">${[...expiring(),st&&`<a href="#tasks">${n(st,'task')} stalled: started, but nobody is on ${st===1?'it':'them'}</a>`,(!D.host.ready||D.host.problems.length)&&`<a href="#health">The Host needs a look</a>`,f&&`<a href="#health">${n(f,'Work')} of ${f+D.ended.succeeded+D.ended.notPublished} failed in 24 hours${unsucceeded()}</a>`,np&&`<a href="#health">${n(np,'result')} not published in 24 hours</a>`,held&&`<a href="#research">${n(held,'Schedule')} ${held===1?'reports':'report'} a problem</a>`].filter(Boolean).map(x=>`<li>${x}</li>`).join('')}</ul>`};
 // Home: what waits for the operator, the quota, what runs and what was done today.
 // A pull request is ready when its checks passed, a draft too, and its work is not known to run.
-const readyPulls=()=>D.pulls.filter(p=>p.checks==='passed'&&!p.busy);
-// What may hide something that waits.
-const hidden=()=>D.askedLeft||D.askedUnknown||D.askedUnread.length||D.pullsUnknown||D.pullsLeft.count||D.pullsLeft.atLeast||D.pullsLeft.repositories;
-const waits=()=>{const c=D.asked.length+readyPulls().length+out().length;return c?`${hidden()?'At least ':''}${n(c,'thing')} ${c===1?'waits':'wait'} for you`:hidden()?'Nothing known waits for you':'Nothing waits for you'};
+// One that a question names stands in the row of that question, and not here.
+const readyPulls=()=>{const named=new Set(D.asked.flatMap(a=>(a.linked||[]).map(y=>y.repository+'#'+y.number)));return D.pulls.filter(p=>p.checks==='passed'&&!p.busy&&!named.has(p.repository+'#'+p.number))};
+// What may hide a question or a sign-in. A pull request is not asked of the operator.
+const hidden=()=>D.askedLeft||D.askedUnknown||D.askedUnread.length||D.asked.some(a=>a.cut)||D.signedOutLeft;
+const waits=()=>{const c=D.asked.length+out().length;return c?`${hidden()?'At least ':''}${n(c,'thing')} ${c===1?'waits':'wait'} for you`:hidden()?'Nothing known waits for you':'Nothing waits for you'};
 const signIn=r=>{const since=D.signedOut.find(x=>x.account===r)?.since;return `<div class="li"><div><a id="signin-${e(r)}" href="#accounts">${e(called(r))} needs a sign-in</a>${since?`<br><span class="d">Signed out, seen ${ago(since)} ago</span>`:''}</div></div>`};
-const readyRow=p=>`<div class="li"><div>${pr(p)} ${e(p.title)}<br><span class="d">${e(p.repository)}, checks passed${p.draft?', draft':''}</span></div>${review(p,'r')}</div>`;
-const forYou=()=>{const rows=askedRows()+readyPulls().map(readyRow).join('')+out().map(signIn).join(''),h=(rows?box(rows):'')+unread()+lost()+pullsLeft();return h?`<section class="you"><h2>For you</h2>${h}</section>`:''};
+const readyRow=p=>`<div class="li"><div>${pr(p)} ${e(bare(p.title))}<br><span class="d">${e(p.repository)}, checks passed${p.draft?', draft':''}</span></div>${review(p,'r')}</div>`;
+const readyFold=()=>{const L=readyPulls(),c=L.length;return c?fold('ready',`${n(c,'pull request')} passed ${c===1?'its':'their'} checks`,box(L.map(readyRow).join(''))+pullsLeft()):pullsLeft()};
+const forYou=()=>{const rows=askedRows()+out().map(signIn).join(''),h=(rows?box(rows):'')+unread()+lost()+readyFold();return h?`<section class="you"><h2>For you</h2>${h}</section>`:''};
 const running=()=>{const L=[...D.running].sort((a,b)=>b.since.localeCompare(a.since)),rest=L.slice(3),c=D.runningLeft;
 if(!L.length)return left()||none('Nothing is running.');
 // `status` leaves out the newest.
@@ -314,11 +318,11 @@ whole.set(t.project,(whole.get(t.project)??true)&&(is||maybe));
 if(!is){if(maybe)unsure.push(merged);continue}
 for(const id of ids)covered.add(id);for(const u of [...links,...mine.map(w=>w.url)])urls.add(u);for(const w of mine)covered.add(w.id);
 const at=Math.max(from,...mine.map(w=>Date.parse(w.at)));
-items.push([at,`${opens(t)}<br><span class="d">Task done, ${e(t.project)}${at>from?`, its Work ended ${hm(at)}`:''}</span>`])}
+items.push([at,`${opens({...t,title:bare(t.title)})}<br><span class="d">Task done, ${e(t.project)}${at>from?`, its Work ended ${hm(at)}`:''}</span>`])}
 for(const w of ended)if(w.workflow==='development'&&link(w.url)&&!covered.has(w.id)&&!urls.has(w.url)){urls.add(w.url);const number=/\/pull\/(\d+)$/.exec(w.url)?.[1];
-items.push([Date.parse(w.at),`${e(w.title||w.id)}<br><span class="d">Change published, ${e(w.project||'no project')}, ended ${hm(w.at)}</span> <a href="${e(w.url)}">${number?'PR '+number:'Pull request'}</a>`])}
+items.push([Date.parse(w.at),`${e(bare(w.title||w.id))}<br><span class="d">Change published, ${e(w.project||'no project')}, ended ${hm(w.at)}</span> <a href="${e(w.url)}">${number?'PR '+number:'Pull request'}</a>`])}
 const answers=D.results.filter(r=>r.status==='succeeded'&&!covered.has(r.id));
-for(const r of answers)if(r.ended&&Date.parse(r.ended)>=from)items.push([Date.parse(r.ended),`${e(r.title||r.id)}<br><span class="d">Research answered, ${e(r.project||'no project')}, ended ${hm(r.ended)}</span>`]);
+for(const r of answers)if(r.ended&&Date.parse(r.ended)>=from)items.push([Date.parse(r.ended),`${e(bare(r.title||r.id))}<br><span class="d">Research answered, ${e(r.project||'no project')}, ended ${hm(r.ended)}</span>`]);
 const untimed=answers.filter(r=>!r.ended&&Date.parse(r.at)>=from-864e5).length,oldest=D.results.at(-1),
 notes=[D.ended.cutAt&&Date.parse(D.ended.cutAt)>=from&&'More Works ended today than the Host lists.',
 Date.parse(D.ended.since)>from&&`The Works that ended are known only since ${till(D.ended.since)}.`,
@@ -333,7 +337,7 @@ untimed&&`${n(untimed,'result')} of research ${untimed===1?'tells no time it end
 rows=items.sort((a,b)=>b[0]-a[0]).map(([,h])=>`<div class="li"><div>${h}</div></div>`);
 return (rows.length?box(rows.slice(0,3).join(''))+(rows.length>3?fold('today','All of today',box(rows.slice(3).join(''))):''):none(notes.length?'Nothing is known to have ended well since midnight.':'Nothing ended well since midnight.'))+notes.map(x=>`<p class="d gap">${e(x)}</p>`).join('')+newer(['research.list'])};
 const V={
-home:()=>`<h1>${waits()}</h1><div class="home"><div>${forYou()}${summary()}<section class="run"><h2>Running</h2>${running()}</section></div><div><section class="quota"><h2>Quota</h2>${quota()}</section><section class="done"><h2>Done today</h2>${doneToday()}</section></div></div>`,
+home:()=>`<h1>${waits()}</h1><div class="home"><div class="top">${forYou()}${summary()}</div><section class="quota"><h2>Quota</h2>${quota()}</section><section class="run"><h2>Running</h2>${running()}</section><section class="done"><h2>Done today</h2>${doneToday()}</section></div>`,
 tasks:()=>`<h1>Tasks</h1>${tasks(D.projects.includes(S.project)?S.project:'')}`,
 research:()=>`<h1>Research</h1>${said()}<div class="cols">${[...new Set([...D.projects,...scheduleProjects()])].map(p=>sec(`<h2>${e(p||'No project known')}</h2>${p&&changes()?`<p class="ask"><button data-ask="${e(p)}">Ask a question</button></p>`:''}${sch(p)}`)).join('')}${sec(results())}</div>`,
 accounts:()=>{const all=groups(),web=g=>/-website$/.test(g[0]);return `<h1>Accounts</h1>${D.namesFailed?`<p class="bad">The names could not be read: ${e(D.namesFailed)}.</p>`:''}${D.accounts.length||hide?`<p><button data-hide="1" role="switch" aria-checked="${hide}">Hide emails</button></p>`:''}${D.accounts.length?'':lacks('worker.list')?newer(['worker.list']):none(D.accountsUnknown?'The Accounts are not known. Health says why.':'No account is ready.')}${all.filter(g=>!web(g)).map(g=>grp(g,2)).join('')}${D.accounts.some(a=>web(a.ref.split('/')))?`<h2>Website</h2>${all.filter(web).map(g=>grp(g,3)).join('')}`:''}`},

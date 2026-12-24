@@ -205,7 +205,7 @@ test('a question of the notes is its heading, with what is recommended, the Proj
   ))
   const home = at()
   assert.ok(!home.includes('<img'), home)
-  assert.deepEqual(headings(home), ['1 2 things wait for you', '2 For you', '3 Raise the limit?', `3 Keep ${bad}?`, '2 Running', '2 Quota', '2 Done today'])
+  assert.deepEqual(headings(home), ['1 2 things wait for you', '2 For you', '3 Raise the limit?', `3 Keep ${bad}?`, '2 Quota', '2 Running', '2 Done today'])
   assert.match(text(home), new RegExp(`Raise the limit\\? library, asked 2 h ago Keep .*\\? Recommended: <img .*>\\. shop, asked 24 h ago`))
   assert.doesNotMatch(home.split('<h3>')[1]!, /Recommended|<details/)
   // On its Project's page the Project is not said again.
@@ -560,12 +560,12 @@ test('Accounts and Home have their headings by level, a section for each Account
   assert.match(all, /<button data-acc="claude-code\/1" aria-label="Manage Night work">Manage<\/button>/)
   assert.doesNotMatch(all, /class="tag"/)
   const home = at()
-  assert.deepEqual(headings(home), ['1 2 things wait for you', '2 For you', '2 Running', '2 Quota', '2 Done today'])
-  assert.match(text(home), /For you keep the old import command\? shop, notes changed 20 min ago PR 41 .* Running/)
+  assert.deepEqual(headings(home), ['1 1 thing waits for you', '2 For you', '2 Quota', '2 Running', '2 Done today'])
+  assert.match(text(home), /For you keep the old import command\? shop, notes changed 20 min ago 1 pull request passed its checks PR 41 .* Running/)
   for (const hash of ['', '#tasks', '#research', '#accounts', '#health', '#project-shop']) noSkip(at(hash), hash)
   // What the style lays out in columns, and caps in a table, is marked so.
   for (const hash of ['#research', '#health', '#project-shop']) assert.match(at(hash), /<div class="cols"><section>/, hash)
-  assert.match(at(), /<div class="home"><div><section class="you">/)
+  assert.match(at(), /<div class="home"><div class="top"><section class="you">/)
   assert.match(all, /<\/summary><div class="cards"><section class="box ac">/)
   at.press({ mode: 'table' })
   assert.match(at('#tasks'), /<tr><td><span class="text">[\s\S]*?<td><span class="text">/)
@@ -1580,8 +1580,8 @@ test('Review stands on each open pull request of the repository, on Health and o
   const buttons = (html: string) => html.match(/<button[^>]*data-review="\d+"/g) ?? []
   assert.equal(buttons(at('#health')).length, 1)
   assert.match(at('#health'), /data-review="41" aria-label="Review PR 41">Review<\/button>/)
-  // Two asked items link it, and it is ready itself.
-  assert.equal(buttons(at('')).length, 3, at(''))
+  // Two asked items link it, so the fold of the ready ones lists it no more.
+  assert.equal(buttons(at('')).length, 2, at(''))
   for (const hash of ['#tasks', '#research', '#accounts', '#project-Shop']) assert.deepEqual(buttons(at(hash)), [], hash)
   const none = await page(shown)
   for (const hash of ['', '#health']) assert.deepEqual(buttons(none(hash)), [], hash)
@@ -3026,7 +3026,7 @@ const quiet = (answer: any) => {
 const noAccounts: Partial<Answers> = { workers: { result: { workers: [] } } }
 const pullOf = (number: number, more: object = {}) => ({ number, title: `Pull ${number}`, url: `https://github.com/example/shop/pull/${number}`, draft: false, checks: 'passed' as const, ...more })
 
-test('For you holds the questions, the ready pull requests and the signed-out Accounts, and the heading counts them', async () => {
+test('For you holds the questions, the signed-out Accounts and a fold of the ready pull requests, and the heading counts what is asked', async () => {
   const shown = made((answer) => {
     answer.pullRequests.items = [{ repository: 'example/shop', open: { omitted: 0, items: [
       pullOf(1, { draft: true }), pullOf(2, { checks: 'failing' }), pullOf(3, { checks: 'pending' }), pullOf(4, { checks: 'none' }),
@@ -3041,8 +3041,10 @@ test('For you holds the questions, the ready pull requests and the signed-out Ac
   const at = await page({ ...shown, approve: { repository: 'example/shop', token: 'made-up' } })
   const home = at()
   const you = part(home, 'you')
-  assert.match(text(home), /^3 things wait for you /)
-  assert.match(text(you), /keep the old import command\?.*PR 1 Pull 1 example\/shop, checks passed, draft Review .*gemini-website\/2 needs a sign-in/)
+  assert.match(text(home), /^2 things wait for you /)
+  // Below what is asked, one closed fold with the ready ones.
+  assert.match(text(you), /keep the old import command\?.*gemini-website\/2 needs a sign-in.*1 pull request passed its checks PR 1 Pull 1 example\/shop, checks passed, draft Review/)
+  assert.match(you, /<details data-note="ready"><summary>1 pull request passed its checks<\/summary>/)
   for (const number of [2, 3, 4, 5, 6]) assert.doesNotMatch(you, new RegExp(`Pull ${number}`))
   assert.match(you, /<button id="review-r-1" data-review="1" aria-label="Review PR 1">Review<\/button>/)
   // Every pull request stays on Health.
@@ -3053,20 +3055,114 @@ test('For you holds the questions, the ready pull requests and the signed-out Ac
   assert.doesNotMatch(linked, /data-review/)
 })
 
-test('For you says nothing waits only when that is known, and counts "at least" where an answer is cut or missing', async () => {
-  const none = (await page(made(quiet, noAccounts)))()
+test('the heading counts the questions and sign-ins alone, and says "at least" where an answer about them is cut or missing', async () => {
+  const home = async (change: (answer: any) => void = () => {}) => (await page(made((answer) => { quiet(answer); change(answer) }, noAccounts)))()
+  const none = await home()
   assert.match(text(none), /^Nothing waits for you/)
   assert.equal(part(none, 'you'), '')
-  const unknown = (await page(made((answer) => { quiet(answer); answer.pullRequests.items = [{ repository: 'example/shop', unknown: 'gh is not signed in' }] }, noAccounts)))()
-  assert.match(text(unknown), /^Nothing known waits for you/)
+  // Pull requests are not asked of the operator, also where they are cut or not known.
+  const unknown = await home((answer) => { answer.pullRequests.items = [{ repository: 'example/shop', unknown: 'gh is not signed in' }] })
+  assert.match(text(unknown), /^Nothing waits for you/)
   assert.match(text(part(unknown, 'you')), /The open pull requests of 1 repository are not known\./)
-  const cut = (await page(made((answer) => {
+  const cut = await home((answer) => { answer.pullRequests.items[0].open = { items: [pullOf(1)], omitted: 2 } })
+  assert.match(text(cut), /^Nothing waits for you/)
+  // The line on those not shown stands in the fold.
+  assert.match(part(cut, 'you'), /<details data-note="ready">.*2 more open pull requests not shown\..*<\/details>/)
+  // A sign-in or a question that may be left out.
+  assert.match(text(await home((answer) => { answer.operator.signedOut.omitted = 1 })), /^Nothing known waits for you/)
+  assert.match(text(await home((answer) => { answer.operator.asked.omitted = 3 })), /^Nothing known waits for you/)
+  const longer = await home((answer) => { answer.operator.asked.items = [{ project: 'shop', text: '- Say when.\n- Say wh', omitted: 40 }] })
+  assert.match(text(longer), /^At least 2 things wait for you/)
+})
+
+test('the fold of the ready pull requests holds each of them, and stays open when the page reads again', async () => {
+  const at = await page({ ...made((answer) => {
     quiet(answer)
-    answer.pullRequests.items[0].open = { items: [pullOf(1)], omitted: 2 }
-    answer.operator.asked.omitted = 3
-  }, noAccounts)))()
-  assert.match(text(cut), /^At least 1 thing waits for you/)
-  assert.match(text(part(cut, 'you')), /Notes of 3 more Projects are not shown\..*2 more open pull requests not shown\./)
+    answer.pullRequests.items[0].open.items = [1, 2, 3].map((number) => pullOf(number))
+  }, noAccounts), approve: { repository: 'example/shop', token: 'made-up' } })
+  const home = at()
+  assert.match(text(home), /^Nothing waits for you/)
+  const you = part(home, 'you')
+  assert.match(you, /<details data-note="ready"><summary>3 pull requests passed their checks<\/summary>/)
+  const folded = /<details data-note="ready">([\s\S]*)<\/details>/.exec(you)![1]!
+  for (const number of [1, 2, 3]) assert.match(folded, new RegExp(`Pull ${number}[\\s\\S]*data-review="${number}"`))
+  at.emit('toggle', { dataset: { note: 'ready' }, open: true })
+  at.press({ now: '1' })
+  await at.settle()
+  assert.match(at.byId('view').innerHTML, /<details data-note="ready" open>/)
+})
+
+/** Home with these questions of the notes, over the open pull requests 41, 365 and 366 of one repository. */
+const asks = async (questions: string[], { approve = true, repositories = ['example/shop'] } = {}) => {
+  const shown = made((answer) => {
+    quiet(answer)
+    answer.pullRequests.items = repositories.map((repository, n) => ({ repository, open: { omitted: 0, items: n ? [] : [41, 365, 366].map((number) => pullOf(number)) } }))
+    answer.operator.asked.items = [{ project: 'shop', changedAt: AT, text: questions.map((one) => `- 2026-01-15 07:00 UTC: ${one}`).join('\n') }]
+  }, noAccounts)
+  const home = (await page(approve ? { ...shown, approve: { repository: 'example/shop', token: 'made-up' } } : shown))()
+  const [rows, folded = ''] = part(home, 'you').split('<details')
+  return {
+    home, rows: rows!,
+    buttons: [...rows!.matchAll(/data-review="(\d+)"/g)].map(([, number]) => Number(number)),
+    ready: [...folded.matchAll(/>PR (\d+)<\/a>/g)].map(([, number]) => Number(number)),
+  }
+}
+
+test('a question that names a pull request has its Review or link in its row, and the fold lists it no more', async () => {
+  for (const words of [
+    'Merge pull request 365 into dev?',
+    'Merge PR 365?',
+    'Merge #365?',
+    'Merge pull request 365 (https://github.com/example/shop/pull/365)?',
+    'Merge https://github.com/example/shop/pull/365?',
+    'Merge pull request 365 of shop?',
+    'Should the open shop PR 365 go in?',
+  ]) {
+    const one = await asks([words])
+    assert.deepEqual([one.buttons, one.ready], [[365], [41, 366]], words)
+  }
+  // Where the page cannot approve, its link.
+  const linked = await asks(['Merge pull request 365?'], { approve: false })
+  assert.match(linked.rows, /<a href="https:\/\/github\.com\/example\/shop\/pull\/365">PR 365<\/a>/)
+  assert.deepEqual([linked.buttons, linked.ready], [[], [41, 366]])
+})
+
+test('a question that names two pull requests has both, and each leaves the fold', async () => {
+  for (const words of ['Merge pull requests 365 and 366?', 'Merge PRs 365, 366?', 'Merge pull request 365 before pull request 366?']) {
+    const two = await asks([words])
+    assert.deepEqual([two.buttons, two.ready], [[365, 366], [41]], words)
+  }
+  const apart = await asks(['Merge pull request 365?', 'Close PR 41?'])
+  assert.deepEqual([apart.buttons.sort(), apart.ready], [[365, 41].sort(), [366]])
+})
+
+test('a question that can mean a pull request of another repository gets none', async () => {
+  for (const words of [
+    'Merge example/other#365?',
+    'Merge pull request 365 of example/other?',
+    'Merge pull request 365 in cordis?',
+    'Merge pull request 365 for cordis?',
+    'Merge DSH pull request 365?',
+    'Merge cordis pull request 365?',
+    'Merge cordis #365?',
+    "Merge the library's PR 365?",
+    'Merge the upstream pull request 365?',
+    'Take pull request 365 (https://github.com/example/other/pull/365)?',
+  ]) {
+    const other = await asks([words])
+    assert.deepEqual([other.buttons, other.ready], [[], [41, 365, 366]], words)
+    assert.doesNotMatch(other.rows, /href="https:\/\/github/, words)
+  }
+  // With two repositories a number alone names none.
+  const two = await asks(['Merge pull request 365?'], { repositories: ['example/shop', 'example/library'] })
+  assert.deepEqual([two.buttons, two.ready], [[], [41, 365, 366]])
+})
+
+test('a question that names a pull request the page does not know gets none', async () => {
+  for (const words of ['Merge pull request 999?', 'Merge PR 36…', 'Raise the limit to 365?']) {
+    const one = await asks([words])
+    assert.deepEqual([one.buttons, one.ready], [[], [41, 365, 366]], words)
+  }
 })
 
 const account = (ref: string, state: string, windows?: object, more: object = {}) => ({ ref, runtime: ref.split('/')[0]!, capabilities: [], state, ...(windows ? { quota: { observedAt: AT, windows } } : {}), ...more })
@@ -3204,12 +3300,31 @@ test('Done today says when a list was cut or an answer is missing, and not that 
   assert.match(text(part(missing, 'done')), /Nothing is known to have ended well since midnight\..*The task lists are not known\..*1 result of research tells no time it ended, and is not listed\./)
 }))
 
-test('Home has its four sections in the order of a phone, and in two columns where the window is wide', async () => {
+test('Home has its four sections in the document in the order of the eye, and the style makes the columns of a wide window', async () => {
   const home = (await page(made()))()
   const html = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8')
-  assert.deepEqual([...home.matchAll(/<section class="(\w+)">/g)].map(([, name]) => name), ['you', 'run', 'quota', 'done'])
-  assert.match(html, /\.home \.you\{order:1\}\.home \.quota\{order:2\}\.home \.run\{order:3\}\.home \.done\{order:4\}/)
-  assert.match(html, /@media\(min-width:1100px\)\{\.home\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\.home>div\{display:block\}\}/)
+  assert.deepEqual([...home.matchAll(/<section class="(\w+)">/g)].map(([, name]) => name), ['you', 'quota', 'run', 'done'])
+  // Nothing puts them in another order than the document has.
+  assert.doesNotMatch(html, /\.home[^{}]*\{[^}]*\border:/)
+  const wide = /@media\(min-width:1100px\)\{(\.home\{.*)\}/.exec(html)![1]!
+  assert.match(wide, /\.home\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);grid-template-rows:auto auto 1fr\}/)
+  assert.match(wide, /\.home>\.top\{grid-area:1\/1\/3\}.*\.home>\.quota\{grid-area:1\/2\}.*\.home>\.run\{grid-area:3\/1\}.*\.home>\.done\{grid-area:2\/2\/4\}/)
+})
+
+test('a title on Home is shown without the backticks of its Markdown', async () => {
+  const at = await page(made((answer) => {
+    quiet(answer)
+    answer.pullRequests.items[0].open.items = [pullOf(1, { title: 'Fix `pnpm check`' })]
+    answer.running.items = [1, 2, 3, 4].map((hour) => ({ id: `w-00000000000000a${hour}`, title: `Run \`step ${hour}\``, workflow: 'development', admittedAt: `2026-01-15T0${hour}:00:00.000Z` }))
+    answer.ended.latest.items = [latest(2, '2026-01-15T08:00:00.000Z', { title: 'Publish `two`' })]
+  }, {
+    ...noAccounts,
+    ...tasksDone([doneItem('a', 'done on 2026-01-15, says the list', { title: 'Name `a` task' })]),
+    research: { result: { results: [result(20, '2026-01-15T07:00:00.000Z', { title: 'Which `flag`?' })] as any } },
+  }))
+  const home = at()
+  for (const said of ['Fix pnpm check', 'Run step 1', 'Run step 4', 'Publish two', 'Name a task', 'Which flag?']) assert.ok(text(home).includes(said), `${said}: ${text(home)}`)
+  assert.doesNotMatch(home, /`/)
 })
 
 test('a task of Done today opens its dialog over Home as it stands, also from an address without a page', () => zone('UTC', async () => {
