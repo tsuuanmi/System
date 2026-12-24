@@ -5,7 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { ContainmentError, containRules, toolchainRoots } from '../src/contain.ts'
+import { containRules, toolchainRoots } from '../src/contain.ts'
 import { allows } from './support/index.ts'
 
 test('a PATH entry under a hidden root is readable again: a bin directory with the lib and libexec beside it and nothing else there, others as they are', (t) => {
@@ -76,9 +76,9 @@ test('the profile of macOS follows the policy by real paths: hidden paths are re
   // What would have another program act for the Check.
   for (const operation of ['lsopen', 'appleevent-send', 'mach-priv-task-port']) assert.equal(allows(rules, operation, ''), false)
 
-  assert.throws(() => containRules({ ...policy, writable: [at('missing')] }), (error: Error) => error instanceof ContainmentError && error.message.includes(at('missing')))
+  assert.throws(() => containRules({ ...policy, writable: [at('missing')] }), (error: Error) => error.message.startsWith('containment is not available: ') && error.message.includes(at('missing')))
   // Who writes a directory renames what is in it, and no rule names the new path.
-  assert.throws(() => containRules({ ...policy, writable: [at('home', 'tools')] }), (error: Error) => error instanceof ContainmentError && error.message.includes(at('home', 'tools', 'login')))
+  assert.throws(() => containRules({ ...policy, writable: [at('home', 'tools')] }), (error: Error) => error.message.startsWith('containment is not available: ') && error.message.includes(at('home', 'tools', 'login')))
   for (const opened of [{ writable: [at('home', 'tools'), at('home', 'tools', 'login')] }, { writable: [at('home', 'tools')], readable: [at('home', 'tools', 'login')] }]) {
     assert.doesNotThrow(() => containRules({ ...policy, ...opened }), 'one named both ways is open')
   }

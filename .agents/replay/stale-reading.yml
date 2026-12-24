@@ -1,0 +1,35 @@
+acceptance:
+- id: older
+  requirement: 'Two Attempts at once: the first ends `quota` with a reset in 300 minutes, the second succeeds with a reading
+    of 5 percent taken before that failure; the Account stays `over` for 300 minutes. The test is seen red first.'
+- id: newer
+  requirement: The same with a reading taken after the failure gives `headroom`.
+- id: readme
+  requirement: The README says in one sentence that a reading older than the last failure changes nothing of its rest.
+constraints:
+- Change only packages/work/src/index.ts, packages/work/README.md and packages/work/tests/work.test.ts.
+- A reading taken after the failure still ends the rest, as today.
+- The machine is loaded. Run the one test by name and the typecheck, not the whole Check; the Host runs that.
+context: 'An earlier Work made this change as commit d8d10b49cff8971e52d9b3b5e210451ced64c249, which is in this repository.
+  Only its Check failed, in a
+
+  test of another package that ran out of time on the loaded machine. Take it with `git cherry-pick -n d8d10b49cff8971e52d9b3b5e210451ced64c249`,
+
+  read it against the criteria, run the one test, and correct only what is wrong.
+
+  The place is `learn` in packages/work/src/index.ts: `read` is when the reading of an Attempt was taken, and `rests` holds
+  when the last failure was
+
+  seen (`began`). For a rest without a named end the age of the reading is already asked for; for a named end it is not, because
+  the reading itself
+
+  (`known`) is replaced. The rule is in packages/work/README.md, "How long an Account rests". The test is "failures in a row
+  rest an Account…" in
+
+  packages/work/tests/work.test.ts, with the helper `together`; add the case beside that of `roomy/1`.
+
+  '
+goal: An Account whose last Attempt ended `quota` with a named reset stays `over` until that reset, also when another Attempt
+  that ran beside it ends well afterwards and brings a reading taken before the failure. Today that older reading replaces
+  the newer one, the Account becomes `headroom` and is given steps while it is out of quota.
+title: A reading taken before a failure for want of quota does not end the return the service named
