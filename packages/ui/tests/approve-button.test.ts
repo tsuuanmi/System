@@ -131,21 +131,29 @@ test('a read or a merge is started only with the allowed login, the Origin of th
   assert.deepEqual(page.asked(), [{ do: 'read', number: 41 }])
 })
 
-test('without --approve there is no token and every request of the button is refused; on a port too', { timeout: 60_000 }, async (t) => {
+test('without --approve or a login to allow there is no token and every request of the button is refused; on a port too', { timeout: 60_000 }, async (t) => {
   const stand = standIn(t)
   const body = JSON.stringify({ do: 'read', number: 41 })
   const open = () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} })
   const path = join(stand.dir, 'ui.sock')
   const plain = createUi({ open, allow: LOGIN, names: join(stand.dir, 'names.json') })
   await listenOn(plain, path)
+  const anybody = createUi({ open, approve: approvals(stand.setup) })
+  const loose = join(stand.dir, 'any.sock')
+  await listenOn(anybody, loose)
   const port = createUi({ open, allow: LOGIN, approve: approvals(stand.setup) })
   await new Promise<void>((resolve) => port.listen(0, '127.0.0.1', resolve))
-  t.after(() => { plain.close(); port.close() })
+  t.after(() => { plain.close(); anybody.close(); port.close() })
   const at = `http://127.0.0.1:${(port.address() as { port: number }).port}`
 
-  assert.equal((await over(path, '/view.json', READER)).body.approve, undefined)
-  assert.equal((await over(path, '/approve', WRITER, 'POST', body)).status, 405)
-  assert.equal((await over(path, '/approve?number=41', READER)).status, 404)
+  // Without a login to allow, the page is given to whoever is on this machine.
+  const local = { 'X-Forwarded-Host': 'localhost', Origin: 'https://localhost', 'content-type': 'application/json' }
+  for (const [one, reader, writer] of [[path, READER, WRITER], [loose, { Host: 'localhost' }, { Host: 'localhost', ...local }]] as const) {
+    const view = await over(one, '/view.json', reader)
+    assert.deepEqual([view.status, view.body.approve], [200, undefined])
+    assert.equal((await over(one, '/approve', writer, 'POST', body)).status, 405)
+    assert.equal((await over(one, '/approve?number=41', reader)).status, 404)
+  }
   const headers = { ...WRITER, Origin: `https://${new URL(at).host}` }
   assert.equal((await (await fetch(`${at}/view.json`, { headers })).json() as { approve?: object }).approve, undefined)
   assert.equal((await fetch(`${at}/approve`, { method: 'POST', headers, body })).status, 405)
@@ -303,8 +311,9 @@ test('each answer of the command, and each way to have none, is kept as what is 
   assert.deepEqual(await read({ out: line({ ok: false, reason: 'gh failed' }), status: 1 }), { failed: 'gh failed' })
   assert.deepEqual(await read({ out: 'hello' }), { failed: 'the command\'s answer is not the one JSON line that was expected' })
   assert.deepEqual(await read({ err: 'Permission\ndenied\n', status: 255 }), { failed: 'the command ended without an answer (status 255): Permission denied' })
-  // Another number, and a head that is no whole commit.
-  for (const part of [readAnswer('merge', 7), { out: readAnswer('merge').out.replace(HEAD, HEAD.slice(1)) }]) {
+  // Another number, a head that is no whole commit, and reasons that are no list of texts.
+  const good = readAnswer('merge').out
+  for (const part of [readAnswer('merge', 7), ...[HEAD.slice(1), `${HEAD}a`, 'g'.repeat(40)].map((head) => ({ out: good.replace(HEAD, head) })), { out: good.replace('"met: all"', '1') }]) {
     assert.deepEqual(await read(part), { failed: 'the command\'s answer is not one to this read' })
   }
 
