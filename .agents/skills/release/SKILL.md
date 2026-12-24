@@ -77,7 +77,10 @@ kind, Workflow or setting can close the way back
 4. Wait for `works.running` 0 there, then `system backup --to ~/.system-backups/before-update`,
    where no daily backup removes it: it can be the only way back
    ([why](../../../docs/operations/setup.md#what-closes-the-way-back)). Note the `path` it
-   prints in `HANDOFF.md`. When it fails, do not update: go to step 9.
+   prints in `HANDOFF.md`. When it fails because an attachment is missing, on a release
+   without `research.clean` after a cleaning, make it with `pnpm --silent host backup` and the same `--to`,
+   [from a checkout of the newer release](../../../docs/operations/setup.md#what-closes-the-way-back).
+   When it fails otherwise, do not update: go to step 9.
 5. `system update --to <commit>`, directly after it.
 6. Wait until `system host status` says `ready: true`, after an update that went back too.
    When no Host answers within some minutes, see [Go back](#6-go-back).
