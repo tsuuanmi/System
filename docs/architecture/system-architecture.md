@@ -103,7 +103,7 @@ Changing a definition does not rewrite admitted Work.
 
 Workflows may compose Workers, verifiers and effects; they cannot acquire
 credentials, install a dependency, grant egress or authorize an effect.
-A Schedule is a Coordinator under preauthorized rules: the Host fires a Topic's ordered Questions for one Project, asks systemd when the declared calendar expression next elapses, catches up once after downtime and asks a failed Question once more. It adds no planner, queue or ledger ([ADR-0003](../decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection)). The lists of findings and what is chosen from them are kept outside the Host by the Coordinator's own program, which can be turned off, within the grant of [ADR-0003](../decisions/ADR-0003-host-and-caller.md#the-findings-loop). The Host resumes admitted Work; what to do next is the Coordinator's.
+A Schedule is a Coordinator under preauthorized rules: the Host fires a Topic's ordered Questions for one Project, asks systemd when the declared calendar expression next elapses, catches up once after downtime and asks a failed Question once more. It adds no planner, queue or ledger ([ADR-0003](../decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection)). The Host can keep the lists of findings (the [`research`](../../packages/research/README.md) row) and does nothing with them by itself; what is sorted into them and chosen from them is the Coordinator's own program, outside the Host, which can be turned off, within the grant of [ADR-0003](../decisions/ADR-0003-host-and-caller.md#the-findings-loop). The Host resumes admitted Work; what to do next is the Coordinator's.
 
 ## From submission to evidence
 
@@ -143,6 +143,7 @@ covers only that Check; the operator decides acceptance beyond it, and a result
 without a Verdict stays unverified.
 
 An Artifact is immutable and attributable to its producer and exact inputs;
+raw text can be removed by the operator's rule, and its record then stays and says so;
 its ID does not grant access. A Verdict binds the exact subject, criteria,
 Check or Verifier version, evidence and relevant execution environment. Missing evidence or a
 changed subject invalidates a pass. An approval binds separately to its

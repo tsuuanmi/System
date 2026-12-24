@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn as startProcess, spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -13,10 +13,11 @@ import type { Worker } from '@system/work'
 import { prompt, removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
-import { abandoned, bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
+import { codexWorkers } from '../src/codex.ts'
+import { abandoned, bootTree, datagram, fakeClaude, git, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, shortRoot } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
-/** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
+/** What these tests look for in the settings of the sandbox is Linux's; "on macOS" below asks for the other. */
 const sandbox = process.platform !== 'darwin'
 const SANDBOXED = { ...BOUND, skip: !sandbox && "the CLI's sandbox needs Linux here" }
 
@@ -583,7 +584,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   const tokens: Record<string, string> = { TOKEN_ONE: 'token-one' }
   const credentials = { resolve: async (ref: string) => (tokens[ref] === undefined ? undefined : { value: tokens[ref] }) }
   const accounts = [
-    { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', models: { economy: 'haiku', standard: 'sonnet' } },
+    { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', models: { economy: 'haiku', standard: 'sonnet' }, sessionDays: 14 },
     { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', capabilities: ['research.answer'] },
   ]
   const root = scratch(t)
@@ -619,6 +620,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual([existsSync(shared), readFileSync(listing, 'utf8')], [false, 'w-1_a-1\n'], 'sandbox off makes no directory but that of the Attempt, however long its root')
   assert.equal(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', 'the CLI takes the token out of the environment of each command it runs')
   for (const path of [home, dir]) assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
+  assert.equal(settings.cleanupPeriodDays, 14, 'the CLI removes the older session files of this Account')
   assert.deepEqual(settings.sandbox, { enabled: false }, "the CLI's sandbox is off unless the row turns it on, whatever it would open")
   const announced = await run(one!, { model: 'claude-sonnet-9-9' })
   assert.equal(model(), 'sonnet', 'without a tier, the standard model of the Account')
@@ -668,7 +670,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   tokens.TOKEN_TWO = 'token-two'
   assert.ok(JSON.stringify(await two!.secrets!()) === JSON.stringify(['token-two']), 'a changed credential is read without a restart')
   assert.equal((await run(two!)).status, 'succeeded')
-  assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, model()], ['token-two', 'fallback'])
+  assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, model(), 'cleanupPeriodDays' in seen().settings], ['token-two', 'fallback', false])
 
   // The reading the CLI prints travels on a succeeded and on a quota-failed result.
   const rate = { status: 'allowed', resetsAt: 1797692400, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.15, resetsAt: 1797692400, status: 'allowed' }, seven_day: { utilization: 0.98, resetsAt: 1797706800, status: 'allowed_warning' } } }
@@ -704,6 +706,75 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(await ask(one!, {}), {}, 'a CLI that prints no reading gives none')
   delete tokens.TOKEN_ONE
   assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
+})
+
+test("on macOS with the sandbox on, the CLI runs in its job without sandbox-exec, signed in by the file in its directory: no login is in an environment, and every login is denied to its commands", BOUND, async (t) => {
+  const repo = makeRepo(t)
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  const homes = quietHostHomes(t)
+  const { machine, confined } = mac(t)
+  // Short with the `/private` that macOS puts before it, too.
+  const root = realpathSync(mkdtempSync('/tmp/'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const out = join(scratch(t), 'seen.json')
+  const secret = scratch(t)
+  const linked = join(scratch(t), 'linked')
+  symlinkSync(secret, linked)
+  const commandHome = scratch(t)
+  const elsewhere = scratch(t)
+  const codexHome = scratch(t)
+  codexWorkers({ accounts: [{ ref: 'codex/1', home: codexHome }] }, { subprocess })
+  const credentials = { resolve: async () => ({ value: 'made-up-token' }) }
+  const options = { command: fakeClaude, root, denyRead: [linked], commandHome, allowedDomains: ['registry.npmjs.org'] }
+  const [one, two] = claudeCodeWorkers({ ...options, sandbox: true, accounts: [{ ref: 'claude-code/1' }, { ref: 'claude-code/2', configDir: elsewhere }] }, { subprocess, credentials, ...machine })
+  const dir = join(process.env.DSH_HOME!, 'accounts', 'claude-code', '1')
+  assert.deepEqual([one!.login, two!.login], [dir, elsewhere])
+  const run = async (worker: Worker) => worker.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
+  const seen = (): Seen => JSON.parse(readFileSync(out, 'utf8'))
+
+  const unsigned = await run(one!)
+  assert.deepEqual([unsigned.status, unsigned.unavailable, existsSync(out)], ['failed', 'signed-out', false])
+  assert.ok(unsigned.reason!.includes(`CLAUDE_CONFIG_DIR=${dir} claude auth login`), unsigned.reason)
+  assert.deepEqual([await one!.quota!(t.signal), await one!.secrets!()], [{ unavailable: 'signed-out' }, []])
+
+  const login = { accessToken: 'made-up-access-token-1234', refreshToken: 'made-up-refresh-token-1234' }
+  writeFileSync(join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { ...login, expiresAt: 1, scopes: ['user:sessions:claude_code'], subscriptionType: 'max', rateLimitTier: 'default_claude_max_20x' } }))
+  assert.deepEqual(await one!.secrets!(), Object.values(login), 'the names of scopes and tiers are the same for every login')
+  const result = await run(one!)
+  assert.deepEqual([result.status, confined()], ['succeeded', 0], result.reason)
+  const { cwd, env, envFile, settings } = seen()
+  assert.deepEqual([env.CLAUDE_CONFIG_DIR, env.CLAUDE_CODE_OAUTH_TOKEN, envFile], [dir, undefined, `export HOME='${commandHome}'\n`])
+  assert.doesNotMatch(JSON.stringify(env), /made-up/)
+  const { filesystem, ...rest } = settings.sandbox
+  assert.deepEqual(rest, { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, network: { allowedDomains: ['registry.npmjs.org'], allowAllUnixSockets: false, allowLocalBinding: false } })
+  // Seatbelt compares resolved paths.
+  for (const path of [...homes, ...operatorLogins(), dir, elsewhere, codexHome, linked, secret]) {
+    assert.ok(filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
+    assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
+  }
+  assert.equal(filesystem.denyRead.includes('/run'), false, 'a directory of Linux')
+  assert.deepEqual(filesystem.allowWrite, [cwd, commandHome])
+  assert.ok(filesystem.denyWrite.includes(`/private/tmp/claude-${process.getuid!()}`), 'the directory that all sessions share, where macOS has it')
+
+  writeFileSync(join(dir, 'fake-plan.json'), JSON.stringify({ out, mode: 'noop' }))
+  assert.deepEqual(await one!.quota!(t.signal), {})
+  assert.deepEqual([seen().prompt, seen().env.CLAUDE_CONFIG_DIR], ['Reply with the single word: ok', dir])
+  assert.doesNotMatch(JSON.stringify(seen().env), /made-up|OAUTH/)
+
+  const [operator] = claudeCodeWorkers({ ...options, sandbox: true }, { subprocess, ...machine })
+  const keychain = await run(operator!)
+  assert.deepEqual([keychain.status, keychain.unavailable], ['failed', 'signed-out'], 'a login of the operator that may be in the Keychain does not count')
+  mkdirSync(join(process.env.HOME!, '.claude'))
+  writeFileSync(operatorLogins()[0]!, '{}')
+  // A socket's path is 4 bytes shorter there than on Linux.
+  const long = claudeCodeWorkers({ ...options, sandbox: true, root: scratch(t, 'a-root-that-is-too-long-for-it-') }, { subprocess, ...machine })[0]!
+  assert.match((await run(long)).reason!, /the CLI takes at most 40: /)
+
+  // With the sandbox off the job is under sandbox-exec, and the token signs the Account in.
+  const before = confined()
+  const [off] = claudeCodeWorkers({ ...options, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN' }] }, { subprocess, credentials, ...machine })
+  const unconfined = await run(off!)
+  assert.deepEqual([unconfined.status, confined() - before, seen().env.CLAUDE_CODE_OAUTH_TOKEN, seen().settings.sandbox], ['succeeded', 1, 'made-up-token', { enabled: false }], unconfined.reason)
 })
 
 test('how the CLI ends decides the Attempt: final blocked and unmet results and an unavailable Worker keep a pinned change, and other failures keep nothing', { timeout: 300_000 }, async (t) => {
@@ -874,7 +945,8 @@ test('an Attempt goes on from the files cut-off ones left and is one commit on t
     const result = await worker.run(await makeRequest(repo, { attempt: 'a-3', instructions: plan, ...(kept === undefined ? {} : { kept }) }))
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(git(repo, 'rev-list', '--parents', '-1', result.change!.commit).trim(), `${result.change!.commit} ${base}`)
-    return { prompt: result.prompt!, files: git(repo, 'ls-tree', '-r', '--name-only', result.change!.commit).trim().split('\n') }
+    // The time at which the Attempt is stopped is left out: the minute can turn between two that are compared.
+    return { prompt: result.prompt!.replace(/(is stopped at )\S+ \S+ UTC/, '$1<time> UTC'), files: git(repo, 'ls-tree', '-r', '--name-only', result.change!.commit).trim().split('\n') }
   }
   const continued = await finish(second)
   assert.deepEqual(continued.files, ['README.md', 'first.txt', 'new.txt', 'second.txt'])
@@ -1087,13 +1159,19 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ root: 'relative' }), /absolute path[^]*root/)
   assert.throws(make({ colour: 'red' }), /colour/)
   assert.throws(make('text'), /config/)
-  t.mock.property(process, 'platform', 'darwin')
-  assert.throws(make({ sandbox: true }), /on macOS a command already runs under sandbox-exec[^]*sandbox/)
-  make({ sandbox: false })()
-  t.mock.restoreAll()
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
   const deps = { subprocess, credentials: { resolve: async () => undefined } }
   const configDir = scratch(t)
+  // On macOS a command could read a token in the environment of the CLI, and what opens sockets or namespaces on Linux has no counterpart.
+  const onMac = (config: ClaudeCodeConfig) => () => claudeCodeWorkers(config, { ...deps, platform: 'darwin' })
+  assert.throws(onMac({ sandbox: true, accounts: [{ ...account, configDir }] }), (error: Error) => {
+    assert.ok(error.message.includes(`leave tokenRef out of the Account claude-code/1, and sign it in with CLAUDE_CONFIG_DIR=${configDir} claude auth login`), error.message)
+    return /accounts\[0\]\.tokenRef/.test(error.message)
+  })
+  assert.throws(onMac({ sandbox: true, allowLocalSockets: true }), /macOS[^]*allowLocalSockets/)
+  assert.throws(onMac({ sandbox: true, allowNestedNamespaces: true }), /macOS[^]*allowNestedNamespaces/)
+  onMac({ allowLocalSockets: true, allowNestedNamespaces: true, accounts: [{ ...account, configDir }] })()
+  for (const platform of ['darwin', 'linux'] as const) assert.throws(() => claudeCodeWorkers({ sandbox: platform === 'linux', accounts: [{ ref: 'claude-code/1', configDir }] }, { ...deps, platform }), /accounts\[0\]\.tokenRef/, `${platform}: the token is what signs the Account in`)
   assert.equal(claudeCodeWorkers({ maxConcurrentAttempts: 3 }, deps)[0]!.concurrency, 1, 'the operator login stays at one')
   assert.equal(claudeCodeWorkers({ accounts: [{ ...account, configDir }] }, deps)[0]!.concurrency, 1)
   const configured = claudeCodeWorkers({ maxConcurrentAttempts: 3, accounts: [{ ...account, configDir, maxConcurrentAttempts: 2 }, { ...account, ref: 'claude-code/2', configDir }] }, deps)
@@ -1102,6 +1180,7 @@ test('a mistake in the config of the row is refused with the name of the field',
     assert.throws(make({ maxConcurrentAttempts }), /maxConcurrentAttempts/)
     assert.throws(make({ accounts: [{ ...account, configDir, maxConcurrentAttempts }] }), /maxConcurrentAttempts/)
   }
+  for (const sessionDays of [0, 1.5]) assert.throws(make({ accounts: [{ ...account, configDir, sessionDays }] }), /sessionDays/)
   assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
   const standing = { ...account, configDir, capabilities: ['review.finding'], standby: ['develop.implement'] }

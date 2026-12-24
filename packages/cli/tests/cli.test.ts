@@ -32,6 +32,12 @@ function handlers(seen: unknown[]): Handlers {
     'work.list': () => ({ works: [] }),
     'research.list': () => ({ results: [] }),
     'research.show': () => { throw new ApiError('refused', 'not asked here') },
+    'research.change': () => { throw new ApiError('refused', 'not asked here') },
+    'research.cleanable': () => { throw new ApiError('refused', 'not asked here') },
+    'research.clean': () => { throw new ApiError('refused', 'not asked here') },
+    'research.findings': () => { throw new ApiError('refused', 'not asked here') },
+    'research.insights': () => { throw new ApiError('refused', 'not asked here') },
+    'research.record': () => { throw new ApiError('refused', 'not asked here') },
     'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
     'worker.list': () => ({ workers: [] }),
     'account.list': () => ({ accounts: [] }),
@@ -81,6 +87,11 @@ test('flags reach the Host with the types its parameters have, a value of - come
   writeFileSync(file, 'title: A Task\ngoal: a long task\n')
   const fromFile = await system(home, ['work', 'submit', '--repository', '/r', '--task', file])
   assert.equal(fromFile.status, 0, fromFile.stderr)
+  // None of these is cut: a comment on a line of its own, a block text, and a quoted text with a comment after it.
+  writeFileSync(file, '# The Task\ntitle: "PR #252" # quoted\ngoal: |  # a block\n  PR #252 is wrong\ncontext:\n  # above the text\n  See issue#7\n  and C#\nconstraints: # two\n  - one\n  # between\n  - \'two #2\'\n  - !todo three\nknown:\n  # none yet\n# the end\n')
+  const whole = await system(home, ['work', 'submit', '--task', file])
+  assert.equal(whole.status, 0, whole.stderr)
+  assert.match(whole.stderr, /Unresolved tag: !todo/, 'a tag that is dropped is said')
   const read = await system(home, ['artifact.read', '--artifact', 'x', '--offset', '10', '--maxBytes', '20'])
   assert.equal(read.status, 0, read.stderr)
   const piped = await system(home, ['artifact.read', '--artifact', '-'], 'x\n\n')
@@ -88,6 +99,7 @@ test('flags reach the Host with the types its parameters have, a value of - come
   assert.deepEqual(seen, [
     { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
     { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
+    { task: { title: 'PR #252', goal: 'PR #252 is wrong\n', context: 'See issue#7 and C#', constraints: ['one', 'two #2', 'three'], known: null }, workflow: 'development' },
     { artifact: 'x', offset: 10, maxBytes: 20 },
     // Only the final newline goes.
     { artifact: 'x\n', offset: 0, maxBytes: 65536 },
@@ -129,6 +141,34 @@ test('what the command line cannot send exits 2, names what is valid, and never 
     const invalid = await system(home, ['work.submit', '--task', file])
     assert.equal(invalid.status, 2)
     assert.ok(invalid.stderr.includes(file), invalid.stderr)
+  }
+  // A plain YAML value ends where a space and # begin a comment.
+  const cuts: [text: string, field: string, line: number][] = [
+    ['title: Repair PR #252\ngoal: g\n', 'title', 1],
+    ['title: t\ngoal: The report of\n  PR #252 is wrong\n', 'goal', 3],
+    // The next line does not parse; the cut is what the writer has to repair.
+    ['title: t\ngoal: The report of PR #252\n  is wrong\ncontext: c\n', 'goal', 2],
+    ['title: t\ngoal: #252 is wrong\n', 'goal', 2],
+    ['constraints:\n  - one\n  - keep PR #252\n', 'constraints[1]', 3],
+    ['constraints: [one, # the first\n  two]\n', 'constraints[0]', 1],
+    ['acceptance:\n  - id: a\n    requirement: As in\t#252\n', 'acceptance[0].requirement', 3],
+  ]
+  await Promise.all(cuts.map(async ([text, field, line], index) => {
+    const file = join(home, `cut-${index}.yml`)
+    writeFileSync(file, text)
+    // The first goes through standard input, the others through a file.
+    const cut = await system(home, ['work.submit', '--task', index === 0 ? '-' : file], text)
+    assert.deepEqual([cut.status, cut.stdout], [2, ''], text)
+    assert.ok(cut.stderr.includes(`: ${field} on line ${line} `) && /Quote.*\|/.test(cut.stderr), cut.stderr)
+  }))
+  for (const [args, named] of [
+    [['todo.change', '--project', 'p', '--id', 'x', '--pulls', '12', '--pulls', '15'], '--pulls'],
+    [['todo.change', '--project', 'p', '--id', 'x', '--title', '-', '--note', '-'], '--note'],
+    [['work.submit', '--task', '-', '--key', '-'], '--key'],
+  ] as const) {
+    const twice = await system(home, [...args], 'title: t\n')
+    assert.deepEqual([twice.status, twice.stdout], [2, ''], twice.stderr)
+    assert.ok(twice.stderr.includes(named), twice.stderr)
   }
   assert.deepEqual(seen, [])
 })

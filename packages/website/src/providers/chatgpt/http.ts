@@ -6,16 +6,14 @@
  * a63a90cec90dea3fea3e272d22f8c5799de14e30, chatgpt/ChatService.py; see
  * ../../../LICENSE.chat2api.
  */
-import { Agent } from 'undici'
 import { WebsiteError, noAnswer, saysTooLong, serverFault, tooLong } from '../../errors.ts'
+import { transport } from '../../transport.ts'
 import {
   ChatGPTStream, type ChatAnswer, proofConfig, requirementsToken, answerToken, ProofError, renderCitations, isComplete,
   unavailableForChatStatus, unavailableForChatError,
 } from './protocol.ts'
 
 const ORIGIN = 'https://chatgpt.com'
-// Cloudflare can send response headers larger than Node fetch's default limit.
-const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
 
 const challenge = () => new WebsiteError('the website requires a person to sign in again', 'signed-out')
 
@@ -38,9 +36,10 @@ export interface Transcript { answer: ChatAnswer; raw: string; secrets: string[]
 
 interface Login { http: typeof fetch; cookie: string; userAgent: string; signal: AbortSignal }
 const loginHeaders = (o: Login, extra: Record<string, string>) => ({ Cookie: o.cookie, 'User-Agent': o.userAgent, ...extra })
-function guardChallenge(response: Response): void {
-  if (response.status >= 300 && response.status < 400) throw challenge()
-  if (response.headers.get('cf-mitigated')) throw challenge()
+async function guardChallenge(response: Response): Promise<void> {
+  if (!(response.status >= 300 && response.status < 400) && !response.headers.get('cf-mitigated')) return
+  await response.body?.cancel()
+  throw challenge()
 }
 
 /** The signed-in session: its access token, and the email it belongs to. */
@@ -48,7 +47,7 @@ export async function chatgptSession(o: Login): Promise<{ token: string; email?:
   const response = await o.http(`${ORIGIN}/api/auth/session`, {
     ...transport, headers: loginHeaders(o, { Accept: 'application/json' }), signal: o.signal, redirect: 'manual',
   })
-  guardChallenge(response)
+  await guardChallenge(response)
   if (response.status !== 200) { await response.body?.cancel(); throw statusError(response.status) }
   const text = await response.text()
   if (/text\/html/i.test(response.headers.get('content-type') ?? '') || text.trimStart().startsWith('<')) throw challenge()
@@ -76,7 +75,7 @@ export async function chatgptTurn(
     headers: headers({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'oai-language': 'en-US', ...(device ? { 'oai-device-id': device } : {}) }),
     body: JSON.stringify({ p: requirementsToken(config) }), signal: o.signal, redirect: 'manual',
   })
-  guardChallenge(reqRes)
+  await guardChallenge(reqRes)
   if (reqRes.status !== 200) { await reqRes.body?.cancel(); throw statusError(reqRes.status) }
   let requirements: { token?: string; proofofwork?: { required?: boolean; seed?: string; difficulty?: string } }
   const answered = await reqRes.text()
@@ -108,7 +107,7 @@ export async function chatgptTurn(
       messages: [{ id: crypto.randomUUID(), author: { role: 'user' }, create_time: Date.now() / 1000, content: { content_type: 'text', parts: [o.text] }, metadata: {} }],
     }), signal: o.signal, redirect: 'manual',
   })
-  guardChallenge(turnRes)
+  await guardChallenge(turnRes)
   const contentType = turnRes.headers.get('content-type') ?? ''
   if (turnRes.status !== 200) {
     const body = await turnRes.text()
