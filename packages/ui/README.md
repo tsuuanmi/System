@@ -261,18 +261,26 @@ again.
 
 ### After something goes wrong
 
-- When `ready`, the merge or the comment fails or gets no reply, it reads GitHub and tells
-  what is there. It sends none of them twice. `merged` is `unknown` when the merge call
-  failed or was stopped and GitHub was not read after it, and when the call was cut off, by
-  its time limit or a signal, and the pull request is still open: GitHub can still merge it.
-- A pull request that is merged already, also by someone else while the gate ran, is told as
-  merged, and nothing is sent, also when its comment is missing.
+- When a step before the merge fails, such as the gate, a read or `ready`, it reads the pull
+  request once more and tells what is there: `merged` is `unknown` when it cannot be read.
+- After the merge call, and when `ready` or the comment fails or gets no reply, it reads
+  GitHub and tells what is there. It sends none of them twice. With the pull request still
+  open after the merge call, `merged` is `false` only when what `gh` says shows clearly that
+  GitHub refused: the head or base was modified, the pull request is not mergeable or still
+  a draft, or the base branch policy prohibits the merge. Any other end, also a success, a
+  lost connection, a 5xx or a time limit, is `unknown`: GitHub can still merge it. It is
+  `unknown` too when the merge call failed and GitHub cannot be read after it.
+- A pull request that is merged already is told as merged, also when its comment is missing.
+  So is one that someone else merged while the gate ran, whether the gate then answered,
+  failed or hit its time limit. Nothing more is sent, and the reason says when
+  `ready` was sent before. A merge that the read after the merge call shows in another base
+  than `dev` is told with `ok` false and `merged` true.
 - A merge whose comment failed is told as merged, with that said and `commented` false.
 - Two merges of one repository by this command on one machine never run at once: the
   second waits for the first and then reads the state it left, and gives up after 15 minutes
   of waiting. It then sends nothing and reads the pull request once: `merged` is `true` when
-  it is merged, `false` when it is closed, and `unknown` when it is open or cannot be read,
-  also when a signal ends the wait. A merge by hand is not held back, so `dev` can move
+  it is merged, `false` when it is closed, and `unknown` when it is open or cannot be read.
+  A merge by hand is not held back, so `dev` can move
   between the read of its `check` and the merge.
 - The lock is an abstract Unix socket. It needs Linux: elsewhere the command does not merge.
   It holds within one network namespace, so commands in different ones do not wait for each
@@ -281,7 +289,8 @@ again.
 - Each step has a time limit: 30 seconds for the request and for `git`, 60 for each call of
   `gh`, 10 minutes for the gate. The answer names the step that did not end.
 - Each program it starts is ended with its process group, also when the command gets
-  SIGTERM, SIGINT or SIGHUP. A process that left that group, such as a connection that
+  SIGTERM, SIGINT or SIGHUP. A signal leaves no time to read, so `merged` is then `unknown`
+  unless the pull request was already seen merged. A process that left that group, such as a connection that
   `ssh` keeps open for later use, is not ended. When the command is killed with SIGKILL it
   ends nothing: a step that runs goes on, so read the pull request before asking again.
 

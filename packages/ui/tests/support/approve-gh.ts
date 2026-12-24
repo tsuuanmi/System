@@ -18,7 +18,7 @@ const { pull, repository } = state
 const number = String(pull.number)
 
 const step = is('pr', 'view', number, '--repo', repository, '--json', 'number,title,url,state,isDraft,baseRefName,headRefOid') ? 'view'
-  : is('api', '--method', 'GET', `repos/${repository}/commits/heads/dev/check-runs?check_name=check&per_page=100`) ? 'checks'
+  : is('api', '--method', 'GET', `repos/${repository}/commits/heads/dev/check-runs?check_name=check&filter=all&per_page=100`) ? 'checks'
   : is('pr', 'ready', number, '--repo', repository) ? 'ready'
   : is('pr', 'merge', number, '--repo', repository, '--squash', '--match-head-commit', /^[0-9a-f]{40}$/) ? 'merge'
   : is('pr', 'comment', number, '--repo', repository, '--body-file', '-') ? 'comment'
@@ -32,7 +32,7 @@ if (state.hang === step) {
   appendFileSync(`${file}.pids`, `${process.pid}\n${child.pid}\n`)
   await new Promise(done => setTimeout(done, 600_000))
 }
-if (state.fail === step) fail(`could not ${step}`)
+if (state.fail === step) fail(state.error ?? `could not ${step}`)
 // It is ended by a signal from outside, with nothing said.
 if (state.dies === step) process.kill(process.pid, 'SIGKILL')
 
@@ -40,7 +40,11 @@ if (step === 'view') {
   if (state.fail === 'view-after-merge' && pull.state === 'MERGED') fail('could not reach github.com')
   answer(pull)
 }
-if (step === 'checks') answer({ total_count: state.checks.length, check_runs: state.checks })
+if (step === 'checks') {
+  // What someone else did while the runs were read.
+  updateState(file, now => { Object.assign(now.pull, now.onChecks) })
+  answer({ total_count: state.checks.length, check_runs: state.checks })
+}
 if (step === 'comments') answer(state.comments.map((body: string) => ({ body })))
 if (step === 'ready') {
   updateState(file, now => { now.pull.isDraft = false; Object.assign(now.pull, now.onReady) })
