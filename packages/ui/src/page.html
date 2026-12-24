@@ -71,7 +71,7 @@ main{padding:20px max(16px,env(safe-area-inset-right)) calc(80px + env(safe-area
 .filters{display:none}
 .filters.open{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;flex-basis:100%;order:1}
 html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}
-dialog{margin:auto 0 0;width:100%;max-width:100%;max-height:calc(100dvh - env(safe-area-inset-top) - 24px);border-radius:16px 16px 0 0;border-width:1px 0 0;padding:0 max(16px,env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overscroll-behavior:contain}
+dialog{margin:auto 0 0;width:100%;max-width:100%;max-height:calc(100dvh - env(safe-area-inset-top) - 24px);border-radius:16px 16px 0 0;border-width:1px 0 0;padding:0 max(16px,env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overscroll-behavior:contain;overflow:hidden auto}
 dialog[open]{display:flex;flex-direction:column}
 dialog>*{flex:none}
 dialog>h2:first-child{position:sticky;top:0;z-index:1;margin:0 calc(-1*max(16px,env(safe-area-inset-right))) 10px calc(-1*max(16px,env(safe-area-inset-left)));padding:16px calc(80px + max(16px,env(safe-area-inset-right))) 10px max(16px,env(safe-area-inset-left));max-width:none;background:var(--bg);border-bottom:1px solid var(--line);max-height:30dvh;overflow:auto}
@@ -100,7 +100,7 @@ aside a{align-items:center}
 <dialog id="dlg" aria-labelledby="dh"></dialog>
 <script>{
 const $=i=>document.getElementById(i),e=t=>String(t??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),link=u=>/^https:\/\//.test(u||'')?u:'';
-let D,R,shownSch,asking=0,reading=false,awaited=false,timer,hide=false,shownAcc,edits=0,saving=Promise.resolve(),turn=0,shownPull,opener;
+let D,R,shownSch,asking=0,reading=false,awaited=false,twice=false,timer,hide=false,shownAcc,edits=0,saving=Promise.resolve(),turn=0,shownPull,opener;
 // What was read is R; what is shown is D, which with "Hide emails" on holds no email.
 try{hide=localStorage.getItem('hide-emails')==='1'}catch{}
 // An address by its form, also one that was cut off with "…". A match begins where a word does, so a long line is read once.
@@ -276,7 +276,8 @@ const says=()=>{const at=D?.at&&`Updated ${till(D.at)}`;$('sync').textContent=at
 // Only the answer to the latest request is drawn. While the server reads, it is asked again after each answer, in a window
 // that is seen; such an answer that says nothing new draws nothing, so that an open list of a filter stays open.
 const load=async(refresh,again)=>{clearTimeout(timer);timer=undefined;const mine=++asking;reading=true;says();let next,lost=false;try{const a=await fetch('view.json'+(refresh?'?refresh':''),{cache:'no-store'});if(!a.ok)throw Error('the dashboard answered '+a.status);next=await a.json()}catch(x){lost=true;next={...R,reading:undefined,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;const same=again&&JSON.stringify(next)===JSON.stringify(R);R=next;D=veil(R);reading=false;if(same)says();else{prune();taken();draw()}
-awaited=!!R.reading||lost&&awaited;if(awaited)timer=setTimeout(()=>{timer=undefined;if(document.visibilityState==='visible')load(false,true)},lost?15000:3000)};
+awaited=!!R.reading||lost&&awaited;if(awaited)timer=setTimeout(()=>{timer=undefined;if(document.visibilityState==='visible')load(false,true)},lost?15000:3000);
+else if(twice){twice=false;for(const ms of [6000,20000])setTimeout(()=>load(true),ms)}};
 // A filter whose value no task has any more is dropped, so that it does not hold again when the value comes back.
 const prune=()=>{if(!D.at||D.listsUnknown)return;const T=D.tasks;if(!T.some(t=>t.column===S.status))S.status='';if(!(S.worker==='-'?T.some(alone):T.some(t=>t.workers.includes(S.worker))))S.worker='';if(!T.some(t=>t.when===S.when))S.when='';if(!D.projects.includes(S.project))S.project=''};
 // Save the label in the field of the dialog. Saves are sent one at a time, in the order they were asked for.
@@ -397,7 +398,9 @@ const unsay=()=>{const f=$('swhy');if(f)f.textContent='';if(!S.said?.startsWith(
 // A write, from the dialog of turn `mine` or from a row. The Host takes it over within seconds, so System is read again.
 const write=async(body,mine)=>{const wrote={do:body.do,name:body.name??D.settings?.aside.find(x=>x.id===body.id)?.name,refusal:refusal()};S.wrote=undefined;const a=await postSchedule(body),open=mine!==undefined&&here(mine);
 if(a.why){if(open)$('swhy').textContent=`Not done: ${a.why}.`;else{S.said=`Not done: ${a.why}.`;draw()}return load()}
-S.said='Saved. The Host takes it over within seconds.';S.wrote=wrote;if(open)$('dlg').close();draw();await load();for(const ms of [6000,20000])setTimeout(()=>load(true),ms)};
+S.said='Saved. The Host takes it over within seconds.';S.wrote=wrote;if(open)$('dlg').close();draw();
+// The Host may take it over after the next read has begun: two more follow, counted from the end of that one.
+twice=true;return load()};
 const CLOSE='<p class="end2"><button data-close="1">Close</button></p>';
 const show=h=>{shownAcc=undefined;turn++;$('dlg').innerHTML=h+CLOSE;const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();t.focus()};
 // The first filter, or on a phone, where the filters are folded away, their button.

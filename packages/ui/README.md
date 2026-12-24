@@ -308,8 +308,9 @@ once an hour. The dialog of a Schedule has:
   "Reports" takes the field out. A picked cadence keeps the minutes at which the Schedule runs today
   where it can. "Show the next times" checks the expression as the Host would read it on this
   machine and shows the next three, in the time zone of the browser; "Save" then writes what was
-  checked, unless `at` or `reports` was changed in the file since the page last read it: then
-  nothing is written.
+  checked, unless `at` or `reports` was changed in the file since the page read what the dialog
+  shows: then nothing is written. A `reports` that is no plain number, such as `"4"`, is shown as an
+  empty field, and such an entry is changed by hand only.
 - **Delete** asks once more, takes the entry out and keeps it. Deleted ones are folded at the end
   of their Project's list, with "Put back".
 
@@ -475,11 +476,13 @@ merges, or edits the Schedules. So the row approves and edits only with
 - the moment between the end of the page and the end of the `tailscale serve` that serves it, and the
   two cases in which [that one stays](#the-address-of-the-row): a kill of its guard and the Host
   together, and a program that leaves the group;
-- a proxy of your own that still serves the same address, such as one made with `--bg`: the page runs
-  behind it with its buttons, and the log says that the address is not served. Turn it off;
+- a proxy of your own that still serves the same address, such as one made with `--bg`: when it points
+  at the page's port, the page runs behind it with its buttons, and when it points elsewhere, another
+  user can listen there. The log says that the address is not served. Turn the proxy off;
 - a script that somebody left in a browser earlier, while the same address (its name and port) was
   served by such a proxy. Turning the proxy off does not take it away: give `serve.https` a port that
-  no proxy of yours ever served, or clear the data of that address in each browser that opened it.
+  no proxy of yours ever served. Or, in each browser that opened it, first close every tab and
+  installed app of that address, whose script would run on, and then clear its data.
 
 Past the page:
 
@@ -785,7 +788,7 @@ The server keeps the last good view in memory. It reads again when that view is 
 minutes old, or from a time after now, as with a clock set back, and is asked for, or when
 the page's Refresh asks, but not sooner than 15 seconds after the last read began, and,
 while there is a good view, not sooner than a minute after a read that failed ended, but
-for a press on Refresh. `/view.json` answers with the last good view at once, also while a
+for a press on Refresh. After a change of a Schedule the next ask reads at once. `/view.json` answers with the last good view at once, also while a
 read runs, and then has `"reading": true`; after a failed read it also has `error`, why
 the last read that ended failed. Only while there is no good view yet does a request wait
 for the read. A read that takes over 60 seconds fails, and a read that is over asks

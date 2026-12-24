@@ -2296,6 +2296,25 @@ test('the line of a saved press goes once a later read shows what the Host took 
   assert.doesNotMatch(shown(), saved)
 })
 
+test('the two reads after a write count from the end of the read that the write began, however long that takes', async () => {
+  const view: any = scheduled()
+  const at = await page(view, { schedule: async () => ({ status: 200, body: {} }) })
+  at('#research')
+  view.reading = true
+  at.press({ sch: 'often' })
+  at.press({ spause: '1' })
+  await at.settle()
+  await at.later()
+  assert.deepEqual(at.delays, [3000, 3000])
+  delete view.reading
+  await at.later()
+  assert.deepEqual(at.delays.slice(2), [6000, 20000])
+  // They read again and begin no further ones.
+  const before = at.views()
+  await at.later()
+  assert.deepEqual([at.views(), at.timers.length], [before + 2, 0])
+})
+
 test('a "Not done" goes with the next press, in the page and in the dialog', async () => {
   const at = await page(scheduled(), { schedule: async () => ({ status: 422, body: { refused: 'the settings file changed' } }) })
   at('#research')
@@ -2459,7 +2478,7 @@ test('the style for a phone and a finger holds its rules, which no browser of th
     '#tabs{display:flex;position:fixed;', 'padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)',
     'main{padding:20px max(16px,env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}',
     'top:0;padding-top:max(12px,env(safe-area-inset-top))', '#tabs a[aria-current]{color:var(--ink);font-weight:700;box-shadow:inset 0 3px var(--clay)}',
-    'html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}', 'dialog{margin:auto 0 0;width:100%;max-width:100%;', 'max-height:calc(100dvh - env(safe-area-inset-top) - 24px)', 'overscroll-behavior:contain',
+    'html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}', 'dialog{margin:auto 0 0;width:100%;max-width:100%;', 'max-height:calc(100dvh - env(safe-area-inset-top) - 24px)', 'overscroll-behavior:contain;overflow:hidden auto}',
     'dialog>h2:first-child{position:sticky;top:0;', 'max-height:30dvh;overflow:auto', 'dialog[open]{display:flex;flex-direction:column}', 'dialog>*{flex:none}', 'dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;', 'padding:16px calc(80px + max(16px,env(safe-area-inset-right))) 10px max(16px,env(safe-area-inset-left))', 'calc(16px + env(safe-area-inset-bottom)) max(16px', 'dialog .act{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));',
     '.fold{display:inline-block}', '.filters{display:none}', '.filters.open{display:grid;', '.bar{flex-wrap:nowrap;overflow-x:auto;', '.bar:has(.filters.open){flex-wrap:wrap}', '.bar>:not(.filters){flex:none}', '.bar>.d{order:2}', '.bar button{padding-left:10px;padding-right:10px}', '#tabs a{flex:1;', '#tabs svg{width:22px;', 'dialog .act button{width:100%}', 'padding:10px 0 calc(10px + env(safe-area-inset-bottom));max-width:none;',
   ]) assert.ok(phone.includes(rule), rule)

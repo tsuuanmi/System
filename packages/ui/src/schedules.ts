@@ -404,7 +404,7 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       const opened = open()
       const n = place(opened.settings, name)
       const now = fieldsOf(opened.settings.entries[n]!)
-      if (was && (was.at !== now.at || was.reports !== now.reports)) throw refused('this Schedule was changed in the settings since the page last read them: open it again')
+      if (was && (was.at !== now.at || was.reports !== now.reports)) throw refused('this Schedule was changed in the settings since the page read what this dialog shows: open it again')
       const entry: Record<string, unknown> = { ...opened.settings.entries[n]!, at }
       if (reports === null) {
         // The page shows such a value as an empty field, which asks for nothing to be taken out.
