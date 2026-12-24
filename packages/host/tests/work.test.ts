@@ -1653,6 +1653,15 @@ syncBuiltinESMExports()`
     if (run.stderr) t.diagnostic(run.stderr)
     return { ...(JSON.parse(run.stdout) as { path: string; leftOut: string[] }), usedAgain: run.stderr === '' }
   }
+  /** Has `act` run before any file is copied: the first `chmodSync` follows the copy of the store. */
+  const afterStore = (act: string) => `const chmod = fs.chmodSync
+fs.chmodSync = (...args) => {
+  chmod(...args)
+  fs.chmodSync = chmod
+  syncBuiltinESMExports()
+  ${act}
+}
+`
   // Files are saved by rename: `z.txt` gets the inode number `a.txt` had, `x-1` that of `b-1`, and `y.txt` that of a login.
   const report = during(`save(home + '/.credentials.yaml', 'a login')
   reuse(notes + '/a.txt', 'a new', notes + '/z.txt', 'z new')
@@ -1665,16 +1674,9 @@ syncBuiltinESMExports()`
   fs.linkSync(home + '/accounts/codex/1/key', home + '/schedules/key')
   fs.renameSync(home + '/accounts/codex/1/moved', home + '/schedules/moved')
   fs.renameSync(notes + '/secret', home + '/schedules/secret.bak')
-  save(notes + '/secret', 'a login')`, `const chmod = fs.chmodSync
-// The first one follows the copy of the store: a login is moved, and another saved and linked, before any file is copied.
-fs.chmodSync = (...args) => {
-  chmod(...args)
-  fs.chmodSync = chmod
-  syncBuiltinESMExports()
-  fs.renameSync(home + '/accounts/codex/1/early', home + '/schedules/early')
+  save(notes + '/secret', 'a login')`, afterStore(`fs.renameSync(home + '/accounts/codex/1/early', home + '/schedules/early')
   fs.writeFileSync(home + '/accounts/codex/1/fresh', 'a login')
-  fs.linkSync(home + '/accounts/codex/1/fresh', home + '/schedules/fresh')
-}`)
+  fs.linkSync(home + '/accounts/codex/1/fresh', home + '/schedules/fresh')`))
   const yKept = birthsKnown || !report.usedAgain
   const copied = (name: string) => readFileSync(join(report.path, 'projects', 'repo', name), 'utf8')
   assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', ...(yKept ? [] : ['projects/repo/y.txt']), 'projects/signed/auth.json', 'schedules/early', 'schedules/fresh', 'schedules/key', 'schedules/moved', 'schedules/secret.bak'], 'the logins, and no note')
@@ -1683,8 +1685,13 @@ fs.chmodSync = (...args) => {
   const pair = ['pair-1', 'pair-2'].map((name) => statSync(join(report.path, 'projects', 'repo', name)).ino)
   assert.equal(pair[0], pair[1], 'two names of one file stay one')
 
-  // Where the time of birth is not known, Node gives the time of the last change for it, which a rename moves.
-  const { leftOut } = during(`fs.renameSync(home + '/accounts/codex/1/later', home + '/schedules/later')`, `for (const name of ['statSync', 'lstatSync']) {
+  // Where the time of birth is not known, Node gives the time of the last change for it, which a rename moves. And the
+  // credentials are a link here, which is made to lead to another file of the home meanwhile.
+  for (const name of ['one', 'two']) writeFileSync(join(notes, name), 'a login')
+  rmSync(join(home, '.credentials.yaml'))
+  symlinkSync(join(notes, 'one'), join(home, '.credentials.yaml'))
+  const { leftOut } = during(`fs.renameSync(home + '/accounts/codex/1/later', home + '/schedules/later')`, `${afterStore(`fs.rmSync(home + '/.credentials.yaml')
+  fs.symlinkSync(notes + '/two', home + '/.credentials.yaml')`)}for (const name of ['statSync', 'lstatSync']) {
     const look = fs[name]
     fs[name] = (...args) => {
       const stat = look(...args)
@@ -1693,6 +1700,7 @@ fs.chmodSync = (...args) => {
     }
   }`)
   assert.ok(leftOut.includes('schedules/later'), 'a file with the number of a login counts as the login')
+  for (const name of ['one', 'two']) assert.ok(leftOut.includes(`projects/repo/${name}`), `the credentials led to ${name}`)
 
   // The block of the recovery guide, on this home.
   const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/recovery-and-releases.md'), 'utf8')

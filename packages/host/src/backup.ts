@@ -305,18 +305,25 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
     let report: Report
     mkdirSync(partial, { mode: 0o700 })
     try {
-      const excluded = ['.credentials.yaml', 'accounts'].map((login) => realPath(join(source, login)))
+      const excluded = [realpathSync(destination)]
       const logins: Logins = { paths: new Set(), files: new Map(), births: new Set() }
+      const look = () => {
+        // Either may be a link, which can lead elsewhere the next time.
+        for (const login of ['.credentials.yaml', 'accounts'].map((name) => realPath(join(source, name)))) {
+          excluded.push(login)
+          findLogins(login, logins)
+        }
+      }
       // Before the store is copied, for a login that is moved or replaced meanwhile, and after it, for one saved meanwhile.
-      for (const login of excluded) findLogins(login, logins)
+      look()
       // The store before the files: an attachment is written before the record that names it.
       await copyStore(realpathSync(join(source, STORE)), join(partial, STORE))
       chmodSync(join(partial, STORE), 0o600)
       const state: Copy = {
         home: source, into: partial, previous: previous === undefined ? undefined : join(destination, previous),
-        excluded: [...excluded, realpathSync(destination)], logins, roots: [], copied: new Map(), leftOut: [], bytes: 0,
+        excluded, logins, roots: [], copied: new Map(), leftOut: [], bytes: 0,
       }
-      for (const login of excluded) findLogins(login, logins)
+      look()
       // The entries themselves may be links, and are followed.
       for (const entry of ENTRIES) {
         if (reach(() => lstatSync(join(source, entry))) === undefined) continue
