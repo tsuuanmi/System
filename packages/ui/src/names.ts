@@ -1,9 +1,10 @@
 /**
- * The operator's names file: the label, the email and the limit resets of Accounts, by ref. It is only read. A reason
- * for refusing it names a place in the file and repeats nothing the file holds, because the page shows it.
+ * The operator's names file: the label, the email and the limit resets of Accounts, by ref. All that is written of it is
+ * one label. A reason for refusing it names a place in the file and repeats nothing the file holds, because the page
+ * shows it.
  */
-import { constants } from 'node:fs'
-import { open } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
+import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 
 export interface Named {
   label?: string
@@ -27,24 +28,98 @@ const REF = /^[\w-]+\/\d+$/
 
 export async function readNames(path: string): Promise<Names> {
   try {
-    return { result: namesIn(await textOf(path)) }
+    return { result: namesIn(textOf(path)) }
   } catch (error) {
     return { failed: (error as Error).message }
   }
 }
 
-async function textOf(path: string): Promise<string> {
-  // Without O_NONBLOCK, opening a pipe waits for a writer.
-  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(({ code }: NodeJS.ErrnoException) => {
-    throw new Error(code === 'ENOENT' ? 'there is no such file' : `the file cannot be opened (${code})`)
-  })
+function textOf(path: string): string {
+  let file: number
   try {
-    const stat = await file.stat()
+    // Without O_NONBLOCK, opening a pipe waits for a writer.
+    file = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK)
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException
+    throw new Error(code === 'ENOENT' ? 'there is no such file' : `the file cannot be opened (${code})`)
+  }
+  try {
+    const stat = fstatSync(file)
     must(stat.isFile(), 'it is not a file')
     must(stat.size <= MOST_BYTES, 'it is over 1 MiB')
-    return await file.readFile('utf8')
+    const bytes = readFileSync(file)
+    try {
+      // Read leniently, a wrong byte would be written back as U+FFFD by the next save. A BOM stays, and is not JSON.
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    } catch {
+      throw new Error('it is not UTF-8')
+    }
   } finally {
-    await file.close()
+    closeSync(file)
+  }
+}
+
+/**
+ * Give the Account `ref` the label `label`, or none when it is empty; all else the file holds stays. The file is read,
+ * changed and replaced without a pause, so two saves do not cross. A file that is refused is not written over.
+ */
+export function writeLabel(path: string, ref: string, label: string): void {
+  const [target, there] = fsOf(() => {
+    const there = lstatSync(path, { throwIfNoEntry: false }) !== undefined
+    // A link stays a link: what it names is replaced.
+    return [there ? realpathSync(path) : path, there] as const
+  })
+  let text = '{}'
+  if (there) {
+    try {
+      text = textOf(target)
+      namesIn(text)
+    } catch (error) {
+      throw new Error(`the names file is refused: ${(error as Error).message}`)
+    }
+  }
+  const file = JSON.parse(text) as Record<string, Record<string, unknown>>
+  if (label === '' && !Object.hasOwn(file, ref)) return
+  const entry = { ...(Object.hasOwn(file, ref) ? file[ref] : {}) }
+  if (label === '') delete entry.label
+  else entry.label = label.trim() || label
+  file[ref] = entry
+  const next = `${JSON.stringify(file, null, 2)}\n`
+  try {
+    namesIn(next)
+  } catch (error) {
+    // The file was taken as it was, so what is refused is the new label: the number of its entry says nothing.
+    throw new Error((error as Error).message.replace(/^entry \d+: /, ''))
+  }
+  must(Buffer.byteLength(next) <= MOST_BYTES, 'the file would be over 1 MiB')
+  fsOf(() => replace(target, next))
+}
+
+/** What `act` gives; its failure is said without the path, which the page does not show. */
+function fsOf<T>(act: () => T): T {
+  try {
+    return act()
+  } catch (error) {
+    throw new Error(`the file cannot be written (${(error as NodeJS.ErrnoException).code})`)
+  }
+}
+
+/** Put `text` in place of the file in one step, at mode 0600. */
+function replace(path: string, text: string): void {
+  const next = `${path}.${randomBytes(6).toString('hex')}.tmp`
+  try {
+    const file = openSync(next, 'wx', 0o600)
+    try {
+      // The umask may have taken from the mode of `open`.
+      fchmodSync(file, 0o600)
+      writeFileSync(file, text)
+      fsyncSync(file)
+    } finally {
+      closeSync(file)
+    }
+    renameSync(next, path)
+  } finally {
+    rmSync(next, { force: true })
   }
 }
 
@@ -63,6 +138,8 @@ function namesIn(text: string): Map<string, Named> {
     // The parser's own message quotes the file.
     throw new Error('it is not JSON')
   }
+  // `JSON.parse` keeps the last of two alike keys, and a save would then drop the first.
+  must(literalsIn(text) === stringsIn(file), 'a key stands twice in it')
   must(isObject(file), 'it is not an object')
   const labels = new Set<string>()
   return new Map(Object.entries(file).map(([ref, entry], n) => {
@@ -76,6 +153,26 @@ function namesIn(text: string): Map<string, Named> {
     }
     return [ref, named]
   }))
+}
+
+/** How many string literals a JSON text holds. */
+const literalsIn = (json: string) => json.match(/"[^"\\]*(?:\\.[^"\\]*)*"/g)?.length ?? 0
+
+/** How many strings, keys among them, a parsed JSON value holds; without recursion, which a deep one would end. */
+function stringsIn(value: unknown): number {
+  const left = [value]
+  let count = 0
+  while (left.length) {
+    const one = left.pop()
+    if (typeof one === 'string') count++
+    else if (typeof one === 'object' && one !== null) {
+      for (const inner of Object.values(one)) {
+        if (!Array.isArray(one)) count++
+        left.push(inner)
+      }
+    }
+  }
+  return count
 }
 
 function namedIn(entry: unknown, at: string): Named {

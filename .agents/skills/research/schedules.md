@@ -1,8 +1,3 @@
----
-name: schedule-questions
-description: Use before adding, changing or retiring a Schedule or a Question, and before changing a cadence or sorting a Topic's results. Guides a Coordinator in writing briefs, keeping the findings list, choosing timing and knowing when a Question rests.
----
-
 # Schedules and Questions
 
 ## Give the Topic a purpose

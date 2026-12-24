@@ -447,6 +447,46 @@ test('Checks that all come back from a lost machine at once run on the machine o
   assert.ok(!existsSync(overlapped), 'two Checks ran here at once')
 })
 
+async function appears(file: string): Promise<void> {
+  for (let waited = 0; !existsSync(file); waited += 20) {
+    assert.ok(waited < 60_000, `${file} did not appear`)
+    await new Promise((wake) => setTimeout(wake, 20))
+  }
+}
+
+/** Boot this home in every way that does not serve: `check`, and two starts with a row that waits for a service no row provides. */
+function bootsWithoutServing(home: string): void {
+  const checked = host(home, 'check')
+  assert.equal(checked.status, 0, checked.stderr)
+  const settings = join(home, 'cordis.patch.yml')
+  const good = readFileSync(settings, 'utf8')
+  writeFileSync(settings, JSON.stringify([...JSON.parse(good), { insert: [{ id: 'waiting', name: '@deepseek-ai/dsh-attachment-local', inject: ['serviceNobodyProvides'] }] }]))
+  for (let start = 1; start <= 2; start++) {
+    const { status, stderr } = host(home, 'serve')
+    assert.equal(status, 1, stderr)
+    assert.match(stderr, /not ready, so it does not serve: .*"waiting"/)
+  }
+  writeFileSync(settings, good)
+}
+
+test('a Check cut by a stop of the Host runs again at the next start that serves, and a boot that does not serve leaves its record as it is', { timeout: 300_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  const [began, go] = [join(dir, 'began'), join(dir, 'go')]
+  checkWith(home, `: > '${began}'; while [ ! -e '${go}' ]; do sleep 0.1; done`)
+  const first = await serve(t, home)
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
+  await appears(began)
+  first.kill('SIGTERM')
+  assert.equal(await exited(first), 0)
+  const stopped = storedRecord(home, work)
+  bootsWithoutServing(home)
+  assert.deepEqual(storedRecord(home, work), stopped)
+  writeFileSync(go, '')
+  await serve(t, home)
+  const view = await finished(home, work)
+  assert.deepEqual([view.status, view.steps.map((step) => step.attempts.map((attempt) => attempt.status))], ['succeeded', [['succeeded'], ['cancelled', 'succeeded']]], view.reason)
+})
+
 test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can, and carries on a Work whose git the same stop killed', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t)
   // This `git` waits to be killed at the lookup of a Work's branch. A submission after that is answered one second after the kill.
@@ -461,12 +501,6 @@ case "$*" in
 esac
 exec '${realGit}' "$@"
 `, { mode: 0o755 })
-  const appears = async (file: string) => {
-    for (let waited = 0; !existsSync(file); waited += 20) {
-      assert.ok(waited < 60_000, `${file} did not appear`)
-      await new Promise((wake) => setTimeout(wake, 20))
-    }
-  }
   const first = await serve(t, home)
   for (const command of ['serve', 'check']) {
     const second = host(home, command)
@@ -948,6 +982,9 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   assert.ok(git(repo, 'ls-remote', 'origin', `refs/heads/system/${receipt.work}`), 'the candidate was pushed before the Host stopped')
   assert.equal(github(home).prs.filter((pr: any) => pr.headRefName === `system/${receipt.work}`).length, 0)
   setGithub(home, s => { delete s.mode })
+  const unpublished = [storedRecord(home, receipt.work), github(home)]
+  bootsWithoutServing(home)
+  assert.deepEqual([storedRecord(home, receipt.work), github(home)], unpublished, 'a boot that does not serve publishes nothing')
   // Change the Profile too: this Work must still use the destination pinned at admission.
   const profile = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   profile[0].config.workspaces[0].pullRequest.base = 'another-base'

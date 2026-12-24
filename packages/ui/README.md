@@ -1,10 +1,11 @@
 # ui
 
-A read-only dashboard: one page, for a computer or a phone, that shows how System is
-doing. It shows what waits for the operator, the running Works and their Workers, the
-work list of each Project, the research Schedules, the Accounts with how much of each
-limit is used, and failures. It only reads: neither the page nor its server can change
-anything in System.
+A dashboard: one page, for a computer or a phone, that shows how System is doing. It
+shows what waits for the operator, the running Works and their Workers, the work list of
+each Project, the research Schedules, the Accounts with how much of each limit is used,
+and failures. It only reads System: neither the page nor its server can change anything
+there. The one thing it can write is the label of an Account in the operator's own
+[names file](#save-a-label-on-the-page).
 
 ## Run it
 
@@ -12,11 +13,12 @@ It runs from a checkout or an [install](../../docs/operations/setup.md#install-t
 whose dependencies are installed, on Node 24.
 
 ```sh
-node packages/ui/bin/ui.ts [--port <n>] [--allow <login>] [--names <file>] [-- <command> ...]
+node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [-- <command> ...]
 ```
 
 It prints its address, `ui: http://127.0.0.1:<port>/`, and listens on `127.0.0.1` alone.
-The port is 8787 unless `--port` says otherwise; `--port 0` takes a free one. It runs
+The port is 8787 unless `--port` says otherwise; `--port 0` takes a free one. With
+[`--socket`](#over-a-socket) it listens on a Unix socket in place of a port. It runs
 until it is stopped.
 
 ### On the Host's machine
@@ -60,6 +62,36 @@ Without `--allow`, a request that carries the header, or that names a host other
 `localhost` or `127.0.0.1`, gets 403. Do not use `tailscale funnel`, which serves the
 whole internet.
 
+### Over a socket
+
+Any process on the machine can send that header to a port. A Unix socket that only you
+can open closes this: `tailscale serve` removes the identity headers a client sent and
+puts its own ([Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)), so
+the header that arrives through it is the login that Tailscale proved. It sends no login
+for a tagged device or a visitor of Funnel, and to a socket it always sends
+`Host: localhost`, so `--socket` needs `--allow`: without it the page does not start and
+says why. A request without the login header gets 403.
+
+```sh
+mkdir -p -m 700 ~/.system-ui && chmod 700 ~/.system-ui
+node packages/ui/bin/ui.ts --socket ~/.system-ui/ui.sock --allow you@example.com --names ~/names.json
+sudo tailscale serve --bg unix:$HOME/.system-ui/ui.sock
+```
+
+The last command needs `sudo` because only root may serve a Unix socket: `tailscale`
+refuses it from any other user, also one set as `--operator`. Your shell puts your own
+home in place of `$HOME` before `sudo` runs.
+
+The directory of the socket must be yours and closed to every other user (mode 0700), else
+the page does not start and says why; the socket in it has mode 0600. The page prints
+`ui: unix:<path>`. A socket that nothing listens on, such as one an
+ended page left, is replaced. A path where a page listens, or that holds anything but a
+socket, is left as it is and the page does not start. The path is at most 103 bytes.
+
+What can still reach the page: every process of your own user and of root, `tailscaled`
+among them, which can send any header; and the people and devices of your tailnet that
+`tailscale serve` passes on, of whom `--allow` answers one login.
+
 ## Names of Accounts
 
 `--names <file>` gives the page a label and an email for an Account, and the free limit
@@ -71,7 +103,7 @@ resets the operator knows of. The file is JSON, by Account ref:
 
 | Field | What it holds |
 | --- | --- |
-| `label` | Text of at most 40 characters that the page shows in place of the ref of an Account. |
+| `label` | Text of at most 40 characters that the page shows in place of the ref of an Account. The page can [save it](#save-a-label-on-the-page). |
 | `email` | Text shown under the label or the ref, in Accounts and in the Account's dialog. |
 | `resets` | A list of at most 20 free limit resets, each with `name` and `until`. |
 | `name` | Text; without one the page says "Limit reset". |
@@ -87,14 +119,58 @@ than the ref of its own entry, and one that two entries have. An `until` on a da
 calendar does not have, such as 30 February, or at hour 24 is a wrong field too.
 
 The file is read again with every read of System, so an edit shows after the next one
-without a restart. The dashboard never writes it. When it is missing, cannot be opened,
-is not a file, is over 1 MiB, is not JSON or has a wrong field or one that is not listed
+without a restart; where the page can write, an edited label, email or reset shows the
+next time the page asks for the view, also after a file that was refused is repaired. The dashboard writes nothing of it but [a label](#save-a-label-on-the-page). When it is missing, cannot be opened,
+is not a file, is over 1 MiB, is not UTF-8, is not JSON, has a key that stands twice in one
+object or has a wrong field or one that is not listed
 above, the whole file is left out: the page shows refs, and Accounts says in one line why,
 without repeating anything the file holds. An entry is named by its number in the file.
 
 The file is for the operator alone: give it mode 0600 and keep it outside any repository.
-Anyone who can reach the page can read the emails in it, and that includes any process on
-the machine the dashboard runs on. Do not use `--names` on a shared machine.
+Anyone who can reach the page can read the emails in it: on a port that includes any
+process on the machine the dashboard runs on, so do not use `--names` with `--port` on a
+shared machine.
+
+### Save a label on the page
+
+With `--socket`, `--allow` and `--names` together, the dialog of an Account (its button
+"Manage") has the field "Label" with Save, and an empty one removes the label. Without all
+three the page has no field and every write is refused.
+
+Saves are sent one at a time, in the order they were asked for, and each that fails is
+said in the dialog while it is open. What is typed while a save is under way stays in the
+field.
+
+A write is a `POST /label` of JSON `{"token", "ref", "label"}` that carries all of:
+
+- the allowed login, over the socket;
+- an `Origin` of `https://` and the `X-Forwarded-Host` of the request, which is the
+  address that `tailscale serve` gives the page (an HTTP one cannot write). To a socket it
+  sends `Host: localhost` and the name that was asked for in `X-Forwarded-Host`, which it
+  sets itself over anything a client sent. A request without that header cannot write;
+- the token that this start of the page made and gives only in `/view.json`.
+
+Anything else is refused and nothing is written. So is a label that breaks a rule above
+(the dialog says which and keeps what was typed), a ref that is no Account of System, and
+any save while the file is refused.
+
+The file is read again at each save, so an edit made by hand since the last read stays. It
+is replaced in one step and has mode 0600 afterwards. Every other field stays, though the
+file is laid out anew, indented by two spaces. A file that is not there is made. Where the
+path is a link, the file it names is replaced and the link stays. A save that is stopped
+halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
+
+## Hide emails
+
+The switch "Hide emails" in Accounts makes every email on every page read "hidden", for a
+screenshot: the email of an Account, a label that holds one, and an address in any text
+that System gives, such as a title or a note. The choice stays in this browser. While it
+is on, the dialog has no field for a label that holds an email.
+
+It hides what is on the page, not what the browser received: `/view.json` still holds the
+emails. An address is found by its form (a name, `@` and a domain with a dot, or one cut off
+with "…" after its `@`) or because it is the email of an Account. A text cut off before the `@` still
+shows that part, and the address bar is not part of the page.
 
 ## What it shows
 
@@ -103,7 +179,8 @@ the machine the dashboard runs on. Do not use `--names` on a shared machine.
   label, or its ref, with the ref (under a label) and the email below, then how many Works
   run on it, its state in the warning colour when it is neither `headroom` nor `blind`,
   "Usage limits" and "Limit resets". The button "Manage" opens the Account's dialog, which
-  only shows. When `worker.list` failed, Accounts says that the Accounts are not known.
+  shows, and where the page can write has the label. When `worker.list` failed, Accounts
+  says that the Accounts are not known.
 - Each window of a reading that has not reset is a row under "Usage limits": its name
   ("5-hour limit", "Weekly limit" or the Provider's own), when it resets, a bar and the
   percent used. A `blind` Account's row says when it was read. A `headroom` or `blind`
@@ -121,11 +198,15 @@ the machine the dashboard runs on. Do not use `--names` on a shared machine.
   the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
 - Under "Asked of you" on Home each Project has a heading, with when its notes changed.
-- The Due filter narrows the tasks of a page only when one of them has its value.
+- The Due filter narrows the tasks of a page only when one of them has its value, and the
+  Project filter of Tasks only while its Project is there.
 - Health lists the failed and unpublished Works among the newest ended ones that `status`
   gives, none of them of a Schedule, and says how many more the period has.
 - What could not be read is said to be not known, not to be none: the schedules when
-  `host.status` failed, the open pull requests of a repository, and the task lists.
+  `host.status` failed, the open pull requests of a repository, and the task lists, also
+  beside the tasks that Tasks does show.
+- A Schedule whose Project is not known stands on Research alone. A Project without a
+  Schedule then says so in place of "No schedule yet."
 - A running Work whose Attempt runs shows its step and Workers. What `status` says it
   waits for is shown only while none of its Attempts runs. A Work that was not read one by
   one and whose `status` names its Check reads "At the Check": the page does not know
@@ -167,9 +248,12 @@ older Host lacks leaves its part empty and is named on the Health view.
 ## Limits
 
 - Any process on the same machine, of any user, can reach `127.0.0.1`: without `--allow`
-  it reads the page, and with `--allow` it can write the login header itself. Use it on a
-  machine whose users and processes may read what it shows.
-- With `--allow` the name of the host is not checked. A website open in a browser on the
+  it reads the page, and with `--allow` it can write the login header itself. Use `--port`
+  on a machine whose users and processes may read what it shows, or
+  [a socket](#over-a-socket).
+- Two pages started in the same instant on a socket that an ended one left can both
+  start, and then only the later one is reached.
+- With `--allow` on a port the name of the host is not checked. A website open in a browser on the
   machine, whose name is made to resolve to `127.0.0.1`, could write the header too if it
   knew the login.
 - The view holds what `status` and the other operations hold, such as titles, notes and
@@ -184,14 +268,16 @@ older Host lacks leaves its part empty and is named on the Health view.
   reading has no window used up also reads "Kept in reserve".
 - A Schedule whose last Work is not among the newest 200 shows its
   name alone.
-- There is no sign-in of its own, and no action: nothing is approved, submitted or changed.
+- There is no sign-in of its own, and no action on System: nothing is approved, submitted
+  or changed there.
 
 ## Tests
 
 `tests/view.test.ts` holds the rules of the view on made-up answers that fit the schemas of
 `@system/api`. `tests/names.test.ts` holds what is taken from the names file and what is
 refused. `tests/page.test.ts` runs the script of the page against a stand-in DOM.
-`tests/server.test.ts` runs the command and the server against a stand-in
+`tests/socket.test.ts` runs the command on a socket: where it starts, what a write needs
+and what it leaves in the names file. `tests/server.test.ts` runs the command and the server against a stand-in
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
 No test uses a browser.

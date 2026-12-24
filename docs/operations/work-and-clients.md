@@ -48,6 +48,11 @@ which inherits the original Work's branch.
 - **A criterion asks for one thing.** A criterion that holds two requirements is
   reported `met` or not as a whole, and the report does not say which half
   failed.
+- **In a Task file, quote a text with ` #` in it, or write it as a block with `|`.**
+  In YAML a space and `#` begin a comment, so of `goal: The report of PR #252 is wrong`
+  only "The report of PR" is the value. The command line
+  [refuses such a value](../../packages/cli/README.md#use) and names the field.
+  MCP takes the Task as an object, where `#` is a character like any other.
 - **A Task holds nothing that may not be published.** The Task is published with
   the pull request; what that rules out is in
   [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#the-pull-request).
@@ -245,7 +250,8 @@ opens no pull request, commits nothing and never merges it: read it for its find
 
    ```yaml
    title: Does the system keep its limits
-   case: small   # for cases/small.yml; a case elsewhere by its path, such as packages/x/cases/small.yml
+   # For cases/small.yml; a case elsewhere by its path, such as packages/x/cases/small.yml.
+   case: small
    since: 2026-01-01T00:00:00Z
    until: 2026-01-08T00:00:00Z
    ```
@@ -458,7 +464,7 @@ every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of t
 that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
 asked for one list of the pull requests of each repository the period recorded one in, its 1000 newest. A pull request
 the list does not hold, and every one of a repository whose list cannot be read (`gh` missing or signed out, the git
-host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given. The report
+host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given; [a long list is cut](../../packages/api/README.md#the-unknown-pull-requests-of-the-report). The report
 itself is not stored; `weeks` is computed from the [quota readings](../../packages/work/README.md#quota-readings) the
 Host keeps.
 
