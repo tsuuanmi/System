@@ -361,7 +361,15 @@ again.
   GitHub refused: the head or base was modified, the pull request is not mergeable or still
   a draft, or the base branch policy prohibits the merge. Any other end, also a success, a
   lost connection, a 5xx or a time limit, is `unknown`: GitHub can still merge it. It is
-  `unknown` too when the merge call failed and GitHub cannot be read after it.
+  `unknown` too when GitHub cannot be read after the merge call.
+- The read after the merge call is tried three times, a second apart, each within the time
+  limit of a call of `gh`. When none answers, neither the state nor the base was seen: `ok`
+  is `false` and `merged` is `unknown`, also when `gh` confirmed the merge. No comment is
+  written then, so look at the address the reason names, and record the approval there if it
+  was merged.
+- A program that does not start, such as for want of file descriptors, is told as not
+  started, and what it was to do was not done. A merge call that did not start is handled
+  as a step before the merge that failed.
 - A pull request that is merged already is told as merged, also when its comment is missing.
   So is one that someone else merged while the gate ran, whether the gate then answered,
   failed or hit its time limit. Nothing more is sent, and the reason says when
