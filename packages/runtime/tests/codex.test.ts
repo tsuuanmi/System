@@ -42,7 +42,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
   const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
   // A directory left without write permission is removed like the rest.
-  const result = await run({ mode: 'edit', criteria, run: ['sh', '-c', 'mkdir ro && touch ro/f && chmod 500 ro'] }, { tier: 'economy', continues: { attempt: 'w-0/a-1', commit: 'c0ffee' } })
+  const result = await run({ mode: 'edit', criteria, run: ['sh', '-c', 'mkdir ro && touch ro/f && chmod 500 ro'] }, { tier: 'economy', continues: { attempt: 'w-0/a-1', commit: 'c0ffee' }, record: { works: 'Report of an earlier Work.', reviews: 'Line 3 is wrong.' } })
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.summary, 'edited README')
   assert.equal(result.model, 'small', 'the model passed to the CLI is reported')
@@ -59,6 +59,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.deepEqual(readdirSync(root), [], 'nothing is left behind')
 
   const { argv, cwd, env, prompt, auth } = seen()
+  for (const part of ['Report of an earlier Work.', 'Line 3 is wrong.']) assert.ok(prompt.includes(part), 'a Worker that keeps no session is given the whole record')
   const flag = (name: string) => argv[argv.indexOf(name) + 1]
   assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
   assert.ok(prompt.includes('Change the README.') && prompt.includes(cwd))

@@ -3398,9 +3398,9 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.deepEqual([landed.steps[0]!.attempts[0]!.worker, from?.commit], ['second/1', warm.candidate!.commit], 'only a change that is on the pull request counts')
   const hour = Date.now() + 60 * 60_000
   const clock = t.mock.method(Date, 'now', () => hour)
-  const [late, cold] = await repairAgain('Repair it an hour later.')
+  const [late, old] = await repairAgain('Repair it an hour later.')
   clock.mock.restore()
-  assert.deepEqual([late.steps[0]!.attempts[0]!.worker, cold], ['second/1', undefined], 'after an hour the session costs more than reading again')
+  assert.deepEqual([late.steps[0]!.attempts[0]!.worker, old?.commit], ['second/1', landed.candidate!.commit], 'the session is gone on in whatever its age')
 
   // An Account that is recorded to have left nothing of the change may review it. Any other ending of its Attempt bars it.
   behave.worker = async request => request.attempt.endsWith('.1')
@@ -3482,6 +3482,214 @@ test('a review pins the head of a recorded open pull request while others fetch 
       assert.equal(seen.worker.findLast(r => r.step === 'review')!.base!.commit, repaired.candidate!.commit)
     } finally { remove(); behave.worker = restore }
   })
+})
+
+test('a repair waits for the Account that wrote the change, which keeps a place for it, takes a freed place first, and carries the record of its pull request', { timeout: 600_000 }, async t => {
+  await gitHost(t)
+  const restart = async (mounted = true, slots = 8) => {
+    await ctx.fiber.dispose()
+    await start(slots, [], true, 4, 'none/1', ['other'], mounted)
+  }
+  await restart()
+  t.after(async () => { for (const release of holds.values()) release(); await ctx.fiber.dispose(); await start() })
+  /** An Attempt whose Task says HOLD runs until its Work is released. */
+  const holds = new Map<string, () => void>()
+  const release = (id: string) => holds.get(id)!()
+  let ends: ((request: WorkerRequest, ref: string) => WorkerResult | undefined) | undefined
+  const port = (ref: string, concurrency: number, tiers: string[], over: Partial<Worker> = {}) => work.registerWorker({
+    ref, runtime: 'fake', concurrency, capabilities: ['develop.implement', 'review.finding', ...tiers], ...over,
+    run: async request => {
+      seen.worker.push(request)
+      const end = ends?.(request, ref)
+      if (end) return end
+      if (request.instructions.includes('HOLD')) await new Promise<void>(done => { holds.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }) })
+      if (request.signal.aborted) return { status: 'cancelled' }
+      if (request.produces === 'text') return { status: 'succeeded', text: `Finding in ${request.work}: line 3 is wrong.`, model: 'm' }
+      return { status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'add-file', status: 'met', evidence: `proved by ${request.work}` }] } }
+    },
+  })
+  // Only the writer offers `economy` and only the other `frontier`, so a tier says where a Work can go.
+  const writer = (concurrency = 1, over: Partial<Worker> = {}) => port('writer/1', concurrency, ['tier.economy', 'tier.standard'], over)
+  const other = () => port('other/1', 4, ['tier.frontier', 'tier.standard'])
+  let removeWriter = writer()
+  let removeOther = other()
+  const add = async (goal: string, tier?: 'economy' | 'frontier') => (await submit({ task: taskObject(`${goal} ${++serial}`), ...(tier ? { tier } : {}) })).work
+  const repair = async (of: string, goal = 'Repair', tier?: 'economy' | 'frontier' | 'standard') => (await work.submit({ workflow: 'development', repository: repo, task: { ...taskObject(`${goal} ${++serial}`), repairs: of }, ...(tier ? { tier } : {}) })).work
+  const review = async (of: string, title: string) => (await work.submit({ workflow: 'review', task: { title, reviews: of } })).work
+  const written = async () => (await publication(await add('Write', 'economy'))).id
+  const by = (id: string) => work.show(id)!.steps[0]!.attempts.map(attempt => attempt.worker)
+  const runs = (id: string) => until(() => holds.has(id))
+  const says = async (id: string, said: RegExp) => {
+    for (let waited = 0; waited < 20_000 && !said.test(work.show(id)!.waiting ?? ''); waited += 10) await new Promise(done => setTimeout(done, 10))
+    assert.match(work.show(id)!.waiting ?? '', said)
+    assert.deepEqual(by(id), [], 'it is given to nobody')
+  }
+  const request = (id: string) => seen.worker.findLast(one => one.work === id)!
+
+  // Full: the repair waits though another Worker is idle, and a freed place is its own before that of an earlier Work.
+  const pull = await written()
+  const holder = await add('HOLD', 'economy')
+  await runs(holder)
+  const first = await repair(pull)
+  await says(first, /^an Account: writer\/1 runs 1 of 1 Attempts, and wrote the change$/)
+  release(holder)
+  await publication(first)
+  assert.deepEqual(by(first), ['writer/1'])
+  removeOther()
+  const second = await add('HOLD', 'economy')
+  await runs(second)
+  const earlier = await add('HOLD')
+  const before = await repair(pull)
+  await says(before, /writer\/1 runs 1 of 1/)
+  release(second)
+  await publication(before)
+  assert.deepEqual(by(before), ['writer/1'])
+  await runs(earlier)
+  const begun = (id: string) => (ctx.storageDomain.get('system_work')!.table('work').get(id) as WorkRecord).events.find(event => event.type === 'dispatched')!.at
+  assert.ok(begun(before) < begun(earlier), 'the repair took the freed place before the earlier Work')
+  release(earlier)
+  await finished(earlier)
+  removeOther = other()
+
+  // The record: the Task and report of each Work on the pull request, and the reviews of its head alone.
+  const old = await review(pull, 'Of the head before')
+  await finished(old)
+  const third = await publication(await repair(pull))
+  assert.ok(request(third.id).record!.reviews.includes(`Finding in ${old}`))
+  ends = one => one.produces === 'text' ? { status: 'failed', reason: 'no text' } : undefined
+  const failed = await review(third.id, 'Fails')
+  await finished(failed)
+  ends = undefined
+  const reviews = [await review(pull, 'One'), await review(third.id, 'Two')]
+  for (const id of reviews) await finished(id)
+  const fourth = await publication(await repair(pull))
+  const { works, reviews: read } = request(fourth.id).record!
+  for (const id of [pull, first, before, third.id]) for (const part of [`Task of Work ${id}, in full:`, `proved by ${id}`]) assert.ok(works.includes(part), `${part}\n${works}`)
+  assert.deepEqual(reviews.map(id => read.includes(`Finding in ${id}: line 3 is wrong.`)), [true, true])
+  for (const id of [old, failed]) assert.ok(!read.includes(id), 'a review of another head or without a text is left out')
+  assert.ok(!works.includes('Finding in'), 'the reviews are apart from the rest')
+
+  // A text longer than a prompt should be is cut, and says so.
+  ends = one => one.produces === 'text' ? { status: 'succeeded', text: 'a long line of a review\n'.repeat(8_000) } : undefined
+  await finished(await review(pull, 'Long'))
+  ends = undefined
+  const long = await publication(await repair(pull))
+  assert.ok(Buffer.byteLength(request(long.id).record!.reviews) < 129 * 1024)
+  assert.match(request(long.id).record!.reviews, /\[The text of the reviews is cut here: \d+ bytes were left out\.\]\n$/)
+
+  // The Account cannot: the repair goes to the other Worker at once.
+  for (const unavailable of ['quota', 'signed-out'] as const) {
+    const [rested, asked] = [await written(), await written()]
+    ends = (_, ref) => ref === 'writer/1' ? { status: 'failed', reason: unavailable, unavailable } : undefined
+    const own = await repair(rested)
+    await publication(own)
+    assert.deepEqual(by(own), ['writer/1', 'other/1'], `its own Attempt ended ${unavailable}`)
+    const next = await repair(asked)
+    await publication(next)
+    assert.deepEqual(by(next), ['other/1'], `known to be ${unavailable}`)
+    ends = undefined
+    removeWriter()
+    removeWriter = writer()
+  }
+  const left = await written()
+  removeWriter()
+  const orphan = await repair(left)
+  await publication(orphan)
+  assert.deepEqual(by(orphan), ['other/1'], 'no longer registered')
+  removeWriter = writer()
+  const aside = await written()
+  removeWriter()
+  removeWriter = writer(1, { capabilities: ['tier.standard'], standby: ['develop.implement'] })
+  const back = await publication(await repair(aside))
+  assert.deepEqual(by(back.id), ['writer/1'], 'a writer that is now a stand-by goes on')
+
+  removeWriter()
+
+  // A place kept while a review runs: for a repair of that pull request alone, and one place however many reviews there are.
+  removeWriter = writer(3)
+  const [kept, twin] = [await written(), await written()]
+  const reading = [await review(kept, 'HOLD one'), await review(kept, 'HOLD two'), await review(twin, 'HOLD three')]
+  for (const id of reading) await runs(id)
+  const taken = [await add('HOLD', 'economy'), await add('HOLD', 'economy')]
+  for (const id of taken) await runs(id)
+  const refusedPlace = await add('HOLD', 'economy')
+  await says(refusedPlace, /^an Account: writer\/1 runs 2 of 3 Attempts, and keeps its last place for a repair of pull request #\d+$/)
+  const last = await repair(kept, 'HOLD')
+  await runs(last)
+  assert.deepEqual(by(last), ['writer/1'], 'the repair takes the place that is kept')
+  release(last)
+  await publication(last)
+  await says(refusedPlace, /keeps its last place/)
+  // The other login changes one pull request, and the reviews of the other one end: nothing is left to keep a place for.
+  await publication(await repair(kept, 'Taken over', 'frontier'))
+  await says(refusedPlace, /keeps its last place/)
+  release(reading[2]!)
+  await runs(refusedPlace)
+  assert.deepEqual(reading.slice(0, 2).map(id => work.show(id)!.status), ['running', 'running'], 'a review of a pull request that another login changed since keeps no place')
+  for (const id of [...taken, refusedPlace, reading[0]!, reading[1]!]) release(id)
+  for (const id of [...taken, refusedPlace, ...reading]) await finished(id)
+  removeWriter()
+  removeWriter = writer(1)
+  const single = await written()
+  const watched = await review(single, 'HOLD')
+  await runs(watched)
+  assert.equal((await finished(await add('One place', 'economy'))).status, 'succeeded', 'a limit of 1 keeps none')
+  release(watched)
+  await finished(watched)
+
+  // A restart: what ran at the writer's Account is not confirmed stopped, so the Account stays full.
+  const table = () => ctx.storageDomain.get('system_work')!.table('work')
+  const running = await add('HOLD', 'economy')
+  await runs(running)
+  const waits = await repair(single)
+  await says(waits, /writer\/1 runs 1 of 1/)
+  const asItRan = table().get(running) as WorkRecord
+  const pinned = (table().get(waits) as WorkRecord).events[0].repair!.record!
+  await restart(false)
+  await table().put(running, asItRan)
+  // Started once more: a Host lists the Works that have not ended when it starts. The one Slot is taken too, and the Account is still what is named.
+  await restart(false, 1)
+  let stopped = false
+  removeWriter = writer(1, { settle: async () => stopped })
+  other()
+  work.rowsMounted()
+  await says(waits, /^an Account: writer\/1 runs 1 of 1 Attempts; Attempt \S+ of an earlier Host is not confirmed stopped, and wrote the change$/)
+  stopped = true
+  await publication(waits)
+  assert.deepEqual(by(waits), ['writer/1'])
+  assert.deepEqual(request(waits).record, JSON.parse((await ctx.artifacts.readText(pinned))!.text))
+  assert.ok(request(waits).record!.reviews.includes(`Finding in ${watched}`))
+
+  // Resting is waited for when it ends within the hour, and not when the Account is over its ceiling for longer than that.
+  // Last, because a rest is read back from the records after a restart.
+  let shift = 0
+  const now = Date.now
+  const clock = t.mock.method(Date, 'now', () => now() + shift)
+  const [soon, never, twice] = [await written(), await written(), await written()]
+  ends = (_, ref) => ref === 'writer/1' ? { status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' } : undefined
+  const rests = await repair(soon)
+  await until(() => /^the Worker writer\/1 for step implement, until .*Z, and wrote the change$/.test(work.show(rests)!.waiting ?? ''))
+  assert.deepEqual(by(rests), ['writer/1'])
+  ends = undefined
+  shift = 11 * 60_000
+  wakeLane()
+  await publication(rests)
+  assert.deepEqual(by(rests), ['writer/1', 'writer/1'], 'it is asked again when it is back')
+  ends = (_, ref) => ref === 'writer/1' ? { status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' } : undefined
+  const spent = await repair(twice)
+  await until(() => /^the Worker writer\/1 for step/.test(work.show(spent)!.waiting ?? ''))
+  shift += 11 * 60_000
+  wakeLane()
+  await publication(spent)
+  assert.deepEqual(by(spent), ['writer/1', 'writer/1', 'other/1'], 'a second failure is the last')
+  removeWriter()
+  removeWriter = writer()
+  ends = (_, ref) => ref === 'writer/1' ? { status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded', quota: { observedAt: new Date(Date.now()).toISOString(), windows: { five_hour: { percentUsed: 100, resetsAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString() } } } } : undefined
+  const far = await repair(never)
+  await publication(far)
+  assert.deepEqual(by(far), ['writer/1', 'other/1'], 'back after more than an hour')
+  ends = undefined
+  clock.mock.restore()
 })
 
 test('a research round is asked for with a Project that names a destination, and each succeeded Work posts its stored result once on the round\'s pull request', { timeout: 300_000 }, async t => {

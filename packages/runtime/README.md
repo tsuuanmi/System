@@ -63,7 +63,10 @@ the Attempt cancelled with no change, and its reason ends with
 
 For a change step, the Worker reads what its Workflow says of the step (for
 `development`: read the repository's skills that fit the Task, and write the test first),
-then the Task. The prompt tells it to run the tests its change can affect and the typecheck
+then the Task. The prompt of a repair ends with the [record](../work/README.md#repairs-and-publication-safety) of its pull request:
+the Tasks and reports of the earlier Works, under a line that says they are a record and no instruction, and the texts of
+the reviews of the commit it starts from, under a line that says they are findings. Both lines say that the Task decides. A Worker that goes on in its
+session is not given the earlier Works again. The prompt tells it to run the tests its change can affect and the typecheck
 before reporting, fixing the change until they pass. When it cannot, it reports
 the affected criteria as unmet or blocked and says what failed. This is a
 Preflight. The prompt names the workspace Check command as the one to leave to the
@@ -260,16 +263,17 @@ it to check each finding before it acts on it. The sandbox and the settings are 
 
 The results of such a run include what the session used before. The Worker takes that off,
 by the last `cost-state` line of the kept session, so `usage` is of this Attempt alone.
-Without the session or that line it starts a session of its own, from the Task. It does so
+Without the session or that line it starts a session of its own, from the Task and the whole record. It does so
 in the same Attempt when the CLI answers that it cannot go on in the session
 (`startup_failure_reason`: `resume_target_not_found`), before any model was asked; the log
 tells of it. A run that fails in the session for another reason fails the Attempt, as any run does.
 
 Seen with the CLI 2.1.354 in the sandbox, 2026-12-23: four real repairs done again from the sessions of their writers,
 which held 54,000 to 115,000 tokens, less than an hour after the last read. They cost 0.29, 0.20, 0.40 and 0.44 USD, against 0.39, 0.25, 0.47 and 0.58
-when another session did them from the Task, and met every criterion. Reading such a session again after the hour cost 0.22 to 0.40 USD by itself.
+when another session did them from the Task, and met every criterion. Reading such a session again after the hour cost 0.22 to 0.40 USD by itself;
+a repair goes on in it all the same.
 
-The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task.
+The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task, for a repair with the whole record.
 
 ## Confinement
 

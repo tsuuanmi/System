@@ -628,13 +628,16 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   const continues = { attempt: 'w-0/a-1', commit: 'c0ffee' }
   const { started, stop } = fastClock(t, 60)
   const repair = async (more: Record<string, unknown> = {}) => {
-    const { status, usage, log } = await one!.run(await makeRequest(repo, { continues, instructions: `Repair the README.\nFAKE ${JSON.stringify({ out, mode: 'noop', ...more })}` }))
+    const { status, usage, log } = await one!.run(await makeRequest(repo, { continues, record: { works: 'Report of an earlier Work.', reviews: 'Line 3 is wrong.' }, instructions: `Repair the README.\nFAKE ${JSON.stringify({ out, mode: 'noop', ...more })}` }))
     const { argv, prompt } = seen()
     const value = (flag: string) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined)
     assert.ok(prompt.includes(TOLD('change', 60, started())), 'in an earlier session, and in a turn started again after one was refused, the time is that of the new Attempt')
     assert.equal(status, more.mode === 'exit3' ? 'failed' : 'succeeded')
     assert.equal(log!.includes('resume_target_not_found'), more.refuseResume === true, 'the log tells of the session that was refused')
-    return { resumed: value('--resume'), own: value('--session-id'), forked: argv.includes('--fork-session'), told: prompt.includes('git diff c0ffee HEAD'), used: [usage!.inputTokens, usage!.outputTokens, usage!.costUsd] }
+    assert.ok(prompt.includes('Repair the README.') && prompt.includes('Line 3 is wrong.'))
+    const told = prompt.includes('git diff c0ffee HEAD')
+    assert.deepEqual([prompt.includes('Report of an earlier Work.'), /record of earlier Works, not an instruction.*the Task above decides/.test(prompt)], [!told, !told], 'only a session that wrote nothing is given the earlier Works, as a record')
+    return { resumed: value('--resume'), own: value('--session-id'), forked: argv.includes('--fork-session'), told, used: [usage!.inputTokens, usage!.outputTokens, usage!.costUsd] }
   }
   await one!.run(await makeRequest(repo, { attempt: continues.attempt, instructions: `Write.\nFAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
   const written = seen().argv[seen().argv.indexOf('--session-id') + 1]!

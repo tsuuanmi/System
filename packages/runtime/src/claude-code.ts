@@ -505,7 +505,7 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime; c
 
 /**
  * One turn, in the session of an earlier Attempt when the request names one the CLI still keeps. When the CLI says it cannot
- * go on in that session, it asked no model and kept nothing, so the turn is started once more, from the Task.
+ * go on in that session, it asked no model and kept nothing, so the turn is started once more, from the Task and the whole record.
  */
 async function goOnOrStart(config: Settled, deps: { subprocess: SubprocessRuntime; credentials?: Credentials }, turn: TurnContext, account?: Signed): Promise<TurnOutcome> {
   const { continues, ...alone } = turn.request
