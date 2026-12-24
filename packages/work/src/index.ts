@@ -1336,6 +1336,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return { ...view, publication }
   }
   const publish = (id: string): Promise<WorkView> => {
+    // A Worker of a row still to mount could not be asked for its login values. `rowsMounted()` starts what waits.
+    if (!complete) return Promise.reject(new ApiError('refused', 'a Work is published once every row of the Host is mounted'))
     const active = publishing.get(id)
     if (active) return active
     const work = state(id)

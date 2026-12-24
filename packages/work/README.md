@@ -200,7 +200,9 @@ outside the wait. See [waiting through a client](../../docs/operations/work-and-
    never changes how the Work ended.
 
 `work.publish` (`system work publish --work <id>`) uses the same code as the one
-Host try. No timed retry runs. An interrupted try without an outcome is made again
+Host try. No timed retry runs. No publication starts before every row is mounted
+(`rowsMounted()`), because a Worker still to register could not be asked for its login values: until then
+`work.publish` is refused. An interrupted try without an outcome is made again
 by the next Host that [serves](#routing); a recorded failure needs the command. A restart that stops a try in
 flight leaves such a failure, so `works.running` of `host.status` counts a Work
 whose publication try is in flight, whatever its status. One Work's concurrent
@@ -279,13 +281,20 @@ constants shared by logins) and `last_refresh` (a time), at any depth; it return
 every other string of at least 20 characters, including identifiers and unknown
 fields ([runtime](../runtime/README.md#the-codex-row)). The Host looks for exact
 values in every commit the push would send: each commit of the candidate's history that the destination does not
-hold, its added lines and its message, reading every file as text and the whole of each patch regardless of size. Of a
-merge, the added lines are those that no parent has. The destination holds what its branches and tags reach at the
+hold, its added lines, the name of each file it adds or renames, also of an empty one, and the commit object itself with its author,
+committer and message, reading every file as text and the whole of each patch regardless of size. Of a
+merge, the added lines and names are those that no parent has. The commit object is looked at as the push sends it and, where
+git can decode the encoding it declares, decoded. The encoding the user set for a log (`i18n.logOutputEncoding`) plays no part. The destination holds what its branches and tags reach at the
 push URL when publication starts; a tip the repository lacks is fetched without moving or removing a ref, and a commit the
-destination holds is not read again. The push sends no tag. Removed lines alone do not refuse publication. It also checks
+destination holds is not read again. The push sends no tag and no commit of a submodule. Removed lines alone do not refuse publication. It also checks
 the title, each requirement as submitted and both forms of the body or repair comment before rendering, and the
 forms of a review comment before rendering or posting. It guesses at no other secret.
-An unreadable list of what the destination holds, diff or commit message refuses publication. A matching value refuses
+A value is found only as its own characters in UTF-8, one after the other; a line break counts as a space. Any other form
+is not found: text in UTF-16 or UTF-32, a value in Base64, percent-encoded or with JSON or HTML escapes (unless `secrets()`
+returns that form too), one inside a compressed file such as a `.zip`, `.gz`, `.docx` or PDF, one split by other
+characters or over two files, and one that is encrypted or hashed.
+An unreadable list of what the destination holds, file list, diff or commit refuses publication, and so does an answer of git
+that lacks a commit of the range. A matching value refuses
 the whole publication: nothing is pushed, created or posted, and no value is masked.
 The existing `failed` outcome names the location and the Worker's `ref`, asks for the
 credential to be replaced, and includes none of its value. The Work keeps its status

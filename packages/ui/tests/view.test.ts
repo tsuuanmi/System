@@ -1,0 +1,198 @@
+/** The rules that turn the answers of a Host into what the page shows, on made-up answers that fit `@system/api`. */
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { view, type Answers } from '../src/view.ts'
+import { AT, FAILED, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
+
+const answers = (change: Partial<Answers> = {}, statusChange?: (answer: any) => void): Answers => ({
+  status: { result: status(statusChange) },
+  host: { result: hostStatus() },
+  workers: { result: workerList() },
+  research: { result: researchList() },
+  works: { result: workList() },
+  shown: [[RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['failed', 'codex/1'], ['running', 'claude-code/1']]], ['check', 'pending', []]]) }]],
+  ...change,
+})
+/** As the server sends it. */
+const sent = (value: unknown) => JSON.parse(JSON.stringify(value))
+const made = (change?: Partial<Answers>, statusChange?: (answer: any) => void) => sent(view(answers(change, statusChange)))
+
+test('a task stands in the column of its state, and one in progress that has nothing further linked is stalled', () => {
+  const rows = [['waiting', 'one more month?'], ['to do', 'nothing is linked'], ['done', '#12 is merged'], ['unknown', 'the pull requests were not read'], ['in progress', `${RUNNING} runs`], ['in progress', `${FAILED} succeeded without a pull request; nothing further is linked`], ['to do', 'nothing further is linked']]
+  const { tasks, tasksLeft, tasksUnknown, projects } = made({}, (answer) => {
+    answer.todo.items = [
+      { project: 'shop', list: { items: rows.map(([state, because], n) => ({ id: `t${n}`, title: `Task ${n}`, when: 'now', state, because })), omitted: 4, omittedNotDone: 4, doneEarlier: 0 } },
+      { project: 'garden', unknown: 'TODO.yml is not YAML' },
+      { project: 'kitchen', none: true },
+    ]
+  })
+  assert.deepEqual(tasks.map((task: any) => task.column), ['waiting', 'todo', 'done', 'unknown', 'progress', 'stalled', 'todo'])
+  assert.deepEqual(tasksLeft, { shop: 4 })
+  assert.deepEqual(tasksUnknown, { garden: 'TODO.yml is not YAML' })
+  assert.deepEqual(projects, ['shop', 'garden', 'kitchen', 'library'])
+})
+
+test('a task has the Workers of the running Works its because names, and its pull requests with the address of those status lists as open', () => {
+  const { tasks } = made({}, (answer) => {
+    answer.todo.items[0].list.items = [
+      { id: 'a', title: 'A', when: 'now', state: 'in progress', because: `${RUNNING} runs; #41 is open` },
+      { id: 'b', title: 'B', when: 'now', state: 'in progress', because: `${FAILED} failed; #12, other/repo#41 are merged` },
+    ]
+  })
+  assert.deepEqual(tasks.map(({ workers, pulls }: any) => ({ workers, pulls })), [
+    { workers: ['claude-code/1'], pulls: [{ ref: '#41', number: 41, url: 'https://example.com/shop/pull/41' }] },
+    // #41 of another repository is not the open one of this repository.
+    { workers: [], pulls: [{ ref: '#12', number: 12 }, { ref: 'other/repo#41', number: 41 }] },
+  ])
+})
+
+test('a number alone is a link only when status lists one repository and left none out, and a cut number or item#41 names no pull request', () => {
+  const because = '#41 and example/shop#41 are open'
+  const pullsOf = (text: string, change: (answer: any) => void = () => {}) => made({}, (answer) => {
+    answer.todo.items[0].list.items = [{ id: 'a', title: 'A', when: 'now', state: 'in progress', because: text }]
+    change(answer)
+  }).tasks[0].pulls
+  const url = 'https://example.com/shop/pull/41'
+  const named = { ref: 'example/shop#41', number: 41, url }
+  assert.deepEqual(pullsOf(because), [{ ref: '#41', number: 41, url }, named])
+  assert.deepEqual(pullsOf(because, (answer) => { answer.pullRequests.items.push({ repository: 'example/garden', open: { items: [], omitted: 0 } }) }), [{ ref: '#41', number: 41 }, named])
+  assert.deepEqual(pullsOf(because, (answer) => { answer.pullRequests.omitted = 1 }), [{ ref: '#41', number: 41 }, named])
+  assert.deepEqual(pullsOf(`${RUNNING} waits for #4…`), [])
+  assert.deepEqual(pullsOf('the merge of #41…'), [])
+  assert.deepEqual(pullsOf('item#41 is to do'), [])
+})
+
+test('a running Work with a running Attempt has its step and Workers, and only one without has what it waits for', () => {
+  const { running, runningLeft } = made({
+    shown: [
+      [RUNNING, { result: workShow(RUNNING, [['report-0', 'succeeded', [['succeeded', 'codex/1']]], ['report-1', 'running', [['running', 'muse-website/1']]], ['report-2', 'running', [['lost', 'codex/1'], ['running', 'chatgpt-website/1']]]]) }],
+      [SECOND, { result: workShow(SECOND, [['implement', 'pending', []]]) }],
+    ],
+  }, (answer) => {
+    // status says what a Work waits for also while its Attempt runs.
+    answer.running = { items: [{ ...answer.running.items[0], waiting: 'the Worker muse-website/1 on step report-1' }, { id: SECOND, workflow: 'development', admittedAt: AT, waiting: 'a free Slot' }, { id: FAILED, workflow: 'development', admittedAt: AT, waiting: 'the Worker codex/1 on step implement' }], omitted: 3 }
+  })
+  assert.deepEqual(running, [
+    { id: RUNNING, title: 'The export command writes CSV', project: 'shop', since: '2026-01-15T08:41:00.000Z', step: 'report-1', workers: ['muse-website/1', 'chatgpt-website/1'] },
+    { id: SECOND, since: AT, workers: [], waiting: 'a free Slot' },
+    // Not read one by one: what it "waits for" is the Worker that runs it.
+    { id: FAILED, since: AT, step: 'implement', workers: ['codex/1'] },
+  ])
+  assert.equal(runningLeft, 3)
+})
+
+test('a Schedule has the title and Project of its last Work in work.list, and without them only its name', () => {
+  assert.deepEqual(made().schedules, [
+    { name: 'shop-formats', title: 'Which CSV dialects do spreadsheets read?', project: 'shop', nextAt: '2026-01-15T12:00:00.000Z', last: 'running', troubles: [] },
+    { name: 'library-search', reason: 'calendar', last: 'failed', troubles: ['2 questions in a row ended without an answer'] },
+  ])
+})
+
+test('only Accounts are listed, with their quota windows and since when one is signed out', () => {
+  assert.deepEqual(made().accounts, [
+    { ref: 'claude-code/1', state: 'headroom', windows: [{ name: 'five_hour', used: 35, resetsAt: '2026-01-15T11:00:00.000Z', readAt: AT }] },
+    { ref: 'codex/1', state: 'over', until: '2026-01-16T02:00:00.000Z', windows: [] },
+    { ref: 'gemini-website/2', state: 'signed-out', signedOutSince: '2026-01-15T03:00:00.000Z', windows: [] },
+  ])
+})
+
+test('an Account status reports as signed out since a time needs a sign-in, whatever state its Worker has', () => {
+  const { accounts } = made({}, (answer) => { answer.accounts.items = [{ account: 'claude-code/1', state: 'headroom', signedOutSince: AT, used: {} }] })
+  assert.equal(accounts[0].state, 'signed-out')
+})
+
+test('the page gets the Host, the ended Works, the asked, the results and the open pull requests', () => {
+  const all = made()
+  assert.equal(all.at, AT)
+  assert.deepEqual(all.host, { ready: true, release: 'aaaaaaa', problems: [] })
+  assert.deepEqual(all.asked, [{ project: 'shop', items: ['keep the old import command?'], changedAt: '2026-01-15T08:40:00.000Z' }, { project: 'library', unknown: 'the notes do not tell: there is no HANDOFF.md' }])
+  assert.deepEqual(all.signedOut, [{ account: 'gemini-website/2', since: '2026-01-15T03:00:00.000Z' }])
+  assert.deepEqual(all.ended, {
+    since: '2026-01-14T09:00:00.000Z', succeeded: 37, failed: 2, notPublished: 1,
+    reasons: [{ reason: 'the Check failed on <commit>', count: 2 }],
+    latest: [{ id: FAILED, title: 'The import skips empty lines', project: 'shop', at: '2026-01-15T06:00:00.000Z', status: 'failed', reason: 'the Check "check" failed on 1a2b3c4' }],
+  })
+  assert.deepEqual(all.results, [{ id: 'w-0000000000000005', title: 'How do shops round tax?', project: 'shop', at: '2026-01-15T05:00:00.000Z', status: 'succeeded', evidence: 'found', conclusion: 'Once, on the total.' }])
+  assert.deepEqual(all.pulls, [{ number: 41, title: 'A receipt shows the tax', url: 'https://example.com/shop/pull/41', draft: false, checks: 'passed' }])
+  assert.deepEqual(all.unknown, [])
+})
+
+test('what the Host cannot tell is shown: its problems, a cut note, and pull requests or notes it did not read', () => {
+  const all = made({}, (answer) => {
+    answer.host = { ...answer.host, ready: false, release: '/made/up', unconfirmed: { items: ['a', 'b'], omitted: 1 }, notMounted: { items: ['verifiers'], omitted: 0 }, sandbox: { codex: 'off', checks: 'unknown' }, settings: { pendingRestart: { items: ['schedule'], omitted: 0 }, reason: 'the settings file is not YAML' } }
+    answer.operator.asked = { items: [{ project: 'shop', text: 'keep it?', omitted: 7 }], omitted: 0, unknown: 'projects could not be listed' }
+    answer.pullRequests.items = [{ repository: 'example/shop', unknown: 'gh is not signed in' }]
+    answer.todo.unknown = 'the lists could not be found'
+  })
+  assert.equal(all.host.release, '/made/up')
+  assert.deepEqual(all.host.problems, [
+    '3 Attempts of an earlier Host are not confirmed stopped',
+    'not mounted: verifiers',
+    'the sandbox of codex is off',
+    'whether the sandbox of checks is on is not known',
+    'settings wait for a restart: schedule',
+    'an edit of the settings was refused: the settings file is not YAML',
+  ])
+  assert.deepEqual(all.asked, [{ project: 'shop', items: ['keep it?'], omitted: 7 }, { project: 'All projects', unknown: 'projects could not be listed' }])
+  assert.deepEqual(all.unknown, ['pull requests of example/shop: gh is not signed in', 'work lists: the lists could not be found'])
+})
+
+test('an asked text gives what stands before its list and each item apart, and how much was cut', () => {
+  const { asked } = made({}, (answer) => {
+    answer.operator.asked.items = [{ project: 'shop', text: 'Two answers are needed:\n\n- keep the old\n  import command?\n  - its flags too?\n- raise the limit?', omitted: 12 }]
+  })
+  assert.deepEqual(asked, [{ project: 'shop', intro: 'Two answers are needed:', items: ['keep the old\n  import command?\n  - its flags too?', 'raise the limit?'], omitted: 12 }])
+})
+
+test('a text that says only that nothing is asked is not asked, and its Project stays', () => {
+  const texts = ['- Nothing.', 'Nothing.', 'None.', 'Nothing. But may the old command go?', '- Nothing.\n- Raise the limit?', '', ' \n\t ', '- ']
+  const { asked, projects } = made({}, (answer) => {
+    answer.operator.asked.items = texts.map((text, n) => ({ project: `p${n}`, text, omitted: 0 }))
+  })
+  assert.deepEqual(asked.map((one: any) => one.project), ['p3', 'p4'])
+  assert.deepEqual(projects, ['shop', 'p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'])
+})
+
+test('a cut text that begins by saying nothing is asked is still asked', () => {
+  const { asked } = made({}, (answer) => { answer.operator.asked.items = [{ project: 'shop', text: 'Nothing.', omitted: 40 }] })
+  assert.deepEqual(asked, [{ project: 'shop', items: ['Nothing.'], omitted: 40 }])
+})
+
+test('a Work not read one by one that names the Check is at the Check, and one that waits for a place for it waits', () => {
+  const { running } = made({ shown: [] }, (answer) => {
+    answer.running.items = [
+      { id: RUNNING, workflow: 'development', admittedAt: AT, waiting: 'the Check "check" on 1a2b3c4d5e6f' },
+      { id: SECOND, workflow: 'development', admittedAt: AT, waiting: 'a Check: 2 of 2 running' },
+    ]
+  })
+  assert.deepEqual(running, [
+    { id: RUNNING, since: AT, step: 'check', workers: [], atCheck: true },
+    { id: SECOND, since: AT, workers: [], waiting: 'a Check: 2 of 2 running' },
+  ])
+})
+
+test('only the key of an Account of System gives a label', () => {
+  const names = { result: new Map([['claude-code/1', { label: 'Night work' }], ['feat/ui', { label: 'Nobody' }], ['codex/7', { label: 'Gone' }]]) }
+  assert.deepEqual(made({ names }).labels, { 'claude-code/1': 'Night work' })
+  // Without worker.list, the Workers of running Works and the Accounts status names are still Accounts.
+  assert.deepEqual(made({ names, workers: { failed: 'no' } }).labels, { 'claude-code/1': 'Night work' })
+})
+
+test('a failed status means System could not be read', () => {
+  assert.throws(() => view(answers({ status: { failed: 'not connected: no Host' } })), /not connected: no Host/)
+})
+
+test('any other operation that fails leaves its part empty and adds one line to unknown', () => {
+  const parts = { host: ['host.status', 'schedules'], workers: ['worker.list', 'accounts'], research: ['research.list', 'results'] } as const
+  for (const [answer, [operation, part]] of Object.entries(parts)) {
+    const all = made({ [answer]: { failed: 'refused: not here' } })
+    assert.deepEqual(all[part], [], part)
+    assert.deepEqual(all.unknown, [`${operation}: refused: not here`])
+    assert.equal(all.running.length, 1)
+  }
+  const unlisted = made({ works: { failed: 'no' } })
+  assert.deepEqual(unlisted.schedules.map((one: any) => [one.name, one.title, one.project]), [['shop-formats', undefined, undefined], ['library-search', undefined, undefined]])
+  assert.deepEqual(unlisted.unknown, ['work.list: no'])
+  const unshown = made({ shown: [[RUNNING, { failed: 'no Work' }]] })
+  assert.deepEqual([unshown.running[0].workers, unshown.running[0].step, unshown.unknown], [[], undefined, [`work.show ${RUNNING}: no Work`]])
+})
