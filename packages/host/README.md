@@ -22,6 +22,7 @@ only the plugins the Profile names are installed.
 | `src/todo.ts` | Reads the [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) of a Project for `status`, and gives each item its state. |
 | `src/research.ts` | The answers of [`research.list` and `research.show`](../api/README.md#a-research-result): the fields read off the records and the final texts. |
 | `src/todo-edit.ts` | Changes that file for [`todo.add` and `todo.change`](../api/README.md#the-operations-of-the-work-list). |
+| `src/machines.ts` | The `machines` row, and what the Host allows a [machine](#other-machines) at each of its calls. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
 | `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host update` and `Host backup`. |
@@ -62,6 +63,7 @@ removed, and a new one arrives with the package that needs it.
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
 | `verifiers` | `@system/verification` | Enabled: registers the [citation](../verification/README.md#citation-workers) and [engineering](../verification/README.md#engineering-workers) Workers. |
 | `schedule` | [`@system/schedule`](../schedule/README.md) | Fires the Schedules declared in settings, with `schedules: []` by default. |
+| `machines` | `@system/host/machines` | Names the [other machines](#other-machines) that may submit Works; none by default. |
 
 Which rows are enabled in the Development phase, and what enables the rest, is
 decided in [Component Boundaries](../../docs/architecture/component-boundaries.md#profile-and-the-development-phase).
@@ -104,7 +106,7 @@ disposes the rows and exits 0. After a killed Host, the controller
 recording them lost. A lost or cancelled Attempt reopens its step once: after restart
 the same Work goes on with another Worker, or repeats its Check on the same candidate.
 A second such interruption of that step fails the Work. A stopping Host records
-outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks systemd for the next calendar elapse, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)).
+outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks systemd for the next calendar elapse, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)). A Host whose `schedule` row is disabled serves without Schedules.
 
 ### A Mac stays awake
 
@@ -158,6 +160,7 @@ It reads the settings of the Host home and boots with these differences:
 | Logins and tokens | The installed ones, used in place: `accounts` is a link, and the `credentials` row reads the installed `.credentials.yaml`. |
 | Workspace | One new git repository, whose Check is `node --test`. It publishes nothing. |
 | Schedules, Memory | None. |
+| [Other machines](#other-machines) | None: it refuses each. |
 | Works | At most `--works`; a Work beyond that is refused. No limit without it. |
 
 Its one line of output adds `home`, `repository` and `attempts`, the directory of its
@@ -217,6 +220,7 @@ row are alike:
 | --- | --- |
 | The config of the `schedule` row | Live. Schedule additions, removals and cadence changes; removed state files stay. |
 | The config of a Worker row: `claude-code`, `codex` and the website rows | Live. Accounts added or removed, and their capabilities, stand-by, limits, models, time limits and every other field of the row. |
+| The config of the `machines` row | At the next call of a machine, which reads the file itself. |
 | The config of any other row, such as `work` (Slots, Checks, workspaces) | At the next restart. |
 | A row added or removed, its plugin, or whether it is disabled, for every row | At the next restart. |
 
@@ -261,6 +265,25 @@ keeps `resting`.
 The Host stops the Schedules and waits for their pending admissions before it replaces
 the `schedule` row. The Workers of a Worker row are
 [replaced in one step](../work/README.md#replacing-workers): a running Attempt goes on.
+
+### Other machines
+
+The `machines` row lists the machines whose sessions may submit Works through
+[`system mcp --submit <machine>`](../mcp/README.md#submit-mode)
+([steps](../../docs/operations/setup.md#submit-from-another-device)):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `names` | `[]` | The names, each of lower-case letters, digits and single hyphens, at most 40 characters. |
+| `works` | `3` | The most Works of one machine that have not ended, a whole number of at least 1. |
+
+The Host reads the row from the settings file at each request that
+[names a machine](../api/README.md#a-session-on-another-machine), so an edit holds from
+the next request on, also over a connection that is open. It refuses every machine when
+the file cannot be read as patches, when the row's config does not fit, and while the row
+has `disabled: true`; `settings.reason` says what is wrong. A config that does not fit
+stops a boot, as that of any row does. What the row does not limit is a request without a
+name: whoever reaches the socket is the Host's own user.
 
 ### The install
 

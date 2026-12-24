@@ -801,20 +801,21 @@ What to know about the unit:
 ### Connect a Coordinator
 
 A Coordinator is a session of a client on the Host's machine. It needs the MCP
-server, the skill `system` ([what it holds](../../packages/mcp/README.md#what-is-here))
+server, the skills `system` and `intent` ([what they hold](../../packages/mcp/README.md#what-is-here))
 and a setting that makes the client ask before it runs a command. Do this for each
-client you use. The skill is reached through `current`, so it follows each update
+client you use. The skills are reached through `current`, so they follow each update
 and each way back. In each project, [begin its notes](coordinator-notes.md#begin-in-a-project).
 With a Host home other than `~/.system`, put the real one in place of `~/.system`
 below: in the skill links, the Codex profile, the `auth.json` link and the skill's
 path in `~/.codex/AGENTS.md`.
 
-**Claude Code.** Register the server and link the skill:
+**Claude Code.** Register the server and link the skills:
 
 ```sh
 claude mcp add --scope user system -- ~/.local/bin/system mcp
 mkdir -p ~/.claude/skills
 ln -sfn ~/.system/current/packages/mcp/skills/system ~/.claude/skills/system
+ln -sfn ~/.system/current/packages/mcp/skills/intent ~/.claude/skills/intent
 ```
 
 To be asked, start in Manual mode, with this in `~/.claude/settings.json`
@@ -825,13 +826,14 @@ To be asked, start in Manual mode, with this in `~/.claude/settings.json`
 ```
 
 **Antigravity CLI.** [Sign in](#sign-in-to-the-antigravity-cli), then register the
-server, which writes `~/.gemini/config/mcp_config.json`, and link the skill into its
+server, which writes `~/.gemini/config/mcp_config.json`, and link the skills into its
 [personal skills](https://antigravity.google/docs/skills/):
 
 ```sh
 agy mcp add system ~/.local/bin/system mcp
 mkdir -p ~/.gemini/config/skills
 ln -sfn ~/.system/current/packages/mcp/skills/system ~/.gemini/config/skills/system
+ln -sfn ~/.system/current/packages/mcp/skills/intent ~/.gemini/config/skills/intent
 ```
 
 With Antigravity CLI 1.6.1, a session has loaded a repository's `AGENTS.md` and
@@ -911,14 +913,14 @@ The session of 2026-12-22 verified this profile with its six denies, without the
 `projects` while the working repository stayed read-only. Only the listed paths are
 denied: any other login file on the machine needs a line of its own.
 
-The skill is for a Coordinator. A Claude Code Worker is offered no personal skill,
+The skills are for a Coordinator. A Claude Code Worker is offered no personal skill,
 but a Codex Worker is offered those in `~/.agents/skills`
-([runtime](../../packages/runtime/README.md#known-limits)), so do not link the skill
-there. Instead, name it in `~/.codex/AGENTS.md`, which Codex reads from its own
+([runtime](../../packages/runtime/README.md#known-limits)), so do not link them
+there. Instead, name `system` in `~/.codex/AGENTS.md`, which Codex reads from its own
 home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)):
 tell the Coordinator to read
 `~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
-System. The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+System; that skill leads to `intent`. The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
 
 A dedicated login for the Coordinator keeps it apart from the Workers. Its
 `~/.codex/auth.json` is a regular file that a command can read unless the
@@ -1006,8 +1008,8 @@ such as Tasks, Worker logs and Check output, goes to the provider of its client.
    ~/.system/bin/system mcp --help </dev/null; echo "exit $?"
    ```
 
-   A release with the read-only mode prints `usage: system mcp [--read-only]` and
-   `exit 2`. One without it prints only `exit 0`: it ignores its arguments and would
+   A release with the read-only mode prints a line `usage: system mcp` that names
+   `--read-only`, and `exit 2`. One without it prints only `exit 0`: it ignores its arguments and would
    serve every tool to the key. [Update](#update-and-go-back) before you go on.
 
 3. **Allow it on the Host's machine**: add one line to `~/.ssh/authorized_keys`,
@@ -1065,7 +1067,7 @@ mode, revoke the key: such a release serves every tool to it.
    ```
 
    The list does not say which key opened a connection. Searching for the server
-   instead (`pgrep -af 'mcp\.ts --read-only'`) finds only sessions: an empty answer
+   instead (`pgrep -af 'mcp\.ts --(read-only|submit)'`) finds only sessions: an empty answer
    does not prove that no connection is open.
 
    To be sure, end them all. **This also ends your own SSH connections to this
@@ -1098,11 +1100,101 @@ connection without a port:
 
 Not tried: the three registrations over SSH from another machine.
 
+### Submit from another device
+
+A second kind of key lets a session on another device also submit Works and keep
+the work list, under a name you give that machine:
+[`system mcp --submit <machine>`](../../packages/mcp/README.md#submit-mode).
+Publishing, merging, releasing and settings stay on the Host's machine. The name is
+in the command of the key, so the device cannot choose it, and the Host answers it
+only while [its settings](../../packages/host/README.md#other-machines) list it. The
+name is shown to every client of the Host and is written to no pull request.
+
+Give a device such a key of its own, beside a [read-only one](#read-from-another-device)
+or in place of it. The steps there hold here, with these differences:
+
+1. **Hide private files from the Workers first.** Whoever holds the key writes the
+   Tasks, and reads the results and logs: what a Worker or a Check can read, the device
+   can read. Before the key is live, for the Workers of both CLIs:
+
+   - [Turn the sandbox on](#turn-the-sandbox-on-or-off), for the Checks too. With it
+     off, a command reads and writes whatever you can.
+   - **Claude Code:** name each private file and directory in
+     [`denyRead`](../../packages/runtime/README.md#the-row) of the `claude-code` row.
+     Most of the disk stays readable without that.
+   - **Codex:** name the same paths in
+     [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread) of the
+     `codex` row. It hides them from commands only with `sandbox: true` and
+     `allowLocalSockets: true`, and with the sandbox on it refuses some entries: read
+     there which. If you cannot set the row so, disable it (`disabled: true`, at the
+     next restart) for as long as the key is live.
+
+2. **Make a key** for this use alone: `~/.ssh/system_submit`.
+
+3. **Check the release and the Host.** The `usage` line of `system mcp --help` must name
+   `--submit <machine>`, and `rows` of `system host status` must have `machines` as
+   `mounted`: a Host that still runs an earlier release does not know the name of a
+   machine and would hold it to nothing.
+
+4. **Name the machine** in `cordis.patch.yml` of the Host home. Choose a name of
+   lower-case letters, digits and single hyphens, at most 40 characters:
+
+   ```yaml
+   - id: machines
+     config:
+       names: [laptop]
+       works: 3        # the most unfinished Works of one machine; the default
+   ```
+
+   The next call finds it; nothing restarts.
+
+5. **Allow the key for one month.** Print the date with `date -d '+1 month' +%Y%m%d`
+   (on macOS `date -v+1m +%Y%m%d`) and put it in the line of `~/.ssh/authorized_keys`:
+
+   ```text
+   restrict,expiry-time="<date>",command="/home/me/.system/bin/system mcp --submit laptop" ssh-ed25519 AAAA... system-submit
+   ```
+
+   The date refuses new connections only, so each month decide again: a new date, or
+   [take the key back](#take-back-a-key-that-submits).
+
+6. **Connect once by hand**, then register the server under a name of its own:
+
+   ```sh
+   # Claude Code
+   claude mcp add --scope user system-submit -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_submit me@host
+   # Codex CLI
+   codex mcp add system-submit -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_submit me@host
+   # Antigravity CLI
+   agy mcp add system-submit ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_submit me@host
+   ```
+
+   Have each client ask before a tool that writes, as in
+   [Connect a Coordinator](#connect-a-coordinator).
+
+7. **Try it.** The client lists `work_submit`, `todo_add` and `todo_change`, and neither
+   `work_publish` nor `account_list`. Ask it for `status`, then to submit a small Work for
+   an item of the list. `system work show --work <id>` on the Host's machine has the name
+   as `submittedFrom`.
+
+#### Take back a key that submits
+
+1. **Remove the name** from `names` and save. The Host refuses the next call of that
+   machine, over open connections too. Its Works go on. Settings that cannot be read
+   refuse every machine; `settings.reason` of `system host status` says why.
+2. **See it refused:** a call from the device answers that the settings do not list the
+   machine.
+3. [**Revoke the key**](#revoke-a-key) as well, so that the name can be used again later
+   without letting the old key in.
+
+Tried with a real Host in a temporary home and the real `system mcp --submit`, without
+SSH, on 2026-12-23. Not tried: such a key over SSH, and the three registrations.
+
 ## Update and go back
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
 
-Before going back to a release without the read-only mode, [revoke the key](#revoke-a-key) of a Coordinator on another device.
+Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
 ```sh
 system update                  # to the head of origin/main
@@ -1137,7 +1229,19 @@ It prints `{ "release", "previous", "restarted" }` and keeps two releases: the
 one `current` names and the one before it, which is what `--to` goes back to
 without a new install. An update switches code only. It never reads or rewrites
 the store, so going back to a release that cannot read what a newer one wrote is
-not made safe by it ([Recovery and releases](recovery-and-releases.md)). A store with a
+not made safe by it ([Recovery and releases](recovery-and-releases.md)).
+
+A release whose `packages/work/src/record.ts` names `storedRecordSchema` reads a
+Work record that holds a field it does not know, and writes the field back with
+the record. From such a release on, a field that a newer release added to a Work
+record does not close the way back to it; a release without that name refuses the
+record. A field added later must be safe to ignore; what an older release may not
+ignore is a new event type. The way back stays closed by an event type or a value
+of a known field that the older release does not know, by a record that lacks a
+field it requires, and by an Artifact record with a field it does not know. The
+rest of this section says what else closes it.
+
+A store with a
 `research` Work of version 8 or later, finished or unfinished, cannot be opened by an older
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
@@ -1158,6 +1262,13 @@ exits 1 and prints
 with the path `unavailable`, `change` or `reason` of an event. The boot trial does not catch it, because
 it uses an empty store.
 
+The same holds for a store with a Work that [another machine submitted](#submit-from-another-device),
+ended or not, and a release without that mode: the path of the event is then
+`submittedFrom`. Taking the name out of the settings does not change the record. A store
+without such a Work opens there, and a `machines` row left in the settings only prints
+`patch: entry "machines" not found`. Both were tried on 2026-12-23 with the release
+before the mode.
+
 - When the update restarts the unit `system-host`, the older release does not
   answer `ready`, so the update goes back to the release the Host ran before and
   exits 1. Stay on that release or a newer one;
@@ -1167,7 +1278,7 @@ it uses an empty store.
   it left, which the update printed as `previous`, and start the Host again.
 
 Nothing converts the store for the older release: go back no further than a
-release that reads the value.
+release that reads what the store holds.
 
 | Case | What the update does |
 | --- | --- |

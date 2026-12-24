@@ -17,7 +17,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, everyWork, operations, workView, type Input, type WorkView } from '@system/api'
 import { canonicalJson } from '@system/artifacts'
-import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
+import { addWorktree, captureTree, git, removeWorktree, resolve, snapshot, type GitTree } from '@system/git'
 import { citationWorkers } from '../../verification/src/index.ts'
 import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundComment } from '../src/publish.ts'
 import { fold, type WorkEvent, type WorkRecord } from '../src/record.ts'
@@ -305,6 +305,7 @@ test('the same request finds its Work instead of admitting another, and one key 
   const later = await submit({ task: taskObject('Sent twice.') })
   assert.deepEqual(later, { ...first, status: 'succeeded', duplicate: true }, 'a finished Work is still found by its request')
   assert.equal(seen.worker.length, 1, 'the Worker ran once')
+  assert.equal('submittedFrom' in work.facts().works.find(({ view }) => view.id === first.work)!.events[0]!, false, 'an earlier release, which refuses a field it does not know, reads the record')
 
   const [one, two] = await Promise.all([submit({ task: taskObject('Raced.'), key: 'race' }), submit({ task: taskObject('Raced.'), key: 'race' })])
   assert.equal(one.work, two.work)
@@ -2579,6 +2580,60 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(github().prs.length, prs)
     assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false)
   })
+  // The Work starts from a commit that the destination does not hold; the Worker's own change is safe.
+  for (const [from, location] of [['one commit', 'changes'], ['a commit that a later one undoes', 'changes'], ['the message of a commit', 'commit message'], ['a merge', 'changes'], ['a commit with a local replacement', 'changes']] as const) await t.test(`refuses a credential in ${from} before the Worker's change`, async t => {
+    const held = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
+    const clean = await change(held, 'clean.txt')
+    let added = await change(held, 'from.txt', location === 'changes' ? credential : 'safe', location === 'commit message' ? credential : 'safe')
+    if (from === 'a commit that a later one undoes') added = await change(added, 'from.txt', 'safe')
+    let ref = added.commit
+    if (from === 'a merge') {
+      const other = await change(held, 'other.txt')
+      const tree = (await change(clean, 'merged.bin', '\0' + credential)).tree
+      ref = (await git(repo, ['commit-tree', tree, '-p', clean.commit, '-p', other.commit, '-m', 'merge'])).trim()
+    }
+    if (from === 'a commit with a local replacement') {
+      await git(repo, ['replace', ref, clean.commit])
+      t.after(() => git(repo, ['replace', '-d', ref]))
+    }
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    const refused = await publication((await work.submit({ workflow: 'development', repository: repo, ref, task: taskObject(`Start from ${from}.`) })).work)
+    assert.equal(refused.publication!.attempts[0]!.outcome, 'failed')
+    assert.match(refused.publication!.attempts[0]!.reason!, new RegExp(`${location}.*other/login.*replace`))
+    assert.equal(JSON.stringify(refused.publication).includes(credential), false)
+    assert.equal(await resolve(remote, `refs/heads/system/${refused.id}`), undefined)
+  })
+  await t.test('does not read a commit again that the destination holds, also one behind a branch that moved there or only behind a tag', async t => {
+    const dev = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
+    const held = await change(dev, 'old.txt', credential, credential)
+    const tagged = await change(dev, 'tagged.txt', credential, credential)
+    await git(repo, ['push', 'origin', `${tagged.commit}:refs/tags/kept`])
+    // Each parent brings the merge a line that only the other parent lacks.
+    const tree = (await change(await change(dev, 'old.txt', credential), 'tagged.txt', credential)).tree
+    const merged = (await git(repo, ['commit-tree', tree, '-p', tagged.commit, '-p', held.commit, '-m', 'merge'])).trim()
+    await git(repo, ['push', 'origin', `${held.commit}:refs/heads/old`])
+    // Only the destination has the new tip of the branch.
+    const tip = (await git(remote, ['commit-tree', held.tree, '-p', held.commit, '-m', 'moved there'])).trim()
+    await git(remote, ['update-ref', 'refs/heads/old', tip])
+    await git(repo, ['tag', '-a', '-m', credential, 'local-note', held.commit])
+    const settings = ['push.followTags', 'fetch.prune', 'fetch.pruneTags']
+    for (const setting of settings) await git(repo, ['config', setting, 'true'])
+    const before = github().prs
+    t.after(async () => {
+      // The tests after this one count the pull requests.
+      setGithub(s => { s.prs = before })
+      for (const setting of settings) await git(repo, ['config', '--unset', setting])
+      await git(repo, ['tag', '-d', 'local-note'])
+      await git(remote, ['update-ref', '-d', 'refs/heads/old'])
+      await git(remote, ['update-ref', '-d', 'refs/tags/kept'])
+    })
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    const published = await publication((await work.submit({ workflow: 'development', repository: repo, ref: merged, task: taskObject('Start from a held commit.') })).work)
+    assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
+    assert.equal(await resolve(remote, 'refs/tags/local-note', 'tree'), undefined, 'the push sends the commits only')
+    assert.equal(await resolve(repo, 'refs/tags/local-note'), held.commit, 'the fetch removes no tag')
+    await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
+  })
   await t.test('refuses a credential of an Account that was removed', async () => {
     const removed = 'made-up-removed-login-value-1234567890'
     const remove = work.registerWorker({ ref: 'removed/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [removed], run: async () => ({ status: 'failed' }) })
@@ -2586,7 +2641,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`, removed) })
     assert.match((await publication((await submit()).work)).publication!.attempts.at(-1)!.reason!, /changes.*removed\/login.*replace/)
   })
-  await t.test('refuses an unreadable candidate diff without retaining git output', async () => {
+  for (const [unreadable, argument, reason] of [['candidate diff', '-p', /diff.*could not be read/], ['list of what the destination holds', 'ls-remote', /destination holds could not be read/]] as const) await t.test(`refuses an unreadable ${unreadable} without retaining git output`, async () => {
     const executable = join(home, 'bin', 'git')
     const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
     const checks = behave.check
@@ -2596,7 +2651,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
       writeFileSync(executable, `#!${process.execPath}
 import { spawnSync } from 'node:child_process'
 const args = process.argv.slice(2)
-if (args.includes('diff')) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
+if (args.includes(${JSON.stringify(argument)})) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
 const result = spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit' })
 process.exit(result.status ?? 1)
 `, { mode: 0o755 })
@@ -2606,7 +2661,7 @@ process.exit(result.status ?? 1)
       const refused = await publication((await submit()).work)
       for (const view of [refused, await work.publish(refused.id)]) {
         assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
-        assert.match(view.publication!.attempts.at(-1)!.reason!, /diff.*could not be read/)
+        assert.match(view.publication!.attempts.at(-1)!.reason!, reason)
         assert.equal(JSON.stringify(work.show(view.id)).includes(credential), false)
         assert.equal(await resolve(remote, `refs/heads/system/${view.id}`), undefined)
       }
@@ -2872,6 +2927,7 @@ process.exit(result.status ?? 1)
   await t.test('publishes a candidate that only removes a login value', async () => {
     loginValues = [credential, 'Task']
     const base = await change(view.base!, 'login.txt', `${credential}\n`)
+    await git(repo, ['push', 'origin', `${base.commit}:refs/heads/login`])
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'login.txt', '') })
     behave.check = async request => passing(request)
     const published = await publication((await submit({ ref: base.commit })).work)
@@ -2929,7 +2985,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   const shape = workflows.review!
   assert.deepEqual(shape.steps.map(({ id, kind, capability, produces, repository }: any) => ({ id, kind, capability, produces, repository })), [{ id: 'review', kind: 'worker', capability: 'review.finding', produces: 'text', repository: 'read' }])
   const asked = (shape.steps[0] as { instructions: string }).instructions
-  for (const part of [/Read the Task, then the change, then the reports/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /Run things for real/, /break the code/, /what it printed/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /published on the pull request/, /path in the repository/, /nothing of the Memory/, /Do not push, comment or open/, /last line[^]*`Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`/, /`credentials`[^]*`permissions`[^]*`check`[^]*`dependency`[^]*`none`/]) assert.match(asked, part)
+  for (const part of [/Read the Task, then the change, then the reports/, /Leave out only what a merge of the base branch brought in without a conflict: a line resolved or edited in the merge is read/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /Run things for real/, /break the code/, /what it printed/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /published on the pull request/, /path in the repository/, /nothing of the Memory/, /Do not push, comment or open/, /last line[^]*`Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`/, /`credentials`[^]*`permissions`[^]*`check`[^]*`dependency`[^]*`none`/]) assert.match(asked, part)
 
   // A pull request the Host recorded, written by fake/1; a human then pushes one more commit to its branch.
   const original = await publication((await submit({ task: { ...taskObject('Make the change under review.'), context: 'Context of the reviewed Work.' } })).work)
@@ -3120,7 +3176,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.deepEqual(written.steps[0]!.attempts.map(attempt => [attempt.worker, attempt.change !== undefined]), [['cut/1', true], ['first/1', false]])
   cutWriter()
   firstWriter()
-  const secondWriter = registerWorker('second/1', both)
+  let secondWriter = registerWorker('second/1', both)
   behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'second.txt'), report: { ...report, criteria: [{ id: 'fix-it', status: 'met', evidence: 'fixed.txt:1' }] } })
   const repairTask = { title: 'Repair it.', goal: 'Repair what the review found.', acceptance: [{ id: 'fix-it', requirement: 'Fix what the review found.' }], repairs: written.id }
   const repaired = await publication((await work.submit({ workflow: 'development', repository: repo, task: repairTask })).work)
@@ -3144,6 +3200,42 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.ok(!order.includes(-1))
   reader()
   cutAgain()
+
+  // A repair goes back to the login that changed the pull request last, before one that runs as little and was used longer ago.
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'fix-it', status: 'met', evidence: 'fixed.txt:1' }] } })
+  const repairAgain = async (title: string, tier?: 'economy') => {
+    const view = await publication((await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, title }, ...(tier ? { tier } : {}) })).work)
+    return [view, seen.worker.findLast(r => r.work === view.id)!.continues] as const
+  }
+  const [back, carried] = await repairAgain('Repair it again.')
+  assert.equal(back.steps[0]!.attempts[0]!.worker, 'second/1')
+  assert.deepEqual(carried, { attempt: repaired.steps[0]!.attempts[0]!.id, commit: repaired.candidate!.commit }, 'it goes on from the last change, not from the first')
+  assert.equal(seen.worker.find(r => r.work === repaired.id)!.continues, undefined, 'another login has nothing to go on from')
+  secondWriter()
+  secondWriter = registerWorker('second/1', [...both, 'tier.economy'])
+  const [cheap, otherModel] = await repairAgain('Repair it at another tier.', 'economy')
+  assert.deepEqual([cheap.steps[0]!.attempts[0]!.worker, otherModel], ['second/1', undefined], 'another tier reads the session anew')
+  const [warm, fresh] = await repairAgain('Repair it after the tier.')
+  assert.deepEqual([warm.steps[0]!.attempts[0]!.worker, fresh], ['second/1', undefined])
+  // Somebody else pushes while the first login repairs, so its change never reaches the pull request.
+  secondWriter()
+  const repairs = behave.worker
+  behave.worker = async (request, ref) => {
+    const human = await change(request.base!, 'human-late.txt')
+    await git(repo, ['push', 'origin', `${human.commit}:system/${written.id}`])
+    return repairs(request, ref)
+  }
+  const [unlanded] = await repairAgain('Repair a branch that moves.')
+  behave.worker = repairs
+  secondWriter = registerWorker('second/1', both)
+  assert.deepEqual([unlanded.steps[0]!.attempts[0]!.worker, unlanded.status, unlanded.publication!.attempts.at(-1)!.outcome], ['first/1', 'succeeded', 'failed'])
+  const [landed, from] = await repairAgain('Repair the moved branch.')
+  assert.deepEqual([landed.steps[0]!.attempts[0]!.worker, from?.commit], ['second/1', warm.candidate!.commit], 'only a change that is on the pull request counts')
+  const hour = Date.now() + 60 * 60_000
+  const clock = t.mock.method(Date, 'now', () => hour)
+  const [late, cold] = await repairAgain('Repair it an hour later.')
+  clock.mock.restore()
+  assert.deepEqual([late.steps[0]!.attempts[0]!.worker, cold], ['second/1', undefined], 'after an hour the session costs more than reading again')
 
   // An Account that is recorded to have left nothing of the change may review it. Any other ending of its Attempt bars it.
   behave.worker = async request => request.attempt.endsWith('.1')

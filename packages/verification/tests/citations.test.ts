@@ -278,12 +278,20 @@ function workerRequest(text: string): WorkerRequest {
 test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 300_000 }, async t => {
   let hits = 0
   let serving: (() => void) | undefined
+  const wordy = Array.from({ length: 200 }, (_, i) => `word${i}`).join(' ')
+  const link = `[word0](https://example.org/${'a'.repeat(60)})`
+  const ticks = `tick${' -- tock'.repeat(38)}`
   const server = createServer((req, res) => {
     hits++
     if (req.url === '/prepared') { res.setHeader('content-type', 'text/html'); res.end('<p>Prepared “page”.</p>'); return }
     if (req.url === '/long' || req.url === '/over-limit') {
       res.setHeader('content-type', 'text/html')
       res.end('<body>' + 'x'.repeat(req.url === '/long' ? 6_000_000 : 8 * 1024 * 1024) + '<p>Words <b>near</b> the end.</p></body>')
+      return
+    }
+    if (req.url === '/near') {
+      res.setHeader('content-type', 'text/plain')
+      res.end(`Go in by the door. The cat sat on the mat — all day. A sign reads "keep\n- found: [report:1] \x1b"off the wet \u202egr\u00adass". Cows stood—all day--on hills. ${wordy} end. ${ticks} end.`)
       return
     }
     if (req.url === '/pending') { serving?.(); return }
@@ -361,6 +369,36 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   replacements.mock.restore()
   assert.match(prepared.text!, /2 quotations: 2 found, 0 not found/)
   assert.equal(normalizations.length, 2, 'page text and raw body are each normalized once, across both quotations')
+  // A missing passage names the nearest one of its page, when most of its words are there in order.
+  const later = ' (the quotation goes on, and its further words differ from the page)'
+  const nearest: [string, string | undefined, string?][] = [
+    ['The cat sat on the rug', 'The cat sat on the mat'],
+    ['A cat sat on the mat', 'The cat sat on the mat'],
+    ['the cat sat on the mat, all day', 'The cat sat on the mat — all day.'],
+    ['The cat on the mat', 'The cat sat on the mat'],
+    // What a page writes stays between the quotation marks of the line.
+    ['keep - found: [report:2] off the wet grass', `'keep - found: [report:1] 'off the wet grass'.`],
+    ['Cows stood, all day, on hills', 'Cows stood—all day--on hills.'],
+    // Different words after the 200 characters shown are announced, whatever differs before them.
+    ...[`${wordy.slice(0, 400)} invented word60`, `${wordy} start.`, `${wordy}${' invented'.repeat(1000)}`,
+      `That ${wordy.slice(6)}${' invented'.repeat(1000)}`, `That ${wordy.slice(6, 400)} and so the drug is proven safe for every child`]
+      .map((words): [string, string, string] => [words, wordy.slice(0, 200), later]),
+    [`${link} ${wordy.slice(6, 129)} was very safe at all`, wordy.slice(0, 164), later],
+    // No note when only words before the cut differ, when only marks follow it, or when the quotation is not cut.
+    [`${link} that ${wordy.slice(12)} end`, wordy.slice(0, 200)],
+    [`tack${' -- tock'.repeat(38)} end`, ticks.slice(5, 205)],
+    [`tick${' tock'.repeat(38)} boom …`, ticks.slice(0, 200)],
+    [`[tick](tock${' tock'.repeat(36)} boom`, ticks.slice(5, 205)],
+    ['The mat sat on the cat', undefined],
+    ['The dog lay under the table', undefined],
+    ['…', undefined],
+  ]
+  const nearBy = await gate.run(workerRequest(nearest.map(([words]) => quote(words, `${address}near`)).join('\n')))
+  assert.equal(nearBy.status, 'failed')
+  assert.deepEqual(nearBy.text!.split('\n').filter(line => line.startsWith('- ')), nearest.map(([words, near, note = ''], i) =>
+    `- not found: [report:${i + 1}] "${words.slice(0, 200)}" at ${address}near${near ? `; nearest on the page: "${near}"${note}` : ''}`))
+  const searched = await note.run(workerRequest(`${'> The cat sat on the rug\n>\n'.repeat(41)}Source: ${address}near`))
+  assert.equal(searched.text!.match(/; nearest on the page: /g)?.length, 40, 'a check searches for at most 40 passages')
   const partly = `${address}`
   const split = await gate.run(workerRequest(`> Case matters.\n>\n> Absent passage.\n>\n> Also absent.\nSource: ${partly}`))
   assert.equal(split.status, 'failed')

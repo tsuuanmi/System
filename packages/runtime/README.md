@@ -49,7 +49,8 @@ stopped midway, that its files may be half written or wrong, that `git diff <bas
 shows them, and that this Worker is responsible for the whole result and every
 criterion; it names no provider or Account. When the kept commit cannot be checked
 out, the Attempt starts from the base and its prompt says nothing of earlier files.
-No session of a CLI is continued.
+A session of a CLI is continued only by a repair
+that goes back to the login that wrote the change ([Going on in a session](#going-on-in-a-session)).
 
 A **cancelled** change Attempt, stopped because the Host stops, keeps what it had
 written too. No process that carries its mark may be left before the files are read.
@@ -95,8 +96,11 @@ invalid; the controller checks whether it is blank or too large. A `blocked`
 result fails with its reason. The Account, environment, sandbox, usage, Quota
 reading, log and stored prompt are carried as for a change step; Claude Code's
 sandbox settings have git guards for a text step only when it has a `base`.
-Each result carries `model`, the model passed to the CLI (`--model`, `-m`), and
-absent when the CLI chose its own; the Attempt's record holds it. Cancel, time limit and turn
+Each result carries `model`, the model the Attempt ran, and the Attempt's record holds
+it. Claude Code names it in the `init` event of its stream, so an alias passed with
+`--model`, such as `sonnet`, is recorded as the exact name it stood for. Where no `init`
+event names a model, also because the kept output lost it, and for Codex, `model` is what
+was passed (`--model`, `-m`), and absent when the CLI chose its own. Cancel, time limit and turn
 failure have the same order, and the Attempt directory is removed the same way.
 
 ### When a directory cannot be removed
@@ -233,6 +237,29 @@ operator's own login is not asked.
 The Claude Code Worker's `secrets()` resolves its Account's `tokenRef` at each call
 for the [publication check](../work/README.md#how-a-work-moves). It returns no values
 without Accounts or when the credential cannot be read, and never throws.
+
+### Going on in a session
+
+The Claude Code Worker names the CLI's session of each Attempt by a hash of the Attempt's
+ID (`--session-id`), so a later Attempt finds it without a record of it. When a repair names the Attempt it
+[goes on from](../work/README.md#repairs-and-publication-safety), and the Account's `configDir`
+still holds that session, the CLI is run with `--resume` and `--fork-session`: the Worker
+has what it read and decided before, and the earlier session stays as it was. The new
+worktree has another path; the prompt says so, names the commit the Worker left, and asks
+it to check each finding before it acts on it. The sandbox and the settings are those of any Attempt.
+
+The results of such a run include what the session used before. The Worker takes that off,
+by the last `cost-state` line of the kept session, so `usage` is of this Attempt alone.
+Without the session or that line it starts a session of its own, from the Task. It does so
+in the same Attempt when the CLI answers that it cannot go on in the session
+(`startup_failure_reason`: `resume_target_not_found`), before any model was asked; the log
+tells of it. A run that fails in the session for another reason fails the Attempt, as any run does.
+
+Seen with the CLI 2.1.354 in the sandbox, 2026-12-23: four real repairs done again from the sessions of their writers,
+which held 54,000 to 115,000 tokens, less than an hour after the last read. They cost 0.29, 0.20, 0.40 and 0.44 USD, against 0.39, 0.25, 0.47 and 0.58
+when another session did them from the Task, and met every criterion. Reading such a session again after the hour cost 0.22 to 0.40 USD by itself.
+
+The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task.
 
 ## Confinement
 

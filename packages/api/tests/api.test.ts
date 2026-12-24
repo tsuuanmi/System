@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, operationNames, operations, perform, type Handlers, type Result } from '../src/index.ts'
 import { call, request, serve, socketPath } from '../src/socket.ts'
@@ -96,6 +96,16 @@ test('a call reaches its handler with the defaults filled in, and the result com
   assert.deepEqual(receipt, { work: 'work:1', status: 'running', base, key: 'derived', duplicate: false })
   assert.deepEqual(seen, [{ repository: '/repo', task: { title: 'Do it', goal: 'do it' }, workflow: 'development' }])
   assert.deepEqual(await call(path, 'work.show', { work: 'work:1' }), view)
+
+  // The name of a machine travels beside the parameters. One that is no text is refused, never taken for none.
+  const asked: unknown[] = []
+  const machines = join(mkdtempSync(join(tmpdir(), 'system-api-')), 'host.sock')
+  const served = await serve(machines, async (name, params, _signal, machine) => void asked.push([name, params, machine]))
+  t.after(async () => { await served.close(); rmSync(dirname(machines), { recursive: true, force: true }) })
+  await request(machines, 'status', { hours: 1 }, undefined, 'laptop')
+  await request(machines, 'status', { hours: 1 })
+  for (const machine of [null, 5, ['laptop']]) assert.deepEqual(await send(machines, JSON.stringify({ id: 1, method: 'status', machine })), { jsonrpc: '2.0', id: 1, error: { code: -32600, message: 'the machine of a request is a text' } })
+  assert.deepEqual(asked, [['status', { hours: 1 }, 'laptop'], ['status', { hours: 1 }, undefined]])
 })
 
 test('prose submission and views carry text Artifacts without repository fields', async (t) => {

@@ -82,6 +82,22 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 | 4 | The Work being waited for failed. |
 | 5 | The limit of a wait passed while the Work still ran. |
 
+### A session on another machine
+
+A request can name the machine it is made for, beside its method and parameters. The
+[submit mode](../mcp/README.md#submit-mode) of the MCP server sends that name; no
+parameter does. For such a request the Host:
+
+- answers only while [its settings](../host/README.md#other-machines) list the name, read
+  at each request;
+- allows `machineOperations`: every operation that changes nothing except `account.list`,
+  and `work.submit`, `todo.add` and `todo.change`;
+- admits a Work only [for an item of the work list and within a limit](../work/README.md#works-from-another-machine).
+
+Anything else is `refused` with the reason. `submittedFrom` in `work.show`, and in
+`running` and `ended.latest` of `status`, is the machine a Work came from; a Work of the
+Host's own machine has none.
+
 ### Lists in pages
 
 `work.list` gives at most `limit` Works (50 without one, at most 200), newest
@@ -209,7 +225,7 @@ those of the file. They submit, stop and publish no Work.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
-| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
+| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A request made for [another machine](#a-session-on-another-machine) has its name in the field `machine`; one that is no text is refused. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 In code an error is an `ApiError` with one of the [codes](#errors); the transport
 raises `not_connected` and `not_answering`.

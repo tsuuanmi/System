@@ -36,7 +36,8 @@ head that was read. Each further line is one reason.
 ## What it reads
 
 **From GitHub**, with `gh api`: the pull request, the tip of `dev`, the check runs and
-commit statuses of the head, and its review threads. **From git**: it fetches the head and
+commit statuses of the head, its review threads and, when the head does not hold the
+newest `dev`, the [log of the job `check`](https://docs.github.com/en/rest/actions/workflow-jobs#download-job-logs-for-a-workflow-run). **From git**: it fetches the head and
 `dev` from `origin` into a temporary directory and reads the change from the merge base.
 **From the Host**: the `review` Works of the pull request that succeeded or still run, each
 with the head it reads, its Worker and its text. A comment on the pull request is not read.
@@ -48,21 +49,49 @@ with the head it reads, its Worker and its text. A comment on the pull request i
   there and every commit status. A check other than `check` that was skipped did not run.
   Of several runs of one name on the head only the newest counts, the one with the highest
   ID, whichever way it or an older one ended.
-- The head holds the newest `dev`.
+- The run of `check` covers the [join with `dev`](#the-commit-of-dev-that-check-tested):
+  the head holds the newest `dev`, or `dev` has since the tested commit changed no package
+  (`packages/<name>/`) that the pull request changes too, nor what all packages share: the
+  root `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`,
+  `scripts/` and `.github/`. The reason line names the tested commit, and each package and
+  file that made the run out of date.
 - No review thread is open.
 - No `review` Work of the head is still running.
 - A `review` Work read the head and its text ends with the fixed line that the
   [Workflow](../work/README.md#review) asks for, bare or in one pair of backticks, naming
   no important finding. No review of
-  the head names one. With more than 200 lines added or deleted outside tests
+  the head names one. A fault older than the change is not in that number
+  ([what the reviewer counts](../work/README.md#review)); one that the line does count gives
+  `not-yet` also when the Coordinator finds it older than the change, and the Coordinator
+  decides there, by step 6. With more than 200 lines added or deleted outside tests
   (`packages/*/tests/` and `*.test.ts`) and documents (`*.md`), two such reviews by Workers
   of two providers.
 
 A review of an earlier commit counts as one of the head when every later commit is a merge
 of `dev` whose tree is exactly what `git merge-tree` gives for its two parents. A merge
-that needed a conflict solved or was changed by hand, and any other commit, ends that.
-Step 6 of the skill names a review of the exact head, which such a review is not: the `met:`
-line names the review Work, and `system work show` gives the head it read.
+that needed a conflict solved or was edited by hand, and any other commit, ends that. The
+`met:` line names the review Work, and `system work show` gives the head it read.
+
+### The commit of `dev` that `check` tested
+
+A run of a pull request tests GitHub's
+[merge of the head into the base](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)
+as it was then. `actions/checkout` writes it to the log of the job as the line
+`<time>Z HEAD is now at <commit> Merge <head> into <base>`, and the command takes `<base>`
+from that line of the newest run of `check`. It reads only the checkout's part of the log,
+which begins with the first `##[group]Run actions/checkout@<version>` and ends before the next
+`##[group]Run `, where the next step begins; other groups between them are the checkout's own.
+The checkout runs before any code of the repository, so no test or script can write the line
+there. So the command reads the commit the run had, not one guessed from a time, also when a
+finished run was run again. It cannot be told, and the answer is `not-yet` with that reason,
+when the log cannot be read (GitHub removes old logs), has no such part, has no such line in
+it, names another head, or names a base that is not a commit of `dev`. A head that holds the
+newest `dev` needs no log.
+
+A real log holds terminal escape sequences, and `gh` 2.102.0, with which this was seen,
+refuses to print it without `--allow-escape-sequences`, also into a pipe. The command passes
+that flag for the log alone. With a `gh` that does not know the flag the log cannot be read,
+and the reason holds the message of `gh`.
 
 `ask` is answered when the evidence is there and any of these holds:
 
@@ -93,7 +122,7 @@ or between comments counts with the declaration before it.
 
 | Holds | Whole files | Parts |
 | --- | --- | --- |
-| CI, the Check or the code that runs or contains it | `.github/`, `scripts/`, `package.json`, `tsconfig.json`, `.nvmrc`, `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts` and `src/contain.ts`, `packages/work/src/processes.ts`, `packages/work/workflows/development.yml` | `.agents/project.md`: Commands. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`. `packages/work/src/record.ts`, which holds the recorded Verdict and the logins barred from a review: `checkSchema`, `admitted`, `laterEvent`, `recordSchema`, `fold`, `dropped`, `nextMoves`, `nextMove` |
+| CI, the Check or the code that runs or contains it | `.github/`, `scripts/`, `package.json`, `tsconfig.json`, `.nvmrc`, `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts` and `src/contain.ts`, `packages/work/src/processes.ts`, `packages/work/workflows/development.yml` | `.agents/project.md`: Commands. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`. `packages/work/src/record.ts`, which holds the recorded Verdict and the logins barred from a review: `checkSchema`, `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`, `dropped`, `nextMoves`, `nextMove` |
 | Logins or credentials | `packages/runtime/src/claude-code.ts` and `codex.ts`; in `packages/website/src/`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts`; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/runtime/src/index.ts`: `spawn`, `KEEP`, `workerEnv`. `packages/website/src/providers/gemini/protocol.ts`: `ORIGIN`, `endpoints`. `packages/work/src/publish.ts`: `publicationGuard` |
 | Permissions | `.claude/`, `packages/host/cordis.yml` | `docs/decisions/ADR-0009-development-phase.md`: Decision. `packages/runtime/src/index.ts`: `GIT_SSH_REFUSAL` and what the sandbox hides or lets a Worker write, `hostHomes`, `SOCKET_DIRECTORIES`, `within`, `resolved`, `resolveWritable`, `listeningDirectories` |
 | The merge rule, and what keeps a reviewer independent | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1, 2 and 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: sections 5 and 7. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `admitReview` |
@@ -116,7 +145,9 @@ or between comments counts with the declaration before it.
 - Whether an important finding is disputed, which goes to the operator: only a new head or
   review closes it here.
 - A check that GitHub does not list yet, and who reported a check or status. It takes the
-  success of `check` on a head that holds the newest `dev` as the Check of the two joined.
+  success of `check` as the Check of the join it tested.
+- Whether a change of `dev` to another package breaks the pull request: step 6 lets the run
+  cover it, and the run of `check` on `dev` after the merge shows it.
 - A comment outside a review thread, and whether the pull request is a draft.
 - Anything that changes after it answers: it is about the head and the `dev` it read.
 
@@ -126,5 +157,6 @@ or between comments counts with the declaration before it.
 and parts of the table are read from the repository, so a part that is renamed there fails the
 test until the list follows. For each answer, each kind of missing evidence and a change read
 from git, it runs the real entry as a child process in a checkout of a bare git repository,
-with a stand-in Host on a real socket and a stand-in `gh` that refuses a write. No test calls
+with a stand-in Host on a real socket and a stand-in `gh` that refuses a write and gives the
+job logs. No test calls
 GitHub.

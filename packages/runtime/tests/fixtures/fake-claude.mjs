@@ -3,9 +3,11 @@
  * Stands in for the `claude` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
  * `mode` is what to do (edit, write, text, noop, blocked, exit3, hang, quota, signedout, nostructured), `quotaTokens` the logins that are out
  * of quota whatever the mode, `hangTokens` the logins that hang, `out` a file to write what the CLI saw
- * (argv, environment, prompt, working directory, the settings file it was given), `until` a file the mode `write` waits for, for five minutes at most.
+ * (argv, environment, prompt, working directory, the settings file it was given), `model` the model the init event names, `until` a file the mode `write` waits for, for five minutes at most.
  * `pids` is a file written once the CLI hangs; its name is on the command line of the process the CLI started. `run` is a
  * command run before the mode, whose exit status goes to the file `ran`.
+ * `modelUsages` gives the mode `noop` one result for each, with that `modelUsage`.
+ * `refuseResume` makes it refuse to go on in a session.
  * It prints stream-json events like the real CLI, ending with a `result` event.
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -43,7 +45,13 @@ if (plan.out) {
   const envFile = process.env.CLAUDE_ENV_FILE ? readFileSync(process.env.CLAUDE_ENV_FILE, 'utf8') : undefined
   writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, prompt, cwd: process.cwd(), entries: readdirSync('.'), git: spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status === 0, settings, envFile }))
 }
-say({ type: 'system', subtype: 'init', mcp_servers: [], plugins: [], tools: ['Bash'] })
+if (plan.refuseResume && argv.includes('--resume')) {
+  // What CLI 2.1.354 printed for a session it does not keep (run 2026-12-23).
+  say({ type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 0, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 }, modelUsage: {}, errors: ['No conversation found'], startup_failure_reason: 'resume_target_not_found' })
+  process.exit(1)
+}
+// `model` is the model the real CLI announces in the init event; without it the event names none.
+say({ type: 'system', subtype: 'init', model: plan.model, mcp_servers: [], plugins: [], tools: ['Bash'] })
 // `rate` is the `rate_limit_info` of the line the real CLI prints in every run.
 // `rates` is the same by token, so two Accounts can report different shares used.
 const rate = plan.rates?.[process.env.CLAUDE_CODE_OAUTH_TOKEN] ?? plan.rate
@@ -97,7 +105,7 @@ switch (mode) {
     result({ structured_output: { status: 'done', reason: `wrote ${Object.keys(plan.files).join(', ')}` } })
     break
   case 'noop':
-    result({ structured_output: { status: plan.status ?? 'done', reason: 'nothing to change' } })
+    for (const modelUsage of plan.modelUsages ?? [undefined]) result({ structured_output: { status: plan.status ?? 'done', reason: 'nothing to change' }, modelUsage })
     break
   case 'blocked':
     writeFileSync('half.txt', 'half done\n')

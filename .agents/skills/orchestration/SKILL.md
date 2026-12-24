@@ -67,6 +67,9 @@ writes another section of it.
 
 ## 3. Write the Task and submit once
 
+A wish in the operator's own words goes through the
+[`intent`](../../../packages/mcp/skills/intent/SKILL.md) skill, which asks only what they
+alone can decide and compares the Task with their words before it is submitted.
 Follow [Write a Task](../../../docs/operations/work-and-clients.md#write-a-task) and
 [Submit once](../../../docs/operations/work-and-clients.md#submit-once). Read the
 Task as the Worker will: it has the Task, the Memory and its checkout, and a website
@@ -125,7 +128,10 @@ the operator afterwards, with the link. The conditions are:
   too, nor to what all packages share (the root `package.json`, `pnpm-lock.yaml`,
   `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`, `scripts/`, `.github/`). Otherwise
   CI runs again first: closing and reopening the pull request does that without a new
-  head. Running a finished run again does not: it
+  head. The run can still get the merge that GitHub made before `dev` moved, so read
+  [which commit it tested](../../../packages/gate/README.md#the-commit-of-dev-that-check-tested)
+  and reopen once more when it is the old one. Running a finished run again does not
+  help: it
   [tests the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
   the old join;
 - it has an [independent review](#5-prove-the-result) of that exact head: a `review`
@@ -133,7 +139,8 @@ the operator afterwards, with the link. The conditions are:
   more than 200 lines added or deleted outside tests and documents needs two such
   reviews of its exact head, by Accounts of two providers. A review of an earlier
   commit counts for the head when only merges of `dev` came after it that git makes
-  without a conflict ([gate](../../../packages/gate/README.md#what-it-reads));
+  without a conflict and that nobody edited
+  ([gate](../../../packages/gate/README.md#what-it-reads));
 - no review that counts for the head names an important finding. A repair and a new
   review close one, never the Coordinator's own answer; a disputed one goes to the
   operator. A fault that the review lists as older than the change and not made worse
@@ -141,13 +148,19 @@ the operator afterwards, with the link. The conditions are:
   that count differ on that, it is an important finding;
 - it touches nothing that is always asked.
 
+When more than one ready pull request changes the same package, keep one order for
+them in the project's `HANDOFF.md`, under `## Merge order`: smallest first, unless one
+waits for another. Only the first in line joins `dev` or runs CI again; the next
+starts when it is merged or taken out of the line. Pull requests that share no
+package need no order.
+
 After each merge, read the run of `check` on `dev`. While it still goes, merge only a
-pull request that changes other packages than the merges it has not yet proven; a
-release waits for the last run. While it is red, merge nothing but its repair or
-revert, and release nothing. When it is red because two pull requests that were each
-green do not work together, even once, tell the operator and write in the project's
-`coordinator.md` that from then on CI tests the join with the newest `dev` before every
-merge.
+pull request that changes other packages than the merges it has not yet proven and
+nothing that all packages share; a release waits for the last run. While it is red,
+merge nothing but its repair or revert, and release nothing. When it is red because
+two pull requests that were each green do not work together, even once, tell the
+operator and write in the project's `coordinator.md` that from then on CI tests the
+join with the newest `dev` before every merge.
 
 Always asked, whatever the size:
 

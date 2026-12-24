@@ -81,6 +81,8 @@ const admitted = z
     source: gitTree.optional(),
     base: gitTree.optional(),
     project: z.string().optional(),
+    /** The other machine a session submitted it from. Never written for the Host's own: a release that does not know the field refuses the record. */
+    submittedFrom: z.string().optional(),
     /** The Artifact holding the instructions. */
     task: id,
     /** The Artifact holding the Project's Memory as it was at admission; absent when the Project had none. */
@@ -163,6 +165,29 @@ export type WorkEvent = Admitted | z.infer<typeof laterEvent>
 export const recordSchema = z.object({ id, events: z.tuple([admitted]).rest(laterEvent) }).strict()
 export type WorkRecord = z.infer<typeof recordSchema>
 
+/**
+ * A stored record as this release reads it: without the fields that no schema names, which a newer release may add to any
+ * object of it. All else that does not fit is left for the schema to refuse.
+ */
+function known(record: WorkRecord): WorkRecord {
+  const unknown = recordSchema.safeParse(record).error?.issues.filter((issue) => issue.code === 'unrecognized_keys') ?? []
+  if (unknown.length === 0) return record
+  const copy = structuredClone(record)
+  for (const { path, keys } of unknown) {
+    const object = path.reduce<any>((within, part) => within[part], copy)
+    for (const key of keys) delete object[key]
+  }
+  return copy
+}
+
+/**
+ * The check of a record as the store reads it. It hands on the record as it was written, unknown fields included, so the
+ * next write of it keeps them. What a Host writes is checked by `recordSchema` and `laterEvent`, which take none.
+ */
+export const storedRecordSchema = z.custom<WorkRecord>().superRefine((record, ctx) => {
+  for (const issue of recordSchema.safeParse(known(record)).error?.issues ?? []) ctx.addIssue({ ...issue })
+})
+
 type StepView = WorkView['steps'][number]
 type AttemptView = StepView['attempts'][number]
 
@@ -181,7 +206,9 @@ const keptBy = (step: StepView): string | undefined => step.attempts.findLast((a
 const short = (commit: string) => commit.slice(0, 12)
 
 /** Read the state of a Work off its events. */
-export function fold(record: WorkRecord): WorkState {
+export function fold(stored: WorkRecord): WorkState {
+  // The view and the admission go on to clients and into new records, which take no unknown field.
+  const record = known(stored)
   const [first, ...later] = record.events
   const steps: StepView[] = first.workflow.steps.map((step) => ({ id: step.id, kind: step.kind, state: 'pending', attempts: [] }))
   const view: WorkView = {
@@ -191,6 +218,7 @@ export function fold(record: WorkRecord): WorkState {
     ...(first.repository === undefined ? {} : { repository: first.repository, base: first.base }),
     ...(first.source === undefined ? {} : { source: first.source }),
     ...(first.project === undefined ? {} : { project: first.project }),
+    ...(first.submittedFrom === undefined ? {} : { submittedFrom: first.submittedFrom }),
     task: first.task,
     ...(first.repair ? { repairs: first.repair.work } : {}),
     ...(first.replay === undefined ? {} : { replay: first.replay }),
