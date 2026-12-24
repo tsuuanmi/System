@@ -2,8 +2,8 @@
 id: ADR-0010
 type: decision
 status: accepted
-date: 2026-12-20
-summary: "The Task is the unit of work: a structured request the Host checks when it is submitted. A Work that changed a repository has one pull request, which is its record, the place it is reviewed and what a Coordinator merges. A research round is one pull request that the Host posts each research result on."
+date: 2026-12-24
+summary: "The Task is the unit of work: a structured request the Host checks when it is submitted. A Work that changed a repository has one pull request, which is its record, the place it is reviewed and what is merged. A research round is one pull request that the Host posts each research result on."
 supersedes: [ADR-0007]
 related: [requirements/philosophy, operations/work-and-clients, ADR-0002, ADR-0003, ADR-0005, ADR-0009]
 ---
@@ -132,14 +132,20 @@ approved workspace. The Host records the version of the schema itself.
   [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) names. The
   reviewer, not the Coordinator, says whether a fault is older than the change and not
   made worse by it. The Host does not read comments.
-- **A Coordinator merges, and the Host never does.** GitHub protects `dev`: the
+- **A Coordinator merges, or a command on the Operator's Approval; the Host never
+  does.** The [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved)
+  merges only the head the Operator approved, after it has read the pull request,
+  the [gate's](../../packages/gate/README.md) answer and the run of `check` on `dev`
+  again. It never merges what the gate answers `not-yet`. The dashboard's button
+  that is to call it is not there yet. GitHub protects `dev`: the
   check named `check` must pass, every conversation must be resolved, and the rule
   holds for administrators too. So an open comment of any reader holds the merge.
   CI tests the join with `dev`, not the Coordinator.
 - **Three records stay distinct.** The Check Verdict is the Host's evidence for
   the exact candidate. The required check is GitHub's gate on the merge. The merge
-  is the Coordinator's acceptance on the operator's behalf: a Work counts as
-  accepted when its pull request is merged into `dev`. None of them is a Verifier
+  is the Coordinator's acceptance on the operator's behalf, or through the command
+  the operator's own: a Work counts as accepted when its pull request is merged into
+  `dev`. None of them is a Verifier
   Verdict ([ADR-0009](ADR-0009-development-phase.md)).
 
 ### What is counted
@@ -153,7 +159,8 @@ per pull request. A Work without a pull request is counted from its own record.
 
 The role that writes Tasks, submits Works, reads their results, reviews and merges
 is the Coordinator ([glossary](../../GLOSSARY.md),
-[ADR-0003](ADR-0003-host-and-caller.md)). A Worker is not one: it has none of
+[ADR-0003](ADR-0003-host-and-caller.md)). The one step the Operator can also take
+without it is a merge, through the [command](#review-and-merge) above. A Worker is not one: it has none of
 System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Alternatives
@@ -227,6 +234,9 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-24: a command of `ui` merges a pull request that the operator approved, at exactly
+  the head they saw, so that an approval needs no chat with a Coordinator. The Coordinator's
+  rule for merging is unchanged, and the Host still merges nothing.
 - 2026-12-23: the body of a pull request puts what changes, the criteria and the Verdict before the rest,
   which is folded, so that a reader sees the result first.
 - 2026-12-23: the Host changes the work list in the notes on a Coordinator's call, so

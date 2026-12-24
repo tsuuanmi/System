@@ -151,9 +151,10 @@ async function muse(t: TestContext, answer: Answer): Promise<Subject> {
   const log = join(dir, 'calls.jsonl')
   const calls = (): { command: string; home?: string }[] => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   t.after(() => {
-    // A killed Host does not remove the private home of its turn.
-    for (const { home } of calls()) if (home) rmSync(home, { recursive: true, force: true })
+    const left = calls().flatMap(({ home }) => home && existsSync(home) ? [home] : [])
+    for (const home of left) rmSync(home, { recursive: true, force: true })
     rmSync(dir, { recursive: true, force: true })
+    assert.deepEqual(left, [], 'no private home is left, also of a Host that was killed')
   })
   const command = join(dir, 'muse-cli')
   // muse-cli is a Python script. It hands its arguments to the stand-in on the command line and, after an empty command
@@ -189,6 +190,27 @@ const rows: Record<string, (t: TestContext, answer: Answer) => Promise<Subject>>
 }
 
 for (const [row, make] of Object.entries(rows)) workerContract(row, { produces: ['text'], make })
+
+for (const [row, site] of [...Object.entries(websites), ['muse-website', { workers: museWorkers, account: { ref: 'muse-website/1', cookiesRef: 'COOKIES', command: '/nonexistent' }, credential: 'hatch_sess=contract-muse-session-0123456789' }]] as [string, Pick<Website, 'workers' | 'account' | 'credential'>][]) {
+  test(`${row}: a stored credential with a character that no header can hold is signed-out, without a request or the value`, async () => {
+    for (const [odd, unavailable] of [['…', 'signed-out'], ['\n', 'signed-out'], ['\0', 'signed-out'], ['\x7f', 'signed-out'], ['é\t', 'overloaded']] as const) {
+      let requests = 0
+      const credential = site.credential.replace('contract', `contract${odd}`)
+      assert.notEqual(credential, site.credential)
+      const [worker] = site.workers({ accounts: [site.account] }, {
+        credentials: { async resolve() { return { value: credential } } },
+        fetch: async (input, init) => { requests++; new Request(input, init); throw new TypeError('fetch failed') },
+      })
+      const result = await worker!.run(request())
+      assert.equal(result.unavailable, unavailable, result.reason)
+      if (unavailable !== 'signed-out') continue
+      assert.deepEqual([result.status, requests], ['failed', 0])
+      assert.match(result.reason!, /credential holds a character that no request can carry; a person must sign in again/)
+      assert.ok(!JSON.stringify(result).includes('0123456789'), 'no part of the value')
+      if (worker!.account?.ask) assert.deepEqual([await worker!.account.ask(new AbortController().signal), requests], [{ signedOut: true }, 0])
+    }
+  })
+}
 
 /** Moves the clock of the installed undici, which its two silence limits run on; undici exports it for tests. */
 const undiciClock: { tick(ms: number): void } = createRequire(import.meta.url)('undici/lib/util/timers.js')
