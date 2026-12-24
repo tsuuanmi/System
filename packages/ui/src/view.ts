@@ -47,6 +47,9 @@ export function view(answers: Answers) {
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
   if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
+  // Notes that do not tell are named here and are nothing asked.
+  for (const one of status.operator.asked.items) if (one.unknown !== undefined) unknown.push(`notes of ${one.project}: ${one.unknown}`)
+  if (status.operator.asked.unknown !== undefined) unknown.push(`notes: ${status.operator.asked.unknown}`)
   const pulls = status.pullRequests.items.flatMap((one) => (one.open?.items ?? []).map((pull) => ({ repository: one.repository, ...pull })))
 
   // `status` does not say which repository a Project has, so a number alone is sure only when there is just one.
@@ -97,12 +100,10 @@ export function view(answers: Answers) {
       problems: problemsOf(status.host),
     },
     projects: [...new Set([...status.todo.items, ...asked.items, ...status.running.items].flatMap(({ project }) => project ?? []))],
-    asked: [
-      ...asked.items.flatMap(({ project, text, omitted, changedAt, unknown }) =>
-        text !== undefined && !omitted && NOTHING.test(text) ? [] : [{ project, ...askedIn(text), omitted: omitted || undefined, changedAt, unknown }]),
-      ...(asked.unknown === undefined ? [] : [{ project: 'All projects', unknown: asked.unknown }]),
-    ],
+    // Questions newest first; after them the items that tell no time, in the order of `status`.
+    asked: asked.items.flatMap(askedIn).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')),
     askedLeft: asked.omitted,
+    askedUnknown: asked.unknown !== undefined || undefined,
     signedOut: status.operator.signedOut.items,
     running,
     runningLeft: status.running.omitted,
@@ -162,15 +163,82 @@ export type View = ReturnType<typeof view>
 /** A text that says only that nothing is asked, or says nothing. */
 const NOTHING = /^\s*(?:(?:- )?(?:nothing|none)\.?|-)?\s*$/i
 
+/** One thing asked of the operator: a `question`, or a `note` in another form. */
+export interface Asked {
+  project: string
+  /** When the item says it was asked. */
+  at?: string
+  question?: string
+  recommend?: string
+  /** The first sentence of the note. */
+  note?: string
+  /** When the notes changed, for a note that says no time. */
+  changedAt?: string
+  /** What the page folds out. */
+  rest?: string
+  /** `status` left out what comes after this item. */
+  cut?: true
+}
+
 /**
- * An asked text as the items of its list, each with the lines that belong to it, and what stands before the first. A
- * text without a list is one item.
+ * The items of the list of an asked text, each with the lines that belong to it; what stands before the first is left
+ * out. A text without a list is one item.
  */
-function askedIn(text: string | undefined): { intro?: string; items?: string[] } {
-  if (text === undefined) return {}
-  const [before, ...items] = text.split(/^- /m).map((part) => part.trim())
-  if (!items.length) return { items: [before!] }
-  return { ...(before ? { intro: before } : {}), items }
+function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operator']['asked']['items'][number]): Asked[] {
+  if (text === undefined) return []
+  const [before, ...listed] = text.split(/^- /m)
+  const items = (listed.length ? listed : [before!]).map((item) => item.trim())
+  return items.flatMap((item, n) => {
+    const cut = omitted && n === items.length - 1 ? true : undefined
+    return NOTHING.test(item) && !cut ? [] : [{ project, ...formOf(unmarked(item), changedAt), cut }]
+  })
+}
+
+/** Without the backticks and the `**` of Markdown; the `**` of a path such as `src/**` stays. */
+const unmarked = (text: string) => text.replace(/`|(?<![/*])\*\*(?![/*])/g, '')
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+
+/** `<date> <time> UTC: <question?> Recommend: <answer>.` as `docs/operations/coordinator-notes.md` gives it. */
+function formOf(item: string, changedAt: string | undefined): Omit<Asked, 'project' | 'cut'> {
+  const [, day, time, after] = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC: ([\s\S]*)$/.exec(item) ?? []
+  const date = new Date(`${day}T${time}:00.000Z`)
+  // A day the calendar does not have, such as 30 February, is no time.
+  const at = !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${day}T${time}`) ? date.toISOString() : undefined
+  if (at === undefined) return { ...noteOf(item), changedAt }
+  const [head, ...tail] = after!.split(/\n[ \t]*\n/)
+  const [, question, recommend] = /^(.+?\?)(?: Recommend: (.+))?$/.exec(oneLine(head!)) ?? []
+  return question === undefined ? { at, ...noteOf(after!) } : { at, question, recommend, rest: tail.join('\n\n').trim() || undefined }
+}
+
+/** The most characters of a note that stand unfolded. */
+const SHORT = 160
+
+/** The first sentence of a text within `SHORT` characters, and the rest of the text. */
+function noteOf(text: string): { note: string; rest?: string } {
+  // A sentence ends before a small letter only at the end of a paragraph, so "e.g. this" ends none.
+  const sentence = /^[\s\S]*?(?:[.?!](?=\s(?!\s*\p{Ll})|$)|(?=\n[ \t]*(?:\n|[-*] )))/u.exec(text)?.[0] ?? text
+  let note = oneLine(sentence)
+  let end = sentence.length
+  if ([...note].length > SHORT) {
+    note = ''
+    end = 0
+    // Whole words, with room for "…"; a word that alone is longer is cut.
+    for (const { 0: word, index } of sentence.matchAll(/\S+/g)) {
+      const more = note ? `${note} ${word}` : word
+      if ([...more].length >= SHORT) {
+        if (!note) {
+          note = [...word].slice(0, SHORT - 1).join('')
+          end = index + note.length
+        }
+        break
+      }
+      note = more
+      end = index + word.length
+    }
+    note += '…'
+  }
+  return { note, rest: text.slice(end).trim() || undefined }
 }
 
 function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'status'>['host']): string[] {

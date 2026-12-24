@@ -175,6 +175,12 @@ shows that part, and the address bar is not part of the page.
 
 ## What it shows
 
+- The side list stands at the left and the content takes the rest of the window but for one
+  margin, which grows with it. Where there is room, sections stand beside each other (on
+  Home what is asked and what runs) and lists and the Account boxes of a group stand in
+  columns, read from left to right and from top to bottom in the order of importance. A
+  line of running text stays at about 80 characters at most. Text and its sizes grow a
+  little on very wide windows. At 820 px and narrower the side list is behind "Menu".
 - Accounts has a heading for each place where Accounts sign in, which opens and closes its
   group; the websites stand under the heading "Website". Each Account is a box headed by its
   label, or its ref, with the ref (under a label) and the email below, then how many Works
@@ -205,7 +211,18 @@ shows that part, and the address bar is not part of the page.
   of tasks, the Account's dialog, Home, and where the text of what a Work waits for names
   the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
-- Under "Asked of you" on Home each Project has a heading, with when its notes changed.
+- "Asked of you", on Home and on a Project page, holds the items of each Project's
+  [notes](../../docs/operations/coordinator-notes.md#the-notes) under "Asked of the
+  operator". An item in the form `<date> <time> UTC: <question?> Recommend: <answer>.`
+  is the question as a heading, "Recommended: <answer>" under it where there is one, the
+  Project (on Home) and how long ago it was asked. What follows an empty line in it is
+  folded under "Show the note".
+- An item in another form shows its first sentence, at most 160 characters, and folds the
+  rest under "Show the note"; an opened fold stays open over a read. It says how long ago
+  it was asked when it begins with a date and time as above, else when its notes changed.
+- Items with a time stand first, the newest first over all Projects, then the others. What
+  stands before the first item of a list is not shown, nor are backticks and the `**` of
+  Markdown; a `**` beside a `/`, as in a path pattern, stays.
 - The tasks of Tasks and of a Project page have filters for status, Worker ("Nobody" among
   them) and due date, beside the Project filter of Tasks. Each lists only the values that
   occur, and they hold for the board and the table and stay when the page reads again. One
@@ -241,11 +258,12 @@ shows that part, and the address bar is not part of the page.
 - In the reason of a task, `owner/name#41` is a link when `status` lists that pull request
   of that repository as open. `#41` alone is one only when `status` lists exactly one
   repository and left none out. `item#41` and a number cut off with "…" name none.
-- An asked text is one row for each item of its list (the lines that start with `- `,
-  with the lines that belong to them), with what stands before the first item smaller and
-  dim. A text without a list is one row. A cut text says how much is missing.
-- A text that is empty, or says only `Nothing.` or `None.`, with or without `- `, counts as
-  nothing asked, unless it was cut.
+- A text without a list is one item. The last item of a text that `status` cut says, in
+  its fold, that the notes hold more.
+- A text or an item that is empty, or says only `Nothing.` or `None.`, with or without
+  `- `, counts as nothing asked, unless it was cut there.
+- A Project whose notes do not tell (no `HANDOFF.md`, no heading, or unreadable) has
+  nothing under "Asked of you" and does not change the title of Home. Health names it.
 - What `status` left out is counted: the notes of Projects on Home, where the page then does
   not say that nothing waits, open pull requests on Health, and tasks and task lists on
   Tasks and Project pages, in place of "No task here." where no task is left to show.

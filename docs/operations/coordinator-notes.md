@@ -44,7 +44,19 @@ heading as it is in the [template](#templates), also when nothing is asked, and 
 what matters most first. Without it `status` says that the notes do not tell.
 
 Whoever asks the operator writes the line under that heading, in the turn of the
-question. Whoever receives the answer records it
+question, as one item of a list:
+
+```markdown
+- 2026-12-24 07:30 UTC: <question?> Recommend: <answer>.
+```
+
+The time is when it was asked, in UTC. The question ends with `?` and is worded so
+that the operator can answer it without the notes; `Recommend:` and the answer may
+be left out. Further detail goes below, after an empty line and indented. The
+[dashboard](../../packages/ui/README.md#what-it-shows) shows such an item as a
+question, and an item in another form by its first sentence.
+
+Whoever receives the answer records it
 [where it belongs](work-and-clients.md#record-an-operators-answer) and removes the
 line, in the same turn; an answer that belongs in `HANDOFF.md` goes under
 `## Answered`. When the last line goes, write "- Nothing." there.
@@ -209,7 +221,7 @@ Repository: <its `origin` URL without any login, else the first path of `git wor
 - <branch or pull request at its head commit, or Work ID>: <what it waits for>
 
 ## Asked of the operator
-- <date, time, zone>: <the question>
+- <YYYY-MM-DD HH:MM> UTC: <question?> Recommend: <answer>.
 
 ## Answered
 - <date, time, zone>: <the question> - <their words>
