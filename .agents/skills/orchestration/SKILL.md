@@ -89,10 +89,10 @@ A Worker's report and a passing Check are not acceptance.
 3. Break the code yourself only for a new test that no review says it broke, and see
    the test go red ([`lean.md`](../test/lean.md), [`verify`](../verify/SKILL.md)).
 4. For what is wrong, wait for every review of the head, then submit one repair Task
-   that names the Work and holds every finding to repair.
+   that names the Work and which findings of which review to repair: the Worker is given the review texts.
    A pull request gets at most two repairs of review findings; a join with `dev` or a
    new run of CI is not a repair. When the review after the second still names an important finding, cut
-   the change, write the Task anew or ask the operator. A repair goes to the Account
+   the change, write the Task anew or ask the operator. A repair waits for the Account
    that wrote the change where that is possible, because every Account that wrote a
    part is lost as a reviewer.
 5. Submit new `review` Works of the new head. Only when as many reviews, by as many
