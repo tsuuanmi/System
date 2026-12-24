@@ -5,38 +5,26 @@ description: Use when coordinating work through System - deciding whether to sub
 
 # Orchestration
 
+Read the skill [`system`](../../../packages/mcp/skills/system/SKILL.md) first: it holds what is common to every
+project. This skill holds what is particular to this repository.
+
 The loop of a Coordinator, from an intent to a merged pull request. Each step names
 where its rule lives. [AGENTS.md](../../../AGENTS.md) wins where this skill
 disagrees.
 
 ## 1. Take over
 
-Read the [project's notes](../../../docs/operations/coordinator-notes.md), then
-the live state, which wins over the notes: `system status` has the Host, the Works and
-the open pull requests in [one answer](../../../packages/api/README.md#the-status).
-The whole list of Works, `system work list`,
-[comes in pages](../../../packages/api/README.md#lists-in-pages). The [MCP tools](../../../packages/mcp/README.md) offer the
-same operations. **Not connected** means no Host answers: say so, and never submit a
-Work again to find out.
-
-Done when you can name each Work in flight, each pull request and what it waits for.
+As `system` says in [First, the project's notes](../../../packages/mcp/skills/system/SKILL.md#first-the-projects-notes).
+When a takeover is complete is in [Reopen and decide](../../../docs/operations/work-and-clients.md#reopen-and-decide).
 
 ## 2. Choose who does it
 
-| The work is | Goes to |
-| --- | --- |
-| A change to the code or documents of an approved repository | A `development` Work |
-| A question for sources on the web | A `research` Work; asked again and again, a [Schedule](../research/schedules.md) |
-| A question for a repository's own files | An `investigate` Work |
-| A report written elsewhere, to be checked | An `attest` Work |
-| Research results to sort into findings; its Task can go to outside websites | A `sort` Work |
-| Whether a running system keeps its written limits | An `engineering` Work |
-| Ideas or a choice between candidates | A `brainstorm` Work |
-| The pull request of a Work, to be read by a Worker that did not write it | A `review` Work |
+Which Workflow takes which work is in the instructions of the `system` MCP server and in
+[Look something up](../../../packages/mcp/skills/system/SKILL.md#look-something-up).
 
 Outside a Work, every kind of work with a fitting Workflow goes to System as a Work,
 a repair too: you write the Task, prove the result and ask the operator for the approvals
-that are theirs. A Worker carrying a Task does the work itself, inside that Work.
+that are theirs.
 Work with sensitive data is not given to System in the Development phase
 ([the limit](../../../docs/decisions/ADR-0009-development-phase.md#decision)).
 What you do to carry this loop is not such work: reading the live state, a diff or a
@@ -57,9 +45,7 @@ A fix for a defect in System that stops the kind of Work which would carry the f
 may also be made by hand, even if other Works still run, and so may work the operator
 agrees to after [repeated failure](#4-follow-it). Its pull request, if any, says so.
 
-One Worker carries a whole Task. Split it only for a
-[stated reason](../../../docs/requirements/philosophy.md#whole-tasks-first), and
-keep no more changes in flight than are being reviewed.
+Keep no more changes in flight than are being reviewed.
 
 At most 6 pull requests to `dev` are open that wait for a review, a repair or the
 merge. At the cap, finish those first and submit no new Work that opens one; Works
@@ -77,21 +63,13 @@ writes another section of it.
 
 ## 3. Write the Task and submit once
 
-A wish in the operator's own words goes through the
-[`intent`](../../../packages/mcp/skills/intent/SKILL.md) skill, which asks only what they
-alone can decide and compares the Task with their words before it is submitted.
-Follow [Write a Task](../../../docs/operations/work-and-clients.md#write-a-task) and
-[Submit once](../../../docs/operations/work-and-clients.md#submit-once). Read the
-Task as the Worker will: it has the Task, the Memory and its checkout, and a website
-Worker has only the first two. Note the Work ID in `HANDOFF.md`.
+As `system` says in [Write the Task](../../../packages/mcp/skills/system/SKILL.md#write-the-task) and
+[Submit once, then follow the ID](../../../packages/mcp/skills/system/SKILL.md#submit-once-then-follow-the-id).
 
 ## 4. Follow it
 
-Read `system work show --work <id>` and act by
-[what the record says](../../../docs/operations/work-and-clients.md#reopen-and-decide).
-A failed Work can hold a [change worth keeping](../../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
-When a Work fails, find the cause from its record first, then correct the Task or the
-cause and submit again. An Account that was unavailable or a Host that stopped is not
+Act by [what the record says](../../../docs/operations/work-and-clients.md#reopen-and-decide), and after a failure
+[find the cause first](../../../docs/operations/work-and-clients.md#after-a-failure). An Account that was unavailable or a Host that stopped is not
 a failure of the Task. After two failures of the same Task for the same cause, stop
 submitting it, record the cause in `HANDOFF.md` and tell the operator with a
 recommendation, which can be to do the work by hand.
@@ -229,11 +207,6 @@ when it is given, and read there what a refusal holds.
 
 ## 7. Hand over
 
-Write the [project's notes](../../../docs/operations/coordinator-notes.md) at the
-moments they name, and each answer of the operator
-[where it is recorded](../../../docs/operations/work-and-clients.md#record-an-operators-answer).
-Tell the operator what changed for them and what needs their decision,
-each decision once, with your recommendation. A correction that was needed twice goes
-into the repository by a pull request.
-
-Done when a new session could continue from the notes alone.
+Write the notes and record each answer as `system` says, and tell the operator what
+[a handover](../../../docs/operations/work-and-clients.md#reopen-and-decide) tells.
+A correction that was needed twice goes into the repository by a pull request.

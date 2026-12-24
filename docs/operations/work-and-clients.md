@@ -407,6 +407,10 @@ must inspect current state. A handoff does not by itself transfer authorization:
 only a [recorded answer](#record-an-operators-answer) holds for the next
 Coordinator, for its subject alone.
 
+A takeover is complete when the Coordinator can name each Work in flight, each pull request and what it waits for.
+At a handover, tell the operator what changed for them and what needs their decision, each decision once, with your
+recommendation.
+
 ## Record an operator's answer
 
 A Coordinator writes an operator's answer down when it is given, with the time (date,
