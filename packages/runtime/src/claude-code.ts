@@ -524,14 +524,14 @@ const configDirOf = (account?: Signed) => account?.configDir ?? join(homedir(), 
 async function turnOf(
   config: Settled,
   deps: { subprocess: SubprocessRuntime; credentials?: Credentials },
-  { request, worktree, dir, signal }: TurnContext,
+  { request, worktree, dir, signal, limit }: TurnContext,
   account?: Signed,
   earlier?: { id: string; used: Usage },
 ): Promise<TurnOutcome> {
   const own = sessionOf(request.attempt)
   // A fork: the session of the earlier Attempt stays as it was. The CLI refuses a session ID it already keeps.
   const session = [...(earlier ? ['--resume', earlier.id, '--fork-session'] : []), ...(sessionFile(configDirOf(account), own) ? [] : ['--session-id', own])]
-  const text = prompt(request, worktree)
+  const text = prompt(request, worktree, limit)
   // The token is read for each Attempt, so a token the operator replaced is used by the next one.
   const token = account && (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
   if (account && !token) return { failure: `the credential ${account.tokenRef} of the Account ${account.ref} is not set`, unavailable: 'signed-out', prompt: text }
