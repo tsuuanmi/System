@@ -1,7 +1,7 @@
 /** The command as a child process, against a stand-in Host on a real socket and a stand-in `gh` over a bare repository. */
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
@@ -130,8 +130,8 @@ test('a Question never asked is submitted once with its Project, and again when 
 
   s.ask('beans--water.yml', { ...question('How much water?'), context: 'In summer.' })
   // The good Question among bad ones is still asked.
-  s.ask('..--water.yml', question('Outside?'))
-  s.ask('beans.yml', question('No Topic?'))
+  // A copy under another name comes first in the directory and takes no title from the Topic's own file.
+  s.ask('..--water.yml', question('How much water?'))
   s.ask('beans--again.yml', question('Which soil?'))
   s.ask('beans--none.yml', 'not a Task')
   s.ask('beans--refused.yml', question('Refused?'))
@@ -140,25 +140,47 @@ test('a Question never asked is submitted once with its Project, and again when 
   assert.deepEqual(s.submitted.slice(1).map(one => one.task.title), ['Refused?', 'How much water?'])
   assert.notEqual(s.submitted[2]!.key, s.submitted[0]!.key)
   const lines = second.stderr.trim().split('\n')
-  assert.equal(lines.length, 5, second.stderr)
-  for (const file of ['..--water.yml', 'beans.yml', 'beans--soil.yml', 'beans--none.yml', 'beans--refused.yml']) assert.ok(lines.some(line => line.includes(` ${file}: `)), `${file} is not named in ${second.stderr}`)
+  assert.equal(lines.length, 4, second.stderr)
+  for (const file of ['..--water.yml', 'beans--soil.yml', 'beans--none.yml', 'beans--refused.yml']) assert.ok(lines.some(line => line.includes(` ${file}: `)), `${file} is not named in ${second.stderr}`)
 })
 
-test('a Schedule asks the same Questions of a directory, in the same order, as the command knows', async t => {
+test('the command and a Schedule take the same files of a directory for Questions, and give the same reason for each other one', { timeout: 300_000 }, async t => {
   const s = await site(t)
-  // Written out of order. `a-1` is after `a` by code units, and before it where a locale passes over hyphens.
-  for (const name of ['peas--climb', 'a-1--soil', 'beans--water', 'a--soil']) s.ask(`${name}.yml`, question(name))
-  // None of these is a Question.
-  s.ask('beans--draft.yaml', question('A .yaml file'))
-  s.ask('.beans--water.yml.swp', question('A hidden file'))
   const directory = join(s.home, 'projects', 'garden', 'schedules', 'weekly')
+  const titled = (path: string) => writeFileSync(path, JSON.stringify(question(path.slice(directory.length + 1))))
+  const holding = (text: string) => (path: string) => writeFileSync(path, text)
+  // In the order a Schedule asks. `a-1` is after `a` by code units, and before it where a locale passes over hyphens.
+  const cases: { file: string; make(path: string): void; refused?: string }[] = [
+    { file: '.hidden.yml', make: titled },
+    { file: 'Any name--of a--file.yml', make: titled },
+    { file: 'a--soil.yml', make: titled },
+    { file: 'a-1--soil.yml', make: titled },
+    { file: 'beans--blank.yml', make: holding('title: " "\n'), refused: 'has no title that is text' },
+    { file: 'beans--directory.yml', make: path => mkdirSync(path), refused: 'is not a file' },
+    { file: 'beans--gone.yml', make: path => symlinkSync('nothing', path), refused: 'ENOENT' },
+    { file: 'beans--list.yml', make: holding('- a list\n'), refused: 'is not a YAML map' },
+    { file: 'beans--number.yml', make: holding('title: 2026\n'), refused: 'has no title that is text' },
+    // Reading it would never end.
+    { file: 'beans--pipe.yml', make: path => { execFileSync('mkfifo', [path]) }, refused: 'is not a file' },
+    { file: 'beans--untitled.yml', make: holding('goal: Find out.\n'), refused: 'has no title that is text' },
+    { file: 'plain.yml', make: titled },
+    { file: 'weekly--plain.yml', make: titled },
+  ]
+  for (const { file, make } of cases.toReversed()) make(join(directory, file))
+  // Neither reader looks at these.
+  s.ask('beans--draft.yaml', question('A .yaml file'))
+  s.ask('.beans--water.yml.swp', question('A file of an editor'))
   mkdirSync(join(directory, 'old'))
   writeFileSync(join(directory, 'old', 'beans--old.yml'), JSON.stringify(question('A file of a subdirectory')))
+  const questions = cases.filter(one => one.refused === undefined).map(one => one.file)
+  const refused = cases.filter(one => one.refused !== undefined)
 
   const run = await s.run()
-  assert.deepEqual([run.status, run.stderr], [0, ''])
-  const known = s.submitted.map(one => one.task.title)
-  assert.deepEqual(known, ['a--soil', 'a-1--soil', 'beans--water', 'peas--climb'])
+  assert.equal(run.status, 1)
+  assert.deepEqual(s.submitted.map(one => String(one.task.title)).toSorted(), questions)
+  const lines = run.stderr.trim().split('\n')
+  assert.equal(lines.length, refused.length, run.stderr)
+  for (const { file, refused: reason } of refused) assert.ok(lines.some(line => line.includes(` ${file}: `) && line.includes(reason!)), `${file} in ${run.stderr}`)
 
   // The Schedule asks one Question a Firing: one Firing more than there are Questions shows that it starts over.
   let now = Date.parse('2026-12-01T00:00:00.000Z')
@@ -173,11 +195,25 @@ test('a Schedule asks the same Questions of a directory, in the same order, as t
     },
   })
   await schedules.tick()
-  for (let firing = 0; firing <= known.length; firing++) {
+  for (let firing = 0; firing <= questions.length; firing++) {
     now += 3_600_000
     await schedules.tick()
   }
-  assert.deepEqual(asked, [...known, known[0]], schedules.status()[0]!.reason)
+  const reasons = schedules.status()[0]!.reason ?? ''
+  assert.deepEqual(asked, [...questions, questions[0]], reasons)
+  for (const { file, refused: reason } of refused) assert.ok(reasons.split('; ').some(one => one.startsWith(`${join(directory, file)}: `) && one.includes(reason!)), `${file} in ${reasons}`)
+
+  // The results of a name that is no <topic>--<question> are in the Topic named as the Schedule, each in its own part.
+  assert.match(s.submitted.find(one => one.task.title === 'plain.yml')!.key!, /^reports\/garden\/weekly--plain\.yml\/[0-9a-f]{64}$/)
+  for (const { file } of refused) rmSync(join(directory, file), { recursive: true })
+  s.push('main', { 'README.md': 'Mine.\n' })
+  for (const file of questions) s.work(question(file), '2026-12-10T01:00:00.000Z', `The answer to ${file}.`)
+  const carried = await s.run()
+  assert.deepEqual([carried.status, carried.stderr], [0, ''])
+  assert.deepEqual(pulls(s).map(pr => pr.head).sort(), ['research/a', 'research/a-1', 'research/weekly'])
+  const page = s.read('research/weekly', 'weekly/known.md')
+  for (const file of ['.hidden.yml', 'Any name--of a--file.yml', 'plain.yml', 'weekly--plain.yml']) assert.ok(page.includes(`The answer to ${file}.`), `${file} in ${page}`)
+  assert.deepEqual((await s.run()).writes, [])
 })
 
 test('the results of a Topic are commits on one branch with one pull request, and a run with nothing new writes nothing', async t => {
@@ -351,6 +387,7 @@ test('nothing is written to a repository that is not known to be private, nor re
     state.repositories['example/silent'] = { ...one, answer: {} }
   })
   s.ask('beans--water.yml', question('How much water?'))
+  // The dots of this name are in no path: its Topic is named as the Schedule.
   s.ask('..--water.yml', question('Outside?'))
   s.work(question('How much water?'), '2026-12-10T01:00:00.000Z', 'Two litres.')
   s.work(question('Outside?'), '2026-12-10T01:00:00.000Z', 'Outside.')
@@ -360,10 +397,10 @@ test('nothing is written to a repository that is not known to be private, nor re
   assert.ok(run.writes.length > 0)
   for (const call of run.writes) assert.ok(call.path.startsWith(`repos/${REPOSITORY}/`), call.path)
   for (const [index, call] of run.calls.entries()) if (call.method !== 'GET') assert.equal(run.calls[index - 1]!.path, `repos/${REPOSITORY}`)
-  for (const word of ['example/public', 'example/internal', 'example/silent', 'directory', 'page', '..--water.yml', 'targets main, not next']) assert.ok(run.stderr.includes(word), `${word} is not in ${run.stderr}`)
+  for (const word of ['example/public', 'example/internal', 'example/silent', 'directory', 'page', 'targets main, not next']) assert.ok(run.stderr.includes(word), `${word} is not in ${run.stderr}`)
   const paths = run.calls.flatMap(call => [...(/\/contents\/([^?]*)/.exec(call.path)?.slice(1) ?? []), ...(call.input?.tree?.map?.((one: { path: string }) => one.path) ?? [])])
   assert.ok(paths.length > 0)
-  for (const path of paths) assert.match(path, /^notes\/topics\/beans\/(known\.md|reports\/2026-12-10\.md)$/)
+  for (const path of paths) assert.match(path, /^notes\/topics\/(beans|weekly)\/(known\.md|reports\/2026-12-10\.md)$/)
   assert.ok(!run.calls.some(call => /git\/trees\/|recursive/.test(call.path)))
 })
 

@@ -68,20 +68,43 @@ function pullOf({ view: { repository, publication }, events: [first] }: Work): P
 
 export interface Linked { works: Work[]; pulls: Pull[] }
 
-/** What belongs to an item. `works` are all Works, oldest first, so what a Work repairs or reviews comes before it; `repository` is where the numbers of `pulls` count. */
-export function linkedTo(item: Item, project: string, works: readonly Work[], repository: string): Linked {
-  const ids = new Set(item.works)
-  const keyed = ({ view, events: [first] }: Work) => view.project === project && first?.type === 'admitted' && first.key.startsWith(`${item.id}/`) && /^\d+$/.test(first.key.slice(item.id.length + 1))
-  const own = works.filter((work) => {
-    const { id, repairs, reviews } = work.view
-    if (!(ids.has(id) || (repairs !== undefined && ids.has(repairs)) || (reviews !== undefined && ids.has(reviews.work)) || keyed(work))) return false
-    ids.add(id)
-    // Every repair names the first Work of the change, so the next one is found by it.
-    if (repairs !== undefined) ids.add(repairs)
-    return true
+/**
+ * What belongs to an item of a Project. `works` are all Works, oldest first, so what a Work repairs or reviews comes
+ * before it. They are looked through once, here, and then only the Works of the item are; `repository` is where the
+ * numbers of `pulls` count.
+ */
+export function linkerOf(works: readonly Work[]): (item: Item, project: string, repository: string) => Linked {
+  /** The places in `works`, in order, of the Works that are, repair or review the Work of an ID, and of those with the key of an item. */
+  const naming = new Map<string, number[]>()
+  const keyed = new Map<string, number[]>()
+  const add = (places: Map<string, number[]>, name: string, place: number) => {
+    const list = places.get(name)
+    if (list) list.push(place)
+    else places.set(name, [place])
+  }
+  const keyOf = (project: string, item: string) => JSON.stringify([project, item])
+  works.forEach(({ view: { id, repairs, reviews, project }, events: [first] }, place) => {
+    for (const name of new Set([id, repairs, reviews?.work])) if (name !== undefined) add(naming, name, place)
+    const item = project !== undefined && first?.type === 'admitted' ? /^(.*)\/\d+$/s.exec(first.key)?.[1] : undefined
+    if (item !== undefined) add(keyed, keyOf(project!, item), place)
   })
-  const pulls = [...(item.pulls ?? []).map((number) => ({ repository, number })), ...own.flatMap(pullOf)]
-  return { works: own, pulls: [...new Map(pulls.map((pull) => [nameOf(pull), pull])).values()] }
+  return (item, project, repository) => {
+    const own = new Set(keyed.get(keyOf(project, item.id)))
+    const reach = (name: string, after: number) => {
+      for (const place of naming.get(name) ?? []) if (place > after) own.add(place)
+    }
+    for (const id of item.works ?? []) reach(id, -1)
+    // The set grows while it is read. A Work brings only later ones.
+    for (const place of own) {
+      const { id, repairs } = works[place]!.view
+      reach(id, place)
+      // Every repair names the first Work of the change, so the next one is found by it.
+      if (repairs !== undefined) reach(repairs, place)
+    }
+    const linked = [...own].sort((a, b) => a - b).map((place) => works[place]!)
+    const pulls = [...(item.pulls ?? []).map((number) => ({ repository, number })), ...linked.flatMap(pullOf)]
+    return { works: linked, pulls: [...new Map(pulls.map((pull) => [nameOf(pull), pull])).values()] }
+  }
 }
 
 export type Lookup = (pull: Pull) => PullRequestState | { unknown: string }

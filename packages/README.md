@@ -109,7 +109,7 @@ stored, as a schema that is checked at run time.
 | `gate` | The command's answers, its exit statuses and the lines it prints | The [README](gate/README.md#run-it) |
 | `mcp`, `cli` | None of their own: both are generated from the table of `api` | |
 | `ui` | The command, who it answers, `GET /view.json` and the `ui` row's config | The [README](ui/README.md#run-it) |
-| `reports` | `reports.yml` in the Host home, the Question file names, the markers | The [README](reports/README.md#settings); the settings are a zod schema |
+| `reports` | `reports.yml` in the Host home, the Topic a Question's file name gives, the markers | The [README](reports/README.md#settings); the settings are a zod schema |
 
 ## The end-to-end test
 
