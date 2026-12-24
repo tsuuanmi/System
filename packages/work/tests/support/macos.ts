@@ -8,7 +8,8 @@ import { macos, TOOLS, type Tools } from '../../src/macos.ts'
 /** `state` is the directory of the stand-ins; undefined on macOS. */
 export function macosHere(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'system-macos-')))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
+  // A program of a job that has just ended can still write its last file there: Node tries again when the directory is not empty.
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }))
   const records = join(root, 'home', 'namespaces')
   if (process.platform === 'darwin') return { root, records, tools: TOOLS, platform: macos({ tools: TOOLS, records }), state: undefined }
   const state = join(root, 'tools')
