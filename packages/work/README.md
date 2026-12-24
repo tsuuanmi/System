@@ -680,10 +680,20 @@ and what makes a limit met, broken or not measured.
 
 ### `review`
 
-[`review.yml`](workflows/review.yml), version 3, has one step, `review`, with
+[`review.yml`](workflows/review.yml), version 4, has one step, `review`, with
 capability `review.finding`, that produces a text and reads a repository. Its Task
 declares `title`, `reviews` (required: the ID of the Work whose pull request is
 read) and `context`. A Coordinator submits it; the Host starts none by itself.
+
+The review also asks whether the change keeps the written architecture of the repository.
+The Worker names each written rule the change touches that no test proves and says for each
+whether it is broken, kept or cannot be judged from what was read, with the document and
+line, or says that the repository has written none. A passage that only describes or proposes
+is no rule, and a passage that requires or forbids is one whatever the status of its document;
+a rule the change itself rewrites is judged as it stood before, and the rewriting is
+named. A review of what changed since an earlier head answers about the rules that this newer
+part touches. A broken written rule is `important`; a taste in design that no written rule
+states is at most `minor`.
 
 The Worker is asked to end its text with one line that the [`gate`](../gate/README.md)
 command reads:
