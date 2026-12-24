@@ -389,6 +389,35 @@ export const operations = {
     params: z.object({}).strict(),
     result: z.object({ ready: z.boolean(), root: z.string(), pid: z.number().int().positive(), rows: z.array(rowView), slots: z.number().int().min(1), unconfirmed: z.array(z.string()), schedules: z.array(scheduleView), settings: z.object({ pendingRestart: z.array(z.string()), reason: z.string().optional() }).strict().optional(), works: z.object({ total: count, running: count }).strict() }).strict(),
   }),
+  'todo.list': operation({
+    summary:
+      'List the work of one Project, its TODO.yml, whole and in the order of the file: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), its Works newest first (ID, Workflow, status, and what each repairs or reviews) and its pull requests with their state. work.show then gives the steps of a Work. ' +
+      'A page covers 50 items of the file unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page, so a page can hold fewer items than limit, or none, and still have next. ' +
+      'Texts are cut and emails taken out as in status. The git host is asked once for each repository of the pull requests of the page, for at most 10 seconds; nothing is stored.',
+    read: true,
+    params: z.object({
+      project,
+      after: id.optional().describe('The next of the answer before: list the items that follow it.'),
+      limit: z.number().int().min(1).max(200).default(50).describe('The most items of one page.'),
+      earlier: z.boolean().default(false).describe('true also gives the items done more than 7 days ago.'),
+    }).strict(),
+    /** `none` without a TODO.yml, `unknown` with what is wrong with it; in both there are no `items`. */
+    result: z.object({
+      project: z.string(),
+      items: z.array(z.object({
+        id, title: z.string(), when: z.string(), state: todoState, because: z.string(), released: z.enum(['yes', 'no', 'unknown']).optional(),
+        byHand: z.enum(['waiting', 'doing', 'done']).optional(),
+        /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read. A result that is still being published is `running`, as in `status`. */
+        works: z.array(z.object({ id, workflow: z.string(), status: workStatus, repairs: id.optional(), reviews: id.optional() }).strict()),
+        /** `state`, or `unknown` with why it could not be read. Without `repository` the Project publishes to none that is known. */
+        pulls: z.array(z.object({ repository: z.string().optional(), number: count, state: z.enum(['open', 'closed', 'merged']).optional(), unknown: z.string().optional() }).strict()),
+      }).strict()).optional(),
+      next: id.optional(),
+      doneEarlier: count.optional(),
+      none: z.literal(true).optional(),
+      unknown: z.string().optional(),
+    }).strict(),
+  }),
   'todo.add': operation({
     summary:
       'Add one item to the work list of a Project, its TODO.yml, in the order of priority: before or after another item, or by default after the last item with the same when, else at the end. ' +

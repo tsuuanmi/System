@@ -874,7 +874,8 @@ test('an Attempt goes on from the files cut-off ones left and is one commit on t
     const result = await worker.run(await makeRequest(repo, { attempt: 'a-3', instructions: plan, ...(kept === undefined ? {} : { kept }) }))
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(git(repo, 'rev-list', '--parents', '-1', result.change!.commit).trim(), `${result.change!.commit} ${base}`)
-    return { prompt: result.prompt!, files: git(repo, 'ls-tree', '-r', '--name-only', result.change!.commit).trim().split('\n') }
+    // The time at which the Attempt is stopped is left out: the minute can turn between two that are compared.
+    return { prompt: result.prompt!.replace(/(is stopped at )\S+ \S+ UTC/, '$1<time> UTC'), files: git(repo, 'ls-tree', '-r', '--name-only', result.change!.commit).trim().split('\n') }
   }
   const continued = await finish(second)
   assert.deepEqual(continued.files, ['README.md', 'first.txt', 'new.txt', 'second.txt'])

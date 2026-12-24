@@ -12,6 +12,7 @@ generated from this table, so the two always offer the same operations. Built on
 | --- | --- | --- |
 | `status` | No | How System is doing, in one compact answer: the Host and its release, what runs and what it waits for, what ended in the last `hours` (24 by default, at most 168) and why Works failed, the Accounts, the Schedules in trouble, the open pull requests, and what waits for the operator. See [the status](#the-status). |
 | `host.status` | No | Whether the Host is ready, the rows its Profile mounted, how many Works it holds, and its Schedules with next times, last Work status, retry flag, reason and optional trouble list, plus `settings.pendingRestart` for row edits awaiting a restart and `settings.reason` for a refused settings edit. |
+| `todo.list` | No | The whole [work list](#the-whole-work-list) of one Project, [in pages](#lists-in-pages), with the Works and pull requests behind each state. |
 | `todo.add` | Yes | Adds an item to the [work list](#the-operations-of-the-work-list) of a Project. |
 | `todo.change` | Yes | Changes, moves or removes an item of that list. |
 | `work.submit` | Yes | Admits a Work: `task` (an object matching its Workflow), `workflow` (`development` by default, or `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering`), `tier` (`economy`, `standard` or `frontier`), `reports` (how many reports a `research` asks for), `key`. Development requires `repository`, with optional `ref` (default `HEAD`); its receipt names the exact base. Investigate and engineering also require an approved `repository`, pin `ref` (default `HEAD`) and read its files, with the tree shown as `source` and no base in its receipt. Research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report given in its Task against its sources. Brainstorm, research, attest and sort refuse `repository` and `ref`, accept an optional approved workspace name as `project` for its Memory, and have no base in their receipts; a `research` Task with `round` needs that `project`, and the Host posts its result on the round's pull request. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
@@ -112,6 +113,9 @@ caller that needs every Work.
 `research.list` pages the same way, 20 at a time without a `limit` and at most 100.
 Send the same filters with `after`: the ID must be of a result that fits them, `text` aside.
 
+[`todo.list`](#the-whole-work-list) pages the items of a list in the order of the file,
+50 without a `limit` and at most 200; `after` and `next` are item IDs.
+
 ### A research result
 
 `research.list` and `research.show` read the fields off the Work's record, its Task
@@ -193,13 +197,52 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   says why.
 - **Texts** are cut, in bytes of UTF-8, of which a Vietnamese letter takes up to
   three: a title at 120, a reason at 200, and at 120 in `latest`, whose group in
-  `failures` has the longer one; `because` at 220, `id` and `when` of an item at 40. An email in one is shown as `[email]`, and a busy
+  `failures` has the longer one; `because` at 220, `id` and `when` of an item at 40 (`todo.list`
+  gives the `id` whole). Where `because` is cut and ends with what the item waits for, that
+  part keeps at least half of the room and the parts before it are cut. An email in one is shown as `[email]`, and a busy
   Account by its name, not its login.
 - <a id="the-size"></a>**The size.** These bounds keep the answer, as the command
   line prints it, under 68 KB with every list full of long Vietnamese texts and
   every field filled (`packages/host/tests/status.test.ts`). The items of `todo`
   have the room the other parts leave, so a very full answer shows fewer of them.
 - It stores nothing, and asks no Account and no website.
+
+### The whole work list
+
+`todo.list` takes a `project` and gives every item of its `TODO.yml` over its
+[pages](#lists-in-pages), for a client that shows each item and goes from it to its
+Works; `work.show` then gives the steps. It only reads, so every connection that may
+call `status` may call it.
+
+- An item has `id`, `title`, `when`, `state`, `because` and `released` as in
+  [`todo` of `status`](#the-work-list), from the same rules, so for the same answers of
+  the git host both say the same; the `id` alone is whole here, to be given back. The
+  git host is asked for every repository of the pull requests of the page, at most five
+  at once, so `todo.list` also answers for one that `status` has no room for.
+- `byHand` is `waiting`, `doing` or `done` when the state rests on the words of that
+  field of the list, and absent when it follows from Works and pull requests: also for
+  `done` where all pull requests are merged anyway, and for `doing` beside something that
+  alone makes the item `in progress`.
+- `works` are the Works that [belong to the item](../../docs/operations/coordinator-notes.md#the-list-of-the-work),
+  newest first: `id`, `workflow`, `status`, and `repairs` (the first Work of the change)
+  or `reviews` (the Work that is read). A Work whose result is still being published is
+  `running`, as in `status`, while `work.show` already says how it ended.
+- `pulls` are its pull requests: `repository`, `number` and `state` (`open`, `closed` or
+  `merged`), or `unknown` with why it could not be read. `repository` is absent for a
+  number in `pulls` of a Project whose destination is none or cannot be read. No Work
+  and no pull request of an item is left out.
+- Items done more than 7 days ago are left out unless `earlier` is `true`.
+  `doneEarlier` counts those left out of this page, so a page can have fewer items
+  than `limit`, or none, and still have `next`; the sum over the pages is the count of
+  the list.
+- A Project without the file answers `none: true`, one whose file cannot be used
+  `unknown` with the path of what is wrong, both without `items`; a Project the Host
+  does not know is `not_found`. An `after` that is no longer an item is `not_found`
+  too: list again from the start, as after a change of the order, which can give an
+  item twice or not at all.
+- Texts are cut and emails taken out as in `status`.
+- The git host is asked once for each repository that the pull requests of the page are
+  in, for at most 10 seconds, and not for the open ones; nothing is stored.
 
 ### The operations of the work list
 
