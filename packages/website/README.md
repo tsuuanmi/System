@@ -274,7 +274,7 @@ four rows that use `fetch` returns true, because they start no process; that of 
 
 Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
 Accounts are explicit, each has at most `maxConcurrentAttempts` active requests,
-one by default, and an uncertain send is never repeated. Non-website errors include the error class, message and cause code
+one by default, and within an Attempt an uncertain send is never repeated. Non-website errors include the error class, message and cause code
 when present, with credential redaction. The requests of the four rows that use `fetch` share one Undici
 [dispatcher](src/transport.ts), which accepts up to 128 KiB of response headers without a Node flag and
 ends no request for silence: a website that says nothing, before its answer or within it, is waited for until the
@@ -323,9 +323,6 @@ Gemini reports some faults as the text of its answer, such as "I seem to be enco
 else for you?". The sentences known from AGX are in [`protocol.ts`](src/providers/gemini/protocol.ts) (`CANNED`). They are
 dropped from the start of a text. When the last text of a completed turn is nothing else, the turn has no text, also when an
 earlier frame had some. Other text beside such a sentence, or a text that quotes it, is an answer.
-
-AGX's mode table remains ported protocol data, not a list of qualified Profile
-settings. Provider wire identifiers retain their original spelling.
 
 ## ChatGPT
 
