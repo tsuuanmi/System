@@ -23,7 +23,8 @@ In the commands, `<public key>` is the one line of `~/.ssh/system-machine.pub`,
 
 ## Before you start
 
-- Both machines are in one Tailscale network, and a Linux machine runs `sshd`.
+- Both machines are in one Tailscale network ([how, safely](other-devices.md)), and a Linux
+  machine runs `sshd`.
 - `id system` on the other machine says `no such user`. Otherwise stop: the name is
   taken, and the commands below would replace that account's keys.
 - **A Mac with FileVault on** (`fdesetup status`) is away after a restart, also after a
