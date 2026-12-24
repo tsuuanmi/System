@@ -1551,8 +1551,10 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   symlinkSync(join(home, 'projects', 'repo', 'data'), join(home, 'projects', 'repo', 'alias'))
   symlinkSync('.', join(home, 'projects', 'repo', 'data', 'again'))
   symlinkSync('itself', join(home, 'projects', 'repo', 'itself'))
-  mkdirSync(join(home, 'attachments', 'v1', 'tmp'), { recursive: true })
-  symlinkSync(join(home, 'attachments', 'v1', 'tmp'), join(home, 'schedules'))
+  // Copied through `schedules` only. In a directory of its own: the store of the serving Host stages its files beside it,
+  // and one that goes away while its directory is copied is named in `leftOut`.
+  mkdirSync(join(home, 'attachments', 'v1', 'tmp', 'schedules'), { recursive: true })
+  symlinkSync(join(home, 'attachments', 'v1', 'tmp', 'schedules'), join(home, 'schedules'))
   symlinkSync(join(home, 'schedules', 'watch.json'), join(home, 'projects', 'repo', 'scheduled-watch'))
   writeFileSync(join(home, 'schedules', 'watch.json'), '{"next":3}\n')
   // The store is a link: SQLite keeps the write-ahead log beside the file it leads to.

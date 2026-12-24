@@ -165,6 +165,8 @@ or between comments counts with the declaration before it.
   success of `check` as the Check of the join it tested.
 - Whether a change of `dev` to another package breaks the pull request: step 6 lets the run
   cover it, and the run of `check` on `dev` after the merge shows it.
+- Whether the CI run of a group, by step 6, covers the join: it reads one pull request at a
+  time and only that one's own run.
 - A comment outside a review thread, and whether the pull request is a draft.
 - Anything that changes after it answers: it is about the head and the `dev` it read.
 

@@ -72,6 +72,9 @@ the Task with what they said.
   publication failed; `system work show --work <id>` then reports one pull request
   number." The operator decided to judge this rule after ten pull requests whose
   Tasks follow it: six or more merged without a repair is a sign that it helps.
+- **Three more cases each get a criterion that says what the reader sees:** the action fails or is
+  cancelled halfway; the input is not of the form; there is more than the answer can hold, also as many
+  small items. The Worker shows each by a run. Leave out a case that cannot happen, and say why in the Task.
 - **A Task does not contradict what the Host tells every Worker.** The prompt
   says where the Worker works and what it runs before it reports
   ([runtime](../../packages/runtime/README.md)). Where a Task says otherwise, the
@@ -583,7 +586,9 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 2. Resolve there text both sides only added or moved, or one side renamed and the other uses.
    For a choice about behaviour, a repair Work whose Task names both changes comes first;
    then make the merge of step 1 and take the repaired text for those lines.
-3. Run the typecheck and the conflicted files' tests.
+3. Run the typecheck and the tests of each package that both sides changed. `git grep` each name that
+   either side added, renamed or removed, and correct in this merge a document that says otherwise, a
+   test that repeats another, and a test that holds the old source text.
 4. Push. The new head needs everything that
    [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks. The
    `context` of its review names each side's added rule, for the reviewer to break.
@@ -729,8 +734,12 @@ not its own commit reached the pull request: a repair that failed is still a rep
   reset time after a reading of 0 percent, read before the old one had passed, is the same week that has not started (a
   provider that starts a week at its first use moves the reset time until then): the old time gives no entry and no
   loss. Any other new reset time read before the old one has passed means the week was reset early: the week ends then,
-  `resetEarlyBy` is the time of that reading, and no loss is counted. An Account of which no week is known has one entry, whatever the
-  period, with `account` and `unknown`: its provider gives no quota reading, none of it is kept, none names the reset of
+  `resetEarlyBy` is the time that reading counts from, and no loss is counted. A reading can be dated earlier than it
+  was taken ([Quota](../../packages/runtime/README.md#accounts)). One dated before the week it names could begin, 7 days before
+  that week's reset, therefore counts from an hour after that beginning, or from the end of its Attempt, or two minutes
+  after its date for one an asked Account gave, where that is sooner. So a reset less than an hour early can be told as
+  one on time. Of readings of one week that count from the same time, the one with the most used
+  is the last. An Account of which no week is known has one entry, whatever the period, with `account` and `unknown`: its provider gives no quota reading, none of it is kept, none names the reset of
   a week, or the kept readings cannot be read.
   It cannot tell what one Attempt cost, because several run at once and the operator uses the same Accounts; what was
   used after the last reading; a week in which no reading was taken, which is not listed; or a week whose readings are
