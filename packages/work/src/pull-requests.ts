@@ -6,9 +6,11 @@ import type { WorkView } from '@system/api'
 import { pullRequestStates as statesOf, type PullRequestState as Answered } from './publish.ts'
 import type { PullRequestState } from './report.ts'
 
-/** The most pull requests one call asks for, and the most calls at once: an operation of the Host has 30 seconds, and a call 10. */
+/** The most pull requests one call asks for, and the most calls at once. */
 const NUMBERS = 100
 const AT_ONCE = 5
+/** The time for all calls together: a client waits 30 seconds for its answer, and one call has 10. */
+const LIMIT_MS = 20_000
 
 function stateOf({ state, mergedAt }: Answered): PullRequestState {
   if (state !== 'merged') return { state }
@@ -16,14 +18,18 @@ function stateOf({ state, mergedAt }: Answered): PullRequestState {
   return { state: 'unknown', reason: 'the git host gave no time, or one that is no time, for the merge' }
 }
 
-/** The state of the pull request each Work recorded, by the ID of the Work. One the git host does not name, or whose call fails, is unknown. */
+/** The state of the pull request each Work recorded, by the ID of the Work. One the git host does not name, whose call fails, or that has no answer within the limit, is unknown. */
 export async function pullRequestStates(views: WorkView[]): Promise<Map<string, PullRequestState>> {
   const states = new Map<string, PullRequestState>()
   const parts = [...Map.groupBy(views, (view) => view.publication!.repository!)].flatMap(([repository, works]) => {
     const numbers = [...Map.groupBy(works, (view) => view.publication!.number!)]
     return Array.from({ length: Math.ceil(numbers.length / NUMBERS) }, (_, n) => ({ repository, asked: numbers.slice(n * NUMBERS, (n + 1) * NUMBERS) }))
   })
-  const ask = async ({ repository, asked }: (typeof parts)[number]) => {
+  const give = ({ asked }: (typeof parts)[number], stateFor: (number: number) => PullRequestState) => {
+    for (const [number, works] of asked) for (const { id } of works) states.set(id, stateFor(number))
+  }
+  const ask = async (part: (typeof parts)[number]) => {
+    const { repository, asked } = part
     let stateFor: (number: number) => PullRequestState
     try {
       const answered = await statesOf(repository, asked.map(([number]) => number))
@@ -34,8 +40,14 @@ export async function pullRequestStates(views: WorkView[]): Promise<Map<string, 
     } catch (error) {
       stateFor = () => ({ state: 'unknown', reason: error instanceof Error ? error.message : String(error) })
     }
-    for (const [number, works] of asked) for (const { id } of works) states.set(id, stateFor(number))
+    give(part, stateFor)
   }
-  for (let n = 0; n < parts.length; n += AT_ONCE) await Promise.all(parts.slice(n, n + AT_ONCE).map(ask))
-  return states
+  for (const part of parts) give(part, () => ({ state: 'unknown', reason: `the git host did not answer for all pull requests in ${LIMIT_MS / 1000} s` }))
+  let over = false
+  const limit = Promise.withResolvers<void>()
+  const timer = setTimeout(() => { over = true; limit.resolve() }, LIMIT_MS)
+  for (let n = 0; n < parts.length && !over; n += AT_ONCE) await Promise.race([limit.promise, Promise.all(parts.slice(n, n + AT_ONCE).map(ask))])
+  clearTimeout(timer)
+  // A call still open at the limit ends later, and what it then sets reaches no caller.
+  return new Map(states)
 }

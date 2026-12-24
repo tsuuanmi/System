@@ -72,7 +72,7 @@ test('a long list of unknown pull requests is cut, its last entry says how many 
     const omitted = recorded - open - merged - closed - unknown.length
     return { unknown, omitted }
   }
-  const reason = 'the git host did not name pull request 1 of o/r among the 1000 newest'
+  const reason = 'the git host did not name pull request 1 of o/r'
   const { unknown, omitted } = unknownFor(reason)
   assert.ok(unknown.length > 200 && omitted > 0, `${unknown.length} entries are shown`)
   assert.deepEqual(unknown.map(({ work }) => work), views.slice(0, unknown.length).map(({ id }) => id))
