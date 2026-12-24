@@ -52,6 +52,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
       { id: 'verifiers', name: '@system/verification', state: 'mounted' },
       { id: 'schedule', name: '@system/schedule', state: 'mounted' },
       { id: 'machines', name: '@system/host/machines', state: 'mounted' },
+      { id: 'ui', name: '@system/ui/row', state: 'mounted' },
     ],
   }
   for (const boot of ['first', 'second']) {

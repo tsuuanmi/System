@@ -1,17 +1,82 @@
 # ui
 
 A dashboard: one page, for a computer or a phone, that shows how System is doing. It
-shows what waits for the operator, the running Works and their Workers, the work list of
-each Project, the research Schedules, the Accounts with how much of each limit is used,
-and failures. It only reads System: neither the page nor its server can change anything
+shows what waits for the operator, the running Works and their Workers, the whole work list
+of each Project with [what was done for each task](#the-dialog-of-a-task), the research
+Schedules, the Accounts with how much of each limit is used, and failures. It only reads
+System: neither the page nor its server can change anything
 there. The one thing it can write is the label of an Account in the operator's own
 [names file](#save-a-label-on-the-page). The package also holds a command that
 [merges what the operator approved](#merge-what-the-operator-approved), which the page
 does not call.
 
+## The row of the Host
+
+The row `ui` of the [Profile](../host/README.md#rows) (`@system/ui/row`) runs the page of the same
+release beside the Host, so a new release brings its new page. The
+[setup guide](../../docs/operations/setup.md#open-the-dashboard) says how to turn it on and off.
+
+| Setting | What it is |
+| --- | --- |
+| `port` | The port of 127.0.0.1, from 1 to 65535; one below the first that your user can take is refused. With `serve` it may be left out, and the system then gives a free one at each start, so that nobody can wait on it. |
+| `allow` | The one Tailscale login that is answered. |
+| `names` | The [names file](#names-of-accounts), a path from the Host home; default `ui/names.json`. A path that begins with `~` is refused: no shell reads it. |
+| `serve` | Has the row give the page its address, with [`tailscale serve`](#the-address-of-the-row). |
+| `serve.https` | The port of the address, such as 8443. |
+| `serve.command` | `tailscale` and its options, as a list; default `[tailscale]`. |
+
+Without `port`, `allow` and `serve` the row starts nothing. Else it needs `allow`, and `port` or
+`serve`. A config that does not fit, or has a setting the row does not know, is wrong: the reason
+is given without the values, a Host does not boot with it, and a running Host that reads it from
+`cordis.patch.yml` keeps the page it has and says the reason in `host.status`. A change that fits
+is applied by the running Host.
+
+The page starts when the Host serves. `host check`, also the one an update makes of a new release,
+checks the config and starts nothing. The page is a process of its own, run by the Host's Node, so
+it never holds the Host's thread, and in a process group of its own, so that Ctrl-C at the Host
+reaches the Host alone, which then ends the page. It reads the Host through its socket like every
+client. Its environment is `SYSTEM_HOME` and the login, in `SYSTEM_UI_ALLOW`, beside what Node
+adds for the channel between them, and nothing of the Host's own environment: the login is not in
+its arguments, which other users of the machine can list. A names file that is not there is made
+as `{}` with mode 0600, and a directory that is not there with mode 0700; what is there is left as
+it is.
+
+The Host is ready whether or not the page runs. A page that ends by itself, a port that is taken
+among the causes, or that cannot be started, is started again after 10 seconds. That it does not
+run is said in the Host's log (`ui: the page does not run, …`), once while the reason stays the
+same, and a reason that changed, such as one with a time or an ID in it, at most once in 5 minutes;
+`ui: the page runs at …` is said when it does, and `host.status` does not say either. A page whose
+first line is not its address is killed and counts as one that did not start. When the row is
+disposed or the Host stops, the page gets SIGTERM, then SIGKILL after 2 seconds, and the Host waits
+for its end. A page whose Host was killed ends by itself.
+
+### The address of the row
+
+With `serve`, the row runs `<command> serve --https=<https> http://127.0.0.1:<port>` in the
+foreground, without `--bg`, once the page has said the port it listens on. `tailscaled` then keeps
+that config only as long as the command runs, so the address is served only while the page
+listens, but for the moment it takes to end the command, and another user of the machine who
+listens on the port after the page is not reached through it. It takes no port of the
+address that something else serves, and ends with an error instead.
+
+The command is ended with SIGKILL as soon as the Host sees the page end, in any way, and before the page when
+the row is disposed or changed. A small process between the Host and the command leads a process
+group of its own, and what ends the command ends the whole group, so also a `tailscale` that a
+wrapper script runs without `exec`. That process does so when the Host itself is killed, also when
+the page is killed with it. Two things leave the command: a kill of that process and the Host
+together, and a program that leaves the group by itself, such as with `setsid`, which nothing of
+the row ends. A command that ends by itself, or a
+program that is not there, leaves the page running: it is started again after 10 seconds, and the
+log says `ui: the address is not served, …` as often as it says that of the page, with the login
+and every email left out. One that still runs after 2 seconds is logged as
+`ui: the address is served on port …`, followed by what it printed: read it, since a command that
+waits for something, and serves nothing yet, is logged so too, and one that ends by itself later than
+that is logged both ways each time. Its environment is `HOME` and
+`PATH` alone.
+
 ## Run it
 
-It runs from a checkout or an [install](../../docs/operations/setup.md#install-the-host)
+By hand, without the row, it runs from a checkout or an [install](../../docs/operations/setup.md#install-the-host)
 whose dependencies are installed, on Node 24.
 
 ```sh
@@ -58,16 +123,49 @@ node packages/ui/bin/ui.ts --allow you@example.com
 tailscale serve --bg 8787
 ```
 
-With `--allow`, a request whose header is missing or names another login gets 403 on every
-path, so the address of this machine no longer opens the page on the machine itself.
+`--bg` stays when the page has ended. While nothing listens on the port, another user of the
+machine can, and is then handed your requests with your login and shows their page at your
+address. So run `tailscale serve --https=443 off` before you stop the page or change its port. The
+[row of the Host](#the-address-of-the-row) with `serve` needs no such care.
+
+The login can also come in `SYSTEM_UI_ALLOW`; `--allow` wins over it. With `--allow`, a request
+whose header is missing or names another login gets 403 on every path, so the address of this
+machine no longer opens the page on the machine itself. On Linux such a port also has
+[its guard](#the-guard-of-a-port).
 Without `--allow`, a request that carries the header, or that names a host other than
-`localhost` or `127.0.0.1`, gets 403. Do not use `tailscale funnel`, which serves the
+`localhost` or `127.0.0.1`, gets 403. With `--allow`, a port also answers 403 unless the name in
+`Host` is `localhost`, `127.0.0.1` or ends in `.ts.net`, so that a website whose name is made to
+resolve to this machine reads nothing; a proxy of your own must send such a name. Do not use `tailscale funnel`, which serves the
 whole internet.
+
+### The guard of a port
+
+On Linux, a page on a port with a login to allow answers only connections that its own user made.
+Before it reads anything of a connection, it looks up in `/proc/net/tcp` the line of the client's
+end: the one whose local and remote addresses are the remote and local ones of the page's socket.
+The connection is closed with no answer unless there is exactly one such line, it names the page's
+own user and it has a socket behind it. So is a connection that is not from 127.0.0.1, also one
+that an IPv6 socket made to the IPv4 address, and every one while the file cannot be read. The file
+is read once for a connection, not for each request, and one read at a time, which answers all
+connections that waited when it began.
+
+What can still reach the page: every process of your own user and every process of root. Each can
+send any header. Those of your user include the Workers of the Host while their sandbox is off, and
+its Checks: also a Check with `sandbox: true` keeps the machine's network, and passes this guard,
+unless it has [`network: false`](../verification/README.md#checks-config).
+`tailscaled` run as your user is one of them, so whatever it passes on to the port reaches the page.
+In userspace networking that is also a connection that a device of your tailnet makes to the port
+itself, on any port of 127.0.0.1, with headers of its own choosing: the access rules of your
+tailnet narrow who can. A SOCKS5 or HTTP proxy that such a `tailscaled` offers
+on this machine lets other users of it act on your tailnet as this machine; do not run one on a
+shared machine.
+
+On another system than Linux there is no such guard: any process of any user can connect and send
+the header, and the page on a port writes nothing.
 
 ### Over a socket
 
-Any process on the machine can send that header to a port. A Unix socket that only you
-can open closes this: `tailscale serve` removes the identity headers a client sent and
+A Unix socket that only you can open needs no guard: `tailscale serve` removes the identity headers a client sent and
 puts its own ([Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)), so
 the header that arrives through it is the login that Tailscale proved. It sends no login
 for a tagged device or a visitor of Funnel, and to a socket it always sends
@@ -130,15 +228,16 @@ above, the whole file is left out: the page shows refs, and Accounts says in one
 without repeating anything the file holds. An entry is named by its number in the file.
 
 The file is for the operator alone: give it mode 0600 and keep it outside any repository.
-Anyone who can reach the page can read the emails in it: on a port that includes any
-process on the machine the dashboard runs on, so do not use `--names` with `--port` on a
-shared machine.
+Anyone who can reach the page can read the emails in it: on a port without
+[the guard](#the-guard-of-a-port) that includes any process on the machine the dashboard runs on,
+so on a shared machine use `--names` with a port only on Linux with `--allow`.
+[`host backup`](../host/README.md#backup) does not copy the file of the row.
 
 ### Save a label on the page
 
-With `--socket`, `--allow` and `--names` together, the dialog of an Account (its button
-"Manage") has the field "Label" with Save, and an empty one removes the label. Without all
-three the page has no field and every write is refused.
+With `--allow`, `--names` and either `--socket` or, on Linux, a port (as the row has), the dialog of an Account (its button
+"Manage") has the field "Label" with Save, and an empty one removes the label. Otherwise
+the page has no field and every write is refused.
 
 Saves are sent one at a time, in the order they were asked for, and each that fails is
 said in the dialog while it is open. What is typed while a save is under way stays in the
@@ -146,9 +245,10 @@ field.
 
 A write is a `POST /label` of JSON `{"token", "ref", "label"}` that carries all of:
 
-- the allowed login, over the socket;
+- the allowed login, over the socket or the guarded port;
 - an `Origin` of `https://` and the `X-Forwarded-Host` of the request, which is the
-  address that `tailscale serve` gives the page (an HTTP one cannot write). To a socket it
+  address that `tailscale serve` gives the page (an HTTP one cannot write). To a port it
+  keeps the name in `Host` too. To a socket it
   sends `Host: localhost` and the name that was asked for in `X-Forwarded-Host`, which it
   sets itself over anything a client sent. A request without that header cannot write;
 - the token that this start of the page made and gives only in `/view.json`.
@@ -210,7 +310,7 @@ shows that part, and the address bar is not part of the page.
   System waits for. Both need `worker.list`: without it no Account is listed, and no reset.
 - A date that is not today's has its day and month, and one in another year its year.
 - A label stands for the ref of an Account that the answers name, in running Works, the tags
-  of tasks, the Account's dialog, Home, and where the text of what a Work waits for names
+  of tasks, the steps in a task's dialog, the Account's dialog, Home, and where the text of what a Work waits for names
   the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
 - "Asked of you", on Home and on a Project page, holds the items of each Project's
@@ -240,21 +340,30 @@ shows that part, and the address bar is not part of the page.
 - The tasks of Tasks and of a Project page have filters for status, Worker ("Nobody" among
   them) and due date, beside the Project filter of Tasks. Each lists only the values that
   occur, and they hold for the board and the table and stay when the page reads again. One
-  whose value no task of the page has, and the Project filter while its Project is not
-  there, hold nothing back. While a filter holds, the page says how many of how many tasks
+  whose value no task has after a read that knows the task lists, and the Project filter
+  whose Project is gone, are
+  set back to all and stay so. One whose value no task of a Project page has, holds nothing
+  back there. "Nobody" leaves out a task with a running Work whose Worker the page does not
+  know. While a filter holds, the page says how many of how many tasks
   are shown and has "Clear filters", which clears the filters that the page has and leaves
   the focus on the first of them; else it says how many tasks there are.
 - The table starts in the order of the columns of the board. The heading of a column sorts
-  by it and a second press turns the order round: Status in the order of the board, Worker
+  by it and a second press turns the order round, and "Usual order" goes back: Status in the order of the board, Worker
   by the labels or refs it shows, Why by the reason without the words of the next point, Due with "now" first, then the `before-` and `after-`
-  days from January to December, then other words. Empty cells stay last both ways, and
+  days by date, then other words. A day names no year and is taken as the one nearest to
+  today, at most half a year away, so December stands before the January that follows it. Empty cells stay last both ways, and
   equal rows keep their order. At 820 px and narrower the table is a stack without
   headings, and "Sort" above it does the same. With headings, only Task and Why break a
   word that is longer than its cell; a status stands on one line, and no word of a Worker
   or a due date is broken. A word of a Worker wider than 24em is the exception: it wraps, so
-  that the table stays on the page.
-- The reason of a task that waits, or that the list says is done, is marked "Written by
-  hand". One whose state is not known reads "Could not be checked:" and why.
+  that the table stays on the page; from 821 to 960 px that width is 12em.
+- The reason of a task whose state rests on words of the list (waiting, doing or done) is
+  marked "Written by hand"; of a list that `todo.list` did not give, only waiting and done
+  are. One whose state is not known reads "Could not be checked:" and why.
+- Home says how many results were not published in the period and how many Schedules
+  report a reason, each with a line that leads there. Research shows that reason under the
+  Schedule.
+- The reason of a failure that the answers do not hold reads "The reason was not read."
 - Health lists the failed and unpublished Works among the newest ended ones that `status`
   gives, none of them of a Schedule, and says how many more the period has.
 - What could not be read is said to be not known, not to be none: the schedules when
@@ -263,15 +372,32 @@ shows that part, and the address bar is not part of the page.
 - A Schedule whose Project is not known stands on Research alone. A Project without a
   Schedule then says so in place of "No schedule yet."
 - A running Work whose Attempt runs shows its step and Workers. What `status` says it
-  waits for is shown only while none of its Attempts runs. A Work that was not read one by
-  one and whose `status` names its Check reads "At the Check": the page does not know
-  whether the Check runs.
+  waits for is shown only while none of its Attempts runs, and one that names a Worker on a
+  step that has ended meanwhile is left out. An Attempt that is of an earlier Host and not
+  confirmed stopped is not at work: its Worker is not shown on the Work, its Account or its
+  task. These are all that `status` lists as such and the one that the Work waits for, so one
+  that is cut off the list and not named there still shows. A Work that waits for one keeps
+  that text. A Work that was not read one by one and whose `status` names its Check reads
+  "At the Check": the page does not know whether the Check runs.
 - When `status` left running Works out, the page says how many, on Home, on a Project page
   and in an Account's dialog, and does not say there that nothing is running. They may be of
   any Project and Account.
-- In the reason of a task, `owner/name#41` is a link when `status` lists that pull request
-  of that repository as open. `#41` alone is one only when `status` lists exactly one
-  repository and left none out. `item#41` and a number cut off with "…" name none.
+- A task in progress is under "Stalled" when nothing further is linked, and when its last
+  Work failed or was not published while nothing runs, no pull request is open or of unknown
+  state and nobody wrote `doing`. With `todo.list`, its Works and pull requests tell this,
+  and a list of merged pull requests that is cut in the reason counts as one; other words
+  in the reason keep the task "In progress". Of a list that `todo.list` did not give, the
+  words of the reason tell all of it.
+- A reason names no Work ID. Where the Host itself says one, at the start of the reason, it
+  reads "its last Work failed", "2 Works run" or "the Host no longer holds a Work it names";
+  elsewhere, as in words of the list, an ID reads "a Work".
+- A pull request in a reason is named as the Host says it.
+- In the reason of a task, a number that is one of the task's own pull requests (those of
+  `todo.list`) links to that one: `#41` only when exactly one of them has the number, and
+  none when several do or its address is not known. Any other `owner/name#41` is a link when
+  `status` lists that pull request of that repository as open, and `#41` alone only when
+  `status` lists exactly one repository and left none out. `item#41` and a number cut off
+  with "…" name none.
 - A text without a list is one item. The last item of a text that `status` cut ends with
   "…" where the cut is, and says in its fold that the notes hold more. A recommendation,
   in the form above, that the cut may have reached reads "The recommendation was cut; see the note." and what
@@ -287,16 +413,71 @@ shows that part, and the address bar is not part of the page.
   not say that nothing waits, open pull requests on Health, and tasks and task lists on
   Tasks and Project pages, in place of "No task here." where no task is left to show.
 
+### The whole list
+
+Tasks, Home and the Project pages hold every item that `todo.list` gives for each Project
+that `status` gives a list of, over all its pages, in place of the items of `status`. The
+lists are asked at once and have a third of the time of a read, 20 seconds, less after a slow
+`status`. For a Project where that fails or takes longer, on any page, or with a Host that
+does not know the operation, they hold what
+`status` gives, the page says how many tasks are left out and Health says why. Items done
+more than 7 days ago are in neither; the page says how many. A column of the board shows its
+first 30 cards and has a button for the rest.
+
+### The dialog of a task
+
+The title of a task, on the board and in the table, opens its dialog: the title, the Project
+and ID, the state with its reason, the pull requests with their state and a link, and its
+Works, newest first. A Work's row says what it was ("Change", "Repair", "Review",
+"Research" and so on, with the ID of its Workflow where that says more), the pull request it
+published to or reviews, its title, how it ended, when it began and how long it took. A
+repair and a review stand under the change they belong to where that change is among the
+rows. The row folds out the Work's ID, why it ended or what it waits
+for, its steps with each Attempt (Worker, model, duration, tokens, outcome and reason, and
+the criteria of its report with their evidence folded), the verdict of the Check with its
+duration, and the pull request or comment it published.
+
+- The address names the open task (`#<view>?task=<project>/<id>`), so a link and a reload
+  open it, and going back closes it.
+- The Works are read when the dialog opens, 10 at a time, newest first, with a button for
+  older ones. They are not read again while it stays open; its state, reason and pull
+  requests follow the reads of the page, and so does the end of a Work that was read while it
+  ran. A read that failed says so and can be asked again.
+- "This task is not in the list." is said of a list that was read whole, and of a Project
+  that no list here is of when no list is unknown or left out; else the dialog says that the
+  list is not known. It says so too when `status` cut a long ID that the open one begins
+  with. A task with no Work, whose reason says that the Host holds no
+  Work it names, says so in place of "No Work yet."
+- The dialog is at most 760 px wide.
+- A Work is said to have taken the time from its admission to its last event. A running one,
+  and one whose publication was tried more than once, says no duration. A time, Worker or
+  title that the answers do not give is left out.
+- A long title or reason is cut, evidence at 1500 characters. Of a step, the newest 20
+  Attempts are shown, and of a report the first 50 criteria; the dialog says how many more
+  there are.
+- A running Attempt that the last read did not know to be stopped, or that its Work waits
+  for as such, reads "not confirmed stopped".
+- Without the whole list the Works are not known, and the dialog says so.
+
 ## What it reads
 
 One read asks `status`, `host.status`, `worker.list`, `research.list`, one page of
-`work.list` (200 Works) and `work.show` of at most 20 running Works, and nothing else of the
+`work.list` (200 Works), every page of `todo.list` for each Project with a list and
+`work.show` of at most 20 running Works, and nothing else of the
 [client contract](../api/README.md). It never asks `account.list`, which shows emails.
 
-The server keeps the last good view in memory. It reads again when that view is older than
-5 minutes and is asked for, or when the page's Refresh asks, but not sooner than 15 seconds
-after the last read began; requests during a read wait for it. A read that takes over 60
-seconds fails. After a failed read the page shows the last good view and says why. The
+The dialog of a task has a route of its own, `GET /item.json?project=<project>&item=<id>`,
+with `from=<n>` for the Works after the first `n`. It is answered as the other routes are,
+to the allowed login alone. It takes a task that the last read listed, asks `work.show` for
+at most 10 of its Works, and pages on through `work.list` for a title the read did not have.
+A query of another form, or a task that the last view does not list, is 404; where System
+was never read the answer says why. Requests for the same Works while they are read share that read,
+which fails after 60 seconds.
+
+The server keeps the last good view in memory. It reads again when that view is 4.5 minutes
+old, or from a time after now, as with a clock set back, and is asked for, or when the page's
+Refresh asks, but not sooner than 15 seconds after the last read began; requests during a read wait for it. A read that takes over 60
+seconds fails, and a read that is over asks nothing more. After a failed read the page shows the last good view and says why. The
 page asks again every 5 minutes while it is visible, and when it becomes visible with an
 old view.
 
@@ -308,18 +489,18 @@ older Host lacks leaves its part empty and is named on the Health view.
 
 ## Limits
 
-- Any process on the same machine, of any user, can reach `127.0.0.1`: without `--allow`
-  it reads the page, and with `--allow` it can write the login header itself. Use `--port`
-  on a machine whose users and processes may read what it shows, or
-  [a socket](#over-a-socket).
+- Any process on the same machine, of any user, can reach `127.0.0.1`. Without `--allow` it
+  reads the page. With `--allow` on another system than Linux it can write the login header
+  itself. Use such a port on a machine whose users and processes may read what it shows. On
+  Linux, `--allow` [guards the port](#the-guard-of-a-port).
 - Two pages started in the same instant on a socket that an ended one left can both
   start, and then only the later one is reached.
-- With `--allow` on a port the name of the host is not checked. A website open in a browser on the
-  machine, whose name is made to resolve to `127.0.0.1`, could write the header too if it
-  knew the login.
+- A connection that the guard could not place, such as one whose line a read of the table missed,
+  is closed; the browser asks again when the page is loaded again.
 - The view holds what `status` and the other operations hold, such as titles, notes and
   reasons of failures, and with `--names` the labels, emails and resets of that file.
-- The lists are cut as `status` cuts them, so the page says how many tasks, running
+- The lists are cut as `status` cuts them, apart from the work lists that `todo.list`
+  gives, so the page says how many tasks, running
   Works, open pull requests, task lists and notes of Projects it does not show. Where
   `status` gives a lower bound, it says "at least".
 - Of more than 20 running Works, those beyond the 20 show the step and Worker that `status`
@@ -338,7 +519,10 @@ older Host lacks leaves its part empty and is named on the Health view.
 `@system/api`. `tests/names.test.ts` holds what is taken from the names file and what is
 refused. `tests/page.test.ts` runs the script of the page against a stand-in DOM.
 `tests/socket.test.ts` runs the command on a socket: where it starts, what a write needs
-and what it leaves in the names file. `tests/server.test.ts` runs the command and the server against a stand-in
+and what it leaves in the names file, over a port of Linux too. `tests/peer.test.ts` holds the guard
+of a port, `tests/row.test.ts` the row's page and the command of `serve`, with a stand-in for
+`tailscale`, and
+[`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a real Host with the row. `tests/server.test.ts` runs the command and the server against a stand-in
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
 No test uses a browser.

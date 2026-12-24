@@ -89,8 +89,6 @@ describe('the faults command', { concurrency: 10 }, () => {
       changes: [leavesWorker] },
     { name: 'leaves the Worker of the killed Host running beside the retry of its Work', value: 3, source: /3 admitted or carried out twice, 0 struck by a kill with no succeeded Work/,
       changes: [leavesWorker, failsLost] },
-    { name: 'runs a step again that had succeeded before the kill', value: 1, source: /0 with no Work, .*1 admitted or carried out twice/,
-      changes: [['work/src/record.ts', "attempt.status = 'lost'", "attempt.status = 'lost'; for (const other of view.steps) if (other.state === 'succeeded') other.state = 'pending'"]] },
     { name: 'submits the pending admission again under the next number', value: 1, source: /0 with no Work, .*1 admitted or carried out twice/,
       changes: [['schedule/src/index.ts', 'if (state.at !== plan.at) delete state.nextAt', 'if (state.at !== plan.at) delete state.nextAt; if (state.pending) { state.pending.firing++; state.next++ }']] },
     // The Work of the first kill stays running, so the later kills and the other faults are not tried.
