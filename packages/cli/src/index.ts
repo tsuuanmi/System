@@ -12,12 +12,13 @@
  */
 import { readFile } from 'node:fs/promises'
 import { ApiError, errorLine, operationNames, operations, type Operation, type OperationName } from '@system/api'
+import { ANSWER_LIMIT_MS } from '@system/api/socket'
 import { z } from 'zod'
 import { isPair, isSeq, parseDocument, visit } from 'yaml'
 
 export interface Io {
-  /** Ask the Host for one operation: the result, or a rejection with an `ApiError`. */
-  call(name: OperationName, params: unknown): Promise<unknown>
+  /** Ask the Host for one operation: the result, or a rejection with an `ApiError`. `timeoutMs` is how long to wait for the answer, where the operation bounds it. */
+  call(name: OperationName, params: unknown, timeoutMs?: number): Promise<unknown>
   stdout(text: string): void
   stderr(text: string): void
   /** All of standard input, for `--<parameter> -`. A value that is not an object is taken without its final newline. */
@@ -34,6 +35,9 @@ interface Flag {
   maximum?: number
   description?: string
 }
+
+/** How much longer than the wait it asks for a call of a repeated read has: the Host may answer only when that wait ends. */
+const ANSWER_MARGIN_MS = 2000
 
 class Usage extends Error {}
 
@@ -106,8 +110,8 @@ function resolve(args: string[]): { name: OperationName; rest: string[] } {
 }
 
 /**
- * The value of a YAML text. A plain value with a comment after it on its line is refused: a space and `#` end the value,
- * so what the writer may have meant as text would be dropped.
+ * The value of a YAML text. A plain value, also an empty one, with a comment after it on its line is refused: a space
+ * and `#` end the value, so what the writer may have meant as text would be dropped.
  */
 function readYaml(text: string): unknown {
   const document = parseDocument(text)
@@ -124,7 +128,11 @@ function readYaml(text: string): unknown {
         return isSeq(parent) ? [parent.items.indexOf(ancestors[index + 1] ?? node)] : []
       })
       const line = text.slice(0, end).split('\n').length
-      throw new Error(`${z.core.toDotPath(path) || 'the text'} on line ${line} is cut at a comment: # after a space begins one. Quote the value, or write it as a block with |; a comment can stand on a line of its own`)
+      // Quoted, a number, a boolean or an empty value would become a text.
+      const advice = node.source && typeof node.value === 'string'
+        ? 'Quote the value, or write it as a block with |; a comment can stand on a line of its own'
+        : 'Move the comment to a line of its own; only where the # belongs to a text, quote the whole text'
+      throw new Error(`${z.core.toDotPath(path) || 'the text'} on line ${line} is cut at a comment: # after a space begins one. ${advice}`)
     },
   })
   if (document.errors[0]) throw document.errors[0]
@@ -186,7 +194,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
       let late: ApiError | undefined
       do {
         try {
-          result = await io.call(name, { ...values, [wait.limit]: Math.max(0.001, (deadline - performance.now()) / 1000) })
+          const left = Math.max(1, deadline - performance.now())
+          result = await io.call(name, { ...values, [wait.limit]: left / 1000 }, Math.min(ANSWER_LIMIT_MS, Math.ceil(left) + ANSWER_MARGIN_MS))
         } catch (error) {
           // A repeated read is safe to send again; the last answer, if any, still stands.
           if (!(error instanceof ApiError && error.code === 'not_answering')) throw error

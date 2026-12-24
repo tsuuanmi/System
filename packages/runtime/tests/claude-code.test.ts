@@ -1113,18 +1113,34 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   assert.match(broken.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'the repository around it is not captured')
   clean('a worktree that cannot be captured is removed')
 
-  for (const [attempt, part] of [['w.implement.7', 'dir'], ['w.implement.8', 'worktree']] as const) {
+  /** Puts a link in the place of a part of an Attempt, and closes the Attempt's directory. */
+  const link = (left: { dir: string; worktree: string }, part: 'dir' | 'worktree', mode: number) => {
     const outside = join(scratch(t), 'outside')
-    const linked = await settle(attempt, (left) => {
-      renameSync(left[part], outside)
-      symlinkSync(outside, left[part])
-    })
+    renameSync(left[part], outside)
+    symlinkSync(outside, left[part])
+    if (part === 'worktree') chmodSync(left.dir, mode)
+    return outside
+  }
+  for (const [attempt, part, mode] of [['w.implement.7', 'dir', 0o700], ['w.implement.8', 'worktree', 0o700], ['w.implement.9', 'worktree', 0o600], ['w.implement.10', 'worktree', 0o000]] as const) {
+    let outside = ''
+    const linked = await settle(attempt, (left) => { outside = link(left, part, mode) })
+    const files = part === 'dir' ? ['turn', 'work/half.txt'] : ['half.txt', 'README.md']
+    assert.deepEqual(files.filter((file) => !existsSync(join(outside, file))), [], `no file is removed through a link, with mode ${mode.toString(8)}`)
     assert.equal(linked.change, undefined)
     assert.match(linked.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'a link out of the directory of the Attempt is not followed')
-    const files = part === 'dir' ? ['turn', 'work/half.txt'] : ['half.txt']
-    assert.deepEqual(files.filter((file) => !existsSync(join(outside, file))), [], 'nor is a file removed through it')
     clean('the link itself is removed')
   }
+  let beyond = ''
+  await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.11' }), turn: async (left) => { beyond = link(left, 'worktree', 0o600); return {} } })
+  assert.ok(existsSync(join(beyond, 'README.md')), 'nor at the end of a live turn')
+  clean('the link of a live turn is removed')
+  // The link stays when the directory cannot be removed.
+  onPath(t, 'rm', () => 'exit 1')
+  const stuck = await settle('w.implement.12', (left) => { beyond = link(left, 'worktree', 0o700) })
+  process.env.PATH = path
+  assert.ok(existsSync(join(beyond, 'half.txt')), 'nor when the link itself could not be removed')
+  await worker.settle!(stuck.request.attempt, stuck.request)
+  clean('the next removal takes the link')
 
   // The files are checked out one by one: a tree of half of them would read as a change that deletes the others.
   const half = await makeRequest(repo, { attempt: 'w.implement.4' })
@@ -1144,13 +1160,82 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   clean('a worktree whose capture took too long is removed')
 
   // Another repository under the name of the Attempt is not the Attempt's.
-  const foreign = join(root, 'w.implement.6', 'work')
-  mkdirSync(foreign, { recursive: true })
-  git(foreign, 'init', '-q')
-  writeFileSync(join(foreign, 'precious.txt'), 'not ours\n')
-  const other = await worker.settle!('w.implement.6', await makeRequest(repo, { attempt: 'w.implement.6' }))
-  assert.deepEqual(other, { reason: `nothing was kept: ${foreign} is not a worktree of ${repo}` })
-  assert.ok(existsSync(join(foreign, 'precious.txt')), 'and is left alone')
+  for (const [attempt, mode] of [['w.implement.6', 0o700], ['w.implement.13', 0o600]] as const) {
+    const foreign = join(root, attempt, 'work')
+    mkdirSync(foreign, { recursive: true })
+    git(foreign, 'init', '-q')
+    writeFileSync(join(foreign, 'precious.txt'), 'not ours\n')
+    chmodSync(join(root, attempt), mode)
+    const other = await worker.settle!(attempt, await makeRequest(repo, { attempt }))
+    assert.ok(existsSync(join(foreign, 'precious.txt')), `it is left alone, with mode ${mode.toString(8)}`)
+    assert.deepEqual(other, { reason: `nothing was kept: ${foreign} is not a worktree of ${repo}` })
+  }
+})
+
+test('an Attempt is given the files of its own worktree, never those kept for an earlier Attempt with the same ID', BOUND, async (t) => {
+  const { repo, root, worker } = await setup(t)
+  const kept = (attempt: string, name = 'attempts') => git(repo, 'for-each-ref', '--format=%(objectname)', `refs/system/${name}/${attempt}`).trim()
+  /** An Attempt whose ID an earlier one had, which left "timeline A". */
+  const again = async (attempt: string) => {
+    const request = await makeRequest(repo, { attempt })
+    await abandoned(root, request, { 'half.txt': 'timeline A\n' })
+    const { change } = await worker.settle!(attempt, request) as { change: { commit: string } }
+    return { request, earlier: change.commit }
+  }
+
+  // An older release leaves the earlier change under the name of the Attempt that runs.
+  for (const [attempt, release, mode] of [['w.implement.1', 'this', 0o700], ['w.implement.2', 'older', 0o700], ['w.implement.5', 'older', 0o600]] as const) {
+    const { request, earlier } = await again(attempt)
+    await abandoned(root, request, { 'half.txt': 'timeline B\n' })
+    if (release === 'older') git(repo, 'update-ref', `refs/system/attempts/${attempt}`, earlier)
+    chmodSync(join(root, attempt), mode)
+    const left = await worker.settle!(attempt, request) as { change: { commit: string } }
+    assert.equal(git(repo, 'show', `${left.change.commit}:half.txt`), 'timeline B\n', `started by ${release} release, with mode ${mode.toString(8)}`)
+    assert.equal(kept(attempt), left.change.commit)
+    assert.deepEqual(await worker.settle!(attempt, request), left, 'and again once the worktree is gone')
+    mkdirSync(join(root, attempt))
+    writeFileSync(join(root, attempt, 'turn'), '')
+    assert.deepEqual(await worker.settle!(attempt, request), left, 'also when only its mark is left')
+  }
+
+  // Attempts that keep nothing of their own: one that changed nothing, and one whose Host died before it recorded the result.
+  const idle = await again('w.implement.3')
+  await abandoned(root, idle.request)
+  assert.deepEqual(await worker.settle!(idle.request.attempt, idle.request), {})
+  const done = await again('w.implement.4')
+  await runAttempt({ root, request: done.request, turn: async () => ({}) })
+  for (const { request, earlier } of [idle, done]) {
+    assert.deepEqual(await worker.settle!(request.attempt, request), { reason: 'nothing was kept: its directory was gone' })
+    assert.equal(kept(request.attempt, 'earlier'), earlier, 'the earlier change is not deleted')
+  }
+})
+
+test('a worktree whose removal was cut short never replaces the change kept from it', BOUND, async (t) => {
+  const { repo, root, worker } = await setup(t)
+  const path = process.env.PATH
+  // The removal takes one file and ends there.
+  onPath(t, 'git', (real) => `case " $* " in *" worktree remove "*) for last; do :; done; unlink "$last/README.md"; exit 1;; esac\nexec '${real}' "$@"`)
+  onPath(t, 'rm', () => 'exit 1')
+  const cut = process.env.PATH
+  const settle = async (attempt: string, damage: (dir: string) => void) => {
+    const request = await makeRequest(repo, { attempt })
+    const { dir, worktree } = await abandoned(root, request, { 'half.txt': 'interrupted edit\n' })
+    damage(dir)
+    process.env.PATH = cut
+    const first = await worker.settle!(attempt, request)
+    process.env.PATH = path
+    assert.deepEqual(['half.txt', 'README.md'].map((file) => existsSync(join(worktree, file))), [true, false], 'the removal was cut short')
+    return { first: first as { change?: { commit: string }; reason?: string }, second: await worker.settle!(attempt, request) }
+  }
+  // In the second, the mark of a whole worktree is in a directory that a command closed.
+  for (const [attempt, mode] of [['w.implement.1', 0o700], ['w.implement.2', 0o500]] as const) {
+    const { first, second } = await settle(attempt, (dir) => chmodSync(dir, mode))
+    assert.equal(git(repo, 'show', `${first.change?.commit}:README.md`), git(repo, 'show', 'HEAD:README.md'))
+    assert.deepEqual(second, first, `with mode ${mode.toString(8)}`)
+  }
+  // A directory in the place of the mark would outlive the start of the removal.
+  const { first } = await settle('w.implement.3', (dir) => { rmSync(join(dir, 'turn')); mkdirSync(join(dir, 'turn')) })
+  assert.match(first.reason ?? '', /its worktree was not marked whole/)
 })
 
 test('no program that a nested repository names runs when an Attempt succeeds, is cancelled or is settled', BOUND, async (t) => {

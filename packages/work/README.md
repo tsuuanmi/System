@@ -46,7 +46,7 @@ The operator sets them in `cordis.patch.yml` in the Host home:
         check:
           name: check
           run: corepack pnpm install --frozen-lockfile && node --run check
-          timeoutSeconds: 600   # the default
+          timeoutSeconds: 600   # the default; at most 2147463
         name: System        # optional: the Project's name
 ```
 

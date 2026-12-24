@@ -4,7 +4,7 @@
  * Callers also use git() for explicit remote fetches and plain pushes.
  */
 import { execFile } from 'node:child_process'
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { lstat, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
@@ -141,13 +141,44 @@ export async function pin(repository: string, commit: string, env: Record<string
   await git(repository, ['update-ref', `refs/system/artifacts/${commit}`, commit], env)
 }
 
+/** A backstop for the removal of a worktree that was not finished. */
+const REMOVAL_MS = 30_000
+
 /**
  * Check `commit` out, detached, into a new worktree at `path`, locked (`git worktree lock`): a `git worktree prune` run
  * where `path` cannot be seen would otherwise drop its registration, and the capture would fail with "not a git
  * repository". git never prunes a locked worktree.
+ *
+ * Only the registration has a turn; the files come after it, however long that takes. When the registration passes
+ * `timeoutMs`, or the files fail to come, are aborted or pass it, the worktree is removed with its registration, in at most
+ * `timeoutMs` and `REMOVAL_MS`: what a removal that hangs leaves is the caller's to settle. A process that ends in between
+ * leaves a registered worktree without its files, which `removeWorktree` removes. An abort is heard before the registration
+ * and during the checkout. It ends git and no filter that git started: that is the caller's to end.
  */
-export async function addWorktree(repository: string, path: string, commit: string, env: Record<string, string> = {}): Promise<void> {
-  await git(repository, ['worktree', 'add', '--detach', '--quiet', '--lock', path, commit], env)
+export async function addWorktree(repository: string, path: string, commit: string, env: Record<string, string> = {}, options: Pick<GitOptions, 'signal' | 'timeoutMs'> = {}): Promise<void> {
+  const { signal, timeoutMs } = options
+  const worktree = resolvePath(repository, path)
+  let made = false
+  try {
+    await inTurn(repository, env, async () => {
+      // Not killed halfway by an abort: a registration without its directory's name is one that git does not find again.
+      signal?.throwIfAborted()
+      const taken = existsSync(join(worktree, '.git'))
+      try {
+        await git(repository, ['worktree', 'add', '--detach', '--quiet', '--lock', '--no-checkout', path, commit], env, { timeoutMs })
+        made = true
+      } catch (error) {
+        // Without an exit status git was killed, and may have made it. One that refused has made nothing, and what is there is another's.
+        made = !taken && error instanceof GitError && !error.exitCode
+        throw error
+      }
+    })
+    // What `git worktree add` itself runs for the files. Named, so that git looks for no repository around a worktree that is gone.
+    await git(worktree, ['reset', '--hard', '--quiet', '--no-recurse-submodules'], { ...env, GIT_DIR: join(worktree, '.git'), GIT_WORK_TREE: worktree }, { signal, timeoutMs })
+  } catch (error) {
+    if (made) await removeWorktree(repository, worktree, env, Math.min(timeoutMs ?? REMOVAL_MS, REMOVAL_MS))
+    throw error
+  }
 }
 
 /** The longest a call waits for those before it in its repository: they take milliseconds, unless git has many files to delete or hangs. */
@@ -158,8 +189,8 @@ const WHERE_MS = 2_000
 const turns = new Map<string, Promise<void>>()
 
 /**
- * Do `run`, which has git read or remove registrations of worktrees, after the calls of this process that came before it
- * in the same repository. `git worktree remove` and `git worktree list` read every registration, and fail with "failed to
+ * Do `run`, which has git read, add or remove registrations of worktrees, after the calls of this process that came before it
+ * in the same repository. `git worktree add`, `remove` and `list` read every registration, and fail with "failed to
  * read .../commondir" when another one goes meanwhile. After `TURN_MS` it no longer waits, so one that hangs does not
  * hold the others. Not inside another turn of the same repository: it would wait for itself.
  */
@@ -191,11 +222,11 @@ export async function hasWorktree(repository: string, path: string, env: Record<
 
 /**
  * Remove the worktree at `path` and its registration, locked or not, its directory present or not (`--force` twice). It
- * never runs a repository-wide `git worktree prune`. Cleanup is best-effort. Never unlink the path after git returns: it
- * may no longer be our worktree.
+ * never runs a repository-wide `git worktree prune`. Cleanup is best-effort, and git is ended after `timeoutMs`. Never
+ * unlink the path after git returns: it may no longer be our worktree.
  */
-export async function removeWorktree(repository: string, path: string, env: Record<string, string> = {}): Promise<void> {
-  await inTurn(repository, env, () => git(repository, ['worktree', 'remove', '--force', '--force', path], env)).catch(() => undefined)
+export async function removeWorktree(repository: string, path: string, env: Record<string, string> = {}, timeoutMs?: number): Promise<void> {
+  await inTurn(repository, env, () => git(repository, ['worktree', 'remove', '--force', '--force', path], env, { timeoutMs })).catch(() => undefined)
 }
 
 /** Longer than any path git writes into such a file; a Worker can leave one of any size. */

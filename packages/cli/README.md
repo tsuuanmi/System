@@ -7,7 +7,7 @@ operation of the client contract in `packages/api` and prints the result as JSON
 
 | File | What it does |
 | --- | --- |
-| `src/index.ts` | `run(argv, io)`: finds the operation in the table, turns flags into its parameters, calls the Host through `io.call` and returns the exit status; the table’s optional `cliWait` declares repeated reads and outcome exit statuses; one `work wait` call to the Host waits at most 20 seconds, and a late one is sent again. Flags, types, defaults and help are all read from the schema of the operation's parameters. |
+| `src/index.ts` | `run(argv, io)`: finds the operation in the table, turns flags into its parameters, calls the Host through `io.call` and returns the exit status; the table’s optional `cliWait` declares repeated reads and outcome exit statuses; one `work wait` call to the Host waits at most 20 seconds, and a late one is sent again; each call has what is left of the limit and 2 seconds more to be answered, at most 30 seconds. Flags, types, defaults and help are all read from the schema of the operation's parameters. |
 | `bin/system.ts` | The entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). In the repository, `pnpm system ...` runs it. |
 
 ## Use
@@ -38,9 +38,18 @@ reports follow the [Workflow declaration](../work/README.md#the-task-and-criteri
 In a Task file, a space and `#` begin a comment, and what follows would not reach the
 Host. The CLI therefore refuses a plain value with a comment after it on its line
 (exit 2) and names the field: `goal: The report of PR #252 is wrong` has to be quoted
-or written as a block with `|`. A comment on a line of its own, and one after a quoted
-text or after the `|` of a block, are fine. A flag given twice, and a second `-`, are
-refused too: there is one value for a flag and one standard input.
+or written as a block with `|`. An empty value with a comment after it (`known: # none
+yet`, with no value on the lines below) is refused too. For that, a number or a boolean
+the message says to move the comment to a line of its own, because quoting would make it a
+text. A comment on a line of its own, and one after a quoted text or after the `|` of a
+block, are fine.
+
+One cut is not seen: where a plain text is wrapped and its next line begins with `#`,
+that line is a comment on a line of its own. If the text ends there, the line is dropped
+without a word. Write a text that may hold `#` as a block with `|`.
+
+A flag given twice, and a second `-`, are refused too: there is one value for a flag and
+one standard input.
 
 Only the result is printed on stdout; messages go to stderr. The CLI checks nothing
 but what it cannot send: validating the parameters is the Host's job, so a missing

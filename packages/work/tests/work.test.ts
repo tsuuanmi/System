@@ -257,7 +257,7 @@ test('a Project\'s Memory is pinned at admission, bounded, and given to every At
   rmSync(file, { recursive: true })
 })
 
-test('workspace names and incomplete pull request destinations are refused when the row starts', async () => {
+test('workspace names, incomplete pull request destinations and a limit of the Check longer than a timer lasts are refused when the row starts', async () => {
   const other = join(scratch, 'elsewhere', 'repo')
   // A row that fails to start is logged and provides nothing.
   const refusedRow = async (workspaces: unknown[]): Promise<string> => {
@@ -273,6 +273,8 @@ test('workspace names and incomplete pull request destinations are refused when 
   assert.ok(twins.includes(repo) && twins.includes(other), 'the message names both paths')
   assert.match(await refusedRow([{ path: repo, name: '../outside', check: CHECK }]), /Project name/)
   for (const pullRequest of [{ remote: 'origin' }, { base: 'dev' }]) assert.match(await refusedRow([{ path: repo, check: CHECK, pullRequest }]), /pullRequest/)
+  // The first is one second more than the timer of a Check lasts.
+  for (const timeoutSeconds of [2_147_464, 2_200_000]) assert.match(await refusedRow([{ path: repo, check: { ...CHECK, timeoutSeconds } }]), /timeoutSeconds/)
 })
 
 test('a failing Check blocks integration: the Work fails, the Verdict names the exact commit, and no branch is made', async () => {
