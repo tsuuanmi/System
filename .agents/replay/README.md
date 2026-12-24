@@ -13,6 +13,13 @@ Each file is one Task, as it was submitted. A replay starts from the base commit
 | [`keep-a-blocked-change`](keep-a-blocked-change.yml) | `development` | `301131ed4a89654bea32b20953240eb0be0899d9` | 7.1 minutes of one Worker, 3.08 M input tokens | It changes the controller and a test of the Host, and a real Work had lost its change to that defect. |
 | [`rehearse-a-release`](rehearse-a-release.yml) | `development` | `301131ed4a89654bea32b20953240eb0be0899d9` | 1.6 minutes, 0.16 M input tokens | It changes documents only, and its criteria are met or missed by what the text says. |
 | [`write-a-task`](write-a-task.yml) | `development` | `ed4a9ed190883a37e7c5f5873559334e406a9f33` | 1.5 minutes, 0.16 M input tokens | An independent review then found what its Worker had missed. |
+| [`stop-before-listening`](stop-before-listening.yml) | `development` | `ba74d3b27950e60111236de2746b83512338c14c` | 5.6 minutes, 0.27 M input tokens. | For the matched tasks: easy; its Work needed no repair. |
+| [`website-without-runtime`](website-without-runtime.yml) | `development` | `8a926a56d39777d5b3a82702d67693e17de0fa1e` | 1.1 minutes, 0.35 M input tokens. | For the matched tasks: easy, across many files; its Work needed one repair. |
+| [`page-charset`](page-charset.yml) | `development` | `44f5d3dc4ebf577e959efc526817ac0b1cfff345` | 46.3 minutes, 0.96 M input tokens; it ended blocked. | For the matched tasks: middling; the change needed three repairs before it was merged. |
+| [`stale-reading`](stale-reading.yml) | `development` | `c228f1b6917220c04e132969e55aac19cfb33c19` | 3.1 minutes, 0.36 M input tokens. | For the matched tasks: middling; its Work needed one repair. |
+| [`deep-pages`](deep-pages.yml) | `development` | `c228f1b6917220c04e132969e55aac19cfb33c19` | 14.4 minutes, 1.33 M input tokens. | For the matched tasks: middling; its Work needed one repair. |
+| [`writers-without-change`](writers-without-change.yml) | `development` | `cd13601e043cb14b0dd9f2ac3417468444f143cf` | 27.4 minutes, 1.24 M input tokens. | For the matched tasks: hard; its Work needed no repair. |
+| [`near-match`](near-match.yml) | `development` | `3e150dedea2d72b40fe1f74e08d38f98b5e4ae24` | 5.0 minutes, 0.47 M input tokens. | For the matched tasks: hard; its Work needed two repairs. |
 
 ## Run an entry and read the result
 
