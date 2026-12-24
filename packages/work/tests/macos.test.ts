@@ -402,7 +402,7 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   const here = macosHere(t)
   /** Kill both parts at once: only what the command left is there, and nothing in it names the Attempt. */
   const orphaned = async (attempt: string) => {
-    const file = join(here.root, `${attempt}.pid`)
+    const file = join(here.root, `${attempt.length}-${attempt.slice(0, 20)}.pid`)
     const { child, ended } = start(t, here, attempt, ['/bin/sh', '-c', `${strayed(file)}; exec sleep 300`])
     const pid = await until(t, () => numberIn(file))
     const [job] = jobs(here, attempt)
@@ -439,7 +439,11 @@ test('an Attempt that lost both parts is settled by its record: true only after 
 
   // An ID longer than a file name can be, and one that differs only at its end.
   const long = 'w-2.implement.'.padEnd(300, '1')
-  assert.equal((await start(t, here, long, ['/bin/sh', '-c', 'exit 7']).ended).code, 7)
+  const { pid } = await orphaned(long)
+  assert.equal(await settle(`${long}2`), true)
+  assert.equal(alive(pid), true)
+  assert.equal(await settle(long), true)
+  assert.equal(alive(pid), false)
   assert.notEqual(recordPath(here.records, long, 'x'), recordPath(here.records, `${long}2`, 'x'))
 
   // One process that refuses its KILL keeps no other from getting it.
