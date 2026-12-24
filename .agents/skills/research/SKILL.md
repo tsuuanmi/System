@@ -1,6 +1,6 @@
 ---
 name: research
-description: Use in this repository before answering a question from sources - another project or tool, a library's behaviour, a version, or this repository's own code - and before writing a research record. Chooses who researches, which sources count and where the result goes.
+description: Use in this repository before answering a question from sources - another project or tool, a library's behaviour, a version, or this repository's own code - and before writing a research record; also before adding, changing or retiring a Schedule or a Question, changing a cadence or sorting a Topic's results. Chooses who researches, which sources count and where the result goes.
 ---
 
 # Research
@@ -22,7 +22,10 @@ clients" is not a source: two runs find different projects and disagree.
 | --- | --- | --- |
 | The outside: a project, a tool, a library, a release | `research`: pages opened on the web | A `research` Work ([who does it and the exceptions](../orchestration/SKILL.md#2-choose-who-does-it)) |
 | This repository at a commit | `investigate`: files at a pinned commit | An `investigate` Work ([who does it and the exceptions](../orchestration/SKILL.md#2-choose-who-does-it)) |
-| A question asked again on a cadence | `research` | A Schedule: the [`schedule-questions`](../schedule-questions/SKILL.md) skill |
+| A question asked again on a cadence | `research` | A Schedule: [Schedules and Questions](schedules.md) |
+
+Read [Schedules and Questions](schedules.md) before adding, changing or retiring a
+Schedule or a Question, changing a cadence or sorting a Topic's results.
 
 Looking up a fact to carry the Task at hand stays direct: a Worker reads files or
 a page in its Work; a Coordinator reads a file to write a Task.

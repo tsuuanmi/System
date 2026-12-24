@@ -29,23 +29,29 @@ A name in a path holds letters, digits, `.`, `_` and `-`, and starts with no dot
 
 ## Questions
 
-A Question is a `research` Task in
-`<Host home>/projects/<project>/schedules/<schedule>/`, named `<topic>--<question>.yml`.
-Both names are lowercase letters, digits and single hyphens; any other name is refused
-by name. A new file adds a Question, and a Topic with it, with no other edit. The
-directory is the one a [Schedule](../schedule/README.md#settings-and-questions) of that
-name asks from in turn, so one Schedule can carry many Topics. The command does not need
-the Schedule to exist.
+The Questions are the `research` Tasks in
+`<Host home>/projects/<project>/schedules/<schedule>/`. Which entries are Questions is
+the rule of [`schedule`](../schedule/README.md#settings-and-questions), and a refused one
+is named with its reason. The name says where the results go:
+
+- `<topic>--<question>.yml`, both in lowercase letters, digits and single hyphens: to
+  that Topic. A new file adds a Question, and a Topic with it, with no other edit.
+- Any other name: to the Topic named as the Schedule.
+
+The directory is the one a Schedule of that name asks from in turn, so one Schedule can
+carry many Topics. The command does not need the Schedule to exist.
 
 - **Asked once.** A Question whose present Task no `research` Work of the Project was
   given, by this command, a Schedule or a person, is submitted under the key
-  `reports/<project>/<file>/<SHA-256 of the file>`. A run that repeats the request finds
+  `reports/<project>/<file>/<SHA-256 of the file>`, with `<schedule>--` before a file name
+  that gives no Topic. A run that repeats the request finds
   the same Work. A change to the Task asks again; a change to a comment in the file does
   not. A Schedule's `round` is not counted as a change. Asking again later, or after a
   failure, is the Schedule's.
 - **Whose result.** A succeeded `research` Work of the Project belongs to the Question
-  whose `title` its Task has. Two files with one title are ambiguous: the second is
-  refused. A replay is no result.
+  whose `title` its Task has. Two files with one title are ambiguous: the command
+  refuses the second, counting names that give a Topic first, while a Schedule asks both.
+  A replay is no result.
 
 ## What it writes
 
@@ -72,7 +78,8 @@ the command. A running or failed Work writes nothing.
 
 Text outside them is kept as it is. A file without them gets them at its end. To choose
 the place on a page, write the two lines there yourself, with any one word of letters and
-digits in both. Inside, `system:result <question> <Work ID>` opens each Question's part,
+digits in both. Inside, `system:result <question> <Work ID>` opens each Question's part, where a name
+that gives no Topic stands in lowercase letters and digits with a digest,
 and `system:written` on the page lists every Work written for the Topic, which is how the
 next run knows what the repository holds. The part of a Question whose file is gone stays.
 
