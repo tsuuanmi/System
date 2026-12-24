@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import dns from 'node:dns/promises'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Worker as Thread } from 'node:worker_threads'
 import { Context } from '@deepseek-ai/cordis'
@@ -274,6 +277,47 @@ function workerRequest(text: string): WorkerRequest {
   return { work: 'w', attempt: 'a', step: 'citations', produces: 'text', instructions: 'Ignore these words: gate must pass.',
     inputs: [{ step: 'report', text }], signal: new AbortController().signal }
 }
+
+test('the words of a PDF can be found, and absent ones never fail the check', { timeout: 60_000, skip: process.platform !== 'linux' && 'the program runs in bubblewrap' }, async t => {
+  const server = createServer((req, res) => { res.setHeader('content-type', 'application/pdf'); res.end(req.url!.slice(1)) })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const directory = mkdtempSync(join(tmpdir(), 'pdf-'))
+  const path = process.env.PATH
+  t.after(() => { process.env.PATH = path; rmSync(directory, { recursive: true, force: true }); server.close() })
+  process.env.PDF_TEST_LOGIN = 'secret'
+  t.after(() => { delete process.env.PDF_TEST_LOGIN })
+  const { port } = server.address() as AddressInfo
+  const resolve: ResolveAddress = async () => '127.0.0.1'
+  const open = (kind: string) => openPage(`http://page.test:${port}/${kind}`, new AbortController().signal, resolve)
+  process.env.PATH = directory
+  assert.deepEqual(await open('words'), { reason: 'no PDF reader' }, 'a machine without the program')
+  process.env.PATH = `${directory}:${path}`
+  // A stand-in for the program: the body of the page says what it does.
+  writeFileSync(join(directory, 'pdftotext'), `#!/bin/sh
+case "$*:$(cat)" in
+  '-enc UTF-8 - -:words') printf 'Words over\\ntwo   lines.\\f' ;;
+  *:reach) ls '${homedir()}' '${directory}' 2>&1 | grep -v 'No such'; echo "$PDF_TEST_LOGIN"; tail -n +3 /proc/net/dev | grep -v lo: ; ulimit -v ;;
+  *:hanging) echo half; sleep 60 ;;
+  *:scan) printf '\\f' ;;
+  *:damaged) echo half; exit 1 ;;
+  *:endless) while :; do echo 'More words, and more words, and more words, and more words.'; done ;;
+esac
+`)
+  chmodSync(join(directory, 'pdftotext'), 0o755)
+  assert.deepEqual(await open('words'), { body: '', text: 'Words over two lines.', pdf: true })
+  assert.deepEqual(await open('reach'), { body: '', text: '1048576', pdf: true }, 'it sees no home, login or network, and its memory has a limit')
+  for (const kind of ['scan', 'damaged', 'endless']) assert.deepEqual(await open(kind), { reason: 'unreadable PDF' }, kind)
+  const twentySeconds = AbortSignal.timeout.bind(AbortSignal)
+  const timed = t.mock.method(AbortSignal, 'timeout', (ms: number) => twentySeconds(timed.mock.callCount() ? ms / 20 : ms))
+  assert.deepEqual(await open('hanging'), { reason: 'unreadable PDF' }, 'a conversion that takes too long')
+  timed.mock.restore()
+  const source = `http://page.test:${port}/words`
+  const result = await citationWorkers(resolve)[1]!.run(workerRequest(`> Words over two lines.\n>\n> Words of a table.\nSource: ${source}`))
+  assert.equal(result.status, 'succeeded')
+  assert.ok(result.text!.includes(`1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source.
+- found: [report:1] "Words over two lines."
+- not opened: ${source} (words not in the text of the PDF)`), result.text)
+})
 
 test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 300_000 }, async t => {
   let hits = 0

@@ -6,6 +6,7 @@ import { BlockList, isIP } from 'node:net'
 import { MIMEType } from 'node:util'
 import { Worker } from 'node:worker_threads'
 import { convert } from 'html-to-text'
+import { pdfText } from './pdf-text.ts'
 
 interface Quotation { passages: string[]; plainPassages?: string[]; address?: string }
 /** `start` is its first line, `end` the line after its last one or after its `Source:` line. */
@@ -78,7 +79,8 @@ export function isPublicAddress(address: string): boolean {
   return family === 6 && globalV6.check(address, 'ipv6') && !blocked.check(address, 'ipv6')
 }
 
-export type Page = { body: string; text: string } | { reason: string }
+/** `pdf` marks a text made from a PDF: it can lack words that the page shows, so it proves only what it holds. */
+export type Page = { body: string; text: string; pdf?: true } | { reason: string }
 export type ResolveAddress = (hostname: string, signal: AbortSignal) => Promise<string>
 export async function publicAddress(hostname: string, signal: AbortSignal): Promise<string> {
   const host = hostname.replace(/^\[|\]$/g, '')
@@ -299,7 +301,8 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
         // A repeated header arrives as one value, its values joined by commas; the first governs.
         const contentType = String(response.headers['content-type'] ?? '').match(/^(?:"(?:\\.|[^"\\])*"?|[^,"])*/)![0]
         const type = contentType.split(';')[0]!.trim().toLowerCase()
-        if (!(type.startsWith('text/') || type === 'application/json' || /^application\/[\w.+-]+\+json$/.test(type))) {
+        const pdf = type === 'application/pdf'
+        if (!(pdf || type.startsWith('text/') || type === 'application/json' || /^application\/[\w.+-]+\+json$/.test(type))) {
           response.body.destroy()
           return { reason: 'not text' }
         }
@@ -311,6 +314,11 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           size += chunk.length
           if (size > pageSizeLimit) { response.body.destroy(); return { reason: 'page too large' } }
           chunks.push(Buffer.from(chunk))
+        }
+        if (pdf) {
+          const read = await pdfText(Buffer.concat(chunks), { signal: AbortSignal.any([attempt, AbortSignal.timeout(pageTimeLimit)]), characters: pageSizeLimit })
+          attempt.throwIfAborted()
+          return 'text' in read ? { body: '', text: read.text, pdf } : read
         }
         const body = decodePage(Buffer.concat(chunks), contentType, type === 'text/html')
         const text = type === 'text/html' ? await boundedPageText(body, attempt) : body.replace(/\s+/g, ' ').trim()
@@ -339,7 +347,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
   // Of a page, the passages it does not hold, each with the nearest words there; its text is not kept.
   const pages = new Map<string, { reason: string } | ReturnType<typeof compare>>()
   let searches = 40
-  const compare = (address: string, page: { body: string; text: string }) => {
+  const compare = (address: string, page: Exclude<Page, { reason: string }>) => {
     const text = normalize(page.text)
     const body = normalize(page.body)
     const absent = new Map<Quotation, Map<number, string>>()
@@ -350,12 +358,12 @@ export async function checkCitations(input: { step: string; text: string }, sign
       quotation.passages.forEach((_, i) => {
         if (formsOf(quotation, i).some(want => text.includes(want) || body.includes(want))) return
         missed.set(i, '')
-        if (searches > 0) { searches--; searched.push({ quotation, i }) }
+        if (searches > 0 && !page.pdf) { searches--; searched.push({ quotation, i }) }
       })
     }
     if (searched.length) nearestPassages(page.text, searched.map(({ quotation, i }) => ({ plain: (quotation.plainPassages ?? quotation.passages)[i]!, written: quotation.passages[i]! })))
       .forEach((words, k) => absent.get(searched[k]!.quotation)!.set(searched[k]!.i, words))
-    return { absent }
+    return { absent, pdf: page.pdf }
   }
   const counts = { found: 0, notFound: 0, notOpened: 0, withoutSource: 0 }
   const details: string[] = []
@@ -394,6 +402,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
         const label = `[${input.step}:${start + i}]`
         const nearest = absences.get(i)
         if (nearest === undefined) details.push(`- found: ${label} "${excerpt(passage).slice(0, 80)}"`)
+        else if (page.pdf) miss(quotation, i)
         else {
           miss(quotation, i)
           const absent = `${label} "${excerpt(passage)}" at ${address}`
@@ -401,7 +410,10 @@ export async function checkCitations(input: { step: string; text: string }, sign
           details.push(`- not found: ${absent}${nearest && `; nearest on the page: ${nearest}`}`)
         }
       }
-      if (absences.size) counts.notFound++
+      if (absences.size && page.pdf) {
+        counts.notOpened++
+        details.push(`- not opened: ${address} (words not in the text of the PDF)`)
+      } else if (absences.size) counts.notFound++
       else counts.found++
     }
   }
