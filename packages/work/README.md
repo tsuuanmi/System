@@ -373,7 +373,7 @@ becomes `[path outside repository]` when its first slash stands at the start of 
 
 - a space, a quote, a backtick, `(`, `[`, `{`, `=`, `:`, `,`, `;`, `|`, `&`, an opening typographic quote or a dash (`–`, `—`);
 - an opening HTML tag, when the closing tag of the same name comes before any other tag;
-- marks of bold, italic or struck text (`*`, `_`, `~~`), unless they begin a glob; the marks and the punctuation at the end of the word stay.
+- marks of bold, italic or struck text (`*`, `_`, `~~`), unless they begin a glob or follow a letter, a digit or one of ``. ~ - ) ] } \ /``; the marks and the punctuation at the end of the word stay.
 
 After any other character, such as a letter, `.`, `~`, `-`, `)`, `]`, `}`, `<` or `>`, what follows stays, as in
 `src/a.ts`, `~/x`, `packages/{work,host}/src` and `2>/dev/null`. So do a tag such as `</details>`, an address with `//` up to a path
@@ -787,8 +787,9 @@ comment on the pull request, as `publish` does: first
 `Reviewer: <Worker>, model <model>; review Work <id>; head <sha>`, then the text as
 the Worker wrote it, its paths mapped as in a pull request body (a path under the
 Attempt's working directory becomes the path in the repository, and
-[any other absolute path](#paths-in-published-text) becomes `[path outside repository]`; a line of the Memory quoted verbatim becomes
-`[line of the Memory]`, a paraphrase is not caught), with each mention of a user outside a code block put in a code
+[any other absolute path](#paths-in-published-text) becomes `[path outside repository]`, as does a path under the home or the
+temporary directory wherever it stands; a line of the Memory quoted verbatim becomes
+`[line of the Memory]`, a paraphrase is not caught; `ctx.work.redaction` gives this mapping of a Work to another row), with each mention of a user outside a code block put in a code
 span, so it notifies nobody. That rewriting is exact only for the usual case, so
 before posting the Host asks the git host to render the comment (`gh api markdown`,
 mode `gfm`, the repository as context, the text as JSON on standard input). If the

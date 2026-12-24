@@ -3,6 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./rule": "./src/rule.ts",
+    "./changes": "./src/changes.ts"
+  },
   "dependencies": {
     "@system/api": "workspace:*",
     "@system/git": "workspace:*",

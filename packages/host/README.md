@@ -66,6 +66,7 @@ removed, and a new one arrives with the package that needs it.
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
 | `verifiers` | `@system/verification` | Enabled: registers the [citation](../verification/README.md#citation-workers) and [engineering](../verification/README.md#engineering-workers) Workers. |
 | `schedule` | [`@system/schedule`](../schedule/README.md) | Fires the Schedules declared in settings, with `schedules: []` by default. |
+| `evolution` | [`@system/evolution`](../evolution/README.md) | Carries a finding that a client started through its check, change, review and repairs; mounted and off, with `on: false`, by default. |
 | `machines` | `@system/host/machines` | Names the [other machines](#other-machines) that may submit Works; none by default. |
 | `ui` | [`@system/ui/row`](../ui/README.md#the-row-of-the-host) | Runs the dashboard as a process beside the Host, once the Host serves; none without `allow` and a `port` or `serve`. A change of its config in `cordis.patch.yml` is applied by the running Host. |
 

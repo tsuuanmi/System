@@ -3325,7 +3325,7 @@ test('repositoryPaths maps a path of the machine wherever it stands and leaves a
     // The text around the word decides nothing: a stray or closing backtick, or a block of code on either side.
     ...['a `\n\n', 'a `\r\n\r\n', '- a `\n  - ', '1. a `\n2. ', '# a `\n# ', '| a ` |\n|', '| a ` | ', '> a `\n> ', '> a `\n\n', 'a `\n---\n', '```\nx\n```\na `\n', 'a \\` ', 'a \\`', 'a `` ', '`a` ', '`a`', '(`a`',
       ...['# x', 'x\n\ny', '- x'].map((inside) => `\`\`\`\n${inside}\n\`\`\`\n`)].flatMap((before) => ['**', '*', '_', '~~'].map((mark) => [`${before}${mark}/srv/a${mark} \`b\`\n\`\`\`\nx\n\`\`\``, `${before}${mark}${out}${mark} \`b\`\n\`\`\`\nx\n\`\`\``])),
-    ['|/srv/data/x|/srv/y|', `|${out}|${out}|`], ['|**/srv/data/x**|', `|**${out}**|`], ['<td>/srv/data/x</td>', `<td>${out}</td>`],
+    ['|/srv/data/x|/srv/y|', `|${out}|${out}|`], ['|**/srv/data/x**|', `|**${out}**|`], ['<td>/srv/data/x</td>', `<td>${out}</td>`], ['<a href="/srv/data/x">/srv/y</a>', `<a href="${out}">${out}</a>`],
     ['a,/srv/data/x', `a,${out}`], ['https://example.org|/srv/data/x', `https://example.org|${out}`], ['ran;/srv/data/x', `ran;${out}`],
     ['{/srv/data/x}', `{${out}}`], ['{/srv/data/x,/srv/y}', `{${out},${out}}`],
     ...[...' "\'`(=:[{,;|&“‘«„–—'].map((mark) => [`a${mark}/srv/data/x`, `a${mark}${out}`]), ['a&&/srv/data/x', `a&&${out}`],

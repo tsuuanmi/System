@@ -47,7 +47,7 @@ function remoteGit(repository: string, args: string[], options: GitOptions = {})
  * FETCH_HEAD is one file of the checkout that every fetch there writes, so it may name what another process fetched.
  * An empty `--refmap` keeps the remote-tracking branches where they are.
  */
-async function fetchBranch(repository: string, remote: string, branch: string): Promise<string> {
+export async function fetchBranch(repository: string, remote: string, branch: string): Promise<string> {
   const ref = `refs/system/fetch/${randomUUID()}`
   try {
     await remoteGit(repository, ['fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', '--', remote, `refs/heads/${branch}:${ref}`])
@@ -395,8 +395,8 @@ const PATHS = new RegExp([
   /\/\/(?:(?![=:]\/(?!\/))[^\s"'`<>|()\[\]])*|\{,[^\s{}"'`(=:\[]*\}/,
   new RegExp(`(?<before>${[
     /[,;|{&“‘«„—–]/,
-    // An element, told by its closing tag from a name to fill in, as in `releases/<commit>/x`.
-    /<(?<tag>[A-Za-z]\w*)(?:\s[^<>]*)?>(?=\/[^<>]*<\/\k<tag>\s*>)/,
+    // An element, told by its closing tag from a name to fill in, as in `releases/<commit>/x`. Its attributes can hold paths of their own, so the tag is only looked at.
+    /(?<=<(?<tag>[A-Za-z]\w*)(?:\s[^<>]*)?>)(?=\/[^<>]*<\/\k<tag>\s*>)/,
     // Emphasis, but not a glob: `**/dir/**` shows itself in its first name, any other by an opening backtick right before it.
     /(?<![\w/.)\]}\\*~-])(?!\*{1,2}\/(?:[^\s/*]+\/\*|(?<=(?:^|[\s(\[])`+\*+\/)))(?:[*_]|~~)+/,
     // The path is the word without the marks and the punctuation at its end.

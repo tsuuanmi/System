@@ -11,6 +11,9 @@ Who merges is not the gate: a Coordinator does, and the
 request the operator approved. That command runs this one first, merges only on
 `merge` or `ask`, never on `not-yet`, and asks more than this answer.
 
+The row [`evolution`](../evolution/README.md) of the Host uses the same reader of a change and
+of a review's last line, exported as `@system/gate/changes` and `@system/gate/rule`.
+
 The rule a Coordinator follows is
 [in the `orchestration` skill](../../.agents/skills/orchestration/SKILL.md#6-merge). The
 command reads the part of it named here, and [what it cannot tell](#what-it-cannot-tell)
