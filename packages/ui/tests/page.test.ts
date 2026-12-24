@@ -203,6 +203,21 @@ test('the options of a question of the notes stand under it unfolded, as text', 
   assert.doesNotMatch(at(), /<details/)
 })
 
+test('an answer shows its outcome and how many points were found, or whether its evidence was, and only what it has', async () => {
+  const shown = async (change: object) => {
+    const research = researchList()
+    const { evidence: _evidence, ...asked } = research.results[0]!
+    research.results = [{ ...asked, ...change }]
+    return text((await page(made(undefined, { research: { result: research } })))('#research'))
+  }
+  const points = { found: 0, asked: 3, missing: ['a', 'b', 'c'] }
+  assert.match(await shown({ outcome: 'no change needed', points }), /Once, on the total\. shop, no change needed, 0 of 3 points found, asked at /)
+  assert.match(await shown({ outcome: 'cannot tell' }), / shop, cannot tell, asked at /)
+  assert.match(await shown({ points }), / shop, 0 of 3 points found, asked at /)
+  assert.match(await shown({ evidence: 'partly found' }), / shop, evidence partly found, asked at /)
+  assert.match(await shown({}), / shop, asked at /)
+})
+
 test('Health says how many failed and unpublished Works it does not list, and None only when there are none', async () => {
   const health = async (failed: number, notPublished: number, latest: object[] = [{ id: 'w-0000000000000006', workflow: 'development', status: 'succeeded', endedAt: AT }]) =>
     text((await page(made((answer) => {

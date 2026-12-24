@@ -20,6 +20,8 @@ when they are supported and tested.
   follow evidence and hand off safely.
 - [Keep a project's notes](coordinator-notes.md): what a Coordinator of any product reads
   first and writes as the work moves, and how to begin in a project.
+- [Reach a Host from other devices](other-devices.md): Tailscale on an own or a shared
+  machine, the keys, taking a device away and a check that nothing is open to others.
 - [Run an analysis again as a Check](check-an-analysis.md): a project's Work passes only
   when the Host's own run of its analysis gives the recorded outputs.
 - [Choose an execution environment](execution-and-portability.md): place Work on

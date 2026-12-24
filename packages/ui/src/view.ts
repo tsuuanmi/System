@@ -138,7 +138,7 @@ export function view(answers: Answers) {
       const work = last && works.get(last.work)
       return { name, title: work?.title, project: work?.project, nextAt, reason, last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
     }),
-    results: research.map(({ work, title, project, admittedAt, status, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, evidence, conclusion })),
+    results: research.map(({ work, title, project, admittedAt, status, outcome, points, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, outcome, points: points && { found: points.found, asked: points.asked }, evidence, conclusion })),
     pulls: pulls.map(({ repository: _, ...pull }) => pull),
     /** What `status` left out of the open pull requests and of the Projects' task lists. */
     pullsLeft: {

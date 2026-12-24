@@ -115,6 +115,11 @@ test('the page gets the Host, the ended Works, the asked, the results and the op
     latest: [{ id: FAILED, title: 'The import skips empty lines', project: 'shop', at: '2026-01-15T06:00:00.000Z', status: 'failed', reason: 'the Check "check" failed on 1a2b3c4' }],
   })
   assert.deepEqual(all.results, [{ id: 'w-0000000000000005', title: 'How do shops round tax?', project: 'shop', at: '2026-01-15T05:00:00.000Z', status: 'succeeded', evidence: 'found', conclusion: 'Once, on the total.' }])
+  const research = researchList()
+  const { evidence: _evidence, ...asked } = research.results[0]!
+  research.results = [{ ...asked, outcome: 'no change needed', points: { found: 2, asked: 3, missing: ['the cost'] } }]
+  const [{ outcome, points, evidence }] = made({ research: { result: research } }).results
+  assert.deepEqual([outcome, points, evidence], ['no change needed', { found: 2, asked: 3 }, undefined], 'a result of a Workflow that counts its points')
   assert.deepEqual(all.pulls, [{ number: 41, title: 'A receipt shows the tax', url: 'https://example.com/shop/pull/41', draft: false, checks: 'passed' }])
   assert.deepEqual(all.unknown, [NOTES])
 })
