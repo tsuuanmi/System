@@ -1,5 +1,6 @@
 /** The contract and its socket transport, over a real Unix socket in a temporary directory. */
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -53,6 +54,8 @@ function handlers(seen: unknown[] = []): Handlers {
     'research.findings': () => { throw new ApiError('refused', 'not asked here') },
     'research.insights': () => { throw new ApiError('refused', 'not asked here') },
     'research.record': () => { throw new ApiError('refused', 'not asked here') },
+    'evolution.start': () => { throw new ApiError('refused', 'not asked here') },
+    'evolution.list': () => ({ on: false, runs: [] }),
     'work.report': (params) => {
       seen.push(params)
       return { works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }
@@ -353,19 +356,22 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
-  assert.deepEqual(operationNames, ['status', 'host.status', 'todo.list', 'todo.add', 'todo.change', 'work.submit', 'work.show', 'work.wait', 'work.publish', 'work.list', 'research.list', 'research.show', 'research.change', 'research.findings', 'research.insights', 'research.record', 'research.cleanable', 'research.clean', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
+  assert.deepEqual(operationNames, ['status', 'host.status', 'todo.list', 'todo.add', 'todo.change', 'work.submit', 'work.show', 'work.wait', 'work.publish', 'work.list', 'research.list', 'research.show', 'research.change', 'research.findings', 'research.insights', 'research.record', 'research.cleanable', 'research.clean', 'evolution.start', 'evolution.list', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)
   }
 })
 
-test('a disconnected caller and a stop each release the handler in flight, and the stop does not wait out its grace', { timeout: 300_000 }, async t => {
+test('a disconnected caller and a stop each release the handler in flight, and the stop does not wait out its grace; a caller lost in the middle of its answer ends nothing', { timeout: 300_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   let released!: () => void
   let entered!: () => void
-  const served = await serve(socketPath(home), async (_name, _params, signal) => {
+  const served = await serve(socketPath(home), async (name, _params, signal) => {
+    // More than a socket holds, so the Host is still writing when the caller goes.
+    if (name === 'large') return 'x'.repeat(8 * 1024 * 1024)
+    if (name === 'small') return 'answered'
     entered()
     await new Promise<void>(resolve => signal.addEventListener('abort', () => { released(); resolve() }, { once: true }))
     return null
@@ -385,6 +391,14 @@ test('a disconnected caller and a stop each release the handler in flight, and t
   socket.destroy()
   // The disconnect aborts the handler. Nothing else does before the server closes, so without it this waits until the test times out.
   await gone
+
+  const lost = connect(socketPath(home))
+  t.after(() => lost.destroy())
+  lost.write(JSON.stringify({ id: 1, method: 'large' }) + '\n')
+  await once(lost, 'data')
+  lost.destroy()
+  // The lost connection is an error of that socket. Unheard, it would end the process, which here fails the test.
+  assert.equal(await request(socketPath(home), 'small', {}), 'answered')
 
   const held = await waiting()
   // The handler answers in the turn that aborts it, so no timer of the stop can come first, however slow the machine is.

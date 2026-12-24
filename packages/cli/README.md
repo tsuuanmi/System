@@ -66,8 +66,9 @@ says ([after a late answer](../../docs/operations/work-and-clients.md#after-a-la
 
 This route and the MCP server (`packages/mcp`) are both generated from the operation
 table in `packages/api/src/index.ts`, so the two always offer the same operations.
-`tests/sync.test.ts` starts both as child processes, compares their operations with
-the table and sends the same calls through both.
+`tests/cli.test.ts` compares the operations of the help with the table, and
+`packages/mcp/tests/mcp.test.ts` the tools. `tests/sync.test.ts` starts both routes as
+child processes and sends the same calls through both.
 
 ## Tests
 

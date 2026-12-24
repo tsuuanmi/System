@@ -694,17 +694,17 @@ The path holds the repository templates of that `git`. Without it tests that wri
 installed in `/usr` has its templates in view and needs no `readable`; that was not run.
 
 With `sandbox: true` the Check's `HOME` is empty and new on every run, so a package manager downloads everything each
-time; otherwise it is the operator's. Give a contained Check a persistent cache with `writable` and `env`; the directory exists before the Check starts:
+time; otherwise it is the operator's. Give a contained Check a persistent cache with `writable` and `env`. Make the directory first, for yourself alone: `mkdir -m 700 ~/.system-check-cache`.
 
 ```yaml
 - id: checks
   name: '@system/verification/checks'
   config:
     sandbox: true
-    writable: [/var/tmp/system-check-cache]
+    writable: [/home/<operator>/.system-check-cache]
     env:
-      npm_config_store_dir: /var/tmp/system-check-cache/store
-      COREPACK_HOME: /var/tmp/system-check-cache/corepack
+      npm_config_store_dir: /home/<operator>/.system-check-cache/store
+      COREPACK_HOME: /home/<operator>/.system-check-cache/corepack
 ```
 
 The cache is shared by every Check that gets it, so it is a path from one Check to the next: give it only to repositories
@@ -728,8 +728,8 @@ their own, and `python3` for a socket whose name is not UTF-8. They connect to `
 
 On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4, git 2.55, Node 24.22.3:
 
-- The suite: pass, hidden roots, write and read policy, `git status` in the linked checkout, environment, time-out, output
-  tail, abort and cleanup, the Check row registration. Citation tests cover parsing, public addresses, fetching, Verdicts and Worker registration.
+- The suite: pass, hidden roots, write and read policy, `git status` in the linked checkout, environment, time-out, backstop, output
+  tail, abort and cleanup, a settlement that is not done, the Check row registration. Citation tests cover parsing, public addresses, fetching, Verdicts and Worker registration.
   Engineering tests cover the case file, what counts as measured, the table, a namespace that cannot be made and the
   end of a command's processes.
 - This repository's own Check under the containment, through `checkRunner`, with the config

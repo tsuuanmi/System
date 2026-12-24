@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -92,8 +92,9 @@ test('the command prints its address on 127.0.0.1 and answers the page and the v
   assert.deepEqual(view.running.map((work: any) => [work.id, work.workers]), [[RUNNING, ['claude-code/1']]])
   assert.deepEqual(view.accounts.map((account: any) => account.ref), ['claude-code/1', 'codex/1', 'gemini-website/2'])
 
-  // Bound to every address, it would answer on another address of the loopback too.
-  await assert.rejects(new Promise((resolve, reject) => connect({ host: '127.0.0.2', port }).on('connect', resolve).on('error', reject)))
+  // Bound to every address, it would answer on another one of this machine too. The loopback of macOS has only the first.
+  const another = process.platform === 'darwin' ? Object.values(networkInterfaces()).flat().find((one) => one?.family === 'IPv4' && !one.internal)?.address : '127.0.0.2'
+  if (another) await assert.rejects(new Promise((resolve, reject) => connect({ host: another, port }).on('connect', resolve).on('error', reject)))
 })
 
 /** A temporary directory with a names file that does not exist yet. */

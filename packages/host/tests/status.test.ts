@@ -1,7 +1,8 @@
 /** What `status` makes of more than a test can carry through a Host: the Works are records folded as the Host folds them. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -160,10 +161,15 @@ test('a publication that failed or goes on is not read as fine, failures that di
     record(10, { status: 'failed', reason: 'ops1@example.com was refused' }), record(11, { status: 'failed', reason: 'ops2@example.com was refused' }),
     publishing,
     record(9, { status: 'failed', reason: 'long ago' }, { ago: 25 * HOUR }),
+    // The first Work of a list item with the ID `schedule`, and the Works of two Firings.
+    record(12, { status: 'succeeded' }, { admitted: { key: 'schedule/1' } }),
+    record(13, { status: 'succeeded' }, { admitted: { key: 'schedule/watch/1' } }), record(14, { status: 'succeeded' }, { admitted: { key: 'schedule/watch/2/retry' } }),
   ]
   const sources = sourcesOf(t, works)
   const { ended, running } = await answerOf(sources)
-  assert.deepEqual(ended.submitted, { succeeded: 1, failed: 6, notPublished: 2 }, 'a Work that ended before the period is not counted')
+  assert.deepEqual(ended.submitted, { succeeded: 2, failed: 6, notPublished: 2 }, 'a Work that ended before the period is not counted')
+  assert.deepEqual(ended.schedules, { succeeded: 2, failed: 0, notPublished: 0 })
+  assert.deepEqual(ended.latest.items.map(({ id }) => id).filter((id) => works.slice(-3).some(({ view }) => view.id === id)), [works.at(-3)!.view.id], 'a Work of a list item is listed, one of a Firing is not')
   assert.equal((await answerOf(sources, 48)).ended.submitted.failed, 7)
   // The time of a group is that of its newest one, in either order; a publication counts from its failed attempt, not from the end of the Work.
   for (const answer of [ended, (await answerOf(sourcesOf(t, works.toReversed()))).ended]) assert.deepEqual(answer.failures.items.map(({ reason, lastAt }) => [reason.slice(0, 7), lastAt]).sort(), [['[email]', at(10 * 60_000)], ['gh said', at(0)], ['step id', at(4 * 60_000)], ['the tex', at(6 * 60_000)]])
@@ -572,7 +578,7 @@ test('a TODO.yml that cannot be used is unknown with the path of what is wrong, 
   assert.deepEqual(await todoOf(sources, { project: 'notes' }), { project: 'notes', none: true })
 })
 
-test('an edit of the list changes the lines of its item alone: comments, folded and quoted texts, field order and long lines of the others stay byte for byte, and a form it cannot keep is refused', (t) => {
+test('an edit of the list changes the lines of its item alone: comments, folded and quoted texts, field order and long lines of the others stay byte for byte, and a form it cannot keep or an edit by another during the call is refused', (t) => {
   const { home } = sourcesOf(t, [])
   const read = () => readFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'utf8')
   const add = (fields: object) => addItem(home, operations['todo.add'].params.parse({ project: 'repo', ...fields }))
@@ -674,4 +680,20 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
     assert.throws(() => change({ id: 'a', remove: true }), why)
     assert.deepEqual(readFileSync(join(home, 'projects', 'repo', 'TODO.yml')), Buffer.from(text))
   }
+
+  // Another writes the list while the new one is flushed, just before it takes the place of the old one.
+  const theirs = `items:\n${one('a')}${one('theirs')}`
+  todo(home, 'repo', `items:\n${one('a')}`)
+  const flush = fs.fsyncSync
+  const during = t.mock.method(fs, 'fsyncSync', (fd: number) => { flush(fd); todo(home, 'repo', theirs) })
+  syncBuiltinESMExports()
+  try {
+    assert.throws(() => add({ id: 'ours', title: 'T', when: 'now' }), { code: 'refused', message: /TODO\.yml was changed by somebody else during this call/ })
+  } finally {
+    during.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(during.mock.callCount(), 1)
+  assert.equal(read(), theirs)
+  assert.deepEqual(readdirSync(join(home, 'projects', 'repo')), ['TODO.yml'], 'the list that was not written is gone')
 })

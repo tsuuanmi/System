@@ -42,24 +42,28 @@ test('snapshot pins a ref to its exact commit and tree, and an unknown ref is an
   assert.equal(await resolve(repo, 'no-such-branch'), undefined)
 })
 
-test('a capture is one commit on the base holding the working tree: edits, new files and the Worker\'s own commits, not ignored files', async (t) => {
+test('a capture is one commit on the base holding the working tree: edits, new files and the Worker\'s own commits, and of ignored files those that it committed or staged', async (t) => {
   const { repo, base } = await repository(t)
   const work = await worktree(t, repo, base)
   writeFileSync(join(work, 'tracked.txt'), 'two\n')
+  for (const name of ['committed.log', 'staged.log', 'debug.log']) writeFileSync(join(work, name), 'ignored\n')
+  await git(work, ['add', '--force', 'committed.log'])
   await git(work, ['commit', '--quiet', '-am', "the Worker's own commit"])
+  // One is then in the Worker's commit alone, the other in its index alone.
+  await git(work, ['rm', '--quiet', '--cached', 'committed.log'])
+  await git(work, ['add', '--force', 'staged.log'])
   writeFileSync(join(work, 'new.txt'), 'new\n')
-  writeFileSync(join(work, 'debug.log'), 'ignored\n')
 
   const captured = await captureTree(repo, work, base, 'system: capture')
 
   assert.equal(captured.parent, base)
   assert.notEqual(captured.commit, base)
   assert.equal((await git(repo, ['rev-list', '--parents', '-n', '1', captured.commit])).trim(), `${captured.commit} ${base}`, 'one commit, directly on the base')
-  assert.deepEqual(await files(repo, captured.commit), ['.gitignore', 'new.txt', 'tracked.txt'])
+  assert.deepEqual(await files(repo, captured.commit), ['.gitignore', 'committed.log', 'new.txt', 'staged.log', 'tracked.txt'])
   assert.equal(await git(repo, ['show', `${captured.commit}:tracked.txt`]), 'two\n')
   assert.equal((await git(repo, ['show', '-s', '--format=%an <%ae>|%s', captured.commit])).trim(), 'System <system@localhost>|system: capture')
   assert.equal((await git(repo, ['rev-parse', `${captured.commit}^{tree}`])).trim(), captured.tree)
-  assert.equal(await git(work, ['status', '--porcelain']), '?? new.txt\n', "the Worker's own index is left as it was: the new file is still untracked")
+  assert.equal(await git(work, ['status', '--porcelain', '--no-renames']), 'D  committed.log\nA  staged.log\n?? new.txt\n', "the Worker's own index is left as it was: the new file is still untracked")
 })
 
 test('a capture of an unchanged worktree is the base itself', async (t) => {
@@ -238,6 +242,11 @@ test('a worktree is detached at the commit, survives a prune while its directory
   assert.equal((await git(work, ['rev-parse', 'HEAD'])).trim(), base)
   await assert.rejects(git(work, ['symbolic-ref', '--quiet', 'HEAD']), GitError, 'HEAD names no branch')
   assert.equal((await git(repo, ['branch', '--show-current'])).trim(), 'main', "the repository's own checkout is untouched")
+
+  renameSync(work, `${work}-hidden`)
+  await git(repo, ['worktree', 'prune'])
+  renameSync(`${work}-hidden`, work)
+  assert.equal(await hasWorktree(repo, work), true, 'still registered after a prune')
 
   await removeWorktree(repo, work)
   assert.equal(existsSync(work), false)
