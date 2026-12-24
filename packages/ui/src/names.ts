@@ -17,7 +17,13 @@ export type Names = { result: Map<string, Named> } | { failed: string }
 /** A larger file is refused: parsing it holds the server. */
 const MOST_BYTES = 1024 * 1024
 /** With `Z` or an offset: without one a time means another on another machine. */
-const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/
+const TIME = /^(\d{4}-\d\d-\d\d)T([01]\d|2[0-3]):\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/
+const MOST_RESETS = 20
+const MOST_LABEL = 40
+/** What a page draws as nothing: controls, format and filler characters, and the empty Braille pattern. */
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu
+/** The form of a ref, `name/number`. */
+const REF = /^[\w-]+\/\d+$/
 
 export async function readNames(path: string): Promise<Names> {
   try {
@@ -58,7 +64,18 @@ function namesIn(text: string): Map<string, Named> {
     throw new Error('it is not JSON')
   }
   must(isObject(file), 'it is not an object')
-  return new Map(Object.entries(file).map(([ref, entry], n) => [ref, namedIn(entry, `entry ${n + 1}`)]))
+  const labels = new Set<string>()
+  return new Map(Object.entries(file).map(([ref, entry], n) => {
+    const at = `entry ${n + 1}`
+    const named = namedIn(entry, at)
+    if (named.label !== undefined) {
+      const seen = seenAs(named.label)
+      must(!REF.test(seen) || seen === ref, `${at}: label has the form of the ref of another Account`)
+      must(!labels.has(seen), `${at}: label is also that of another entry`)
+      labels.add(seen)
+    }
+    return [ref, named]
+  }))
 }
 
 function namedIn(entry: unknown, at: string): Named {
@@ -66,15 +83,37 @@ function namedIn(entry: unknown, at: string): Named {
   must(only(entry, ['label', 'email', 'resets']), `${at} has a field that is not label, email or resets`)
   const { label, email, resets } = entry
   must(resets === undefined || Array.isArray(resets), `${at}: resets is not a list`)
-  return given({ label: textIn(label, `${at}: label`), email: textIn(email, `${at}: email`), resets: resets?.map((reset) => resetIn(reset, at)) })
+  must(resets === undefined || resets.length <= MOST_RESETS, `${at}: resets are more than ${MOST_RESETS}`)
+  return given({ label: labelIn(label, at), email: textIn(email, `${at}: email`), resets: resets?.map((reset) => resetIn(reset, at)) })
 }
 
 function resetIn(reset: unknown, at: string): { name?: string; until?: string } {
   must(isObject(reset), `${at}: a reset is not an object`)
   must(only(reset, ['name', 'until']), `${at}: a reset has a field that is not name or until`)
   const { name, until } = reset
-  must(until === undefined || (typeof until === 'string' && TIME.test(until) && !Number.isNaN(Date.parse(until))), `${at}: until of a reset is not a time such as 2026-12-25T07:59:00Z`)
+  must(until === undefined || (typeof until === 'string' && isTime(until)), `${at}: until of a reset is not a time such as 2026-12-25T07:59:00Z`)
   return given({ name: textIn(name, `${at}: name of a reset`), until: until === undefined ? undefined : new Date(until as string).toISOString() })
+}
+
+/** `Date.parse` moves a day that its month does not have, such as 30 February, to the next month. */
+function isTime(text: string): boolean {
+  const date = TIME.exec(text)?.[1]
+  if (date === undefined || Number.isNaN(Date.parse(text))) return false
+  const day = Date.parse(date)
+  return !Number.isNaN(day) && new Date(day).toISOString().startsWith(date)
+}
+
+/** A text as a reader of the page sees it: two that look the same are the same. */
+const seenAs = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').replace(HIDDEN, '').replace(/ +/g, ' ').trim()
+
+/** A label stands for a ref, so one that shows nothing or is very long would hide which Account is meant. */
+function labelIn(value: unknown, at: string): string | undefined {
+  if (value === undefined) return
+  const label = textIn(value, `${at}: label`)
+  // The length first: what follows is then done on a short text only.
+  must(label === undefined || [...label].length <= MOST_LABEL, `${at}: label is over ${MOST_LABEL} characters`)
+  must(label !== undefined && seenAs(label) !== '', `${at}: label shows nothing`)
+  return label
 }
 
 /** A blank text is none. */

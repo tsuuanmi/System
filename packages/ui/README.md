@@ -71,14 +71,20 @@ resets the operator knows of. The file is JSON, by Account ref:
 
 | Field | What it holds |
 | --- | --- |
-| `label` | Text the page shows in place of the ref. |
+| `label` | Text of at most 40 characters that the page shows in place of the ref of an Account. |
 | `email` | Text shown under the label or the ref, in Accounts and in the Account's dialog. |
-| `resets` | A list of free limit resets, each with `name` and `until`. |
+| `resets` | A list of at most 20 free limit resets, each with `name` and `until`. |
 | `name` | Text; without one the page says "Limit reset". |
 | `until` | When the reset expires: a date and time with `Z` or an offset, such as `2026-12-25T07:59:00Z`. Without one the page says "expiry not known". |
 
-Every field is optional, and a blank `label`, `email` or `name` counts as none. The page
-shows nothing for a ref that System does not have.
+Every field is optional, and a blank `email` or `name` counts as none. An entry whose key is
+no Account of System adds nothing to the page and changes no text of it, such as a branch name
+in what a Work waits for.
+
+So that a label does not hide which Account is meant, these are wrong fields: a label that
+shows nothing (empty, spaces or invisible characters), one of the form `name/number` other
+than the ref of its own entry, and one that two entries have. An `until` on a day that the
+calendar does not have, such as 30 February, or at hour 24 is a wrong field too.
 
 The file is read again with every read of System, so an edit shows after the next one
 without a restart. The dashboard never writes it. When it is missing, cannot be opened,
@@ -92,26 +98,35 @@ the machine the dashboard runs on. Do not use `--names` on a shared machine.
 
 ## What it shows
 
-- Accounts groups the Accounts by where they sign in. Each one is headed by its label, or
-  its ref, with the ref (under a label) and the email below, how many Works run on it and,
-  when it is neither `headroom` nor `blind`, its state in the warning colour. The heading
-  opens the Account's dialog.
-- Each window of a reading that has not reset is a row: its name ("5-hour limit",
-  "Weekly limit" or the Provider's own), when it resets, a bar and the percent used. A
-  `blind` Account's row says when it was read. A `headroom` or `blind` Account without
-  such a window reads "Gives no number".
-- An `over` Account with no window used up is stopped by System's ceiling and reads "Kept in
-  reserve".
+- Accounts has a heading for each place where Accounts sign in, which opens and closes its
+  group; the websites stand under the heading "Website". Each Account is a box headed by its
+  label, or its ref, with the ref (under a label) and the email below, then how many Works
+  run on it, its state in the warning colour when it is neither `headroom` nor `blind`,
+  "Usage limits" and "Limit resets". The button "Manage" opens the Account's dialog, which
+  only shows. When `worker.list` failed, Accounts says that the Accounts are not known.
+- Each window of a reading that has not reset is a row under "Usage limits": its name
+  ("5-hour limit", "Weekly limit" or the Provider's own), when it resets, a bar and the
+  percent used. A `blind` Account's row says when it was read. A `headroom` or `blind`
+  Account without such a window reads "Gives no number".
+- An `over` Account with windows, none used up when they were read, is stopped by System's
+  ceiling and reads "Kept in reserve". A window that has reset since the read still counts.
 - Limit resets of the names file that have not expired are listed under their Account, with
   when they expire and how many are available: entries with the same name and expiry share
   a row. Home has a line for each entry that expires within 48 hours; it is nothing System
   waits for. Both need `worker.list`: without it no Account is listed, and no reset.
-- A label stands for the ref in running Works, the tags of tasks, the Account's dialog,
-  Home, and where the text of what a Work waits for names a ref. Reasons of failures and of
-  tasks, and notes, are shown as System gives them.
+- A date that is not today's has its day and month, and one in another year its year.
+- A label stands for the ref of an Account that the answers name, in running Works, the tags
+  of tasks, the Account's dialog, Home, and where the text of what a Work waits for names
+  the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
+- Under "Asked of you" on Home each Project has a heading, with when its notes changed.
 - A running Work whose Attempt runs shows its step and Workers. What `status` says it
-  waits for is shown only while none of its Attempts runs.
+  waits for is shown only while none of its Attempts runs. A Work that was not read one by
+  one and whose `status` names its Check reads "At the Check": the page does not know
+  whether the Check runs.
+- When `status` left running Works out, the page says how many, on Home, on a Project page
+  and in an Account's dialog, and does not say there that nothing is running. They may be of
+  any Project and Account.
 - In the reason of a task, `owner/name#41` is a link when `status` lists that pull request
   of that repository as open. `#41` alone is one only when `status` lists exactly one
   repository and left none out. `item#41` and a number cut off with "…" name none.
@@ -119,9 +134,10 @@ the machine the dashboard runs on. Do not use `--names` on a shared machine.
   with the lines that belong to them), with what stands before the first item smaller and
   dim. A text without a list is one row. A cut text says how much is missing.
 - A text that is empty, or says only `Nothing.` or `None.`, with or without `- `, counts as
-  nothing asked.
+  nothing asked, unless it was cut.
 - What `status` left out is counted: the notes of Projects on Home, where the page then does
-  not say that nothing waits, open pull requests on Health and task lists on Tasks.
+  not say that nothing waits, open pull requests on Health, and tasks and task lists on
+  Tasks and Project pages, in place of "No task here." where no task is left to show.
 
 ## What it reads
 
@@ -156,7 +172,8 @@ older Host lacks leaves its part empty and is named on the Health view.
   Works, open pull requests, task lists and notes of Projects it does not show. Where
   `status` gives a lower bound, it says "at least".
 - Of more than 20 running Works, those beyond the 20 show the step and Worker that `status`
-  says they wait for, and no other Worker of the same step.
+  says they wait for, and no other Worker of the same step. An Account's count of running
+  Works and its dialog hold only the Workers the page knows of.
 - A reading says nothing about why an Account is `over`: one refused for quota whose last
   reading has no window used up also reads "Kept in reserve".
 - A Schedule whose last Work is not among the newest 200 shows its

@@ -75,6 +75,18 @@ export function view(answers: Answers) {
   const { submitted, schedules: scheduled } = status.ended
   const named = answers.names && 'result' in answers.names ? answers.names.result : new Map<string, Named>()
 
+  const running = status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
+    const read = shown.get(id)
+    // A Work that was not read one by one may "wait" for the Worker that runs it: then that is its step and Worker.
+    const [, worker, step] = (!read && /^the Worker (?:(\S+) )?on step (\S+)$/.exec(waiting ?? '')) || []
+    // Or for the Check by its name, which may be running: only a Work read one by one tells.
+    const atCheck = !read && waiting?.startsWith('the Check "')
+    return { id, title, project, since: admittedAt, step: atCheck ? 'check' : read?.step ?? step, workers: read?.workers ?? (worker ? [worker] : []), waiting: read?.busy || step || atCheck ? undefined : waiting, atCheck: atCheck || undefined }
+  })
+  const accounts = workers.filter(({ runtime }) => !PROGRAMS.includes(runtime))
+  // A label stands for an Account only: another key of the names file, such as a branch name, rewrites no text.
+  const refs = new Set([...accounts.map(({ ref }) => ref), ...signedOutSince.keys(), ...status.operator.signedOut.items.map(({ account }) => account), ...running.flatMap((one) => one.workers)])
+
   return {
     at: status.at,
     host: {
@@ -90,12 +102,7 @@ export function view(answers: Answers) {
     ],
     askedLeft: asked.omitted,
     signedOut: status.operator.signedOut.items,
-    running: status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
-      const read = shown.get(id)
-      // A Work that was not read one by one may "wait" for the Worker that runs it: then that is its step and Worker.
-      const [, worker, step] = (!read && /^the Worker (?:(\S+) )?on step (\S+)$/.exec(waiting ?? '')) || []
-      return { id, title, project, since: admittedAt, step: read?.step ?? step, workers: read?.workers ?? (worker ? [worker] : []), waiting: read?.busy || step ? undefined : waiting }
-    }),
+    running,
     runningLeft: status.running.omitted,
     ended: {
       since: status.ended.since,
@@ -108,7 +115,7 @@ export function view(answers: Answers) {
     tasks,
     tasksLeft: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => (list?.omitted ? [[project, list.omitted]] : []))),
     tasksUnknown: Object.fromEntries(status.todo.items.flatMap((one) => (one.unknown === undefined ? [] : [[one.project, one.unknown]]))),
-    accounts: workers.filter(({ runtime }) => !PROGRAMS.includes(runtime)).map(({ ref, state, until, quota }) => ({
+    accounts: accounts.map(({ ref, state, until, quota }) => ({
       ref,
       // `status` keeps the time until a sign-in succeeds, so such an Account waits for the operator.
       state: signedOutSince.has(ref) ? 'signed-out' as const : state,
@@ -132,7 +139,9 @@ export function view(answers: Answers) {
     },
     listsLeft: status.todo.omitted,
     /** The label of each ref that has one, which the page shows in its place. */
-    labels: Object.fromEntries([...named].flatMap(([ref, { label }]) => (label === undefined ? [] : [[ref, label]]))),
+    labels: Object.fromEntries([...named].flatMap(([ref, { label }]) => (label === undefined || !refs.has(ref) ? [] : [[ref, label]]))),
+    /** Without `worker.list` no Account is listed, which does not say that there is none. */
+    accountsUnknown: 'failed' in answers.workers || undefined,
     namesFailed: answers.names && 'failed' in answers.names ? answers.names.failed : undefined,
     unknown,
   }

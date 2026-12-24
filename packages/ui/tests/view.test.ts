@@ -153,6 +153,31 @@ test('a text that says only that nothing is asked is not asked, and its Project 
   assert.deepEqual(projects, ['shop', 'p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'])
 })
 
+test('a cut text that begins by saying nothing is asked is still asked', () => {
+  const { asked } = made({}, (answer) => { answer.operator.asked.items = [{ project: 'shop', text: 'Nothing.', omitted: 40 }] })
+  assert.deepEqual(asked, [{ project: 'shop', items: ['Nothing.'], omitted: 40 }])
+})
+
+test('a Work not read one by one that names the Check is at the Check, and one that waits for a place for it waits', () => {
+  const { running } = made({ shown: [] }, (answer) => {
+    answer.running.items = [
+      { id: RUNNING, workflow: 'development', admittedAt: AT, waiting: 'the Check "check" on 1a2b3c4d5e6f' },
+      { id: SECOND, workflow: 'development', admittedAt: AT, waiting: 'a Check: 2 of 2 running' },
+    ]
+  })
+  assert.deepEqual(running, [
+    { id: RUNNING, since: AT, step: 'check', workers: [], atCheck: true },
+    { id: SECOND, since: AT, workers: [], waiting: 'a Check: 2 of 2 running' },
+  ])
+})
+
+test('only the key of an Account of System gives a label', () => {
+  const names = { result: new Map([['claude-code/1', { label: 'Night work' }], ['feat/ui', { label: 'Nobody' }], ['codex/7', { label: 'Gone' }]]) }
+  assert.deepEqual(made({ names }).labels, { 'claude-code/1': 'Night work' })
+  // Without worker.list, the Workers of running Works and the Accounts status names are still Accounts.
+  assert.deepEqual(made({ names, workers: { failed: 'no' } }).labels, { 'claude-code/1': 'Night work' })
+})
+
 test('a failed status means System could not be read', () => {
   assert.throws(() => view(answers({ status: { failed: 'not connected: no Host' } })), /not connected: no Host/)
 })
