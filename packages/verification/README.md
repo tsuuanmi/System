@@ -32,6 +32,7 @@ no implementation was copied. The package has no install script.
 | `src/index.ts` | The `verifiers` row, registering the citation and engineering Workers through `Worker`. |
 | `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
 | `src/page-text.ts` | The thread that turns the HTML of one long page into text. |
+| `src/pdf-text.ts` | The contained program that turns one PDF into text. |
 | `src/engineering.ts` | The case file, its two commands and the table of limits. |
 | `tests/` | Real git repositories in temporary directories, a real `ctx.subprocess` from a small Cordis tree (`tests/support/`) and the real `bwrap`. |
 
@@ -133,6 +134,18 @@ takes longer is not opened, with reason `timed out`. The page-text parser uses t
 limit. This admits the 6.0 MB changelog pages cited by research reports with room for growth, while
 bounding fetch and parsing cost; larger pages are refused rather than increasing that cost further.
 
+A PDF (`application/pdf`) is turned into text by `pdftotext` of Poppler, when the Host finds it on its `PATH`. A PDF of the
+web is untrusted input, so the program runs under bubblewrap: it has the PDF on its standard input, the system directories
+read-only, nothing to write to, no home, no network and no variable of the Host, 1 GiB of address space for each process,
+20 seconds of its own and an output of at most 8 MiB. bubblewrap can outlive a stop that comes while it starts; the 20 seconds
+are counted inside, so they end that too. Without the program, or when it or bubblewrap cannot start, the PDF is not opened,
+with reason `no PDF reader`; one that gives no text,
+fails or passes a limit has reason `unreadable PDF`, a scan or one with a password included. The text can lack words that
+the page shows, in a table or a formula for example, so it can prove a passage found, never absent: a quotation with a
+passage that is not in it counts as not opened, with reason `words not in the text of the PDF`, and its other passages
+keep their `found` lines. In a trial of 2026-12-24 with 27 PDFs that earlier research had cited, 93 of 105 passages were
+found, and an invented one in none.
+
 HTML of more than 65,536 characters is turned into text in a thread of its own, so the Host goes on
 with its other work meanwhile. The thread has 20 seconds of its own, however long the download took,
 4 MiB of stack and 1,024 MiB of heap (V8's old generation), and is stopped when its time or the Attempt
@@ -151,8 +164,8 @@ pages: with 8 MiB of short words and 40 absent passages the longest stall was ab
 4 s without the search.
 
 Each opened page's text and body are normalised once
-per run and compared with all its quotations at once; the run's page map retains only the passages it does not hold. Only HTTP(S), text and
-JSON content types are accepted. Encoded bodies are not opened; the request asks for identity
+per run and compared with all its quotations at once; the run's page map retains only the passages it does not hold. Only HTTP(S), and text,
+JSON and PDF content types, are accepted. Encoded bodies are not opened; the request asks for identity
 encoding. The request uses `System-citations/1`, with no cookie or credentials; addresses containing
 credentials are refused. Before each connection, including up to five redirects, all resolved
 addresses must be public. Loopback, private, link-local, unique-local, carrier-grade NAT,
@@ -182,7 +195,7 @@ match in full in one of these forms; words between its parts cannot be dropped. 
 passage is reported as written. The HTML page text omits MathML `annotation` and
 `annotation-xml` elements so machine-readable formula sources do not repeat the drawn formula.
 A match in either the page text or the body as served counts as found. A quotation empty after
-this removal is not found on an opened page. Case, dashes and all other characters
+this removal is not found on an opened page, a PDF aside. Case, dashes and all other characters
 count exactly. An absent quotation on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
 or any without a source, not opened or beyond limits and none absent, there is `no verdict`.
 HTTP errors, timeout, size, complexity, content-type, address or redirect refusals are not opened, with a short
@@ -209,7 +222,7 @@ This check shows the words are on the page, not that the report's claim follows 
 
 A passage's label is `[<step id>:<n>]`: `n` counts passages from 1 over all quotations of the
 checked text in reading order. Every passage found on an opened page has a `found` line, including
-those of a quotation with another passage absent; every absent one has a `not found` line.
+those of a quotation with another passage absent; every absent one has a `not found` line, but those of a PDF.
 For the first 40 absent passages of a check, that line also shows the nearest words of the page text when a place there
 has at least 70% of the passage's words (of a longer passage, its first 200) in the same order, marks and case aside.
 The search takes the first stretch of the page, as long as those words, that shares most words with them in any order, and
@@ -676,7 +689,8 @@ touched. What cannot be removed is reported on stderr and does not keep the Atte
 deleted, the registration is removed all the same, and they stay in the scratch directory under `left-<random>`.
 
 A command can write in its scratch directory, so no file there says where the Host runs git: `repository` is the one the
-Work records, passed by the Work Controller. Without it the directory is removed and no git runs. Git has 30 seconds to
+Work records, passed by the Work Controller. Without it the directory is removed and no git runs. Removals in one repository
+[take turns](../git/README.md#calls-that-read-every-registration). In its turn git has 30 seconds to
 remove the registration; when it fails or takes longer, that is reported and the rest is removed. The registration goes
 also when the scratch directory is gone. Anything in its place but a directory of the Host's own user, such as a link, is
 left as it is and reported. It is renamed to `system-left-<random>` while git runs, because git would delete a checkout

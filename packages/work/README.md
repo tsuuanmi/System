@@ -200,8 +200,10 @@ outside the wait. See [waiting through a client](../../docs/operations/work-and-
    never changes how the Work ended.
 
 `work.publish` (`system work publish --work <id>`) uses the same code as the one
-Host try. No timed retry runs. An interrupted try without an outcome is recovered
-on startup; a recorded failure needs the command. A restart that stops a try in
+Host try. No timed retry runs. No publication starts before every row is mounted
+(`rowsMounted()`), because a Worker still to register could not be asked for its login values: until then
+`work.publish` is refused, and a Work that ends waits. Once all are, the Host tries each succeeded Work
+that has no recorded outcome, so also a try that a stop interrupted; a recorded failure needs the command. A restart that stops a try in
 flight leaves such a failure, so `works.running` of `host.status` counts a Work
 whose publication try is in flight, whatever its status. One Work's concurrent
 calls share one try. Before pushing or creating, the Host lists all states of the head
@@ -279,13 +281,20 @@ constants shared by logins) and `last_refresh` (a time), at any depth; it return
 every other string of at least 20 characters, including identifiers and unknown
 fields ([runtime](../runtime/README.md#the-codex-row)). The Host looks for exact
 values in every commit the push would send: each commit of the candidate's history that the destination does not
-hold, its added lines and its message, reading every file as text and the whole of each patch regardless of size. Of a
-merge, the added lines are those that no parent has. The destination holds what its branches and tags reach at the
+hold, its added lines, the name of each file it adds or renames, also of an empty one, and the commit object itself with its author,
+committer and message, reading every file as text and the whole of each patch regardless of size. Of a
+merge, the added lines and names are those that no parent has. The commit object is looked at as the push sends it and, where
+git can decode the encoding it declares, decoded. The encoding the user set for a log (`i18n.logOutputEncoding`) plays no part. The destination holds what its branches and tags reach at the
 push URL when publication starts; a tip the repository lacks is fetched without moving or removing a ref, and a commit the
-destination holds is not read again. The push sends no tag. Removed lines alone do not refuse publication. It also checks
+destination holds is not read again. The push sends no tag and no commit of a submodule. Removed lines alone do not refuse publication. It also checks
 the title, each requirement as submitted and both forms of the body or repair comment before rendering, and the
 forms of a review comment before rendering or posting. It guesses at no other secret.
-An unreadable list of what the destination holds, diff or commit message refuses publication. A matching value refuses
+A value is found only as its own characters in UTF-8, one after the other; a line break counts as a space. Any other form
+is not found: text in UTF-16 or UTF-32, a value in Base64, percent-encoded or with JSON or HTML escapes (unless `secrets()`
+returns that form too), one inside a compressed file such as a `.zip`, `.gz`, `.docx` or PDF, one split by other
+characters or over two files, and one that is encrypted or hashed.
+An unreadable list of what the destination holds, file list, diff or commit refuses publication, and so does an answer of git
+that lacks a commit of the range. A matching value refuses
 the whole publication: nothing is pushed, created or posted, and no value is masked.
 The existing `failed` outcome names the location and the Worker's `ref`, asks for the
 credential to be replaced, and includes none of its value. The Work keeps its status
@@ -438,8 +447,9 @@ and never keeps an Attempt unconfirmed. Stopping the Host cancels every active A
 has 3 seconds to keep its change ([the Attempt](../runtime/README.md#the-attempt)),
 waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
 While the ledger cannot be written that wait goes on, and the Host's stop limit ends it.
-From the signal on, before the Host has closed its calls, a move that fails ends no Work: a service stop
-also kills the git a move runs, and the next Host decides that move again.
+From the signal on, before the Host has closed its calls, a move that fails ends no Work, and the next Host
+decides that move again: the signal can reach the git a move runs too, as Ctrl-C does, or a stop of a service
+that signals every process of it. The unit that [`host unit`](../host/README.md) prints signals the Host alone.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
@@ -763,7 +773,7 @@ Among those, a Worker under the ceiling whose weekly window (`seven_day` in the 
 Quota reading) resets within the next 48 hours comes first, the soonest reset first:
 what is left of a week is lost when it resets, and choosing by what is left alone
 would prefer a week that has just begun. The others, and equal resets, go by the most
-**headroom**: 100 minus the share used of the fullest window in the reading, so the
+**headroom**: the Account's ceiling minus the share used of the fullest window in the reading, so the
 worse window decides. Equal headroom goes to the one used least recently, then to the
 one registered first. A reading with no `seven_day` window, or whose `seven_day`
 window has no reset time or one that has passed, gives no preference for its week.
@@ -790,7 +800,9 @@ out of quota, `signed-out` when its login was refused. `blind`: no reading. A wi
 whose reset has passed no longer counts, and a reading with no window left is no
 reading. Blind Workers come after every Worker with headroom, the one used least
 recently first. A Worker that is `over`, `signed-out` or `resting` is never chosen. The ceiling
-is `quotaCeilingPercent` on the `work` row: 1 to 100, default 80.
+is `quotaCeilingPercent` on the `work` row, in percent used: 1 to 100, default 80. An Account of the
+[Runtime rows](../runtime/README.md#accounts) `claude-code` and `codex` can name its own (`quotaCeilingPercent` on the
+Worker port), lower or higher, which then takes the place of the row's in everything said here of a ceiling.
 
 Routing keeps what it last learned of each Worker: from every Attempt's result
 and from asking the Worker (`quota` on the Worker port). Before a step is routed,
@@ -858,7 +870,7 @@ overloaded answer are read back, from the Attempts in the records, by the Worker
 once after a restart, because its login may be new.
 The records do not say whether a failure after `quota` had a named end, so after a restart it rests nobody, and an overloaded
 answer of an Attempt that ran beside it rests the Account.
-`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading and, when `over`, `resting` or `signed-out`, `until` if the end is known.
+`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading, the ceiling in force (`quotaCeilingPercent`) of a Worker that has a reading or can be asked for one and, when `over`, `resting` or `signed-out`, `until` if the end is known.
 `account.list` says which login each website Account holds; routing does not use it.
 
 ### How long an Account rests
