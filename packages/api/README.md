@@ -332,8 +332,9 @@ raises `not_connected` and `not_answering`.
 
 To add an operation, add its row to the table and its handler to
 [`packages/host/src/handlers.ts`](../host/src/handlers.ts). Both routes then
-offer it; `packages/cli/tests/sync.test.ts` fails if one does not, and compares
-the answers and errors of the two.
+offer it; `packages/mcp/tests/mcp.test.ts` and `packages/cli/tests/cli.test.ts` fail
+if one does not, and `packages/cli/tests/sync.test.ts` compares the answers and
+errors of the two.
 
 `task` is an object of fields declared by its Workflow; its operation description
 applies to both MCP and the command line. The Host validates all fields against the pinned Workflow,
