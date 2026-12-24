@@ -220,7 +220,7 @@ async function keptChange(attempt: string, { repository, commit: base }: GitTree
 async function setEarlierAside(attempt: string, repository: string, env: Record<string, string>): Promise<void> {
   const ref = stoppedRef(attempt)
   const commit = await resolve(repository, ref)
-  if (commit) await git(repository, ['update-ref', '--stdin'], env, { input: `update refs/system/earlier/${pathSafe(attempt)} ${commit}\ndelete ${ref} ${commit}\n` })
+  if (commit) await git(repository, ['update-ref', '--stdin'], env, { input: `update refs/system/earlier/${pathSafe(attempt)} ${commit}\ndelete ${ref}\n` })
 }
 
 /** Whether the worktree is marked whole. Only a file is the mark: a directory that a command put there would not go as the removal starts. */
@@ -240,26 +240,33 @@ async function captureStopped(attempt: string, ended: EndedAttempt, place: Place
   return change
 }
 
+/**
+ * Give the Host access to the directory of an Attempt again, which a command can have closed, and say whether neither it nor
+ * the worktree in it is a link. False also when that cannot be known: git removes a worktree through a link.
+ */
+function openOwn(dir: string, worktree: string): boolean {
+  try {
+    if (!lstatSync(dir).isDirectory()) return false
+    // Without it the worktree cannot be looked at.
+    chmodSync(dir, 0o700)
+    return !lstatSync(worktree, { throwIfNoEntry: false })?.isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
 /** Remove what an Attempt left: its worktree, the registration of it in the repository, and its directory. It never throws. */
 async function clear({ dir, worktree, turn, env }: Place, attempt: string, base: GitTree | undefined): Promise<void> {
-  // Nothing is removed through a link: the link itself goes with the directory.
-  const linked = [dir, worktree].some(path => {
-    try { return lstatSync(path).isSymbolicLink() } catch { return false }
-  })
-  try {
+  const own = openOwn(dir, worktree)
+  if (own) {
     // First: from here on the worktree is not whole.
-    if (!linked) {
-      try { rmSync(turn, { force: true }) } catch {
-        // A command took the write access to its directory.
-        chmodSync(dir, 0o700)
-        rmSync(turn, { force: true })
-      }
-    }
-  } catch { /* What took its place is no mark, and goes with the directory. */ }
-  if (base && !linked) await removeWorktree(base.repository, worktree, env)
+    try { rmSync(turn, { force: true }) } catch { /* What took its place is no mark, and goes with the directory. */ }
+    if (base) await removeWorktree(base.repository, worktree, env)
+  }
+  // A link goes with the directory, itself and not what it leads to.
   await removeDirectory(dir, attempt, 'runtime', 'directory')
   // git keeps the registration of a worktree it may not look into or that lost its `.git` file; with the directory gone it takes it out.
-  if (base) await removeWorktree(base.repository, worktree, env)
+  if (base && (own || !existsSync(dir))) await removeWorktree(base.repository, worktree, env)
 }
 
 /**
@@ -277,6 +284,8 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
   try {
     const change = await limited(LOST_LIMIT_MS, async (signal) => {
       if (!base) return undefined
+      // In a closed directory a worktree would look gone.
+      openOwn(place.dir, place.worktree)
       ours = (await hasWorktree(base.repository, place.worktree, place.env, signal)) || !existsSync(place.worktree)
       if (text) return undefined
       // A whole worktree is the Attempt's own; what is kept can be of an earlier one, when an older release started this one.
