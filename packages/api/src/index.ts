@@ -44,9 +44,12 @@ export type Quota = z.infer<typeof quota>
 export const workerState = z.enum(['headroom', 'blind', 'over', 'signed-out', 'resting'])
 export type WorkerState = z.infer<typeof workerState>
 
-/** What a Runtime reported an Attempt used. Each figure is absent when the Runtime did not report it. */
+/**
+ * What a Runtime reported an Attempt used. Each figure is absent when the Runtime did not report it. `cacheReadTokens` is the
+ * part of `inputTokens` that was read from the cache.
+ */
 export const usage = z
-  .object({ inputTokens: count.optional(), outputTokens: count.optional(), costUsd: z.number().nonnegative().optional(), durationMs: count.optional() })
+  .object({ inputTokens: count.optional(), cacheReadTokens: count.optional(), outputTokens: count.optional(), costUsd: z.number().nonnegative().optional(), durationMs: count.optional() })
   .strict()
 export type Usage = z.infer<typeof usage>
 

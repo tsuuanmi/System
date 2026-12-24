@@ -262,7 +262,7 @@ worktree has another path; the prompt says so, names the commit the Worker left,
 it to check each finding before it acts on it. The sandbox and the settings are those of any Attempt.
 
 The results of such a run include what the session used before. The Worker takes that off,
-by the last `cost-state` line of the kept session, so `usage` is of this Attempt alone.
+by the last `cost-state` line of the kept session, so [`usage`](#what-an-attempt-used) is of this Attempt alone.
 Without the session or that line it starts a session of its own, from the Task. It does so
 in the same Attempt when the CLI answers that it cannot go on in the session
 (`startup_failure_reason`: `resume_target_not_found`), before any model was asked; the log
@@ -273,6 +273,28 @@ which held 54,000 to 115,000 tokens, less than an hour after the last read. They
 when another session did them from the Task, and met every criterion. Reading such a session again after the hour cost 0.22 to 0.40 USD by itself.
 
 The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task.
+
+### What an Attempt used
+
+The `usage` of a CLI Worker's result has `durationMs` once the CLI has run, and what the CLI reported:
+
+| Figure | What it holds |
+| --- | --- |
+| `inputTokens` | The input. For Claude Code: the fresh tokens and those read from and written to the cache. For Codex: its `input_tokens`, which include the cache reads. |
+| `cacheReadTokens` | The part of `inputTokens` that was read from the cache. |
+| `outputTokens` | The output. |
+| `costUsd` | The cost the CLI names. Codex names none. |
+
+A figure that was not reported is absent, never 0. `cacheReadTokens` and `costUsd` are also
+absent when a part of the run, such as one model or one turn, did not report them, and in a
+[session gone on in](#going-on-in-a-session) when they cannot be told from what was used before.
+
+A Claude Code CLI that ends without a `result` event, as one stopped at the time limit does,
+leaves what it used in its session file, in the last `cost-state` line. The Worker reads
+that line, and takes off what an earlier session had used. The Attempt
+records only `durationMs` when there is no such file or line, when the line adds nothing to the earlier
+session, or when the file was there before the run. A Codex Attempt that is stopped before
+a `turn.completed` records only `durationMs`, because its CLI keeps no session.
 
 ## Confinement
 
@@ -841,8 +863,8 @@ with the prompt on stdin and `workerEnv()` plus `CODEX_HOME` as the environment;
 or, with `allowLocalSockets` or on macOS, the `-c` overrides of a permission profile. The
 schema and the result file are in the Attempt directory, so they are not captured. The
 result is the content of the `-o` file once a turn completed; `blocked` fails the
-Attempt. Usage is `input_tokens` and `output_tokens` summed over every
-`turn.completed` (a turn without both makes the total unknown); no cost is reported. A
+Attempt. [Usage](#what-an-attempt-used) is `input_tokens`, `cached_input_tokens` (the cache reads) and `output_tokens` summed over every
+`turn.completed` (a turn without input or output makes the total unknown); no cost is reported. A
 `turn.failed` always fails the Attempt, and an `error` line only when no
 `turn.completed` follows it.
 

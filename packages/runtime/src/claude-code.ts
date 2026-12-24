@@ -5,6 +5,7 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  */
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -187,12 +188,18 @@ function sessionFile(configDir: string, session: string): string | undefined {
 
 type Usage = NonNullable<ReturnType<typeof totalUsage>>
 
-/** What a kept session has used, as its last `cost-state` line says. The results of a run that goes on in it include that. */
-function usedBy(file: string | undefined): Usage | undefined {
-  const line = file && readFileSync(file, 'utf8').split('\n').findLast((one) => one.includes('"type":"cost-state"'))
-  if (!line) return undefined
+/**
+ * What a session has used, as the last `cost-state` line of its file says; undefined when that cannot be read. The results of a
+ * run that goes on in the session include it. A session can be long, so only that line is made into text.
+ */
+async function usedBy(file: string | undefined): Promise<Usage | undefined> {
+  if (!file) return undefined
   try {
-    const state = JSON.parse(line) as ClaudeResult
+    const bytes = await readFile(file)
+    const found = bytes.lastIndexOf('"type":"cost-state"')
+    if (found === -1) return undefined
+    const end = bytes.indexOf('\n', found)
+    const state = JSON.parse(bytes.toString('utf8', bytes.lastIndexOf('\n', found) + 1, end === -1 ? bytes.length : end)) as ClaudeResult
     return state.modelUsage && totalUsage([state], true)
   } catch {
     return undefined
@@ -205,8 +212,10 @@ function since(before: Usage | undefined, all: Usage | undefined): Usage | undef
   const inputTokens = all.inputTokens - before.inputTokens
   const outputTokens = all.outputTokens - before.outputTokens
   if (inputTokens < 0 || outputTokens < 0) return undefined
-  const costUsd = all.costUsd === undefined || before.costUsd === undefined ? -1 : all.costUsd - before.costUsd
-  return { inputTokens, outputTokens, ...(costUsd < 0 ? {} : { costUsd }) }
+  const beyond = (a?: number, b?: number) => (a === undefined || b === undefined ? -1 : a - b)
+  const cacheReadTokens = beyond(all.cacheReadTokens, before.cacheReadTokens)
+  const costUsd = beyond(all.costUsd, before.costUsd)
+  return { inputTokens, ...(cacheReadTokens < 0 ? {} : { cacheReadTokens }), outputTokens, ...(costUsd < 0 ? {} : { costUsd }) }
 }
 
 /** The Host's own homes and the CLI's login file, which a Worker never reads. */
@@ -281,21 +290,24 @@ function usageCounts(r: ClaudeResult) {
 
 /**
  * What the results add up to, over every model of each when `byModel`. A part without both input and output makes the total
- * unknown, never a partial sum. Input is the fresh tokens plus cache reads and writes. A cost that is not reported whole is
- * left out, so a half-reported one never reads as a cheaper run.
+ * unknown, never a partial sum. Input is the fresh tokens plus cache reads and writes, and the cache reads are also told
+ * apart. A cost or a count of cache reads that is not reported whole is left out, so a half-reported cost never reads as a
+ * cheaper run.
  */
-function totalUsage(results: ClaudeResult[], byModel: boolean): { inputTokens: number; outputTokens: number; costUsd?: number } | undefined {
+function totalUsage(results: ClaudeResult[], byModel: boolean): { inputTokens: number; cacheReadTokens?: number; outputTokens: number; costUsd?: number } | undefined {
   const parts = results.flatMap((r) => (byModel ? Object.values(r.modelUsage!).map(modelCounts) : [usageCounts(r)]))
   let inputTokens = 0
+  let cacheReadTokens: number | undefined = 0
   let outputTokens = 0
   let costUsd: number | undefined = 0
   for (const { input, read, write, output, cost } of parts) {
     if (!isCount(input) || !isCount(output) || (read !== undefined && !isCount(read)) || (write !== undefined && !isCount(write))) return undefined
     inputTokens += input + (read ?? 0) + (write ?? 0)
+    cacheReadTokens = cacheReadTokens !== undefined && read !== undefined ? cacheReadTokens + read : undefined
     outputTokens += output
     costUsd = costUsd !== undefined && isPrice(cost) ? costUsd + cost : undefined
   }
-  return { inputTokens, outputTokens, ...(costUsd === undefined ? {} : { costUsd }) }
+  return { inputTokens, ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }), outputTokens, ...(costUsd === undefined ? {} : { costUsd }) }
 }
 
 /** What the CLI printed, read: whether the run is done, and why not. */
@@ -310,7 +322,7 @@ interface Parsed {
   apiStatus?: number
   text?: string
   summary?: string
-  usage?: { inputTokens: number; outputTokens: number; costUsd?: number }
+  usage?: Usage
   quota?: Quota
 }
 
@@ -556,7 +568,7 @@ async function goOnOrStart(config: Settled, deps: { subprocess: SubprocessRuntim
   if (continues === undefined) return turnOf(config, deps, fresh, account)
   const id = sessionOf(continues.attempt)
   // Without what the session used before, what this run uses could not be told.
-  const used = usedBy(sessionFile(configDirOf(account), id))
+  const used = await usedBy(sessionFile(configDirOf(account), id))
   if (used === undefined) return turnOf(config, deps, fresh, account)
   const outcome = await turnOf(config, deps, turn, account, { id, used })
   const log = outcome.log ?? ''
@@ -577,7 +589,8 @@ async function turnOf(
 ): Promise<TurnOutcome> {
   const own = sessionOf(request.attempt)
   // A fork: the session of the earlier Attempt stays as it was. The CLI refuses a session ID it already keeps.
-  const session = [...(earlier ? ['--resume', earlier.id, '--fork-session'] : []), ...(sessionFile(configDirOf(account), own) ? [] : ['--session-id', own])]
+  const taken = sessionFile(configDirOf(account), own) !== undefined
+  const session = [...(earlier ? ['--resume', earlier.id, '--fork-session'] : []), ...(taken ? [] : ['--session-id', own])]
   const text = prompt(request, worktree, limit)
   const onMac = seatbelt(config, deps)
   // The operator's own login may be in the Keychain, which no setting here hides.
@@ -639,7 +652,11 @@ async function turnOf(
   const log = handle.stdout()
   const durationMs = Date.now() - started
   const parsed = parse(log, started, request.produces)
-  const usage: WorkerResult['usage'] = { ...since(earlier?.used, parsed.usage), durationMs }
+  // A CLI stopped before its result leaves what it used in its session file. A file from before this run is not this run's.
+  const left = parsed.noResult && !taken ? since(earlier?.used, await usedBy(sessionFile(configDirOf(account), own))) : undefined
+  // Figures that add nothing are those of the earlier session, or of one that had no answer yet: they do not say this run was free.
+  const used = parsed.noResult ? (left && left.inputTokens + left.outputTokens > 0 ? left : undefined) : since(earlier?.used, parsed.usage)
+  const usage: WorkerResult['usage'] = { ...used, durationMs }
   const ran = readModel(log) ?? model
   const kept = { log, prompt: text, usage, ...(ran === undefined ? {} : { model: ran }), ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
   const stderr = handle.stderr().trim()

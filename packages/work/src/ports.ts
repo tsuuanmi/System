@@ -77,8 +77,8 @@ export interface WorkerResult {
   prompt?: string
   /** The Quota reading the Runtime reported during the Attempt, whether it succeeded or failed. */
   quota?: Quota
-  /** What the Runtime reported the Attempt used. A figure it did not report is left out, never guessed. */
-  usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number; durationMs?: number }
+  /** What the Runtime reported the Attempt used. A figure it did not report is left out, never guessed. `cacheReadTokens` is a part of `inputTokens`. */
+  usage?: { inputTokens?: number; cacheReadTokens?: number; outputTokens?: number; costUsd?: number; durationMs?: number }
   /**
    * The model the Attempt ran: the name its CLI announced, else the one the Runtime passed to it, which may be an alias.
    * Absent when the CLI announced none and none was passed.
