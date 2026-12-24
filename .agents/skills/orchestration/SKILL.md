@@ -59,7 +59,17 @@ agrees to after [repeated failure](#4-follow-it). Its pull request, if any, says
 
 One Worker carries a whole Task. Split it only for a
 [stated reason](../../../docs/requirements/philosophy.md#whole-tasks-first), and
-keep no more changes in flight than are being reviewed. Before submitting
+keep no more changes in flight than are being reviewed.
+
+At most 6 pull requests to `dev` are open that wait for a review, a repair or the
+merge. At the cap, finish those first and submit no new Work that opens one; Works
+already running end normally. A fix for a red `dev`, for a Host that stops or loses
+Works, or for a security fault is free of the cap. Not counted are a pull request that
+is only read and never merged, and a parked one: a draft listed as parked under
+`## Merge order` of the project's `HANDOFF.md`, with no review and no repair running.
+Taking a parked one up needs a free place.
+
+Before submitting
 a change, name the files it will write and compare them with the changes in flight:
 two that write the same file run one after the other, the second submitted after the
 first is merged. A long document that many changes touch may be shared when each
@@ -97,8 +107,13 @@ A Worker's report and a passing Check are not acceptance.
    the test go red ([`lean`](../lean/SKILL.md), [`verify`](../verify/SKILL.md)).
 4. For what is wrong, wait for every review of the head, then submit one repair Task
    that names the Work and holds every finding to repair.
+   A pull request gets at most two repairs of review findings; a join with `dev` or a
+   new run of CI is not a repair. When the review after the second still names an important finding, cut
+   the change, write the Task anew or ask the operator. A repair goes to the Account
+   that wrote the change where that is possible, because every Account that wrote a
+   part is lost as a reviewer.
 5. Submit new `review` Works of the new head. Only when as many reviews, by as many
-   providers, as [step 6](#6-merge) asks for the present change have each read an earlier
+   Accounts, as [step 6](#6-merge) asks for the present change have each read an earlier
    head whole, their `context` names the last head that all of them covered and the
    earlier findings, so that they
    [read the repair](../../../docs/operations/work-and-clients.md#ask-for-a-review).
@@ -137,7 +152,9 @@ the operator afterwards, with the link. The conditions are:
 - it has an [independent review](#5-prove-the-result) of that exact head: a `review`
   Work carried by another Account than the one that wrote the change. A change of
   more than 200 lines added or deleted outside tests and documents needs two such
-  reviews of its exact head, by Accounts of two providers. A review of an earlier
+  reviews of its exact head, by two different Accounts that wrote none of it; another
+  provider than the first review's is preferred when one is free, and nobody waits
+  for it. A review of an earlier
   commit counts for the head when only merges of `dev` came after it that git makes
   without a conflict and that nobody edited
   ([gate](../../../packages/gate/README.md#what-it-reads));
