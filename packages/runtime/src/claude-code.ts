@@ -564,14 +564,14 @@ const configDirOf = (account?: Signed) => account?.configDir ?? join(homedir(), 
 async function turnOf(
   config: Settled,
   deps: Deps,
-  { request, worktree, dir, signal }: TurnContext,
+  { request, worktree, dir, signal, limit }: TurnContext,
   account?: Signed,
   earlier?: { id: string; used: Usage },
 ): Promise<TurnOutcome> {
   const own = sessionOf(request.attempt)
   // A fork: the session of the earlier Attempt stays as it was. The CLI refuses a session ID it already keeps.
   const session = [...(earlier ? ['--resume', earlier.id, '--fork-session'] : []), ...(sessionFile(configDirOf(account), own) ? [] : ['--session-id', own])]
-  const text = prompt(request, worktree)
+  const text = prompt(request, worktree, limit)
   const onMac = seatbelt(config, deps)
   // The operator's own login may be in the Keychain, which no setting here hides.
   const inFile = !onMac || existsSync(join(configDirOf(), LOGIN_FILE))
