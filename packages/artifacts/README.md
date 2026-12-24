@@ -38,6 +38,13 @@ content-addressed already, and one record per Artifact goes to the storage domai
 The Work Controller stores a Work's Task, the prompt and log of each Attempt and
 the output of the Check as Artifacts; a Coordinator reads them with `artifact.read`.
 
+## Known limits
+
+Read in the source, not measured:
+
+- `readText` reads the whole text for each part, because the attachment store verifies the whole.
+- Storing a text again looks through every occurrence of it and rewrites the record.
+
 ## Tests
 
 `node --test packages/artifacts/tests/artifacts.test.ts` mounts the row in a real
