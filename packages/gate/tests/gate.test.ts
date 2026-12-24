@@ -41,7 +41,7 @@ test('the last line `review.yml` asks for is read, with each kind it names', () 
 
 const lines = (count: number, word = 'line') => Array.from({ length: count }, (_, at) => `${word} ${at}\n`).join('')
 
-const catalog = (more = '', allow = 'false') => `packages:\n  - "packages/*"\nallowBuilds:\n  koffi: ${allow}\ncatalog:\n  zod: ~4.6.6\n${more}`
+const catalog = (more = '') => `packages:\n  - "packages/*"\nallowBuilds:\n  koffi: false\ncatalog:\n  zod: ~4.6.6\n${more}`
 /** A lock file as pnpm writes one: two documents, the first for pnpm itself. */
 const lock = ({ zod = '4.6.6', packages = [] as string[], importer = '', catalog = '~4.6.6', takes = '{}', more = '' } = {}) => `---
 lockfileVersion: '9.0'
@@ -363,14 +363,14 @@ describe('what the change itself asks', () => {
     for (const was of comments) for (const is of comments) assert.deepEqual(asksOf({ [path]: followed(was) }, { [path]: followed(is) }), [], `${was} to ${is}`)
   })
 
-  const whole = "test('a', async context => {\n  assert.equal(1, 1)\n  assert(2)\n})\ntest('b', () => {})\n"
+  const whole = "test('a', async context => {\n  assert.equal(1, 1)\n  assert(2)\n})\ntest('b', () => {})\ntest('c', { skip: true }, () => {})\n"
   const weakened: [string, string | undefined, RegExp][] = [
     ['a test file that is removed', undefined, /is removed/],
     ['a test that is commented out', whole.replace("test('b'", "// test('b'"), /fewer tests/],
     ['a test with fewer assertions', whole.replace('  assert(2)\n', ''), /fewer assertions/],
     ['`test.skip`', `${whole}test.skip('c', () => {})\n`, /skipped or isolated/],
     ['`test.only`', whole.replace("test('b'", "test.only('b'"), /skipped or isolated/],
-    ['the option `skip: true`', `${whole}test('c', { skip: true }, () => {})\n`, /skipped or isolated/],
+    ['the option `skip: true`, on a line like one that was there', `${whole}test('c', { skip: true }, () => {})\n`, /skipped or isolated/],
     ['the option `skip`', `${whole}test('c', { skip }, () => {})\n`, /skipped or isolated/],
     ['`context.skip()`', whole.replace('  assert(2)\n', '  assert(2)\n  context.skip()\n'), /skipped or isolated/],
   ]
@@ -382,7 +382,7 @@ describe('what the change itself asks', () => {
     ['a script of a package, which an install may run', { 'packages/api/package.json': '{ "scripts": { "postinstall": "x" } }\n' }, /install script/],
     ['a dependency added to the catalog', { 'pnpm-workspace.yaml': catalog('  left-pad: 1.0.0\n') }, /catalog.*left-pad/],
     ['a version raised in the catalog', { 'pnpm-workspace.yaml': catalog().replace('~4.6.6', '~4.7.0') }, /catalog.*zod/],
-    ['an `allowBuilds` answer', { 'pnpm-workspace.yaml': catalog('', 'true') }, /allowBuilds/],
+    ['an `allowBuilds` answer that is removed', { 'pnpm-workspace.yaml': catalog().replace('allowBuilds:\n  koffi: false\n', '') }, /allowBuilds changes$/],
     ['a package added to the lock file', { 'pnpm-lock.yaml': lock({ packages: ['left-pad@1.0.0'] }) }, /^pnpm-lock\.yaml.*left-pad@1\.0\.0/],
     ['a version a package moves to', { 'pnpm-lock.yaml': lock({ zod: '2.9.1' }) }, /^pnpm-lock\.yaml: moves zod of packages\/api/],
     ['another version for a package to take', { 'pnpm-lock.yaml': lock({ takes: '{dependencies: {yaml: 2.9.1}}' }) }, /^pnpm-lock\.yaml: changes what zod@4\.6\.6 takes/],
@@ -459,10 +459,13 @@ describe('the command', () => {
     const dev = here.advance({ 'packages/web/src/b.ts': 'b\n', 'docs/package.json': '{}\n', 'packages/README.md': 'all\n' })
     await answers(here, 'merge', /met: /, new RegExp(`met: the run of \\\`check\\\` tested the join with dev ${here.base}, .*${dev}.* no package of the pull request`), /met: /, /met: /)
 
-    const paths = ['packages/api/tests/new.test.ts', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', '.nvmrc', 'scripts/docs.py', '.github/workflows/check.yml']
+    // What all packages share is enough alone.
+    tested(dev)
+    const paths = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', '.nvmrc', 'scripts/docs.py', '.github/workflows/check.yml']
     here.advance(Object.fromEntries(paths.map(path => [path, `${path}\n`])))
+    await answers(here, 'not-yet', /changed \.github\/workflows\/check\.yml, \.nvmrc, package\.json, pnpm-lock\.yaml, pnpm-workspace\.yaml, scripts\/docs\.py, tsconfig\.json$/)
     // A file that dev moves out of a package of the change is one that package lost.
-    const before = tipOf(here.remote, 'dev')!
+    const before = here.advance({ 'packages/api/tests/new.test.ts': 'new\n' })
     tested(before)
     here.advance({ 'packages/api/tests/a.test.ts': undefined, 'packages/web/tests/a.test.ts': BASE['packages/api/tests/a.test.ts'] })
     await answers(here, 'not-yet', new RegExp(`missing: the run of \\\`check\\\` tested the join with dev ${before}, .*changed packages/api$`))
