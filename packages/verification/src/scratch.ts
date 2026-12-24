@@ -3,7 +3,7 @@
  * the Attempt, so that a later Host finds and removes what a killed one left. A command can write there, so nothing in it
  * says where the Host runs git: the caller names the repository.
  */
-import { git, GitError } from '@system/git'
+import { git, GitError, inTurn } from '@system/git'
 import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -36,7 +36,7 @@ const GIT_MS = 30_000
 
 const report = (scratch: string, error: unknown) => void process.stderr.write(`verification: removing ${scratch}: ${error instanceof Error ? error.message : String(error)}\n`)
 
-/** Remove the registration of the checkout of `scratch`, whose files are gone. What git cannot remove is reported. */
+/** Remove the registration of the checkout of `scratch`, whose files are gone, in the caller's turn. What git cannot remove is reported. */
 async function unregister(repository: string, scratch: string, attempt: string, limitMs: number): Promise<void> {
   // Git records the real path, and resolves another one only while its directory is there.
   const worktree = join(realpathSync(tmpdir()), basename(scratch), 'work')
@@ -98,12 +98,14 @@ export async function removeScratch(kind: Kind, attempt: string, repository?: st
   const scratch = scratchOf(kind, attempt)
   const { found, fd } = look(scratch)
   const inside = fd === undefined ? scratch : `${OPEN_DIRECTORIES}/${fd}`
+  /** Other removals in the repository are waited for before the last look at the name, not between that look and git. */
+  const turn = <T>(run: () => Promise<T>) => repository ? inTurn(repository, { [ATTEMPT_ENV]: attempt }, run) : run()
   try {
     if (!found) {
-      if (repository) await unregister(repository, scratch, attempt, limitMs)
+      if (repository) await turn(() => unregister(repository, scratch, attempt, limitMs))
       return
     }
-    if (!found.isDirectory() || found.uid !== process.getuid?.()) return await leave(scratch, attempt, repository, limitMs)
+    if (!found.isDirectory() || found.uid !== process.getuid?.()) return await turn(() => leave(scratch, attempt, repository, limitMs))
     try {
       // A package store is read-only, and what is in it could not be removed. The command gets the open directory as its own 3.
       execFileSync('chmod', ['-R', 'u+rwX', fd === undefined ? scratch : `${OPEN_DIRECTORIES}/3`], { stdio: ['ignore', 'ignore', 'ignore', fd ?? 'ignore'], env: { PATH: process.env.PATH, [ATTEMPT_ENV]: attempt } })
@@ -129,9 +131,12 @@ export async function removeScratch(kind: Kind, attempt: string, repository?: st
       const now = lstatSync(scratch, { throwIfNoEntry: false })
       return now && now.isDirectory() && now.ino === found.ino && now.dev === found.dev
     }
-    const before = inPlace()
-    if (before === false) await leave(scratch, attempt, repository, limitMs)
-    else if (repository) await unregister(repository, scratch, attempt, limitMs)
+    const before = await turn(async () => {
+      const now = inPlace()
+      if (now === false) await leave(scratch, attempt, repository, limitMs)
+      else if (repository) await unregister(repository, scratch, attempt, limitMs)
+      return now
+    })
     if (failure) throw failure
     // The directory last: a Host killed before this leaves what a later one starts from.
     if (fd !== undefined || inPlace()) {
