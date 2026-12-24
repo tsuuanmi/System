@@ -537,6 +537,12 @@ importers:
       '@system/api':
         specifier: workspace:*
         version: link:../api
+      '@system/schedule':
+        specifier: workspace:*
+        version: link:../schedule
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
 
   packages/verification:
     dependencies:

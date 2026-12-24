@@ -3,7 +3,7 @@
  * the line. It never calls GitHub or `ssh`.
  */
 import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { text } from 'node:stream/consumers'
 
 interface Part {
@@ -19,13 +19,17 @@ interface Part {
   leaves?: 'group' | 'escaped'
   /** Do not end on SIGTERM. */
   deaf?: boolean
+  /** On SIGTERM write `<file>.term` and end, as a command that ends what it started does. */
+  tidies?: boolean
 }
 
 const file = process.argv[2]!
 const line = await text(process.stdin)
 appendFileSync(`${file}.log`, line)
+appendFileSync(`${file}.env`, `${JSON.stringify(process.env)}\n`)
 const part = (JSON.parse(readFileSync(file, 'utf8')) as Record<string, Part>)[(JSON.parse(line) as { do: string }).do]!
 if (part.deaf) process.on('SIGTERM', () => {})
+if (part.tidies) process.on('SIGTERM', () => { writeFileSync(`${file}.term`, ''); process.exit() })
 if (part.hang) {
   const child = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); process.stdout.write('.'); setTimeout(() => {}, 600000)"], { stdio: ['ignore', 'pipe', 'ignore'] })
   await new Promise((resolve) => child.stdout.once('data', resolve))

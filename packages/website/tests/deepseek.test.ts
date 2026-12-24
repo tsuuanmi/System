@@ -61,13 +61,15 @@ const sse = (res: ServerResponse, lines: string[]) => {
   setTimeout(() => res.end(text.slice(at)), 20)
 }
 const data = (frame: unknown) => `data: ${JSON.stringify(frame)}`
-// The shapes of a search turn as the website streamed it: thinking, a search, an opened page, then the answer.
+// The shapes of a search turn as the website streamed it: thinking, a search, an opened page, then the answer. Two are
+// made up: the hint that is no error, and the opened page inside a BATCH.
 const searchStream = (status = 'FINISHED') => [
   'event: ready', data({ request_message_id: 1, response_message_id: 2, model_type: 'default' }), '',
+  'event: hint', data({ type: 'info', content: 'Search is on.' }), '',
   data({ v: { response: { message_id: 2, status: 'WIP', fragments: [{ id: 2, type: 'THINK', content: 'Need' }] } } }),
   data({ p: 'response/fragments/-1/content', o: 'APPEND', v: ' to search.' }),
   data({ p: 'response', o: 'BATCH', v: [{ p: 'fragments', v: [{ id: 2, type: 'THINK', content: 'Need to search.' }, { id: 3, type: 'TOOL_SEARCH', results: [] }] }, { p: 'has_pending_fragment', v: false }] }),
-  data({ p: 'response/fragments', o: 'APPEND', v: [{ id: 4, type: 'TOOL_OPEN', result: { url: 'https://example.org/notes#1', title: 'Notes' } }] }),
+  data({ p: 'response', o: 'BATCH', v: [{ p: 'fragments', o: 'APPEND', v: [{ id: 4, type: 'TOOL_OPEN', result: { url: 'https://example.org/notes#1', title: 'Notes' } }] }] }),
   data({ p: 'response/fragments', o: 'APPEND', v: [{ id: 5, type: 'RESPONSE', content: 'It is a security' }] }),
   data({ p: 'response/fragments/-1/content', o: 'APPEND', v: ' release' }),
   data({ v: `[reference:0]. The token ${TOKEN} is never kept[reference:7].` }),
@@ -154,8 +156,13 @@ test('the Account says which email its token belongs to, as the website masks it
   const { worker, posts } = await setup(t)
   assert.deepEqual(await worker.account!.ask!(new AbortController().signal), { email: 'on****ne@example.org' })
   assert.deepEqual(Object.keys(posts), ['/api/v0/users/current'])
-  const signedOut = await setup(t, { user: res => json(res, { code: 40003, msg: 'Invalid Token', data: null }) })
-  assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
+  for (const user of [
+    (res: ServerResponse) => json(res, { code: 40003, msg: 'Invalid Token', data: null }),
+    (res: ServerResponse) => json(res, {}, 401),
+  ]) {
+    const signedOut = await setup(t, { user })
+    assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
+  }
 })
 
 test('a usage limit that names its reset is quota with a full window ending then, read as UTC+8', { timeout: 300_000 }, async t => {

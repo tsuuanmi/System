@@ -13,16 +13,7 @@ session, for example) uses it to submit a Work and to reopen it by ID.
 | `src/index.ts` | `createServer(callHost, mode)`: loops over the operation table, or over the part of it a mode serves, and registers a tool per operation. The tool name is the operation's with `.` shown as `_` (`work.submit` is `work_submit`); the description is the `summary`; the input and output schemas are the table's `params` and `result`; `readOnlyHint` is its `read`. The server advertises the input schema and leaves validating to the Host. The output schema it advertises, and checks each answer against, allows further fields at every depth: a session keeps its server while the Host is updated, and passes on what a newer Host adds. A missing field or a wrong type is an error. Answers and errors are those of the [client contract](../api/README.md#the-contract); when the Host cannot be reached the text adds that no new Work should be submitted to recover an old one. The server `instructions` tell the calling agent when to use System, which kind of work goes to which Workflow, how to submit once, keep the Work ID, reopen with `work_show` and read the result. They are the home of the choice of a Workflow, which comes first because Claude Code [cuts them after 4,096 characters](https://code.claude.com/docs/en/mcp.md). |
 | `bin/mcp.ts` | The stdio entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). It takes `--read-only` or `--submit <machine>`, not both; anything else, and a name that does not fit, ends it with a usage error (exit 2). |
 | `skills/system/SKILL.md` | The skill `system`, for a Coordinator session of any repository on the machine of the Host: what every session needs before it can choose, such as when to ask the operator, and for each job the document that says how. It refers to the `instructions` for the choice of a Workflow. It ships with each release, and [Connect a Coordinator](../../docs/operations/setup.md#connect-a-coordinator) says how each client reaches it; it is not in `.agents/skills`, so a Worker in this repository is not offered it. |
-| `skills/intent/SKILL.md` | The skill `intent`, for the same session, from what the operator said to a Task they recognise: what to look up, which few questions are theirs, and the comparison of the Task with their words before it is submitted. `system` sends a Coordinator to it by its path, so a client without a link to it reaches it too. Its method of rounds of questions with a recommended answer, and of looking facts up instead of asking them, is learned from the skill [`grilling`](https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling/SKILL.md) (MIT); its text is System's own. |
-
-`work_submit` takes `task` as an object matching its Workflow: development requires
-`title`, `goal` and `acceptance`; brainstorm requires `title` and `goal` and has no
-criteria. Both allow `context` and `constraints`. A refusal names wrong paths and
-the declared fields. Read the Task's canonical JSON text with `artifact_read` and
-the Worker's criterion report on each change Attempt with `work_show`, including
-blocked Attempts. Reports state evidence; System matches IDs and does not judge
-its truth. The [work contract](../work/README.md#the-task-and-criterion-report)
-owns the field and report rules.
+| `skills/intent/SKILL.md` | The skill `intent`, for the same session, from what the operator said to a Task they recognise: what to look up, which few questions are theirs, and the comparison of the Task with their words before it is submitted. `system` sends a Coordinator to it by its path, so a client without a link to it reaches it too. Its section "Before a Task is submitted" is for every Task that changes a repository, whatever it began with. Its method of rounds of questions with a recommended answer, and of looking facts up instead of asking them, is learned from the skill [`grilling`](https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling/SKILL.md) (MIT); its text is System's own. |
 
 No tool asks for a confirmation or an Approval. Nothing but protocol messages is
 written to stdout; problems go to stderr.
@@ -37,41 +28,18 @@ Register it from the repository checkout, with Claude Code:
 
 ```sh
 claude mcp add system -- node /absolute/path/to/System/packages/mcp/bin/mcp.ts
-# a Host home that is not ~/.system:
-claude mcp add system --env SYSTEM_HOME=/path/to/home -- node /absolute/path/to/System/packages/mcp/bin/mcp.ts
 ```
 
-With Antigravity CLI, where flags come before the server's name, or with Codex CLI
-(no Codex session has called the server yet):
-
-```sh
-agy mcp add system node /absolute/path/to/System/packages/mcp/bin/mcp.ts
-codex mcp add system -- node /absolute/path/to/System/packages/mcp/bin/mcp.ts
-# a Host home that is not ~/.system:
-agy mcp add --env SYSTEM_HOME=/path/to/home system node /absolute/path/to/System/packages/mcp/bin/mcp.ts
-codex mcp add --env SYSTEM_HOME=/path/to/home system -- node /absolute/path/to/System/packages/mcp/bin/mcp.ts
-```
-
-For an installed Host, and for how each client reaches these skills and asks
+For a Host home that is not `~/.system`, add `--env SYSTEM_HOME=/path/to/home`: after the
+name `system` in Claude Code, before it in Antigravity CLI and Codex CLI. For an installed
+Host, for the command of those two, and for how each client reaches these skills and asks
 before a command, see
-[Connect a Coordinator](../../docs/operations/setup.md#connect-a-coordinator).
+[Connect a Coordinator](../../docs/operations/setup.md#connect-a-coordinator); from a checkout,
+`node` and the path above stand in place of `~/.local/bin/system mcp`. One Claude Code session
+gets the server from `claude --mcp-config <file>`, a JSON file with `command`, `args` and `env`
+under `mcpServers.system`.
 
-Or give one Claude Code session the server with `claude --mcp-config system-mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "system": {
-      "command": "node",
-      "args": ["/absolute/path/to/System/packages/mcp/bin/mcp.ts"],
-      "env": { "SYSTEM_HOME": "/path/to/home" }
-    }
-  }
-}
-```
-
-Leave `env` out when the Host home is `~/.system`. Node 24 must be the `node` on the
-`PATH` of the client, because the entry is TypeScript that Node runs directly.
+Node 24 must be the `node` on the `PATH` of the client, because the entry is TypeScript that Node runs directly.
 
 ## Read-only mode
 
@@ -115,7 +83,3 @@ with the command line, of answers and errors, is
 
 Only the 2025 `initialize` handshake is driven by the tests, not the newer
 stateless form.
-
-`work_publish` takes `{ work: "<id>" }` and retries the Host's pull request Effect;
-`work_show` reads the current pull request state from GitHub, reporting unknown
-with the reason when GitHub cannot answer. Both preserve the Work's final status.

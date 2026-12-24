@@ -31,7 +31,7 @@ Profile; this package imports no Host code.
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
 governs Account isolation, send-once and unavailability.
 [RES-0013](../../docs/research/RES-0013-website-workers.md) holds the evidence on account
-risk, ChatGPT's tokens and an earlier browser runtime.
+risk, ChatGPT's tokens, the live runs of these rows and an earlier browser runtime.
 
 ## The rows
 
@@ -97,7 +97,7 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].email` | The email you sign this Account in with. Optional; it is what [`account list`](#which-login-an-account-holds) compares and what it tells you to sign in with again. |
 | `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]` on Gemini, `[brainstorm.idea]` on the other rows. |
 | `accounts[].standby` | Capabilities the Account offers only as a stand-by: it takes such a step when no regular Worker is left for it ([routing](../work/README.md#routing)). Optional, on every row; for example `[research.synthesis]` on a second Account while the first lists it under `capabilities`. An Account naming one capability in both lists, its default `capabilities` included, is refused with the Account named. |
-| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto`, `auto`, `chat`, `k28-instant`. A mapped tier adds `tier.<tier>` to the capabilities. |
+| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto` on Gemini, ChatGPT and Muse, `chat` on DeepSeek, `k28-instant` on Kimi. A mapped tier adds `tier.<tier>` to the capabilities. |
 | `maxConcurrentAttempts` | Whole number of at least 1, default 1: how many Attempts the row's Accounts each run at once. It is the Worker's `Worker.concurrency`; a `run` that starts with that many in flight fails as already running. |
 | `accounts[].maxConcurrentAttempts` | The same for one Account; the row's value when unset. Accounts sharing a `cookiesRef` or `tokenRef` share the smallest limit. |
 | `timeoutMinutes` | Positive Attempt time limit, default 15; bounded to Node's timer range. |
@@ -255,17 +255,16 @@ any website access. The Worker builds a [website prompt](src/prompt.ts) from the
 shared [text-step content](../work/src/step-text.ts): the step and its instructions,
 Memory, Task, earlier texts and evidence, followed by a request for Markdown text.
 It includes no working directory, command rules or structured-result instructions.
-The Worker sends it as one BG3 GraphQL HTTP subscription in a new temporary
-conversation (`isTemporaryChat`, set where the website's own client sets it),
-reads the streamed snapshots, and returns the website's
-answer verbatim as `text` (apart from credential redaction). It does not parse
+The Worker sends it in a new conversation, in the way of the row's own section, and
+returns the website's answer as `text`, unchanged but for credential redaction and what
+that section names, such as citation markers written as addresses. It does not parse
 the answer as a CLI's structured final result.
 
 The Worker records the sent prompt, the requested mode separately from the
-reported mode in `log`, the reported mode as `model` (requested mode if unknown),
-and the `c_…` conversation ID in `summary` and `log`. The log retains received
+reported mode or model in `log`, the reported one as `model` (requested mode if unknown),
+and the conversation ID in `summary` and `log`. The log retains received
 stream text, including a partial answer on failure, within the Host's
-[bound on a stored log](../work/README.md#repairs-and-publication-safety): its start and its end. In both rows `usage` holds only
+[bound on a stored log](../work/README.md#repairs-and-publication-safety): its start and its end. In every row `usage` holds only
 `durationMs`, the time from the Attempt's start to its answer or failure, so
 modes can be compared by latency; the website reports no token count or cost,
 and none is guessed. There is no `quota()` operation: the only Quota reading is the
@@ -280,8 +279,9 @@ when present, with credential redaction. The requests of the four rows that use 
 ends no request for silence: a website that says nothing, before its answer or within it, is waited for until the
 Attempt time limit. The calls outside a turn have limits of their own: 20 seconds to
 [ask for an email](#which-login-an-account-holds), 10 to delete a chat.
-Cancellation aborts the in-flight HTTP request and returns `cancelled`; the
-Attempt time limit aborts it and returns `failed`. Neither repeats the turn.
+Cancellation aborts the in-flight HTTP request, or stops Muse's command, and returns `cancelled`; the
+Attempt time limit does the same and returns `failed`. Neither repeats the turn, and neither proves that the
+website stopped generating.
 A failed turn ends the Attempt, and why it failed says what happens to the step, in every row:
 
 - **`signed-out`**: a missing credential, one with a character that no header can hold (a line break, an ellipsis a terminal
@@ -317,7 +317,10 @@ commit `51f8b9a823f64e67af7345398c587b745d1f6dc0`, under MIT, with the
 [license](LICENSE.agx) and source-line attribution in each ported file. The
 HTTP route is `chat_http_mode`, not WebChannel. Its subscription endpoint is
 on `gemini.google.com`; AGX's `DEFAULT_PA_HOST` and SAPISIDHASH authorization
-belong to its other transport and are not sent by `chat_http_mode`.
+belong to its other transport and are not sent by `chat_http_mode`. The prompt is
+one BG3 GraphQL HTTP subscription in a new temporary conversation (`isTemporaryChat`,
+set where the website's own client sets it); its streamed snapshots hold the answer
+and the `c_…` conversation ID.
 
 Gemini reports some faults as the text of its answer, such as "I seem to be encountering an error. Can I try something
 else for you?". The sentences known from AGX are in [`protocol.ts`](src/providers/gemini/protocol.ts) (`CANNED`). They are
@@ -365,17 +368,6 @@ commit `a63a90cec90dea3fea3e272d22f8c5799de14e30`, under MIT, with the
 [license](LICENSE.chat2api) and source-line attribution in each ported file. The
 preimage config is a small, honest array, not chat2api's browser-fingerprint
 tables; the server checks only the hash of the base64 config, never its contents.
-
-On 2026-12-20 this Worker was run through its adapter on two operator Accounts:
-each answered in `auto`, reported model `gpt-6`, and returned a conversation ID,
-with the proof-of-work token alone. A later turn on the first Account ended its
-stream with a finished assistant message and `[DONE]`. These are single
-end-to-end runs, not continuous qualification.
-
-On 2026-12-20 a turn in `gpt-6-thinking` with `thinking_effort: extended` (the
-picker's High) was served as `gpt-6-thinking`, reported the same effort, and sent a
-`reasoning_recap` message ("Worked for a couple of seconds") before the answer.
-The recap is not part of the answer. Two such turns took 3.6 and 6.6 seconds.
 
 **Turnstile and `so` are not answered.** The sentinel also marks a Turnstile token
 and an `so` token as requested. This package never computes, solves, forges or
@@ -456,7 +448,8 @@ The turn is a Connect stream (`application/connect+json`) to
 with an optional reasoning effort after a colon (`none`, `low`, `high`, `max`):
 `k28-instant`, the default, and `k28-instant:low`, which thinks before it
 answers, were run on a free Account on 2026-12-21. An agent model (an ID that
-contains `agent`) spends the Account's monthly credits and is refused. Kimi's
+contains `agent`) spends the Account's monthly credits and is refused. A free Account
+has a limit over five hours beside them ([seen live](../../docs/research/RES-0013-website-workers.md#live-runs-of-the-rows)). Kimi's
 Deep Research is a separate assistant, not a model, and this row does not call it. The answer is the text blocks of
 the reply, without the thinking blocks; each `<REF>…</REF>` citation is written
 as the addresses of its search results in parentheses, or dropped when the
@@ -604,33 +597,6 @@ form is handed on too. The form is judged in two places:
 An announcement that holds a source's address is taken as an answer.
 The other rows do not judge the form.
 
-## Seen on the live website
-
-On Gemini, on 2026-12-20 the Coordinator ran the Worker on three operator Accounts. All
-three answered and returned a conversation ID. Node's default response-header
-limit rejected the first request with `UND_ERR_HEADERS_OVERFLOW`; allowing
-128 KiB passed. The coding CLI prompt produced an answer wrapped in a JSON
-block with `status`, `text` and `reason`, prompting the website-specific prompt.
-Requested `thinking` was reported as `MODE_CATEGORY_FLASH_LITE`, and `auto` as
-`MODE_CATEGORY_FAST`. Requested `pro` did not complete within 3 minutes.
-Only `auto` was seen working across the three Accounts. Other modes, including
-Deep Research, wait until `auto` is stable and the modes pass qualification.
-
-On 2026-12-21 each new row was run once through its adapter on an operator
-Account. DeepSeek answered `chat` in 4.2 seconds and `think-search` in 11.2
-seconds with its citations as addresses, and its session was deleted. Kimi
-answered `k28-instant` in 2.3 seconds and `k28-instant:low` with search in 44
-seconds with its citations as addresses, and its chat was deleted.
-
-The Coordinator then ran one Work per row through a scratch Host. DeepSeek
-answered in `search` in 7.2 seconds. Kimi failed in 0.4 seconds as `quota`
-before any chat was made: the stream ended with `resource_exhausted`, reason
-`REASON_SERVER_OVERLOADED_FOR_FREE_USER`, and the website's paywall named a
-five-hour credit limit (`credit_5h_limit`). A free Kimi Account therefore has a
-limit over five hours, beyond its monthly credits; how much a turn spends of it
-was not measured.
-Nothing beyond these observations was measured.
-
 ## Known limits
 
 There is no reattach: a Host restart mid-answer sends the step again in a new
@@ -655,8 +621,8 @@ page with AGX's pinned fallbacks; these age with website changes. On ChatGPT,
 Turnstile and `so` are not answered, so a turn the website refuses for lack of
 them fails as `signed-out`. DeepSeek's page and Qwen's API sit behind WAF
 challenges that are not answered either; DeepSeek's API did not challenge on
-2026-12-21. A changed private protocol or expired cookies may
-stop either Worker. No scheduled live probe or automatic session renewal is
+2026-12-21. Node's HTTP and TLS fingerprint is not a browser's; its effect is
+unverified. A changed private protocol or expired cookies may stop any Worker. No scheduled live probe or automatic session renewal is
 provided by this package.
 
 ## Other research websites and clients
@@ -665,38 +631,6 @@ provided by this package.
 research websites, clients not to use, and the trial of OmniRoute, which was dropped.
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
 allows the websites of this package's rows (Gemini, ChatGPT, DeepSeek, Kimi and Muse) and no other.
-
-## Direct protocol and browser automation
-
-A browser transport is optional, not planned work. Add it later only if a
-provider's route needs a token, a challenge or a feature with no known protocol.
-
-The protocol comes first because it avoids a browser process per Account and its
-memory, startup and profile-lock costs. Structured frames carry the conversation
-ID, reported mode and failure codes; these are read directly rather than scraped.
-The HTTP lifecycle gives exact send-once and cancellation control locally, and a
-stand-in server tests those rules in CI without the site. Cancellation does not
-prove that the remote website stopped generating.
-
-The cost is a private protocol that can change without notice. Anti-abuse tokens
-may need provider-specific handling; the ChatGPT findings
-are in [RES-0013](../../docs/research/RES-0013-website-workers.md#chatgpt-c0--2026-12-20).
-Cookies come from a browser and can expire or rotate outside this Worker;
-a challenge cannot be solved in place. Node's HTTP and TLS fingerprint is not a
-browser's; its effect on this route is unverified.
-
-Browser automation lets the real page handle tokens, challenges and cookie
-rotation. A person can sign in or solve a challenge in the same profile, and page
-features can be reached before their protocol is known. These advantages have
-not been qualified in this package. It also needs one browser per Account;
-selectors can break with page redesigns, and completion, mode and errors must be
-read from the screen. It is slower and harder to test without the site. The
-[Attempt records of an earlier website runtime](../../docs/research/RES-0013-website-workers.md#observations-of-an-earlier-website-runtime)
-are the browser evidence; no paired speed or memory comparison with this package
-has been measured.
-
-[RES-0013](../../docs/research/RES-0013-website-workers.md#chatgpt)
-records when a hybrid would be considered and the required ADR-0006 amendment.
 
 ## Tests
 

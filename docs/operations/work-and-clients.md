@@ -90,9 +90,12 @@ the Task with what they said.
 - **A Task holds nothing that may not be published.** The Task is published with
   the pull request; what that rules out is in
   [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#the-pull-request).
-- **A repair Task says what the review found and how it was seen:** the command,
-  the input, what came back. The Worker can then see it again before changing
-  anything.
+- **A repair Task names the review and what to do about it**, in a few lines. The Worker is given
+  the text of each `review` Work of the head the repair starts from, and, when it
+  does not go on in the session, the Tasks and reports of the earlier Works
+  ([the record](../../packages/work/README.md#repairs-and-publication-safety)). What was found in
+  another way (by you, by CI, in a comment on the pull request) stands in the Task with how it was seen: the command,
+  the input, what came back.
 
 ```yaml
 title: The export command writes CSV
@@ -449,6 +452,8 @@ recorded as above is asked again.
 An Attempt of a change step that did not succeed can leave a kept commit when:
 
 - it ends with a valid final result but reports `blocked` or a criterion not met;
+- it reports `done` and its capture is not whole: something could not be added or is a repository of its
+  own ([what a capture takes](../../packages/runtime/README.md#what-a-capture-takes)). The kept commit has the rest;
 - it is cut off because the Worker is unavailable (such as out of quota, signed
   out or overloaded);
 - it is cut off by the time limit;
@@ -456,7 +461,7 @@ An Attempt of a change step that did not succeed can leave a kept commit when:
   nothing could be kept.
 
 Invalid results and other CLI failures keep nothing. An Attempt whose files equal the base has
-no commit. The kept commit is never the Work's candidate: no Check, branch or pull
+no commit, also when something was left out. The kept commit is never the Work's candidate: no Check, branch or pull
 request follows from it. After an unavailable Worker or a stop of the Host the step goes to another
 Worker, which starts from the kept files and finishes the work, so the Work can
 still succeed with one commit on its base. `startedFrom` on that Attempt in
@@ -469,12 +474,15 @@ Work has failed.
    its reason, report (absent when it was cut off) and optional `change.commit`. A capture failure is included
    in the reason alongside the step failure.
 2. In the approved repository, run `git show <commit>` to read that exact change.
+   When the capture was not whole, the `Left-Out` line of its message names what is missing, the first three paths at most.
    The commit is one commit on that Work's `base`, which for a repair is the
    pull request head it pinned.
 3. Write a Task that names the failed Work and what remains to be done, then run
    `system work submit --repository <repository> --task <task.yml> --ref <commit>`.
    The new Work pins the kept commit as its base, and its Worker starts with
-   those files. This submits a separate Work; it does not resume the failed one.
+   those files. What was left out is not among them, or is an earlier version: the Worker's version
+   went with the Attempt's directory. The Task then says to make it again where it is needed, readable and without a `.git` of
+   its own. This submits a separate Work; it does not resume the failed one.
    For a failed repair, submit a new repair instead, with
    `repairs: <original work id>` and no `ref`: a plain Task from the kept commit
    would open a second pull request. The new repair starts from the pull
@@ -536,7 +544,7 @@ Worker statements are inert fenced text: mentions, issue references and markup
 cannot act on GitHub. A Task field that could reach past its place, or that holds a
 heading of its own, is fenced too.
 Only Worker statements have paths mapped to repository
-paths or redacted for other absolute paths; a path under the home or the temporary
+paths or redacted for [other absolute paths](../../packages/work/README.md#paths-in-published-text); a path under the home or the temporary
 directory is redacted wherever it stands, and so is one in the title. Memory is excluded:
 a line of it that a Worker's statement quotes verbatim (at least 20 characters) is posted
 as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
@@ -559,8 +567,12 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
 4. To fix what review found, submit a new development Task with `repairs: <work id>`
    naming the Work that owns the pull request. Omit `ref`: the Host fetches and pins
    its remote head, including human commits. A passed repair pushes to that branch
-   and posts one comment with its own Task and evidence. Started at the same tier soon after the change,
-   it can [go on in the session](../../packages/work/README.md#repairs-and-publication-safety) of the Worker that wrote the change. If the branch moved after
+   and posts one comment with its own Task and evidence. It
+   [waits for the Account that wrote the change](../../packages/work/README.md#repairs-and-publication-safety), also while others are idle,
+   and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
+   Another Worker takes it when that Account is out of quota, signed out, gone from the settings, resting for longer than
+   a step waits, or does not offer the tier, and also when that Account may not be asked again for this step: its Attempt was
+   stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved after
    admission, a plain push is refused; submit a new repair. Nothing is forced.
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the

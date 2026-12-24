@@ -12,12 +12,18 @@ const HERE = endianness() === 'LE' ? '0100007F' : '7F000001'
 
 const end = (port: number) => `${HERE}:${port.toString(16).toUpperCase().padStart(4, '0')}`
 
-interface Waiting { key: string; answer(own: boolean): void }
+/**
+ * The most reads one connection waits for. The kernel gives the file a piece at a time, and connections that come and go
+ * meanwhile move the others: one read can miss a line that is there or give it twice.
+ */
+const LOOKS = 3
+
+interface Waiting { key: string; looks: number; answer(own: boolean): void }
 
 /**
  * Whether a connection was made by the user `uid`. Everything that cannot be told is a no: an address that is not
- * 127.0.0.1, a file that cannot be read, no line or more than one, a line of another user, and a line with no socket
- * behind it (inode 0), which the kernel gives to root whoever made it. One read of the file is under way at a time, and
+ * 127.0.0.1, a file that cannot be read, no line or more than one in each of `LOOKS` reads, a line of another user, and a
+ * line with no socket behind it (inode 0), which the kernel gives to root whoever made it. One read of the file is under way at a time, and
  * answers every connection that was waiting when it began, so many connections cost no more reads than one.
  */
 export function ownConnections(table: string, uid: number, open = (path: string) => createReadStream(path, { encoding: 'latin1' })): (socket: Socket) => Promise<boolean> {
@@ -44,9 +50,10 @@ export function ownConnections(table: string, uid: number, open = (path: string)
     } catch {
       found.clear()
     }
-    for (const { key, answer } of batch) {
-      const one = found.get(key)
-      answer(one?.lines === 1 && one.own)
+    for (const one of batch) {
+      const { lines, own } = found.get(one.key) ?? { lines: 1, own: false }
+      if (lines !== 1 && ++one.looks < LOOKS) waiting.push(one)
+      else one.answer(lines === 1 && own)
     }
   }
 
@@ -60,7 +67,7 @@ export function ownConnections(table: string, uid: number, open = (path: string)
     const { remoteAddress, remotePort, localAddress, localPort } = socket
     if (remoteAddress !== '127.0.0.1' || localAddress !== '127.0.0.1' || remotePort === undefined || localPort === undefined) return Promise.resolve(false)
     return new Promise((answer) => {
-      waiting.push({ key: `${end(remotePort)} ${end(localPort)}`, answer })
+      waiting.push({ key: `${end(remotePort)} ${end(localPort)}`, looks: 0, answer })
       if (!reading) void drain()
     })
   }

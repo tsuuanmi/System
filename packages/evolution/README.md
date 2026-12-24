@@ -39,12 +39,18 @@ Work of the next step before it submits one.
 2. **change**: a `development` Work of tier `frontier` with that Task. The Task is made to
    say where it comes from and which files it may write; its first criterion is
    `reproduced`. A check may write the Task of the first useful part of a large change and
-   say in `reason` what is left.
+   say in `reason` what is left. A Task of more than 40000 characters, counted as JSON after
+   the redaction below, is not submitted, and the run stops: a marker can be much longer than
+   the word it replaces.
 3. **review**: a `review` Work. Its last line is read by the reader of [`gate`](../gate/README.md).
 4. **repair**: when the review has an important finding, a `development` Work of tier
-   `frontier` with `repairs`, then a review again. A review that would make this Task longer
-   than 50000 characters is cut there, and the Task names the Work that holds the whole:
-   the git host takes no comment above 65536.
+   `frontier` with `repairs`, then a review again. Of a review that would make this Task longer
+   than 50000 characters the Task holds the beginning and the end, says that the middle is
+   left out and names the Work that holds the whole: the git host takes no comment above
+   65536, and what the Worker says of the repair is posted with the Task. The review after
+   the repair is given the whole earlier review and the head that one read. It reads what
+   changed since, or the whole change when more than half is new, and reports each earlier
+   finding that is still open.
 
 What a check or a review wrote is made fit to publish before it becomes part of a Task, with
 the redaction of [a review's comment](../work/README.md#review): the Host posts the Task of
@@ -59,10 +65,10 @@ three tries in all, and a try is made only when the git host answers.
 | State | Meaning |
 | --- | --- |
 | `running` | A step runs or is about to be submitted. |
-| `waiting` | It cannot go on now; `reason` says why, also that a text of one of its Works cannot be read. [How it goes on](#how-a-run-that-pauses-goes-on). While the row is off every open run is so. |
-| `ready` | The review found nothing to repair or to ask, which is [not yet leave to merge](#ready-is-not-may-be-merged). It waits for the operator, and the git host is asked every five minutes whether the pull request is still open. |
-| `merged`, `closed` | The pull request ended so. A run sees it when it is `ready` or between two Works, not while a step runs. |
-| `stopped` | `reason` says which limit was broken, or which step failed. |
+| `waiting` | It cannot go on now; `reason` says why, also that a text of one of its Works cannot be read. [How it goes on](#how-a-run-that-pauses-goes-on). While the row is off every open run that is not `ready` is so. |
+| `ready` | The review found nothing to repair or to ask, which is [not yet leave to merge](#ready-is-not-may-be-merged). It waits for the operator, and the git host is asked every five minutes whether the pull request is still open. While the row is off it stays `ready`, nobody is asked, and `reason` says that the row is off. |
+| `merged`, `closed` | The pull request ended so. A run sees it when it is `ready` or between two Works, not while a step runs. It asks before it acts on what a step said, so a run that a review would stop ends so too. |
+| `stopped` | `reason` says which limit was broken, or which step failed. A run that has a pull request stops only once the git host has said that it is still open, and is `waiting` until then. |
 
 ### How a run that pauses goes on
 
@@ -72,10 +78,18 @@ second it only compares the state of the run's Works with what it last saw. So a
 again at the next second when one of its Works changed, a step that ended among them, and
 otherwise after the five minutes or when the Host starts.
 
+A run that waits because the bytes of a stored text are missing goes on once they are back:
+copy the file that is missing from `attachments/` in the Host home from the same path of a
+[backup](../host/README.md#backup) that still holds it. Until then the run keeps its place
+among the three, no operation ends it, and it does not see that its pull request was merged
+or closed.
+
 ## What stops a run
 
 Before the change is submitted the files the check names are judged, and before each review
-the whole change from git, from the base of the first change to the newest candidate:
+the whole change from git, from the merge base of the newest candidate and the base branch
+as the remote has it then, so that what a join of the base branch brought in does not count
+as the run's own. These stop it:
 
 - a file or part that the [merge rule](../gate/README.md) always asks about, a weakened
   test among them;
@@ -83,7 +97,8 @@ the whole change from git, from the base of the first change to the newest candi
 
 A review that names a weakened test or a kind that is always asked, that does not end with
 its line, or that read another head than the change stops it too, and so does an important
-finding after two repairs.
+finding after two repairs. The head is another one also when somebody pushed a join between
+the change and its review; a join pushed while the review runs stops nothing.
 
 Of files the check only names, the merge rule can judge the path, not the content: a file
 of which it asks about a part is judged once it is changed.

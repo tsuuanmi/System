@@ -1,9 +1,12 @@
 /**
- * The server of the dashboard: the page and the view it shows. It has no route of its own that changes System, and keeps
- * the last good view in memory. It writes the label of an Account in the operator's names file, which it takes only with
- * that file, a login to allow, and a Unix socket or, on Linux, a port: with a login to allow, a port there answers only
- * connections of the page's own user. And it starts the operator's command that reads and merges a pull request, only
- * with `--approve`, a login to allow and a Unix socket. The command starts no socket without a login to allow.
+ * The server of the dashboard: the page and the view it shows. It asks System for no change, and keeps
+ * the last good view in memory. It writes in three cases, and takes both only with a login to allow and a Unix socket or, on
+ * Linux, a port: with a login to allow, a port there answers only connections of the page's own user. It writes the label
+ * of an Account in the operator's names file, when it has that file; and it starts the command that reads and merges a
+ * pull request, when it was given one; and it edits the Schedules in the settings file of its Host home, when it was given
+ * them. `bin/ui.ts` gives it either of these two on a port only for the row, which does so with `serve`
+ * alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
+ * to allow.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -11,11 +14,13 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
 import { join } from 'node:path'
 import type { Approvals } from './approve-button.ts'
+import { HOME_SCREEN } from './icons.ts'
 import { readNames, writeLabel } from './names.ts'
 import { ownConnections } from './peer.ts'
-import { read, type Session } from './read.ts'
+import { read, readWorks, type Session } from './read.ts'
+import type { Schedules } from './schedules.ts'
+import { pressSchedule } from './schedules-press.ts'
 import type { View } from './view.ts'
-import { readWorks } from './read.ts'
 
 export interface Options {
   /** A new route to the Host, for one read. */
@@ -26,6 +31,8 @@ export interface Options {
   names?: string
   /** Reads and merges for the operator. */
   approve?: Approvals
+  /** The Schedules of the page's own Host home, which it shows and, where it may write, edits. */
+  schedules?: Schedules
   now?: () => number
   readMs?: number
   /** The system the page runs on, and the file that names the user of a connection; for tests. */
@@ -37,6 +44,8 @@ export interface Options {
 const STALE_MS = 4.5 * 60_000
 /** No read begins sooner than this after the one before began. */
 const FLOOR_MS = 15_000
+/** After a read that failed, only a press on Refresh begins one sooner than this: a page that waits for a read would else have a Host that fails slowly read without end. */
+const RETRY_MS = 60_000
 /** The most Works of a task one answer holds. */
 const WORKS = 10
 /** A write is a ref, a label and a token. */
@@ -47,47 +56,64 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   let good: { view: View; began: number } | undefined
   let error: string | undefined
   let began: number | undefined
+  /** When the last read that ended failed; nothing after a good one. */
+  let failedAt: number | undefined
   let reading: Promise<void> | undefined
-  const view = async (refresh: boolean): Promise<Partial<View> & { error?: string }> => {
+  /** The writes of the settings so far. */
+  let writes = 0
+  /**
+   * The last good view, at once: a read that is wanted goes on, and `reading` says so. Without a view the read is waited for.
+   * A read that began before a write does not show it, so the next ask begins another.
+   */
+  const view = async (refresh: boolean): Promise<Partial<View> & { error?: string; reading?: true }> => {
     const at = now()
     // A time before that of the last read says that the clock was set back: how long ago it was is not known.
     const past = (since: number, ms: number) => at < since || at - since >= ms
-    const wanted = refresh || !good || past(good.began, STALE_MS)
+    const wanted = refresh || !good || (past(good.began, STALE_MS) && (failedAt === undefined || past(failedAt, RETRY_MS)))
     if (!reading && wanted && (began === undefined || past(began, FLOOR_MS))) {
       began = at
+      const after = writes
       reading = read(open(), readMs, names)
-        .then((view) => { good = { view, began: at }; error = undefined }, (failure: Error) => { error = failure.message })
+        .then((view) => { good = { view, began: after === writes ? at : -Infinity }; error = failedAt = undefined }, (failure: Error) => { error = failure.message; failedAt = after === writes ? now() : undefined })
         .finally(() => (reading = undefined))
     }
-    await reading
-    return { ...good?.view, ...(error === undefined ? {} : { error }) }
+    if (!good) await reading
+    return { ...good?.view, ...(error === undefined ? {} : { error }), ...(good && reading ? { reading: true as const } : {}) }
   }
   const details = new Map<string, ReturnType<typeof readWorks>>()
   /**
    * The Works of a task that the last good view lists, at most `WORKS` of them from the one at `from`; none for any other
    * query. Presses that ask for the same Works while they are read share that read.
    */
-  const item = async (query: string | undefined) => {
+  const item = (query: string | undefined) => some(query, ['project', 'item'], (view, params) => {
+    const task = view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
+    return task && (task.works ?? [])
+  })
+  /** The Works of the row of failed Works that holds the Work `work`, in the same way. */
+  const failed = (query: string | undefined) => some(query, ['work'], (view, params) => view.failures.rows.find((row) => row.works.some(({ id }) => id === params.get('work')))?.works)
+  const some = async (query: string | undefined, keys: string[], listed: (view: View, params: URLSearchParams) => { id: string; title?: string | undefined }[] | undefined) => {
     const params = new URLSearchParams(query)
     const from = params.get('from') ?? '0'
-    if ([...params.keys()].some((key) => !['project', 'item', 'from'].includes(key)) || !/^\d{1,6}$/.test(from)) return
+    if ([...params.keys()].some((key) => !['from', ...keys].includes(key)) || !/^\d{1,6}$/.test(from)) return
     if (!good) await view(false)
     // Without a view it is not known whether the task is listed.
     if (!good) return { failed: error ?? 'System was not read' }
-    const task = good?.view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
-    if (!task) return
-    const some = (task.works ?? []).slice(Number(from), Number(from) + WORKS)
-    const key = some.map(({ id }) => id).join()
+    const all = listed(good.view, params)
+    if (!all) return
+    const asked = all.slice(Number(from), Number(from) + WORKS)
+    const key = asked.map(({ id }) => id).join()
     let shown = details.get(key)
-    if (!shown && some.length) details.set(key, (shown = readWorks(open(), some, good.view.worksNext, readMs, good.view.unconfirmed).finally(() => details.delete(key))))
+    if (!shown && asked.length) details.set(key, (shown = readWorks(open(), asked, good.view.worksNext, readMs, good.view.unconfirmed).finally(() => details.delete(key))))
     try {
       return { works: (await shown) ?? [] }
     } catch (failure) {
       return { failed: (failure as Error).message }
     }
   }
+  // After a write of the settings the next ask reads System again, however soon.
+  const written = () => { writes++; began = failedAt = undefined; if (good) good.began = -Infinity }
   /** The Accounts of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts, item })
+  return Object.assign(view, { accounts: () => good?.view.accounts, item, failed, written })
 }
 
 /**
@@ -123,10 +149,10 @@ async function bodyOf(request: IncomingMessage): Promise<string | undefined> {
 
 const same = (a: string, b: string) => Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
-/** The policy that lets the browser run the page's own script and style, and ask its own origin, and nothing else. */
+/** The policy that lets the browser run the page's own script and style, load its manifest and icons and ask its own origin, and nothing else. */
 function policyOf(page: string): string {
   const hash = (tag: string) => `'sha256-${createHash('sha256').update(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(page)![1]!).digest('base64')}'`
-  return `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+  return `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 }
 
 /** A name of this machine by itself, and one that a tailnet gives. */
@@ -156,27 +182,31 @@ export function createUi(options: Options): Server {
   /** May this server write: only behind a login that no other user of the machine can send. A socket has a path for address. */
   const mayWrite = () => options.allow !== undefined && (typeof server.address() === 'string' || guarded)
   const server = createServer(async (request, response) => {
-    const send = (status: number, type: string, body: string) => {
-      response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
+    const send = (status: number, type: string, body: string | Buffer) => {
+      response.writeHead(status, { 'content-type': type === 'image/png' ? type : `${type}; charset=utf-8`, 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
       response.end(body)
     }
     if (!allowed(request, options.allow, typeof server.address() !== 'string')) return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = (request.url ?? '').split('?')
     const writes = mayWrite() ? options.names : undefined
-    // A socket has a path for address.
-    const approve = options.allow !== undefined && typeof server.address() === 'string' ? options.approve : undefined
+    const approve = mayWrite() ? options.approve : undefined
     const json = ([status, body]: [number, object]) => send(status, 'application/json', JSON.stringify(body))
     if (writes !== undefined && request.method === 'POST' && path === '/label') return json(await save(request, writes))
     if (approve && request.method === 'POST' && path === '/approve') return json(await press(request, approve))
+    const schedules = mayWrite() ? options.schedules : undefined
+    if (schedules && request.method === 'POST' && path === '/schedule') return json(await pressSchedule(await written(request), schedules, view.written))
     if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)
+    const file = HOME_SCREEN.get(path!)
+    if (file) return send(200, ...file())
     if (path === '/view.json') {
       const answer = await view(query === 'refresh')
       const labelled = writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }
-      return json([200, approve ? { ...labelled, approve: { repository: approve.repository, token } } : labelled])
+      const scheduled = options.schedules ? { ...labelled, settings: { ...options.schedules.view(), ...(schedules ? { token } : {}) } } : labelled
+      return json([200, approve ? { ...scheduled, approve: { repository: approve.repository, token } } : scheduled])
     }
-    if (path === '/item.json') {
-      const answer = await view.item(query)
+    if (path === '/item.json' || path === '/failed.json') {
+      const answer = await (path === '/item.json' ? view.item : view.failed)(query)
       if (answer) return send(200, 'application/json', JSON.stringify(answer))
     }
     const number = /^number=([1-9]\d{0,14})$/.exec(query ?? '')?.[1]

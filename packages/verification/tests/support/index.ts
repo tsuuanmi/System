@@ -2,7 +2,6 @@
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git, snapshot, type GitTree } from '@system/git'
-import type { Registry } from '@system/work'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,15 +13,12 @@ export interface Tree {
   dispose(): Promise<void>
 }
 
-/** Boots `file` (beside this one) in a home of its own; `work` stands for the Work Controller's registry. */
-export async function bootTree(file = 'cordis.yml', work?: Registry): Promise<Tree & { ctx: Awaited<ReturnType<typeof boot>> }> {
+/** Boots `cordis.yml` (beside this file) in a home of its own. */
+export async function bootTree(): Promise<Tree> {
   const home = mkdtempSync(join(tmpdir(), 'system-verification-home-'))
   process.env.DSH_HOME = home
-  const ctx = await boot('test', resolve(import.meta.dirname, file), [], async (root) => {
-    if (work) root.provide('work', work)
-  })
+  const ctx = await boot('test', resolve(import.meta.dirname, 'cordis.yml'))
   return {
-    ctx,
     subprocess: ctx.get('subprocess') as SubprocessRuntime,
     async dispose() {
       await ctx.fiber.dispose()

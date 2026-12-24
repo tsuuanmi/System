@@ -10,7 +10,7 @@ import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, inTurn, pin, resolve, worktreeGitDirectory } from '@system/git'
+import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, inTurn, leftOutOf, pin, resolve, worktreeGitDirectory } from '@system/git'
 import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/work'
 import { ATTEMPT_ENV, inNamespace, settleAttempt, type Profile } from '@system/work/processes'
 import { workerReport, type WorkerReport } from '@system/api'
@@ -224,12 +224,16 @@ const attemptRef = (attempt: string) => `refs/system/attempts/${pathSafe(attempt
 const keepChange = (attempt: string, { repository, commit }: GitTree, env: Record<string, string>, signal?: AbortSignal) =>
   git(repository, ['update-ref', attemptRef(attempt), commit], env, { signal })
 
-/** The change kept before under the ref of the Attempt, if any. */
-async function keptChange(attempt: string, { repository, commit: base }: GitTree): Promise<GitTree | undefined> {
+/** The reason of a capture that left something out, for a result. The paths come last: the cut of a long reason takes its end. */
+const notWhole = (leftOut: string | undefined) => (leftOut === undefined ? {} : { reason: clip(`the change is not whole: what could not be added or is a repository of its own is left out: ${leftOut}`) })
+
+/** The change kept before under the ref of the Attempt, if any, with a reason when it is not whole. */
+async function keptChange(attempt: string, { repository, commit: base }: GitTree): Promise<Left | undefined> {
   const ref = attemptRef(attempt)
   const commit = await resolve(repository, ref)
   const tree = commit && (await resolve(repository, commit, 'tree'))
-  return commit && tree && (await resolve(repository, `${commit}^`)) === base ? { repository, commit, tree, parent: base } : undefined
+  if (!commit || !tree || (await resolve(repository, `${commit}^`)) !== base) return undefined
+  return { change: { repository, commit, tree, parent: base }, ...notWhole(await leftOutOf(repository, commit)) }
 }
 
 /**
@@ -245,18 +249,18 @@ async function setEarlierAside(attempt: string, repository: string, env: Record<
 /** Whether the worktree is marked whole. Only a file is the mark: a directory that a command put there would not go as the removal starts. */
 const markedWhole = ({ turn }: Place) => lstatSync(turn, { throwIfNoEntry: false })?.isFile() ?? false
 
-/** Capture and keep the files of a stopped Attempt; nothing when it changed nothing. No process of the Attempt may be left. */
-async function captureStopped(attempt: string, ended: EndedAttempt, place: Place, signal: AbortSignal): Promise<GitTree | undefined> {
+/** Capture and keep the files of a stopped Attempt; no change when none was captured, and a reason when the capture is not whole. No process of the Attempt may be left. */
+async function captureStopped(attempt: string, ended: EndedAttempt, place: Place, signal: AbortSignal): Promise<Left> {
   const { dir, worktree, env } = place
   const { repository, commit: base } = ended.base!
   if (!existsSync(dir)) throw new Error('its directory was gone')
   if (!markedWhole(place)) throw new Error('its worktree was not marked whole: its checkout or removal was under way, or an older release made it')
   // Through a link the files are those of a place somewhere else. The capture itself refuses a `.git` that is not the worktree's own.
   if (resolved(worktree) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
-  const change = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal)
-  if (change.commit === base) return undefined
+  const { leftOut, ...change } = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal)
+  if (change.commit === base) return notWhole(leftOut)
   await keepChange(attempt, change, env, signal)
-  return change
+  return { change, ...notWhole(leftOut) }
 }
 
 /**
@@ -320,19 +324,18 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
   let ours = base === undefined
   let left: Left = {}
   try {
-    const change = await limited(LOST_LIMIT_MS, async (signal) => {
-      if (!base) return undefined
+    left = await limited(LOST_LIMIT_MS, async (signal) => {
+      if (!base) return {}
       // In a closed directory a worktree would look gone.
       openOwn(place.dir, place.worktree)
       ours = (await hasWorktree(base.repository, place.worktree, place.env, signal)) || !existsSync(place.worktree)
-      if (text) return undefined
+      if (text) return {}
       // A whole worktree is the Attempt's own; what is kept can be of an earlier one, when an older release started this one.
       const kept = existsSync(place.worktree) && markedWhole(place) ? undefined : await keptChange(attempt, base)
       if (kept) return kept
       if (!ours) throw new Error(`${place.worktree} is not a worktree of ${base.repository}`)
       return captureStopped(attempt, ended, place, signal)
     })
-    if (change) left = { change }
   } catch (error) {
     if (!text) left = { reason: `nothing was kept: ${clip(message(error))}` }
   }
@@ -389,12 +392,12 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const cancelledTurn = async (): Promise<WorkerResult> => {
     if (text) return cancelled()
     try {
-      const change = await limited(CANCELLED_LIMIT_MS, async (signal) => {
+      const { change, reason } = await limited(CANCELLED_LIMIT_MS, async (signal) => {
         if (!(await settleAttempt(request.attempt))) throw new Error('a process of the Attempt may still run')
         signal.throwIfAborted()
         return captureStopped(request.attempt, request, place, signal)
       })
-      return { ...cancelled(), ...(change ? { change } : {}) }
+      return { ...cancelled(), ...(change ? { change } : {}), ...(reason === undefined ? {} : { reason: `${CANCELLED}; ${reason}` }) }
     } catch (error) {
       return { ...cancelled(), reason: `${cancelled().reason}; nothing was kept: ${clip(message(error))}` }
     }
@@ -448,9 +451,12 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
     try {
       const { repository, commit } = request.base!
-      const change = await captureTree(repository, worktree, commit, commitMessage(request, request.attempt), attemptEnv)
+      const { leftOut, ...change } = await captureTree(repository, worktree, commit, commitMessage(request, request.attempt), attemptEnv)
       await pin(repository, change.commit, attemptEnv)
       if (change.commit !== commit) await keepChange(request.attempt, change, attemptEnv)
+      const { reason } = notWhole(leftOut)
+      // With something left out, the base as its change would wrongly say that nothing was changed.
+      if (reason !== undefined) return { ...failed(failure === undefined ? reason : `${failure}; ${reason}`), ...(change.commit === commit ? {} : { change }) }
       if (failure !== undefined) return { ...failed(failure), change }
       return { ...carry(outcome), status: 'succeeded', change }
     } catch (error) {
