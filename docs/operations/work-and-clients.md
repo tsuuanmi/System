@@ -58,8 +58,9 @@ the Task with what they said.
   a command and what it printed. What only the Host or the Coordinator can
   establish is not a criterion: the Check Verdict (the Host runs the Check on the
   exact candidate, and only that run is a Verdict), a merge, a deployment, how
-  long the whole Check takes, a run against the real git host or a real agent CLI. A review checks
-  those. A Worker that cannot show a criterion reports it `blocked`, and the Work
+  long the whole Check takes, a run against the real git host or a real agent CLI. The Coordinator proves a
+  merge and a deployment after the merge; a review checks the others. A Worker that cannot show a criterion
+  reports it `blocked`, and the Work
   fails although the work may be done.
 - **A criterion about behaviour names its entry point, the action and the
   observed result.** The entry point is what a user calls: a command, an MCP tool

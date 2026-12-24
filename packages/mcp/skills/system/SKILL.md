@@ -27,14 +27,16 @@ what they say is in flight against `status`.
 ## When the operator asks how System is doing
 
 1. Call `status` (`system status`).
-2. Then, of the project's notes in `projects/<name>/` of the Host home (`~/.system` unless set otherwise), read the
-   first page of `HANDOFF.md`, its `## Asked of the operator` and `TODO.yml`: they hold what comes next, which
-   `status` does not. The live state wins over a note.
+2. Then, of the project's notes in `projects/<name>/` of the Host home (`docs/operations/coordinator-notes.md`,
+   "Which directory"), read the first page of `HANDOFF.md`, its `## Asked of the operator` and `TODO.yml`. `status`
+   gives `todo` and `operator.asked`, but not the text of the notes: the next step, what was agreed, who holds what.
+   The live state wins over a note.
 
 Answer in at most about 120 words unless they ask for more: what waits for them, whether the Host is well, what
-runs, what failed and why, what comes next. Reading for an answer submits, changes and merges
-nothing, except a line of the notes shown to be wrong that you own or that is on the first page
-(`docs/operations/coordinator-notes.md`, "Answer how System is doing").
+runs, what failed and why, what comes next. Every answer is in the operator's language and time zone and names what
+could not be read. Reading for an answer submits, changes and merges nothing, except a line of the notes shown to be
+wrong that you own or that is on the first page. Before the first such answer of a session, read
+`docs/operations/coordinator-notes.md`, "Answer how System is doing".
 
 ## Look something up
 
@@ -67,9 +69,12 @@ Task" and "The fields of each Workflow". A Task that comes from the operator's o
 
 ## Submit once, then follow the ID
 
-Call `work_submit` once, with the `key` `<item id>/<n>` of the item in `TODO.yml`, and keep the Work ID in
-`HANDOFF.md`. After a lost answer or a restart, find the Work by its ID or with `work_list`: never submit again
-to recover it (`docs/operations/work-and-clients.md`, "Submit once"). If a call says `not connected`, tell the operator
+Before the first submit, read `docs/operations/work-and-clients.md`, "Submit once". Call `work_submit` once, with
+the `key` `<item id>/<n>`: the item in `TODO.yml` and the next number not yet used for it; a Work without a
+`repository` names the `project` too. Keep the Work ID in `HANDOFF.md`. After a lost answer or a restart, find the
+Work by its ID or with `work_list`; never send a changed Task or a new `key` to get it back. The error of a
+`work_submit` answered too late says how to get the ID, and exactly the same request with the same `key` returns the
+same Work (same document, "After a late answer"). If a call says `not connected`, tell the operator
 and stop; a Host that was just started can say so for a minute or longer, so ask again first.
 
 ## Prove the result
