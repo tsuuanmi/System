@@ -1492,8 +1492,9 @@ release that reads what the store holds, or go back with a backup.
 
 ### Go back with a backup
 
-Only when the older release cannot read the store, which `journalctl --user -u system-host`
-says after `system update --to <commit>` failed: a release that reads it needs no restore.
+Only when the older release, `<commit>` below, does not come up because it cannot read the
+store, whether you went back to it or a failed update did so by itself. The Host's log says so
+(`journalctl --user -u system-host`); a release that reads the store needs no restore.
 This gives up every Work and setting that came after a backup that the older release made
 or reads. Submit nothing until the last step is done. The steps of a restore are those of
 [Back up and restore](recovery-and-releases.md#back-up-and-restore):
@@ -1509,8 +1510,9 @@ or reads. Submit nothing until the last step is done. The steps of a restore are
    time has passed would fire at the start.
 5. Read step 4 of a restore, on what happened outside after the backup, then start and look
    as in its step 5.
-6. Move the [machines that run Checks](#update-and-go-back) to this release, then put the
-   Schedules back and submit again.
+6. In this order: move the [machines that run Checks](#update-and-go-back) to this release,
+   connect the `system` MCP server again in each open session (`/mcp` in Claude Code), put
+   the Schedules back, and submit again.
 
 ## Back up every day
 

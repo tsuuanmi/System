@@ -116,8 +116,11 @@ When the new release runs and misbehaves, go back by hand, and say so:
    Make no backup: it could remove the one made before the update.
 2. Take out the settings that [close the way back](../../../docs/operations/setup.md#what-closes-the-way-back).
 3. `system update --to <previous commit>`. When it prints `"restarted": true`, the older
-   release opened the store: restore nothing and go to step 5.
-4. When it exits 1 because the older release cannot read the store,
-   [go back with the backup](../../../docs/operations/setup.md#go-back-with-a-backup) noted
-   in step 4 of that update. After any other failure restore nothing; report the reason.
-5. Only now steps 6 to 9 of the update: a restore after them would lose what was submitted.
+   release opened the store: restore nothing and go to step 5. On `"restarted": false` it
+   restarted no Host: have whoever started the Host restart it on that release, unless it
+   runs it already, and go to step 5 once `system host status` is `ready` with that `root`.
+4. Only when the older release does not come up because it cannot read the store, take steps
+   1 to 5, not 6, of [Go back with a backup](../../../docs/operations/setup.md#go-back-with-a-backup),
+   with the one noted in step 4 of the update. After any other failure restore nothing; report the reason.
+5. Only now steps 6 to 9 of the update, in step 9 the Schedules before the timer: a restore
+   after them would lose what was submitted.
