@@ -3570,6 +3570,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   }
   await works.put(takenOver.id, asRecorded)
   await posted(free.id)
+  await work.publish(free.id) // the automatic post may still be finishing
   returned()
 
   // `work.list` names the pull request of each review, running, failed or ended, from the record alone.
@@ -3599,6 +3600,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   await ctx.fiber.dispose()
   await start(undefined, [], true, undefined, 'lister/2', ['review.finding'])
   assert.equal((await posted(unposted)).publication!.attempts[0]!.outcome, 'opened')
+  await work.publish(unposted) // the automatic post may still be finishing
   assert.equal(mine(unposted).length, 1)
   await listed()
   finish.resolve()
