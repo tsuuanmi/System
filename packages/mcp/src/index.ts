@@ -52,6 +52,7 @@ const readOnlyInstructions = `This session can read System but cannot submit: no
 
 System holds durable Works, each carried by Workers on the operator's Host. Find a Work with work_list and see it with work_show. work_wait waits briefly for one that is running; call it again if it still runs.
 When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the open pull requests and what waits for the operator. unknown there means not known, never that nothing waits.
+Answer in the operator's language, what waits for them first, then whether the Host is well, what runs and what failed, in at most about 120 words unless they ask for more. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. A line of the notes (operator.asked) or of the list (todo) is a note that the live state can contradict: tell it as a note, and where the two differ go by the live state.
 If a call says "not connected", the Host is not running or cannot be reached: say so and stop.
 ${reading}`
 
