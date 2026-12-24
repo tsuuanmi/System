@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkView } from '@system/api'
 import { asksOf } from '../src/judge.ts'
-import { brokenByFiles, brokenBySize, next, providerOfWork, stepOf, type Run, type Step } from '../src/run.ts'
+import { forbidden, next, providerOfWork, stepOf, type Run, type Step } from '../src/run.ts'
 
 const run: Run = { id: 'e-1', finding: 'loops/F3', project: 'repo', task: { title: 'Look', goal: 'Look at it.', constraints: ['Be brief.'] }, proposedBy: 'w-0000000000000001', began: '2026-12-24T00:00:00.000Z' }
-const go = { verdict: 'go', reason: 'two Works failed', passage: 'a.ts:3', files: ['./packages/a/src/a.ts', 'packages/a/tests/a.test.ts'], added: 20, task: { title: 'Mend a', goal: 'Mend it.', context: 'It breaks.', constraints: ['Keep b.'], acceptance: [{ id: 'mended', requirement: 'It holds.' }, { id: 'reproduced', requirement: 'Its own words.' }] } }
+const go = { verdict: 'go', reason: 'a Work failed', passage: 'a.ts:3', files: ['./packages/a/src/a.ts', 'packages/a/tests/a.test.ts'], task: { title: 'Mend a', goal: 'Mend it.', context: 'It breaks.', constraints: ['Keep b.'], acceptance: [{ id: 'mended', requirement: 'It holds.' }, { id: 'reproduced', requirement: 'Its own words.' }] } }
 const block = (value: unknown) => `Findings\n\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n`
 const checked = (value: unknown, provider = 'codex'): Step => ({ work: 'w-check', status: 'succeeded', provider, text: block(value) })
 const made = (candidate: string, ...outcomes: string[]): Step => ({ work: `w-${candidate}`, status: 'succeeded', base: 'base', candidate, published: (outcomes.length ? outcomes : ['opened']).map((outcome) => ({ outcome, reason: 'no answer' })) })
@@ -31,7 +31,6 @@ const cases: [name: string, works: Record<string, Step>, expected: string | RegE
   ['a go by the provider that proposed the finding is asked again', { 'check-1': checked(go, 'claude-code') }, 'submit check-2'],
   ['another provider then goes on', { 'check-1': checked(go, 'claude-code'), 'check-2': checked(go) }, 'submit change-1'],
   ['there is no fifth check', Object.fromEntries([1, 2, 3, 4].map((n) => [`check-${n}`, checked(go, 'claude-code')])), /^stop 4 checks were asked/],
-  ['more expected lines than the limit', { 'check-1': checked({ ...go, added: 151 }) }, /^stop .*expects 151 added lines/],
   ['a step without a Worker is asked once more', { 'check-1': unserved }, 'submit check-2'],
   ['and not twice', { 'check-1': unserved, 'check-2': unserved }, /^stop the Work w-lost of check-2 failed: no Worker is left$/],
   ['any other failure stops at once', { ...check, 'change-1': { work: 'w-c', status: 'failed', reason: 'the Check failed' } }, /^stop the Work w-c of change-1 failed: the Check failed$/],
@@ -72,13 +71,15 @@ test('each Task says where it comes from and what holds it', () => {
   const { constraints } = requestOf({}).request.task as { constraints: string[] }
   assert.deepEqual([constraints.length, constraints[0]], [2, 'Be brief.'])
   assert.match(constraints[1]!, /fenced block marked json/)
+  assert.match(constraints[1]!, /"go" only when you show the gap in this checkout with its file and line, and [^]*one failed Work of the Host's record, [^]*by hand, or [^]*research Work/)
+  assert.match(constraints[1]!, /parts that are each useful: [^]*reason says what is left/)
 
   const first = requestOf(check)
   const task = first.request.task as { context: string; constraints: string[]; acceptance: { id: string }[] }
   assert.deepEqual([first.request.workflow, first.request.tier, first.expected], ['development', 'frontier', ['packages/a/src/a.ts', 'packages/a/tests/a.test.ts']])
-  for (const text of ['loops/F3', 'e-1', 'w-check', 'w-0000000000000001', 'two Works failed', 'a.ts:3', 'It breaks.']) assert.ok(task.context.includes(text), text)
+  for (const text of ['loops/F3', 'e-1', 'w-check', 'w-0000000000000001', 'a Work failed', 'a.ts:3', 'It breaks.']) assert.ok(task.context.includes(text), text)
   assert.deepEqual(task.acceptance.map(({ id }) => id), ['reproduced', 'mended'])
-  assert.deepEqual(task.constraints, ['Keep b.', 'Write only these files, and a document that has to follow the change: packages/a/src/a.ts, packages/a/tests/a.test.ts.', 'The whole pull request adds at most 150 lines outside tests and documents.'])
+  assert.deepEqual(task.constraints, ['Keep b.', 'Write only these files, and a document that has to follow the change: packages/a/src/a.ts, packages/a/tests/a.test.ts.'])
 
   const repair = requestOf({ ...change, 'review-1': read('c1', important) }).request
   assert.deepEqual([repair.tier, repair.task.repairs], ['frontier', 'w-c1'])
@@ -98,14 +99,9 @@ test('a view says whether a Worker was wanting, and who answered', () => {
   assert.equal(providerOfWork(view('succeeded', 'succeeded', [{ status: 'succeeded', worker: 'codex/2' }, { status: 'succeeded', worker: 'citations/note' }])), 'codex')
 })
 
-test('a change breaks the limits by a file that another pull request changes, by a decision record, by the limits themselves and by its lines', () => {
-  const open = [{ number: 7, files: ['b.ts', 'a.ts'] }]
-  assert.match(brokenByFiles(['a.ts'], open) ?? '', /^the open pull request 7 changes a\.ts too$/)
-  for (const path of ['docs/decisions/ADR-0003-host-and-caller.md', 'packages/evolution/src/run.ts']) assert.match(brokenByFiles([path], open) ?? '', /decision records or the limits/)
-  assert.equal(brokenByFiles(['c.ts'], open), undefined)
-  const free = [{ path: 'docs/a.md', added: 900 }, { path: 'packages/a/tests/a.ts', added: 900 }]
-  assert.equal(brokenBySize([{ path: 'a.ts', added: 150, deleted: 900 }, ...free]), undefined, 'deleted lines, tests and documents do not count')
-  assert.match(brokenBySize([{ path: 'a.ts', added: 151, deleted: 0 }]) ?? '', /adds 151 lines/)
+test('a change is stopped by a decision record and by the limits themselves', () => {
+  for (const path of ['docs/decisions/ADR-0003-host-and-caller.md', 'packages/evolution/src/run.ts']) assert.match(forbidden(['c.ts', path]) ?? '', /decision records or the limits/)
+  assert.equal(forbidden(['c.ts']), undefined)
 })
 
 test('a text the merge rule cannot read in time ends the reading, and holds nothing else up meanwhile', async () => {

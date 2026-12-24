@@ -705,7 +705,7 @@ export const operations = {
   'evolution.start': operation({
     summary:
       'Start the run that carries one finding through its check, change, review and repairs, up to a draft pull request that waits for the operator. The same finding with the same Task finds its run. ' +
-      'Refused while the operator has the row evolution off, while three runs are open, and after two runs in 24 hours that got past their check. It merges nothing.',
+      'Refused while the operator has the row evolution off, and while three runs are open. It merges nothing.',
     read: false,
     params: z.object({
       project,

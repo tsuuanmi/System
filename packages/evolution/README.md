@@ -33,11 +33,12 @@ Work of the next step before it submits one.
 1. **check**: the `investigate` Task it was started with, on the newest base branch of the
    Project's pull request destination, with the form of the answer added to `constraints`.
    The text must end with one fenced block marked `json`: `verdict`, `reason`, and for
-   `"go"` also `passage`, `files`, `added` and `task`. A `go` by the provider that answered
+   `"go"` also `passage`, `files` and `task`. A `go` by the provider that answered
    `proposedBy` is asked again, at most four checks in all.
 2. **change**: a `development` Work of tier `frontier` with that Task. The Task is made to
-   say where it comes from, which files it may write and how many lines; its first
-   criterion is `reproduced`.
+   say where it comes from and which files it may write; its first criterion is
+   `reproduced`. A check may write the Task of the first useful part of a large change and
+   say in `reason` what is left.
 3. **review**: a `review` Work. Its last line is read by the reader of [`gate`](../gate/README.md).
 4. **repair**: when the review has an important finding, a `development` Work of tier
    `frontier` with `repairs`, then a review again.
@@ -50,7 +51,7 @@ three tries in all, and a try is made only when the git host answers.
 | --- | --- |
 | `running` | A step runs or is about to be submitted. |
 | `waiting` | It cannot go on now; `reason` says why. It looks again after five minutes, or when the Host starts. While the row is off every open run is so. |
-| `ready` | The review found nothing to repair or to ask. It waits for the operator, and the git host is asked every five minutes whether the pull request is still open. |
+| `ready` | The review found nothing to repair or to ask, which is [not yet leave to merge](#ready-is-not-may-be-merged). It waits for the operator, and the git host is asked every five minutes whether the pull request is still open. |
 | `merged`, `closed` | The pull request ended so. A run sees it when it is `ready` or between two Works, not while a step runs. |
 | `stopped` | `reason` says which limit was broken, or which step failed. |
 
@@ -59,25 +60,38 @@ three tries in all, and a try is made only when the git host answers.
 Before the change is submitted the files the check names are judged, and before each review
 the whole change from git, from the base of the first change to the newest candidate:
 
-- more than 150 added lines outside tests and documents, expected or real;
 - a file or part that the [merge rule](../gate/README.md) always asks about, a weakened
-  test among them, and also any file of `docs/decisions/` or of this package;
-- a file that another open pull request into the same base branch changes.
+  test among them;
+- any file of `docs/decisions/` or of this package.
 
 A review that names a weakened test or a kind that is always asked, that does not end with
 its line, or that read another head than the change stops it too, and so does an important
 finding after two repairs.
 
 Of files the check only names, the merge rule can judge the path, not the content: a file
-of which it asks about a part is judged once it is changed. The git host names a renamed
-file of another pull request by its new path only. When it names fewer files than a pull
-request has, or more than 100 are open, the run waits.
+of which it asks about a part is judged once it is changed.
+
+## What a run waits for
+
+At the same two points a run waits while another open pull request into the same base
+branch changes one of its files, and `reason` names that pull request. Before its change
+is made it waits for every such pull request. Once its own is open it waits only for those
+with a lower number, which were opened before it: of two that share a file the older goes
+on. The run goes on when that pull request is merged or closed.
+
+The git host names a renamed file of another pull request by its new path only. When it
+names fewer files than a pull request has, or more than 100 are open, the run waits too.
+
+## Ready is not "may be merged"
+
+`ready` says that one review of the newest candidate found nothing to repair or to ask.
+The [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) still holds in full,
+the second review that it asks of a large change included. A run asks for no second one:
+whoever merges does.
 
 ## Starting
 
-`evolution.start` is refused while the row is off, while three runs are open, and after two
-runs in 24 hours that got past their check. Runs that were started together are held to the
-second limit again before their change. The same finding with the same Task finds its run,
+`evolution.start` is refused while the row is off and while three runs are open. The same finding with the same Task finds its run,
 also one that ended. The row does not count pull requests dropped in a row.
 
 ```sh

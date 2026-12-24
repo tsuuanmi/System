@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { test, type TestContext } from 'node:test'
 import { ApiError, everyWork, type Result } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
@@ -120,22 +119,24 @@ const asker = randomUUID()
 /** The Task of a check whose Worker answers "go" for these files and this change. */
 function asks(files: string[], change: object, answer: object = {}) {
   const task = { title: 'Mend it', goal: `Mend it.\nFAKE ${JSON.stringify(change)}`, context: '', constraints: [], acceptance: [{ id: 'reproduced', requirement: 'x' }] }
-  const text = `Findings\n\n\`\`\`json\n${JSON.stringify({ verdict: 'go', reason: 'two Works failed', passage: 'kept.test.ts:3', files, added: 5, task, ...answer })}\n\`\`\``
+  const text = `Findings\n\n\`\`\`json\n${JSON.stringify({ verdict: 'go', reason: 'a Work failed', passage: 'kept.test.ts:3', files, task, ...answer })}\n\`\`\``
   return { title: 'Check it', goal: `Does it hold?\nFAKE ${JSON.stringify({ mode: 'text', text })}`, decides: `Whether it is mended, asked by ${asker}.`, evidence: 'The line.' }
 }
 const start = async ({ home }: Site, finding: string, task: Record<string, unknown>, more: object = {}) => (await call(socketPath(home), 'evolution.start', { project: 'repo', finding, task, ...more })).run
+/** An open pull request that no run made. */
+const pull = (number: number, files: string[], base = 'dev') => ({ number, url: `https://github.com/test/project/pull/${number}`, state: 'OPEN', isDraft: false, baseRefName: base, headRefName: `feat/${number}`, headRefOid: '0'.repeat(40), comments: [], files: files.map((path) => ({ path })) })
 /** The Works of a Host are those of its runs, each named once. */
 async function onlyStepsOf({ home }: Site, ...runs: RunView[]) {
   const steps = runs.flatMap((run) => run.steps.map(({ step, work }) => { assert.equal(work, workIdOf(`evolution/${run.run}/${step}`)); return work }))
   assert.deepEqual((await everyWork((params) => call(socketPath(home), 'work.list', params))).map(({ id }) => id).sort(), steps.sort())
 }
 
-test('a run goes through check, change, review, repair and review to ready with no client asking, waits for the operator without polling, stands still while the row is off, and ends when its pull request is merged', { timeout: 300_000 }, async (t) => {
+test('a run whose change is large goes through check, change, review, repair and review to ready with no client asking, waits for the operator without polling, stands still while the row is off, and ends when its pull request is merged', { timeout: 300_000 }, async (t) => {
   const here = site(t)
   here.plans('review', says('important=1; tests-weakened=0; always-asked=none'), says('important=0; tests-weakened=0; always-asked=none'))
   here.plans('repair', writes({ 'b.ts': 'export const b = 1\n' }, { criteria: [...reproduced, { id: 'findings-closed', status: 'met', evidence: 'b.ts:1' }] }))
   let host = await serve(here.home)
-  const task = asks(['a.ts'], writes({ 'a.ts': 'export const a = 1\n' }))
+  const task = asks(['a.ts'], writes({ 'a.ts': 'export {}\n'.repeat(2_000) }))
   const run = await start(here, 'loops/F1', task)
   assert.deepEqual(await call(socketPath(here.home), 'evolution.start', { project: 'repo', finding: 'loops/F1', task }), { run, duplicate: true })
   const ready = await until(here.home, run, (view) => view.state === 'ready' || ended(view))
@@ -179,12 +180,12 @@ test('a run goes through check, change, review, repair and review to ready with 
 test('while the git host does not say what the open pull requests change, a run waits after its check and says why, and asks no more often for a call that hangs', { timeout: 300_000 }, async (t) => {
   const here = site(t)
   const github = join(here.home, 'github.json')
-  const pull = (number: number, files: number) => ({ number, url: `https://github.com/test/project/pull/${number}`, state: 'OPEN', isDraft: false, baseRefName: 'dev', headRefName: `feat/${number}`, headRefOid: '0'.repeat(40), comments: [], files: Array.from({ length: files }, (_, index) => ({ path: `other/${index}` })) })
+  const others = (count: number) => Array.from({ length: count }, (_, index) => `other/${index}`)
   let run: string | undefined
   for (const [change, why] of [
     [(state) => { state.mode = 'unreachable' }, /could not reach github\.com/],
-    [(state) => { delete state.mode; state.prs = [pull(1, 101)] }, /names 100 of the 101 files of the open pull request 1/],
-    [(state) => { state.prs = Array.from({ length: 101 }, (_, index) => pull(index + 1, 0)) }, /more than 100 pull requests are open/],
+    [(state) => { delete state.mode; state.prs = [pull(1, others(101))] }, /names 100 of the 101 files of the open pull request 1/],
+    [(state) => { state.prs = Array.from({ length: 101 }, (_, index) => pull(index + 1, [])) }, /more than 100 pull requests are open/],
   ] as [(state: any) => void, RegExp][]) {
     updateState(github, change)
     const host = await serve(here.home)
@@ -238,10 +239,10 @@ test('a Host killed while a step runs, and one stopped after a step ended, go on
   await onlyStepsOf(here, ready)
 })
 
-test('each broken limit ends its run before the next Work, and starting is held to two runs in a day that got past their check', { timeout: 300_000 }, async (t) => {
+test('each broken limit ends its run before the next Work', { timeout: 300_000 }, async (t) => {
   const here = site(t)
-  updateState(join(here.home, 'github.json'), (state) => { state.prs.push({ number: 1, url: 'https://github.com/test/project/pull/1', state: 'OPEN', isDraft: false, baseRefName: 'dev', headRefName: 'feat/other', headRefOid: '0'.repeat(40), comments: [], files: [{ path: 'taken.ts' }] }, { number: 2, url: 'https://github.com/test/project/pull/2', state: 'OPEN', isDraft: false, baseRefName: 'main', headRefName: 'dev', headRefOid: '0'.repeat(40), comments: [], files: [{ path: 'a.ts' }, { path: 'b.ts' }] }) })
-  const host = await serve(here.home)
+  updateState(join(here.home, 'github.json'), (state) => { state.prs.push(pull(1, ['b.ts'], 'main')) })
+  await serve(here.home)
   const end = async (run: string, steps: string[], why: RegExp) => {
     const view = await until(here.home, run, ended)
     assert.deepEqual([view.state, view.steps.map(({ step }) => step)], ['stopped', steps], view.reason)
@@ -251,7 +252,6 @@ test('each broken limit ends its run before the next Work, and starting is held 
   const fine = writes({ 'a.ts': 'export const a = 1\n' })
   const checkOnly = ['check-1']
   const seen = [
-    await end(await start(here, 'loops/F1', asks(['taken.ts'], fine)), checkOnly, /the open pull request 1 changes taken\.ts too/),
     await end(await start(here, 'loops/F2', asks(['.github/workflows/check.yml'], fine)), checkOnly, /the change touches CI, the Check/),
     await end(await start(here, 'loops/F3', asks(['a.ts'], fine, { verdict: 'propose', reason: 'it changes a login' })), checkOnly, /says propose: it changes a login/),
   ]
@@ -263,34 +263,48 @@ test('each broken limit ends its run before the next Work, and starting is held 
   await assert.rejects(call(socketPath(here.home), 'evolution.start', { project: 'other', finding: 'loops/F5', task: asks(['a.ts'], fine) }), refused(/project: other/))
   await assert.rejects(call(socketPath(here.home), 'evolution.list', { run: 'e-none' }), (error: unknown) => error instanceof ApiError && error.code === 'not_found')
 
-  // The changes themselves, whatever the checks expected.
-  const release = join(here.dir, 'release')
-  const three = [
-    await start(here, 'loops/F6', asks(['a.ts'], writes({ 'a.ts': 'export {}\n'.repeat(151) }, { until: release }))),
-    await start(here, 'loops/F7', asks(['b.ts'], writes({ 'b.ts': 'export {}\n', 'kept.test.ts': '// nothing\n' }, { until: release }))),
-  ]
-  for (const run of three) await until(here.home, run, (view) => view.steps.length === 2)
-  await assert.rejects(start(here, 'loops/F9', asks(['c.ts'], fine)), refused(/2 runs got past their check/))
-  writeFileSync(release, '')
-  seen.push(await end(three[0]!, ['check-1', 'change-1'], /adds 151 lines/), await end(three[1]!, ['check-1', 'change-1'], /fewer tests are in kept\.test\.ts/))
+  // The change itself, whatever the check expected; a pull request into another base branch holds nothing up.
+  seen.push(await end(await start(here, 'loops/F7', asks(['b.ts'], writes({ 'b.ts': 'export {}\n', 'kept.test.ts': '// nothing\n' }))), ['check-1', 'change-1'], /fewer tests are in kept\.test\.ts/))
   await onlyStepsOf(here, ...seen)
-  assert.deepEqual((await list(here.home)).runs.map(({ finding }) => finding), ['loops/F7', 'loops/F6', 'loops/F4', 'loops/F3', 'loops/F2', 'loops/F1'], 'newest first')
-  const page = await call(socketPath(here.home), 'evolution.list', { limit: 2, after: three[1]! })
-  assert.deepEqual([page.runs.map(({ finding }) => finding), page.next], [['loops/F6', 'loops/F4'], seen[3]!.run])
-
-  // One of the two got past its check more than a day ago.
-  await stop(host)
-  const store = new DatabaseSync(join(here.home, 'state.sqlite'))
-  const { key, value } = store.prepare(`SELECT key, value FROM u_system_work_work WHERE key = ?`).get(seen[4]!.steps[1]!.work) as { key: string; value: string }
-  const record = JSON.parse(value)
-  record.events[0].at = new Date(Date.now() - 25 * 60 * 60_000).toISOString()
-  store.prepare(`UPDATE u_system_work_work SET value = ? WHERE key = ?`).run(JSON.stringify(record), key)
-  store.close()
-  await serve(here.home)
-  await start(here, 'loops/F9', asks(['c.ts'], fine, { verdict: 'wait' }))
+  assert.deepEqual((await list(here.home)).runs.map(({ finding }) => finding), ['loops/F7', 'loops/F4', 'loops/F3', 'loops/F2'], 'newest first')
+  const page = await call(socketPath(here.home), 'evolution.list', { limit: 2, after: seen[3]!.run })
+  assert.deepEqual([page.runs.map(({ finding }) => finding), page.next], [['loops/F4', 'loops/F3'], seen[1]!.run])
 })
 
-test('a fourth open run is refused, and of three that go on at once the third waits for a place in the day; a pull request that is closed meanwhile ends its run', { timeout: 300_000 }, async (t) => {
+test('a run waits for every open pull request that changes a file of its check, and once its own is open only for those opened before it, so of two that share a file the older goes on', { timeout: 300_000 }, async (t) => {
+  const here = site(t)
+  const github = join(here.home, 'github.json')
+  here.plans('review', ...Array(2).fill(says('important=0; tests-weakened=0; always-asked=none')))
+  updateState(github, (state) => { state.prs = [pull(1, ['a.ts'])] })
+  let host = await serve(here.home)
+  const release = join(here.dir, 'release')
+  const runs: string[] = []
+  for (const finding of ['loops/F1', 'loops/F2']) runs.push(await start(here, finding, asks(['a.ts'], writes({ 'a.ts': 'export {}\n' }, { until: release }))))
+  for (const run of runs) {
+    const view = await until(here.home, run, (view) => view.state === 'waiting' || ended(view))
+    assert.deepEqual([view.state, view.steps.map(({ step }) => step)], ['waiting', ['check-1']], view.reason)
+    assert.match(view.reason ?? '', /waits for the open pull request 1, which changes a\.ts too/)
+  }
+  await stop(host)
+  updateState(github, (state) => { state.prs[0].state = 'CLOSED' })
+  host = await serve(here.home)
+  for (const run of runs) await until(here.home, run, (view) => view.steps.length === 2)
+  // One with a higher number is there before either run asks, whichever of the two is published first.
+  updateState(github, (state) => { state.prs.push(pull(9, ['a.ts'])) })
+  writeFileSync(release, '')
+  const views = await Promise.all(runs.map((run) => until(here.home, run, (view) => view.state === 'ready' || view.state === 'waiting' && view.pullRequest !== undefined && /waits for/.test(view.reason ?? '') || ended(view))))
+  const [older, younger] = views.sort((a, b) => (a.pullRequest! < b.pullRequest! ? -1 : 1)) as [RunView, RunView]
+  assert.deepEqual([older, younger].map(({ state, pullRequest }) => [state, pullRequest?.split('/').at(-1)]), [['ready', '3'], ['waiting', '4']], older.reason)
+  assert.match(younger.reason ?? '', /waits for the open pull request 3, which changes a\.ts too$/)
+  assert.deepEqual(younger.steps.map(({ step }) => step), ['check-1', 'change-1'])
+  await stop(host)
+  updateState(github, (state) => { state.prs.find(({ number }: { number: number }) => number === 3).state = 'MERGED' })
+  await serve(here.home)
+  const last = await until(here.home, younger.run, (view) => view.state === 'ready' || ended(view))
+  assert.equal(last.state, 'ready', last.reason)
+})
+
+test('a fourth open run is refused while three go on at once, and starts on the same day when they have ended; a pull request that is closed meanwhile ends its run', { timeout: 300_000 }, async (t) => {
   const here = site(t)
   const github = join(here.home, 'github.json')
   updateState(github, (state) => { state.mode = 'unreachable' })
@@ -298,21 +312,16 @@ test('a fourth open run is refused, and of three that go on at once the third wa
   const release = join(here.dir, 'release')
   const runs: string[] = []
   for (const name of ['a', 'b', 'c']) runs.push(await start(here, `loops/F${runs.length + 1}`, asks([`${name}.ts`], writes({ [`${name}.ts`]: 'export {}\n' }, { until: release }))))
-  await assert.rejects(start(here, 'loops/F4', asks(['d.ts'], writes({}))), refused(/3 runs are open/))
-  // All three have their check when the next Host starts, so they ask for a place at once.
+  const fourth = asks(['d.ts'], writes({}), { verdict: 'wait' })
+  await assert.rejects(start(here, 'loops/F4', fourth), refused(/3 runs are open/))
   for (const run of runs) await until(here.home, run, (view) => view.state === 'waiting')
   await stop(host)
   updateState(github, (state) => { delete state.mode; state.closeNew = true })
-  here.plans('review', ...Array(2).fill(says('important=0; tests-weakened=0; always-asked=none')))
-  await serve(here.home)
-  const held = async () => (await list(here.home)).runs.filter((view) => view.state === 'waiting')
-  for (const end = Date.now() + 60_000; !(await held()).length; await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'one run waits')
-  const [third] = await held()
-  assert.match(third!.reason ?? '', /2 runs got past their check in the last 24 hours/)
-  assert.deepEqual(third!.steps.map(({ step }) => step), ['check-1'])
   writeFileSync(release, '')
-  for (const run of runs.filter((run) => run !== third!.run)) {
+  await serve(here.home)
+  for (const run of runs) {
     const view = await until(here.home, run, ended)
     assert.deepEqual([view.state, view.steps.map(({ step }) => step)], ['closed', ['check-1', 'change-1']], view.reason)
   }
+  await start(here, 'loops/F4', fourth)
 })

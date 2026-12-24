@@ -7,12 +7,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { ApiError, type Params, type Result, type WorkView } from '@system/api'
 import { hashDomain } from '@system/artifacts'
-import { changedFiles, changesOf } from '@system/gate/changes'
+import { changesOf } from '@system/gate/changes'
 import { git } from '@system/git'
 import { destinationRepository, fetchBranch, ghRun, taskErrors, workflows, workIdOf } from '@system/work'
 import { z } from 'zod'
 import { asksOf } from './judge.ts'
-import { brokenByFiles, brokenBySize, checkTask, cut, KINDS, next, OPEN_RUNS, providerOfWork, runSchema, RUNS_A_DAY, stepOf, type Move, type OpenPull, type Run, type StepName } from './run.ts'
+import { checkTask, cut, forbidden, KINDS, next, OPEN_RUNS, providerOfWork, runSchema, stepOf, waitsFor, type Move, type OpenPull, type Run, type StepName } from './run.ts'
 
 export const name = 'evolution'
 export const inject = ['storageDomain', 'artifacts', 'work']
@@ -20,9 +20,8 @@ export const inject = ['storageDomain', 'artifacts', 'work']
 const configSchema = z.object({ on: z.boolean().default(false) }).strict()
 const domainSpec = defineDomain({ name: 'system_evolution', version: 1, tables: { runs: domainTable<string, Run>(runSchema) } })
 const OFF = 'the row evolution is off: the operator sets on: true in its config in cordis.patch.yml and restarts the Host'
-/** How long a run that waits for the git host or the operator is left alone. */
+/** How long a run that waits for the git host, another pull request or the operator is left alone. */
 const PAUSE_MS = 5 * 60_000
-const DAY_MS = 24 * 60 * 60_000
 /** The most open pull requests that are read. */
 const PULLS = 100
 
@@ -65,8 +64,6 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   const pauses = new Map<string, { until: number; reason?: string | undefined }>()
   /** The final texts of the Works of open runs. They never change. */
   const texts = new Map<string, string>()
-  /** The runs whose change is being submitted. */
-  const passing = new Set<string>()
 
   const viewOf = (run: Run, step: StepName) => work.show(workOf(run, step))
   const stepsOf = (run: Run): { step: StepName; view: WorkView }[] => KINDS.flatMap((kind) => {
@@ -94,36 +91,22 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   }
   const pause = (run: Run, reason?: string) => void pauses.set(run.id, { until: Date.now() + PAUSE_MS, reason })
 
-  /** How many runs got past their check in the last 24 hours. */
-  const passed = () => [...table.entries()].filter(([id, run]) => passing.has(id) || Date.parse(viewOf(run, 'change-1')?.admittedAt ?? '') > Date.now() - DAY_MS).length
-
-  async function broken({ expected, made }: Extract<Move, { kind: 'submit' }>, path: string, open: OpenPull[]): Promise<string | undefined> {
-    const run = (...args: string[]) => git(path, args)
-    const changed = made ? await changedFiles(run, made.from, made.to) : expected!.map((path) => ({ path, added: 0, deleted: 0, before: '', after: '' }))
-    const limit = brokenByFiles(changed.map((change) => change.path), open) ?? brokenBySize(changed)
-    if (limit !== undefined) return limit
-    return (await asksOf(made ? await changesOf(run, made.from, made.to) : changed)).join('; ') || undefined
-  }
-
-  async function submit(run: Run, move: Extract<Move, { kind: 'submit' }>, open: () => Promise<OpenPull[]>, path: string, base: { remote: string; base: string }): Promise<void> {
-    if (move.expected || move.made) {
-      const limit = await broken(move, path, await open())
-      if (limit !== undefined) return end(run, 'stopped', limit)
+  async function submit(run: Run, move: Extract<Move, { kind: 'submit' }>, open: () => Promise<OpenPull[]>, own: number | undefined, path: string, base: { remote: string; base: string }): Promise<void> {
+    const { expected, made } = move
+    if (expected || made) {
+      const changes = made ? await changesOf((...args) => git(path, args), made.from, made.to) : expected!.map((path) => ({ path, added: 0, deleted: 0, before: '', after: '' }))
+      const paths = changes.map((change) => change.path)
+      // What ends the run comes first: it must not wait for a pull request only to be stopped after it.
+      const limit = forbidden(paths) ?? (await asksOf(changes)).join('; ')
+      if (limit) return end(run, 'stopped', limit)
+      const waits = waitsFor(paths, await open(), own)
+      if (waits !== undefined) return pause(run, waits)
     }
     const { workflow, task } = move.request
     const pinned = workflow === 'review' || task.repairs !== undefined
     const ref = pinned ? undefined : await fetchBranch(path, base.remote, base.base)
-    // Nothing is awaited between the count and the mark, so two runs cannot both take the last place.
-    if (move.step === 'change-1') {
-      if (passed() >= RUNS_A_DAY) return pause(run, `${RUNS_A_DAY} runs got past their check in the last 24 hours`)
-      passing.add(run.id)
-    }
-    try {
-      await work.submit({ ...move.request, key: `evolution/${run.id}/${move.step}`, ...(workflow === 'review' ? {} : { repository: path }), ...(ref === undefined ? {} : { ref }) })
-      pauses.delete(run.id)
-    } finally {
-      passing.delete(run.id)
-    }
+    await work.submit({ ...move.request, key: `evolution/${run.id}/${move.step}`, ...(workflow === 'review' ? {} : { repository: path }), ...(ref === undefined ? {} : { ref }) })
+    pauses.delete(run.id)
   }
 
   async function turn(run: Run): Promise<void> {
@@ -139,8 +122,8 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     const project = work.facts().projects.find((one) => one.name === run.project)
     if (!project?.pullRequest) return pause(run, `the Project ${run.project} is no workspace with a pull request destination`)
     const { path, pullRequest } = project
-    const open = async () => (await openPulls(await destinationRepository(path, pullRequest), pullRequest.base)).filter(({ number }) => number !== change?.publication?.number)
-    if (move.kind === 'submit') return submit(run, move, open, path, pullRequest)
+    const open = async () => openPulls(await destinationRepository(path, pullRequest), pullRequest.base)
+    if (move.kind === 'submit') return submit(run, move, open, change?.publication?.number, path, pullRequest)
     // Only a git host that answers has refused the change, and only that counts as a try.
     await open()
     if ((await work.publish(move.work)).publication?.attempts.at(-1)?.outcome === 'failed') pause(run, move.reason)
@@ -183,7 +166,6 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     }
     const open = [...table.entries()].filter(([, run]) => !run.ended)
     if (open.length >= OPEN_RUNS) refuse(`${open.length} runs are open, and at most ${OPEN_RUNS} may be: ${open.map(([id]) => id).join(', ')}`)
-    if (passed() >= RUNS_A_DAY) refuse(`${RUNS_A_DAY} runs got past their check in the last 24 hours, and no other may start until one of them is older`)
     await table.put(id, { id, finding, project, task, ...(proposedBy === undefined ? {} : { proposedBy }), began: new Date().toISOString() })
     return { run: id, duplicate: false }
   }

@@ -1,14 +1,12 @@
 /** One run of a finding: the limits, what the Works of a run say, and what to do next. It reads nothing and asks nobody. */
 import { posix } from 'node:path'
 import type { Params, WorkView } from '@system/api'
-import { evidenceOf, size, type Change } from '@system/gate/rule'
+import { evidenceOf } from '@system/gate/rule'
 import { failureClass, providerOf, taskErrors, workflows } from '@system/work'
 import { z } from 'zod'
 
 // The limits of the findings loop, as ADR-0003 sets them under "The findings loop". A change of one is a change of that decision.
 export const OPEN_RUNS = 3
-export const RUNS_A_DAY = 2
-const ADDED_LINES = 150
 const REPAIRS = 2
 const CHECKS = 4
 /** How often a pull request that could not be opened or brought up to date is tried, by the Host itself or for a run. */
@@ -65,7 +63,6 @@ const said = z.object({ verdict: z.string(), reason: z.string() })
 const found = said.extend({
   passage: z.string(),
   files: z.array(z.string().min(1).transform((path) => posix.normalize(path)).refine((path) => !/^(?:\/|\.\.?(?:\/|$))/.test(path), 'not a path in the repository')).min(1).max(100),
-  added: z.number().nonnegative(),
   task: z.object({ title: z.string(), goal: z.string(), context: z.string().default(''), constraints: z.array(z.string()).default([]), acceptance: z.array(criterion).min(1) }),
 })
 type Answer = z.infer<typeof found>
@@ -82,10 +79,11 @@ function answerOf(text: string): Answer | z.infer<typeof said> {
 
 const ANSWER = [
   'End your answer, after every other section, with one fenced block marked json that holds one object and nothing else:',
-  '{"verdict", "reason", "passage", "files": [...], "added": number, "task": {"title", "goal", "context", "constraints": [...], "acceptance": [{"id", "requirement"}]}}.',
-  'verdict is "go" only when the finding holds in this checkout, has the evidence it needs and the change keeps every limit; any other word ends the run, and then verdict and reason are enough.',
-  'passage is the file, the line and the code that show it. files names every file the change writes, by its path in the repository, tests and documents included.',
-  `added is how many lines the change adds outside tests and documents, at most ${ADDED_LINES}. task is the Task of the change, which quotes no web page.`,
+  '{"verdict", "reason", "passage", "files": [...], "task": {"title", "goal", "context", "constraints": [...], "acceptance": [{"id", "requirement"}]}}.',
+  'verdict is "go" only when you show the gap in this checkout with its file and line, and there is one failed Work of the Host\'s record, a recorded act that the operator had to do by hand, or the answer of a research Work that names the gap, with a number of the Host\'s record from before the change, the way to read it again and the value that counts as better. The change must also touch nothing that is always asked of the operator.',
+  'A file that another open pull request changes is no reason against "go": the run waits for that pull request. Any other word ends the run, and then verdict and reason are enough.',
+  'passage is the file, the line and the code that show the gap. files names every file the change writes, by its path in the repository, tests and documents included.',
+  'task is the Task of the change, which quotes no web page. A large change may be made in parts that are each useful: then task is the Task of the first part, and reason says what is left.',
 ].join('\n')
 
 /** The Task a run was started with, with the form of the answer. */
@@ -94,7 +92,6 @@ export const checkTask = (task: Run['task']): Run['task'] => ({ ...task, constra
 const REPRODUCED = { id: 'reproduced', requirement: 'A test fails for the cause the finding names: it was seen failing before the change, for that reason, and passes with it.' }
 const rules = ({ files }: Answer): string[] => [
   `Write only these files, and a document that has to follow the change: ${files.join(', ')}.`,
-  `The whole pull request adds at most ${ADDED_LINES} lines outside tests and documents.`,
 ]
 const origin = (run: Run, check: string, { reason, passage }: Answer): string =>
   `System makes this change for the finding ${run.finding}, in the run ${run.id}. The check is Work ${check}${run.proposedBy === undefined ? '' : `, and Work ${run.proposedBy} proposed the finding`}.\nEvidence: ${reason}\nPassage: ${passage}`
@@ -148,7 +145,6 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, pro
   const task = changeTask(run, check.work, answer)
   const wrong = taskErrors(task, workflows.development!.task)
   if (wrong.length) return stop(`the answer of the check ${check.work} cannot be read: its Task does not fit development: ${wrong.join('; ')}`)
-  if (answer.added > ADDED_LINES) return stop(`the check ${check.work} expects ${answer.added} added lines outside tests and documents, and the limit is ${ADDED_LINES}`)
   const change = ask('change', { request: { workflow: 'development', tier: 'frontier', task }, expected: answer.files })
   if ('kind' in change) return change
 
@@ -193,18 +189,19 @@ const NEVER = /^(?:docs\/decisions|packages\/evolution)\//
 export interface OpenPull { number: number; files: string[] }
 
 /** The limit that files break by their names: those the check expects, or those the change has. */
-export function brokenByFiles(paths: string[], open: OpenPull[]): string | undefined {
+export function forbidden(paths: string[]): string | undefined {
   const never = paths.filter((path) => NEVER.test(path))
-  if (never.length) return `the change touches decision records or the limits of a run: ${never.join(', ')}`
-  for (const { number, files } of open) {
-    const taken = new Set(files)
-    const both = paths.filter((path) => taken.has(path))
-    if (both.length) return `the open pull request ${number} changes ${both.join(', ')} too`
-  }
-  return undefined
+  return never.length ? `the change touches decision records or the limits of a run: ${never.join(', ')}` : undefined
 }
 
-export function brokenBySize(changes: Change[]): string | undefined {
-  const added = size(changes.map((change) => ({ ...change, deleted: 0 })))
-  return added > ADDED_LINES ? `the change adds ${added} lines outside tests and documents, and the limit is ${ADDED_LINES}` : undefined
+/**
+ * The open pull requests a run waits for, because they change one of its files too. `own` is the number of its own: then
+ * only those opened before it count, or two that share a file would wait for each other for ever.
+ */
+export function waitsFor(paths: string[], open: OpenPull[], own = Infinity): string | undefined {
+  const found = open.filter(({ number }) => number < own).flatMap(({ number, files }) => {
+    const both = paths.filter((path) => files.includes(path))
+    return both.length ? [`the open pull request ${number}, which changes ${both.join(', ')} too`] : []
+  })
+  return found.length ? `the run waits for ${found.join('; and for ')}` : undefined
 }
