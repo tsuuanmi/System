@@ -173,7 +173,7 @@ to that home before starting.
    | `check` | Yes | The repository's one Check. |
    | `check.name` | Yes | Nonempty name recorded with the Check Verdict. |
    | `check.run` | Yes | Nonempty shell command run on the exact candidate. Choose the repository's own Check; the example is System's. |
-   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out; default 600. |
+   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out, at most 2147463 (some 24 days); default 600. The `work` row refuses a longer one and names the field. |
 
    Publishing needs the Host's environment to let `git` fetch and push branches,
    and a signed-in `gh` on its `PATH` to list, view and create draft pull requests
@@ -274,12 +274,12 @@ and [Add an Account](#add-an-account).
      }
      trap clean EXIT
      trap 'exit 130' HUP INT TERM
-     GIT_LFS_SKIP_SMUDGE=1 git -C "$repo" -c core.hooksPath=/dev/null worktree add --detach --quiet "$scratch/work" "$ref" || exit 125
+     GIT_NO_REPLACE_OBJECTS=1 GIT_LFS_SKIP_SMUDGE=1 git -C "$repo" -c core.hooksPath=/dev/null worktree add --detach --quiet "$scratch/work" "$ref" || exit 125
 
      status=0
      cd "$scratch/work" || exit 125
      # `timeout` leads a process group: what the Check leaves in it is killed.
-     timeout -s INT -k 10 "$limit" env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME="$name" \
+     timeout -s INT -k 10 "$limit" env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME="$name" GIT_NO_REPLACE_OBJECTS=1 \
        /bin/sh -c "$run" </dev/null & group=$!
      wait "$group" || status=$?
      kill -s KILL -- "-$group" 2>/dev/null
@@ -496,8 +496,10 @@ What stays reachable is in the known limits of the
 
 ### The sandbox on macOS
 
-The Checks refuse the sandbox on macOS, so the three rows do not share one line: leave
-`checks` without it and write `sandbox: true` in the other two.
+The fields of the rows differ there. The `checks` row takes `sandbox: true` too, for a Check that itself makes
+no sandbox and no launchd job: this repository's own does, so leave the row without it here. What the
+containment of a Check refuses there, and what was tried on a Mac, is in
+[its README](../../packages/verification/README.md#the-containment-on-macos).
 
 ```yaml
 - id: claude-code
@@ -517,12 +519,13 @@ The Checks refuse the sandbox on macOS, so the three rows do not share one line:
 
 `allowLocalSockets`, `allowNestedNamespaces` and an Account's `tokenRef` are refused there
 and named. Every Claude Code Account needs [a login of its own kind](#a-claude-code-account-for-the-sandbox-on-macos)
-first; a Codex Account stays as it is.
+first; a Codex Account stays as it is. A Claude Code row without Accounts is `signed-out` there unless your own login is in
+`~/.claude/.credentials.json`.
 
 - **Hidden from a Worker's command**: the Host home, the login directory of every Account
-  of both rows and `denyRead`, and from Codex `/tmp` too.
+  of both rows, your own `~/.claude/.credentials.json` and `~/.codex/auth.json`, and `denyRead`, and from Codex `/tmp` too.
 - **Not hidden**: every process of the machine and its environment, most of the disk, and
-  perhaps the Keychain. A Check, and a row with the sandbox off, run without this
+  perhaps the Keychain. A Check or a row with the sandbox off runs without this
   confinement, and a token in the environment of such a CLI can be read. So turn it on in
   both rows, and keep tokens out of the environment of your other programs.
 - **Not yet run on a Mac with a real login**: [what was tried](../../packages/runtime/README.md#the-sandbox-on-macos).

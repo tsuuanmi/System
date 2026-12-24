@@ -54,6 +54,32 @@ test('equal text of one kind is one Artifact with an occurrence per producer; an
   assert.equal(artifacts.get(first.id)!.createdAt, first.createdAt, 'a later occurrence does not change when the Artifact was created')
 })
 
+test('first puts of one text at once keep every producer, also after one that fails, and hold up no other text', async () => {
+  const { saveFile } = ctx.attachments
+  const texts = ['at once', 'at once', 'at once', 'beside it']
+  const allSaved = Promise.withResolvers<void>()
+  let saves = 0
+  // Every put has stored its bytes before the first one looks for its record; they go on in the order they were asked for.
+  ctx.attachments.saveFile = async (input) => {
+    const myTurn = allSaved.promise.then(() => {})
+    const ref = await saveFile.call(ctx.attachments, input)
+    if (++saves === texts.length) allSaved.resolve()
+    await myTurn
+    return ref
+  }
+  const written: string[] = []
+  const stop = ctx.on('domain/changed', ({ domain, key }) => { if (domain === 'system_artifacts') written.push(key) })
+  // The storage cannot write a bigint, so the first put fails in its turn.
+  const works = [1n as unknown as string, 'w-1', 'w-2', 'w-3']
+  const [failed, first, second, beside] = await Promise.allSettled(texts.map((text, index) => artifacts.putText({ kind: 'worker-log', text, work: works[index]! })))
+    .finally(() => { ctx.attachments.saveFile = saveFile; stop() })
+  assert.equal(failed!.status, 'rejected')
+  assert.ok(first!.status === 'fulfilled' && second!.status === 'fulfilled' && beside!.status === 'fulfilled')
+  assert.deepEqual(artifacts.get(first!.value.id)!.occurrences.map(({ work }) => work), ['w-1', 'w-2'])
+  assert.equal(second!.value.createdAt, first!.value.createdAt)
+  assert.deepEqual(written, [beside!.value.id, first!.value.id, second!.value.id], 'another text does not wait for the puts of this one')
+})
+
 test('a long Artifact is read in parts that never cut a character, each naming the offset of the next', async () => {
   const text = 'aé€😀'.repeat(50) + 'end'
   const stored = await artifacts.putText({ kind: 'worker-log', text })

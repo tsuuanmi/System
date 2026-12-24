@@ -7,8 +7,8 @@ import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { operations } from '@system/api'
 import { fold, recordSchema } from '../../work/src/record.ts'
-import { updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
-import { status, type Sources } from '../src/status.ts'
+import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
+import { status, todoList, type Sources } from '../src/status.ts'
 import { addItem, changeItem } from '../src/todo-edit.ts'
 
 const HOUR = 3_600_000
@@ -67,6 +67,7 @@ function todo(home: string, project: string, text: string | Buffer): void {
   writeFileSync(join(home, 'projects', project, 'TODO.yml'), text)
 }
 const answerOf = async (sources: Sources, hours = 24) => operations.status.result.parse(await status(sources, hours))
+const todoOf = async (sources: Sources, params: object = {}) => operations['todo.list'].result.parse(await todoList(sources, operations['todo.list'].params.parse({ project: 'repo', ...params })))
 
 test('with 300 ended Works, 120 failed for 40 different reasons and the others not published, 14 Accounts signed out, 5 repositories with 100 pull requests, and more of everything than is shown, all in Vietnamese, the answer stays under 68 KB and each list says how many it left out', async (t) => {
   const long = 'Những việc cần người vận hành quyết định '.repeat(100)
@@ -248,7 +249,8 @@ test('the state of each item follows from its Works, its pull requests and the l
     ['unpublished-after', `works: [${id(9)}], pulls: [1]`, 'to do', `the result of its last Work ${id(9)} was not published; #1 is merged`, `the result of its last Work ${id(9)} was not published; ERROR`],
     ['one-unread', 'pulls: [1, 99]', 'unknown', 'test/project has no pull request #99', 'ERROR'],
     ['merged-and-runs', `works: [${id(1)}], pulls: [1]`, 'in progress', `${id(1)} runs`],
-    ['waits', `waiting: ops@example.com?, works: [${id(1)}], pulls: [3], doing: By hand`, 'waiting', '[email]?'],
+    ['waits-and-runs', `waiting: ops@example.com?, works: [${id(1)}], doing: By hand`, 'in progress', `${id(1)} runs; By hand; the list says it waits for: [email]?`],
+    ['waits-open', 'waiting: May I merge?, pulls: [3]', 'waiting', 'May I merge?', 'ERROR; else waiting: May I merge?'],
     ['waits-after', `waiting: Which machine?, works: [${id(3)}]`, 'waiting', `its last Work ${id(3)} failed; Which machine?`],
     ['more-waits', 'waiting: Why?, more: true, pulls: [1]', 'waiting', 'Why?'],
     ['runs', `works: [${id(1)}, ${id(3)}]`, 'in progress', `${id(1)} runs`],
@@ -265,22 +267,37 @@ test('the state of each item follows from its Works, its pull requests and the l
     ['nothing', 'note: No Work yet', 'to do', 'nothing is linked'],
     ['mistyped', `works: [w-ffffffffffffffff]`, 'to do', 'the Host holds no Work w-ffffffffffffffff'],
     ['no-such', 'pulls: [99], works: [w-ffffffffffffffff]', 'unknown', 'the Host holds no Work w-ffffffffffffffff; test/project has no pull request #99', 'the Host holds no Work w-ffffffffffffffff; ERROR'],
+    ['done-anyway', `done: ${today}, pulls: [1]`, 'done', `done on ${today}, says the list`, 'ERROR'],
+    ['done-and-more', `done: ${today}, more: true, pulls: [1]`, 'done', `done on ${today}, says the list`, 'ERROR'],
+    ['done-and-failed', `done: ${today}, works: [${id(3)}], pulls: [1]`, 'done', `done on ${today}, says the list; its last Work ${id(3)} failed`, `its last Work ${id(3)} failed; ERROR`],
+    ['doing-and-no-pull-request', `works: [${id(2)}], doing: By hand`, 'in progress', 'By hand'],
+    ['doing-and-more', 'more: true, pulls: [1], doing: By hand', 'in progress', 'By hand'],
   ]
   // Works are given newest last: the last Work of an item is the one admitted last.
   works.reverse()
   /** In the order of the rows; two answers, since one has no room for all of them. */
+  const hand = new Map<string, string>()
   const seen = async () => {
+    hand.clear()
     const all = new Map<string, string[]>()
-    for (const part of [rows.slice(0, 13), rows.slice(13)]) {
+    for (const part of [rows.slice(0, 14), rows.slice(14)]) {
       todo(sources.home, 'repo', `items:\n${part.map(([id, fields]) => `  - { id: ${id}, title: The ${id} of ops@example.com, when: soon, ${fields} }\n`).join('')}`)
-      for (const { id, title, when, state, because } of listOf(await answerOf(sources)).list!.items) {
+      const items = listOf(await answerOf(sources)).list!.items
+      for (const { id, title, when, state, because } of items) {
         assert.deepEqual([title, when], [`The ${id} of [email]`, 'soon'])
         all.set(id, [state, because])
       }
+      const listed = (await todoOf(sources)).items!
+      const same = (rows: typeof items) => rows.map(({ id, title, when, state, because, released }) => ({ id, title, when, state, because, released })).sort((a, b) => a.id.localeCompare(b.id))
+      assert.deepEqual(same(listed), same(items), 'todo.list and status never differ')
+      for (const { id, byHand } of listed) if (byHand !== undefined) hand.set(id, byHand)
+      // A result that is still being published runs, as the state of its item says.
+      for (const { works } of listed.filter(({ id }) => id === 'publishes')) assert.deepEqual(works.map(({ status }) => status), ['running'])
     }
     return rows.map(([id]) => [id, ...(all.get(id) ?? [])])
   }
   assert.deepEqual(await seen(), rows.map(([id, , state, because]) => [id, state, because]))
+  assert.deepEqual(Object.fromEntries(hand), { 'done-first': 'done', 'done-and-more': 'done', 'done-and-failed': 'done', 'waits-open': 'waiting', 'waits-after': 'waiting', 'more-waits': 'waiting', 'by-hand': 'doing' }, 'what a Work or a pull request says is not said by hand')
 
   updateState(github, (state) => { state.mode = 'unreachable' })
   assert.deepEqual(await seen(), rows.map(([id, , state, because, unknown]) => (unknown === undefined ? [id, state, because] : [id, 'unknown', unknown.replace('ERROR', 'could not reach github.com')])))
@@ -310,11 +327,25 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
   assert.deepEqual(listOf(answer).list!.items.map(({ id, state, because }) => [id, state, because]), [
     ['repaired', 'in progress', `${id(3)}, ${id(2)} run; #7 is open`], ['mine', 'in progress', `${id(9)} runs`], ['again', 'in progress', `its last Work ${id(12)} failed; ${id(13)} runs; #9 is open`], ['idle', 'to do', 'nothing is linked'], ['theirs', 'to do', 'nothing is linked'],
   ], 'what is in progress first, each part in the order of the file')
+  const behind = async () => new Map((await todoOf(sources)).items!.map((item) => [item.id, item]))
+  const development = (n: number, status: string, more: object = {}) => ({ id: id(n), workflow: 'development', status, ...more })
+  const open = (number: number) => ({ repository: 'test/project', number, state: 'open' })
+  // Newest first: a review and a repair name what they read or repair.
+  const found = await behind()
+  assert.deepEqual(found.get('repaired')!.works, [{ id: id(2), workflow: 'brainstorm', status: 'running', reviews: id(3) }, development(3, 'running', { repairs: id(4) }), development(4, 'succeeded')])
+  assert.deepEqual(found.get('repaired')!.pulls, [open(7)])
+  assert.deepEqual(found.get('again')!.works, [{ id: id(11), workflow: 'brainstorm', status: 'succeeded', reviews: id(14) }, development(12, 'failed', { repairs: id(14) }), development(13, 'running', { repairs: id(14) })])
+  assert.deepEqual([found.get('again')!.pulls, found.get('idle')!.works, found.get('idle')!.pulls], [[open(9)], [], []])
+
   // The Work of a Schedule was submitted by no Coordinator, and what the list of `bad` names is not known.
   assert.deepEqual(answer.todo.unlisted, { works: { items: [id(20), id(8), id(7)], omitted: 0 }, pullRequests: { items: ['test/project#8'], omitted: 0 } })
 
   updateState(github, (state) => { state.mode = 'unreachable' })
   assert.equal((await answerOf(sources)).todo.unlisted.unknown, 'the open pull requests of test/project were not read', 'none named is not none open')
+  assert.deepEqual((await behind()).get('repaired')!.pulls, [{ repository: 'test/project', number: 7, unknown: 'could not reach github.com' }])
+  // A Project that publishes nowhere has no repository to name.
+  todo(sources.home, 'other', 'items:\n  - { id: a, title: T, when: soon, pulls: [7] }\n')
+  assert.deepEqual((await todoOf(sources, { project: 'other' })).items![0]!.pulls, [{ number: 7, unknown: 'the pull requests of the Project other, which has no destination, were not read' }])
 
   updateState(github, (state) => { delete state.mode })
   todo(sources.home, 'repo', 'items: none\n')
@@ -381,6 +412,29 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
     }
     return [all, earlier]
   }
+  todo(home, 'repo', `items:\n${items.map((one) => `  - { title: T, when: soon, id: ${one} }\n`).join('')}`)
+  /** Every page; a done item that is old is counted on the page it would stand on. */
+  const pages = async (params: object) => {
+    const ids: string[] = []
+    let earlier = 0
+    let after: string | undefined
+    do {
+      const page = await todoOf(sources, { limit: 4, ...params, ...(after === undefined ? {} : { after }) })
+      ids.push(...page.items!.map(({ id, released }) => `${id} ${released}`))
+      earlier += page.doneEarlier!
+      after = page.next
+    } while (after !== undefined)
+    return { ids, earlier }
+  }
+  const all = ['has yes', 'ahead no', 'ahead-at-least no', 'not-known unknown', 'unfetched no', 'recent yes', 'old yes', 'by-date undefined', 'by-old-date undefined', 'merged-later yes', 'failed-later undefined']
+  assert.deepEqual(await pages({}), { ids: all.filter((one) => !/^(old|by-old-date) /.test(one)), earlier: 2 })
+  assert.deepEqual(await pages({ earlier: true }), { ids: all, earlier: 0 })
+  // One question to the git host for a page, about its pull requests alone, and none about the open ones.
+  updateState(process.env.FAKE_GH_STATE!, (state) => { state.calls = [] })
+  await todoOf(sources, { limit: 1, after: 'has' })
+  const { calls } = readState(process.env.FAKE_GH_STATE!)
+  assert.deepEqual(calls.map(({ args }: { args: string[] }) => args.join(' ').match(/pullRequest\(number: \d+\)/g)), [['pullRequest(number: 1)', 'pullRequest(number: 2)']])
+  await assert.rejects(todoOf(sources, { after: 'gone' }), { code: 'not_found', message: /^after: .* has no item gone/ })
   assert.deepEqual(await seen(), [[['has', 'done', 'yes'], ['ahead', 'done', 'no'], ['ahead-at-least', 'done', 'no'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'no'], ['failed-later', 'done', undefined], ['merged-later', 'done', 'yes'], ['by-date', 'done', undefined], ['recent', 'done', 'yes']], 2], 'the last done first')
   // A shallow clone does not hold every commit it contains.
   writeFileSync(join(root, '.git', 'shallow'), `${inside}\n`)
@@ -410,6 +464,87 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
   assert.deepEqual([(await shown('more')).ids.length, (await shown('more')).omittedNotDone], [30, 10])
 })
 
+test('todo.list asks for every repository of the pull requests of the page, of the sixth Project too, five calls at once', async (t) => {
+  const repositories = Array.from({ length: 6 }, (_, n) => `test/project-${n}`)
+  // The sixth Project has a pull request by its number, and one that a Work published to each repository.
+  const works = repositories.map((repository, n) => record(n + 1, { status: 'succeeded' }, { admitted: { ...change, project: 'p5', key: `spread/${n}` }, later: [{ ...published(2), repository }] }))
+  const sources = sourcesOf(t, works)
+  const { home } = sources
+  sources.work.facts = () => ({ works, accounts: [], projects: repositories.map((repository, n) => ({ name: `p${n}`, path: repositoryAt(join(home, `repository-${n}`), repository), pullRequest: { remote: 'origin', base: 'dev' } })) })
+  const facts = sources.work.facts()
+  sources.work.facts = () => facts
+  githubOf(t, home, { repositories, prs: repositories.flatMap((repository) => [1, 2].map((number) => ({ repository, number, title: 'T', url: 'u', isDraft: false, state: 'OPEN' }))) })
+  // Each call to the git host notes when it starts and when it ends.
+  const calls = join(home, 'calls')
+  const gh = join(home, 'bin', 'gh')
+  rmSync(gh)
+  writeFileSync(gh, `#!/bin/sh\necho + >> '${calls}'\nsleep 0.5\n'${resolve(import.meta.dirname, '../../work/tests/fixtures/gh.mjs')}' "$@"\ncode=$?\necho - >> '${calls}'\nexit $code\n`, { mode: 0o755 })
+  todo(home, 'p5', 'items:\n  - { id: one, title: T, when: soon, pulls: [1] }\n  - { id: spread, title: T, when: soon }\n')
+
+  const [one] = (await todoOf(sources, { project: 'p5', limit: 1 })).items!
+  assert.deepEqual([one!.state, one!.pulls], ['in progress', [{ repository: 'test/project-5', number: 1, state: 'open' }]])
+  writeFileSync(calls, '')
+  const [spread] = (await todoOf(sources, { project: 'p5', after: 'one' })).items!
+  assert.deepEqual(spread!.pulls, repositories.map((repository) => ({ repository, number: 2, state: 'open' })).reverse())
+  let running = 0
+  assert.equal(Math.max(...readFileSync(calls, 'utf8').trim().split('\n').map((mark) => (running += mark === '+' ? 1 : -1))), 5, 'the most calls at once')
+})
+
+test('an item says what it waits for however long its other words are, and todo.list gives its whole ID and no email', async (t) => {
+  const id = `an-item-${'long-'.repeat(10)}id`
+  const running = record(1)
+  const { sources } = board(t, [running], [])
+  const { projects } = sources.work.facts()
+  const doing = 'd'.repeat(300)
+  const waiting = `Which machine? ${'w'.repeat(300)}`
+  todo(sources.home, 'repo', `items:\n  - { id: ${id}, title: T, when: soon, works: [${running.view.id}], doing: ${doing}, waiting: "${waiting}" }\n  - { id: short, title: T, when: soon, works: [${running.view.id}], doing: ${doing}, waiting: Why? }\n`)
+  const listed = (await todoOf(sources)).items!
+  for (const items of [listOf(await answerOf(sources)).list!.items, listed]) {
+    const [long, short] = items.map(({ because }) => because)
+    assert.match(long!, /^w-0{15}1 runs; d+…; the list says it waits for: Which machine\? w+…$/)
+    assert.match(short!, /^w-0{15}1 runs; d+…; the list says it waits for: Why\?$/)
+    for (const because of [long!, short!]) assert.ok(Buffer.byteLength(because) <= 220 && Buffer.byteLength(because) > 215, because)
+  }
+  assert.equal(listed[0]!.id, id)
+  assert.equal((await todoOf(sources, { after: id })).items![0]!.id, 'short', 'a client gives the ID back')
+
+  // Also where what stopped, or what was not read, is long.
+  const stopped = record(2, { status: 'succeeded' }, { admitted: change, later: [{ type: 'published', at: at(0), outcome: 'failed', reason: 'x' }] })
+  sources.work.facts = () => ({ works: [stopped], accounts: [], projects })
+  const works = [stopped.view.id, ...['a', 'b', 'c', 'd'].map((digit) => `w-${digit.repeat(16)}`)].join(', ')
+  todo(sources.home, 'repo', `items:\n  - { id: waits, title: T, when: soon, works: [${works}], waiting: "${waiting}" }\n  - { id: unread, title: T, when: soon, works: [${works}], pulls: [99], done: 2026-01-01, waiting: Which of the two machines? }\n`)
+  const [waits, unread] = listOf(await answerOf(sources)).list!.items.map(({ because }) => because)
+  assert.match(waits!, /^the result .*…; Which machine\? w{90,}…$/)
+  assert.match(unread!, /^the result .*…; else waiting: Which of the two machines\?$/)
+
+  // A repository and a mistyped ID are quoted by what could not be read.
+  const repository = 'test/ops@example.com'
+  updateState(process.env.FAKE_GH_STATE!, (state) => { state.repositories = [repository] })
+  const elsewhere = record(3, { status: 'succeeded' }, { admitted: { ...change, key: 'a/1' }, later: [{ ...published(99), repository }] })
+  sources.work.facts = () => ({ works: [elsewhere], accounts: [], projects })
+  todo(sources.home, 'repo', 'items:\n  - { id: a, title: T, when: soon }\n')
+  assert.deepEqual((await todoOf(sources)).items![0]!.pulls, [{ repository, number: 99, unknown: '[email] has no pull request #99' }])
+  todo(sources.home, 'repo', 'items:\n  - { id: ops@example.com, title: T, when: soon }\n  - { id: ops@example.com, title: T, when: soon }\n')
+  assert.match((await todoOf(sources)).unknown!, /\[email\] is the id of an earlier item/)
+  assert.doesNotMatch((await todoOf(sources)).unknown!, /ops@/)
+})
+
+test('todo.list reads each Work a fixed number of times however many items the list has', async (t) => {
+  let reads = 0
+  let views = 0
+  const works = Array.from({ length: 1000 }, (_, n) => {
+    const one = record(n, { status: 'succeeded' }, { admitted: { ...change, key: `item-${n % 100}/${n}` } })
+    return { ...one, get events() { reads++; return one.events }, get view() { views++; return one.view } }
+  })
+  const { sources } = board(t, works, [])
+  todo(sources.home, 'repo', `items:\n${Array.from({ length: 100 }, (_, n) => `  - { id: item-${n}, title: T, when: soon }\n`).join('')}`)
+  const page = await todoOf(sources, { limit: 100 })
+  assert.deepEqual([page.items!.length, page.items![99]!.works.length], [100, 10])
+  // Walking all Works for each item would read them 100 times each.
+  assert.ok(reads < 5 * works.length, `${reads} reads of ${works.length} Works`)
+  assert.ok(views < 20 * works.length, `${views} reads of the views of ${works.length} Works`)
+})
+
 test('a TODO.yml that cannot be used is unknown with the path of what is wrong, a Project without one has none, and every other part stands', async (t) => {
   const { sources } = board(t, [record(1, { status: 'succeeded' })], [], ['bare'])
   const item = 'title: T, when: soon'
@@ -428,7 +563,13 @@ test('a TODO.yml that cannot be used is unknown with the path of what is wrong, 
     assert.equal(listOf(answer).list, undefined)
     assert.deepEqual(listOf(answer, 'bare'), { project: 'bare', none: true })
     assert.equal(answer.ended.submitted.succeeded, 1)
+    assert.deepEqual(await todoOf(sources), listOf(answer))
   }
+  assert.deepEqual(await todoOf(sources, { project: 'bare' }), { project: 'bare', none: true })
+  await assert.rejects(todoOf(sources, { project: 'nobody' }), { code: 'not_found', message: 'project: this Host knows no Project nobody' })
+  // Notes of a Project that is not approved are a Project too, as in `status`.
+  mkdirSync(join(sources.home, 'projects', 'notes'))
+  assert.deepEqual(await todoOf(sources, { project: 'notes' }), { project: 'notes', none: true })
 })
 
 test('an edit of the list changes the lines of its item alone: comments, folded and quoted texts, field order and long lines of the others stay byte for byte, and a form it cannot keep is refused', (t) => {

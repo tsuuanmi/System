@@ -97,7 +97,8 @@ among them, which can send any header; and the people and devices of your tailne
 ## Names of Accounts
 
 `--names <file>` gives the page a label and an email for an Account, and the free limit
-resets the operator knows of. The file is JSON, by Account ref:
+resets the operator knows of, which the page shows where a reading
+[tells of none](#what-it-shows). The file is JSON, by Account ref:
 
 ```json
 {"claude-code/3": {"label": "Night work", "email": "someone@example.com", "resets": [{"name": "Full reset", "until": "2026-12-25T07:59:00Z"}]}}
@@ -176,6 +177,12 @@ shows that part, and the address bar is not part of the page.
 
 ## What it shows
 
+- The side list stands at the left and the content takes the rest of the window but for one
+  margin, which grows with it. Where there is room, sections stand beside each other (on
+  Home what is asked and what runs) and lists and the Account boxes of a group stand in
+  columns, read from left to right and from top to bottom in the order of importance. A
+  line of running text stays at about 80 characters at most. Text and its sizes grow a
+  little on very wide windows. At 820 px and narrower the side list is behind "Menu".
 - Accounts has a heading for each place where Accounts sign in, which opens and closes its
   group; the websites stand under the heading "Website". Each Account is a box headed by its
   label, or its ref, with the ref (under a label) and the email below, then how many Works
@@ -187,21 +194,67 @@ shows that part, and the address bar is not part of the page.
   ("5-hour limit", "Weekly limit" or the Provider's own), when it resets, a bar and the
   percent used. A `blind` Account's row says when it was read. A `headroom` or `blind`
   Account without such a window reads "Gives no number".
+- Where `worker.list` gives an Account a ceiling under 100 (the percent used at which
+  System gives it no new Work), each of its meters has a mark there and the words "System
+  stops at N%". Without one, as from an older Host, or at 100 there is neither.
 - An `over` Account is judged by its windows that had not reset when System was read. With
   such a window and none of them used up, it is stopped by System's ceiling and reads "Kept
   in reserve". A window that has reset since the read still counts.
-- Limit resets of the names file that have not expired are listed under their Account, with
-  when they expire and how many are available: entries with the same name and expiry share
-  a row. Home has a line for each entry that expires within 48 hours; it is nothing System
-  waits for. Both need `worker.list`: without it no Account is listed, and no reset.
+- Free limit resets that have not expired are listed under their Account, with when they
+  expire and how many are available: entries with the same name and expiry share a row.
+  Where the quota reading in `worker.list` tells of resets, they come from it, also when it
+  says that none is left, and those of the names file are not shown for that Account: the
+  ones its Provider named, each with its expiry or "does not expire", and the number it
+  says are available beyond those, with "expiry not known". Else they are those of the
+  names file. Home has a line for each entry that expires within 48 hours; it is nothing
+  System waits for. Both need `worker.list`: without it no Account is listed, and no reset.
 - A date that is not today's has its day and month, and one in another year its year.
 - A label stands for the ref of an Account that the answers name, in running Works, the tags
   of tasks, the Account's dialog, Home, and where the text of what a Work waits for names
   the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
-- Under "Asked of you" on Home each Project has a heading, with when its notes changed.
-- The Due filter narrows the tasks of a page only when one of them has its value, and the
-  Project filter of Tasks only while its Project is there.
+- "Asked of you", on Home and on a Project page, holds the items of each Project's
+  [notes](../../docs/operations/coordinator-notes.md#the-notes) under "Asked of the
+  operator". An item in the form `<date> <time> UTC: <question?> Recommend: <answer>.`
+  is the question as a heading, "Recommended: <answer>" under it where there is one, the
+  Project (on Home) and how long ago it was asked. Its detail, as that of any item, is folded
+  under "Show the note": what follows an empty line, and, right below the item, the indented lines from the
+  first that begins a list or follows a line ending a sentence. A line goes with the text
+  above while the question or a `Recommend:` of the item is still to come. A line that begins
+  with a small letter begins no detail unless it begins a list. A numbered line begins a list
+  where the line above ends a sentence or with ":", or where it is 1 and a 2 follows.
+- An item in another form shows its first sentence, at most 160 characters, and folds the
+  rest under "Show the note"; an opened fold stays open over a read. It says how long ago
+  it was asked when it begins with a date and time as above, else when its notes changed.
+- A question in prose before a list is shown when its paragraph, the last one before the
+  list, ends with "?" and the list begins with a numbered entry without a date and time as
+  above: the paragraph is the question, and the numbered entries from there up to the first one
+  that is not numbered, or has a date and time, stand unfolded under it.
+- An item begins with `-`, `*` or a number of at most three digits with `.` or `)`. In the first
+  sentence of a note, a dot after a number or an abbreviation such as "e.g." ends no sentence
+  where the paragraph goes on, nor does "no." before a number.
+- Items with a time stand first, the newest first over all Projects, then the others. What
+  stands before the first item of a list is not shown, save such a question, nor are backticks,
+  the `**`, the `#` of a heading below `##` and the boxes `[ ]` of Markdown; a `**` beside a
+  `/`, as in a path pattern, stays.
+- The tasks of Tasks and of a Project page have filters for status, Worker ("Nobody" among
+  them) and due date, beside the Project filter of Tasks. Each lists only the values that
+  occur, and they hold for the board and the table and stay when the page reads again. One
+  whose value no task of the page has, and the Project filter while its Project is not
+  there, hold nothing back. While a filter holds, the page says how many of how many tasks
+  are shown and has "Clear filters", which clears the filters that the page has and leaves
+  the focus on the first of them; else it says how many tasks there are.
+- The table starts in the order of the columns of the board. The heading of a column sorts
+  by it and a second press turns the order round: Status in the order of the board, Worker
+  by the labels or refs it shows, Why by the reason without the words of the next point, Due with "now" first, then the `before-` and `after-`
+  days from January to December, then other words. Empty cells stay last both ways, and
+  equal rows keep their order. At 820 px and narrower the table is a stack without
+  headings, and "Sort" above it does the same. With headings, only Task and Why break a
+  word that is longer than its cell; a status stands on one line, and no word of a Worker
+  or a due date is broken. A word of a Worker wider than 24em is the exception: it wraps, so
+  that the table stays on the page.
+- The reason of a task that waits, or that the list says is done, is marked "Written by
+  hand". One whose state is not known reads "Could not be checked:" and why.
 - Health lists the failed and unpublished Works among the newest ended ones that `status`
   gives, none of them of a Schedule, and says how many more the period has.
 - What could not be read is said to be not known, not to be none: the schedules when
@@ -219,11 +272,17 @@ shows that part, and the address bar is not part of the page.
 - In the reason of a task, `owner/name#41` is a link when `status` lists that pull request
   of that repository as open. `#41` alone is one only when `status` lists exactly one
   repository and left none out. `item#41` and a number cut off with "…" name none.
-- An asked text is one row for each item of its list (the lines that start with `- `,
-  with the lines that belong to them), with what stands before the first item smaller and
-  dim. A text without a list is one row. A cut text says how much is missing.
-- A text that is empty, or says only `Nothing.` or `None.`, with or without `- `, counts as
-  nothing asked, unless it was cut.
+- A text without a list is one item. The last item of a text that `status` cut ends with
+  "…" where the cut is, and says in its fold that the notes hold more. A recommendation,
+  in the form above, that the cut may have reached reads "The recommendation was cut; see the note." and what
+  there is of it is in the fold. A cut just after a marker adds no item: what stands before it says
+  that the notes hold more, and only where nothing does is there an item "…".
+- A text or an item that is empty, or says only `Nothing.` or `None.`, with or without
+  `- `, counts as nothing asked, unless it was cut there.
+- A Project whose notes do not tell has nothing under "Asked of you", and Health names it.
+  Without a `HANDOFF.md` or the heading it does not change the title of Home. Where the
+  notes could not be read for another reason, Home does not say that nothing waits, and it
+  and the Project's page say whose notes those are.
 - What `status` left out is counted: the notes of Projects on Home, where the page then does
   not say that nothing waits, open pull requests on Health, and tasks and task lists on
   Tasks and Project pages, in place of "No task here." where no task is left to show.
@@ -361,7 +420,15 @@ again.
   GitHub refused: the head or base was modified, the pull request is not mergeable or still
   a draft, or the base branch policy prohibits the merge. Any other end, also a success, a
   lost connection, a 5xx or a time limit, is `unknown`: GitHub can still merge it. It is
-  `unknown` too when the merge call failed and GitHub cannot be read after it.
+  `unknown` too when GitHub cannot be read after the merge call.
+- The read after the merge call is tried three times, a second apart, each within the time
+  limit of a call of `gh`. When none answers, neither the state nor the base was seen: `ok`
+  is `false` and `merged` is `unknown`, also when `gh` confirmed the merge. No comment is
+  written then, so look at the address the reason names, and record the approval there if it
+  was merged.
+- A program that does not start, such as for want of file descriptors, is told as not
+  started, and what it was to do was not done. A merge call that did not start is handled
+  as a step before the merge that failed.
 - A pull request that is merged already is told as merged, also when its comment is missing.
   So is one that someone else merged while the gate ran, whether the gate then answered,
   failed or hit its time limit. Nothing more is sent, and the reason says when

@@ -75,7 +75,7 @@ This phase does not qualify a [stable release](../requirements/stability.md) or
 sensitive Work. The workspace setting authorizes this draft pull request Effect;
 a single Check alone does not authorize other publication.
 Collect time, cost and operator actions from the first run, then compare only
-matched Verifier-qualified outcomes once that evidence exists. The order is in
+matched Verifier-qualified outcomes once that evidence exists. The order in which the rows are enabled is in
 [Component Boundaries](../architecture/component-boundaries.md#profile-and-the-development-phase).
 
 ## Changes

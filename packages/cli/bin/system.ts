@@ -4,7 +4,7 @@ import { hostHome, request, socketPath } from '@system/api/socket'
 import { run } from '../src/index.ts'
 
 const status = await run(process.argv.slice(2), {
-  call: (name, params) => request(socketPath(hostHome()), name, params),
+  call: (name, params, timeoutMs) => request(socketPath(hostHome()), name, params, timeoutMs),
   stdout: (text) => void process.stdout.write(text),
   stderr: (text) => void process.stderr.write(text),
   readStdin: async () => {

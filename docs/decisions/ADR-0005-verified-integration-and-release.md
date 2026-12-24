@@ -2,7 +2,7 @@
 id: ADR-0005
 type: decision
 status: proposed
-date: 2026-12-20
+date: 2026-12-24
 summary: "Pin the tested candidate and approval, and separate integration from release."
 related: [requirements/stability, operations/recovery-and-releases]
 ---
@@ -42,3 +42,4 @@ Approved repository policy defines publication rights. Test a moving tip, an unk
 ## Changes
 
 - 2026-12-20: the Development phase uses the Task and pull request rules of ADR-0010 in place of one branch for each milestone; publication and repairs are Host Effects, while merge and release remain Coordinator decisions.
+- 2026-12-24: a command of `ui` also merges into `dev`, on the Operator's approval ([ADR-0010](ADR-0010-task-and-pull-request.md#review-and-merge)); the text named the Coordinator alone.

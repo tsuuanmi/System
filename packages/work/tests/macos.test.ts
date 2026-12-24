@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { bootSession, domain, emptyCoalition, look, macos as macosPlatform, recordPath, run, type Job } from '../src/macos.ts'
@@ -48,7 +48,7 @@ const strayed = (file: string) => `perl -MPOSIX -e 'exit if fork; POSIX::setsid(
 const numberIn = (file: string) => existsSync(file) && Number(readFileSync(file, 'utf8'))
 
 const jobs = (here: Here, attempt: string): Job[] => existsSync(here.records)
-  ? readdirSync(here.records).filter(name => name.startsWith(`${encodeURIComponent(attempt)}+`)).flatMap(name => {
+  ? readdirSync(here.records).filter(name => name.startsWith(basename(recordPath('', attempt, ''), '.json'))).flatMap(name => {
     try { return [JSON.parse(readFileSync(join(here.records, name), 'utf8'))] }
     catch (error) {
       // One that its own job removed after the listing is no longer there.
@@ -411,7 +411,7 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   const here = macosHere(t)
   /** Kill both parts at once: only what the command left is there, and nothing in it names the Attempt. */
   const orphaned = async (attempt: string) => {
-    const file = join(here.root, `${attempt}.pid`)
+    const file = join(here.root, `${attempt.length}-${attempt.slice(0, 20)}.pid`)
     const { child, ended } = start(t, here, attempt, ['/bin/sh', '-c', `${strayed(file)}; exec sleep 300`])
     const pid = await until(t, () => numberIn(file))
     const [job] = jobs(here, attempt)
@@ -448,7 +448,11 @@ test('an Attempt that lost both parts is settled by its record: true only after 
 
   // An ID longer than a file name can be, and one that differs only at its end.
   const long = 'w-2.implement.'.padEnd(300, '1')
-  assert.equal((await start(t, here, long, ['/bin/sh', '-c', 'exit 7']).ended).code, 7)
+  const { pid } = await orphaned(long)
+  assert.equal(await settle(`${long}2`), true)
+  assert.equal(alive(pid), true)
+  assert.equal(await settle(long), true)
+  assert.equal(alive(pid), false)
   assert.notEqual(recordPath(here.records, long, 'x'), recordPath(here.records, `${long}2`, 'x'))
 
   // One process that refuses its KILL keeps no other from getting it.

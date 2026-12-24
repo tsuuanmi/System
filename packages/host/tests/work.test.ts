@@ -640,6 +640,19 @@ test('a scratch Host adds the installed home to what its Workers may not read, f
   assert.deepEqual(await given({ allowLocalSockets: true }), [hidden, denyRead], 'the sandbox is off')
 })
 
+/** That a prompt holds each sentence that sets the form of the opening, which both kinds of research ask for. */
+function asksForm(prompt: string) {
+  const words = prompt.replace(/\s+/g, ' ')
+  for (const sentence of [
+    "The report's first line, with an empty line after it, is `Decision: change needed`, `Decision: no change needed` or `Decision: cannot tell`: whether what `decides` names has to change, or that what was found does not tell.",
+    'All three are equally good answers.',
+    'support for that decision, in at most three sentences.',
+    'Then one line of its own, however long, with an empty line after it, counts the points that `evidence` asks for: `Evidence: <n> of <m> found`.',
+    'Where some were not found, the same line goes on with `; missing: ` and names each of them, with `;` between two.',
+    'Write both lines without emphasis, backticks or a full stop at the end.',
+  ]) assert.ok(words.includes(sentence), sentence)
+}
+
 test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 300_000 }, async (t) => {
   const { home, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis', 'findings.sort'] }])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
@@ -767,7 +780,8 @@ test('brainstorm and research Works store their final texts and supply the earli
     for (const text of [prompt, lane]) {
       assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))
     }
-    assert.match(prompt, /Open it with[^]*`decides`[^]*Evidence:[^]*found[^]*partly found[^]*not found[^]*Findings/)
+    asksForm(prompt)
+    assert.match(prompt, /a last section headed `Findings`/)
     const shown = JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout)
     assert.deepEqual([shown.title, shown.question.decides, shown.answeredBy, shown.result], [asked.title, asked.decides, [first, second], done.result])
     const { results } = JSON.parse(system(home, 'research', 'list', '--text', 'left out').stdout)
@@ -824,6 +838,7 @@ test('investigate reads the pinned repository and Project Memory, returns text a
   const seen = JSON.parse(readFileSync(out, 'utf8'))
   assert.equal(seen.git, true)
   assert.match(seen.prompt, /The Project Memory for this question/)
+  asksForm(seen.prompt)
   assert.ok(seen.prompt.includes(`git checkout of commit ${pinned}`))
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)
@@ -1179,6 +1194,27 @@ test('a Coordinator adds, changes, moves and removes items of the work list thro
   assert.equal(statSync(file).mode & 0o777, 0o640)
   assert.deepEqual(readdirSync(notes), ['TODO.yml'], 'no other file is left')
 
+  // A list longer than `status` has room for is whole over the pages of `todo list`, which a read-only connection may ask and which writes nothing.
+  const ids = Array.from({ length: 130 }, (_, n) => `item-${n}`)
+  const kept = readFileSync(file)
+  writeFileSync(file, `items:\n${ids.map((id) => `  - { id: ${id}, title: T, when: soon }\n`).join('')}`)
+  assert.ok((await listed()).length < ids.length, 'status leaves some out')
+  const unchanged = tree(join(home, 'projects'))
+  const pages: string[] = []
+  let after: string | undefined
+  do {
+    const page = viaCommand('list', ...(after === undefined ? [] : ['--after', after]))
+    pages.push(...page.items.map(({ id }: { id: string }) => id))
+    after = page.next
+  } while (after !== undefined)
+  assert.deepEqual(pages, ids)
+  const readOnly = await connect(t, home, ['--read-only'])
+  const read = await readOnly.call('todo_list', { project: 'repo', limit: 200 })
+  assert.equal(read.isError, undefined, JSON.stringify(read.content))
+  assert.deepEqual(read.structuredContent.items.map(({ id }: { id: string }) => id), ids)
+  assert.deepEqual(tree(join(home, 'projects')), unchanged)
+  writeFileSync(file, kept)
+
   const outside = join(dir, 'outside')
   for (const path of [outside, join(home, 'projects', 'none'), join(home, 'projects', 'link'), join(home, 'projects', 'broken')]) mkdirSync(path)
   for (const path of [outside, join(home, 'projects', 'broken')]) writeFileSync(join(path, 'TODO.yml'), 'items: [{ id: a }]\n')
@@ -1254,6 +1290,10 @@ test('a machine the settings name submits Works for items of the work list throu
   assert.match(await refusal('work_submit', asked('more/1')), /key: .*TODO\.yml of the Project repo has no item more; add it with todo\.add/)
   assert.match(await refusal('work_submit', { workflow: 'brainstorm', task: { title: 'T', goal: 'G' }, key: 'sum/1' }), /project: /)
   await accepted('todo_add', { project: 'repo', id: 'more', title: 'More', when: 'now' })
+  // A connection that may only submit reads the whole list too.
+  const unchanged = tree(join(home, 'projects'))
+  assert.deepEqual((await accepted('todo_list', { project: 'repo' })).items.map(({ id }: { id: string }) => id), ['sum', 'more'])
+  assert.deepEqual(tree(join(home, 'projects')), unchanged)
   const works = [(await accepted('work_submit', asked('more/1'))).work, (await accepted('work_submit', asked('sum/1'))).work]
   const last = await Promise.all(['sum/2', 'sum/3'].map((key) => client.call('work_submit', asked(key))))
   const [taken] = last.filter(({ isError }) => !isError)

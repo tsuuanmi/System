@@ -470,7 +470,8 @@ session or an emptied environment.
 - The inside part runs the command under `sandbox-exec`, with a profile that lets it
   signal its own children and nothing else. The caller names the profile (`Profile` in
   `work/src/processes.ts`): `signals`, this one, is the default, and `none` starts the
-  command without `sandbox-exec`, for a CLI with [its own sandbox on](#the-sandbox-on-macos).
+  command without `sandbox-exec`, for a CLI with [its own sandbox on](#the-sandbox-on-macos). `{ rules }` adds the caller's
+  own rules to those of `signals`, for a [contained Check](../verification/README.md#the-containment-on-macos).
   **A command sees every process of the machine**,
   so process IDs do not repeat there.
 - **A command can read the environment of the Host user's other processes** (`ps -E`, or
@@ -826,7 +827,7 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
   containment against a hostile process.
 
 - Only what a Worker changed is pinned in the repository, not the Work's base commit. When no
-  branch holds that commit, because its branch was rewritten while the Work waits or because a repair
+  branch holds that commit, because its branch was rewritten while the Work waits or because a repair or a review
   fetched it, git may remove it; no test covers it.
 - **With the sandbox off, a command the Worker runs can read and write whatever
   the operator can**, the Host home and the credentials file included. Only
@@ -839,7 +840,7 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 - Sandboxed commands can **read** most of the disk that is not denied: other
   projects, other Attempts' worktrees, `~/.claude`. Put secrets in
   [`denyRead`](#paths-of-your-own-denyread).
-- Without `allowLocalSockets`, a sandboxed Codex command can read the Host home.
+- On Linux, without `allowLocalSockets`, a sandboxed Codex command can read the Host home.
 - The [objects and the files of Git LFS in the git directory](#the-git-directory-of-the-repository) stay writable for commands, and for
   those of Claude Code on macOS [more of it](#the-sandbox-on-macos).
 - A Codex Worker is still offered a personal skill from `.agents/skills` of the home
@@ -1078,10 +1079,25 @@ looks through the root:
 
 1. **Keep.** The worktree of a change step is captured as one commit on the base and kept
    under `refs/system/attempts/<attempt>`; a cancelled Attempt's change is kept there
-   too. A Host that stops before it has recorded the change finds it there at the next
-   start. A text step keeps nothing, and an unchanged worktree gives no change.
+   too. A whole worktree is captured even when the ref already names a change, which the new
+   capture then replaces; the kept change is the answer only when the worktree is gone or no
+   longer whole. So when a Host stops after it kept the change and before it recorded it, the
+   next start answers with the kept change if the removal had begun, and captures the worktree
+   again if it is still whole. When that capture fails, the Attempt is given nothing, while the
+   ref still names the change. A text step keeps nothing, and an unchanged worktree gives no
+   change.
 2. **Remove.** The worktree, its registration in the repository and the Attempt's directory.
-   This happens also when nothing could be kept.
+   This happens also when nothing could be kept. Nothing is removed through a link: git is
+   asked to remove the worktree only when it is known that neither it nor the Attempt's directory
+   is a link, and a link goes as a link.
+
+A command can have closed the Attempt's directory (taken its owner's access to it). Settling
+opens it before it looks at the worktree, and the removal does so before it asks what is a link.
+
+An Attempt can get the ID of an earlier one, after a restore or when the store no longer
+holds the Work. When an Attempt with a repository starts, `runAttempt` therefore moves what is kept under
+its ID to `refs/system/earlier/<attempt>`, where settling does not look. That ref keeps the
+last change moved there. Nothing removes the refs under `refs/system/earlier`.
 
 Each of the two has 30 seconds (`LOST_LIMIT_MS`), because the Attempt holds its Slot
 meanwhile: a capture reads what the Worker changed, which takes seconds even in a large

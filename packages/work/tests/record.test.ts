@@ -128,7 +128,7 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(text + '  - id: a\n    kind: check\n', '/w/one.yml'), /one\.yml[^]*distinct/)
   assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
   assert.deepEqual(Object.keys(workflows), ['attest', 'brainstorm', 'development', 'engineering', 'investigate', 'research', 'review', 'sort'], 'the Workflows distributed with the Host are the files of the package')
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [3, 10, 4])
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 11, 4])
 })
 
 test('a pool becomes lanes at admission, one per provider but at least `min`, or as many as asked for, and a read of the pool reads every lane', () => {
@@ -281,7 +281,8 @@ test('admission records require repository, base and Check together', () => {
   }
 })
 
-test('the store reads an unknown field and refuses what else does not fit', () => {
+test('the store reads an unknown field and a limit of the Check that the settings refuse, and refuses what else does not fit', () => {
+  assert.equal(storedRecordSchema.safeParse({ id: 'w', events: [{ ...admitted, check: { ...check, timeoutSeconds: 2_200_000 } }] }).success, true)
   const stored = (event: object) => storedRecordSchema.safeParse({ id: 'w', events: [{ ...admitted, later: 1 }, { ...observed, later: 1, ...event }] }).success
   assert.equal(stored({}), true)
   for (const [what, event] of Object.entries({ 'unknown event type': { type: 'later' }, 'unknown value': { status: 'later' }, 'missing field': { attempt: undefined } })) assert.equal(stored(event), false, what)

@@ -112,6 +112,8 @@ usage stays 2. A shell or client may run the command in the background and handl
 its completion.
 
 A call the Host answers too late (`not_answering`) is sent again until the limit.
+Each call has what is left of the limit and 2 seconds more, at most 30 seconds, so a
+Host that does not answer ends the wait about 2 seconds after its limit at the latest.
 If no call was answered by then, the command exits 1 with `not_answering`;
 otherwise it gives the last answer. No Host, or a Host that stops while the
 command waits, ends it with exit 3. The Work goes on when the Host is back: run
@@ -184,9 +186,15 @@ opened files by repository path and lines with verbatim passages, says what it d
 not find and changes nothing that lasts. No citation Verifier checks these passages.
 
 Read either kind's last text Artifact through `work.show`'s `result` and `artifact.read`.
-Both reports open with what the sources support for `decides`, then an `Evidence:`
-line (`found`, `partly found` or `not found`), and close with `Findings`: proposals
-resting on supporting passages, or that no change is suggested. No program reads these lines.
+Both are asked to say in the first line whether what `decides` names has to change: `Decision: change needed`,
+`Decision: no change needed` or `Decision: cannot tell`. Then come the support for it and a line such as
+`Evidence: 2 of 3 found; missing: the cost`, which counts the points that `evidence` asks for. They close with
+`Findings`: proposals resting on supporting passages, or that no change is suggested. A Worker states all of
+this; no program judges it. Name the points one by one in `evidence`, so that they can be counted.
+For `research`, `system research list` and `system research show --work <id>` give the first line as `outcome` and the
+count as `points`, and leave out one that they cannot read ([fields](../../packages/api/README.md#a-research-result)).
+`research` up to version 10 and `investigate` up to version 3 ask for no such first line, and for an `Evidence:` line that says
+`found`, `partly found` or `not found`; for `research` the two commands show that as `evidence`, and `show` adds `missing`.
 For research, the synthesis reads every report, named by the Account that wrote it, with its citation block and
 keeps the found passages of the claims it keeps by label; a deterministic `quotations` step writes each
 passage and its address in its place. The deterministic
