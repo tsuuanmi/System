@@ -14,12 +14,12 @@ const statuses = args[1] === 'list' && args.includes('--head') && args[0] !== 'a
 const field = name => args.find(arg => arg.startsWith(`${name}=`))?.slice(name.length + 1)
 const graphql = args[0] === 'api' && args[1] === 'graphql'
 const repository = graphql ? `${field('owner')}/${field('name')}` : flag('--repo')
-// The repository of `unreadable` fails after each other one was asked, so its failure is the last answer.
+// The call that asks for the pull request of `unreadable` fails after `after` others were asked, so its failure is the last answer.
 const { unreadable } = readState(file)
-if (unreadable && repository === unreadable.repository) {
+if (unreadable && repository === unreadable.repository && args.some(arg => arg.includes(`pullRequest(number: ${unreadable.number})`))) {
   while (readState(file).calls.length < unreadable.after) await new Promise(done => setTimeout(done, 10))
   await new Promise(done => setTimeout(done, 500))
-  fail('could not resolve to a Repository')
+  fail('HTTP 502: 502 Bad Gateway')
 }
 // The state is locked from the read to the last write, and the lock goes with the process.
 const release = lockState(file)

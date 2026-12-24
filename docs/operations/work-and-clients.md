@@ -659,9 +659,9 @@ only the writer's Account offering the capability, the Work fails and says so.
 a period. A Work is in the period by its admission time: at or after `since`, before `until`; without bounds,
 every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of that day in UTC) or a date and a time
 that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
-asked for one list of the pull requests of each repository the period recorded one in, its 1000 newest. A pull request
-the list does not hold, and every one of a repository whose list cannot be read (`gh` missing or signed out, the git
-host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given; [a long list is cut](../../packages/api/README.md#the-unknown-pull-requests-of-the-report). The report
+asked for the pull requests the period recorded by their numbers, however old they are, at most 100 of one repository in
+one call. A pull request the git host does not name, and every one of a call that fails (`gh` missing or signed out, the
+git host out of reach, no answer in 10 seconds), is under `pullRequests.unknown` with the reason, and the rest of the report is given; [a long list is cut](../../packages/api/README.md#the-unknown-pull-requests-of-the-report). The report
 itself is not stored; `weeks` is computed from the [quota readings](../../packages/work/README.md#quota-readings) the
 Host keeps.
 
@@ -670,6 +670,13 @@ not its own commit reached the pull request: a repair that failed is still a rep
 `repairWorks`, in `mergedWithoutRepair` and in the cost.
 
 - `works`: how many, by Workflow and by status.
+- `workflows`: one entry for each Workflow with Works in the period, by its ID, to read what `research` takes beside
+  `development`. `workflow` is the ID, all its versions together, and `works` how many Works. `attempts`, `durationMs`,
+  `inputTokens`, `outputTokens`, `costUsd`, `attemptsWithoutUsage` and `attemptsWithoutCost` sum the Worker Attempts of
+  those Works, failed ones and repairs included, with the meaning they have in `acceptedOutcomes`. Replays, Checks and
+  the steps the Host does itself are left out, as in `projects`. Website Accounts report no tokens, so between a
+  Workflow that they carry and one that they do not, only Attempts and Worker time compare: token figures of 0 are
+  figures not reported.
 - `pullRequests`: recorded, and open, merged and closed now; `mergedWithoutRepair`; `repairWorks` and
   `repairsPerPullRequest`; `unknown`.
 - `acceptedOutcomes`: the groups whose pull request is merged, and the input tokens, output tokens, cost and
@@ -766,9 +773,11 @@ not its own commit reached the pull request: a repair that failed is still a rep
   older than the [90 days they are kept](../../packages/work/README.md#quota-readings).
 
 
-A `review` Work and a research Work that posted to a round are counted in `works` and in no group, and their cost is not a group's. What the report cannot know:
+A `review` Work and a research Work that posted to a round are counted in `works` and in no group, and their cost is not a group's: it is in `workflows`. What the report cannot know:
 a Work without a pull request (a prose Work, or a workspace without a destination) is counted as a Work and
-in no accepted-outcome group, because the Host does not know whether its result was used; and Operator acts are not in it,
+in no accepted-outcome group, because the report does not say whether its result was used. For a `research` result that
+was marked as handled the Host knows what became of it: the mark is in `research.list`
+([marks](../../packages/research/README.md#what-is-here)). Operator acts are not in it,
 because no record holds them yet: a Coordinator counts them at each release. A group is in the period by the Work that opened its pull
 request and holds every repair that names that Work, whenever it was admitted; `works` counts each Work by its own
 admission, so a repair in the period whose first Work is before it is in `works` and in no group.
