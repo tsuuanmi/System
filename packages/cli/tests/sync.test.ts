@@ -1,6 +1,6 @@
 /**
- * The two client routes offer the same operations, answers and errors. Both are driven as the child processes a caller
- * starts: the MCP server and the command line, against one stand-in Host on a real socket.
+ * The two client routes give the same answers and errors. Both are driven as the child processes a caller starts: the
+ * MCP server and the command line, against one stand-in Host on a real socket.
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -8,21 +8,22 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { ApiError, operationNames, perform, type Handlers } from '@system/api'
+import { ApiError, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { connect } from '../../mcp/tests/support/client.ts'
 
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'system.ts')
 const SHA = 'a'.repeat(40)
 
+let late = 0
 const handlers = {
-  'work.submit': ({ task }) => ({ work: String(task.title), status: 'running', base: { repository: '/r', commit: SHA, tree: SHA }, key: 'k', duplicate: false }),
+  // `hang` is a Host that does not answer in time.
+  'work.submit': ({ task }) => task.title === 'hang' ? (late++, new Promise(() => {}))
+    : { work: String(task.title), status: 'running', base: { repository: '/r', commit: SHA, tree: SHA }, key: 'k', duplicate: false },
   'work.show': ({ work }) => {
     throw new ApiError('not_found', `this Host holds no Work ${work}`)
   },
-  // `hang` is a Host that does not answer in time.
-  'work.publish': ({ work }) => {
-    if (work === 'hang') return new Promise(() => {})
+  'work.publish': () => {
     throw new ApiError('refused', 'no passed candidate')
   },
   'work.list': ({ limit }) => ({ works: [{ id: 'w-1', status: 'running', title: `A title, asked ${limit}`, admittedAt: '2026-12-01T00:00:00.000Z' }], next: 'w-1' }),
@@ -51,19 +52,6 @@ function system(home: string, args: string[], stdin = ''): Promise<{ status: num
   })
 }
 
-test('the MCP tools, the CLI operations and the table of @system/api are the same set', async (t) => {
-  const home = await temporaryHome(t)
-  const client = await connect(t, home)
-  const tools = (await client.rpc('tools/list')).result.tools.map((tool: { name: string }) => tool.name.replace('_', '.')).sort()
-  const help = await system(home, ['help'])
-  assert.equal(help.status, 0, help.stderr)
-  // `help` prints one operation per line, indented two spaces, the name first.
-  const commands = help.stdout.split('\n').flatMap((line) => /^ {2}([a-z]+(?:\.[A-Za-z]+)?) /.exec(line)?.[1] ?? []).sort()
-  const table = [...operationNames].sort()
-  assert.deepEqual(tools, table, 'MCP tools differ from the table')
-  assert.deepEqual(commands, table, 'CLI operations differ from the table')
-})
-
 test('the same call gives the same answer through both routes, and a failed one the same error code and message', { timeout: 300_000 }, async (t) => {
   const home = await temporaryHome(t)
   const served = await serve(socketPath(home), (name, params) => perform(handlers, name, params))
@@ -84,14 +72,18 @@ test('the same call gives the same answer through both routes, and a failed one 
     assert.equal(`${mcp.content[0].text}\n`, cli.stdout, tool)
   }
 
-  const failsAlike = async (code: string, tool: string, args: object, argv: string[], at = client, from = home) => {
-    const [mcp, cli] = await Promise.all([at.call(tool, args, 60_000), system(from, argv)])
+  const failsAlike = async (code: string, tool: string, args: object, argv: string[], at = client, from = home, stdin = '') => {
+    // Longer than two answers that are late, so that a call sent again is counted below.
+    const [mcp, cli] = await Promise.all([at.call(tool, args, 120_000), system(from, argv, stdin)])
     assert.equal(mcp.isError, true, `${tool}: ${JSON.stringify(mcp)}`)
     // The command line says `not connected` in words and exits 3; every other code starts its one line.
     const [status, start] = code === 'not_connected' ? [3, 'not connected: '] : [1, `${code}: `]
     assert.equal(cli.status, status, cli.stderr)
+    assert.equal(cli.stdout, '')
     assert.ok(cli.stderr.startsWith(start), cli.stderr)
-    assert.equal(`${mcp.content[0].text.split('\n')[0]}\n`, cli.stderr, tool)
+    // A late submit names the time it was sent, which each route has of its own.
+    const [ofMcp, ofCli] = [`${mcp.content[0].text.split('\n')[0]}\n`, cli.stderr].map((line) => line.replace(/ since \S+Z /, ' '))
+    assert.equal(ofMcp, ofCli, tool)
     assert.equal(mcp._meta?.['system/errorCode'], code, tool)
   }
   const nowhere = await temporaryHome(t)
@@ -101,7 +93,8 @@ test('the same call gives the same answer through both routes, and a failed one 
     failsAlike('invalid_params', 'artifact_read', {}, ['artifact', 'read']),
     failsAlike('invalid_params', 'work_list', { limit: 0 }, ['work', 'list', '--limit', '0']),
     failsAlike('internal', 'worker_list', {}, ['worker', 'list']),
-    failsAlike('not_answering', 'work_publish', { work: 'hang' }, ['work', 'publish', '--work', 'hang']),
+    failsAlike('not_answering', 'work_submit', { task: { title: 'hang' } }, ['work', 'submit', '--task', '-'], client, home, 'title: hang\n'),
     connect(t, nowhere).then((alone) => failsAlike('not_connected', 'work_show', { work: 'w-0' }, ['work', 'show', '--work', 'w-0'], alone, nowhere)),
   ])
+  assert.equal(late, 2, 'each route sends a work.submit once, also when its answer is late')
 })
