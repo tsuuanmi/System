@@ -292,11 +292,21 @@ test('an update that is ended during its boot trial leaves no copy of the settin
   assert.equal(stranger.status, 0, stranger.stderr)
   assert.deepEqual(trials(tmp), all)
   assert.equal(all.length, kept.length + 1)
-  const beside = await update(other).done
+  // A lock asks for the real path of its directory once.
+  const asks = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const real = fs.realpathSync
+fs.realpathSync = (path, ...rest) => {
+  if (path === ${JSON.stringify(join(tmp, running.name))}) console.error('asked for a lock of the running trial')
+  return real(path, ...rest)
+}
+syncBuiltinESMExports()`
+  const beside = await update({ ...other, env: { ...other.env, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(asks)}` } }).done
   chmodSync(stuck, 0o700)
   rmSync(join(stuck, '..'), { recursive: true, force: true })
   assert.equal(beside.status, 0, beside.stderr)
   assert.match(beside.stderr, /could not remove .*system-trial-stuck1/)
+  assert.equal(beside.stderr.split('asked for a lock of the running trial').length - 1, 1, 'none after the refused one, which its boot could meet')
   assert.deepEqual([...trials(tmp), 'system-trial-stuck1'].sort(), kept)
   assert.ok(existsSync(join(tmp, running.name, '.credentials.yaml')), 'the running trial keeps its files')
   await lock.release()

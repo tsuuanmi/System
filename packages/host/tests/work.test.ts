@@ -1513,7 +1513,7 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   assert.deepEqual(JSON.parse((await call(socketPath(restored), 'artifact.read', { artifact: view.task })).text).title, 'Add sum first.')
 })
 
-test('a backup keeps each file its own when others are saved by rename meanwhile, holds no login they were linked to, and the documented restore puts it back', async (t) => {
+test('a backup keeps each file its own when others are saved by rename meanwhile, holds no login that is linked or moved, and the documented restore puts it back', async (t) => {
   const user = realpathSync(mkdtempSync(join(tmpdir(), 'system-saved-')))
   t.after(() => rmSync(user, { recursive: true, force: true }))
   const home = join(user, '.system')
@@ -1523,6 +1523,10 @@ test('a backup keeps each file its own when others are saved by rename meanwhile
   for (const name of ['a', 'm', 'y', 'z']) writeFileSync(join(notes, `${name}.txt`), `${name} old`)
   writeFileSync(join(notes, 'pair-1'), 'two names')
   linkSync(join(notes, 'pair-1'), join(notes, 'pair-2'))
+  for (const name of ['b', 'x']) {
+    writeFileSync(join(notes, `${name}-1`), `${name} old`)
+    linkSync(join(notes, `${name}-1`), join(notes, `${name}-2`))
+  }
   writeFileSync(join(home, 'reports.yml'), '[]\n')
   writeFileSync(join(home, '.credentials.yaml'), 'a login')
   writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'a login')
@@ -1536,9 +1540,22 @@ test('a backup keeps each file its own when others are saved by rename meanwhile
   // Where a login is first saved, and the login that gets its first hard link, both meanwhile.
   symlinkSync(join(home, 'projects', 'signed'), join(home, 'accounts', 'codex', '3'))
   writeFileSync(join(home, 'accounts', 'codex', '1', 'key'), 'a login')
+  // Logins with one name that are moved into a copied entry meanwhile.
+  for (const name of ['moved', 'later']) writeFileSync(join(home, 'accounts', 'codex', '1', name), 'a login')
+  // As in a home in use, a path of the logins has changed after it was made, and a file made from now on is younger than the
+  // login it replaces: the clock of a file system moves in steps, of no fixed length.
+  const { birthtimeNs: born } = statSync(join(home, 'accounts', 'codex', '1', 'auth.json'), { bigint: true })
+  for (const deadline = Date.now() + 60_000; ;) {
+    chmodSync(join(home, 'accounts'), 0o700)
+    const { birthtimeNs, ctimeNs } = statSync(join(home, 'accounts'), { bigint: true })
+    if (ctimeNs !== birthtimeNs && ctimeNs > born) break
+    assert.ok(Date.now() < deadline, 'the file system tells no time of birth, or its clock stands still')
+    await new Promise((done) => setTimeout(done, 5))
+  }
 
-  // Once `m.txt` is copied, files are saved by rename: `z.txt` gets the inode number `a.txt` had, and `y.txt` that of a login.
-  const saves = `import fs from 'node:fs'
+  /** A backup during which `act` runs, once `m.txt` is copied; `first` runs before it. */
+  const during = (act: string, first = '') => {
+    const saves = `import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 const [home, notes] = ${JSON.stringify([home, notes])}
 const copy = fs.copyFileSync
@@ -1560,24 +1577,48 @@ function reuse(freed, freedText, path, text) {
 }
 fs.copyFileSync = (from, to, mode) => {
   copy(from, to, mode)
-  if (from !== notes + '/m.txt') return
-  save(home + '/.credentials.yaml', 'a login')
+  if (from === notes + '/m.txt') act()
+}
+function act() {
+  ${act}
+}
+${first}
+syncBuiltinESMExports()`
+    const run = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(saves)}`, launcher, 'backup'], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+    assert.equal(run.status, 0, run.stderr)
+    // A file system that gives no number twice (tmpfs, APFS) shows nothing of this fault.
+    if (run.stderr) t.diagnostic(run.stderr)
+    return JSON.parse(run.stdout) as { path: string; leftOut: string[] }
+  }
+  // Files are saved by rename: `z.txt` gets the inode number `a.txt` had, `x-1` that of `b-1`, and `y.txt` that of a login.
+  const report = during(`save(home + '/.credentials.yaml', 'a login')
   reuse(notes + '/a.txt', 'a new', notes + '/z.txt', 'z new')
+  fs.rmSync(notes + '/b-2')
+  reuse(notes + '/b-1', 'b new', notes + '/x-1', 'x new')
+  fs.rmSync(notes + '/x-2')
+  fs.linkSync(notes + '/x-1', notes + '/x-2')
   reuse(home + '/accounts/codex/1/auth.json', 'a login', notes + '/y.txt', 'y new')
   fs.writeFileSync(home + '/projects/signed/auth.json', 'a login')
   fs.linkSync(home + '/accounts/codex/1/key', home + '/schedules/key')
-}
-syncBuiltinESMExports()`
-  const run = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(saves)}`, launcher, 'backup'], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
-  assert.equal(run.status, 0, run.stderr)
-  // A file system that gives no number twice (tmpfs, APFS) shows nothing of this fault.
-  if (run.stderr) t.diagnostic(run.stderr)
-  const report = JSON.parse(run.stdout) as { path: string; leftOut: string[] }
+  fs.renameSync(home + '/accounts/codex/1/moved', home + '/schedules/moved')
+  fs.renameSync(notes + '/secret', home + '/schedules/secret.bak')
+  save(notes + '/secret', 'a login')`)
   const copied = (name: string) => readFileSync(join(report.path, 'projects', 'repo', name), 'utf8')
-  assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', 'projects/signed/auth.json', 'schedules/key'], 'the logins, and no note')
-  assert.deepEqual(['a.txt', 'm.txt', 'y.txt', 'z.txt'].map(copied), ['a old', 'm old', 'y new', 'z new'])
+  assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', 'projects/signed/auth.json', 'schedules/key', 'schedules/moved', 'schedules/secret.bak'], 'the logins, and no note')
+  assert.deepEqual(['a.txt', 'b-1', 'm.txt', 'x-1', 'y.txt', 'z.txt'].map(copied), ['a old', 'b old', 'm old', 'x new', 'y new', 'z new'])
   const pair = ['pair-1', 'pair-2'].map((name) => statSync(join(report.path, 'projects', 'repo', name)).ino)
   assert.equal(pair[0], pair[1], 'two names of one file stay one')
+
+  // Where the time of birth is not known, Node gives the time of the last change for it, which a rename moves.
+  const { leftOut } = during(`fs.renameSync(home + '/accounts/codex/1/later', home + '/schedules/later')`, `for (const name of ['statSync', 'lstatSync']) {
+    const look = fs[name]
+    fs[name] = (...args) => {
+      const stat = look(...args)
+      if (stat) { stat.birthtimeMs = stat.ctimeMs; stat.birthtimeNs = stat.ctimeNs }
+      return stat
+    }
+  }`)
+  assert.ok(leftOut.includes('schedules/later'), 'a file with the number of a login counts as the login')
 
   // The block of the recovery guide, on this home.
   const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/recovery-and-releases.md'), 'utf8')

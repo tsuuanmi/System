@@ -35,9 +35,11 @@ moment, opened and checked before it gets its name
 day](setup.md#back-up-every-day)). A copy on the same disk does not survive the
 loss of that disk: `--to <directory>` names another one.
 
-The copy holds **no login**: neither `.credentials.yaml` nor `accounts/`. It
-does not hold the repositories either, so a branch the Host never pushed lives
-only in its repository.
+The copy holds **no login**: neither `.credentials.yaml` nor `accounts/`
+([what counts as a login, and what is not
+recognised](../../packages/host/README.md#backup)). It does not hold the
+repositories either, so a branch the Host never pushed lives only in its
+repository.
 
 To restore one:
 
@@ -66,6 +68,11 @@ To restore one:
      rm ~/.system/backup.json
    )
    ```
+
+   A backup without `reports.yml`, such as one an earlier release made, puts none
+   back, so the block leaves the home without the one it set aside: to keep those
+   settings, copy `reports.yml` from the new directory in `~/.system-replaced/`
+   back into `~/.system/`.
 
 3. **Sign in again**, for every Account the settings list and whose login is not
    in the home any more: each Claude Code token (`claude setup-token`) and each

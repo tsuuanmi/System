@@ -204,12 +204,17 @@ async function removeOldTrials(): Promise<void> {
     try {
       const stat = lstatSync(dir)
       if (!stat.isDirectory() || stat.uid !== process.getuid?.()) continue
-      for (const lock of ['Host update', 'Host'] as const) locks.push(await hold(dir, lock))
-      if (!locks.includes(undefined)) rmSync(dir, { recursive: true, force: true })
+      for (const name of ['Host update', 'Host'] as const) {
+        const lock = await hold(dir, name)
+        // The boot of a trial in use takes `Host` itself: it is not asked for once `Host update` was refused.
+        if (!lock) break
+        locks.push(lock)
+      }
+      if (locks.length === 2) rmSync(dir, { recursive: true, force: true })
     } catch (error) {
       say(`could not remove ${dir}, which an earlier update left: ${(error as Error).message}`)
     } finally {
-      for (const lock of locks) await lock?.release()
+      for (const lock of locks) await lock.release()
     }
   }
 }
