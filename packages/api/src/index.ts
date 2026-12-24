@@ -765,7 +765,8 @@ export const operations = {
          * One entry for each Account and each week (`seven_day`) that ended in the period, from the kept quota readings,
          * and one with only `unknown` for an Account of which no week is known. `percentUsed` and `observedAt` are of the
          * last reading before the reset, and `lost` is what was left then, in points. `unknown` stands in place of `lost`
-         * and says why. A week reset early has `resetEarlyBy`, the time by which a reading showed it, and no `lost`.
+         * and says why. A week reset early has no `lost`, and `resetEarlyBy` is the
+         * time that the reading which showed it counts from: its date or an estimate, which can lie before it was taken.
          * Absent from a Host that does not report them.
          */
         weeks: z.array(z.object({

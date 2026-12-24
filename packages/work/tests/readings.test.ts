@@ -226,13 +226,14 @@ test('a week lost what the last reading before its reset left: unknown when that
   assert.deepEqual(weeks(at(11), at(17)), none)
 })
 
-test('a reading dated before a reset it was taken after does not make the week one reset early, and a reset that did come early is still told', () => {
+test('a reading dated before a reset it was taken after does not make the week one reset early, a reset that did come early is still told, and the order of the store decides nothing', () => {
   const at = (day: number, time = '00:00:00') => `2026-12-${String(day).padStart(2, '0')}T${time}.000Z`
   const read = (observedAt: string, percentUsed: number, resetsAt: string, attempt?: string): Reading => ({ ref: 'a/1', observedAt, windows: { seven_day: { percentUsed, resetsAt } }, ...(attempt === undefined ? {} : { attempt }) })
   const before = read(at(9, '20:00:00'), 60, at(10))
   const regular = { account: 'a/1', resetsAt: at(10), percentUsed: 60, observedAt: before.observedAt, lost: 40 }
   const early = (resetEarlyBy: string) => ({ account: 'a/1', resetsAt: at(10), percentUsed: 60, observedAt: before.observedAt, resetEarlyBy })
-  const ends: Record<string, string> = { spans: at(10, '03:00:00'), 'ended-before': at(9, '23:30:00') }
+  const old = (percentUsed: number, observedAt: string) => ({ account: 'a/1', resetsAt: at(10), percentUsed, observedAt, unknown: 'the last reading is more than 6 hours older than the reset' })
+  const ends: Record<string, string> = { spans: at(10, '03:00:00'), 'ended-before': at(9, '23:30:00'), 'clock-set-back': at(9, '19:00:00'), 'ends-with-before': before.observedAt, 'ends-at-start': at(3, '00:30:00') }
   const cases: [name: string, readings: Reading[], weeks: object[]][] = [
     ['an Attempt that spans the reset', [before, read(at(9, '22:00:00'), 3, at(17), 'spans')], [regular]],
     ['a reset time that moved by seconds', [before, read(at(9, '22:00:00'), 3, at(16, '23:59:30'), 'spans')], [regular]],
@@ -244,8 +245,16 @@ test('a reading dated before a reset it was taken after does not make the week o
     ['an early reset within an Attempt that is dated before it', [before, read(at(9, '19:00:00'), 3, at(16, '21:00:00'), 'spans')], [early(at(9, '22:00:00'))]],
     ['a whole new week named by an Attempt that ended before the reset', [before, read(at(9, '22:00:00'), 3, at(17), 'ended-before')], [early(at(9, '23:30:00'))]],
     ['a whole new week named by an answer long before the reset', [before, read(at(9, '22:00:00'), 3, at(17))], [early(at(9, '22:02:00'))]],
+    ['an Attempt that ended before the date of its reading, by a clock set back', [before, read(at(9, '22:00:00'), 3, at(17), 'clock-set-back')], [early(at(9, '22:00:00'))]],
+    ['a later reading that says less', [read(at(9, '19:00:00'), 61, at(10)), before], [regular]],
+    // Two readings that count from the same time.
+    ['the more used of one week', [read(at(2, '20:00:00'), 30, at(10), 'ends-at-start'), read(at(2, '22:00:00'), 3, at(10, '00:00:30'), 'ends-at-start')], [old(30, at(2, '20:00:00'))]],
+    ['the later dated of one week and one use', [read(at(2, '20:00:00'), 3, at(10), 'ends-at-start'), read(at(2, '22:00:00'), 3, at(10), 'ends-at-start')], [old(3, at(2, '22:00:00'))]],
+    ['one of each week', [before, read(at(9, '19:00:00'), 3, at(17), 'ends-with-before')], [early(before.observedAt)]],
   ]
   for (const [name, readings, expected] of cases) {
-    assert.deepEqual(weeksOf({ readings, accounts: [], endOf: (attempt) => ends[attempt], from: -Infinity, to: Infinity, now: Date.parse(at(12)) }), expected, name)
+    for (const stored of [readings, readings.toReversed()]) {
+      assert.deepEqual(weeksOf({ readings: stored, accounts: [], endOf: (attempt) => ends[attempt], from: -Infinity, to: Infinity, now: Date.parse(at(12)) }), expected, `${name}${stored === readings ? '' : ', stored the other way round'}`)
+    }
   }
 })

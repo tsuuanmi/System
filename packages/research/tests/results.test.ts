@@ -116,7 +116,8 @@ function work(id: string, at: number, { key = id, workflow = 'research', status 
 const works = [
   work('w-1', 1, { key: 'schedule/daily/7/retry', result: 'plain' }),
   work('w-2', 2, { key: 'reports/garden/soil--which-lime.yml/ab' }),
-  work('w-3', 3, { workflow: 'brainstorm', key: 'findings-judge-1' }),
+  // Asked for by hand, as the first Work of a list item with the ID `schedule`.
+  work('w-3', 3, { workflow: 'brainstorm', key: 'schedule/1' }),
   work('w-4', 4, { status: 'failed', project: 'other' }),
   work('w-5', 5),
 ]

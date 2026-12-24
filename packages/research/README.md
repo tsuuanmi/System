@@ -23,7 +23,8 @@ of what became of it, the findings and insights of each Project, and removes raw
   is read differently, raise its number in `readerOf`, and those texts are read again.
   `handled` holds the marks, which nothing else has.
 - **What is a result.** Each `research` Work, and each `brainstorm` Work that a Schedule
-  asked for. A brainstorm asked for by hand is not listed and cannot be marked.
+  asked for. A brainstorm asked for by hand, or run as a replay, is not listed and cannot
+  be marked.
 - **Handled.** A result is handled once its findings are in the list of the Topic, a
   change to a repository came of it, or it was dropped. `research.change` records which.
   One that succeeded and has no mark after `overdueDays` is overdue, and

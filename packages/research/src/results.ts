@@ -5,7 +5,7 @@
  */
 import { ApiError, type Params, type Result } from '@system/api'
 import type { Artifacts } from '@system/artifacts'
-import type { Facts } from '@system/work'
+import { scheduleKey, type Facts } from '@system/work'
 
 type Work = Facts['works'][number]
 type Shown = Result<'research.show'>
@@ -243,7 +243,7 @@ const cutNames = (names: string[]) => (names.length ? cut(names.join('\n')).spli
 
 const isResearch = ({ view }: Work) => view.workflow.id === 'research'
 /** Ideas that a Schedule asks for are sorted as the results of research are; one brainstorm asked for by hand is not. */
-const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 'brainstorm' && admission(work)?.key.startsWith('schedule/') === true)
+const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 'brainstorm' && scheduleKey(admission(work) ?? {}) !== null)
 
 /** Whether the Workflow asks for an outcome and a count of points, in place of the label that says whether evidence was found. */
 const isCounted = (work: Work) => isResearch(work) && work.view.workflow.version >= 11

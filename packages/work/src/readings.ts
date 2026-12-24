@@ -106,7 +106,7 @@ function takenAt({ observedAt, attempt }: Reading, reset: number, endOf: WeeksIn
 
 /** The weeks of one Account in the order they ran, from its readings: a week still running has no `ended`. */
 function weeksOfOne(readings: Reading[], endOf: WeeksInput['endOf']): { last: Announced; early?: string }[] {
-  const weeks: { last: Announced; early?: string }[] = []
+  const weeks: { last: Announced; taken: number; early?: string }[] = []
   const announced = readings.flatMap((reading) => {
     const { observedAt, windows: { seven_day: window } } = reading
     const reset = Date.parse(window?.resetsAt ?? '')
@@ -114,19 +114,21 @@ function weeksOfOne(readings: Reading[], endOf: WeeksInput['endOf']): { last: An
     if (!window?.resetsAt || !(Date.parse(observedAt) < reset)) return []
     return [{ last: { resetsAt: window.resetsAt, percentUsed: window.percentUsed, observedAt }, reset, taken: takenAt(reading, reset, endOf) }]
   })
-  for (const { last, reset, taken } of announced.sort((a, b) => a.taken - b.taken)) {
+  // Readings can count from the same time: the week that ends first ran first, and the date decides the rest.
+  for (const { last, reset, taken } of announced.sort((a, b) => a.taken - b.taken || a.reset - b.reset || Date.parse(a.last.observedAt) - Date.parse(b.last.observedAt))) {
     const week = weeks.at(-1)
     if (week && Math.abs(reset - Date.parse(week.last.resetsAt)) <= SAME_WEEK_MS) {
-      week.last = last
+      // The use of a week only grows, so of two readings that count from the same time the more used is the later.
+      if (taken > week.taken || last.percentUsed >= week.last.percentUsed) Object.assign(week, { last, taken })
       continue
     }
     // Nothing used and a later reset before the old one passed: a week that starts at its first use has not started.
     if (week && week.last.percentUsed === 0 && reset > Date.parse(week.last.resetsAt) && taken < Date.parse(week.last.resetsAt)) {
-      week.last = last
+      Object.assign(week, { last, taken })
       continue
     }
     if (week && taken < Date.parse(week.last.resetsAt)) week.early = new Date(taken).toISOString()
-    weeks.push({ last })
+    weeks.push({ last, taken })
   }
   return weeks
 }
