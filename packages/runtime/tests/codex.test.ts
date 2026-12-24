@@ -54,7 +54,11 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.equal(git(repo, 'show', `${change.commit}:ro/f`), '')
   assert.equal(git(repo, 'rev-parse', `${change.commit}^`).trim(), change.parent)
   assert.equal(git(repo, 'log', '-1', '--format=%an|%ae', change.commit).trim(), 'System|system@localhost')
-  assert.deepEqual({ ...result.usage, durationMs: 0 }, { inputTokens: 13463, outputTokens: 19, durationMs: 0 })
+  assert.deepEqual({ ...result.usage, durationMs: 0 }, { inputTokens: 13463, cacheReadTokens: 9000, outputTokens: 19, durationMs: 0 })
+  for (const [cached, figure] of [[[9000, 400], { cacheReadTokens: 9400 }], [[9000, null], {}]] as const) {
+    const { usage } = await run({ mode: 'noop', cached, out: undefined })
+    assert.deepEqual({ ...usage, durationMs: 0 }, { inputTokens: 2 * 13463, ...figure, outputTokens: 2 * 19, durationMs: 0 }, 'the turns add up, and one that does not say what it read from the cache leaves that figure out')
+  }
   assert.match(result.log!, /"type":"turn.completed"/)
   assert.deepEqual(readdirSync(root), [], 'nothing is left behind')
 

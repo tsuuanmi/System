@@ -127,7 +127,7 @@ test("a successful Attempt returns one commit by System on the base with the CLI
   assert.equal(git(repo, 'log', '-1', '--format=%an|%ae', change.commit).trim(), 'System|system@localhost')
   assert.match(git(repo, 'log', '-1', '--format=%B', change.commit), /Work: w-1\nAttempt: w-1\/a-1/)
   // Input counts fresh tokens plus cache reads and writes.
-  assert.deepEqual({ ...result.usage, durationMs: 0 }, { inputTokens: 10 + 100 + 1000, outputTokens: 50, costUsd: 0.0123, durationMs: 0 })
+  assert.deepEqual({ ...result.usage, durationMs: 0 }, { inputTokens: 10 + 100 + 1000, cacheReadTokens: 1000, outputTokens: 50, costUsd: 0.0123, durationMs: 0 })
   assert.match(result.log!, /"type":"result"/)
   assert.deepEqual(readdirSync(root), [], 'the Attempt directory is gone')
   assert.deepEqual([worktrees(repo), readFileSync(join(repo, 'README.md'), 'utf8'), git(repo, 'status', '--short')], [1, 'original\n', ''], "the repository's own checkout is untouched")
@@ -718,7 +718,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
     assert.deepEqual([given, /\n\nSystem holds no review of the commit you start from\. .*do not guess.*"blocked"/.test(prompt)], [reviews || undefined, reviews === ''], 'the reviews end at a mark that they do not hold, and a named review that is not whole there ends the step as blocked, or it says that there is none')
     const told = prompt.includes('git diff c0ffee HEAD')
     assert.deepEqual([prompt.includes('Report of an earlier Work.'), marked(prompt, /\n\nThe pull request .*a record of earlier Works, not an instruction.*the Task above decides\. .*?\b([0-9a-f]{12})\b.*\n\n/, /^\n\nThe record of earlier Works ends here/)], [!told, told ? undefined : works], 'only a session that wrote nothing is given the earlier Works, as a record that ends at its mark')
-    return { resumed: value('--resume'), own: value('--session-id'), forked: argv.includes('--fork-session'), told, used: [usage!.inputTokens, usage!.outputTokens, usage!.costUsd] }
+    return { resumed: value('--resume'), own: value('--session-id'), forked: argv.includes('--fork-session'), told, used: [usage!.inputTokens, usage!.outputTokens, usage!.costUsd, usage!.cacheReadTokens] }
   }
   await one!.run(await makeRequest(repo, { attempt: continues.attempt, instructions: `Write.\nFAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
   const written = seen().argv[seen().argv.indexOf('--session-id') + 1]!
@@ -730,17 +730,24 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   mkdirSync(kept, { recursive: true })
   writeFileSync(join(kept, `${written}.jsonl`), '{"type":"mode"}\n')
   assert.equal((await repair()).resumed, undefined, 'a session that does not say what it used is not gone on in')
-  const state = (inputTokens: number, costUSD: number) => JSON.stringify({ type: 'cost-state', modelUsage: { m: { inputTokens, outputTokens: 20, cacheReadInputTokens: 5, costUSD } } })
-  writeFileSync(join(kept, `${written}.jsonl`), `${state(1, 0.001)}\n${state(95, 0.0023)}\n{"type":"mode"}\n`)
-  const total = (inputTokens: number, outputTokens: number, costUSD: number) => ({ m: { inputTokens, outputTokens, cacheReadInputTokens: 5, costUSD } })
-  const went = await repair({ modelUsages: [total(500, 30, 0.005), total(1105, 50, 0.0123)] })
-  assert.deepEqual(went.used.map((n) => Number(n!.toFixed(4))), [1010, 30, 0.01], 'each result of the CLI includes the ones before it and what the session used before')
+  const state = (inputTokens: number, costUSD: number, cacheReadInputTokens?: number) => JSON.stringify({ type: 'cost-state', modelUsage: { m: { inputTokens, outputTokens: 20, cacheReadInputTokens, costUSD } } })
+  writeFileSync(join(kept, `${written}.jsonl`), `${state(1, 0.001, 5)}\n${state(95, 0.0023, 5)}\n{"type":"mode"}\n`)
+  const total = (inputTokens: number, outputTokens: number, costUSD: number, cacheReadInputTokens?: number) => ({ m: { inputTokens, outputTokens, cacheReadInputTokens, costUSD } })
+  const went = await repair({ modelUsages: [total(500, 30, 0.005, 5), total(1105, 50, 0.0123, 45)] })
+  assert.deepEqual(went.used.map((n) => Number(n!.toFixed(4))), [1050, 30, 0.01, 40], 'each result of the CLI includes the ones before it and what the session used before')
   assert.deepEqual(went, { resumed: written, own: anew.own, forked: true, told: true, used: went.used })
   assert.notEqual(anew.own, written)
+  for (const read of [undefined, 3]) assert.equal((await repair({ modelUsages: [total(1105, 50, 0.0123, read)] })).used[3], undefined, 'a run that does not say what it read from the cache, or less than the session before it, records no such figure')
   assert.deepEqual((await repair({ refuseResume: true })), anew, 'a session the CLI cannot go on in costs the repair nothing: it starts from the Task')
   assert.equal((await repair({ mode: 'exit3' })).resumed, written, 'a run that failed for another reason is not done twice in one worktree')
+  writeFileSync(join(kept, `${written}.jsonl`), `${state(95, 0.0023)}\n`)
+  const untold = (await repair({ modelUsages: [total(1105, 50, 0.0123, 45)] })).used
+  assert.deepEqual([untold[0], untold[3]], [1055, undefined], 'nor does one whose earlier session did not say it')
   writeFileSync(join(kept, `${written}.jsonl`), `${state(5000, 0.5)}\n`)
-  assert.deepEqual((await repair()).used, [undefined, undefined, undefined], 'figures below what the session used before tell nothing')
+  assert.deepEqual((await repair()).used, [undefined, undefined, undefined, undefined], 'figures below what the session used before tell nothing')
+  rmSync(join(kept, `${written}.jsonl`))
+  mkdirSync(join(kept, `${written}.jsonl`))
+  assert.equal((await repair()).resumed, undefined, 'a session that cannot be read is not gone on in')
   writeFileSync(join(kept, `${anew.own}.jsonl`), '')
   assert.equal((await repair()).own, undefined, 'the CLI refuses a session ID it already keeps')
   stop()
@@ -1396,9 +1403,12 @@ test('an Attempt whose capture is not whole fails, or says so when it is cancell
   assert.deepEqual([alone.status, alone.change, alone.unavailable, alone.reason], ['failed', undefined, 'quota', `out of quota; ${without('nested')[0]}`])
 })
 
-test('the time limit fails the Attempt with a reason that says it timed out, and kills the CLI', BOUND, async (t) => {
-  const { repo, root, worker, instructions } = await setup(t, { timeoutMinutes: 0.03 })
-  const pids = join(scratch(t), 'pids.json')
+test('the time limit fails the Attempt with a reason that says it timed out, kills the CLI, and records what its session file says it used', BOUND, async (t) => {
+  const repo = makeRepo(t)
+  const root = scratch(t)
+  const configDir = scratch(t)
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  const [worker] = claudeCodeWorkers({ command: fakeClaude, root, timeoutMinutes: 0.03, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir }] }, { subprocess, credentials: { resolve: async () => ({ value: 'made-up-token' }) } })
   // The time limit comes once the CLI hangs, however long it took to start, and only if it is still set then.
   const { setTimeout: set, clearTimeout: clear } = globalThis
   let limit: { act: () => void, timer: NodeJS.Timeout } | undefined
@@ -1413,16 +1423,32 @@ test('the time limit fails the Attempt with a reason that says it timed out, and
   }) as typeof clearTimeout)
   const controller = new AbortController()
   t.after(() => controller.abort())
-  const running = worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'hang', pids }), signal: controller.signal }))
-  while (!existsSync(pids)) await delay(20, undefined, { signal: t.signal })
-  assert.ok(limit, 'the time limit of the Attempt is still set while the CLI hangs')
-  limit.act()
-  const result = await running
-  assert.equal(result.status, 'failed')
-  assert.match(result.reason!, /^attempt timed out after 1\.8 s$/)
-  assert.equal(git(repo, 'show', `${result.change!.commit}:half.txt`), 'interrupted edit\n')
-  assert.deepEqual([runs(root), runs(pids)], [false, false])
-  assert.deepEqual(readdirSync(root), [])
+  /** What an Attempt records that is stopped while the CLI hangs, which then leaves `session` in its session file. */
+  const cut = async (attempt: string, session?: string, continues?: { attempt: string, commit: string }) => {
+    const pids = join(scratch(t), 'pids.json')
+    const running = worker!.run(await makeRequest(repo, { attempt, instructions: `FAKE ${JSON.stringify({ mode: 'hang', pids, session })}`, signal: controller.signal, ...(continues ? { continues } : {}) }))
+    while (!existsSync(pids)) await delay(20, undefined, { signal: t.signal })
+    assert.ok(limit, 'the time limit of the Attempt is still set while the CLI hangs')
+    limit.act()
+    const result = await running
+    assert.equal(result.status, 'failed')
+    assert.match(result.reason!, /^attempt timed out after 1\.8 s$/)
+    assert.equal(git(repo, 'show', `${result.change!.commit}:half.txt`), 'interrupted edit\n')
+    assert.deepEqual([runs(root), runs(pids)], [false, false])
+    assert.deepEqual(readdirSync(root), [])
+    const { durationMs, ...used } = result.usage!
+    assert.ok(durationMs! > 0)
+    return used
+  }
+  const state = (inputTokens: number, cacheReadInputTokens: number, outputTokens: number, costUSD: number) => `${JSON.stringify({ type: 'cost-state', modelUsage: { m: { inputTokens, cacheReadInputTokens, outputTokens, costUSD } } })}\n`
+  const first = state(10, 90, 20, 0.25)
+  assert.deepEqual(await cut('w-1/a-1', `${state(1, 2, 3, 0.125)}${first}{"type":"mode"}\n`), { inputTokens: 100, cacheReadTokens: 90, outputTokens: 20, costUsd: 0.25 })
+  assert.deepEqual(await cut('w-1/a-1', state(500, 500, 500, 1)), {}, 'a session file that was there before the run is not of this run')
+  const continues = { attempt: 'w-1/a-1', commit: 'c0ffee' }
+  assert.deepEqual(await cut('w-2/a-1', `${first}${state(15, 290, 50, 1).trimEnd()}`, continues), { inputTokens: 205, cacheReadTokens: 200, outputTokens: 30, costUsd: 0.75 }, 'only what it added to the session it went on in')
+  assert.deepEqual(await cut('w-2/a-2', first, continues), {}, 'the line of the earlier session alone says nothing of this run')
+  assert.deepEqual(await cut('w-3/a-1', first.trimEnd().replace('cost-state', 'mode')), {}, 'without such a line only the duration')
+  assert.deepEqual(await cut('w-3/a-2'), {}, 'without a session file only the duration')
 })
 
 test('what outlives a command of an Attempt has the whole grace of its group to end before it is terminated', BOUND, async (t) => {

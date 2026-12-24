@@ -77,7 +77,7 @@ interface Parsed {
   /** The message of a `turn.failed`, or of an `error` no completed turn followed. */
   failure?: string
   turns: number
-  usage?: { inputTokens: number; outputTokens: number }
+  usage?: { inputTokens: number; cacheReadTokens?: number; outputTokens: number }
 }
 
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
@@ -87,6 +87,7 @@ function parse(stdout: string): Parsed {
   let unrecovered: string | undefined
   let turns = 0
   let inputTokens = 0
+  let cacheReadTokens: number | undefined = 0
   let outputTokens = 0
   let known = true
   for (const line of stdout.split('\n')) {
@@ -100,15 +101,16 @@ function parse(stdout: string): Parsed {
     if (event?.type === 'turn.completed') {
       turns++
       unrecovered = undefined
-      const { input_tokens: input, output_tokens: output } = event.usage ?? {}
+      const { input_tokens: input, cached_input_tokens: cached, output_tokens: output } = event.usage ?? {}
       if (isCount(input) && isCount(output)) {
         inputTokens += input
+        cacheReadTokens = cacheReadTokens !== undefined && isCount(cached) ? cacheReadTokens + cached : undefined
         outputTokens += output
       } else known = false
     } else if (event?.type === 'turn.failed') failure ??= String(event.error?.message ?? 'the turn failed')
     else if (event?.type === 'error') unrecovered = String(event.message ?? 'the CLI reported an error')
   }
-  return { turns, ...((failure ?? unrecovered) === undefined ? {} : { failure: failure ?? unrecovered }), ...(turns > 0 && known ? { usage: { inputTokens, outputTokens } } : {}) }
+  return { turns, ...((failure ?? unrecovered) === undefined ? {} : { failure: failure ?? unrecovered }), ...(turns > 0 && known ? { usage: { inputTokens, ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }), outputTokens } } : {}) }
 }
 
 /** A string or a list of strings as a TOML value: a JSON string is a TOML basic string. */
