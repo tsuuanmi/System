@@ -130,7 +130,9 @@ function site(t: TestContext) {
     return dispose
   }
   const serve = (mode: string) => ({ https: 8443, command: [process.execPath, STAND_IN, record, mode] })
-  return { home, mount, serve, starts, pages, said: () => said, count: (line: RegExp) => said.match(new RegExp(line, 'gm'))?.length ?? 0 }
+  /** The target that the start `n` of the command was given: where its page is asked. */
+  const target = async (n: number) => (await until('the command runs', () => starts()[n])).args.at(-1)!
+  return { home, mount, serve, starts, target, pages, said: () => said, count: (line: RegExp) => said.match(new RegExp(line, 'gm'))?.length ?? 0 }
 }
 
 test('a row that is mounted starts nothing until it is told to, and one that is told twice has one page', async (t) => {
@@ -173,13 +175,22 @@ test('the disposal of the row returns when the page has ended, also a page that 
 
 test('the command starts when the page listens, and ends when the page ends, however it ends', { timeout: 180_000 }, async (t) => {
   const { tick, pause } = clock(t)
-  const { mount, serve, starts, pages, count } = site(t)
+  const { mount, serve, starts, target, pages, count } = site(t)
   mount({ allow: LOGIN, serve: serve('stay') })
+  const paths: string[] = []
+  const asks = async (url: string) => (await fetch(url, { headers: { 'Tailscale-User-Login': LOGIN } })).status
   for (const n of [0, 1]) {
     const page = await until('the page runs', () => pages()[n])
     const command = await until('the command runs', () => starts()[n])
     assert.equal(command.listens, true)
-    assert.deepEqual(command.args, ['serve', '--https=8443', `http://127.0.0.1:${page.port}`])
+    const path = new URL(await target(n)).pathname
+    assert.match(path, /^\/[0-9a-f]{32}$/)
+    assert.deepEqual(command.args, ['serve', '--https=8443', `http://127.0.0.1:${page.port}${path}`])
+    // The page started again holds the path of its own command, and no longer the one before.
+    assert.equal(await asks(`http://127.0.0.1:${page.port}${path}/`), 200)
+    for (const before of paths) assert.deepEqual([path === before, await asks(`http://127.0.0.1:${page.port}${before}/`)], [false, 403])
+    paths.push(path)
+    if (process.platform === 'linux') assert.doesNotMatch(readFileSync(`/proc/${page.pid}/cmdline`, 'utf8'), new RegExp(path.slice(1)))
     assert.deepEqual(command.env.filter((key) => !['HOME', 'PATH', '__CF_USER_TEXT_ENCODING'].includes(key)), [])
     // A free port, asked of the system at each start.
     if (process.platform === 'linux') assert.match(readFileSync(`/proc/${page.pid}/cmdline`, 'utf8'), /--port\x000\x00/)
@@ -200,6 +211,8 @@ test('the command starts when the page listens, and ends when the page ends, how
   await pause()
   for (const n of [2, 3]) {
     const command = await until('the command runs', () => starts()[n])
+    // A command started again, beside a page that stayed, is given the path of that page.
+    assert.equal(await asks(`${await target(n)}/`), 200)
     tick(2_000)
     process.kill(Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(command.pid)])), 'SIGKILL')
     await until('the command of a guard that was killed ends', () => !lives(command.pid))
@@ -214,7 +227,7 @@ test('a command that ends by itself or is not there leaves the page running, is 
   const real = performance.now.bind(performance)
   let later = 0
   t.mock.method(performance, 'now', () => real() + later)
-  const { home, mount, serve, starts, pages, said, count } = site(t)
+  const { home, mount, serve, starts, target, pages, said, count } = site(t)
   mount({ allow: LOGIN, serve: serve('ends') })
   const trouble = /^ui: the address is not served.*status 1 .*foreground listener already exists for port; signed in as <login>, owner <email>$/m
   const longest = () => Math.max(...said().split('\n').map((line) => line.length))
@@ -231,7 +244,7 @@ test('a command that ends by itself or is not there leaves the page running, is 
   assert.equal(count(/the address is not served/), 1)
   assert.ok(longest() < 700, `a line of ${longest()} characters`)
   assert.doesNotMatch(said(), /@example\.com|the address is served/)
-  assert.equal((await fetch(`http://127.0.0.1:${pages()[0]!.port}/`, { headers: { 'Tailscale-User-Login': LOGIN } })).status, 200)
+  assert.equal((await fetch(`${await target(0)}/`, { headers: { 'Tailscale-User-Login': LOGIN } })).status, 200)
   assert.equal(pages().length, 1)
 
   const gone = join(home, 'no', 'tailscale')
@@ -425,8 +438,7 @@ function standingIn(t: TestContext, options?: string) {
 }
 
 /** A client of the page on `port`. */
-async function approver(port: number) {
-  const at = `http://127.0.0.1:${port}`
+async function approver(at: string) {
   const { approve } = (await (await fetch(`${at}/view.json`, { headers: PAGE })).json()) as { approve?: { repository: string; token: string } }
   const press = (body: object) => fetch(`${at}/approve`, { method: 'POST', headers: PAGE, body: JSON.stringify({ token: approve?.token, ...body }) })
   const state = async () => (await (await fetch(`${at}/approve?number=41`, { headers: PAGE })).json()) as { read?: { failed?: string; answer?: string; shown?: string }; merge?: { merged?: unknown } }
@@ -453,13 +465,13 @@ function says(home: string, merge: object = {}) {
 }
 
 test('a row with approve runs a page whose read and merge reach approve.ts with the checkout, HOME, PATH and SYSTEM_HOME alone; one without it has no button', linux, async (t) => {
-  const { home, mount, serve, pages } = site(t)
+  const { home, mount, serve, pages, target } = site(t)
   const given = standingIn(t)
   process.env.INVENTED_TOKEN = 'invented'
   t.after(() => void delete process.env.INVENTED_TOKEN)
   const command = says(home)
   const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: command.approve })
-  const page = await approver((await until('the page runs', () => pages()[0])).port)
+  const page = await approver(await target(0))
   assert.equal(page.approve?.repository, 'example/shop')
   assert.deepEqual(given.map((one) => JSON.parse(one)), [{ repository: 'example/shop', command: [process.execPath, APPROVE, command.checkout] }])
   await page.press({ do: 'read', number: 41 })
@@ -473,14 +485,60 @@ test('a row with approve runs a page whose read and merge reach approve.ts with 
   mount({ port: await freePort(), allow: LOGIN })
   const second = await until('the page runs', () => pages()[1])
   assert.doesNotMatch(readFileSync(`/proc/${second.pid}/environ`, 'utf8'), /(^|\0)(HOME|PATH|SYSTEM_UI_APPROVE)=/)
-  const bare = await approver(second.port)
+  const bare = await approver(`http://127.0.0.1:${second.port}`)
   assert.equal(bare.approve, undefined)
   assert.equal((await bare.press({ do: 'read', number: 41 })).status, 405)
   assert.equal(command.asked().length, 2)
 })
 
+test('with serve the port answers a request only under the path of the target that the command was given', linux, async (t) => {
+  const { home, mount, serve, pages, target, said } = site(t)
+  standingIn(t)
+  const command = says(home)
+  mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: command.approve })
+  const under = await target(0)
+  const bare = `http://127.0.0.1:${pages()[0]!.port}`
+  const secret = new URL(under).pathname.slice(1)
+  const page = await approver(under)
+
+  const press = { method: 'POST', headers: PAGE, body: JSON.stringify({ token: page.approve!.token, do: 'read', number: 41 }) }
+  const refused: [string, RequestInit][] = [
+    ...['/', '/view.json', '/approve?number=41', `/${'0'.repeat(32)}/view.json`, `//${secret}/view.json`].map((path): [string, RequestInit] => [`${bare}${path}`, { headers: PAGE }]),
+    [`${bare}/approve`, press],
+    // The path alone is not enough: the login is asked for as before.
+    [`${under}/view.json`, {}],
+  ]
+  for (const [url, init] of refused) {
+    const answer = await fetch(url, init)
+    assert.deepEqual([answer.status, await answer.text()], [403, 'Not allowed.\n'], url)
+  }
+  assert.deepEqual(command.asked(), [])
+
+  for (const path of ['/', '/view.json']) {
+    const answer = await fetch(`${under}${path}`, { headers: PAGE })
+    assert.equal(answer.status, 200, path)
+    assert.ok(!(await answer.text()).includes(secret), `${path} does not tell the path`)
+  }
+  await page.press({ do: 'read', number: 41 })
+  await page.ended('read', (now) => now.read)
+  assert.deepEqual(command.asked(), [{ do: 'read', number: 41 }])
+  assert.ok(!said().includes(secret))
+})
+
+test('what the command of serve prints of its target reaches the log without the path, also the end of a path alone', { timeout: 180_000 }, async (t) => {
+  const { mount, serve, target, said } = site(t)
+  mount({ allow: LOGIN, serve: serve('stay') })
+  const stays = new URL(await target(0)).pathname.slice(1)
+  await until('the address is said to be served', () => /^ui: the address is served.*proxy http:\/\/127\.0\.0\.1:\d+\/<path>$/m.test(said()))
+
+  mount({ allow: LOGIN, serve: serve('cut') })
+  const cut = new URL(await target(1)).pathname.slice(1)
+  await until('the reason is said', () => /^ui: the address is not served.*bye$/m.test(said()))
+  for (const secret of [stays, cut]) assert.ok(!said().includes(secret.slice(-16)), said())
+})
+
 test('approve.ts run by the row tells a PATH without gh as the reason of the read', linux, async (t) => {
-  const { home, mount, serve, pages } = site(t)
+  const { home, mount, serve, target } = site(t)
   const bin = join(home, 'bin')
   const checkout = join(home, 'checkout')
   mkdirSync(bin)
@@ -492,14 +550,14 @@ test('approve.ts run by the row tells a PATH without gh as the reason of the rea
   process.env.PATH = bin
   t.after(() => void (process.env.PATH = before))
   mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: { repository: 'example/shop', checkout } })
-  const page = await approver((await until('the page runs', () => pages()[0])).port)
+  const page = await approver(await target(0))
   await page.press({ do: 'read', number: 41 })
   assert.match((await page.ended('read', (now) => now.read)).failed!, /^gh pr view could not start: .*gh ENOENT/)
 })
 
-/** Reads and merges on the page of `port`, whose command hangs; the IDs of the command and of its process. */
-async function hanging(t: TestContext, port: number, command: ReturnType<typeof says>) {
-  const page = await approver(port)
+/** Reads and merges on the page at `at`, whose command hangs; the IDs of the command and of its process. */
+async function hanging(t: TestContext, at: string, command: ReturnType<typeof says>) {
+  const page = await approver(at)
   await page.press({ do: 'read', number: 41 })
   await page.ended('read', (now) => now.read)
   await page.press({ do: 'merge', number: 41, head: HEAD, shown: (await page.ended('read', (now) => now.read)).shown })
@@ -509,7 +567,7 @@ async function hanging(t: TestContext, port: number, command: ReturnType<typeof 
 }
 
 test('no process of a merge is left, however the page ends or the process that started it, and the row ends in about 4 s', linux, async (t) => {
-  const { home, mount, serve, starts, pages } = site(t)
+  const { home, mount, serve, pages, target } = site(t)
   // SIGUSR2 makes the page end by itself, on an error that nothing catches.
   standingIn(t, `--import=data:text/javascript,${encodeURIComponent("process.on('SIGUSR2', () => { throw new Error('made-up failure') })")}`)
   /** What the row signals to a process group. */
@@ -536,9 +594,8 @@ test('no process of a merge is left, however the page ends or the process that s
     signalled.length = 0
     listed = undefined
     const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: command.approve })
-    const { port, pid } = await until('the page runs', () => pages()[n])
-    await until('the address is served', () => starts()[n])
-    const pids = await hanging(t, port, command)
+    const { pid } = await until('the page runs', () => pages()[n])
+    const pids = await hanging(t, await target(n), command)
     if ('stays' in one) listed = pids[0]
     if ('gone' in one) {
       process.kill(pid, one.gone)
@@ -574,7 +631,7 @@ test('no process of a merge is left, however the page ends or the process that s
   starter.stdout.on('data', (more) => (out += more))
   const [, pid, port] = await until('the page runs', () => /^(\d+) ui: http:\/\/127\.0\.0\.1:(\d+)\/\n/.exec(out))
   t.after(() => void (lives(Number(pid)) && process.kill(Number(pid), 'SIGKILL')))
-  const pids = await hanging(t, Number(port), command)
+  const pids = await hanging(t, `http://127.0.0.1:${port}`, command)
   starter.kill('SIGKILL')
   await until('nothing is left after the process that started the page', () => ![Number(pid), ...pids].some(lives), 5_000)
 })

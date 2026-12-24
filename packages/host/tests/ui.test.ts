@@ -195,7 +195,8 @@ test('the command of serve runs while the page listens, and none stays after the
   const running = async (host: Awaited<ReturnType<typeof serve>>, n: number) => {
     const start = await until('the command runs', () => starts()[n])
     const port = /^ui: the page runs at http:\/\/127\.0\.0\.1:(\d+)\//m.exec(host.said())![1]
-    assert.deepEqual([start.listens, start.args], [true, ['serve', '--https=8443', `http://127.0.0.1:${port}`]])
+    assert.deepEqual([start.listens, start.args.slice(0, -1)], [true, ['serve', '--https=8443']])
+    assert.match(start.args.at(-1)!, new RegExp(`^http://127\\.0\\.0\\.1:${port}/[0-9a-f]{32}$`))
     return host.pages().at(-1)!
   }
 
@@ -259,7 +260,7 @@ test('a change of the row that cannot be applied leaves the page of the config b
 test('a Schedule paused, changed and taken up again on the page is so in the running Host, with no restart', { timeout: 120_000, skip: process.platform !== 'linux' && 'a page on a port writes on Linux alone' }, async (t) => {
   const { home, env } = site(t)
   const port = await freePort()
-  const { serve: served } = standIn(t, home)
+  const { starts, serve: served } = standIn(t, home)
   // Without a Question, a Firing admits nothing and says so, which shows that it was made.
   writeFileSync(join(home, 'cordis.patch.yml'), `- id: ui
   config: { port: ${port}, allow: ${LOGIN}, schedules: true, serve: ${JSON.stringify(served)} }
@@ -276,16 +277,18 @@ test('a Schedule paused, changed and taken up again on the page is so in the run
         at: "2099-01-01 00:00:00"
 `)
   const host = await serve(t, env)
-  await until('the page runs', () => host.pages()[0])
+  // The page is asked as the address asks it: under the target that the command was given.
+  const under = (await until('the command runs', () => starts()[0])).args.at(-1)!
+  const get = (path: string) => fetch(`${under}${path}`, { headers: { 'Tailscale-User-Login': LOGIN } })
   const status = async () => (await call(socketPath(home), 'host.status', {})).schedules
   const of = async (name: string) => (await status()).find((one) => one.name === name)
   const state = () => readFileSync(join(home, 'schedules', 'often.json'), 'utf8')
   await until('it fires', async () => (await of('often'))?.reason)
 
-  const view = await (await get(port, '/view.json')).json() as { settings: { token: string } }
+  const view = await (await get('/view.json')).json() as { settings: { token: string } }
   const page = 'machine.example.ts.net'
   const press = async (body: object) => {
-    const answer = await fetch(`http://127.0.0.1:${port}/schedule`, { method: 'POST', headers: { 'Tailscale-User-Login': LOGIN, 'X-Forwarded-Host': page, Origin: `https://${page}`, 'content-type': 'application/json' }, body: JSON.stringify({ token: view.settings.token, ...body }) })
+    const answer = await fetch(`${under}/schedule`, { method: 'POST', headers: { 'Tailscale-User-Login': LOGIN, 'X-Forwarded-Host': page, Origin: `https://${page}`, 'content-type': 'application/json' }, body: JSON.stringify({ token: view.settings.token, ...body }) })
     assert.equal(answer.status, 200, await answer.text())
   }
 
@@ -298,7 +301,7 @@ test('a Schedule paused, changed and taken up again on the page is so in the run
   await sleep(4_500)
   assert.equal(state(), paused, 'a paused Schedule does not fire')
 
-  const id = (await (await get(port, '/view.json')).json() as { settings: { aside: { id: string }[] } }).settings.aside[0]!.id
+  const id = (await (await get('/view.json')).json() as { settings: { aside: { id: string }[] } }).settings.aside[0]!.id
   await press({ do: 'restore', id })
   await until('it is back', () => of('often'))
   const back = state()

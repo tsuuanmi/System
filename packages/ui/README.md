@@ -40,7 +40,8 @@ The page starts when the Host serves. `host check`, also the one an update makes
 checks the config and starts nothing. The page is a process of its own, run by the Host's Node, so
 it never holds the Host's thread, and in a process group of its own, so that Ctrl-C at the Host
 reaches the Host alone, which then ends the page. It reads the Host through its socket like every
-client. Its environment is `SYSTEM_HOME` and the login, in `SYSTEM_UI_ALLOW`, beside what Node
+client. Its environment is `SYSTEM_HOME`, the login, in `SYSTEM_UI_ALLOW`, and with `serve` [the
+path of the row](#the-path-of-the-row), in `SYSTEM_UI_PATH`, beside what Node
 adds for the channel between them, and nothing of the Host's own environment: the login is not in
 its arguments, which other users of the machine can list. With `approve` it also has the Host's
 `HOME` and `PATH`, and the command to run in `SYSTEM_UI_APPROVE`: the Host's Node, `bin/approve.ts`
@@ -77,7 +78,7 @@ after a moment, or be open, then perhaps no longer a draft. "Review" reads it ag
 
 ### The address of the row
 
-With `serve`, the row runs `<command> serve --https=<https> http://127.0.0.1:<port>` in the
+With `serve`, the row runs `<command> serve --https=<https> http://127.0.0.1:<port>/<path>` in the
 foreground, without `--bg`, once the page has said the port it listens on. `tailscaled` then keeps
 that config only as long as the command runs, so the address is served only while the page
 listens, but for the moment it takes to end the command, and another user of the machine who
@@ -93,11 +94,32 @@ together, and a program that leaves the group by itself, such as with `setsid`, 
 the row ends. A command that ends by itself, or a
 program that is not there, leaves the page running: it is started again after 10 seconds, and the
 log says `ui: the address is not served, …` as often as it says that of the page, with the login
-and every email left out. One that still runs after 2 seconds is logged as
+and every email left out, and [the path](#the-path-of-the-row) written as `<path>`. One that still runs after 2 seconds is logged as
 `ui: the address is served on port …`, followed by what it printed: read it, since a command that
 waits for something, and serves nothing yet, is logged so too, and one that ends by itself later than
 that is logged both ways each time. Its environment is `HOME` and
 `PATH` alone.
+
+### The path of the row
+
+With `serve`, the port answers only what came through the address: beside the login and, on Linux,
+[the guard](#the-guard-of-a-port), a request has to be under `/<path>/`, and every other one gets
+403, so it reads no view and no token and presses nothing. The path is 128 random bits, made anew
+each time the page is started; a command that is started again beside a page that runs gets that
+page's path. The row gives it to the page in its environment and names it in the target of the
+command, and the proxy of `tailscale serve` puts the path of its target before the path of each
+request. So the browser's address has no path in it, and the page's links and requests are as they
+are without it. Opening `http://127.0.0.1:<port>/` with a header of your own gets 403.
+
+The page puts the path in no answer and no error, and it is not among the page's arguments; the
+row leaves it out of the Host's log. It can still be learnt:
+
+- from the arguments of `tailscale serve` and of the process between it and the Host, which on Linux
+  every user of the machine can list unless `/proc` hides other users' processes;
+- from the environment of the page, which your user and root can read;
+- from `tailscaled`, whose `tailscale serve status` shows the target to whoever it lets read that.
+
+Without `serve` there is no path, also for a proxy of your own.
 
 ## Run it
 
@@ -178,7 +200,8 @@ give it twice, and so can the reads that follow at once: a connection without ex
 looked up again after a pause that grows, up to ten times more, for about a second in all. One that
 waits holds up no other.
 
-What can still reach the page: every process of your own user. Each can send any header. A process
+What can still reach the page: every process of your own user. Each can send any header; where the
+row has `serve`, it also needs [the path](#the-path-of-the-row). A process
 of another user is closed, one of root too, also a `tailscaled` run as root, unless the page itself
 runs as that user; root can still run a process as yours. Those of your user include the Workers of the Host while their sandbox is off, and
 its Checks: also a Check with `sandbox: true` keeps the machine's network, and passes this guard,
@@ -186,7 +209,7 @@ unless it has [`network: false`](../verification/README.md#checks-config).
 `tailscaled` run as your user is one of them, so whatever it passes on to the port reaches the page.
 In userspace networking that is also a connection that a device of your tailnet makes to the port
 itself, on any port of 127.0.0.1, with headers of its own choosing: the access rules of your
-tailnet narrow who can. A SOCKS5 or HTTP proxy that such a `tailscaled` offers
+tailnet narrow who can, and where the row has `serve` it gets 403 without the path. A SOCKS5 or HTTP proxy that such a `tailscaled` offers
 on this machine lets other users of it act on your tailnet as this machine; do not run one on a
 shared machine.
 
@@ -194,7 +217,8 @@ Where the page can [approve a merge](#approve-a-merge-on-the-page) or
 [change the Schedules](#change-the-schedules-on-the-page), each process that reaches it can do that too.
 
 On another system than Linux there is no such guard: any process of any user can connect and send
-the header, and the page on a port writes nothing and approves nothing.
+the header, and, without the path of a row with `serve`, is answered; the page on a port writes
+nothing and approves nothing.
 
 ### Over a socket
 
@@ -551,9 +575,10 @@ merges, or edits the Schedules. So the row approves and edits only with
   two cases in which [that one stays](#the-address-of-the-row): a kill of its guard and the Host
   together, and a program that leaves the group;
 - a proxy of your own, such as one made with `--bg`, that still serves the same address, wherever it
-  points, or that points at the page's port from any other address. Behind one that points at the
-  page's port the page runs with its buttons; where one points elsewhere, another user can listen. The
-  log says only of one at the same address that the address is not served. Turn each of them off;
+  points, or that points at the page's port from any other address. One that points at the page's
+  port without [the path](#the-path-of-the-row) of this start gets 403; where one points elsewhere,
+  another user can listen. The log says only of one at the same address that the address is not
+  served. Turn each of them off;
 - a script that somebody left in a browser earlier, while the same address (its name and port) was
   served by such a proxy. Turning the proxy off does not take it away: give `serve.https` a port that
   no proxy of yours ever served. Or, in each browser that opened it, first close every tab and
@@ -563,13 +588,15 @@ merges, or edits the Schedules. So the row approves and edits only with
 Past the page:
 
 - Every process of the dashboard's user can send any header to the socket or the port, take
-  the token from `/view.json`, and so read and approve. So can root, to the socket, and to a
-  port through a process it runs as that user. With a port, as the row has,
+  the token from `/view.json`, and so read and approve; on the port of the row it first has to read
+  [the path](#the-path-of-the-row), as from the list of processes. So can root, to the socket, and to
+  a port through a process it runs as that user. With a port, as the row has,
   those include the Workers of the Host while their sandbox is off, and its Checks, also a
   sandboxed one without [`network: false`](../verification/README.md#checks-config): code under
   review can then approve a merge, its own among them, that the gate answers `merge` or `ask`.
 - What [the guard of a port](#the-guard-of-a-port) says of `tailscaled` run as your user holds
-  here: in userspace networking a device of your tailnet can approve with a login of its choosing.
+  here: in userspace networking a device of your tailnet that has learnt the path of the row can
+  approve with a login of its choosing.
 - With `--approve`, every such process can read the key and run the command, which merges with no
   login, no token and no 30 minutes, or change the file before the next start.
 - Whoever holds a device signed in to the allowed Tailscale login, or controls that account
@@ -953,7 +980,7 @@ refused. `tests/page.test.ts` runs the script of the page against a stand-in DOM
 `tests/socket.test.ts` runs the command on a socket: where it starts, what a write needs
 and what it leaves in the names file, over a port of Linux too. `tests/peer.test.ts` holds the guard
 of a port, `tests/row.test.ts` the row's page, the command of `serve`, with a stand-in for
-`tailscale`, and that of `approve`, with the stand-in of the approval, and
+`tailscale`, the path of the row, and that of `approve`, with the stand-in of the approval, and
 [`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a real Host with the row. `tests/server.test.ts` runs the command and the server against a stand-in
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.

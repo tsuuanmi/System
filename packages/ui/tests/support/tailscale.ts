@@ -2,7 +2,9 @@
  * A stand-in for `tailscale`, as the row runs it: `<node> tailscale.ts <record> <mode> serve --https=<n> <url>`. It adds
  * a line to `<record>` for each start: its process, its arguments and environment, and whether the address of `<url>`
  * answered then. It stays until it is ended. `ends` ends at once with an error, as for a port that something else
- * serves; `ids` with one that differs at each start; `stubborn` takes no SIGTERM.
+ * serves; `ids` with one that differs at each start; `cut` with its target far enough back that only the end of the
+ * target is left in what is kept of its output; `stubborn` takes no SIGTERM. One that stays prints its target, as
+ * `tailscale serve` does.
  */
 import { appendFileSync } from 'node:fs'
 import { connect } from 'node:net'
@@ -25,6 +27,12 @@ if (mode === 'ids') {
   process.stderr.write(`request ${process.pid} failed\n`)
   process.exit(1)
 }
-process.stdout.write('Available within your tailnet\n')
+if (mode === 'cut') {
+  started()
+  // The row keeps the last 2000 characters: they begin 16 characters before the end of the target.
+  process.stderr.write(`${args.at(-1)}${'\n'.repeat(2000 - 16 - 'bye\n'.length)}bye\n`)
+  process.exit(1)
+}
+process.stdout.write(`Available within your tailnet\n|-- proxy ${args.at(-1)}\n`)
 started()
 setInterval(() => {}, 60_000)
