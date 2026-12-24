@@ -1,11 +1,13 @@
 /**
- * The server of the dashboard: the page and the view it shows. It answers GET only, has no route that changes System,
- * and keeps the last good view in memory.
+ * The server of the dashboard: the page and the view it shows. It has no route that changes System, and keeps the last
+ * good view in memory. Its one write is the label of an Account in the operator's names file, which it takes only on a
+ * Unix socket, with a login to allow and that file.
  */
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { join } from 'node:path'
+import { readNames, writeLabel } from './names.ts'
 import { read, type Session } from './read.ts'
 import type { View } from './view.ts'
 
@@ -14,7 +16,7 @@ export interface Options {
   open(): Session
   /** The one Tailscale login that is answered; without it only requests to this machine by its own name are. */
   allow?: string
-  /** The operator's names file, read with every read. */
+  /** The operator's names file, read with every read, and written by a save of a label. */
   names?: string
   now?: () => number
   readMs?: number
@@ -24,6 +26,8 @@ export interface Options {
 const STALE_MS = 5 * 60_000
 /** No read begins sooner than this after the one before began. */
 const FLOOR_MS = 15_000
+/** A write is a ref, a label and a token. */
+const MOST_BODY = 4096
 
 /** The last good view, and why the last read failed. */
 function keeper({ open, names, now = Date.now, readMs }: Options) {
@@ -31,7 +35,7 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   let error: string | undefined
   let began: number | undefined
   let reading: Promise<void> | undefined
-  return async (refresh: boolean): Promise<Partial<View> & { error?: string }> => {
+  const view = async (refresh: boolean): Promise<Partial<View> & { error?: string }> => {
     const at = now()
     const wanted = refresh || !good || at - good.began >= STALE_MS
     if (!reading && wanted && (began === undefined || at - began >= FLOOR_MS)) {
@@ -43,7 +47,40 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     await reading
     return { ...good?.view, ...(error === undefined ? {} : { error }) }
   }
+  /** The Accounts of the last good view. */
+  return Object.assign(view, { accounts: () => good?.view.accounts })
 }
+
+/**
+ * The view with the labels that the names file holds now, so that a saved one shows before the next read of System.
+ * A file that cannot be taken leaves the view as it was read.
+ */
+async function relabelled(view: Partial<View>, path: string): Promise<Partial<View>> {
+  const { accounts, labels } = view
+  const names = accounts && await readNames(path)
+  if (!accounts || !names || 'failed' in names) return view
+  const refs = new Set(accounts.map(({ ref }) => ref))
+  const now = accounts.flatMap(({ ref }) => {
+    const label = names.result.get(ref)?.label
+    return label === undefined ? [] : [[ref, label]]
+  })
+  return { ...view, labels: Object.fromEntries([...Object.entries(labels ?? {}).filter(([ref]) => !refs.has(ref)), ...now]), namesFailed: undefined }
+}
+
+/** The body of a request, or none when it is too long or did not arrive whole. */
+async function bodyOf(request: IncomingMessage): Promise<string | undefined> {
+  const chunks: Buffer[] = []
+  let size = 0
+  try {
+    // A body that is too long is still read, so that the answer arrives.
+    for await (const chunk of request as AsyncIterable<Buffer>) if ((size += chunk.length) <= MOST_BODY) chunks.push(chunk)
+  } catch {
+    return
+  }
+  return size <= MOST_BODY ? Buffer.concat(chunks).toString('utf8') : undefined
+}
+
+const same = (a: string, b: string) => Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 /** The policy that lets the browser run the page's own script and style, and ask its own origin, and nothing else. */
 function policyOf(page: string): string {
@@ -65,16 +102,54 @@ export function createUi(options: Options): Server {
   const page = readFileSync(join(import.meta.dirname, 'page.html'), 'utf8')
   const policy = policyOf(page)
   const view = keeper(options)
-  return createServer(async (request, response) => {
+  /** Given only in the view, so that a write comes from a page that could read it. */
+  const token = randomBytes(32).toString('hex')
+  const server = createServer(async (request, response) => {
     const send = (status: number, type: string, body: string) => {
       response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
       response.end(body)
     }
     if (!allowed(request, options.allow)) return send(403, 'text/plain', 'Not allowed.\n')
-    if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     const [path, query] = (request.url ?? '').split('?')
+    // On a port any process could send the login, so there the page writes nothing. A socket has a path for address.
+    const { allow, names } = options
+    const writes = allow !== undefined && typeof server.address() === 'string' ? names : undefined
+    if (writes !== undefined && request.method === 'POST' && path === '/label') {
+      const [status, body] = await save(request, writes)
+      return send(status, 'application/json', JSON.stringify(body))
+    }
+    if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)
-    if (path === '/view.json') return send(200, 'application/json', JSON.stringify(await view(query === 'refresh')))
+    if (path === '/view.json') {
+      const answer = await view(query === 'refresh')
+      return send(200, 'application/json', JSON.stringify(writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }))
+    }
     send(404, 'text/plain', 'Not found.\n')
   })
+  /** One write: the status and the answer. */
+  async function save(request: IncomingMessage, names: string): Promise<[number, { label?: string; refused?: string }]> {
+    const { origin, host, 'content-type': type } = request.headers
+    const text = await bodyOf(request)
+    // `tailscale serve` gives the page an HTTPS address and passes on the name that was asked for.
+    if (origin !== `https://${host}`) return [403, { refused: 'the request is not from this page' }]
+    // A form of another site can send text, not JSON.
+    if (type?.split(';')[0]!.trim() !== 'application/json' || text === undefined) return [400, { refused: 'the request is not a short JSON one' }]
+    let body: { token?: unknown; ref?: unknown; label?: unknown } | null
+    try {
+      body = JSON.parse(text) as typeof body
+    } catch {
+      return [400, { refused: 'the request is not a short JSON one' }]
+    }
+    if (typeof body?.token !== 'string' || !same(body.token, token)) return [403, { refused: 'this page was started again since it was read: save once more' }]
+    const { ref, label } = body
+    if (typeof ref !== 'string' || typeof label !== 'string') return [400, { refused: 'a ref and a label are texts' }]
+    if (!view.accounts()?.some((account) => account.ref === ref)) return [422, { refused: 'that is no Account of System' }]
+    try {
+      writeLabel(names, ref, label)
+    } catch (error) {
+      return [422, { refused: (error as Error).message }]
+    }
+    return [200, label === '' ? {} : { label: label.trim() }]
+  }
+  return server
 }

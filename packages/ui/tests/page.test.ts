@@ -15,7 +15,7 @@ const made = (statusChange?: (answer: any) => void, change: Partial<Answers> = {
   view({ status: { result: status(statusChange) }, host: { result: hostStatus() }, workers: { result: workerList() }, research: { result: researchList() }, works: { result: workList() }, shown: [], ...change })
 
 /** Open the page on `shown` at the time of the answers; `at` goes to another of its views and gives its HTML. */
-async function page(shown: unknown) {
+async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> } } = {}) {
   const element = () => ({ innerHTML: '', textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {}, querySelector: (_selector: string): object | null => null })
   const elements = new Map<string, ReturnType<typeof element>>()
   const byId = (id: string) => elements.get(id) ?? elements.set(id, element()).get(id)!
@@ -24,7 +24,18 @@ async function page(shown: unknown) {
   const context = createContext({
     location, CSS: { escape: (s: string) => s }, document: { getElementById: byId, querySelector: (selector: string) => (selector === 'main' ? byId('main') : null), querySelectorAll: () => [], activeElement: null, title: '', visibilityState: 'visible' },
     addEventListener: (name: string, listener: (event?: object) => void) => listeners.set(name, listener),
-    fetch: async () => ({ ok: true, json: async () => JSON.parse(JSON.stringify(shown)) }),
+    // An answer to GET holds what there was when it was asked for.
+    fetch: async (url: string, options?: { method?: string; body?: string }) => {
+      if (options?.method !== 'POST') {
+        const then = JSON.stringify(shown)
+        await gate.held
+        return { ok: true, json: async () => JSON.parse(then) }
+      }
+      assert.equal(url, 'label')
+      const answer = await label(JSON.parse(options.body!))
+      return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
+    },
+    localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value) },
     setInterval: () => {}, scrollTo: () => {},
   })
   runInContext(`Date = class extends Date { constructor(...a) { super(...(a.length ? a : ['${AT}'])) } }`, context)
@@ -38,7 +49,7 @@ async function page(shown: unknown) {
   }
   /** Press the button that carries `dataset`, and give the HTML of the dialog. */
   const press = (dataset: Record<string, string>) => {
-    Object.assign(byId('dlg'), { open: false, showModal() {}, querySelector: () => ({ focus() {} }) })
+    Object.assign(byId('dlg'), { showModal() { Object.assign(this, { open: true }) }, close() { Object.assign(this, { open: false }) }, querySelector: () => ({ focus() {} }) })
     listeners.get('click')!({ target: { closest: (selector: string) => (selector === 'button' ? { dataset } : null) } })
     return byId('dlg').innerHTML
   }
@@ -51,8 +62,10 @@ async function page(shown: unknown) {
     await settled()
     return focused
   }
-  const emit = (name: string, target: object) => listeners.get(name)!({ target })
-  return Object.assign(at, { press, refresh, emit, nav: () => byId('nav').innerHTML })
+  const emit = (name: string, target: object, event: object = {}) => listeners.get(name)!({ target, ...event })
+  const settle = async () => { for (let n = 0; n < 5; n++) await settled() }
+  const chrome = () => ['nav', 'view', 'sync', 'old'].map((id) => byId(id).innerHTML + byId(id).textContent).join(' ') + context.document.title
+  return Object.assign(at, { press, refresh, emit, settle, byId, chrome, nav: () => byId('nav').innerHTML })
 }
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code))).replace(/\s+/g, ' ').trim()
@@ -426,4 +439,136 @@ test('a tag and a summary line wrap a long word, and no style variable stays unu
   assert.match(rule, /overflow-wrap:anywhere/)
   assert.match(/\.sum\{[^}]*\}/.exec(html)![0], /overflow-wrap:anywhere/)
   for (const [, name] of html.matchAll(/(--[\w-]+):/g)) assert.ok(html.includes(`var(${name})`), name)
+})
+
+test('the dialog of an Account has its label to save only where the page may write; a refusal keeps what was typed', async () => {
+  assert.doesNotMatch((await page(made())).press({ acc: 'codex/1' }), /<input|data-save/)
+
+  const sent: object[] = []
+  const answers = [{ status: 422, body: { refused: 'label is over 40 characters' } }, { status: 200, body: { label: 'Day <work>' } }, { status: 200, body: {} }]
+  const gate: { held?: Promise<never> } = {}
+  const shown = { ...made(undefined, names({ 'codex/1': { label: 'Night "work"' } })), write: 'made-up' }
+  const at = await page(shown, { gate, label: async (body) => (sent.push(body), answers.shift()!) })
+  // No later read is answered: what the page shows of a save does not wait for one.
+  gate.held = new Promise<never>(() => {})
+  at('#accounts')
+  const dialog = at.press({ acc: 'codex/1' })
+  assert.match(dialog, /<label for="label">Label<\/label> ?<input id="label"[^>]* value="Night &#34;work&#34;"/)
+  assert.match(dialog, /<button data-save="codex\/1">Save<\/button>/)
+
+  const typed = Object.assign(at.byId('label'), { value: 'x'.repeat(41) })
+  at.byId('dlg').innerHTML = 'as typed'
+  at.press({ save: 'codex/1' })
+  await at.settle()
+  assert.equal(at.byId('said').textContent, 'Not saved: label is over 40 characters.')
+  assert.equal(at.byId('dlg').innerHTML, 'as typed')
+  assert.equal(typed.value, 'x'.repeat(41))
+  assert.deepEqual(sent, [{ token: 'made-up', ref: 'codex/1', label: 'x'.repeat(41) }])
+
+  // Enter saves too.
+  typed.value = 'Day <work>'
+  at.emit('keydown', { id: 'label', dataset: { ref: 'codex/1' } }, { key: 'Enter' })
+  await at.settle()
+  assert.match(text(at.byId('dlg').innerHTML), /^Day <work> codex\/1 /)
+  assert.match(text(at.byId('view').innerHTML), /Day <work> Manage codex\/1/)
+
+  typed.value = ''
+  at.press({ save: 'codex/1' })
+  await at.settle()
+  assert.match(text(at.byId('dlg').innerHTML), /^codex\/1 /)
+  assert.doesNotMatch(text(at.byId('view').innerHTML), /Day <work>/)
+})
+
+test('after a save, a read asked before it changes nothing; after a restart of the page, the next save has the new token', async () => {
+  const shown = { ...made(undefined, names({ 'codex/1': { label: 'Old' } })), write: 'first' }
+  const sent: string[] = []
+  const gate: { held?: Promise<unknown> } = {}
+  const at = await page(shown, { gate, label: async ({ token }) => {
+    sent.push(token)
+    if (token !== shown.write) return { status: 403, body: { refused: 'this page was started again' } }
+    shown.labels = { 'codex/1': 'New' }
+    return { status: 200, body: { label: 'New' } }
+  } })
+  at('#accounts')
+  at.press({ acc: 'codex/1' })
+  Object.assign(at.byId('label'), { value: 'New' })
+  let answer = () => {}
+  gate.held = new Promise<void>((resolve) => (answer = resolve))
+  at.press({ now: '1' })
+  shown.write = 'second'
+  at.press({ save: 'codex/1' })
+  await at.settle()
+  assert.equal(at.byId('said').textContent, 'Not saved: this page was started again.')
+  answer()
+  await at.settle()
+
+  gate.held = new Promise<void>((resolve) => (answer = resolve))
+  at.press({ now: '1' })
+  gate.held = undefined
+  at.press({ save: 'codex/1' })
+  await at.settle()
+  answer()
+  await at.settle()
+  assert.deepEqual(sent, ['first', 'second'])
+  assert.match(text(at.byId('view').innerHTML), /New Manage codex\/1/)
+})
+
+test('with Hide emails on, no email is in the text of any page or dialog, also after a reload', async () => {
+  const mail = (name: string) => `${name}@example.com`
+  const shown: Answers['shown'] = [[RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['running', 'claude-code/1']]]]) }]]
+  const research = researchList()
+  Object.assign(research.results[0]!, { title: `Ask ${mail('research')}`, conclusion: `By ${mail('answer')}.` })
+  const schedules = hostStatus()
+  schedules.schedules[0]!.trouble = [{ kind: 'failing', since: AT, message: mail('trouble') }]
+  const view = made((answer) => {
+    answer.running.items[0].title = `Mail ${mail('title')}, and <${mail('second')}>`
+    answer.running.items[0].project = mail('project')
+    answer.todo.items = [{ project: mail('project'), list: { items: [{ id: 'a', title: mail('task'), when: 'now', state: 'to do', because: `mailto:${mail('because')}` }], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } }]
+    answer.operator.asked.items = [{ project: mail('project'), text: `- write ${mail('note')}`, omitted: 0 }]
+    // System cuts a long text, also inside an address.
+    answer.ended.failures.items[0].reason = `${mail('reason')} refused cut@example.c…`
+    answer.ended.latest.items[0] = { ...answer.ended.latest.items[0], title: mail('failure'), reason: `${mail('why')}, for "web desk"@example.com` }
+    answer.pullRequests.items[0].open.items[0].title = `Keep pkg@1.2.3 and actions/checkout@v4, not ${mail('pull')}`
+  }, {
+    shown, research: { result: research }, host: { result: schedules },
+    ...names({
+      'claude-code/1': { label: `Of ${mail('label')}`, email: mail('night'), resets: [{ name: mail('reset'), until: '2026-01-15T10:00:00.000Z' }] },
+      // Neither is found by the form of an address: the field and a label that holds one are hidden all the same.
+      'codex/1': { label: '"night desk"@example.com', email: 'at example.com' },
+      'gemini-website/2': { label: 'Web', email: '"web desk"@example.com' },
+    }),
+  })
+  const storage = new Map<string, string>()
+  const everything = (at: Awaited<ReturnType<typeof page>>) => {
+    const seen: string[] = []
+    for (const hash of ['', '#tasks', '#research', '#accounts', '#health', '#project-hidden']) {
+      at(hash)
+      seen.push(at.chrome())
+    }
+    const presses: Record<string, string>[] = [{ acc: 'claude-code/1' }, { acc: 'codex/1' }, { acc: 'gemini-website/2' }, { sch: 'shop-formats' }, { fail: 'w-0000000000000004' }]
+    for (const press of presses) seen.push(at.press(press))
+    const html = seen.join(' ')
+    return `${text(html)} ${(html.match(/(?:value|aria-label)="[^"]*"/g) ?? []).join(' ')}`
+  }
+  const open = await page({ ...view, write: 'made-up' }, { storage })
+  assert.match(open('#accounts'), /<button data-hide="1" role="switch" aria-checked="false">Hide emails<\/button>/)
+  assert.match(everything(open), /night@example\.com/)
+  open('#accounts')
+  open.press({ hide: '1' })
+  assert.match(open('#accounts'), /aria-checked="true">Hide emails/)
+
+  for (const at of [open, await page({ ...view, write: 'made-up' }, { storage })]) {
+    const all = everything(at)
+    assert.doesNotMatch(all, /[\w.]+@example\.com|desk("|&#34;)@|at example\.com|cut@/)
+    assert.match(all, /Keep pkg@1\.2\.3 and actions\/checkout@v4, not hidden/)
+    // The email of an Account, a label that holds one and a title all read "hidden".
+    assert.match(text(at('#accounts')), /hidden Manage claude-code\/1, hidden /)
+    assert.match(text(at('#accounts')), /Web Manage gemini-website\/2, hidden /)
+    // A label that holds an email has no field: saving it as shown would write "hidden" or nothing.
+    assert.doesNotMatch(at.press({ acc: 'claude-code/1' }), /<input|data-save/)
+    assert.match(at.press({ acc: 'gemini-website/2' }), /<input id="label"[^>]* value="Web"/)
+  }
+  open('#accounts')
+  open.press({ hide: '1' })
+  assert.match(text(open('#accounts')), /night@example\.com/)
 })
