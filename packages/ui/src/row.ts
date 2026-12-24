@@ -37,6 +37,8 @@ const GUARD = join(import.meta.dirname, '..', 'bin', 'guard.ts')
 const PAUSE_MS = 10_000
 /** A page that has not ended this long after SIGTERM is killed. */
 const KILL_MS = 2_000
+/** A reason that changed is said at most once in this long: it can differ each time, by a time or an ID in it. */
+const QUIET_MS = 5 * 60_000
 /** A command of `serve` that runs this long is said to serve. */
 const STEADY_MS = 2_000
 /** How much of what a process says of its end is kept, and how much of it is said. */
@@ -107,6 +109,12 @@ function tail(child: ChildProcess, streams: ('stdout' | 'stderr')[]): () => stri
   return () => text.trim().replace(/\s*\n\s*/g, ' | ')
 }
 
+/** The last reason said of a process, and when; no reason after it ran. */
+interface Told {
+  reason?: string
+  at?: number
+}
+
 /** One start of a process that is kept running. */
 interface Run {
   child: ChildProcess
@@ -118,9 +126,10 @@ interface Run {
 
 /**
  * Keeps a process of `run` running until the returned function is called, which ends it and settles when it is gone.
- * `told` is the last reason said, so that one that stays, such as a taken port, is said once and not every ten seconds.
+ * `told` is the last reason said and when, so that one that stays, such as a taken port, is said once and not every ten
+ * seconds.
  */
-function keep(trouble: string, told: { reason?: string }, run: () => Run): () => Promise<void> {
+function keep(trouble: string, told: Told, run: () => Run): () => Promise<void> {
   let current: Run | undefined
   let ended: Promise<void> | undefined
   let again: NodeJS.Timeout | undefined
@@ -128,8 +137,11 @@ function keep(trouble: string, told: { reason?: string }, run: () => Run): () =>
 
   const later = (reason: string) => {
     if (stopped) return
-    if (reason !== told.reason) say(`${trouble}, and is started again every ${PAUSE_MS / 1000} s: ${reason}`)
-    told.reason = reason
+    if (told.reason === undefined || (reason !== told.reason && performance.now() - told.at! >= QUIET_MS)) {
+      say(`${trouble}, and is started again every ${PAUSE_MS / 1000} s: ${reason}`)
+      told.reason = reason
+      told.at = performance.now()
+    }
     again = setTimeout(start, PAUSE_MS)
   }
 
@@ -171,7 +183,7 @@ function keep(trouble: string, told: { reason?: string }, run: () => Run): () =>
  * Runs `tailscale serve` in the foreground for the page on `port`: its config is then of that command, and goes when the
  * command ends, however it ends. The command and its guard are a process group of their own, killed as one.
  */
-function serveRun({ https, command }: NonNullable<Config['serve']>, allow: string, port: number, told: { reason?: string }): Run {
+function serveRun({ https, command }: NonNullable<Config['serve']>, allow: string, port: number, told: Told): Run {
   const { HOME, PATH } = process.env
   const child = spawn(process.execPath, [GUARD, ...command, 'serve', `--https=${https}`, `http://127.0.0.1:${port}`], { env: { ...(HOME === undefined ? {} : { HOME }), ...(PATH === undefined ? {} : { PATH }) }, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
   const end = () => {
@@ -204,8 +216,8 @@ function serveRun({ https, command }: NonNullable<Config['serve']>, allow: strin
 
 /** Keeps one page running, and with `serve` its command, until the returned function is called, which ends both. */
 function keepPage({ port, allow, names, serve }: Config): () => Promise<void> {
-  const told: { reason?: string } = {}
-  const toldServe: { reason?: string } = {}
+  const told: Told = {}
+  const toldServe: Told = {}
   let stopServing: (() => Promise<void>) | undefined
 
   return keep('the page does not run', told, () => {
@@ -214,20 +226,39 @@ function keepPage({ port, allow, names, serve }: Config): () => Promise<void> {
     // channel closes however this process ends, and the page ends with it. A group of its own keeps from it a signal to
     // the Host's group, such as Ctrl-C: the Host ends the page itself.
     const child = spawn(process.execPath, [UI, '--port', String(port ?? 0), '--names', names], { env: { SYSTEM_HOME: hostHome(), SYSTEM_UI_ALLOW: allow }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true })
+    let ending = false
     return {
       child,
       watch() {
-        child.stdout!.once('data', (line: Buffer) => {
-          const at = Number(/:(\d+)\//.exec(line.toString())![1])
+        const errors = tail(child, ['stderr'])
+        let text = ''
+        let wrong: string | undefined
+        const read = (more: string) => {
+          text += more
+          const newline = text.indexOf('\n')
+          if (newline < 0 && text.length <= MOST_KEPT) return
+          child.stdout!.off('data', read)
+          // A line that is read late starts nothing: the row ends this page, or it is gone and its port is anybody's.
+          if (ending || child.exitCode !== null || child.signalCode !== null) return
+          const port = /^ui: http:\/\/127\.0\.0\.1:(\d+)\/$/.exec(text.slice(0, Math.max(newline, 0)))?.[1]
+          if (port === undefined) {
+            // The line is not repeated: what it holds is not known.
+            wrong = 'its first line is not its address'
+            child.kill('SIGKILL')
+            return
+          }
+          const at = Number(port)
           told.reason = undefined
           say(`the page runs at http://127.0.0.1:${at}/, process ${child.pid}`)
           if (serve) stopServing = keep('the address is not served', toldServe, () => serveRun(serve, allow, at, toldServe))
-        })
+        }
+        child.stdout!.setEncoding('utf8').on('data', read)
         // The page is gone, so its command goes at once: another user could take the port.
         child.once('close', () => void stopServing?.())
-        return tail(child, ['stderr'])
+        return () => wrong ?? errors()
       },
       end() {
+        ending = true
         // The command first, so that the address is never served while nothing of ours listens.
         void stopServing?.()
         child.kill('SIGTERM')

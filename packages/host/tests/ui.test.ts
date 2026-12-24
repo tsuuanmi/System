@@ -57,7 +57,6 @@ async function freePort(): Promise<number> {
   await close(server)
   return port
 }
-const isFree = (port: number) => listen(port).then((server) => close(server).then(() => true), () => false)
 const lives = (pid: number) => {
   try {
     // A process that ended and was not yet waited for is gone too.
@@ -96,15 +95,14 @@ test('the row runs the page beside the Host and ends it with the Host, also a ki
   }
 
   assert.equal(await host.kill('SIGTERM'), 0)
+  // A process that is gone listens on nothing; who has the port by now is not asked, since any program may take it.
   assert.equal(lives(pid), false, 'the Host waited for the end of the page')
-  assert.equal(await isFree(port), true)
 
   writeFileSync(names, '{"claude-code/1": {"label": "Night work"}}')
   const killed = await serve(t, env)
   const left = await until('the page runs', () => killed.pages()[0])
   await killed.kill('SIGKILL')
   await until('the page of a killed Host ends', () => !lives(left))
-  assert.equal(await isFree(port), true)
   assert.match(readFileSync(names, 'utf8'), /Night work/, 'a names file that is there is left as it is')
 })
 
@@ -166,24 +164,27 @@ test('a wrong config of the row is refused with a reason, at the boot and by the
   settings({ port: other, allow: LOGIN, names: 'elsewhere/names.json' })
   await until('the new page runs', () => host.pages()[1])
   assert.equal((await get(other, '/')).status, 200)
-  assert.equal(await isFree(port), true)
+  assert.equal(lives(host.pages()[0]!), false, 'the page of the config before is gone')
   assert.equal(existsSync(join(home, 'elsewhere', 'names.json')), true)
 
   settings()
-  await until('the page ends', () => isFree(other))
+  await until('the page ends', () => !lives(host.pages()[1]!))
   assert.equal(await host.kill('SIGTERM'), 0)
 })
 
 const STAND_IN = resolve(import.meta.dirname, '..', '..', 'ui', 'tests', 'support', 'tailscale.ts')
 
-/** The setting `serve` with the stand-in for `tailscale`, and the starts of it. */
+/**
+ * The setting `serve` with the stand-in for `tailscale`, and the starts of it. The command is a wrapper that does not
+ * `exec` the stand-in, so the stand-in is a child of the program the row runs.
+ */
 function standIn(t: TestContext, home: string) {
   const record = join(home, 'starts')
   const starts = () => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { pid: number; args: string[]; listens: boolean }) : [])
   t.after(() => {
     for (const { pid } of starts()) if (lives(pid)) process.kill(pid, 'SIGKILL')
   })
-  return { starts, serve: { https: 8443, command: [process.execPath, STAND_IN, record, 'stubborn'] } }
+  return { starts, serve: { https: 8443, command: ['sh', '-c', '"$0" "$@"; exit $?', process.execPath, STAND_IN, record, 'stubborn'] } }
 }
 
 test('the command of serve runs while the page listens, and none stays after the page, the Host or both are killed, after a stop and after a change that takes serve away', { timeout: 120_000 }, async (t) => {

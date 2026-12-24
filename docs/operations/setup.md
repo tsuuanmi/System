@@ -1426,7 +1426,13 @@ runs as your own user without root, see to these before you add the setting:
   directly, with a login of its choosing, the page's port among them. Your tailnet's access rules
   narrow which devices can.
 
-**Turn it on.** On the Host's machine, add to `~/.system/cordis.patch.yml`:
+**Turn it on.** First, on the Host's machine, run `tailscale serve status`, with the `--socket`
+you use if any, and turn off each entry that points at the page, such as one to
+`http://127.0.0.1:8787` that you made with `--bg`: `tailscale serve --https=<its port> off`.
+Once nothing of yours listens on that port, another user of the machine can, and is then handed
+your requests with your login.
+
+Then add to `~/.system/cordis.patch.yml`:
 
 ```yaml
 - id: ui
@@ -1448,7 +1454,9 @@ no administrator and opens no port of the machine to its network. Never use `tai
 
 **See that it is on.** The Host's log says `ui: the page runs at …`, then
 `ui: the address is served on port 8443 …` with what `tailscale serve` printed, which holds the
-address. Open it from a device signed in with that login. `ui: … is not served` or
+address. Open it from a device signed in with that login. The second line is also written for a
+command that still runs and serves nothing yet, such as one that waits for something: when the
+address does not open, read what the command printed, at the end of that line. `ui: … is not served` or
 `… does not run` gives the reason; a port of the address that something else serves, also one an
 earlier `--bg` left, is such a reason: `tailscale serve --https=8443 off`, with the `--socket` you
 use if any, frees it.
@@ -1457,7 +1465,10 @@ To put labels and emails on Accounts, edit `~/.system/ui/names.json`
 ([format](../../packages/ui/README.md#names-of-accounts)).
 
 **Turn it off.** Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
-and the address with it.
+and the address with it. When they were the only ones, delete the file or leave `[]` in it: an
+empty file is refused, so the page and its address stay, and the next start of the Host fails.
+The address is gone when `pgrep -u "$(id -u)" -f 'serve --https=8443'` prints nothing, `tailscale serve status`
+lists nothing for the port and the address no longer opens.
 
 **With a proxy of your own.** Without `serve`, give the row `port` and `allow` and run the proxy
 yourself, such as `tailscale serve --bg --https=8443 http://127.0.0.1:8787`. It must send a `Host`
@@ -1470,8 +1481,10 @@ machine can, and is then handed your requests with your login and shows their pa
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
 
-Before going back to a release whose `ui` row has no `serve`, take `serve` out of
-`cordis.patch.yml`: that release refuses the setting. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
+A release from before the `ui` row runs no page, and only prints `patch: entry "ui" not found`
+for its entry, which can stay. Before going back to one while you use
+[a proxy of your own](#open-the-dashboard) for the page, turn the address off
+(`tailscale serve --https=8443 off`): nothing of yours listens on its port afterwards. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
 ```sh
 # Once no Work runs, to the head of origin/main; a backup that fails starts no update:

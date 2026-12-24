@@ -43,7 +43,9 @@ it is.
 The Host is ready whether or not the page runs. A page that ends by itself, a port that is taken
 among the causes, or that cannot be started, is started again after 10 seconds. That it does not
 run is said in the Host's log (`ui: the page does not run, …`), once while the reason stays the
-same, and `ui: the page runs at …` when it does; `host.status` does not say it. When the row is
+same, and a reason that changed, such as one with a time or an ID in it, at most once in 5 minutes;
+`ui: the page runs at …` is said when it does, and `host.status` does not say either. A page whose
+first line is not its address is killed and counts as one that did not start. When the row is
 disposed or the Host stops, the page gets SIGTERM, then SIGKILL after 2 seconds, and the Host waits
 for its end. A page whose Host was killed ends by itself.
 
@@ -57,11 +59,14 @@ listens on the port after the page is not reached through it. It takes no port o
 address that something else serves, and ends with an error instead.
 
 The command is ended with SIGKILL as soon as the Host sees the page end, in any way, and before the page when
-the row is disposed or changed. A small process between the Host and the command ends it when the
-Host itself is killed, also when the page is killed with it; only a kill of that process and the
-Host together leaves the command. A command that ends by itself, or a
+the row is disposed or changed. A small process between the Host and the command leads a process
+group of its own, and what ends the command ends the whole group, so also a `tailscale` that a
+wrapper script runs without `exec`. That process does so when the Host itself is killed, also when
+the page is killed with it. Two things leave the command: a kill of that process and the Host
+together, and a program that leaves the group by itself, such as with `setsid`, which nothing of
+the row ends. A command that ends by itself, or a
 program that is not there, leaves the page running: it is started again after 10 seconds, and the
-log says `ui: the address is not served, …` once while the reason stays the same, with the login
+log says `ui: the address is not served, …` as often as it says that of the page, with the login
 and every email left out. One that still runs after 2 seconds is logged as
 `ui: the address is served on port …`, followed by what it printed: read it, since a command that
 waits for something, and serves nothing yet, is logged so too. Its environment is `HOME` and
