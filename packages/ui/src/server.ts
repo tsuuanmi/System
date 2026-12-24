@@ -1,15 +1,19 @@
 /**
  * The server of the dashboard: the page and the view it shows. It has no route that changes System, and keeps the last
- * good view in memory. Its one write is the label of an Account in the operator's names file, which it takes only on a
- * Unix socket, with a login to allow and that file. The command starts no socket without a login to allow.
+ * good view in memory. Its one write is the label of an Account in the operator's names file, which it takes only with
+ * that file, a login to allow, and a Unix socket or, on Linux, a port: with a login to allow, a port there answers only
+ * connections of the page's own user. The command starts no socket without a login to allow.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
+import type { Socket } from 'node:net'
 import { join } from 'node:path'
 import { readNames, writeLabel } from './names.ts'
+import { ownConnections } from './peer.ts'
 import { read, type Session } from './read.ts'
 import type { View } from './view.ts'
+import { readWorks } from './read.ts'
 
 export interface Options {
   /** A new route to the Host, for one read. */
@@ -20,12 +24,17 @@ export interface Options {
   names?: string
   now?: () => number
   readMs?: number
+  /** The system the page runs on, and the file that names the user of a connection; for tests. */
+  platform?: NodeJS.Platform
+  table?: string
 }
 
-/** A view older than this is read again when it is asked for. */
-const STALE_MS = 5 * 60_000
+/** A view this old is read again when it is asked for. Under the 5 minutes after which the page asks again, so that a view that one ask read is read again by the next. */
+const STALE_MS = 4.5 * 60_000
 /** No read begins sooner than this after the one before began. */
 const FLOOR_MS = 15_000
+/** The most Works of a task one answer holds. */
+const WORKS = 10
 /** A write is a ref, a label and a token. */
 const MOST_BODY = 4096
 
@@ -37,8 +46,10 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   let reading: Promise<void> | undefined
   const view = async (refresh: boolean): Promise<Partial<View> & { error?: string }> => {
     const at = now()
-    const wanted = refresh || !good || at - good.began >= STALE_MS
-    if (!reading && wanted && (began === undefined || at - began >= FLOOR_MS)) {
+    // A time before that of the last read says that the clock was set back: how long ago it was is not known.
+    const past = (since: number, ms: number) => at < since || at - since >= ms
+    const wanted = refresh || !good || past(good.began, STALE_MS)
+    if (!reading && wanted && (began === undefined || past(began, FLOOR_MS))) {
       began = at
       reading = read(open(), readMs, names)
         .then((view) => { good = { view, began: at }; error = undefined }, (failure: Error) => { error = failure.message })
@@ -47,8 +58,32 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     await reading
     return { ...good?.view, ...(error === undefined ? {} : { error }) }
   }
+  const details = new Map<string, ReturnType<typeof readWorks>>()
+  /**
+   * The Works of a task that the last good view lists, at most `WORKS` of them from the one at `from`; none for any other
+   * query. Presses that ask for the same Works while they are read share that read.
+   */
+  const item = async (query: string | undefined) => {
+    const params = new URLSearchParams(query)
+    const from = params.get('from') ?? '0'
+    if ([...params.keys()].some((key) => !['project', 'item', 'from'].includes(key)) || !/^\d{1,6}$/.test(from)) return
+    if (!good) await view(false)
+    // Without a view it is not known whether the task is listed.
+    if (!good) return { failed: error ?? 'System was not read' }
+    const task = good?.view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
+    if (!task) return
+    const some = (task.works ?? []).slice(Number(from), Number(from) + WORKS)
+    const key = some.map(({ id }) => id).join()
+    let shown = details.get(key)
+    if (!shown && some.length) details.set(key, (shown = readWorks(open(), some, good.view.worksNext, readMs, good.view.unconfirmed).finally(() => details.delete(key))))
+    try {
+      return { works: (await shown) ?? [] }
+    } catch (failure) {
+      return { failed: (failure as Error).message }
+    }
+  }
   /** The Accounts of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts })
+  return Object.assign(view, { accounts: () => good?.view.accounts, item })
 }
 
 /**
@@ -90,15 +125,20 @@ function policyOf(page: string): string {
   return `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 }
 
+/** A name of this machine by itself, and one that a tailnet gives. */
+const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
+const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
+
 /**
- * Whether a request is answered. With a login, `tailscale serve` must have named it. Without one, which is on a port
- * alone, the request must name this machine, so that a website whose name resolves here reads nothing, and must not carry
- * a login.
+ * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
+ * name this machine or one of a tailnet, so that a website whose name resolves here reads nothing; without a login to
+ * allow, which is on a port alone, it must name this machine and carry no login.
  */
-function allowed({ headers }: IncomingMessage, allow: string | undefined): boolean {
+function allowed({ headers }: IncomingMessage, allow: string | undefined, onPort: boolean): boolean {
   const login = headers['tailscale-user-login']
-  if (allow !== undefined) return login === allow
-  return login === undefined && /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(headers.host ?? '')
+  const host = headers.host ?? ''
+  if (allow !== undefined) return login === allow && (!onPort || HERE.test(host) || TAILNET.test(host))
+  return login === undefined && HERE.test(host)
 }
 
 export function createUi(options: Options): Server {
@@ -107,16 +147,18 @@ export function createUi(options: Options): Server {
   const view = keeper(options)
   /** Given only in the view, so that a write comes from a page that could read it. */
   const token = randomBytes(32).toString('hex')
+  /** On Linux a port with a login to allow answers only connections of this user: any other could send that header. */
+  const guarded = options.allow !== undefined && (options.platform ?? process.platform) === 'linux'
+  /** May this server write: only behind a login that no other user of the machine can send. A socket has a path for address. */
+  const mayWrite = () => options.allow !== undefined && (typeof server.address() === 'string' || guarded)
   const server = createServer(async (request, response) => {
     const send = (status: number, type: string, body: string) => {
       response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
       response.end(body)
     }
-    if (!allowed(request, options.allow)) return send(403, 'text/plain', 'Not allowed.\n')
+    if (!allowed(request, options.allow, typeof server.address() !== 'string')) return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = (request.url ?? '').split('?')
-    // On a port any process could send the login, so there the page writes nothing. A socket has a path for address.
-    const { allow, names } = options
-    const writes = allow !== undefined && typeof server.address() === 'string' ? names : undefined
+    const writes = mayWrite() ? options.names : undefined
     if (writes !== undefined && request.method === 'POST' && path === '/label') {
       const [status, body] = await save(request, writes)
       return send(status, 'application/json', JSON.stringify(body))
@@ -126,6 +168,10 @@ export function createUi(options: Options): Server {
     if (path === '/view.json') {
       const answer = await view(query === 'refresh')
       return send(200, 'application/json', JSON.stringify(writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }))
+    }
+    if (path === '/item.json') {
+      const answer = await view.item(query)
+      if (answer) return send(200, 'application/json', JSON.stringify(answer))
     }
     send(404, 'text/plain', 'Not found.\n')
   })
@@ -155,5 +201,22 @@ export function createUi(options: Options): Server {
     }
     return [200, label === '' ? {} : { label: label.trim() }]
   }
+  if (guarded) guard(server, ownConnections(options.table ?? '/proc/net/tcp', process.getuid!()))
   return server
+}
+
+/** Closes a connection to a port that `own` does not answer for, before the server reads anything of it. */
+function guard(server: Server, own: (socket: Socket) => Promise<boolean>): void {
+  const [serve] = server.listeners('connection') as ((socket: Socket) => void)[]
+  server.removeAllListeners('connection')
+  server.on('connection', (socket: Socket) => {
+    if (typeof server.address() === 'string') return serve!.call(server, socket)
+    // Until the server takes it, nothing else hears that the other end is gone.
+    const gone = () => {}
+    socket.on('error', gone)
+    void own(socket).then((yes) => {
+      if (!yes || socket.destroyed) return socket.destroy()
+      serve!.call(server, socket)
+    })
+  })
 }

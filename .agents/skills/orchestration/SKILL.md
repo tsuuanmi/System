@@ -104,7 +104,7 @@ A Worker's report and a passing Check are not acceptance.
 2. Submit a [`review`](../../../docs/operations/work-and-clients.md#ask-for-a-review)
    Work, which another Account carries, and read it.
 3. Break the code yourself only for a new test that no review says it broke, and see
-   the test go red ([`lean`](../lean/SKILL.md), [`verify`](../verify/SKILL.md)).
+   the test go red ([`lean.md`](../test/lean.md), [`verify`](../verify/SKILL.md)).
 4. For what is wrong, wait for every review of the head, then submit one repair Task
    that names the Work and holds every finding to repair.
    A pull request gets at most two repairs of review findings; a join with `dev` or a

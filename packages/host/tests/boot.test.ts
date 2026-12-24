@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -52,6 +52,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
       { id: 'verifiers', name: '@system/verification', state: 'mounted' },
       { id: 'schedule', name: '@system/schedule', state: 'mounted' },
       { id: 'machines', name: '@system/host/machines', state: 'mounted' },
+      { id: 'ui', name: '@system/ui/row', state: 'mounted' },
     ],
   }
   for (const boot of ['first', 'second']) {
@@ -65,7 +66,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
 })
 
 test('a Host home that is open to others is closed and said once, a private one gives no line, and one of another user is refused', (t) => {
-  const real = scratch(t)
+  const real = realpathSync(scratch(t))
   const link = join(scratch(t), 'link')
   symlinkSync(real, link)
   for (const mode of [0o755, 0o775, 0o710]) {
@@ -212,7 +213,7 @@ function overrides(home: string, text: string): string {
   return file
 }
 
-test('a row that cannot mount makes the Host not ready: check names the row and exits 1', (t) => {
+test('a row that cannot mount makes the Host not ready: check names the row and exits 1, and serve does not serve', (t) => {
   const home = scratch(t)
   // The row waits for a service that no row provides, so it never mounts.
   overrides(home, "- insert:\n    - id: waiting\n      name: '@deepseek-ai/dsh-attachment-local'\n      inject: [serviceNobodyProvides]\n")
@@ -221,6 +222,9 @@ test('a row that cannot mount makes the Host not ready: check names the row and 
   const report = JSON.parse(run.stdout) as { ready: boolean; rows: { id: string; state: string }[] }
   assert.equal(report.ready, false)
   assert.deepEqual(report.rows.filter((row) => row.state === 'not mounted').map((row) => row.id), ['waiting'])
+  const served = host(['serve'], { SYSTEM_HOME: home })
+  assert.deepEqual([served.status, served.stdout], [1, ''], served.stderr)
+  assert.match(served.stderr, /not ready, so it does not serve: .*"waiting"/)
 })
 
 test("the operator's overrides in the Host home are applied and left as written", (t) => {

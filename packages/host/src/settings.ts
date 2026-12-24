@@ -1,4 +1,4 @@
-/** Follow the settings file: apply the config of the Schedule row and of the Worker rows, and check that of the `machines` row, which is read at each call, and of each of these rows that waits for a restart; all other rows retain their boot settings. */
+/** Follow the settings file: apply the config of the Schedule row, of the `ui` row and of the Worker rows, and check that of the `machines` row, which is read at each call, and of each of these rows that waits for a restart; all other rows retain their boot settings. */
 import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
@@ -8,6 +8,7 @@ import { loadOptionalPatches, reconcileProfilePatches, renderConfigDump } from '
 import { parse } from 'yaml'
 import type { Result } from '@system/api'
 import type {} from '@system/schedule'
+import type { Dashboard } from '@system/ui/row'
 import type { Worker } from '@system/work'
 import { machinesConfig } from './machines.ts'
 
@@ -34,7 +35,9 @@ export function composition(profile: string, patches: Patches, warn?: (line: str
 
 /** A row whose plugin registers the Workers of its Accounts and exports `rowWorkers`, which refuses a config without registering any. */
 const isWorkerRow = (row: Row) => /^@system\/(runtime|website)\//.test(String(row.name))
-const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || row.id === 'machines' || isWorkerRow(row))
+/** The dashboard's row exports `rowConfig`, which refuses a config that does not fit. */
+const isDashboardRow = (row: Row) => row.name === '@system/ui/row'
+const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || row.id === 'machines' || isDashboardRow(row) || isWorkerRow(row))
 /** What an error says, with every email left out: a refusal can repeat a key or a value of the file, and every client reads the reason. */
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/[^\s"`/:,;<>()]+@[^\s"'`/:,;<>()]+/g, '<email>')
 
@@ -108,6 +111,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     const config = interpolate(ctx, row.config)
     if (row.name === '@system/host/machines') machinesConfig(config)
     else if (row.name === '@system/schedule') (await import(row.name) as typeof import('@system/schedule')).validateSchedules(config)
+    else if (isDashboardRow(row)) (await import(String(row.name)) as { rowConfig(config: unknown): unknown }).rowConfig(config)
     else if (isWorkerRow(row)) (await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }).rowWorkers(ctx, config)
   }
 
@@ -115,6 +119,14 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     await check(row)
     // A call of a machine reads the file itself.
     if (row.id === 'machines') return
+    if (isDashboardRow(row)) {
+      try {
+        return await reconcileRow(row.id, row.config)
+      } finally {
+        // The row that is mounted again, with the new config or with the one put back, has started nothing.
+        ;(ctx.get('dashboard') as Dashboard | undefined)?.start()
+      }
+    }
     if (isWorkerRow(row)) return ctx.work.replaceWorkers(() => reconcileRow(row.id, row.config))
     await ctx.schedule.stop()
     try {

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test, type TestContext } from 'node:test'
@@ -25,6 +25,7 @@ const standIn = (change: Partial<Handlers> = {}) => ({
   'worker.list': () => workerList(),
   'research.list': () => researchList(),
   'work.list': () => workList(),
+  'todo.list': ({ project }: { project: string }) => ({ project, items: (status().todo.items.find((one) => one.project === project)?.list?.items ?? []).map((item) => ({ ...item, works: [], pulls: [] })) }),
   'work.show': ({ work }: { work: string }) => workShow(work, [['implement', 'running', [['running', 'claude-code/1']]]]),
   ...change,
 }) as unknown as Handlers
@@ -90,8 +91,9 @@ test('the command prints its address on 127.0.0.1 and answers the page and the v
   assert.deepEqual(view.running.map((work: any) => [work.id, work.workers]), [[RUNNING, ['claude-code/1']]])
   assert.deepEqual(view.accounts.map((account: any) => account.ref), ['claude-code/1', 'codex/1', 'gemini-website/2'])
 
-  // Bound to every address, it would answer on another address of the loopback too.
-  await assert.rejects(new Promise((resolve, reject) => connect({ host: '127.0.0.2', port }).on('connect', resolve).on('error', reject)))
+  // Bound to every address, it would answer on another one of this machine too. The loopback of macOS has only the first.
+  const another = process.platform === 'darwin' ? Object.values(networkInterfaces()).flat().find((one) => one?.family === 'IPv4' && !one.internal)?.address : '127.0.0.2'
+  if (another) await assert.rejects(new Promise((resolve, reject) => connect({ host: another, port }).on('connect', resolve).on('error', reject)))
 })
 
 /** A temporary directory with a names file that does not exist yet. */
@@ -148,15 +150,15 @@ test('with a command after --, the view is the one over the socket, read over MC
   const overCommand = await viewOf(port)
   assert.equal(overCommand.error, undefined)
   assert.deepEqual(overCommand, overSocket)
-  assert.deepEqual([...new Set(asked.map(([name]) => name))].sort(), ['host.status', 'research.list', 'status', 'work.list', 'work.show', 'worker.list'])
+  assert.deepEqual([...new Set(asked.map(([name]) => name))].sort(), ['host.status', 'research.list', 'status', 'todo.list', 'work.list', 'work.show', 'worker.list'])
 })
 
-test('a read asks the Host only these six operations, one page of 200 Works and at most 20 running Works', async (t) => {
+test('a read asks the Host only these seven operations, one page of 200 Works and at most 20 running Works', async (t) => {
   const running = Array.from({ length: 25 }, (_, n) => ({ id: ID(n + 1), workflow: 'development', admittedAt: '2026-01-15T08:00:00.000Z' }))
   const { home, asked } = await host(t, { status: () => status((answer) => { answer.running = { items: running, omitted: 0 } }) })
   const view = await viewOf(await server(t, home))
   assert.equal(view.error, undefined)
-  assert.deepEqual(asked.filter(([name]) => name !== 'work.show').map(([name]) => name).sort(), ['host.status', 'research.list', 'status', 'work.list', 'worker.list'])
+  assert.deepEqual(asked.filter(([name]) => name !== 'work.show').map(([name]) => name).sort(), ['host.status', 'research.list', 'status', 'todo.list', 'work.list', 'worker.list'])
   assert.deepEqual(asked.filter(([name]) => name === 'work.show').map(([, params]) => (params as { work: string }).work), running.slice(0, 20).map(({ id }) => id))
   assert.deepEqual(asked.find(([name]) => name === 'work.list')![1], { limit: 200 })
 })
@@ -184,7 +186,7 @@ test('after a good read, a Host that stops answering leaves the last good view w
   assert.deepEqual(Object.keys(never), ['error'])
 })
 
-test('two refreshes within 15 seconds make one read, a view older than 5 minutes is read again, and requests during a read share it', async (t) => {
+test('two refreshes within 15 seconds make one read, a view 4.5 minutes old is read again, and requests during a read share it', async (t) => {
   const stand = await host(t)
   let clock = 1_000_000
   const port = await server(t, stand.home, { now: () => clock })
@@ -197,9 +199,9 @@ test('two refreshes within 15 seconds make one read, a view older than 5 minutes
   clock += 1_000
   await viewOf(port, '?refresh')
   assert.equal(stand.reads(), 2)
-  clock += 299_000
+  clock += 269_000
   await viewOf(port)
-  assert.equal(stand.reads(), 2, 'a view younger than 5 minutes is given as it is')
+  assert.equal(stand.reads(), 2, 'a view younger than 4.5 minutes is given as it is')
   clock += 1_000
   await viewOf(port)
   assert.equal(stand.reads(), 3)
@@ -258,6 +260,10 @@ test('with --allow, only a request with that login is answered, on every path', 
   const headers = { 'Tailscale-User-Login': 'a@example.com', Host: 'machine.example.ts.net' }
   assert.equal((await ask(port, '/', headers)).status, 200)
   assert.equal((await ask(port, '/view.json', headers)).status, 200)
+  // A website whose name resolves here reads nothing, also when it knows the login.
+  const as = (Host: string) => ask(port, '/view.json', { ...headers, Host })
+  for (const name of ['localhost', `127.0.0.1:${port}`, 'Machine.Example.TS.NET:8443']) assert.equal((await as(name)).status, 200, name)
+  for (const name of ['example.com', 'ts.net', 'machine.example.ts.net.example.com', 'examplets.net', 'localhost.example.com']) assert.equal((await as(name)).status, 403, name)
 })
 
 test('without --allow, a request that names another host or carries a login is refused', async (t) => {
@@ -283,4 +289,202 @@ test('every answer allows only the page\'s own script and style and requests to 
   const answers = [page, await ask(port, '/view.json'), await ask(port, '/nothing'), await ask(port, '/', { Host: 'example.com' }), await ask(port, '/view.json', {}, 'POST')]
   assert.deepEqual(answers.map((one) => one.status), [200, 200, 404, 403, 405])
   for (const { headers } of answers) assert.deepEqual([headers['content-security-policy'], headers['cache-control']], [policy, 'no-store'])
+})
+
+const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', works: [] as object[], pulls: [], ...more })
+/** A Host whose Project "shop" lists an item "many" of 23 Works, over two pages of the list. */
+const listing = (change: Partial<Handlers> = {}): Partial<Handlers> => ({
+  status: () => status((answer) => { answer.running.items = []; answer.todo.items = [{ project: 'shop', list: { items: [], omitted: 2, omittedNotDone: 2, doneEarlier: 0 } }] }),
+  'todo.list': (({ after }: { after?: string }) => after === undefined
+    ? { project: 'shop', items: [item('many', { works: Array.from({ length: 23 }, (_, n) => ({ id: ID(100 - n), workflow: 'development', status: 'succeeded' })) })], next: 'many', doneEarlier: 1 }
+    : { project: 'shop', items: [item('last')], doneEarlier: 0 }) as never,
+  'work.list': (({ after }: { after?: string }) => after === undefined
+    ? { works: [{ id: ID(100), status: 'succeeded', title: 'Newest', admittedAt: '2026-01-15T08:00:00.000Z' }], next: ID(100) }
+    : { works: [{ id: ID(99), status: 'succeeded', title: 'On the second page', admittedAt: '2026-01-15T08:00:00.000Z' }] }) as never,
+  ...change,
+})
+
+test('a read asks todo.list for each Project with a list, all its pages; with a Host that does not know it, the view has what status gives', async (t) => {
+  const stand = await host(t, listing())
+  const view = await viewOf(await server(t, stand.home))
+  assert.deepEqual(view.tasks.map((one: any) => one.id), ['many', 'last'])
+  assert.deepEqual([view.tasksLeft, view.doneEarlier], [{}, { shop: 1 }])
+  assert.deepEqual(stand.asked.filter(([name]) => name === 'todo.list').map(([, params]) => [(params as any).project, (params as any).after]), [['shop', undefined], ['shop', 'many']])
+  const older = await host(t, listing({ 'todo.list': () => { throw new ApiError('invalid_params', 'unknown operation todo.list') } }))
+  const left = await viewOf(await server(t, older.home))
+  assert.deepEqual([left.tasks, left.tasksLeft], [[], { shop: 2 }])
+  // A Host whose pages never end does not hold the read for ever.
+  let page = 0
+  const endless = await host(t, listing({ 'todo.list': (() => ({ project: 'shop', items: [], next: `n${++page}` })) as never }))
+  const stopped = await viewOf(await server(t, endless.home))
+  assert.deepEqual([page, stopped.tasksLeft, stopped.unknown.includes('todo.list shop: it has over 100 pages')], [100, { shop: 2 }, true])
+})
+
+const itemOf = (port: number, query: string, headers: OutgoingHttpHeaders = {}, method = 'GET') => ask(port, `/item.json?${query}`, headers, method)
+
+test('the route of a task asks for at most 10 of its Works at a time, the newest first, with their titles', async (t) => {
+  const stand = await host(t, listing())
+  const port = await server(t, stand.home)
+  const shows = () => stand.asked.filter(([name]) => name === 'work.show').map(([, params]) => (params as { work: string }).work)
+  await viewOf(port)
+  stand.asked.length = 0
+  const first = JSON.parse((await itemOf(port, 'project=shop&item=many')).body)
+  assert.deepEqual(shows().sort(), Array.from({ length: 10 }, (_, n) => ID(91 + n)))
+  assert.deepEqual([first.works.length, first.works[0].id, first.works[0].title, first.works[1].title], [10, ID(100), 'Newest', 'On the second page'])
+  stand.asked.length = 0
+  const last = JSON.parse((await itemOf(port, 'project=shop&item=many&from=20')).body)
+  assert.deepEqual([last.works.map((one: any) => one.id), shows().length], [[ID(80), ID(79), ID(78)], 3])
+  // What `status` did not confirm stopped at the read of the view is so in the dialog too.
+  const unstopped = await host(t, listing({
+    status: () => status((answer) => { answer.host.unconfirmed.items = ['implement-0']; answer.todo.items = [{ project: 'shop', list: { items: [], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } }] }),
+    'work.show': (({ work }: { work: string }) => workShow(work, [['implement', 'running', [['running', 'codex/1']]]])) as never,
+  }))
+  const dialog = JSON.parse((await itemOf(await server(t, unstopped.home), 'project=shop&item=many')).body)
+  assert.equal(dialog.works[0].steps[0].attempts[0].status, 'not confirmed stopped')
+})
+
+test('the route of a task answers only GET, only the allowed login and only for a listed item', async (t) => {
+  const stand = await host(t, listing())
+  const port = await server(t, stand.home, { allow: 'a@example.com' })
+  const me = { 'Tailscale-User-Login': 'a@example.com' }
+  await ask(port, '/view.json', me)
+  stand.asked.length = 0
+  assert.equal((await itemOf(port, 'project=shop&item=many')).status, 403)
+  assert.equal((await itemOf(port, 'project=shop&item=many', { 'Tailscale-User-Login': 'b@example.com' })).status, 403)
+  for (const method of ['POST', 'PUT', 'DELETE']) assert.equal((await itemOf(port, 'project=shop&item=many', me, method)).status, 405, method)
+  for (const query of ['project=shop&item=none', 'project=other&item=many', 'item=many', `work=${ID(100)}`, `project=shop&item=many&work=${ID(5)}`, 'project=shop&item=many&from=-1', 'project=shop&item=many&from=x']) assert.equal((await itemOf(port, query, me)).status, 404, query)
+  assert.deepEqual(stand.asked, [])
+  assert.equal((await itemOf(port, 'project=shop&item=many', me)).status, 200)
+})
+
+test('a task asked for before any read is read first, and a title is not looked for past the page that names its Work', async (t) => {
+  const later: string[] = []
+  const stand = await host(t, listing({ 'work.list': (({ after }: { after?: string }) => {
+    if (after !== undefined) later.push(after)
+    // The second page names every Work asked for, none with a title, and says there are more.
+    const works = after === undefined ? [] : Array.from({ length: 10 }, (_, n) => ({ id: ID(100 - n), status: 'succeeded', admittedAt: '2026-01-15T08:00:00.000Z' }))
+    return { works, next: ID(1) }
+  }) as never }))
+  const reply = await itemOf(await server(t, stand.home), 'project=shop&item=many')
+  assert.equal(JSON.parse(reply.body).works.length, 10)
+  assert.deepEqual(later, [ID(1)])
+})
+
+test('two presses at once start one read of the same Works, and a Work or a read that fails says so', async (t) => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const asked: string[] = []
+  let closed = 0
+  const open = (): Session => ({
+    ask: async (name, params) => {
+      if (name !== 'work.show') return perform(standIn(listing()), name, params as never)
+      const { work } = params as { work: string }
+      asked.push(work)
+      await held
+      if (work === ID(99)) throw new Error('gone')
+      return workShow(work, [])
+    },
+    close: async () => void closed++,
+  })
+  const port = await server(t, '', { open })
+  await viewOf(port)
+  closed = 0
+  const both = [itemOf(port, 'project=shop&item=many'), itemOf(port, 'project=shop&item=many')]
+  while (asked.length < 10) await new Promise((resolve) => setTimeout(resolve, 5))
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  release()
+  const [one, two] = (await Promise.all(both)).map((reply) => JSON.parse(reply.body))
+  assert.deepEqual([asked.length, closed], [10, 1])
+  assert.deepEqual(one, two)
+  assert.deepEqual([one.works[1].id, one.works[1].failed, one.works[0].id], [ID(99), 'gone', ID(100)])
+  const never = (): Session => ({ ask: () => new Promise(() => {}), close: async () => {} })
+  let route = open
+  const later = await server(t, '', { open: () => route(), readMs: 50 })
+  await viewOf(later)
+  route = never
+  assert.match(JSON.parse((await itemOf(later, 'project=shop&item=many')).body).failed, /took over/)
+})
+
+test('a todo.list that never answers, or stops on a later page, leaves that Project what status gives, with the reason', { timeout: 60_000 }, async () => {
+  let closed = false
+  const silent = new Promise<never>(() => {})
+  /** A Host whose list of "shop" stops at the page `from`; "library" answers at once. */
+  const open = (from: number) => (): Session => {
+    let pages = 0
+    return {
+      ask: async (name, params) => {
+        // A `status` that took most of the read leaves the lists less than their third of it.
+        if (name === 'status' && from === 0) await new Promise((resolve) => setTimeout(resolve, 2_400))
+        if (name !== 'todo.list') return perform(standIn({ status: () => status((answer) => {
+          const list = { items: [{ id: 'given', title: 'given', when: 'now', state: 'to do', because: 'nothing is linked' }], omitted: 3, omittedNotDone: 3, doneEarlier: 0 }
+          answer.todo.items = [{ project: 'shop', list }, { project: 'library', list }]
+        }) }), name, params as never)
+        const { project } = params as { project: string }
+        if (project !== 'shop') return { project, items: [item('whole')], doneEarlier: 0 }
+        if (closed || pages >= from) return silent
+        return { project, items: [item(`p${pages}`)], next: `p${pages++}`, doneEarlier: 0 }
+      },
+      close: async () => void (closed = true),
+    }
+  }
+  for (const from of [0, 2]) {
+    closed = false
+    const view = await read(open(from)(), 3_000)
+    assert.deepEqual(view.tasks.map((one) => [one.project, one.id]), [['shop', 'given'], ['library', 'whole']], `from page ${from}`)
+    assert.deepEqual(view.tasksLeft, { shop: 3 })
+    const why = from === 0 ? /^todo\.list shop: it was not in within 0\.[23]\d* s$/ : /^todo\.list shop: it was not in within 1 s$/
+    assert.ok(view.unknown.some((line) => why.test(line)), view.unknown.join())
+  }
+  // Past the time limit no further page is asked for.
+  let asked = 0
+  const slow = open(9)()
+  await read({ ...slow, ask: async (name, params) => {
+    if (name !== 'todo.list') return slow.ask(name, params)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    return { project: (params as { project: string }).project, items: [], next: `n${asked++}`, doneEarlier: 0 }
+  } }, 900)
+  const then = asked
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  // The page that was under way of each of the two lists may still come in.
+  assert.ok(asked <= then + 2, `${then}, then ${asked}`)
+  // A page that fails after others does not give the pages so far as the whole list.
+  const failing = (): Session => {
+    const inner = open(9)()
+    return { ...inner, ask: async (name, params) => { if (name === 'todo.list' && (params as { after?: string }).after !== undefined) throw new Error('gone'); return inner.ask(name, params) } }
+  }
+  closed = false
+  const view = await read(failing())
+  assert.deepEqual(view.tasks.map((one) => one.id), ['given', 'whole'])
+  assert.ok(view.unknown.includes('todo.list shop: gone'), view.unknown.join())
+})
+
+test('a read that is over asks nothing more over the socket either', async (t) => {
+  const stand = await host(t)
+  const session = hostSession(stand.home)
+  await session.close()
+  await assert.rejects(session.ask('status', {}), /the read is over/)
+  assert.deepEqual(stand.asked, [])
+})
+
+test('a clock set back does not stop reads', async (t) => {
+  const stand = await host(t)
+  let clock = 1_000_000
+  const port = await server(t, stand.home, { now: () => clock })
+  await viewOf(port)
+  clock -= 600_000
+  await viewOf(port, '?refresh')
+  assert.equal(stand.reads(), 2)
+  clock -= 1_000
+  await viewOf(port)
+  assert.equal(stand.reads(), 3, 'a view from a later time than now is old')
+})
+
+test('the route of a task says 404 only for a task that is not listed, and else why System was not read', async () => {
+  const open = (): Session => ({ ask: async () => { throw new Error('not connected') }, close: async () => {} })
+  const ui = createUi({ open })
+  await new Promise<void>((resolve) => ui.listen(0, '127.0.0.1', resolve))
+  const port = (ui.address() as AddressInfo).port
+  const reply = await itemOf(port, 'project=shop&item=many')
+  ui.close()
+  assert.deepEqual([reply.status, JSON.parse(reply.body)], [200, { failed: 'not connected' }])
 })

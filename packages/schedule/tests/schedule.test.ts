@@ -768,7 +768,7 @@ test('a new Schedule, a changed cadence and a removed Schedule give no false cou
   })
 })
 
-test('the due times are unknown with the reason, never 0, where the state, its start or the calendar cannot be read', async t => {
+test('the due times are unknown with the reason, never 0, where the state, its start or the calendar cannot be read; a state that cannot be read fires nothing and stays as it is', async t => {
   const unknown = async (row: ReturnType<typeof createSchedules>, reason: RegExp, period: { since?: string; until?: string } = day) => {
     const [entry] = await row.history(period)
     assert.match(entry!.unknown!, reason)
@@ -820,10 +820,18 @@ test('the due times are unknown with the reason, never 0, where the state, its s
   rmSync(h.state)
   await unknown(createSchedules({ schedules: [threeHourly] }, h.io), /recorded only since/)
   // The state file holds the text of a Question, so its parser's message is not repeated either.
-  for (const [contents, fault] of [['{"next": ann@example.com}', 'SyntaxError'], ['{"next": "ann@example.com', 'SyntaxError at line 1, column 26']] as const) {
+  for (const [contents, fault] of [['{"next": ann@example.com}', 'SyntaxError'], ['{"next": "ann@example.com', 'SyntaxError at line 1, column 26'], ['{}', 'state is not one this Schedule wrote']] as const) {
     writeFileSync(h.state, contents)
     for (const schedules of [[threeHourly], []]) {
-      const [entry] = await createSchedules({ schedules }, h.io).history(day)
+      h.at('14', '14')
+      const row = createSchedules({ schedules }, h.io)
+      const before = h.submitted.length
+      await row.tick()
+      h.at('15', '15')
+      await row.tick()
+      assert.equal(h.submitted.length, before, `a due time fires nothing on ${contents}`)
+      assert.equal(readFileSync(h.state, 'utf8'), contents)
+      const [entry] = await row.history(day)
       assert.deepEqual([entry!.unknown, entry!.due, entry!.unreported], [`${h.state}: ${fault}`, undefined, undefined])
     }
   }
@@ -1371,13 +1379,15 @@ test('stopping the row prevents new Firings while the Host shuts down', { timeou
   resumed = createSchedules({ schedules: [declaration] }, pending.io)
   const turn = resumed.tick()
   await entered
+  const during = resumed.tick()
+  assert.equal(pending.submitted.length, 2, 'a tick while an admission waits sends no second request')
   const stopped = resumed.stop()
   release()
-  await Promise.all([turn, stopped])
+  await Promise.all([turn, during, stopped])
   assert.equal(pending.submitted.length, 2, 'an admission finishing during shutdown starts no retry')
 })
 
-test('a calendar command waiting for one Schedule does not delay another Schedule at its time', async t => {
+test('a calendar command waiting for one Schedule does not delay another Schedule at its time, and a due time that fired does not fire again while its own command waits', async t => {
   const h = harness(t)
   const healthy = join(h.home, 'projects', 'P', 'schedules', 'healthy')
   mkdirSync(healthy)
@@ -1385,20 +1395,30 @@ test('a calendar command waiting for one Schedule does not delay another Schedul
   let release!: (output: string) => void
   const pending = new Promise<string>(done => { release = done })
   let next = '03'
-  h.calendar(async at => at === 'stuck' ? pending : `Next elapse: Mon 2026-12-21 ${next}:00:00 UTC`)
-  const row = createSchedules({ schedules: [{ ...declaration, at: 'stuck' }, { ...declaration, name: 'healthy', at: 'daily' }] }, h.io)
-  const first = row.tick()
+  let waits = 0
+  h.calendar(async at => at === 'stuck' || next === '06' ? (waits++, pending) : `Next elapse: Mon 2026-12-21 ${next}:00:00 UTC`)
+  const daily = { ...declaration, name: 'healthy', at: 'daily' }
+  const row = createSchedules({ schedules: [{ ...declaration, at: 'stuck' }, daily] }, h.io)
+  const turns = [row.tick()]
   await new Promise<void>(done => setImmediate(done))
   h.at('03', '06')
   next = '06'
-  const second = row.tick()
+  turns.push(row.tick())
   try {
     // The Question is read from disk before it is asked.
     for (const end = Date.now() + 10_000; !h.submitted.length && Date.now() < end;) await delay(1)
     assert.equal(h.submitted.length, 1, 'healthy Schedule fires while the other calendar is still waiting')
     assert.equal(h.submitted[0]!.key, 'schedule/healthy/0')
+    // The Host ends here, before the next time is known, and the next one reads what is on disk. A running Work would skip the Firing.
+    h.works.get('w-1')!.status = 'succeeded'
+    const before = waits
+    turns.push(createSchedules({ schedules: [daily] }, h.io).tick())
+    // It asks for the next time once it has dealt with the due one, which it would fire first.
+    for (const end = Date.now() + 10_000; waits === before && h.submitted.length === 1 && Date.now() < end;) await delay(1)
+    assert.equal(waits, before + 1, 'the next Host asks for the next time')
+    assert.equal(h.submitted.length, 1, 'the due time was taken when it fired')
   } finally {
     release('Next elapse: Mon 2026-12-21 06:00:00 UTC')
-    await Promise.all([first, second])
+    await Promise.all(turns)
   }
 })

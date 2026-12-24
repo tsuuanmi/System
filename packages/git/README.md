@@ -30,8 +30,8 @@ during preparation, capture and cleanup.
 repository. When another one goes between git's look at its `commondir` and the read of
 it, git ends with `failed to read .../commondir: No such file or directory` and has done
 nothing: a removal then leaves its own registration, and an add makes no worktree. So `addWorktree`,
-`removeWorktree` and `hasWorktree` go through `inTurn`, as does the removal of
-[scratch directories](../verification/README.md): one at a time for each repository, whichever
+`removeWorktree` and `hasWorktree` go through `inTurn`, as do the removal of
+[scratch directories](../verification/README.md) and that of [an Attempt](../runtime/README.md#when-a-directory-cannot-be-removed), which delete the files before their turn: one at a time for each repository, whichever
 of its checkouts is named. A call waits at most 10 seconds for those before it, then runs
 beside them, so one that hangs does not hold the others.
 

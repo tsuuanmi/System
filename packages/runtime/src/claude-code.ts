@@ -456,22 +456,13 @@ function argvFor(command: string, model: string | undefined, settingsFile: strin
     '{"mcpServers":{}}',
     '--json-schema',
     produces === 'text' ? TEXT_FINAL_RESULT_SCHEMA : FINAL_RESULT_SCHEMA,
+    // The built-in tools a Worker is offered, so that one a later CLI adds is not. `Task` is the subagent tool, whose calls show as `Agent`.
+    // One value, with a flag after it: the CLI reads every value up to the next flag as a tool.
+    '--tools',
+    'Bash,Read,Edit,Write,Skill,Task',
+    // Compound commands were refused without it.
     '--allowedTools',
     'Bash',
-    '--disallowedTools',
-    'AskUserQuestion',
-    'WebFetch',
-    'WebSearch',
-    'Monitor',
-    // Tools that act outside the machine or outlive the Attempt.
-    'CronCreate',
-    'CronDelete',
-    'CronList',
-    'RemoteTrigger',
-    'PublishPlugin',
-    'SavePlugin',
-    'ShareOnboardingGuide',
-    'PushNotification',
   ]
 }
 
@@ -688,12 +679,12 @@ async function turnOf(
     if (parsed.noResult) return { ...kept, failure: clip(`${config.command} ${exited ? status : 'printed no result event'}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
     if (parsed.message.startsWith('invalid structured final result:')) return { ...kept, failure: parsed.message }
     if (parsed.blocked) return { ...kept, completed: !exited, failure: clip(parsed.message) }
-    // The HTTP status the CLI reports says it first; its words are read only where it gives none.
+    // The HTTP status the CLI reports says it first. Its words for a connection that failed are read only where it gives none.
     // A 5xx (529 is Anthropic's "overloaded") is the service's: the Account and the Task are not at fault.
     if (parsed.apiStatus !== undefined && parsed.apiStatus >= 500) return { ...kept, unavailable: 'overloaded', failure: clip(`the Claude API is overloaded or down: ${parsed.message}`) }
-    const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message)
-    // Out of quota or signed out is about the login, not the Task: the controller may ask another Worker.
-    const unavailable = kind === 'quota' || kind === 'signed-out' ? { unavailable: kind } : {}
+    const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message, parsed.apiStatus === undefined ? 'claude' : undefined)
+    // None of these is about the Task: the controller may ask another Worker.
+    const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' ? { unavailable: kind } : {}
     return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'claude')}: ${parsed.message}` : parsed.message) }
   }
   if (exited) return { ...kept, failure: clip(`${config.command} ${status}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }

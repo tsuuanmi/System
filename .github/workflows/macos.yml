@@ -1,0 +1,31 @@
+name: macos
+
+# The typecheck and the tests on macOS, once a day on `dev` and by hand on the commit of a release. No required check:
+# GitHub does not always have a macOS runner to give, so it never holds a pull request. How to start and read a run:
+# .agents/project.md.
+on:
+  schedule:
+    - cron: '23 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      # GitHub starts a schedule on the default branch, `main`; a run by hand tests the commit it was started on.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      # Every test file but that of install.sh, which refuses macOS.
+      - run: node --test $(git ls-files 'packages/*/tests/*.test.ts' ':!packages/host/tests/install.test.ts')

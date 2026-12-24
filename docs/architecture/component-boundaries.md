@@ -37,7 +37,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | --- | --- | --- |
 | Client operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
 | MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Client adapters that offer the same operations; none of those operations grants or records an Approval. A client grants none of its own ([who may](#who-may-grant-an-approval)). The command line still works when MCP is unavailable. |
-| A dashboard that only reads System | [`ui`](../../packages/ui/README.md) | A client that serves one page on the machine it runs on. It reads the Host over its socket, or through a command that speaks MCP, and changes nothing in System. Its separate [command](../../packages/ui/README.md#merge-what-the-operator-approved) runs on the Host's machine and merges a pull request into `dev` at the head the Operator approved. |
+| A dashboard that only reads System | [`ui`](../../packages/ui/README.md) | A client that serves one page on the machine it runs on. It reads the Host over its socket, or through a command that speaks MCP, and changes nothing in System. The `ui` row only starts and ends it, as a process of its own, beside the Host, and with `serve` the `tailscale serve` that gives it its address ([row](../../packages/ui/README.md#the-row-of-the-host)); on Linux a port with a login to allow answers only the page's own user. Its separate [command](../../packages/ui/README.md#merge-what-the-operator-approved) runs on the Host's machine and merges a pull request into `dev` at the head the Operator approved. |
 | Results of research Topics in private repositories | [`reports`](../../packages/reports/README.md) | A client for a timer. It writes with the operator's own `gh` login to the repositories the operator lists, never to a public one, and merges nothing. |
 | Whether a pull request meets the merge rule | [`gate`](../../packages/gate/README.md) | A client a Coordinator runs, and that the [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved) runs before it merges ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#review-and-merge)). It reads GitHub, git and the Host, writes to none of them and merges nothing. |
 | Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown, and the install in the Host home with its update. Composition root initially lives here; no second Work controller. |
@@ -143,7 +143,9 @@ only when all five are in the Check and the [condition](#full-checks-condition) 
 
 Two things stay outside it, because their answer for one commit can change: `docs.py impact`, a CI
 job that reads the pull request's body and base, and the upgrade rehearsal with real Accounts, a
-[step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit).
+[step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit). The
+[tests on macOS](../../.agents/project.md#the-run-on-macos) stay outside it too, because GitHub does not
+always have a macOS runner: they run once a day and before a release, and hold no pull request.
 
 <a id="full-checks-condition"></a>The condition of the full set of Checks is that all three hold:
 

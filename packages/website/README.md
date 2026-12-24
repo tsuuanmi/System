@@ -30,8 +30,8 @@ Profile; this package imports no Host code.
 
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
 governs Account isolation, send-once and unavailability.
-[RES-0013](../../docs/research/RES-0013-website-workers.md) holds protocol research,
-browser observations and the qualification plan.
+[RES-0013](../../docs/research/RES-0013-website-workers.md) holds the evidence on account
+risk, ChatGPT's tokens and an earlier browser runtime.
 
 ## The rows
 
@@ -274,7 +274,7 @@ four rows that use `fetch` returns true, because they start no process; that of 
 
 Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
 Accounts are explicit, each has at most `maxConcurrentAttempts` active requests,
-one by default, and an uncertain send is never repeated. Non-website errors include the error class, message and cause code
+one by default, and within an Attempt an uncertain send is never repeated. Non-website errors include the error class, message and cause code
 when present, with credential redaction. The requests of the four rows that use `fetch` share one Undici
 [dispatcher](src/transport.ts), which accepts up to 128 KiB of response headers without a Node flag and
 ends no request for silence: a website that says nothing, before its answer or within it, is waited for until the
@@ -323,9 +323,6 @@ Gemini reports some faults as the text of its answer, such as "I seem to be enco
 else for you?". The sentences known from AGX are in [`protocol.ts`](src/providers/gemini/protocol.ts) (`CANNED`). They are
 dropped from the start of a text. When the last text of a completed turn is nothing else, the turn has no text, also when an
 earlier frame had some. Other text beside such a sentence, or a text that quotes it, is an answer.
-
-AGX's mode table remains ported protocol data, not a list of qualified Profile
-settings. Provider wire identifiers retain their original spelling.
 
 ## ChatGPT
 
@@ -664,9 +661,8 @@ provided by this package.
 
 ## Other research websites and clients
 
-[RES-0018](../../docs/research/RES-0018-free-research-websites.md) maps other free
-research websites, open-source clients that reuse website sessions, and OmniRoute,
-which was tried and dropped.
+[RES-0018](../../docs/research/RES-0018-free-research-websites.md) lists other free
+research websites, clients not to use, and the trial of OmniRoute, which was dropped.
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
 allows the websites of this package's rows (Gemini, ChatGPT, DeepSeek, Kimi and Muse) and no other.
 
@@ -683,7 +679,7 @@ stand-in server tests those rules in CI without the site. Cancellation does not
 prove that the remote website stopped generating.
 
 The cost is a private protocol that can change without notice. Anti-abuse tokens
-may need provider-specific handling; the ChatGPT findings and conditional plan
+may need provider-specific handling; the ChatGPT findings
 are in [RES-0013](../../docs/research/RES-0013-website-workers.md#chatgpt-c0--2026-12-20).
 Cookies come from a browser and can expire or rotate outside this Worker;
 a challenge cannot be solved in place. Node's HTTP and TLS fingerprint is not a
@@ -699,7 +695,7 @@ read from the screen. It is slower and harder to test without the site. The
 are the browser evidence; no paired speed or memory comparison with this package
 has been measured.
 
-The [ChatGPT plan](../../docs/research/RES-0013-website-workers.md#chatgpt)
+[RES-0013](../../docs/research/RES-0013-website-workers.md#chatgpt)
 records when a hybrid would be considered and the required ADR-0006 amendment.
 
 ## Tests
@@ -714,14 +710,17 @@ node --test packages/host/tests/boot.test.ts
 [`deepseek.test.ts`](tests/deepseek.test.ts) and [`kimi.test.ts`](tests/kimi.test.ts) use a localhost website
 stand-in, and [`muse.test.ts`](tests/muse.test.ts) a stand-in of the muse-cli
 command, with fixed protocol inputs, without contacting
-any website. They cover config
+any website. [`contract.test.ts`](tests/contract.test.ts) runs all five rows under the cases every Worker
+passes, and mounts each from its module and looks for a Worker of each Account.
+Together they cover config
 rejection, Account registration, text-only requests, streamed readback and
 reported model, send-once, unavailable classes, redaction, cancellation and the
-Attempts at once an Account allows; `gemini.test.ts` also the sole XSRF retry, and
+Attempts at once an Account allows; `gemini.test.ts` also the config, text-only rule and limit on Attempts that
+every row takes from [`row.ts`](src/row.ts), and the sole XSRF retry, and
 `chatgpt.test.ts` that the proof-of-work the stand-in issues is genuinely solved
 and that no Turnstile or `so` token is computed; `deepseek.test.ts` that the
-hash matches SHA3-256 and solves a challenge the website issued, and both new
-tests that the chat is deleted after a turn however it ended. The Host test
+hash matches SHA3-256 and solves a challenge the website issued, and it and
+`kimi.test.ts` that the chat is deleted after a turn however it ended and that a failed delete costs no answer. The Host test
 boots the Profile in a temporary home and checks that every row mounts from its
 module. These
 tests do not qualify live website behavior.
