@@ -643,6 +643,10 @@ test('a scratch Host adds the installed home to what its Workers may not read, f
   // The row would refuse each Attempt for an entry that it cannot hide.
   assert.deepEqual(await given({ sandbox: true }), [hidden, denyRead])
   assert.deepEqual(await given({ allowLocalSockets: true }), [hidden, denyRead], 'the sandbox is off')
+  // The page of the installed Host has its port.
+  const scratched = await prepareScratch(home, resolve(import.meta.dirname, '..', 'cordis.yml'), ['claude-code/2'])
+  scratched.remove()
+  assert.equal(scratched.patches.findLast((patch) => patch.id === 'ui')?.disabled, true)
 })
 
 /** That a prompt holds each sentence that sets the form of the opening, which both kinds of research ask for. */
