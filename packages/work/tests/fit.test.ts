@@ -66,6 +66,7 @@ async function host(t: TestContext) {
     const mounted = ctx.get('work')
     assert.ok(mounted, 'the work row starts on this home')
     work = mounted
+    work.rowsMounted()
   }
   await start()
   /** A stop waits for every Attempt without end, so a Host whose Attempt stayed running is left to the end of the process. */

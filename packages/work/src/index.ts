@@ -31,6 +31,7 @@ import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria
 
 export { countingWindows } from './headroom.ts'
 export { destinationRepository, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
+export { pullRequestStates as recordedPullRequestStates } from './pull-requests.ts'
 export { failureClass } from './report.ts'
 export { reportsRefusal } from './workflows.ts'
 export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
@@ -56,7 +57,7 @@ const configSchema = z
           .strict(),
       )
       .default([]),
-    /** An Account whose quota is used this far (percent, in any window) takes no step until the window resets or a later reading is under it. */
+    /** An Account whose quota is used this far (percent, in any window) takes no step until the window resets or a later reading is under it. A Worker's own `quotaCeilingPercent` comes before it. */
     quotaCeilingPercent: z.number().min(1).max(100).default(80),
   })
   .strict()
@@ -99,7 +100,10 @@ export interface WorkService extends Registry {
    * `ref` keeps its login. Running Attempts go on.
    */
   replaceWorkers(change: () => Promise<void>): Promise<void>
-  /** Every row is mounted, so no Worker is still to register: from now on a step with no Worker left fails for want of one. */
+  /**
+   * Every row is mounted and the Host is about to serve: from now on the lane starts moves and asks what became of the
+   * Attempts of an earlier Host. The succeeded Works with something to publish and no recorded try are published now.
+   */
   rowsMounted(): void
   /** The registered Workers, in the order they registered, with what routing knows about each. */
   workers(): Result<'worker.list'>['workers']
@@ -110,8 +114,8 @@ export interface WorkService extends Registry {
   counts(): { total: number; running: number }
   capacity(): { slots: number; unconfirmed: string[] }
   /**
-   * The Host was told to stop: from this turn on no move starts, and one that fails ends no Work, because the signal may
-   * have killed its git too. Admissions and running Attempts go on until `stop()`.
+   * The Host was told to stop: from this turn on no move starts, and a move, an Attempt or a Check that fails ends no
+   * Work, because the signal may have killed its processes too. Admissions and running Attempts go on until `stop()`.
    */
   holdMoves(): void
   /** Stop starting moves, cancel every active Attempt, and wait until all their outcomes are recorded. */
@@ -246,13 +250,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   let workers: readonly Worker[] = []
   /** The Workers registered once the replacement in progress ends. */
   let staged: readonly Worker[] | undefined
-  /** Whether every row is mounted: rows register one after another, so before that a Worker the record needs may only be late. */
+  /** Set by `rowsMounted()`: a boot that does not serve never gets there, so it starts no move, settles no Attempt and publishes nothing. */
   let complete = false
   /** Workers whose Account an edit took out: a Work they wrote for may still be published, so their credentials stay guarded. */
   let retired: readonly Worker[] = []
   let checkRunner: Checker | undefined
   const stopping = new AbortController()
-  /** Set by `holdMoves()`: the lane starts no move, and a move that fails is not recorded. */
+  /** Set by `holdMoves()`: the lane starts no move, a move that fails is not recorded, and an Attempt that fails is recorded cancelled. */
   let holding = false
   let pumping: Promise<void> | undefined
   let requested = false
@@ -343,7 +347,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   let nextReturn = Infinity
   /** Whether the Account a Worker spends is still registered under its ref, by this Worker or by one that replaced it. */
   const registered = (worker: Worker): boolean => workers.some((other) => other.ref === worker.ref && login(other) === login(worker))
-  const ceiling = config.quotaCeilingPercent
+  /** The ceiling in force of an Account: its own, else that of the row. */
+  const ceilingOf = (ref: string): number => workers.find((worker) => worker.ref === ref)?.quotaCeilingPercent ?? config.quotaCeilingPercent
   /** Whether a Worker has every capability, as a regular Worker or as a stand-by. */
   const offers = (worker: Worker, required: readonly string[]): boolean => required.every((capability) => worker.capabilities.includes(capability) || worker.standby?.includes(capability) === true)
   /** Whether a Worker offers something the step asks for only as a stand-by. */
@@ -354,8 +359,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /**
    * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
    * read from the Work's own Attempts. A running or succeeded Attempt takes its provider: steps that run at once
-   * pass over each other's. Empty when every provider that offers all the step asks for is taken or `refused` its text,
-   * once every row is mounted: before that another provider may still register.
+   * pass over each other's. Empty when every provider that offers all the step asks for is taken or `refused` its text.
    * The step of a pool member that is a provider passes over every other provider. A lane's first step follows `lanePasses`.
    */
   const takenFrom = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, refused: ReadonlyMap<string, string>, at: number): ReadonlyMap<string, string> => {
@@ -370,7 +374,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') && !taken.has(providerOf(last.worker))) taken.set(providerOf(last.worker), definition.id)
     })
     const free = workers.some((worker) => offers(worker, move.capabilities) && !taken.has(providerOf(worker.ref)) && !refused.has(providerOf(worker.ref)))
-    return free || !complete ? taken : new Map()
+    return free ? taken : new Map()
   }
   /** When a step is the first of a lane: the first step of each other lane of its pool, and the pool's `min`. */
   const otherLanes = (work: WorkState, step: string): { min: number; firsts: WorkView['steps'] } | undefined => {
@@ -393,8 +397,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /**
    * Prefer an unused provider among regular Accounts before considering stand-bys. Wait for its busy Account only
    * while fewer than `min` providers write or wrote reports; after that prefer an idle Account of an unused provider.
-   * Before every row is mounted a regular Account of an unused provider may still register: a lane that would go to a
-   * used provider for lack of one passes over every provider, stand-bys too, until then.
    */
   const lanePasses = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, { min, firsts }: NonNullable<ReturnType<typeof otherLanes>>, refused: ReadonlyMap<string, string>, at: number): ReadonlyMap<string, string> => {
     const taken = new Map(firsts.flatMap(({ id, attempts }) => {
@@ -405,7 +407,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const fresh = candidates(work, move, barred, new Map([...taken, ...refused]), at).find(worker => taken.size < min || !busy(worker))
     const [any] = candidates(work, move, barred, refused, at)
     if (fresh && any && (!standsBy(fresh, move.capabilities) || standsBy(any, move.capabilities))) return taken
-    return complete ? new Map() : new Map(workers.map((worker) => [providerOf(worker.ref), move.step]))
+    return new Map()
   }
   /**
    * The providers a step does not go to, each with why: those taken from it, and those that refused its text as too long,
@@ -423,9 +425,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       list.map((worker) => {
         const reading = known.get(worker.ref)?.reading
         const rest = rests.get(worker.ref)
-        return { ref: worker.ref, used: used.get(worker.ref) ?? 0, ...(reading === undefined ? {} : { reading }), ...(rest === undefined ? {} : { rest }) }
+        return { ref: worker.ref, ceiling: worker.quotaCeilingPercent, used: used.get(worker.ref) ?? 0, ...(reading === undefined ? {} : { reading }), ...(rest === undefined ? {} : { rest }) }
       }),
-      ceiling,
+      config.quotaCeilingPercent,
       at,
     )
   /** The Workers a step was given to, by their refs. */
@@ -511,6 +513,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (found.quota !== undefined) readings.keep(ref, found.quota, attempt)
     const at = Date.now()
     const before = known.get(ref)?.reading
+    const ceiling = ceilingOf(ref)
     const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
     const returns = (one: Quota | undefined) => full(one).some((window) => window.resetsAt !== undefined)
     // A reading taken before the last failure does not replace one that names a return. A quota failure settles that below.
@@ -557,7 +560,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const entry = known.get(worker.ref)
       if (!entry) return true
       // The state its knowledge gave when it was learned: a window that has reset since then no longer counts as over now.
-      const { state, until } = rankByHeadroom([{ ref: worker.ref, used: 0, ...entry, ...(last === undefined || last.state === 'resting' ? {} : { rest: last }) }], ceiling, entry.at).states[worker.ref]!
+      const { state, until } = rankByHeadroom([{ ref: worker.ref, ceiling: worker.quotaCeilingPercent, used: 0, ...entry, ...(last === undefined || last.state === 'resting' ? {} : { rest: last }) }], config.quotaCeilingPercent, entry.at).states[worker.ref]!
       if (state === 'signed-out') return asked >= Date.parse(until!)
       if (state === 'over') return asked - entry.at >= OVER_TTL_MS || (until !== undefined && asked >= Date.parse(until))
       return asked - entry.at >= QUOTA_TTL_MS
@@ -694,7 +697,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const runCheck = async (work: WorkState, move: Extract<Move, { kind: 'check' }>, runner: Checker): Promise<Exclude<WorkEvent, Admitted>> => {
     const { id } = work.view
     const check = work.admitted.check!
-    const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: stopping.signal.aborted ? 'cancelled' : 'failed', reason })
+    const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: 'failed', reason })
     let returned
     try {
       returned = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal: stopping.signal, hostPlace: hostPlaces.take })
@@ -824,11 +827,21 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return undefined
   }
 
+  /**
+   * What is recorded of an Attempt that ended: one that failed once the Host was told to stop is cancelled, whatever it
+   * says, because the signal may have killed its processes. A success and an Account that was unavailable stand.
+   */
+  const stoppedOr = (event: Exclude<WorkEvent, Admitted>): Exclude<WorkEvent, Admitted> => {
+    if (!holding) return event
+    if (event.type === 'observed' && event.status === 'failed' && event.unavailable === undefined) return { ...event, status: 'cancelled' }
+    if (event.type !== 'verified' || event.verdict === 'pass') return event
+    return { type: 'observed', at: event.at, step: event.step, attempt: event.attempt, status: 'cancelled', reason: `the Check ended with ${event.signal ?? `exit status ${event.exitCode}`} while the Host was stopping` }
+  }
   /** Executions return outcomes to the lane. Only the lane writes events. */
   const launch = (work: WorkState, move: Extract<Move, { kind: 'worker' | 'check' }>, run: () => Promise<Exclude<WorkEvent, Admitted>>) => {
     const { id } = work.view
     const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: 'failed', reason })
-    const task = Promise.resolve().then(run).catch(error => failed(`the Attempt could not be run: ${message(error)}`)).then(event => {
+    const task = Promise.resolve().then(run).catch(error => failed(`the Attempt could not be run: ${message(error)}`)).then(stoppedOr).then(event => {
       outcomes.push(async () => {
         try {
           await append(id, event)
@@ -876,6 +889,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** Inspect unfinished Works in their turn order, dispatching each move that can start. */
   const advance = async (): Promise<boolean> => {
     nextReturn = Infinity
+    if (!complete) return false
     await endRenewed()
     for (const work of running()) for (const move of nextMoves(work)) {
       const { id } = work.view
@@ -936,8 +950,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             wakeAtReturn(work, move, at)
             continue
           }
-          // A Worker that could take the step, or that it waits for, may be of a row still to mount.
-          if (!complete) continue
           // The Work ends once its other steps have ended; a pool member's step fails then, and the pool may go on without it.
           if (work.view.steps.some(step => step.state === 'running')) continue
           const step = work.view.steps.find(candidate => candidate.id === move.step)!
@@ -953,7 +965,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             if (why !== undefined) return `${member.ref} (${why})`
             if (said?.unavailable !== undefined) return `${member.ref} (${said.unavailable === 'signed-out' ? 'signed out' : said.unavailable === 'overloaded' ? 'overloaded' : 'out of quota'})`
             const { state, until } = states[member.ref]!
-            if (state === 'over') return `${member.ref} (over the ${ceiling}% ceiling${until === undefined ? '' : ` until ${until}`})`
+            if (state === 'over') return `${member.ref} (over the ${ceilingOf(member.ref)}% ceiling${until === undefined ? '' : ` until ${until}`})`
             if (state === 'signed-out') return `${member.ref} (signed out)`
             if (state === 'resting') return `${member.ref} (resting until ${until})`
             return `${member.ref} (${said?.status === 'lost' || said?.status === 'cancelled' ? 'stopped with the Host' : said ? 'failed' : state})`
@@ -1000,7 +1012,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       requested = false
       try {
         await record()
-        if (settleRequested && !stopping.signal.aborted) { settleRequested = false; settle() }
+        if (settleRequested && complete && !stopping.signal.aborted) { settleRequested = false; settle() }
         while (await advance()) await record()
         clearTimeout(returnTimer)
         if (nextReturn < Infinity && !stopping.signal.aborted) returnTimer = setTimeout(kick, Math.min(TIMER_MAX_MS, Math.max(0, nextReturn - Date.now()))).unref()
@@ -1325,6 +1337,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return { ...view, publication }
   }
   const publish = (id: string): Promise<WorkView> => {
+    // A Worker of a row still to mount could not be asked for its login values. `rowsMounted()` starts what waits.
+    if (!complete) return Promise.reject(new ApiError('refused', 'a Work is published once every row of the Host is mounted'))
     const active = publishing.get(id)
     if (active) return active
     const work = state(id)
@@ -1445,6 +1459,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     },
     rowsMounted() {
       complete = true
+      for (const [, record] of table.entries()) {
+        const work = stateOf(record)
+        if (work.view.status === 'succeeded' && (work.admitted.destination || work.admitted.review) && !work.view.publication?.attempts.length) void publish(work.view.id).catch(error => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
+      }
       kick()
     },
     registerCheck(runner) {
@@ -1533,6 +1551,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           ...(worker.standby === undefined ? {} : { standby: [...worker.standby] }),
           state,
           ...(reading === undefined ? {} : { quota: reading }),
+          ...(reading === undefined && worker.quota === undefined ? {} : { quotaCeilingPercent: ceilingOf(worker.ref) }),
           ...(until === undefined ? {} : { until }),
         }
       })
@@ -1603,9 +1622,4 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   for (const [ref, last] of rests) if (last.state === 'signed-out') rests.set(ref, { ...last, until: last.began })
   ctx.provide('work', service)
-  for (const [, record] of table.entries()) {
-    const work = stateOf(record)
-    if (work.view.status === 'succeeded' && (work.admitted.destination || work.admitted.review) && !work.view.publication?.attempts.length) void publish(work.view.id).catch(error => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
-  }
-  kick()
 }

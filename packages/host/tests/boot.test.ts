@@ -40,6 +40,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
       { id: 'credentials', name: '@deepseek-ai/dsh-credentials-local', state: 'mounted' },
       { id: 'artifacts', name: '@system/artifacts', state: 'mounted' },
       { id: 'work', name: '@system/work', state: 'mounted' },
+      { id: 'research', name: '@system/research', state: 'mounted' },
       { id: 'claude-code', name: '@system/runtime/claude-code', state: 'mounted' },
       { id: 'codex', name: '@system/runtime/codex', state: 'mounted' },
       { id: 'gemini-website', name: '@system/website/gemini', state: 'mounted' },
@@ -125,6 +126,8 @@ test('unit prints a systemd user unit that serves from this checkout with this N
   assert.ok(lines.includes(`Environment="SYSTEM_HOME=${home}"`), result.stdout)
   // Usage (2) and a Host already on this home (3) are not cured by starting again.
   assert.ok(lines.includes('RestartPreventExitStatus=2 3') && lines.includes('Restart=on-failure') && lines.includes('WantedBy=default.target'), result.stdout)
+  // A stop signals the Host alone: it ends its Attempts itself, before a child that died could look like a failure.
+  assert.ok(lines.includes('KillMode=mixed'), result.stdout)
   assert.deepEqual(readdirSync(home), [], 'printing the unit boots nothing and writes nothing')
 
   const own = host(['unit'], { HOME: home })

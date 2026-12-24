@@ -52,6 +52,9 @@ Answer in the operator's language and time zone, in at most about 120 words unle
 for them, whether the Host is well, what runs, what failed and why, what comes next. Name what you could not read,
 such as why CI failed where `gh` is denied: `status` says only whether the checks passed.
 
+A failure group whose `lastAt` is before `host.servingSince` last happened before the Host started: tell it as
+that, not as a present fault, and not as repaired, which `status` cannot know.
+
 The live state wins over a note; when the answer rests on a note, tell its age. Correct a line you have just shown
 to be wrong when you own it or it is on the first page. Otherwise reading for an answer submits, changes and merges
 nothing. Who writes and removes a line under `## Asked of the operator` is in
@@ -101,6 +104,10 @@ To ask with a `research` or `investigate` Work, in order:
 5. Submit a second Work only for a gap you can name.
 6. Record the Work ID, the question and the conclusion in the project's notes, or in its research documents when the
    conclusion lasts.
+7. Mark the result of a `research` Work (an `investigate` one takes no mark) with `research_change`, in a session
+   that has it, once it was used or set aside, within two days;
+   `research_list` with `handled: overdue` names those that wait longer. Never call `research_clean` with `delete`
+   unless the operator asked for it.
 
 A citation check reports each quotation as one of these:
 
@@ -108,7 +115,8 @@ A citation check reports each quotation as one of these:
 | --- | --- | --- |
 | `found` | The words are on the page. | Judge that the passage supports the claim, then use it with its link. |
 | `not opened`: `quotation limit`, `address limit` | The text had more than the check reads; the page was not tried. | Open the page yourself and look for the words, or mark the claim as unconfirmed. |
-| `not opened`: any reason but these and the next row's, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
+| `not opened`: any reason but these and those of the next two rows, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
+| `not opened`: `words not in the text of the PDF` | The PDF was read, and its text lacks a passage: the PDF shows it otherwise, as in a table, or does not hold it. | Open the PDF and look for the words before you use the claim. |
 | `not opened`: `not public`, `credentials in address` | The address is not a public one, or holds a login. | Do not open it yourself either; mark the claim as unconfirmed. |
 | `not found` | The page opened without these words. | Drop only what rests on this quotation, not the report. |
 | without a source | No address to check. | The same. |
@@ -128,10 +136,14 @@ Owner, with an example Task: `docs/operations/work-and-clients.md`, "Ask for res
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
   as a cloud session, cannot call it. If the tools are missing, try `system host status`. If a call says
   `not connected`, tell the operator and stop.
-- **The repository is approved.** `development`, `investigate` and `engineering` run only in a repository the
-  operator listed on the Host; any other is refused by name. Commands of a Worker run without a sandbox, with
-  the operator's own access, so an approved repository holds no sensitive data. If this one does, do not ask
-  for its approval: do the work without System.
+- **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` without a
+  `project` need no approval. `development`, `investigate` and `engineering` run only in a repository the operator
+  listed on the Host, a `review` reads only a Work of one, and `project`, which a Schedule always gives, names one. To
+  register one, follow [`docs/operations/setup.md`, "Add a
+  Project"](../../../../docs/operations/setup.md#add-a-project): you prepare the row and try it; the operator approves
+  it and the restart. To take one off: ["Remove a Project"](../../../../docs/operations/setup.md#remove-a-project). In
+  a sandbox or not (`status`, `host.sandbox`), an approved repository holds no sensitive data. If this one does, do
+  not ask for its approval: do this repository's work without System.
 - **The Check passes before the first Task.** For a repository's first `development` Task, first run the block
   of [`docs/operations/setup.md`, "Add a Project"](../../../../docs/operations/setup.md#add-a-project), step
   "Prove the Check", and repair what it reports: a red Check found on a Worker's result reads as the Worker's

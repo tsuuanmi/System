@@ -26,6 +26,12 @@ const handlers: Handlers = {
     'work.list': () => ({ works: [] }),
     'research.list': () => ({ results: [] }),
     'research.show': () => { throw new ApiError('refused', 'not asked here') },
+    'research.change': () => { throw new ApiError('refused', 'not asked here') },
+    'research.cleanable': () => { throw new ApiError('refused', 'not asked here') },
+    'research.clean': () => { throw new ApiError('refused', 'not asked here') },
+    'research.findings': () => { throw new ApiError('refused', 'not asked here') },
+    'research.insights': () => { throw new ApiError('refused', 'not asked here') },
+    'research.record': () => { throw new ApiError('refused', 'not asked here') },
     'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
   'worker.list': () => ({ workers: [] }),
   'account.list': () => ({ accounts: [] }),
@@ -87,6 +93,8 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
   assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|account_list/, 'no line sends the session to a tool it does not have')
   assert.match(c.initialized.instructions, /asks how System is doing, call status first/)
+  for (const phrase of ['what waits for them first', 'unless they ask for more', 'lastAt is before host.servingSince', 'not as a present fault', 'a note that the live state can contradict']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
+  assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
   const { tools } = (await c.rpc('tools/list')).result
   assert.deepEqual(
     tools.map((tool: any) => tool.name).sort(),
@@ -111,7 +119,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
   const reached: unknown[] = []
   const c = await connect(t, await withHost(t, reached), ['--submit', 'laptop-1'])
   const { tools } = (await c.rpc('tools/list')).result
-  assert.deepEqual(tools.map((tool: any) => tool.name).sort(), ['artifact_read', 'host_status', 'research_list', 'research_show', 'status', 'todo_add', 'todo_change', 'work_list', 'work_report', 'work_show', 'work_submit', 'work_wait', 'worker_list'])
+  assert.deepEqual(tools.map((tool: any) => tool.name).sort(), ['artifact_read', 'host_status', 'research_cleanable', 'research_findings', 'research_insights', 'research_list', 'research_show', 'status', 'todo_add', 'todo_change', 'work_list', 'work_report', 'work_show', 'work_submit', 'work_wait', 'worker_list'])
   await c.call('work_submit', { task: {}, machine: 'another' })
   await c.call('work_list', {})
   assert.deepEqual(reached, [['work.submit', 'laptop-1'], ['work.list', 'laptop-1']], 'the name is the one of the command, whatever the client sends')

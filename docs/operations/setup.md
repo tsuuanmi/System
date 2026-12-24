@@ -25,6 +25,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
+| `pdftotext` | of Poppler, in Ubuntu's package `poppler-utils`; tried with 0.86.1 | Optional: without it, the [citation check](../../packages/verification/README.md#citation-workers) opens no PDF. |
 | Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change), two of which the Check runs. |
 
 ## Steps
@@ -125,6 +126,13 @@ to that home before starting.
    ([ADR-0009](../decisions/ADR-0009-development-phase.md)). The Task and the
    Project's Memory reach every Worker of the Work, including a website Worker:
    keep secrets out of both.
+
+   With the sandbox on, a Claude Code Worker's commands reach only the hosts of
+   `allowedDomains`, and a Codex Worker's none
+   ([the sandbox](#turn-the-sandbox-on-or-off)). For a repository of another
+   language, fill its package store or cache under `commandHome` before the first
+   Task, or, for Claude Code, have the operator add its registry to
+   `allowedDomains`.
 
 2. **The row.** Edit `cordis.patch.yml` in the Host home. Add the workspace to the
    existing `workspaces` list under the `work` row's `config`; keep every approved
@@ -362,6 +370,50 @@ and [Add an Account](#add-an-account).
 9. **Questions on a schedule.** Continue with
    [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
 
+## Remove a Project
+
+This takes a workspace off the Host and deletes nothing. It changes the Host's
+settings and restarts the Host, so the operator approves it. In this order:
+
+1. **Its Schedules.** In `cordis.patch.yml`, remove from the `schedule` row each
+   entry whose `project` is this one; write `schedules: []` when none is left.
+   This applies without a restart. An entry of
+   [`reports.yml`](../../packages/reports/README.md#settings) that names the
+   Project can still ask new Questions: remove it once its answers are carried.
+   Once the Host has restarted without the row, a Schedule left behind is refused
+   at each due time, with the reason in `system host status`, and so are such
+   Questions.
+2. **Its running Works.** Wait until `system status` shows none of them among
+   `running`, with `running.omitted` at 0. Removing the row does not stop a Work:
+   it goes on with the Check and the destination it was admitted with. While the
+   Project is still listed, ask for the reviews and repairs you want, and post
+   each research round's comment that failed
+   (`system work publish --work <id>`).
+3. **The row.** Delete its entry from `workspaces` of the `work` row and keep the
+   others, since a patch's `config` replaces the whole row config. After the last
+   one, write `workspaces: []`: an empty `workspaces:` is refused.
+4. **The trial.** [Try the settings](#add-a-project), as in step 3 of "Add a
+   Project".
+5. **The restart.** Restart as in step 4 there. Until then the Host still has the
+   workspace.
+
+Refused afterwards:
+
+- unless another entry of `workspaces` has the same path, a Work in the
+  repository: `development`, repairs included, `investigate` and `engineering`;
+- unless another entry takes its name, a Work with `project` set to it, a review
+  of one of its Works and posting the comment of one of its research rounds.
+
+What stays:
+
+- the Works and their Artifacts, which `work show` and `research list` still
+  give, and `work publish` still retries a `development` Work's pull request or a
+  review's comment;
+- `projects/<name>/` in the Host home, with the notes, the Memory and the
+  Questions. `status` still shows what its notes ask of the operator and its
+  `TODO.yml`, where an item with a pull request can show `unknown`. A workspace
+  added again under the same name uses the directory again.
+
 ## Turn the sandbox on or off
 
 The sandbox confines the commands of the Claude Code Workers, those of the Codex
@@ -373,7 +425,7 @@ is read only below its anchor, so keep the `checks` row above them.
 1. **Prepare.** Make the directory `commandHome` names, with a package store in it, as
    the [runtime package](../../packages/runtime/README.md#work-on-this-repository-in-the-sandbox)
    says. Without the directory every Attempt fails and names `commandHome`; a boot does
-   not look for it. macOS refuses the sandbox in all three: leave it off there.
+   not look for it. [On macOS](#the-sandbox-on-macos) the rows are others.
 
 2. **The rows.** These settings carry this repository's own Works and Check, although
    [the whole suite does not pass in the Codex sandbox](../../packages/runtime/README.md#work-on-this-repository-in-the-sandbox). A patch's
@@ -441,6 +493,39 @@ What stays reachable is in the known limits of the
 [Workers](../../packages/runtime/README.md#known-limits) and of the
 [Check](../../packages/verification/README.md#what-the-containment-enforces).
 
+### The sandbox on macOS
+
+The Checks refuse the sandbox on macOS, so the three rows do not share one line: leave
+`checks` without it and write `sandbox: true` in the other two.
+
+```yaml
+- id: claude-code
+  config:
+    sandbox: true
+    root: /tmp/sw
+    allowedDomains: [registry.npmjs.org]
+    commandHome: /Users/me/system-worker
+    accounts:
+      - ref: claude-code/2
+        models: { standard: sonnet }
+- id: codex
+  config:
+    sandbox: true
+    commandHome: /Users/me/system-worker
+```
+
+`allowLocalSockets`, `allowNestedNamespaces` and an Account's `tokenRef` are refused there
+and named. Every Claude Code Account needs [a login of its own kind](#a-claude-code-account-for-the-sandbox-on-macos)
+first; a Codex Account stays as it is.
+
+- **Hidden from a Worker's command**: the Host home, the login directory of every Account
+  of both rows and `denyRead`, and from Codex `/tmp` too.
+- **Not hidden**: every process of the machine and its environment, most of the disk, and
+  perhaps the Keychain. A Check, and a row with the sandbox off, run without this
+  confinement, and a token in the environment of such a CLI can be read. So turn it on in
+  both rows, and keep tokens out of the environment of your other programs.
+- **Not yet run on a Mac with a real login**: [what was tried](../../packages/runtime/README.md#the-sandbox-on-macos).
+
 ## Add an Account
 
 A Worker runs on the operator's own Claude Code login until the Profile lists
@@ -492,8 +577,34 @@ taken out of `cordis.patch.yml`, with its number kept.
    used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
    its `standard` model.
 
+To keep a part of an Account for your own use, give it its own `quotaCeilingPercent`:
+with 50, System gives it no new step once a reading shows half of any window used, while the
+others go on to the ceiling of the `work` row. What you use shows at the next reading, and an Attempt
+that already runs goes on, so the share used can pass the ceiling.
+
 The [`runtime`](../../packages/runtime/README.md#accounts) package owns the fields,
 and [`work`](../../packages/work/README.md#routing) how a step finds its Worker.
+
+### A Claude Code Account for the sandbox on macOS
+
+With `sandbox: true` on macOS, a token in the environment of the CLI could be read by any
+command, so an Account has no `tokenRef`. In place of steps 1 to 3 above:
+
+1. **Sign in** into the Account's directory in the Host home. The operator runs the
+   commands over SSH (`ssh -t <host>`, from the Mac itself `ssh -t localhost`), because in a session
+   of the desktop the CLI puts the login in the Keychain
+   ([authentication](https://code.claude.com/docs/en/authentication)):
+
+   ```sh
+   mkdir -p -m 700 ~/.system/accounts/claude-code/2
+   CLAUDE_CONFIG_DIR=~/.system/accounts/claude-code/2 claude auth login
+   ls -l ~/.system/accounts/claude-code/2/.credentials.json
+   ```
+
+   The last line must show the file with mode `-rw-------`. Without it the login went to
+   the Keychain, and the Account shows `signed-out`.
+
+2. **List the Account** with its `ref` and `models`, without `tokenRef`.
 
 ### A Codex Account
 
@@ -885,6 +996,8 @@ What to know about the unit:
 | Which code runs | The release `current` names when the unit starts. `system unit` and `host unit` boot nothing and write only to stdout. |
 | A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on a scratch home, not for the Host that carries Works. |
 | Moving or changing | Write the unit again after changing Node or `PATH`, then run `daemon-reload` and restart. |
+| Stop | A stop or restart sends SIGTERM to the Host alone (`KillMode=mixed`), which cancels its Attempts, keeps their changes and records them. systemd kills what is left of the service when the Host has ended or after 30 s. |
+| A unit without `KillMode=mixed` | No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the line only when it is written again. After `system update`, in a shell as in step 3 and with no Work running: `system unit > ~/.config/systemd/user/system-host.service`, `systemctl --user daemon-reload`, `systemctl --user restart system-host`. |
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
 | Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker, or the Check runs again on the same candidate; the Work fails only when no other Worker can take it or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again after a crash, 5 times in 5 minutes at most. It does not after a usage error (exit 2) or when a Host already serves the home (exit 3). |
@@ -1370,7 +1483,9 @@ before the mode.
   it left, which the update printed as `previous`, and start the Host again.
 
 Nothing converts the store for the older release: go back no further than a
-release that reads what the store holds.
+release that reads what the store holds. After `research.clean` removed texts, a release
+without that operation still runs, but it cannot make a backup: it takes a removed text
+for a missing one ([artifacts](../../packages/artifacts/README.md)).
 
 | Case | What the update does |
 | --- | --- |

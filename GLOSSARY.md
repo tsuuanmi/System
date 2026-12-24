@@ -11,6 +11,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Acceptance criterion | One requirement of a Task, under an ID that stays the same. A Worker reports each as met, unmet or blocked, with its evidence. That report is the Worker's statement, not a Verdict. |
 | Repair | A Task that names an earlier Work and continues from its result, to fix what a review or a run found. |
 | Finding | One thing a review, a run or either kind of research saw that would change something: what was seen, where, and what it would change. It is a statement, not a Verdict. An important Finding on a pull request is answered by a Repair and a new review, or by the operator when it is disputed; the Coordinator may set aside a minor one; a fault that the reviewer says is older than the change and not made worse by it is listed apart, does not hold the pull request and becomes work of its own; a Finding about System waits for the evidence that [admits a change](docs/requirements/philosophy.md#add-on-evidence). |
+| Insight | One claim that several Findings of a Project support together, with the one next step it asks for. |
 | Replay | A recorded Task run again on its base commit, as a Work that is never published. It carries a label, and the report counts it apart by that label. |
 | Workflow | A versioned configuration of steps, dependencies and checks. It says what a Task for it must hold. A Task need not be split into multiple steps. |
 | Project | An approved workspace under a name, with its Check and its Memory. |
@@ -44,7 +45,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It is observed at a time and goes stale. |
 | Provider | Who answers a Worker's steps, such as Google, OpenAI or DeepSeek: the part of the Worker's ref before the slash, as in `gemini-website/2`. Steps of one Work that ask for the same capability are answered by different Providers; a pool's [lanes](packages/work/README.md#lanes) prefer that. |
 | Lane | One of the parallel members of a Workflow's pool, such as one report of a `research` with its citation note. Any able Account takes it, and no two lanes of a pool have the same Account. |
-| Headroom | How much of an Account's quota is left: what the fullest window of its Quota reading leaves. A step goes to the Account whose login runs the fewest Attempts, and among those first to one whose week is about to reset, then to the one with the most ([routing](packages/work/README.md#routing)). |
+| Headroom | How much of an Account's quota System may still use: what the fullest window of its Quota reading leaves below the Account's quota ceiling. A step goes to the Account whose login runs the fewest Attempts, and among those first to one whose week is about to reset, then to the one with the most ([routing](packages/work/README.md#routing)). |
 | Slot | Room on a Host for one Attempt of a Worker to run. The `work` row sets any positive whole number of Slots, default 1; a Check takes none. |
 | Machine | A computer that supplies execution resources to Workers. |
 | Release | One commit of the release branch, installed in a Host home. A Host runs one release at a time; an update moves it to another one and back. |

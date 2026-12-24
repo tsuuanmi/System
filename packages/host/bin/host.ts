@@ -40,7 +40,7 @@ const USAGE = `usage: host check    boot the Profile, print the state of every r
                      at most <n> Works, and remove both when stopped
 `
 const PROFILE = resolve(import.meta.dirname, '..', 'cordis.yml')
-/** A Host that cannot finish stopping in this long exits anyway; the Attempt it leaves is marked lost at the next boot. */
+/** A Host that cannot finish stopping in this long exits anyway; the Attempt it leaves is marked lost by the next Host that serves. */
 const STOP_LIMIT_MS = 10_000
 
 /** The directory the code runs from, symlinks resolved: a checkout, or `<home>/releases/<commit>`. */
@@ -186,7 +186,7 @@ let stopping = false
 async function stop(): Promise<void> {
   if (stopping) return
   stopping = true
-  // In the turn of the signal: a service stop signals the git children too, and the calls below may take seconds.
+  // In the turn of the signal: it may reach the git children too (Ctrl-C does), and the calls below may take seconds.
   ctx.work.holdMoves()
   setTimeout(() => process.exit(1), STOP_LIMIT_MS).unref()
   await settings?.stop()

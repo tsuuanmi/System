@@ -259,6 +259,38 @@ test('a card with only a short text is no answer and lets another Account take t
   }
 })
 
+test('a completed turn that holds only an error sentence of Gemini is no answer; with other text beside it, it is one', { timeout: 300_000 }, async t => {
+  const canned = [
+    "I'm having a hard time fulfilling your request. Can I help you with something else instead?",
+    'I seem to be encountering an error. Can I try something else for you?',
+    'I encountered an error doing what you asked. Could you try again?',
+    'I’ll need your permission to turn on the Workspace app.',
+  ]
+  const partial = frame('RUNNING', 'Half of an ans')
+  // The website can call a response final in a frame before the one that completes the turn.
+  const final = frame('RUNNING', canned[1]!)
+  Object.assign(final.data.generate.turn.response, { finalResponse: true })
+  const quoted = `Gemini may say: "${canned[2]}"`
+  for (const [frames, text] of [
+    ...canned.map(sentence => [[frame('COMPLETED', sentence)], undefined] as const),
+    [[frame('COMPLETED', `${canned[0]}\n${canned[1]}\n`)], undefined],
+    // The last frame says what the turn came to; the text before it was never finished.
+    [[partial, frame('COMPLETED', canned[1]!)], undefined],
+    [[partial, final, { data: { generate: { phase: 'COMPLETED' } } }], undefined],
+    [[frame('RUNNING', canned[1]!), frame('COMPLETED', 'The answer.')], 'The answer.'],
+    [[frame('RUNNING', 'The answer.'), frame('RUNNING', canned[1]!), frame('COMPLETED', '')], 'The answer.'],
+    [[frame('COMPLETED', `${canned[1]}\n\nThe answer.`)], 'The answer.'],
+    [[frame('COMPLETED', quoted)], quoted],
+  ] as const) {
+    const { worker, sent } = await setup(t, res => { res.end(JSON.stringify(frames)) })
+    const result = await worker.run(request())
+    assert.equal(sent.length, 1, 'the turn is not sent again')
+    assert.equal(result.text, text)
+    assert.equal(result.status, text === undefined ? 'failed' : 'succeeded', JSON.stringify(frames))
+    if (text === undefined) assert.equal(result.unavailable, 'overloaded')
+  }
+})
+
 test('a website Worker refuses change steps and repository bases without sending', { timeout: 300_000 }, async t => {
   const { worker, sent, visits } = await setup(t)
   for (const over of [

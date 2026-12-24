@@ -1,15 +1,14 @@
 /** The kimi-website Profile row: one text Worker per explicitly listed website Account. */
-import { Agent } from 'undici'
 import { z } from 'zod'
 import { WebsiteError, guardAccount, noAnswer, outOfQuota, saysTooLong, serverFault, signedOut, tooLong } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
+import { transport } from '../../transport.ts'
 import { KimiStream, answerText, emptyKimiAnswer, envelope, unavailableFor } from './protocol.ts'
 
 export const name = 'kimi-website'
 export const inject = ['work', 'credentials']
 
 const USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36'
-const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
 
 // A Chat model's ID with an optional reasoning effort. An agent model (`…-agent…`) spends the Account's
 // monthly credits, so it is refused.

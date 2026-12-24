@@ -11,7 +11,9 @@ import { boot } from '@deepseek-ai/dsh-app-boot'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { snapshot } from '@system/git'
 import type { WorkerRequest } from '@system/work'
-import { runAttempt } from '../../src/index.ts'
+import { macos } from '../../../work/src/macos.ts'
+import { macosHere } from '../../../work/tests/support/macos.ts'
+import { runAttempt, type Machine } from '../../src/index.ts'
 
 export const here = resolve(import.meta.dirname, '..')
 export const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs')
@@ -53,6 +55,9 @@ export function quietHostHomes(t: TestContext): string[] {
   return [process.env.DSH_HOME!, named, join(home, '.system'), join(home, '.dsh')]
 }
 
+/** Where the operator's own CLIs keep their logins. */
+export const operatorLogins = () => [join(process.env.HOME!, '.claude', '.credentials.json'), join(process.env.HOME!, '.codex', 'auth.json')]
+
 /** The directory, outside `/tmp`, of a socket that listens until the test ends: one the operator's programs could hold. */
 export async function listening(t: TestContext): Promise<string> {
   const dir = realpathSync(mkdtempSync('/var/tmp/system-runtime-socket-'))
@@ -87,6 +92,17 @@ export function interpose(t: TestContext, name: 'readFileSync' | 'realpathSync',
   }
   t.after(() => put(real))
   put(Object.assign(make(real as never), real))
+}
+
+/** A Mac for a row: its launchd jobs, with stand-ins for the programs of macOS elsewhere. `confined` counts the commands started under `sandbox-exec`. */
+export function mac(t: TestContext): { machine: Machine; confined(): number } {
+  const { root, records, tools } = macosHere(t)
+  const calls = join(root, 'confined')
+  writeFileSync(calls, '')
+  const sandboxExec = join(root, 'sandbox-exec')
+  writeFileSync(sandboxExec, `#!/bin/sh\necho >> '${calls}'\nexec '${tools.sandboxExec}' "$@"\n`, { mode: 0o755 })
+  const platform = macos({ tools: { ...tools, sandboxExec }, records })
+  return { machine: { platform: 'darwin', namespace: (argv, ...options) => platform.argv(argv, options) }, confined: () => fs.readFileSync(calls, 'utf8').length }
 }
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' })

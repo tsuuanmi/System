@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -48,7 +48,14 @@ const strayed = (file: string) => `perl -MPOSIX -e 'exit if fork; POSIX::setsid(
 const numberIn = (file: string) => existsSync(file) && Number(readFileSync(file, 'utf8'))
 
 const jobs = (here: Here, attempt: string): Job[] => existsSync(here.records)
-  ? readdirSync(here.records).filter(name => name.startsWith(`${encodeURIComponent(attempt)}+`)).map(name => JSON.parse(readFileSync(join(here.records, name), 'utf8')))
+  ? readdirSync(here.records).filter(name => name.startsWith(`${encodeURIComponent(attempt)}+`)).flatMap(name => {
+    try { return [JSON.parse(readFileSync(join(here.records, name), 'utf8'))] }
+    catch (error) {
+      // One that its own job removed after the listing is no longer there.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    }
+  })
   : []
 /** The process of the job that runs the command, the inside part. */
 async function inside(here: Here, { label }: Job): Promise<number> {
@@ -112,6 +119,18 @@ exit $code
     }),
   }
 }
+
+test('the records of an Attempt are read without one that is removed after the listing, and one that cannot be read otherwise fails the test', t => {
+  const here = macosHere(t)
+  mkdirSync(here.records, { recursive: true })
+  const job: Job = { label: 'system.kept', directory: here.root, boot: 'A-BOOT', coalition: '1' }
+  writeFileSync(recordPath(here.records, 'w-1/a-1', job.label), JSON.stringify(job))
+  // A link to nothing is listed and then not there, as a file removed in between is.
+  symlinkSync(join(here.root, 'removed'), recordPath(here.records, 'w-1/a-1', 'system.removed'))
+  assert.deepEqual(jobs(here, 'w-1/a-1'), [job])
+  mkdirSync(recordPath(here.records, 'w-1/a-1', 'system.directory'))
+  assert.throws(() => jobs(here, 'w-1/a-1'), { code: 'EISDIR' })
+})
 
 test('a command ends only when all it started has, its output and exit status arrive whole, and no value of its environment is written down', BOUND, async t => {
   const here = macosHere(t)
@@ -311,7 +330,7 @@ test('the inside part ends the command, its job and itself when its socket is re
       return socket.on('error', () => {})
     })
     const tools = { ...here.tools, perl: join(here.root, 'perl'), launchctl: join(here.root, 'launchctl') }
-    const argv = [process.execPath, join(import.meta.dirname, '../bin/macos-namespace.ts'), 'inside', JSON.stringify({ tools, label, directory, record })]
+    const argv = [process.execPath, join(import.meta.dirname, '../bin/macos-namespace.ts'), 'inside', JSON.stringify({ tools, profile: 'signals', label, directory, record })]
     const plist = join(directory, 'job.plist')
     const log = join(here.root, 'log')
     writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>${label}</string><key>ProgramArguments</key><array>${argv.map(one => `<string>${one}</string>`).join('')}</array><key>LimitLoadToSessionType</key><string>Background</string><key>RunAtLoad</key><true/><key>StandardErrorPath</key><string>${join(directory, 'log')}</string></dict></plist>`, { mode: 0o600 })
@@ -427,6 +446,11 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.deepEqual(await left(here, 'w-1.implement.1', one.job), [])
   assert.equal(alive(other.pid), true, 'the other Attempt goes on')
 
+  // An ID longer than a file name can be, and one that differs only at its end.
+  const long = 'w-2.implement.'.padEnd(300, '1')
+  assert.equal((await start(t, here, long, ['/bin/sh', '-c', 'exit 7']).ended).code, 7)
+  assert.notEqual(recordPath(here.records, long, 'x'), recordPath(here.records, `${long}2`, 'x'))
+
   // One process that refuses its KILL keeps no other from getting it.
   const refusing = await orphaned('w-3.implement.1')
   const { pids } = await look(here.tools, [refusing.job.coalition!])
@@ -474,7 +498,7 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.deepEqual([naming.exitCode, naming.signalCode], [null, null])
 })
 
-test('a trial run says which program fails where no such job can be made', BOUND, async t => {
+test('a trial run says which program fails where no such job can be made, and a command whose caller names the profile `none` needs no sandbox-exec', BOUND, async t => {
   const here = macosHere(t)
   await probeNamespace({}, here.platform)
   for (const [tool, path, reason] of [['launchctl', '/usr/bin/false', /bootstrap failed: exit status 1/], ['sandboxExec', '/no/sandbox-exec', /\/no\/sandbox-exec/], ['perl', '/usr/bin/false', /\/usr\/bin\/false failed/]] as const) {
@@ -484,6 +508,8 @@ test('a trial run says which program fails where no such job can be made', BOUND
       return true
     })
   }
+  const without = macosPlatform({ tools: { ...here.tools, sandboxExec: '/no/sandbox-exec' }, records: here.records })
+  await probeNamespace({}, { ...without, argv: argv => without.argv(argv, [{ profile: 'none' }]) })
   assert.equal(existsSync(here.records), false, 'a trial of the Host itself records nothing')
 })
 
