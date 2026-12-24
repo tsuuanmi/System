@@ -185,7 +185,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 6 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 7 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -205,7 +205,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.deepEqual(seen.worker.map(({ work: id, attempt, step, instructions, base: from, check }) => ({ id, attempt, step, instructions, from, check })), [
     { id: view.id, attempt: `${view.id}.implement.1`, step: 'implement', instructions: 'title:\nTest Task\n\ngoal:\nAdd added.txt with a test.\n\nconstraints:\n- First constraint.\n- Second constraint.\n\nacceptance:\n- add-file: Add the file.\n', from: receipt.base, check: CHECK },
   ])
-  assert.match(seen.worker[0]!.stepInstructions ?? '', /^Write the test first/, 'what the Workflow says of the step reaches the Worker with the Task')
+  assert.match(seen.worker[0]!.stepInstructions ?? '', /^Before you change anything, read the skills of the repository whose description fits your Task.*, and follow them\. Where a skill says otherwise, everything else you were told wins\b.*\nWrite the test first/, 'what the Workflow says of the step reaches the Worker with the Task: its skills before its test')
   assert.deepEqual(seen.check.map(({ work: id, attempt, subject, check }) => ({ id, attempt, subject, check })), [{ id: view.id, attempt: `${view.id}.check.1`, subject: candidate, check: CHECK }])
 
   assert.deepEqual(JSON.parse((await read(view.task))!), { ...taskObject('Add added.txt with a test.'), constraints: ['First constraint.', 'Second constraint.'] })
