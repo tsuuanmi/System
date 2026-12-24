@@ -2488,6 +2488,15 @@ async function publication(id: string): Promise<WorkView> {
   throw new Error(`Work ${id} did not publish`)
 }
 
+/** One real commit on `parent` whose tree is only these empty files, and a submodule for a name that ends in a slash. */
+async function crafted(parent: string, names: string[], { message = 'safe', env = {}, encoding = 'UTF-8' }: { message?: string; env?: Record<string, string>; encoding?: string } = {}): Promise<string> {
+  // West of UTC: git decodes a commit as a whole, and leaves one in UTF-7 as it is where the `+` of a time zone is no UTF-7.
+  const date = '1700000000 -0500'
+  const blob = (await git(repo, ['hash-object', '-w', '--stdin'], {}, { input: '' })).trim()
+  const tree = await git(repo, ['mktree', '-z'], {}, { input: names.map(name => name.endsWith('/') ? `160000 commit ${parent}\t${name.slice(0, -1)}\0` : `100644 blob ${blob}\t${name}\0`).join('') })
+  return (await git(repo, ['-c', `i18n.commitEncoding=${encoding}`, 'commit-tree', tree.trim(), '-p', parent, '-m', message], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date, ...env })).trim()
+}
+
 /** The remote, the stand-in `gh` and its state file, made once for the file; each test that publishes asks for them and gets `gh` on its PATH and a Host that publishes. */
 let hosted: Promise<string> | undefined
 async function gitHost(t: TestContext): Promise<string> {
@@ -2564,7 +2573,12 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   let loginValues = [credential, 'Task']
   const removeEmpty = work.registerWorker({ ref: 'empty/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [], run: async () => ({ status: 'failed' }) })
   const removeLogin = work.registerWorker({ ref: 'other/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => loginValues, run: async () => ({ status: 'failed' }) })
-  for (const location of ['changes', 'commit message']) await t.test(`refuses a credential in candidate ${location}`, async () => {
+  // An encoding of the user's for a log changes nothing of what is found.
+  for (const encoding of [undefined, 'UTF-16', 'UTF-7']) for (const location of ['changes', 'commit message']) await t.test(`refuses a credential in candidate ${location}${encoding === undefined ? '' : ` where a log is ${encoding}`}`, async t => {
+    if (encoding !== undefined) {
+      await git(repo, ['config', 'i18n.logOutputEncoding', encoding])
+      t.after(() => git(repo, ['config', '--unset', 'i18n.logOutputEncoding']))
+    }
     const prs = github().prs.length
     const calls = github().calls.length
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`, location === 'changes' ? '\0' + 'x'.repeat(5 * 1024 * 1024) + credential : 'safe', location === 'commit message' ? credential : 'safe') })
@@ -2603,26 +2617,53 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(JSON.stringify(refused.publication).includes(credential), false)
     assert.equal(await resolve(remote, `refs/heads/system/${refused.id}`), undefined)
   })
+  // The other parts of a commit, the Worker's own change again safe.
+  const encoded = credential.replaceAll('-', '+AC0-')
+  const decodable = 'made-up+AGE-worker-login-value-1234567890'
+  loginValues = [credential, decodable]
+  const people = ['AUTHOR_NAME', 'AUTHOR_EMAIL', 'COMMITTER_NAME', 'COMMITTER_EMAIL']
+  const cases: [string, string, (held: string) => Promise<string>][] = [
+    ['the name of an empty file', 'name of a file', held => crafted(held, [credential])],
+    ['the new name of an empty file', 'name of a file', async held => crafted(await crafted(held, ['before.txt']), [credential])],
+    ['the name of a submodule that a diff ignores', 'name of a file', held => crafted(held, [`${credential}/`])],
+    ...people.map((part): (typeof cases)[number] => [`the ${part} of a commit`, 'author or committer', held => crafted(held, [], { env: { [`GIT_${part}`]: credential } })]),
+    ...people.map((part): (typeof cases)[number] => [`the ${part} of a commit in UTF-7`, 'author or committer', held => crafted(held, [], { env: { [`GIT_${part}`]: encoded }, encoding: 'UTF-7' })]),
+    ['the message of a commit in UTF-7', 'commit message', held => crafted(held, [], { message: encoded, encoding: 'UTF-7' })],
+    ['a message that is not in the encoding its commit declares', 'commit message', held => crafted(held, [], { message: decodable, encoding: 'UTF-7' })],
+  ]
+  await git(repo, ['config', 'diff.ignoreSubmodules', 'all'])
+  for (const [from, location, made] of cases) await t.test(`refuses a credential in ${from}`, async () => {
+    const ref = await made((await resolve(remote, 'refs/heads/dev'))!)
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    const refused = await publication((await work.submit({ workflow: 'development', repository: repo, ref, task: taskObject(`Start from ${from}.`) })).work)
+    assert.equal(refused.publication!.attempts[0]!.outcome, 'failed')
+    assert.match(refused.publication!.attempts[0]!.reason!, new RegExp(`${location}.*other/login.*replace`))
+    for (const value of loginValues) assert.equal(JSON.stringify(refused.publication).includes(value), false)
+    assert.equal(await resolve(remote, `refs/heads/system/${refused.id}`), undefined)
+  })
+  await git(repo, ['config', '--unset', 'diff.ignoreSubmodules'])
+  loginValues = [credential, 'Task']
   await t.test('does not read a commit again that the destination holds, also one behind a branch that moved there or only behind a tag', async t => {
     const dev = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
     const held = await change(dev, 'old.txt', credential, credential)
-    const tagged = await change(dev, 'tagged.txt', credential, credential)
+    const tagged = await change(dev, `${credential}.txt`, credential, credential)
     await git(repo, ['push', 'origin', `${tagged.commit}:refs/tags/kept`])
-    // Each parent brings the merge a line that only the other parent lacks.
-    const tree = (await change(await change(dev, 'old.txt', credential), 'tagged.txt', credential)).tree
+    // Each parent brings the merge a line and a file that only the other parent lacks.
+    const tree = (await change(await change(dev, 'old.txt', credential), `${credential}.txt`, credential)).tree
     const merged = (await git(repo, ['commit-tree', tree, '-p', tagged.commit, '-p', held.commit, '-m', 'merge'])).trim()
     await git(repo, ['push', 'origin', `${held.commit}:refs/heads/old`])
     // Only the destination has the new tip of the branch.
     const tip = (await git(remote, ['commit-tree', held.tree, '-p', held.commit, '-m', 'moved there'])).trim()
     await git(remote, ['update-ref', 'refs/heads/old', tip])
     await git(repo, ['tag', '-a', '-m', credential, 'local-note', held.commit])
-    const settings = ['push.followTags', 'fetch.prune', 'fetch.pruneTags']
-    for (const setting of settings) await git(repo, ['config', setting, 'true'])
+    // With the last one a push sends the commits of submodules, which nothing looked at, and not the branch.
+    const settings = [['push.followTags', 'true'], ['fetch.prune', 'true'], ['fetch.pruneTags', 'true'], ['push.recurseSubmodules', 'only']] as const
+    for (const [setting, value] of settings) await git(repo, ['config', setting, value])
     const before = github().prs
     t.after(async () => {
       // The tests after this one count the pull requests.
       setGithub(s => { s.prs = before })
-      for (const setting of settings) await git(repo, ['config', '--unset', setting])
+      for (const [setting] of settings) await git(repo, ['config', '--unset', setting])
       await git(repo, ['tag', '-d', 'local-note'])
       await git(remote, ['update-ref', '-d', 'refs/heads/old'])
       await git(remote, ['update-ref', '-d', 'refs/tags/kept'])
@@ -2641,24 +2682,37 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`, removed) })
     assert.match((await publication((await submit()).work)).publication!.attempts.at(-1)!.reason!, /changes.*removed\/login.*replace/)
   })
-  for (const [unreadable, argument, reason] of [['candidate diff', '-p', /diff.*could not be read/], ['list of what the destination holds', 'ls-remote', /destination holds could not be read/]] as const) await t.test(`refuses an unreadable ${unreadable} without retaining git output`, async () => {
+  // A partial answer lacks one commit of the two that the push would send, and git says nothing of it.
+  const unread = /diff.*could not be read/
+  for (const [unreadable, argument, reason, partial] of [
+    ['an unreadable candidate diff', '-p', unread, false],
+    ['an unreadable list of what the destination holds', 'ls-remote', /destination holds could not be read/, false],
+    ['a partial candidate diff', '-p', unread, true],
+    ['a partial list of file names', '--name-status', unread, true],
+    ['a partial answer of the commits', '--batch', unread, true],
+    ['a partial log of the messages', '%B', unread, true],
+  ] as const) await t.test(`refuses ${unreadable} without retaining git output`, async () => {
     const executable = join(home, 'bin', 'git')
     const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
     const checks = behave.check
     const calls = github().calls.length
+    const ref = await crafted((await resolve(remote, 'refs/heads/dev'))!, ['first.txt'])
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
     behave.check = async request => {
       writeFileSync(executable, `#!${process.execPath}
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
-if (args.includes(${JSON.stringify(argument)})) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
-const result = spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit' })
+const asked = args.some(one => one.endsWith(${JSON.stringify(argument)}))
+if (asked && !${partial}) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
+const input = asked ? readFileSync(0, 'utf8') : ''
+const result = spawnSync(${JSON.stringify(realGit)}, args, asked ? { input: args.includes('--batch') ? input.replace('${ref}\\n', '') : input + '^${ref}\\n', stdio: ['pipe', 'inherit', 'inherit'] } : { stdio: 'inherit' })
 process.exit(result.status ?? 1)
 `, { mode: 0o755 })
       return passing(request)
     }
     try {
-      const refused = await publication((await submit()).work)
+      const refused = await publication((await submit({ ref })).work)
       for (const view of [refused, await work.publish(refused.id)]) {
         assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
         assert.match(view.publication!.attempts.at(-1)!.reason!, reason)
@@ -2924,11 +2978,11 @@ process.exit(result.status ?? 1)
   }
   assert.equal(github().calls.length, calls)
 
-  await t.test('publishes a candidate that only removes a login value', async () => {
+  await t.test('publishes a candidate that only removes a login value, also from the name of a file', async () => {
     loginValues = [credential, 'Task']
-    const base = await change(view.base!, 'login.txt', `${credential}\n`)
+    const base = await change(await change(view.base!, 'login.txt', `${credential}\n`), `${credential}.txt`)
     await git(repo, ['push', 'origin', `${base.commit}:refs/heads/login`])
-    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'login.txt', '') })
+    behave.worker = async request => ({ status: 'succeeded', change: { ...await snapshot(repo, await crafted(request.base!.commit, ['login.txt'])), parent: request.base!.commit } })
     behave.check = async request => passing(request)
     const published = await publication((await submit({ ref: base.commit })).work)
     assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
@@ -2951,6 +3005,32 @@ process.exit(result.status ?? 1)
   }
   assert.equal(uncaught, 0, 'no EPIPE reaches the process')
   setGithub(s => { delete s.mode })
+})
+
+test('a Work that ended while rows still mount is published once all are, and asks a Worker registered last for its login values', { timeout: 300_000 }, async t => {
+  const remote = await gitHost(t)
+  t.after(async () => { await ctx.fiber.dispose(); await start() })
+  const credential = 'made-up-late-login-value-1234567890'
+  const notMounted = async () => { await ctx.fiber.dispose(); await start(undefined, [], true, undefined, 'fake/1', undefined, false) }
+  const said: string[] = []
+  const write = process.stderr.write.bind(process.stderr)
+  t.mock.method(process.stderr, 'write', ((text: string, ...rest: []) => { said.push(String(text)); return write(text, ...rest) }) as typeof process.stderr.write)
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`, credential) })
+  await notMounted()
+  const { work: id } = await submit()
+  assert.equal((await finished(id)).status, 'succeeded')
+  await assert.rejects(work.publish(id), refused(/once every row .* is mounted/))
+  // The next Host finds the publication pending as it starts.
+  await notMounted()
+  await new Promise(done => setTimeout(done, 100))
+  assert.equal(work.show(id)!.publication?.attempts.length ?? 0, 0)
+  work.registerWorker({ ref: 'late/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [credential], run: async () => ({ status: 'failed' }) })
+  work.rowsMounted()
+  const { attempts } = (await publication(id)).publication!
+  assert.match(attempts[0]!.reason!, /changes.*late\/login.*replace/)
+  assert.equal(attempts[0]!.reason!.includes(credential), false)
+  assert.equal(await resolve(remote, `refs/heads/system/${id}`), undefined)
+  assert.deepEqual(said.filter(line => line.includes('publishing')), [], 'waiting is no failure to report')
 })
 
 test('repositoryPaths maps a path of the machine wherever it stands and leaves a path in the repository and a URL', () => {
