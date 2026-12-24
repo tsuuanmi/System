@@ -801,20 +801,21 @@ What to know about the unit:
 ### Connect a Coordinator
 
 A Coordinator is a session of a client on the Host's machine. It needs the MCP
-server, the skill `system` ([what it holds](../../packages/mcp/README.md#what-is-here))
+server, the skills `system` and `intent` ([what they hold](../../packages/mcp/README.md#what-is-here))
 and a setting that makes the client ask before it runs a command. Do this for each
-client you use. The skill is reached through `current`, so it follows each update
+client you use. The skills are reached through `current`, so they follow each update
 and each way back. In each project, [begin its notes](coordinator-notes.md#begin-in-a-project).
 With a Host home other than `~/.system`, put the real one in place of `~/.system`
 below: in the skill links, the Codex profile, the `auth.json` link and the skill's
 path in `~/.codex/AGENTS.md`.
 
-**Claude Code.** Register the server and link the skill:
+**Claude Code.** Register the server and link the skills:
 
 ```sh
 claude mcp add --scope user system -- ~/.local/bin/system mcp
 mkdir -p ~/.claude/skills
 ln -sfn ~/.system/current/packages/mcp/skills/system ~/.claude/skills/system
+ln -sfn ~/.system/current/packages/mcp/skills/intent ~/.claude/skills/intent
 ```
 
 To be asked, start in Manual mode, with this in `~/.claude/settings.json`
@@ -825,13 +826,14 @@ To be asked, start in Manual mode, with this in `~/.claude/settings.json`
 ```
 
 **Antigravity CLI.** [Sign in](#sign-in-to-the-antigravity-cli), then register the
-server, which writes `~/.gemini/config/mcp_config.json`, and link the skill into its
+server, which writes `~/.gemini/config/mcp_config.json`, and link the skills into its
 [personal skills](https://antigravity.google/docs/skills/):
 
 ```sh
 agy mcp add system ~/.local/bin/system mcp
 mkdir -p ~/.gemini/config/skills
 ln -sfn ~/.system/current/packages/mcp/skills/system ~/.gemini/config/skills/system
+ln -sfn ~/.system/current/packages/mcp/skills/intent ~/.gemini/config/skills/intent
 ```
 
 With Antigravity CLI 1.6.1, a session has loaded a repository's `AGENTS.md` and
@@ -911,14 +913,14 @@ The session of 2026-12-22 verified this profile with its six denies, without the
 `projects` while the working repository stayed read-only. Only the listed paths are
 denied: any other login file on the machine needs a line of its own.
 
-The skill is for a Coordinator. A Claude Code Worker is offered no personal skill,
+The skills are for a Coordinator. A Claude Code Worker is offered no personal skill,
 but a Codex Worker is offered those in `~/.agents/skills`
-([runtime](../../packages/runtime/README.md#known-limits)), so do not link the skill
-there. Instead, name it in `~/.codex/AGENTS.md`, which Codex reads from its own
+([runtime](../../packages/runtime/README.md#known-limits)), so do not link them
+there. Instead, name `system` in `~/.codex/AGENTS.md`, which Codex reads from its own
 home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)):
 tell the Coordinator to read
 `~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
-System. The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+System; that skill leads to `intent`. The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
 
 A dedicated login for the Coordinator keeps it apart from the Workers. Its
 `~/.codex/auth.json` is a regular file that a command can read unless the

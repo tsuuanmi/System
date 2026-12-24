@@ -13,6 +13,7 @@ session, for example) uses it to submit a Work and to reopen it by ID.
 | `src/index.ts` | `createServer(callHost)`: loops over the operation table and registers a tool per operation. The tool name is the operation's with `.` shown as `_` (`work.submit` is `work_submit`); the description is the `summary`; the input and output schemas are the table's `params` and `result`; `readOnlyHint` is its `read`. The server advertises the input schema and leaves validating to the Host. Answers and errors are those of the [client contract](../api/README.md#the-contract); when the Host cannot be reached the text adds that no new Work should be submitted to recover an old one. The server `instructions` tell the calling agent when to use System, which kind of work goes to which Workflow, how to submit once, keep the Work ID, reopen with `work_show` and read the result. They are the home of the choice of a Workflow, which comes first because Claude Code [cuts them after 4,096 characters](https://code.claude.com/docs/en/mcp.md). |
 | `bin/mcp.ts` | The stdio entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). Its one argument is `--read-only`; any other ends it with a usage error (exit 2). |
 | `skills/system/SKILL.md` | The skill `system`, for a Coordinator session of any repository on the machine of the Host: whether System can take the work, writing a Task, proving a result, a failure, when to ask the operator, and how to answer how System is doing. It refers to the `instructions` for the choice of a Workflow. It ships with each release, and [Connect a Coordinator](../../docs/operations/setup.md#connect-a-coordinator) says how each client reaches it; it is not in `.agents/skills`, so a Worker in this repository is not offered it. |
+| `skills/intent/SKILL.md` | The skill `intent`, for the same session, from what the operator said to a Task they recognise: what to look up, which few questions are theirs, and the comparison of the Task with their words before it is submitted. `system` sends a Coordinator to it by its path, so a client without a link to it reaches it too. Its method of rounds of questions with a recommended answer, and of looking facts up instead of asking them, is learned from the skill [`grilling`](https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling/SKILL.md) (MIT); its text is System's own. |
 
 `work_submit` takes `task` as an object matching its Workflow: development requires
 `title`, `goal` and `acceptance`; brainstorm requires `title` and `goal` and has no
@@ -51,7 +52,7 @@ agy mcp add --env SYSTEM_HOME=/path/to/home system node /absolute/path/to/System
 codex mcp add --env SYSTEM_HOME=/path/to/home system -- node /absolute/path/to/System/packages/mcp/bin/mcp.ts
 ```
 
-For an installed Host, and for how each client reaches the skill `system` and asks
+For an installed Host, and for how each client reaches these skills and asks
 before a command, see
 [Connect a Coordinator](../../docs/operations/setup.md#connect-a-coordinator).
 
