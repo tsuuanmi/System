@@ -225,16 +225,16 @@ and [Add an Account](#add-an-account).
    Ask for status again: it must report `ready: true` from the installed release.
 
 5. **Prove the Check.** Before the first Task, run the repository's Check on the
-   commit the Task would start from. A red Check, a missing tool, an unset
-   secret, a service that is down or a wrong destination then shows before a
-   Worker is paid for. The block is for Linux: it needs coreutils' `timeout`,
-   which macOS does not have. Set its settings to the workspace's row (`repo` to
-   `path`; `check.run`, as it is, on the lines before `END_OF_CHECK`; `check.name`;
-   `check.timeoutSeconds` or 600; `pullRequest.remote` and `.base`, both empty
-   without `pullRequest`; `ref` stays `HEAD` unless the first Task starts
-   elsewhere), add each variable of the `env` of the `checks` row to the `env -i`
-   line as `NAME='value'`, writing each `'` inside a value as `'\''`, and run the
-   block as the Host's user:
+   commit it would start from: a red Check, a missing tool or secret or a wrong
+   destination then shows before a Worker is paid for. The block needs Linux, for
+   coreutils' `timeout`. Save it without the list's indentation and run the file
+   with `sh` as the Host's user: pasted into an interactive shell, history
+   expansion can drop a line that holds `!word`. Set its settings to the
+   workspace's row (`repo` is `path`; `check.run`, as it is, goes before
+   `END_OF_CHECK`; `check.name`; `check.timeoutSeconds` or 600;
+   `pullRequest.remote` and `.base`, or both empty; `ref`, that commit), and add
+   each variable of the `env` of the `checks` row to the `env -i` line as
+   `NAME='value'`, each `'` in a value written `'\''`:
 
    ```sh
    (
@@ -243,31 +243,23 @@ and [Add an Account](#add-an-account).
    corepack pnpm install --frozen-lockfile && node --run check
    END_OF_CHECK
      )
-     name=check
+     name='check'
      limit=600
      remote=origin
      base=main
      ref=HEAD
 
+     [ -n "$run" ] || { echo "the Check has no command" >&2; exit 125; }
      host_path=$(sed -n 's/^Environment="PATH=\(.*\)"$/\1/p' "$HOME/.config/systemd/user/system-host.service" 2>/dev/null)
      [ -n "$host_path" ] || echo "no PATH in the Host's unit: this shell's is used, so a tool the Host lacks goes unnoticed" >&2
      scratch=$(mktemp -d) || exit 125
      group=
-     # Runs `timeout`, which leads a process group of its own, waits for it, then kills what is left of the group.
-     held() {
-       timeout "$@" </dev/null & group=$!
-       wait "$group"
-       ended=$?
-       kill -s KILL -- "-$group" 2>/dev/null
-       group=
-       return "$ended"
-     }
      clean() {
        trap '' HUP INT TERM
        [ -z "$group" ] || kill -s KILL -- "-$group" 2>/dev/null || kill -s KILL "$group" 2>/dev/null
        chmod -R u+rwx "$scratch" 2>/dev/null
-       rm -rf "$scratch"
        git -C "$repo" worktree remove --force "$scratch/work" 2>/dev/null
+       rm -rf "$scratch"
      }
      trap clean EXIT
      trap 'exit 130' HUP INT TERM
@@ -275,8 +267,12 @@ and [Add an Account](#add-an-account).
 
      status=0
      cd "$scratch/work" || exit 125
-     held -s INT -k 10 "$limit" env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME="$name" \
-       /bin/sh -c "$run" || status=$?
+     # `timeout` leads a process group: what the Check leaves in it is killed.
+     timeout -s INT -k 10 "$limit" env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME="$name" \
+       /bin/sh -c "$run" </dev/null & group=$!
+     wait "$group" || status=$?
+     kill -s KILL -- "-$group" 2>/dev/null
+     group=
      case $status in
        0) echo "the Check passed" >&2 ;;
        124|137) echo "the Check was ended with status $status: the limit of $limit s, or a kill from outside" >&2 ;;
@@ -292,7 +288,8 @@ and [Add an Account](#add-an-account).
        elif ! printf '%s\n' "$url" | grep -Eq '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)[^/[:space:]]+/[^/[:space:]]+/?$'; then
          wrong "the remote $remote is not a github.com URL that the Host accepts"
        else
-         held -s KILL 60 env GIT_TERMINAL_PROMPT=0 git -C "$repo" ls-remote --exit-code "$remote" "refs/heads/$base" >/dev/null
+         # In the foreground, where ssh can ask for a passphrase.
+         timeout --foreground -s KILL 60 env GIT_TERMINAL_PROMPT=0 git -C "$repo" ls-remote --exit-code "$remote" "refs/heads/$base" >/dev/null
          case $? in
            0) ;;
            2) wrong "the remote $remote has no branch $base" ;;
@@ -305,18 +302,19 @@ and [Add an Account](#add-an-account).
    )
    ```
 
-   It ends with the Check's own status, or with 1 when the Check passed and the
-   destination is wrong. **This is not the Host's Check:** it has no
-   [process namespace](../../packages/runtime/README.md#the-process-namespace) and
-   no [sandbox](#turn-the-sandbox-on-or-off), and it looks up the remote with this
-   shell's login, not the Host's. It runs the repository's code with the
-   operator's own access, so run it only on a repository you would
-   [approve](#add-a-project). A value in the `env` of the `checks` row reaches the
-   Check of **every** repository on the Host, so put no secret there that one of
-   them should not see. It differs from the Host's Check also in this: a process
-   that leaves the command's group, by `setsid` or a `timeout` of its own, lives on,
-   and the block runs on this machine even where the Host would run the Check on
-   [another](../../packages/verification/README.md#checks-on-other-machines).
+   It ends with the Check's status, or 1 when only the destination is wrong. It
+   runs the repository's code with your access: use it only on a repository you
+   would [approve](#add-a-project). The `env` of the `checks` row reaches the
+   Check of **every** repository, so put no secret there that one of them should
+   not see. **This is not the Host's Check:**
+
+   - It has no [process namespace](../../packages/runtime/README.md#the-process-namespace):
+     what leaves the command's group, by `setsid` or its own `timeout`, lives on.
+   - It has no [sandbox](#turn-the-sandbox-on-or-off) and keeps your `HOME`; the
+     Host's sandboxed Check gets an empty one.
+   - It looks up the remote with this shell's login, not the Host's.
+   - It runs here, even where the Host's runs on
+     [another machine](../../packages/verification/README.md#checks-on-other-machines).
 
 6. **The Memory.** [Give the Project its Memory](#give-a-project-its-memory) before
    submitting its first Work.

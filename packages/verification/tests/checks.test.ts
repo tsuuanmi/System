@@ -907,6 +907,9 @@ function guideCheck(t: TestContext) {
   const onlyHere = join(dir, 'shell-bin')
   const temporary = join(dir, 'tmp')
   for (const made of [repo, unit, onlyHere, temporary]) mkdirSync(made, { recursive: true })
+  // TMPDIR is a link, as it may be on a machine: git records the real path of a worktree.
+  const linked = join(dir, 'tmp-link')
+  symlinkSync(temporary, linked)
   writeFileSync(join(unit, 'system-host.service'), '[Service]\nEnvironment="PATH=/usr/bin:/bin"\n')
   writeFileSync(join(onlyHere, 'only-here'), '#!/bin/sh\n', { mode: 0o755 })
   const inRepo = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], { encoding: 'utf8' })
@@ -929,13 +932,14 @@ function guideCheck(t: TestContext) {
         code = code.replace(heredoc, (_, open: string, close: string) => `${open}${value}${close}`)
         continue
       }
-      const line = new RegExp(`^( *)${name}=.*$`, 'm')
+      // As the operator does: the value takes the place of the guide's, between the quotes where the guide has them.
+      const line = new RegExp(`^( *)${name}=('?).*\\2$`, 'm')
       assert.match(code, line)
-      code = code.replace(line, (_, indent: string) => `${indent}${name}='${value}'`)
+      code = code.replace(line, (_, indent: string, quote: string) => `${indent}${name}=${quote}${value}${quote}`)
     }
     return code
   }
-  const env = { HOME: dir, TMPDIR: temporary, PATH: `${onlyHere}:${process.env.PATH}`, CALLER_SECRET: 'set' }
+  const env = { HOME: dir, TMPDIR: linked, PATH: `${onlyHere}:${process.env.PATH}`, CALLER_SECRET: 'set' }
   const run = (settings: Record<string, string>) => spawnSync('/bin/sh', ['-c', code(settings)], { encoding: 'utf8', timeout: 60_000, env })
   /**
    * The block as a job of a terminal: a process group of its own, which a signal by hand reaches, under a shell that
@@ -962,12 +966,16 @@ test('the block of the setup guide runs a red Check on the base commit as the Ho
 
   // Quotes of both kinds and a dollar sign: what stands in single quotes is not expanded, and the rest sees the clean environment.
   const quotes = `printf '%s\\n' 'kept $CALLER_SECRET' "it's \\"\${CALLER_SECRET-unset}\\""`
-  const red = run({ name: 'unit', run: 'echo "secret=${CALLER_SECRET-unset} ci=$CI name=$SYSTEM_CHECK_NAME file=$(cat file)"; test -e untracked || echo untracked=absent; command -v only-here || echo tool=absent; touch left-behind; echo broken >&2\n' + quotes + '\nexit 7' })
+  const red = run({ name: 'unit tests', run: 'echo "secret=${CALLER_SECRET-unset} ci=$CI name=$SYSTEM_CHECK_NAME file=$(cat file)"; test -e untracked || echo untracked=absent; command -v only-here || echo tool=absent; touch left-behind; echo broken >&2\n' + quotes + '\nexit 7' })
 
   assert.equal(red.status, 7, red.stderr)
   assert.match(red.stderr, /^broken$/m)
-  assert.equal(red.stdout, 'secret=unset ci=1 name=unit file=skip-lfs=1\nuntracked=absent\ntool=absent\nkept $CALLER_SECRET\nit\'s "unset"\n')
+  assert.equal(red.stdout, 'secret=unset ci=1 name=unit tests file=skip-lfs=1\nuntracked=absent\ntool=absent\nkept $CALLER_SECRET\nit\'s "unset"\n')
   assert.deepEqual(state(), before)
+
+  // No command is no Check. The ref does not exist, so a worktree made first would be what is reported.
+  const empty = run({ run: '', ref: 'no-such-ref' })
+  assert.deepEqual([empty.status, empty.stderr], [125, 'the Check has no command\n'])
 })
 
 test('the block of the setup guide ends a Check at its limit or by hand, and leaves no process, worktree or directory', { skip: onlyLinux }, async (t) => {
@@ -1042,4 +1050,12 @@ test('the block of the setup guide names a missing remote, a remote off github.c
   assert.equal(refused.status, 1, refused.stderr)
   assert.equal(existsSync(contacted), false, 'a refused address is not contacted')
   assert.doesNotMatch(refused.stdout + refused.stderr, /the-password/)
+
+  // The lookup stays in the block's process group, the one in the foreground of a terminal: only there can ssh read a passphrase.
+  inRepo('remote', 'add', 'asks', 'https://github.com/test/asks.git')
+  inRepo('config', 'url.probe::asks.insteadOf', 'https://github.com/test/asks.git')
+  writeFileSync(join(onlyHere, 'git-remote-probe'), `#!/bin/sh\nps -o pgid= -p $$ > ${contacted}\nexit 1\n`)
+  destination('asks', 'main')
+  const groupOf = (id: number) => execFileSync('ps', ['-o', 'pgid=', '-p', String(id)], { encoding: 'utf8' }).trim()
+  assert.equal(readFileSync(contacted, 'utf8').trim(), groupOf(process.pid))
 })
