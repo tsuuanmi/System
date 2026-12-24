@@ -340,8 +340,8 @@ test('a directory its owner may not write costs a good turn nothing: it is remov
   linkSync(join(linked, 'file'), join(files, 'second-name'))
   chmodSync(linked, 0o500)
   closed.push(linked, root)
-  // The last one may not even be listed, and holds another.
-  const edited = await run(`mkdir ro && ln -s '${linked}' ro/link && ln '${files}/second-name' ro/file && mkdir -p ro/deep/er && touch ro/deep/er/f && chmod 500 ro/deep/er && chmod 0 ro/deep && chmod 500 ro`, { mode: 'edit', criteria })
+  // The last one may not even be listed, and holds another. It is ignored, as a cache is: git does not go into it, and the change is whole.
+  const edited = await run(`echo deep/ > .gitignore && mkdir ro && ln -s '${linked}' ro/link && ln '${files}/second-name' ro/file && mkdir -p ro/deep/er && touch ro/deep/er/f && chmod 500 ro/deep/er && chmod 0 ro/deep && chmod 500 ro`, { mode: 'edit', criteria })
   assert.deepEqual([edited.status, edited.report?.criteria, edited.usage?.outputTokens], ['succeeded', criteria, 50], edited.reason)
   assert.equal(git(repo, 'show', `${edited.change!.commit}:new.txt`), 'a new file\n')
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])

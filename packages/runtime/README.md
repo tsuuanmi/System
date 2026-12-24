@@ -143,7 +143,7 @@ success, on a cancel and at settlement.
   out, or whose directory cannot be read, stays as it is. Files put in its directory are not captured, and nothing says so.
 - **A tracked file that the Worker took out of the index (`git rm --cached`) and that is ignored is not in the change**, with or
   without a commit. The file of one that is not ignored is captured again. When the index is gone, every file of the Worker's last commit counts as tracked.
-- Ignored files, and a pipe, socket or device that is not tracked, are not captured, and nothing says so.
+- Ignored files, also an ignored directory that its owner may not read, and a pipe, socket or device that is not tracked, are not captured, and nothing says so.
 - A failure that is not of one path, such as a filter driver that is required and fails, fails the capture.
 - **A worktree whose `.git` is not the file that `git worktree add` wrote is refused** before any git reads it: a link, a
   directory, a file of more than 16 KiB, or one that names another git directory, also that of another
