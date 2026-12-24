@@ -59,6 +59,18 @@ Without `--allow`, a request that carries the header, or that names a host other
 `localhost` or `127.0.0.1`, gets 403. Do not use `tailscale funnel`, which serves the
 whole internet.
 
+## What it shows
+
+- A running Work whose Attempt runs shows its step and Workers. What `status` says it
+  waits for is shown only while none of its Attempts runs.
+- In the reason of a task, the number of a pull request that `status` lists as open is
+  its link.
+- An asked text is one row for each item of its list (the lines that start with `- `,
+  with the lines that belong to them), with what stands before the first item smaller and
+  dim. A text without a list is one row. A cut text says how much is missing.
+- A text that says only `Nothing.` or `None.`, with or without `- `, counts as nothing
+  asked.
+
 ## What it reads
 
 One read asks `status`, `host.status`, `worker.list`, `research.list`, one page of
@@ -71,6 +83,9 @@ after the last read began; requests during a read wait for it. A read that takes
 seconds fails. After a failed read the page shows the last good view and says why. The
 page asks again every 5 minutes while it is visible, and when it becomes visible with an
 old view.
+
+A process of the command that does not end when its input is closed gets SIGTERM, then
+SIGKILL, and the read ends only when it is gone.
 
 When `status` cannot be read, System was not read. Another operation that fails or that an
 older Host lacks leaves its part empty and is named on the Health view.
@@ -95,4 +110,5 @@ older Host lacks leaves its part empty and is named on the Health view.
 `tests/view.test.ts` holds the rules of the view on made-up answers that fit the schemas of
 `@system/api`. `tests/server.test.ts` runs the command and the server against a stand-in
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
-`system mcp --read-only`. No test uses a browser.
+`system mcp --read-only`, and shows that the process of a command is gone after its read.
+No test uses a browser.

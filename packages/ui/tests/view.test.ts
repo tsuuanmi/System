@@ -40,20 +40,21 @@ test('a task has the Workers of the running Works its because names, and its pul
     ]
   })
   assert.deepEqual(tasks.map(({ workers, pulls }: any) => ({ workers, pulls })), [
-    { workers: ['claude-code/1'], pulls: [{ number: 41, url: 'https://example.com/shop/pull/41' }] },
+    { workers: ['claude-code/1'], pulls: [{ ref: '#41', number: 41, url: 'https://example.com/shop/pull/41' }] },
     // #41 of another repository is not the open one of this repository.
-    { workers: [], pulls: [{ number: 12 }, { number: 41 }] },
+    { workers: [], pulls: [{ ref: '#12', number: 12 }, { ref: 'other/repo#41', number: 41 }] },
   ])
 })
 
-test('a running Work has the Workers of its running Attempts and the step that runs, or what it waits for', () => {
+test('a running Work with a running Attempt has its step and Workers, and only one without has what it waits for', () => {
   const { running, runningLeft } = made({
     shown: [
       [RUNNING, { result: workShow(RUNNING, [['report-0', 'succeeded', [['succeeded', 'codex/1']]], ['report-1', 'running', [['running', 'muse-website/1']]], ['report-2', 'running', [['lost', 'codex/1'], ['running', 'chatgpt-website/1']]]]) }],
       [SECOND, { result: workShow(SECOND, [['implement', 'pending', []]]) }],
     ],
   }, (answer) => {
-    answer.running = { items: [answer.running.items[0], { id: SECOND, workflow: 'development', admittedAt: AT, waiting: 'a free Slot' }], omitted: 3 }
+    // status says what a Work waits for also while its Attempt runs.
+    answer.running = { items: [{ ...answer.running.items[0], waiting: 'the Worker muse-website/1 on step report-1' }, { id: SECOND, workflow: 'development', admittedAt: AT, waiting: 'a free Slot' }], omitted: 3 }
   })
   assert.deepEqual(running, [
     { id: RUNNING, title: 'The export command writes CSV', project: 'shop', since: '2026-01-15T08:41:00.000Z', step: 'report-1', workers: ['muse-website/1', 'chatgpt-website/1'] },
@@ -86,7 +87,7 @@ test('the page gets the Host, the ended Works, the asked, the results and the op
   const all = made()
   assert.equal(all.at, AT)
   assert.deepEqual(all.host, { ready: true, release: 'aaaaaaa', problems: [] })
-  assert.deepEqual(all.asked, [{ project: 'shop', text: 'keep the old import command?', changedAt: '2026-01-15T08:40:00.000Z' }, { project: 'library', unknown: 'the notes do not tell: there is no HANDOFF.md' }])
+  assert.deepEqual(all.asked, [{ project: 'shop', items: ['keep the old import command?'], changedAt: '2026-01-15T08:40:00.000Z' }, { project: 'library', unknown: 'the notes do not tell: there is no HANDOFF.md' }])
   assert.deepEqual(all.signedOut, [{ account: 'gemini-website/2', since: '2026-01-15T03:00:00.000Z' }])
   assert.deepEqual(all.ended, {
     since: '2026-01-14T09:00:00.000Z', succeeded: 37, failed: 2, notPublished: 1,
@@ -114,8 +115,24 @@ test('what the Host cannot tell is shown: its problems, a cut note, and pull req
     'settings wait for a restart: schedule',
     'an edit of the settings was refused: the settings file is not YAML',
   ])
-  assert.deepEqual(all.asked, [{ project: 'shop', text: 'keep it?\n… 7 more characters' }, { project: 'All projects', unknown: 'projects could not be listed' }])
+  assert.deepEqual(all.asked, [{ project: 'shop', items: ['keep it?'], omitted: 7 }, { project: 'All projects', unknown: 'projects could not be listed' }])
   assert.deepEqual(all.unknown, ['pull requests of example/shop: gh is not signed in', 'work lists: the lists could not be found'])
+})
+
+test('an asked text gives what stands before its list and each item apart, and how much was cut', () => {
+  const { asked } = made({}, (answer) => {
+    answer.operator.asked.items = [{ project: 'shop', text: 'Two answers are needed:\n\n- keep the old\n  import command?\n  - its flags too?\n- raise the limit?', omitted: 12 }]
+  })
+  assert.deepEqual(asked, [{ project: 'shop', intro: 'Two answers are needed:', items: ['keep the old\n  import command?\n  - its flags too?', 'raise the limit?'], omitted: 12 }])
+})
+
+test('a text that says only that nothing is asked is not asked, and its Project stays', () => {
+  const texts = ['- Nothing.', 'Nothing.', 'None.', 'Nothing. But may the old command go?', '- Nothing.\n- Raise the limit?']
+  const { asked, projects } = made({}, (answer) => {
+    answer.operator.asked.items = texts.map((text, n) => ({ project: `p${n}`, text, omitted: 0 }))
+  })
+  assert.deepEqual(asked.map((one: any) => one.project), ['p3', 'p4'])
+  assert.deepEqual(projects, ['shop', 'p0', 'p1', 'p2', 'p3', 'p4'])
 })
 
 test('a failed status means System could not be read', () => {

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { request as httpRequest, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -11,7 +11,7 @@ import { createInterface } from 'node:readline'
 import { test, type TestContext } from 'node:test'
 import { ApiError, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
-import { hostSession, type Session } from '../src/read.ts'
+import { commandSession, hostSession, read, type Session } from '../src/read.ts'
 import { createUi, type Options } from '../src/server.ts'
 import { hostStatus, researchList, RUNNING, status, workerList, workList, workShow } from './support/answers.ts'
 
@@ -170,6 +170,37 @@ test('a read that takes too long fails, and its route to the Host is closed, as 
   const failed = await viewOf(await server(t, '', { open: silent(async () => { throw new Error('gone') }) }))
   assert.deepEqual(failed, { error: 'gone' })
   assert.equal(closed, 2)
+})
+
+test('after a read over a command its process is gone, also when the read failed or took too long', { timeout: 60_000 }, async (t) => {
+  const { home } = await host(t)
+  const dir = mkdtempSync(join(tmpdir(), 'system-ui-pid-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  /** A command that writes its process ID and then, in the same process, runs `program`. */
+  const running = (name: string, program: string) => commandSession(['/bin/sh', '-c', `echo $$ > "${join(dir, name)}"; exec ${program}`])
+  const gone = (name: string) => {
+    const pid = Number(readFileSync(join(dir, name), 'utf8'))
+    t.after(() => { try { process.kill(pid, 'SIGKILL') } catch {} })
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, `the process of the ${name} read is gone`)
+  }
+  /** Stand-ins that end neither when their input does nor on SIGTERM: one says nothing, one refuses the handshake. */
+  const stubborn = (more = '') => `'${process.execPath}' -e 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000); ${more}'`
+  const refusing = stubborn('process.stdin.once("data", (line) => console.log(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(line).id, error: { code: -32603, message: "no" } })))')
+
+  // Closed while the MCP library is still loading: no process is started afterwards.
+  const early = running('early', stubborn())
+  const asked = assert.rejects(early.ask('status', {}), /the read is over/)
+  await early.close()
+  await asked
+  assert.equal(existsSync(join(dir, 'early')), false)
+
+  const view = await read(running('good', `/usr/bin/env SYSTEM_HOME="${home}" '${process.execPath}' '${MCP}' --read-only`))
+  assert.equal(view.running.length, 1)
+  gone('good')
+  await assert.rejects(read(running('refused', refusing)), /no/)
+  gone('refused')
+  await assert.rejects(read(running('slow', stubborn()), 1_000), /the read took over 1 s/)
+  gone('slow')
 })
 
 test('with --allow, only a request with that login is answered, on every path', { timeout: 60_000 }, async (t) => {

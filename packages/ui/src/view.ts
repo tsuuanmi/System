@@ -34,12 +34,12 @@ export function view(answers: Answers) {
   const research = got('research.list', answers.research)?.results ?? []
   const works = new Map(got('work.list', answers.works)?.works.map((work) => [work.id, work]))
 
-  /** For each running Work that was shown: the step that runs, and the Workers of its running Attempts. */
+  /** For each running Work that was shown: the step that runs, whether an Attempt does, and their Workers. */
   const shown = new Map(answers.shown.flatMap(([id, answer]) => {
     const work = got(`work.show ${id}`, answer)
     if (!work) return []
     const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running'))
-    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, workers: [...new Set(running.flatMap(({ worker }) => worker ?? []))] }] as const]
+    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, busy: running.length > 0, workers: [...new Set(running.flatMap(({ worker }) => worker ?? []))] }] as const]
   }))
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
@@ -49,10 +49,10 @@ export function view(answers: Answers) {
   /** The pull requests a `because` names: `#41`, or `owner/name#41` for one of another repository than the Project's. */
   const pullsIn = (because: string) => {
     const named = new Map([...because.matchAll(/([\w.-]+\/[\w.-]+)?#(\d+)/g)].map(([text, repository, number]) => [text, { repository, number: Number(number) }]))
-    return [...named.values()].map(({ repository, number }) => {
+    return [...named].map(([ref, { repository, number }]) => {
       const open = pulls.filter((pull) => pull.number === number && (repository === undefined || pull.repository === repository))
       // A number alone that two repositories have open names neither for sure.
-      return { number, ...(open.length === 1 ? { url: open[0]!.url } : {}) }
+      return { ref, number, ...(open.length === 1 ? { url: open[0]!.url } : {}) }
     })
   }
 
@@ -77,11 +77,12 @@ export function view(answers: Answers) {
     },
     projects: [...new Set([...status.todo.items, ...asked.items, ...status.running.items].flatMap(({ project }) => project ?? []))],
     asked: [
-      ...asked.items.map(({ project, text, omitted, changedAt, unknown }) => ({ project, text: omitted ? `${text}\n… ${omitted} more characters` : text, changedAt, unknown })),
+      ...asked.items.flatMap(({ project, text, omitted, changedAt, unknown }) =>
+        text !== undefined && !omitted && NOTHING.test(text) ? [] : [{ project, ...askedIn(text), omitted: omitted || undefined, changedAt, unknown }]),
       ...(asked.unknown === undefined ? [] : [{ project: 'All projects', unknown: asked.unknown }]),
     ],
     signedOut: status.operator.signedOut.items,
-    running: status.running.items.map(({ id, title, project, admittedAt, waiting }) => ({ id, title, project, since: admittedAt, step: shown.get(id)?.step, workers: shown.get(id)?.workers ?? [], waiting })),
+    running: status.running.items.map(({ id, title, project, admittedAt, waiting }) => ({ id, title, project, since: admittedAt, step: shown.get(id)?.step, workers: shown.get(id)?.workers ?? [], waiting: shown.get(id)?.busy ? undefined : waiting })),
     runningLeft: status.running.omitted,
     ended: {
       since: status.ended.since,
@@ -113,6 +114,20 @@ export function view(answers: Answers) {
 }
 
 export type View = ReturnType<typeof view>
+
+/** A text that says only that nothing is asked. */
+const NOTHING = /^\s*(?:- )?(?:nothing|none)\.?\s*$/i
+
+/**
+ * An asked text as the items of its list, each with the lines that belong to it, and what stands before the first. A
+ * text without a list is one item.
+ */
+function askedIn(text: string | undefined): { intro?: string; items?: string[] } {
+  if (text === undefined) return {}
+  const [before, ...items] = text.split(/^- /m).map((part) => part.trim())
+  if (!items.length) return { items: [before!] }
+  return { ...(before ? { intro: before } : {}), items }
+}
 
 function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'status'>['host']): string[] {
   const names = ({ items, omitted }: { items: string[]; omitted: number }) => `${items.join(', ')}${omitted ? ` and ${omitted} more` : ''}`
