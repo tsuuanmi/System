@@ -37,6 +37,8 @@ export interface Options {
 const STALE_MS = 4.5 * 60_000
 /** No read begins sooner than this after the one before began. */
 const FLOOR_MS = 15_000
+/** After a read that failed, only a press on Refresh begins one sooner than this: a page that waits for a read would else have a Host that fails slowly read without end. */
+const RETRY_MS = 60_000
 /** The most Works of a task one answer holds. */
 const WORKS = 10
 /** A write is a ref, a label and a token. */
@@ -47,17 +49,19 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   let good: { view: View; began: number } | undefined
   let error: string | undefined
   let began: number | undefined
+  /** When the last read that ended failed; nothing after a good one. */
+  let failedAt: number | undefined
   let reading: Promise<void> | undefined
   /** The last good view, at once: a read that is wanted goes on, and `reading` says so. Without a view the read is waited for. */
   const view = async (refresh: boolean): Promise<Partial<View> & { error?: string; reading?: true }> => {
     const at = now()
     // A time before that of the last read says that the clock was set back: how long ago it was is not known.
     const past = (since: number, ms: number) => at < since || at - since >= ms
-    const wanted = refresh || !good || past(good.began, STALE_MS)
+    const wanted = refresh || !good || (past(good.began, STALE_MS) && (failedAt === undefined || past(failedAt, RETRY_MS)))
     if (!reading && wanted && (began === undefined || past(began, FLOOR_MS))) {
       began = at
       reading = read(open(), readMs, names)
-        .then((view) => { good = { view, began: at }; error = undefined }, (failure: Error) => { error = failure.message })
+        .then((view) => { good = { view, began: at }; error = failedAt = undefined }, (failure: Error) => { error = failure.message; failedAt = now() })
         .finally(() => (reading = undefined))
     }
     if (!good) await reading

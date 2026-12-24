@@ -380,7 +380,7 @@ shows that part, and the address bar is not part of the page.
   columns, read from left to right and from top to bottom in the order of importance. A
   line of running text stays at about 80 characters at most. Text and its sizes grow a
   little on very wide windows. A column of the board without a task is only as wide as its
-  heading where the window is wider than 820 px. [On a phone](#on-a-phone-and-with-a-finger)
+  heading, on one line, where the window is wider than 820 px. [On a phone](#on-a-phone-and-with-a-finger)
   the side list gives way to a bar at the bottom.
 - Accounts has a heading for each place where Accounts sign in, which opens and closes its
   group; the websites stand under the heading "Website". Each Account is a box headed by its
@@ -599,8 +599,9 @@ such as a phone on its side.
 - The filters of Tasks and of a Project page are folded behind "Filters", which says how many
   are set. The row of the view switch, that button and "Clear filters" is one line that
   scrolls sideways where it does not fit, until the filters are opened.
-- A dialog comes up from the bottom at full width. Its heading and "Close" stay in sight
-  while its content scrolls, and so does "Approve and merge"; "Save" stays beside its field.
+- A dialog comes up from the bottom at full width. Its heading stays in sight at the
+  top while its content scrolls, with "Close" at its right, and "Approve and merge" stays at
+  the bottom, away from it; "Save" stays beside its field.
   The page behind does not scroll. How far the keyboard of the phone leaves the buttons in
   sight is up to the browser.
 - Where the pointer is coarse, at any width, buttons, fields, links and folds are at least
@@ -642,7 +643,8 @@ which fails after 60 seconds.
 
 The server keeps the last good view in memory. It reads again when that view is 4.5 minutes
 old, or from a time after now, as with a clock set back, and is asked for, or when the page's
-Refresh asks, but not sooner than 15 seconds after the last read began. `/view.json` answers
+Refresh asks, but not sooner than 15 seconds after the last read began, and after a read
+that failed, but for a press on Refresh, not sooner than a minute after it ended. `/view.json` answers
 with the last good view at once, also while a read runs, and then has `"reading": true`; after
 a failed read it also has `error`, why the last read that ended failed. Only while there is no
 good view yet does a request wait for the read. A read that takes over 60 seconds fails, and a
@@ -651,8 +653,9 @@ says why. The page asks again every 5 minutes while it is visible, and when it b
 with an old view.
 
 While the answer says `reading`, the page shows the view with its time and "Reading…", and
-asks again 3 seconds after each answer, or 15 seconds after a request that failed, one request
-at a time. An answer that says nothing new draws nothing. A new view is drawn over the old one:
+asks again 3 seconds after each answer, or 15 seconds after a request that failed, which it
+says. A window that is not visible asks when it is seen again. The page says that its view is
+old once nothing is being read. An answer that says nothing new draws nothing. A new view is drawn over the old one:
 the open dialog, the filters and the scroll positions stay, but a list of a filter that is
 open at that moment may close.
 

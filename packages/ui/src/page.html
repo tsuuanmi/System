@@ -46,7 +46,7 @@ input{font:400 1rem system-ui,sans-serif;color:var(--ink);background:var(--card)
 @media(max-width:820px){body{display:block}aside{display:none;position:fixed;inset:0 auto 0 0;width:260px;z-index:5;box-shadow:0 0 0 100vmax #0006}aside.open{display:block}#menu{display:block}.board{grid-auto-columns:minmax(240px,1fr);overflow-x:auto;scroll-snap-type:x mandatory}.col{scroll-snap-align:start}.chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}.chips button{flex:none}aside a{min-height:44px;align-items:center}select,.seg button{min-height:44px}h1{font-size:1.875rem}button{min-height:44px}
 .sorter{display:block}.usual{display:none}.stack thead{display:none}.stack tr{display:flex;flex-wrap:wrap;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line)}.stack td{border:0;padding:0;font-size:.875rem;color:var(--dim)}.stack td:first-child{flex:0 0 100%;font-size:.9375rem;color:var(--ink)}.stack td:empty{display:none}.stack .word{width:auto;overflow-wrap:anywhere}}@media(max-width:520px){.board{grid-auto-columns:80%}}
 /* A column of the board without a task takes the width of its heading, and the others share the rest. */
-@media(min-width:821px){.board{display:flex}.col{flex:1 1 0}.col.none{flex:0 0 7em}}
+@media(min-width:821px){.board{display:flex}.col{flex:1 1 0}.col.none{flex:none}.col.none .ch{white-space:nowrap}}
 /* A phone, also on its side: a bar of the pages at the bottom, the side list for the Projects, dialogs from the bottom. */
 .filters{display:contents}.fold,#tabs{display:none}
 @media (max-width:820px),(max-height:500px) and (pointer:coarse){
@@ -71,13 +71,15 @@ main{padding:20px max(16px,env(safe-area-inset-right)) calc(80px + env(safe-area
 .filters{display:none}
 .filters.open{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;flex-basis:100%;order:1}
 html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}
-dialog{margin:auto 0 0;width:100%;max-width:100%;max-height:calc(100dvh - env(safe-area-inset-top) - 24px);border-radius:16px 16px 0 0;border-width:1px 0 0;padding:0 max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));overscroll-behavior:contain}
-dialog>h2:first-child{position:sticky;top:0;z-index:1;margin:0 0 10px;padding:16px 0 10px;background:var(--bg);border-bottom:1px solid var(--line);max-height:30dvh;overflow:auto}
-dialog .end2{position:sticky;bottom:0;z-index:1;margin:16px 0 0;padding:10px 0 calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
-dialog .end2 button{width:100%}
-/* The bars that stay reach over the padding of the sheet, so that nothing shows beside them. */
-dialog>h2:first-child,dialog .end2{margin-left:calc(-1*max(16px,env(safe-area-inset-left)));margin-right:calc(-1*max(16px,env(safe-area-inset-right)));padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));max-width:none}
-dialog .act{position:sticky;bottom:calc(65px + env(safe-area-inset-bottom));z-index:1;margin-top:0;padding:10px 0;max-width:none;background:var(--bg)}
+dialog{margin:auto 0 0;width:100%;max-width:100%;max-height:calc(100dvh - env(safe-area-inset-top) - 24px);border-radius:16px 16px 0 0;border-width:1px 0 0;padding:0 max(16px,env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overscroll-behavior:contain}
+dialog[open]{display:flex;flex-direction:column}
+dialog>*{flex:none}
+dialog>h2:first-child{position:sticky;top:0;z-index:1;margin:0 calc(-1*max(16px,env(safe-area-inset-right))) 10px calc(-1*max(16px,env(safe-area-inset-left)));padding:16px 96px 10px max(16px,env(safe-area-inset-left));max-width:none;background:var(--bg);border-bottom:1px solid var(--line);max-height:30dvh;overflow:auto}
+/* "Close" stands beside the heading, so that nobody who means to close presses "Approve and merge" at the bottom. */
+dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;z-index:2;margin:0}
+dialog>.end2 button{margin-top:10px}
+/* The room below the content of the sheet counts for a browser as out of reach of what stays: the button reaches over it. */
+dialog .act{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));z-index:1;margin-top:0;padding:10px 0 calc(10px + env(safe-area-inset-bottom));max-width:none;background:var(--bg)}
 dialog .act button{width:100%}
 }
 /* A finger, at any width: what can be pressed has 44 px of its own, and a field text that Safari does not zoom in on. */
@@ -95,7 +97,7 @@ aside a{align-items:center}
 <dialog id="dlg" aria-labelledby="dh"></dialog>
 <script>{
 const $=i=>document.getElementById(i),e=t=>String(t??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),link=u=>/^https:\/\//.test(u||'')?u:'';
-let D,R,asking=0,reading=false,polling=false,hide=false,shownAcc,edits=0,saving=Promise.resolve(),turn=0,shownPull,opener;
+let D,R,asking=0,reading=false,awaited=false,timer,hide=false,shownAcc,edits=0,saving=Promise.resolve(),turn=0,shownPull,opener;
 // What was read is R; what is shown is D, which with "Hide emails" on holds no email.
 try{hide=localStorage.getItem('hide-emails')==='1'}catch{}
 // An address by its form, also one that was cut off with "…". A match begins where a word does, so a long line is read once.
@@ -239,17 +241,17 @@ $('nav').innerHTML='<b>System</b>'+NAV.map(([k,h])=>`<a class="page" href="#${k}
 try{$('view').innerHTML=p?project(p):V[r]()}catch(x){$('view').innerHTML=`<h1>This page could not be drawn</h1><p class="empty">${e(x.message)}</p>`}
 document.title=($('view').querySelector('h1')?.textContent||'')+' · System';says();
 for(const i of document.querySelectorAll('i[data-w]'))i.style.width=i.dataset.w+'%';for(const i of document.querySelectorAll('b[data-c]'))i.style.left=i.dataset.c+'%';
-const late=clock()-new Date(D.at)>6e5;$('old').hidden=!(late||D.error);$('old').textContent=D.error?`System could not be read: ${D.error}. This is from ${till(D.at)}.`:`This is ${ago(D.at)} old.`;
+const late=clock()-new Date(D.at)>6e5;$('old').hidden=!(late&&!R.reading||D.error);$('old').textContent=D.error?`System could not be read: ${D.error}. This is from ${till(D.at)}.`:`This is ${ago(D.at)} old.`;
 if(x0){const b=document.querySelector('.board');if(b)b.scrollLeft=x0}
 if(chips){const c=document.querySelector('.chips');if(c)c.scrollLeft=chips}
 if(row){const b=document.querySelector('.bar');if(b)b.scrollLeft=row}
 const back=f&&(f[0]==='#'?document:$(side?'nav':bar?'tabs':'view')).querySelector(f);if(back){if(f==='h1')back.tabIndex=-1;back.focus({preventScroll:true})}sync()};
 // The time of the view, and that System is being read: by this request, or by the server while it gives the last view.
 const says=()=>{const at=D?.at&&`Updated ${till(D.at)}`;$('sync').textContent=at&&R.reading?`${at} · Reading…`:reading?'Reading…':at||''};
-// Only the answer to the latest request is drawn. While the server reads, it is asked again, one request at a time; such
-// an answer that says nothing new draws nothing, so that an open list of a filter stays open.
-const load=async(refresh,again)=>{const mine=++asking;reading=true;says();let next,lost=false;try{const a=await fetch('view.json'+(refresh?'?refresh':''),{cache:'no-store'});if(!a.ok)throw Error('the dashboard answered '+a.status);next=await a.json()}catch(x){lost=true;next={...R,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;const same=again&&JSON.stringify(next)===JSON.stringify(R);R=next;D=veil(R);reading=false;if(same)says();else{prune();draw()}
-if(R.reading&&!polling){polling=true;setTimeout(()=>{polling=false;load(false,true)},lost?15000:3000)}};
+// Only the answer to the latest request is drawn. While the server reads, it is asked again after each answer, in a window
+// that is seen; such an answer that says nothing new draws nothing, so that an open list of a filter stays open.
+const load=async(refresh,again)=>{clearTimeout(timer);timer=undefined;const mine=++asking;reading=true;says();let next,lost=false;try{const a=await fetch('view.json'+(refresh?'?refresh':''),{cache:'no-store'});if(!a.ok)throw Error('the dashboard answered '+a.status);next=await a.json()}catch(x){lost=true;next={...R,reading:undefined,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;const same=again&&JSON.stringify(next)===JSON.stringify(R);R=next;D=veil(R);reading=false;if(same)says();else{prune();draw()}
+awaited=!!R.reading||lost&&awaited;if(awaited)timer=setTimeout(()=>{timer=undefined;if(document.visibilityState==='visible')load(false,true)},lost?15000:3000)};
 // A filter whose value no task has any more is dropped, so that it does not hold again when the value comes back.
 const prune=()=>{if(!D.at||D.listsUnknown)return;const T=D.tasks;if(!T.some(t=>t.column===S.status))S.status='';if(!(S.worker==='-'?T.some(alone):T.some(t=>t.workers.includes(S.worker))))S.worker='';if(!T.some(t=>t.when===S.when))S.when='';if(!D.projects.includes(S.project))S.project=''};
 // Save the label in the field of the dialog. Saves are sent one at a time, in the order they were asked for.
@@ -385,5 +387,5 @@ addEventListener('input',v=>{if(v.target.id==='label')v.target.dataset.typed=++e
 addEventListener('change',v=>{const i=v.target.id;if(['when','project','status','worker','sort'].includes(i)){S[i]=v.target.value;draw()}});
 draw();load();
 setInterval(()=>{if(document.visibilityState==='visible')load()},3e5);
-addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&old())load()});
+addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(old())load();else if(awaited&&!timer&&!reading)load(false,true)});
 }</script></body></html>

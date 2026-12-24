@@ -79,7 +79,8 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value) },
     setInterval: () => {}, scrollTo: () => {},
-    setTimeout: (run: () => void, ms: number) => void (delays.push(ms), timers.push(run)),
+    setTimeout: (run: () => void, ms: number) => (delays.push(ms), timers.push(run), run),
+    clearTimeout: (run?: () => void) => void (run && timers.includes(run) && timers.splice(timers.indexOf(run), 1)),
     matchMedia: (query: string) => ({ matches: standalone && query === '(display-mode: standalone)' }),
   })
   runInContext(`Date = class extends Date { constructor(...a) { super(...(a.length ? a : ['${AT}'])) } }`, context)
@@ -114,6 +115,11 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     for (const run of timers.splice(0)) run()
     await settle()
   }
+  /** The window goes out of sight, or comes back. */
+  const seen = (visible: boolean) => {
+    context.document.visibilityState = visible ? 'visible' : 'hidden'
+    listeners.get('visibilitychange')!()
+  }
   const focus = (active: object) => void (context.document.activeElement = active)
   /** Follow a link of the page. */
   const go = (to: string) => {
@@ -121,7 +127,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     moved(to)
   }
   const dialog = () => byId('dlg') as ReturnType<typeof element> & { open: boolean; close(): void }
-  return Object.assign(at, { focus, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
+  return Object.assign(at, { focus, seen, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
 }
 
 const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', ...more })
@@ -1641,7 +1647,7 @@ test('the dialog is worked by buttons, and closing it puts the focus back on the
   Object.assign(at.byId('review-h-41'), { focus: () => focused.push('review-h-41') })
   const focused: string[] = []
   at.focus({ id: 'review-h-41' })
-  assert.match(await open(), /<button data-merge="[0-9a-f]{40}">Approve and merge<\/button>.*<button data-reread="1">/)
+  assert.match(await open(), /<p class="gap act"><button data-merge="[0-9a-f]{40}">Approve and merge<\/button>.*<button data-reread="1">/)
   assert.match(at.byId('dlg').innerHTML, /<h2>Review pull request #41<\/h2><div id="appr" aria-live="polite">.*<button data-close="1">Close<\/button>/)
   at.emit('close', at.byId('dlg'))
   assert.deepEqual(focused, ['review-h-41'])
@@ -2040,6 +2046,8 @@ test('a view that is being read again is shown with its time and asked for until
   const sync = () => at.byId('sync').textContent
   assert.match(sync(), /^Updated \d\d:\d\d · Reading…$/)
   assert.equal(at.timers.length, 1)
+  // A view that is old says so once nothing reads any more.
+  shown.at = '2026-01-15T08:00:00.000Z'
   // A press on Refresh meanwhile starts no second round of asking.
   at.press({ now: '1' })
   await at.settle()
@@ -2052,12 +2060,22 @@ test('a view that is being read again is shown with its time and asked for until
   await at.later()
   assert.equal(at.byId('view').innerHTML, 'as it stands')
   assert.equal(at.timers.length, 1)
-  // A request that fails says so and is made again later.
+  assert.equal(at.byId('old').hidden, true)
+  // A window that nobody sees asks nothing, and does so when it is seen again.
+  at.seen(false)
+  await at.later()
+  assert.equal(at.timers.length, 0)
+  at.seen(true)
+  await at.settle()
+  assert.equal(at.timers.length, 1)
+  // A request that fails says so, and not that System is being read, and is made again later, however often it fails.
   gate.held = Promise.reject(new TypeError('offline'))
   gate.held.catch(() => {})
   await at.later()
+  await at.later()
   assert.match(at.byId('old').textContent, /could not be read: offline/)
-  assert.deepEqual([at.timers.length, at.delays.at(-2), at.delays.at(-1)], [1, 3000, 15000])
+  assert.doesNotMatch(sync(), /Reading/)
+  assert.deepEqual([at.timers.length, at.delays.slice(-3)], [1, [3000, 15000, 15000]])
   gate.held = undefined
   delete shown.reading
   shown.labels = { 'codex/1': 'New' }
@@ -2071,6 +2089,8 @@ test('a view that is being read again is shown with its time and asked for until
   assert.deepEqual(kept, ['.chips 40', '.bar 40'])
   assert.match(text(at.byId('view').innerHTML), /New Manage/)
   assert.match(sync(), /^Updated \d\d:\d\d$/)
+  assert.equal(at.byId('old').hidden, false)
+  assert.match(at.byId('old').textContent, /^This is .+ old\.$/)
   assert.deepEqual([at.dialog().open, at.dialog().innerHTML, at.timers.length], [true, 'as typed', 0])
 })
 
@@ -2131,8 +2151,8 @@ test('the style for a phone and a finger holds its rules, which no browser of th
     'main{padding:20px max(16px,env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}',
     'top:0;padding-top:max(12px,env(safe-area-inset-top))', '#tabs a[aria-current]{color:var(--ink);font-weight:700;box-shadow:inset 0 3px var(--clay)}',
     'html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}', 'dialog{margin:auto 0 0;width:100%;max-width:100%;', 'max-height:calc(100dvh - env(safe-area-inset-top) - 24px)', 'overscroll-behavior:contain',
-    'dialog>h2:first-child{position:sticky;top:0;', 'max-height:30dvh;overflow:auto', 'dialog .end2{position:sticky;bottom:0;', 'env(safe-area-inset-bottom))', 'dialog .act{position:sticky;bottom:', 'dialog>h2:first-child,dialog .end2{margin-left:calc(-1*max(16px,env(safe-area-inset-left)));',
-    '.fold{display:inline-block}', '.filters{display:none}', '.filters.open{display:grid;', '.bar{flex-wrap:nowrap;overflow-x:auto;', '.bar:has(.filters.open){flex-wrap:wrap}', '.bar>:not(.filters){flex:none}', '.bar>.d{order:2}', '.bar button{padding-left:10px;padding-right:10px}', '#tabs a{flex:1;', '#tabs svg{width:22px;', 'dialog .end2 button{width:100%}', 'dialog .act button{width:100%}', 'padding:10px 0;max-width:none;',
+    'dialog>h2:first-child{position:sticky;top:0;', 'max-height:30dvh;overflow:auto', 'dialog[open]{display:flex;flex-direction:column}', 'dialog>*{flex:none}', 'dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;', 'padding:16px 96px 10px max(16px,env(safe-area-inset-left))', 'calc(16px + env(safe-area-inset-bottom)) max(16px', 'dialog .act{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));',
+    '.fold{display:inline-block}', '.filters{display:none}', '.filters.open{display:grid;', '.bar{flex-wrap:nowrap;overflow-x:auto;', '.bar:has(.filters.open){flex-wrap:wrap}', '.bar>:not(.filters){flex:none}', '.bar>.d{order:2}', '.bar button{padding-left:10px;padding-right:10px}', '#tabs a{flex:1;', '#tabs svg{width:22px;', 'dialog .act button{width:100%}', 'padding:10px 0 calc(10px + env(safe-area-inset-bottom));max-width:none;',
   ]) assert.ok(phone.includes(rule), rule)
   const finger = under('(pointer:coarse)')
   for (const rule of [
@@ -2142,7 +2162,7 @@ test('the style for a phone and a finger holds its rules, which no browser of th
   // A field is at least 16 px at every width, so that Safari does not zoom in on it.
   assert.ok(style.includes('select{font-size:1rem;') && style.includes('input{font:400 1rem system-ui'))
   // An empty column of the board leaves its width to the others.
-  assert.ok(style.includes('@media(min-width:821px){.board{display:flex}.col{flex:1 1 0}.col.none{flex:0 0 7em}}'))
+  assert.ok(style.includes('@media(min-width:821px){.board{display:flex}.col{flex:1 1 0}.col.none{flex:none}.col.none .ch{white-space:nowrap}}'))
   // Outside those queries the folded filters are the plain row, and the bar is not there.
   assert.ok(style.includes('\n.filters{display:contents}.fold,#tabs{display:none}'))
 })

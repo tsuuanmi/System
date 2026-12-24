@@ -249,6 +249,30 @@ test('a view that is read again is given at once, says that a read runs, and the
   assert.equal((await readOf(port)).running[0].title, 'read 3')
 })
 
+test('a Host that fails slowly is not read back to back by a page that asks again: a minute passes after a failure, but for a press on Refresh', { timeout: 20_000 }, async (t) => {
+  const { home } = await host(t)
+  let clock = 1_000_000
+  let reads = 0
+  const first = hostSession(home)
+  // Each read after the first fails a minute after it began.
+  const open = (): Session => (reads++ ? { ask: async () => { clock += 60_000; throw new Error('gone') }, close: async () => {} } : first)
+  const ui = createUi({ open, now: () => clock })
+  await new Promise<void>((resolve) => ui.listen(0, '127.0.0.1', resolve))
+  t.after(() => void ui.close())
+  const { port } = ui.address() as AddressInfo
+  await viewOf(port)
+  clock += 270_000
+  const failed = await readOf(port)
+  assert.deepEqual([failed.reading, failed.error, reads], [undefined, 'gone', 2])
+  clock += 59_000
+  assert.deepEqual([(await viewOf(port)).reading, reads], [undefined, 2])
+  await readOf(port, '?refresh')
+  assert.equal(reads, 3)
+  clock += 60_000
+  await readOf(port)
+  assert.equal(reads, 4)
+})
+
 test('the manifest and the icons of the home screen are served to the allowed login alone, with their types', async (t) => {
   const { home } = await host(t)
   const port = await server(t, home, { allow: 'a@example.com' })
