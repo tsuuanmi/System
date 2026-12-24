@@ -272,6 +272,10 @@ for this step, and is neither `over` nor `signed-out`:
   `waiting` names the Worker and the time, and says that it wrote the change.
 - Otherwise (out of quota, signed out, no longer registered, resting for longer, or no such login known) the repair is routed like any step.
 
+When git fails while the Host reads which change is in that head, the answer is not known: the repair is given to nobody, `waiting` says
+`the Host to read which Account wrote the change` with what git said, and the Host asks git again about a second later, for as long as it fails.
+Other Works go on meanwhile. A commit that the repository no longer holds is not in the head.
+
 A repair that waits holds no Slot. The lane looks at it before every other Work, so it takes a freed place of that login, and
 the Slot for it, before an earlier Work. The record and the Attempts say who wrote the change, so a restart keeps the wait.
 
@@ -293,9 +297,15 @@ Attempt after a restart is given the same:
 - `works`: for the original Work and each earlier repair whose commit was published on the pull request, its Task in full, the reports of
   its Attempts and its Check Verdict, as a [review](#review) is given them.
 - `reviews`: the text of each `review` Work of this pull request that had succeeded, at admission, on the head the repair starts from, with its paths and
-  lines of the Memory replaced as in the comment. It is there also when the comment could not be posted.
+  lines of the Memory replaced as in the comment. It is there also when the comment could not be posted, unless it holds a credential.
 
-Each part is cut at 128 KiB, and a line then says how many bytes were left out. A Worker that goes on in its session is shown
+Each Task, the report of each Attempt, each Check Verdict and each review is one text of the record. The Host looks at each, before
+it cuts any, for the same login values as [before a post](#repairs-and-publication-safety), as the Workers hold them at admission. A text that holds one is
+left out, and a line in its place names its Work and says that it holds a credential, never the value.
+
+`works` and `reviews` hold about 128 KiB each. The newest text takes its room first and leaves up to 16 KiB to each older one, so
+short texts stay whole beside a long one. A text that does not fit is cut at its end, and a line names it with its Work
+and says how many bytes were left out. A Worker that goes on in its session is shown
 `reviews` only, any other both ([prompt](../runtime/README.md#the-attempt)). No comment is read from the git host: what a
 person wrote on the pull request reaches the Worker only in the Task. A repair is refused when a Task or a review text of its record is missing
 from the Artifact store. A repair admitted by a release that pinned no record gets the Task alone.
@@ -759,7 +769,8 @@ repair that landed on the pull request, in order, its Task in full as a Worker i
 it, its report, its Check Verdict and its Worker; the pull request's number and URL;
 the head, the merge base and the `git diff` command between them; the Check command
 of the workspace. This evidence is an Artifact pinned at admission
-(`WorkerRequest.evidence`), and the worktree is at the head.
+(`WorkerRequest.evidence`), and the worktree is at the head. A Task or a report that holds a login value is left out of it
+and named, as in the [record of a repair](#repairs-and-publication-safety).
 
 **Independence.** The step goes only to a Worker whose login is no writer of the
 reviewed Work or of its repairs. A login is a writer when it made an Attempt of a Worker

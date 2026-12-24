@@ -395,8 +395,9 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
    and posts one comment with its own Task and evidence. It
    [waits for the Account that wrote the change](../../packages/work/README.md#repairs-and-publication-safety), also while others are idle,
    and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
-   Another Worker takes it only when that Account is out of quota, signed out, gone from the settings, resting for longer than
-   a step waits, or does not offer the tier, and gets the earlier Tasks, the reports and the reviews. If the branch moved after
+   Another Worker takes it when that Account is out of quota, signed out, gone from the settings, resting for longer than
+   a step waits, or does not offer the tier, and also when that Account may not be asked again for this step: its Attempt was
+   stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved after
    admission, a plain push is refused; submit a new repair. Nothing is forced.
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the

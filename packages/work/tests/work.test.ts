@@ -3618,7 +3618,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   })
 })
 
-test('a repair waits for the Account that wrote the change, which keeps a place for it, takes a freed place first, and carries the record of its pull request', { timeout: 600_000 }, async t => {
+test('a repair waits for the Account that wrote the change, which keeps a place for it, takes a freed place first, and carries the record of its pull request', { timeout: 900_000 }, async t => {
   await gitHost(t)
   const restart = async (mounted = true, slots = 8) => {
     await ctx.fiber.dispose()
@@ -3630,6 +3630,7 @@ test('a repair waits for the Account that wrote the change, which keeps a place 
   const holds = new Map<string, () => void>()
   const release = (id: string) => holds.get(id)!()
   let ends: ((request: WorkerRequest, ref: string) => WorkerResult | undefined) | undefined
+  let proof = 'proved by'
   const port = (ref: string, concurrency: number, tiers: string[], over: Partial<Worker> = {}) => work.registerWorker({
     ref, runtime: 'fake', concurrency, capabilities: ['develop.implement', 'review.finding', ...tiers], ...over,
     run: async request => {
@@ -3639,7 +3640,7 @@ test('a repair waits for the Account that wrote the change, which keeps a place 
       if (request.instructions.includes('HOLD')) await new Promise<void>(done => { holds.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }) })
       if (request.signal.aborted) return { status: 'cancelled' }
       if (request.produces === 'text') return { status: 'succeeded', text: `Finding in ${request.work}: line 3 is wrong.`, model: 'm' }
-      return { status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'add-file', status: 'met', evidence: `proved by ${request.work}` }] } }
+      return { status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'add-file', status: 'met', evidence: `${proof} ${request.work}` }] } }
     },
   })
   // Only the writer offers `economy` and only the other `frontier`, so a tier says where a Work can go.
@@ -3703,13 +3704,77 @@ test('a repair waits for the Account that wrote the change, which keeps a place 
   for (const id of [old, failed]) assert.ok(!read.includes(id), 'a review of another head or without a text is left out')
   assert.ok(!works.includes('Finding in'), 'the reviews are apart from the rest')
 
-  // A text longer than a prompt should be is cut, and says so.
-  ends = one => one.produces === 'text' ? { status: 'succeeded', text: 'a long line of a review\n'.repeat(8_000) } : undefined
-  await finished(await review(pull, 'Long'))
+  // A part that holds a login value is left out and named; the parts beside it are given.
+  const value = 'a made-up login value of a test'
+  proof = value
+  const told = await publication(await repair(pull, 'Tell'))
+  proof = 'proved by'
+  ends = one => one.produces === 'text' ? { status: 'succeeded', text: `It printed ${value.replace(' login ', '\nlogin ')}.` } : undefined
+  const leak = await review(pull, 'Leaks')
+  await finished(leak)
   ends = undefined
-  const long = await publication(await repair(pull))
-  assert.ok(Buffer.byteLength(request(long.id).record!.reviews) < 129 * 1024)
-  assert.match(request(long.id).record!.reviews, /\[The text of the reviews is cut here: \d+ bytes were left out\.\]\n$/)
+  const clean = await review(pull, 'Clean')
+  await finished(clean)
+  const removeLogin = work.registerWorker({ ref: 'secret/1', runtime: 'fake', capabilities: ['unused'], secrets: async () => [value], run: async () => ({ status: 'failed' }) })
+  const guarded = await publication(await repair(pull))
+  const reread = await review(pull, 'After the report')
+  await finished(reread)
+  removeLogin()
+  const artifact = (await ctx.artifacts.readText((ctx.storageDomain.get('system_work')!.table('work').get(guarded.id) as WorkRecord).events[0].repair!.record!))!.text
+  const given = request(guarded.id).record!
+  for (const text of [artifact, given.works, given.reviews, request(reread).evidence!]) assert.ok(!text.includes('made-up'), 'no other Worker is given the value')
+  assert.ok(given.reviews.includes(`[The review of Work ${leak} is left out: it holds a credential.]`), given.reviews)
+  assert.ok(given.reviews.includes(`Finding in ${clean}`))
+  for (const text of [given.works, request(reread).evidence!]) assert.ok(text.includes(`[The report of Attempt ${told.steps[0]!.attempts[0]!.id} of Work ${told.id} is left out: it holds a credential.]`) && text.includes(`Task of Work ${told.id}, in full:`), text)
+
+  // A long text is cut and named, and takes nothing from the short ones on either side of it.
+  const line = 'a long line of a review\n'
+  const short = await review(pull, 'Short')
+  await finished(short)
+  ends = one => one.produces === 'text' ? { status: 'succeeded', text: `It starts here.\n${line.repeat(8_000)}` } : undefined
+  const tall = await review(pull, 'Long')
+  await finished(tall)
+  ends = undefined
+  const newest = await review(pull, 'Newest')
+  await finished(newest)
+  const long = await publication(await repair(pull, line.repeat(8_000)))
+  const cut = request(long.id).record!.reviews
+  assert.ok(Buffer.byteLength(cut) > 100 * 1024 && Buffer.byteLength(cut) < 129 * 1024)
+  for (const part of [`Finding in ${short}: line 3 is wrong.`, 'It starts here.\na long line', `Finding in ${newest}: line 3 is wrong.`]) assert.ok(cut.includes(part), part)
+  assert.deepEqual(cut.match(/^\[.* cut here.*$/gm)?.map(one => one.replace(/\d+ bytes/, 'N bytes')), [`[The review of Work ${tall} is cut here: N bytes were left out.]`])
+  const after = await publication(await repair(pull))
+  const { works: shortened } = request(after.id).record!
+  assert.ok(Buffer.byteLength(shortened) < 129 * 1024)
+  assert.ok(shortened.includes(`[The Task of Work ${long.id} is cut here: `))
+  for (const id of [pull, long.id]) assert.ok(shortened.includes(`proved by ${id}`), 'every report is there')
+
+  // While git fails nobody is given the repair, other Works go on, and git is asked again at intervals.
+  const [failing, asks] = [join(home, 'merge-base-fails'), join(home, 'merge-base-asks')]
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  writeFileSync(failing, '')
+  writeFileSync(join(home, 'bin', 'git'), `#!/bin/sh
+case " $* " in *' merge-base '*) if [ -e '${failing}' ]; then echo asked >>'${asks}'; echo 'fatal: a passing failure' >&2; exit 128; fi;; esac
+exec ${realGit} "$@"
+`, { mode: 0o755 })
+  try {
+    const from = Date.now()
+    const unsure = await repair(pull)
+    await says(unsure, /^the Host to read which Account wrote the change: git merge-base .*fatal: a passing failure$/)
+    assert.equal((await finished(await add('Meanwhile', 'frontier'))).status, 'succeeded')
+    await until(() => readFileSync(asks, 'utf8').split('\n').length > 3)
+    const [asked, seconds] = [readFileSync(asks, 'utf8').split('\n').length - 1, (Date.now() - from) / 1_000]
+    assert.ok(asked < 12 + 2 * seconds, `asked ${asked} times in ${seconds} s`)
+    assert.deepEqual(by(unsure), [])
+    rmSync(failing)
+    await publication(unsure)
+    assert.deepEqual(by(unsure), ['writer/1'])
+    assert.equal(request(unsure).continues?.commit, after.candidate!.commit, 'the answer after the failure counts')
+    // A commit that the repository no longer holds is in no head: that is an answer, not a failure.
+    const stored = ctx.storageDomain.get('system_work')!.table('work')
+    await stored.put(unsure, JSON.parse(JSON.stringify(stored.get(unsure)).replaceAll(work.show(unsure)!.candidate!.commit, '1'.repeat(40))))
+    const beyond = await publication(await repair(pull))
+    assert.equal(request(beyond.id).continues?.commit, after.candidate!.commit)
+  } finally { rmSync(join(home, 'bin', 'git')) }
 
   // The Account cannot: the repair goes to the other Worker at once.
   for (const unavailable of ['quota', 'signed-out'] as const) {
