@@ -129,6 +129,13 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
     ['server fault', { chat: res => { res.writeHead(503).end() } }, 'HTTP 503', 'overloaded', 0, 1],
     ['too many requests', { chat: res => { res.writeHead(429).end() } }, 'usage limit', 'quota', 0, 1],
     ['bad request', { chat: res => { res.writeHead(400).end() } }, 'HTTP 400', undefined, 0, 1],
+    ...([
+      ['exhausted', 'resource_exhausted', 'try later', 'usage limit', 'quota'],
+      ['unauthenticated', 'unauthenticated', 'no session', 'signed out', 'signed-out'],
+      ['too long', 'invalid_argument', 'input is too long', 'too long', 'too-long'],
+      ['another code', 'invalid_argument', 'no such model', 'HTTP 400', undefined],
+    ] as const).map(([name, code, message, reason, unavailable]): typeof cases[number] =>
+      [`bad request: ${name}`, { chat: res => { res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ code, message })) } }, reason, unavailable, 0, 1]),
     ['invalid argument', { chat: res => stream(res, frames(false), { error: { code: 'invalid_argument', message: 'no such model' } }) }, 'invalid_argument', undefined, 1],
     ['out of range', { chat: res => stream(res, frames(false), { error: { code: 'out_of_range', message: 'no' } }) }, 'out_of_range', undefined, 1],
     ['unimplemented', { chat: res => stream(res, frames(false), { error: { code: 'unimplemented', message: 'no' } }) }, 'unimplemented', undefined, 1],
