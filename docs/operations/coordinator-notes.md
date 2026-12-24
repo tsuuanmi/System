@@ -101,7 +101,9 @@ Schedules), the git host (pull requests), `TODO.yml`, or, for `operator.asked`, 
 text was cut or that is left out: each has its directory in `projects/` of the Host home.
 
 `todo` is the board, from each `TODO.yml`: what is `waiting` or `in progress`, then `to do` or `unknown`, then the
-last 5 `done`; `omittedNotDone` above 0 means the open list is not whole. **Never write a state:** it follows from an
+last 5 `done`; `omittedNotDone` above 0 means the open list is not whole:
+[`todo_list`](../../packages/api/README.md#the-whole-work-list) gives the whole list of a Project, with the Works and pull
+requests of each item. **Never write a state:** it follows from an
 item's Works and pull requests. Keep the list as the work moves; while answering, correct only a line shown to be
 wrong. Give `waiting`, `doing` or `done` only for what the Host cannot see, and add what `todo.unlisted` names to the
 `works` or `pulls` of an item, or to a new one. Change it with [`todo_add` and `todo_change`](#change-the-list), not by

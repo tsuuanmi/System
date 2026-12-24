@@ -27,13 +27,13 @@ what they say is in flight against `status`.
 ## When the operator asks how System is doing
 
 1. Call `status` (`system status`).
-2. Then, of the project's notes in `~/.system/projects/<name>/`, read the first page of `HANDOFF.md`, its
-   `## Asked of the operator` and `TODO.yml`: they hold what comes next, which `status` does not. The live state
-   wins over a note.
+2. Then, of the project's notes in `projects/<name>/` of the Host home (`~/.system` unless set otherwise), read the
+   first page of `HANDOFF.md`, its `## Asked of the operator` and `TODO.yml`: they hold what comes next, which
+   `status` does not. The live state wins over a note.
 
 Answer in at most about 120 words unless they ask for more: what waits for them, whether the Host is well, what
 runs, what failed and why, what comes next. Reading for an answer submits, changes and merges
-nothing, except a line of the notes shown to be wrong
+nothing, except a line of the notes shown to be wrong that you own or that is on the first page
 (`docs/operations/coordinator-notes.md`, "Answer how System is doing").
 
 ## Look something up
@@ -48,11 +48,13 @@ nothing, except a line of the notes shown to be wrong
 | A report written elsewhere, such as a chat app's research export | An `attest` Work; a long report can pass the check's limits. |
 | The same question over time | A Schedule. It changes the Host's settings, so ask the operator first (`docs/operations/execution-and-portability.md`, "Schedule as a Coordinator"). |
 
+A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets.
+What must stay on the machine is read on the machine, and the question is asked in general terms.
+
 ## What may a Task say?
 
-- A `research`, `attest`, `sort` or `brainstorm` Task can go to outside websites: put in it no code, data, sample
-  or customer details, internal names or secrets. With `project`, its Memory goes along. What must stay on the
-  machine is read on the machine, and the question is asked in general terms.
+- A `research`, `attest`, `sort` or `brainstorm` Task can go to outside websites: keep out of it what "Look
+  something up" keeps out of a question. With `project`, its Memory goes along.
 - A `development` Task is shown whole on its pull request, which may be public.
 - No Task holds a secret. Name a credential; never paste it.
 - A repository with sensitive data is not given to System: do its work without System, and do not ask for its approval.
@@ -67,8 +69,8 @@ Task" and "The fields of each Workflow". A Task that comes from the operator's o
 
 Call `work_submit` once, with the `key` `<item id>/<n>` of the item in `TODO.yml`, and keep the Work ID in
 `HANDOFF.md`. After a lost answer or a restart, find the Work by its ID or with `work_list`: never submit again
-to recover it (`docs/operations/work-and-clients.md`, "Submit once"). If a call says `not connected`, ask again
-for a minute or two, then tell the operator and stop.
+to recover it (`docs/operations/work-and-clients.md`, "Submit once"). If a call says `not connected`, tell the operator
+and stop; a Host that was just started can say so for a minute or longer, so ask again first.
 
 ## Prove the result
 
@@ -107,7 +109,7 @@ which Work you submitted and what you proved.
 | Publish again | `docs/operations/work-and-clients.md`, "From a Work to `dev`" |
 | Record an answer of the operator | `docs/operations/work-and-clients.md`, "Record an operator's answer" |
 | Sign in an Account | `docs/operations/sign-in-an-account.md` |
-| Another device that reads, submits or opens the dashboard | `docs/operations/other-devices.md` |
+| Set up Tailscale, or let a phone or another computer read, submit or open the dashboard | `docs/operations/other-devices.md` |
 | Another machine for Checks or a Host | `docs/operations/add-a-machine.md` |
 | Install, update or go back | `docs/operations/setup.md`, "Install with one command" and "Update and go back" |
 | Back up and restore | `docs/operations/setup.md`, "Back up every day"; `docs/operations/recovery-and-releases.md`, "Back up and restore" |
