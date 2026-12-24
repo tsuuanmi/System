@@ -74,8 +74,8 @@ const host = (home: string, command: string) => spawnSync(process.execPath, [lau
 const system = (home: string, ...args: string[]) => spawnSync(process.execPath, [commandLine, ...args], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
 const exited = (child: ChildProcess) => new Promise<number | null>((done) => (child.exitCode !== null || child.signalCode !== null ? done(child.exitCode) : child.once('exit', (code) => done(code))))
 
-/** Start `host serve`, or the serving command given, and wait until it listens. */
-async function serve(t: TestContext, home: string, command = ['serve'], heard: (line: string) => void = () => {}, node: string[] = []): Promise<ChildProcess> {
+/** Start `host serve`, or the serving command given, and wait until it listens. `said` is what it wrote to stderr so far. */
+async function serve(t: TestContext, home: string, command = ['serve'], heard: (line: string) => void = () => {}, node: string[] = []): Promise<ChildProcess & { said(): string }> {
   const child = spawn(process.execPath, [...node, launcher, ...command], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
   let stderr = ''
   child.stderr.on('data', (chunk) => (stderr += chunk))
@@ -90,7 +90,7 @@ async function serve(t: TestContext, home: string, command = ['serve'], heard: (
     child.stdout.once('data', (chunk) => (clearTimeout(timer), heard(String(chunk)), ready()))
     child.once('exit', (code) => (clearTimeout(timer), fail(new Error(`the Host exited with ${code}: ${stderr}`))))
   })
-  return child
+  return Object.assign(child, { said: () => stderr })
 }
 
 /** The processes whose command line matches, as the machine sees them: a process of an Attempt knows itself by another ID. */
@@ -447,6 +447,46 @@ test('Checks that all come back from a lost machine at once run on the machine o
   assert.ok(!existsSync(overlapped), 'two Checks ran here at once')
 })
 
+async function appears(file: string): Promise<void> {
+  for (let waited = 0; !existsSync(file); waited += 20) {
+    assert.ok(waited < 60_000, `${file} did not appear`)
+    await new Promise((wake) => setTimeout(wake, 20))
+  }
+}
+
+/** Boot this home in every way that does not serve: `check`, and two starts with a row that waits for a service no row provides. */
+function bootsWithoutServing(home: string): void {
+  const checked = host(home, 'check')
+  assert.equal(checked.status, 0, checked.stderr)
+  const settings = join(home, 'cordis.patch.yml')
+  const good = readFileSync(settings, 'utf8')
+  writeFileSync(settings, JSON.stringify([...JSON.parse(good), { insert: [{ id: 'waiting', name: '@deepseek-ai/dsh-attachment-local', inject: ['serviceNobodyProvides'] }] }]))
+  for (let start = 1; start <= 2; start++) {
+    const { status, stderr } = host(home, 'serve')
+    assert.equal(status, 1, stderr)
+    assert.match(stderr, /not ready, so it does not serve: .*"waiting"/)
+  }
+  writeFileSync(settings, good)
+}
+
+test('a Check cut by a stop of the Host runs again at the next start that serves, and a boot that does not serve leaves its record as it is', { timeout: 300_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  const [began, go] = [join(dir, 'began'), join(dir, 'go')]
+  checkWith(home, `: > '${began}'; while [ ! -e '${go}' ]; do sleep 0.1; done`)
+  const first = await serve(t, home)
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
+  await appears(began)
+  first.kill('SIGTERM')
+  assert.equal(await exited(first), 0)
+  const stopped = storedRecord(home, work)
+  bootsWithoutServing(home)
+  assert.deepEqual(storedRecord(home, work), stopped)
+  writeFileSync(go, '')
+  await serve(t, home)
+  const view = await finished(home, work)
+  assert.deepEqual([view.status, view.steps.map((step) => step.attempts.map((attempt) => attempt.status))], ['succeeded', [['succeeded'], ['cancelled', 'succeeded']]], view.reason)
+})
+
 test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can, and carries on a Work whose git the same stop killed', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t)
   // This `git` waits to be killed at the lookup of a Work's branch. A submission after that is answered one second after the kill.
@@ -461,12 +501,6 @@ case "$*" in
 esac
 exec '${realGit}' "$@"
 `, { mode: 0o755 })
-  const appears = async (file: string) => {
-    for (let waited = 0; !existsSync(file); waited += 20) {
-      assert.ok(waited < 60_000, `${file} did not appear`)
-      await new Promise((wake) => setTimeout(wake, 20))
-    }
-  }
   const first = await serve(t, home)
   for (const command of ['serve', 'check']) {
     const second = host(home, command)
@@ -611,7 +645,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   // A second Account, so the research pool has the two it needs.
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, root: join(dir, 'attempts'), accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } }]))
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, root: join(dir, 'attempts'), accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } }, { id: 'research', config: { delete: true, keepDays: { logs: 0 } } }]))
   mkdirSync(join(home, 'accounts', 'codex', '1'), { recursive: true })
   writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), '{}')
   await serve(t, home)
@@ -739,6 +773,29 @@ test('brainstorm and research Works store their final texts and supply the earli
     const { results } = JSON.parse(system(home, 'research', 'list', '--text', 'left out').stdout)
     assert.deepEqual(results.map(({ work }: { work: string }) => work), [done.id])
     assert.deepEqual((await client.call('research_list', { text: 'left out' })).structuredContent, { results })
+    // What it was sorted into is written by one client and read by another.
+    const finding = { finding: 'The queue shows no age.', state: 'waiting', reason: 'No failure yet.', passage: 'README.md:1', change: 'Show it.', done: 'It is shown.', admits: 'A late Work.', seen: [done.id], changed: '2026-12-01' }
+    assert.deepEqual((await client.call('research_record', { project: 'repo', entries: { findings: [{ ...finding, topic: 'queue' }], handled: [done.id] } })).structuredContent, { findings: ['queue/F1'], insights: [] })
+    assert.deepEqual(JSON.parse(system(home, 'research', 'findings', '--project', 'repo').stdout), { findings: [{ ...finding, id: 'queue/F1' }] })
+    assert.deepEqual(JSON.parse(system(home, 'research', 'insights', '--project', 'repo').stdout), { insights: [] })
+    assert.equal(JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout).handled.to, 'findings')
+    // Marked and cleaned: only the raw logs go, for good, and a backup taken afterwards is whole.
+    assert.deepEqual(JSON.parse(system(home, 'research', 'change', '--works', done.id, '--handled', 'repository').stdout), { changed: [done.id] })
+    assert.equal(JSON.parse(system(home, 'research', 'list', '--handled', 'yes').stdout).results[0].handled.to, 'repository')
+    const logs = done.steps.flatMap(({ attempts }) => attempts).flatMap(({ log }) => log ?? [])
+    const cleanable = (await client.call('research_cleanable', {})).structuredContent
+    assert.deepEqual([cleanable.removed, cleanable.rules.length], [false, 1])
+    assert.deepEqual((await client.call('research_clean', {})).structuredContent, cleanable, 'without delete it only says')
+    assert.ok((await call(socketPath(home), 'artifact.read', { artifact: logs[0]! })).text)
+    const lock = await acquireLock(home, 'Host backup')
+    assert.match(system(home, 'research', 'clean', '--delete', 'true').stderr, /a backup or another cleaning of this Host is running/)
+    await lock.release()
+    assert.deepEqual(JSON.parse(system(home, 'research', 'clean', '--delete', 'true').stdout), { ...cleanable, removed: true })
+    for (const artifact of logs) await assert.rejects(call(socketPath(home), 'artifact.read', { artifact }), /was removed at .*: log of any other Attempt, kept 0 days/)
+    assert.equal((await call(socketPath(home), 'artifact.read', { artifact: done.result! })).text, finalText)
+    assert.equal(JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout).conclusion, shown.conclusion)
+    const copy = host(home, 'backup')
+    assert.equal(copy.status, 0, copy.stderr)
   }
   assert.equal(fetched, 0, 'a real Host never connects to the local page')
 })
@@ -862,13 +919,14 @@ test('a Host killed while engineering commands run removes their checkouts when 
   first.kill('SIGKILL')
   await exited(first)
   assert.deepEqual(scratches.map(existsSync), [true, true], 'the killed Host left them')
-  await serve(t, home)
+  const second = await serve(t, home)
   for (const [index, work] of works.entries()) {
     const { steps: ended } = await finished(home, work)
     assert.equal(ended.find(step => step.id === steps[index])!.attempts[0]!.status, 'lost')
   }
   assert.deepEqual(scratches.map(existsSync), [false, false], 'no scratch directory is left')
-  assert.equal(git(repo, 'worktree', 'list').split('\n').length, 1, 'no worktree is left')
+  const registered = git(repo, 'worktree', 'list')
+  assert.equal(registered.split('\n').length, 1, `no worktree is left:\n${registered}\nthe second Host wrote to stderr:\n${second.said()}`)
 })
 
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 300_000 }, async (t) => {
@@ -919,6 +977,9 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   assert.ok(git(repo, 'ls-remote', 'origin', `refs/heads/system/${receipt.work}`), 'the candidate was pushed before the Host stopped')
   assert.equal(github(home).prs.filter((pr: any) => pr.headRefName === `system/${receipt.work}`).length, 0)
   setGithub(home, s => { delete s.mode })
+  const unpublished = [storedRecord(home, receipt.work), github(home)]
+  bootsWithoutServing(home)
+  assert.deepEqual([storedRecord(home, receipt.work), github(home)], unpublished, 'a boot that does not serve publishes nothing')
   // Change the Profile too: this Work must still use the destination pinned at admission.
   const profile = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   profile[0].config.workspaces[0].pullRequest.base = 'another-base'
@@ -956,7 +1017,7 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   assert.equal(github(home).prs.length, 1)
   assert.equal(github(home).prs[0].comments.length, 1)
   const comment: string = github(home).prs[0].comments[0].body
-  assert.ok(comment.startsWith(`System Host: Work ${repair.work}\n\n## What changes\n\n**title**\n\nRepair sum.\n\n**goal**\n\n`), comment)
+  assert.ok(comment.startsWith(`System Host: Work ${repair.work}\n\n## What changes\n\n### Title\n\nRepair sum.\n\n### Goal\n\n`), comment)
   assert.deepEqual(parts(comment), ordered, comment)
 })
 
@@ -1440,6 +1501,9 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   symlinkSync(join(home, 'attachments', 'v1', 'tmp'), join(home, 'schedules'))
   symlinkSync(join(home, 'schedules', 'watch.json'), join(home, 'projects', 'repo', 'scheduled-watch'))
   writeFileSync(join(home, 'schedules', 'watch.json'), '{"next":3}\n')
+  // The store is a link: SQLite keeps the write-ahead log beside the file it leads to.
+  mkdirSync(join(dir, 'disk'))
+  symlinkSync(join(dir, 'disk', 'state.sqlite'), join(home, 'state.sqlite'))
 
   // With no Host on the home, a backup writes nothing to it but, on macOS, its lock file.
   const host = await serve(t, home)
@@ -1473,6 +1537,9 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   // The second Work adds to the home; what was there before is as it was, with no new hard link to it.
   const after = tree(home)
   assert.deepEqual(before.filter((entry) => !after.includes(entry)), [])
+  const serving = backup(home, '--to', join(dir, 'serving'))
+  assert.equal(serving.status, 0, serving.stderr)
+  assert.equal((JSON.parse(serving.stdout) as { works: number }).works, (await everyWork(params => call(socketPath(home), 'work.list', params))).length, 'the copy has the Works the Host lists')
 
   const copied = tree(report.path)
   assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|login|outside|itself/.test(entry)), [])
@@ -1505,6 +1572,145 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   assert.deepEqual(listed, (await everyWork(params => call(socketPath(home), 'work.list', params))).filter((work) => work.id === first))
   const view = await call(socketPath(restored), 'work.show', { work: first })
   assert.deepEqual(JSON.parse((await call(socketPath(restored), 'artifact.read', { artifact: view.task })).text).title, 'Add sum first.')
+})
+
+test('a backup keeps each file its own when others are saved by rename meanwhile, holds no login that is linked or moved, and the documented restore puts it back', async (t) => {
+  const user = realpathSync(mkdtempSync(join(tmpdir(), 'system-saved-')))
+  t.after(() => rmSync(user, { recursive: true, force: true }))
+  const home = join(user, '.system')
+  const notes = join(home, 'projects', 'repo')
+  for (const directory of [notes, join(home, 'projects', 'account'), join(home, 'projects', 'signed'), join(home, 'schedules'), join(home, 'accounts', 'codex', '1')]) mkdirSync(directory, { recursive: true })
+  new DatabaseSync(join(home, 'state.sqlite')).close()
+  for (const name of ['a', 'm', 'y', 'z']) writeFileSync(join(notes, `${name}.txt`), `${name} old`)
+  writeFileSync(join(notes, 'pair-1'), 'two names')
+  linkSync(join(notes, 'pair-1'), join(notes, 'pair-2'))
+  for (const name of ['b', 'x']) {
+    writeFileSync(join(notes, `${name}-1`), `${name} old`)
+    linkSync(join(notes, `${name}-1`), join(notes, `${name}-2`))
+  }
+  writeFileSync(join(home, 'reports.yml'), '[]\n')
+  writeFileSync(join(home, '.credentials.yaml'), 'a login')
+  writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'a login')
+  // The one hard link of a login that is saved meanwhile, and a login with one name, in an Account directory among the projects.
+  linkSync(join(home, '.credentials.yaml'), join(notes, 'token'))
+  writeFileSync(join(home, 'projects', 'account', 'auth.json'), 'a login')
+  symlinkSync(join(home, 'projects', 'account'), join(home, 'accounts', 'codex', '2'))
+  // A login that is one file among the notes.
+  writeFileSync(join(notes, 'secret'), 'a login')
+  symlinkSync(join(notes, 'secret'), join(home, 'accounts', 'codex', '1', 'secret'))
+  // Where a login is first saved, and the login that gets its first hard link, both meanwhile.
+  symlinkSync(join(home, 'projects', 'signed'), join(home, 'accounts', 'codex', '3'))
+  writeFileSync(join(home, 'accounts', 'codex', '1', 'key'), 'a login')
+  // Logins with one name that are moved into a copied entry meanwhile.
+  for (const name of ['moved', 'early', 'later']) writeFileSync(join(home, 'accounts', 'codex', '1', name), 'a login')
+  // As in a home in use, a path of the logins has changed after it was made, and a file made from now on is younger than the
+  // login it replaces: the clock of a file system moves in steps, of no fixed length.
+  // The memory file system in which a contained Check runs tells 0 for the time of birth: there the number of a login is enough.
+  const { birthtimeNs: born, ctimeNs: made } = statSync(join(home, 'accounts', 'codex', '1', 'auth.json'), { bigint: true })
+  const birthsKnown = born !== 0n
+  for (const deadline = Date.now() + 60_000; ;) {
+    chmodSync(join(home, 'accounts'), 0o700)
+    const { birthtimeNs, ctimeNs } = statSync(join(home, 'accounts'), { bigint: true })
+    if (ctimeNs !== birthtimeNs && ctimeNs > made) break
+    assert.ok(Date.now() < deadline, 'the file system tells no time of birth, or its clock stands still')
+    await new Promise((done) => setTimeout(done, 5))
+  }
+
+  /** A backup during which `act` runs, once `m.txt` is copied; `first` runs before it. */
+  const during = (act: string, first = '') => {
+    const saves = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const [home, notes] = ${JSON.stringify([home, notes])}
+const copy = fs.copyFileSync
+function save(path, text) {
+  fs.writeFileSync(path + '.new', text)
+  fs.renameSync(path + '.new', path)
+}
+function reuse(freed, freedText, path, text) {
+  const { ino } = fs.lstatSync(freed)
+  save(freed, freedText)
+  const made = []
+  do {
+    made.push(freed + '.' + made.length)
+    fs.writeFileSync(made.at(-1), text)
+  } while (fs.lstatSync(made.at(-1)).ino !== ino && made.length < 1000)
+  if (fs.lstatSync(made.at(-1)).ino !== ino) console.error('no inode number was used again')
+  fs.renameSync(made.pop(), path)
+  for (const file of made) fs.rmSync(file)
+}
+fs.copyFileSync = (from, to, mode) => {
+  copy(from, to, mode)
+  if (from === notes + '/m.txt') act()
+}
+function act() {
+  ${act}
+}
+${first}
+syncBuiltinESMExports()`
+    const run = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(saves)}`, launcher, 'backup'], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+    assert.equal(run.status, 0, run.stderr)
+    // A file system that gives no number twice (APFS) shows nothing of this fault.
+    if (run.stderr) t.diagnostic(run.stderr)
+    return { ...(JSON.parse(run.stdout) as { path: string; leftOut: string[] }), usedAgain: run.stderr === '' }
+  }
+  /** Has `act` run before any file is copied: the first `chmodSync` follows the copy of the store. */
+  const afterStore = (act: string) => `const chmod = fs.chmodSync
+fs.chmodSync = (...args) => {
+  chmod(...args)
+  fs.chmodSync = chmod
+  syncBuiltinESMExports()
+  ${act}
+}
+`
+  // Files are saved by rename: `z.txt` gets the inode number `a.txt` had, `x-1` that of `b-1`, and `y.txt` that of a login.
+  const report = during(`save(home + '/.credentials.yaml', 'a login')
+  reuse(notes + '/a.txt', 'a new', notes + '/z.txt', 'z new')
+  fs.rmSync(notes + '/b-2')
+  reuse(notes + '/b-1', 'b new', notes + '/x-1', 'x new')
+  fs.rmSync(notes + '/x-2')
+  fs.linkSync(notes + '/x-1', notes + '/x-2')
+  reuse(home + '/accounts/codex/1/auth.json', 'a login', notes + '/y.txt', 'y new')
+  fs.writeFileSync(home + '/projects/signed/auth.json', 'a login')
+  fs.linkSync(home + '/accounts/codex/1/key', home + '/schedules/key')
+  fs.renameSync(home + '/accounts/codex/1/moved', home + '/schedules/moved')
+  fs.renameSync(notes + '/secret', home + '/schedules/secret.bak')
+  save(notes + '/secret', 'a login')`, afterStore(`fs.renameSync(home + '/accounts/codex/1/early', home + '/schedules/early')
+  fs.writeFileSync(home + '/accounts/codex/1/fresh', 'a login')
+  fs.linkSync(home + '/accounts/codex/1/fresh', home + '/schedules/fresh')`))
+  const yKept = birthsKnown || !report.usedAgain
+  const copied = (name: string) => readFileSync(join(report.path, 'projects', 'repo', name), 'utf8')
+  assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', ...(yKept ? [] : ['projects/repo/y.txt']), 'projects/signed/auth.json', 'schedules/early', 'schedules/fresh', 'schedules/key', 'schedules/moved', 'schedules/secret.bak'], 'the logins, and no note')
+  assert.deepEqual(['a.txt', 'b-1', 'm.txt', 'x-1', 'z.txt'].map(copied), ['a old', 'b old', 'm old', 'x new', 'z new'])
+  if (yKept) assert.equal(copied('y.txt'), 'y new')
+  const pair = ['pair-1', 'pair-2'].map((name) => statSync(join(report.path, 'projects', 'repo', name)).ino)
+  assert.equal(pair[0], pair[1], 'two names of one file stay one')
+
+  // Where the time of birth is not known, Node gives the time of the last change for it, which a rename moves. And the
+  // credentials are a link here, which is made to lead to another file of the home meanwhile.
+  for (const name of ['one', 'two']) writeFileSync(join(notes, name), 'a login')
+  rmSync(join(home, '.credentials.yaml'))
+  symlinkSync(join(notes, 'one'), join(home, '.credentials.yaml'))
+  const { leftOut } = during(`fs.renameSync(home + '/accounts/codex/1/later', home + '/schedules/later')`, `${afterStore(`fs.rmSync(home + '/.credentials.yaml')
+  fs.symlinkSync(notes + '/two', home + '/.credentials.yaml')`)}for (const name of ['statSync', 'lstatSync']) {
+    const look = fs[name]
+    fs[name] = (...args) => {
+      const stat = look(...args)
+      if (stat) { stat.birthtimeMs = stat.ctimeMs; stat.birthtimeNs = stat.ctimeNs }
+      return stat
+    }
+  }`)
+  assert.ok(leftOut.includes('schedules/later'), 'a file with the number of a login counts as the login')
+  for (const name of ['one', 'two']) assert.ok(leftOut.includes(`projects/repo/${name}`), `the credentials led to ${name}`)
+
+  // The block of the recovery guide, on this home.
+  const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/recovery-and-releases.md'), 'utf8')
+  const block = /```sh\n(\s*\(\n\s*backup=~\/\.system-backups\/[^]*?)```/.exec(guide)![1]!.replaceAll('<time>', report.path.slice(`${home}-backups/`.length))
+  writeFileSync(join(home, 'reports.yml'), 'later')
+  const restore = spawnSync('sh', ['-c', block], { env: { ...process.env, HOME: user }, encoding: 'utf8', timeout: 60_000 })
+  assert.equal(restore.status, 0, restore.stderr)
+  assert.equal(readFileSync(join(home, 'reports.yml'), 'utf8'), '[]\n')
+  const [replaced] = readdirSync(join(user, '.system-replaced'))
+  assert.equal(readFileSync(join(user, '.system-replaced', replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
 })
 
 type StoredRecord = { events: ({ type: string; at: string } & Record<string, unknown>)[] }

@@ -26,7 +26,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis, its quotations and a last citation note; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `sort`: research results in the Task merged into findings, with no repository; `engineering`: the limits of a running system, measured, explained and judged. |
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
 | `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
-| `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. |
+| `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, or none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), whose login is then a file and in no environment. What that sandbox hides, that a command still sees every process and its environment, and that it was not yet run on a Mac with a real login, is said there. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
 | `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares (the step, the Project's Memory, the Task, earlier texts and evidence), exported as `@system/work/step-text`. It imports nothing at run time. |
 
@@ -186,7 +186,7 @@ outside the wait. See [waiting through a client](../../docs/operations/work-and-
    with the failure. This Preflight is not the Host's Verdict: the whole Check is the next step. Its change is accepted only as exactly one commit on the base, present in
    the repository. An unchanged worktree is a failed step.
 3. **Check step.** The Check runs on that exact commit and the result must name it.
-   A failure or a time-out is a `fail` Verdict.
+   A failure or a time-out is a `fail` Verdict, except [while the Host stops](#slots-ownership-and-restart).
 4. **Integration.** Only after a `pass` on that exact commit: the branch
    is created at the candidate using the [branch rule](#branch-names). A branch is never moved, and
    branch creation is local. A failed Check leaves `integration: blocked` and no branch.
@@ -200,8 +200,10 @@ outside the wait. See [waiting through a client](../../docs/operations/work-and-
    never changes how the Work ended.
 
 `work.publish` (`system work publish --work <id>`) uses the same code as the one
-Host try. No timed retry runs. An interrupted try without an outcome is recovered
-on startup; a recorded failure needs the command. A restart that stops a try in
+Host try. No timed retry runs. No publication starts before every row is mounted
+(`rowsMounted()`), because a Worker still to register could not be asked for its login values: until then
+`work.publish` is refused. An interrupted try without an outcome is made again
+by the next Host that [serves](#routing); a recorded failure needs the command. A restart that stops a try in
 flight leaves such a failure, so `works.running` of `host.status` counts a Work
 whose publication try is in flight, whatever its status. One Work's concurrent
 calls share one try. Before pushing or creating, the Host lists all states of the head
@@ -279,13 +281,20 @@ constants shared by logins) and `last_refresh` (a time), at any depth; it return
 every other string of at least 20 characters, including identifiers and unknown
 fields ([runtime](../runtime/README.md#the-codex-row)). The Host looks for exact
 values in every commit the push would send: each commit of the candidate's history that the destination does not
-hold, its added lines and its message, reading every file as text and the whole of each patch regardless of size. Of a
-merge, the added lines are those that no parent has. The destination holds what its branches and tags reach at the
+hold, its added lines, the name of each file it adds or renames, also of an empty one, and the commit object itself with its author,
+committer and message, reading every file as text and the whole of each patch regardless of size. Of a
+merge, the added lines and names are those that no parent has. The commit object is looked at as the push sends it and, where
+git can decode the encoding it declares, decoded. The encoding the user set for a log (`i18n.logOutputEncoding`) plays no part. The destination holds what its branches and tags reach at the
 push URL when publication starts; a tip the repository lacks is fetched without moving or removing a ref, and a commit the
-destination holds is not read again. The push sends no tag. Removed lines alone do not refuse publication. It also checks
+destination holds is not read again. The push sends no tag and no commit of a submodule. Removed lines alone do not refuse publication. It also checks
 the title, each requirement as submitted and both forms of the body or repair comment before rendering, and the
 forms of a review comment before rendering or posting. It guesses at no other secret.
-An unreadable list of what the destination holds, diff or commit message refuses publication. A matching value refuses
+A value is found only as its own characters in UTF-8, one after the other; a line break counts as a space. Any other form
+is not found: text in UTF-16 or UTF-32, a value in Base64, percent-encoded or with JSON or HTML escapes (unless `secrets()`
+returns that form too), one inside a compressed file such as a `.zip`, `.gz`, `.docx` or PDF, one split by other
+characters or over two files, and one that is encrypted or hashed.
+An unreadable list of what the destination holds, file list, diff or commit refuses publication, and so does an answer of git
+that lacks a commit of the range. A matching value refuses
 the whole publication: nothing is pushed, created or posted, and no value is masked.
 The existing `failed` outcome names the location and the Worker's `ref`, asks for the
 credential to be replaced, and includes none of its value. The Work keeps its status
@@ -303,13 +312,18 @@ sections, each left out with its heading when it has nothing in it:
 | Check | One line: its name, Verdict, commit and minutes |
 | Details | Folded, each under a line that says what is inside: the other fields of the Task, the Worker's evidence for each criterion, and the record of the Work |
 
+The sections are headings of level 2. Each field of the Task shown under What changes or Details, and
+`Worker's summary`, is a heading of level 3, a field by its name with a capital first letter (`### Goal`).
 Where more than one Attempt says something, its step and ID stand beside it. The fields
 of the Task follow the Workflow's declared order, with paragraphs and list bullets
 preserved. The Task must be fit to publish. A field is posted as submitted; one that could
 reach past its place when rendered (a fence left open, an HTML tag or comment outside
-code, or a form where the Host cannot tell) is posted in a fenced block. A requirement
-stands on one line of its cell with its pipes escaped, in a code span where a field would
-be fenced. Worker statements are fenced as inert text, with a fence
+code, or a form where the Host cannot tell) is posted in a fenced block. So is one that holds a heading of its own, which would
+look like a section or a field of the body: a line of `#`, also in a list item or a quote, or a text underlined with
+`=` or `-`. A `#` line inside a fence of the field is code and changes nothing; a rule right under a list item or a
+quote counts as an underline, because the Host does not parse Markdown. A requirement
+stands on one line of its cell with its pipes escaped, in a code span where it could reach past its cell;
+a `#` there makes no heading. Worker statements are fenced as inert text, with a fence
 longer than any backtick run in the statement: markup, mentions and issue
 references cannot act on GitHub. GitHub wraps no code block, so their lines are broken at spaces to at
 most 100 characters; a longer word stays whole. Only their paths are mapped from Attempt and
@@ -423,8 +437,8 @@ The controller asks the
 Worker with the recorded `ref` to `settle(attempt, ended)`, with the Work, the step and the commit the
 Attempt was made on, or the Check runner to `settle(attempt, repository)`, with the repository its
 record names as the one the Work changes, or else as the one its text steps read, if any. A missing
-port or method, `false` or any other answer not named below, or an exception leaves it unconfirmed. It asks at startup,
-port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
+port or method, `false` or any other answer not named below, or an exception leaves it unconfirmed. It asks once every row is mounted, and from then on at
+port registration and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
 Attempt remains. There is no manual release. Only two answers record it lost and release
 its resources: `true`, or what the Attempt left, which a Worker captures and removes once
 no process remains. Its `change` is recorded on `attempt-lost`, for a change step only; its `reason` says
@@ -441,6 +455,9 @@ While the ledger cannot be written that wait goes on, and the Host's stop limit 
 From the signal on, before the Host has closed its calls, a move that fails ends no Work, and the next Host
 decides that move again: the signal can reach the git a move runs too, as Ctrl-C does, or a stop of a service
 that signals every process of it. The unit that [`host unit`](../host/README.md) prints signals the Host alone.
+What an Attempt or a Check runs can be reached in the same way, so an Attempt that fails from then on is recorded
+`cancelled` with its reason, and a Check that does not pass is `cancelled` and gives no Verdict, whatever made it fail.
+A success, a pass and an Attempt that ended [`unavailable`](#routing) are recorded as they are.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
@@ -799,8 +816,22 @@ Routing keeps what it last learned of each Worker: from every Attempt's result
 and from asking the Worker (`quota` on the Worker port). Before a step is routed,
 each capable Worker that can be asked and whose knowledge is stale is asked, all at
 once. Knowledge is fresh for 10 minutes; that of an `over` Worker for 30 minutes, or
-until its window resets if that is sooner, because a provider can give quota back
-before the reset it announced; a Worker never asked is stale. A `resting` Worker is not asked before its rest ends. An answer under the
+until its window resets or its rest ends if that is sooner, because a provider can give quota back
+before the reset it announced; a Worker of which nothing is known is stale.
+
+The reading that routes is the newest by `observedAt`, whichever Attempt or answer brought it last; one that names no
+time is as old as the start of its Attempt or question, and one that names a later time than now is of now. An older
+one is kept in the [history](#quota-readings) and changes nothing else. A failure sets this order aside where
+[How long an Account rests](#how-long-an-account-rests) says so: a return that a `quota` failure names is kept against a
+reading taken before the failure, and the reading of a refused login is dropped.
+
+The age of what is known counts from the latest of three times: when that reading was taken, when the Worker last
+answered a question, also with an old reading or none (an `overloaded` answer rests it instead), and its last `quota`
+failure. So a Worker whose Attempts bring no reading is asked again however busy it is, as long as its login has room
+for the step, and one whose answers name an old time is not asked at every step. An Attempt that brings neither a
+reading nor a `quota` or `signed-out` failure leaves what is known, and its age, as it is.
+
+A `resting` Worker is not asked before its rest ends. An answer under the
 ceiling makes an `over` Worker `headroom` at once; one still over, out of quota or
 missing keeps it `over` for the next 30 minutes. A signed-out Worker is not asked
 before its rest ends. A Worker that cannot say gives no reading and stays blind.
@@ -830,12 +861,11 @@ An Attempt that ended `too-long` is the Worker's own reason in the parentheses, 
 `muse-website/1 (the text is too long for Muse: 70102 bytes as muse-cli sends it (68626 bytes of UTF-8), at most 64511; nothing was sent)`,
 and another Worker of that provider is `muse-website/2 (the text is too long for muse-website, as muse-website/1 said)`.
 With no capable Worker registered the step waits for one.
-Rows mount one after another when the Host starts, so no step fails or drops out of its pool for want of a Worker
-before `rowsMounted()`, which the Host calls once every row is mounted and which starts a pass of the lane. Until
-then a step that passes over no provider goes to a Worker already registered as at any other time, and one that
-[passes over a provider](#routing) for its sibling's answer goes on doing so, also when no other is registered yet: the
-other may be of a row still to mount. The same holds for a [lane](#lanes) that would go to a used provider. A Host with a row that did not mount
-[does not serve](../host/README.md#use), and leaves such a step as it is for the next start.
+Rows mount one after another when the Host starts. The lane starts no move before `rowsMounted()`, which `serve` and
+`scratch` call once every row is mounted: until then no Worker is asked for its quota or for a step, no Check runs, no
+branch is made, no Work ends, no Attempt of an earlier Host is settled and nothing is published. So a boot that
+[does not serve](../host/README.md#use), `host check` or a start with a row that did not mount, adds no event to the
+record of a Work, and the next Host that serves goes on from there.
 A `review` step passes over any Worker whose login wrote the change under review.
 
 Steps of one Work that ask for the same capability are answered by Workers of
@@ -846,7 +876,7 @@ the same capability (its latest Attempt runs or succeeded) are taken, read from
 the Work's own Attempts each time, so a restart or a step routed again after
 `unavailable` follows the same rule. A Worker of a taken provider is passed over as
 long as a Worker of a provider that is not taken is registered with everything the
-step asks for; when every such provider is taken, nobody is passed over, once every row is mounted. There is no
+step asks for; when every such provider is taken, nobody is passed over. There is no
 fallback: whether such a Worker is registered decides, not whether it is free. While
 one is busy, or [back within the hour](#waiting-for-a-worker-to-be-back), the step waits for it and `waiting` names it; when none is left the Work
 fails and its reason lists the passed-over Workers as the provider of the step that
@@ -861,7 +891,7 @@ overloaded answer are read back, from the Attempts in the records, by the Worker
 once after a restart, because its login may be new.
 The records do not say whether a failure after `quota` had a named end, so after a restart it rests nobody, and an overloaded
 answer of an Attempt that ran beside it rests the Account.
-`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading, the ceiling in force (`quotaCeilingPercent`) of a Worker that has a reading or can be asked for one and, when `over`, `resting` or `signed-out`, `until` if the end is known.
+`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the newest reading, the ceiling in force (`quotaCeilingPercent`) of a Worker that has a reading or can be asked for one and, when `over`, `resting` or `signed-out`, `until` if the end is known.
 `account.list` says which login each website Account holds; routing does not use it.
 
 ### How long an Account rests
@@ -871,7 +901,7 @@ the Account 10 minutes, and each further failure in a row twice as long as the o
 minutes. The reasons count together. A success starts the rule again at 10 minutes.
 
 - **A named end is kept.** A `quota` failure is `over` until the reset its reading gives, when a window at the ceiling has
-  a reset in the future; when its own reading names none, the last one that does counts. It is one failure of the row. A window whose reset has
+  a reset in the future; when its own reading names none, or the known one that does is newer, the known one counts. It is one failure of the row. A window whose reset has
   passed, or that gives none, names no end.
 - **Attempts that ran at once fail once.** An Attempt that began before the last failure was seen adds nothing to the
   row. It starts a rest of the same length when the last one has ended, and otherwise leaves its end as it is.

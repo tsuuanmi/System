@@ -17,6 +17,7 @@ const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/155.0.0.0'
 const TOKEN = 'access-secret-token-0123456789'
 const RESUME = 'resume-secret-token-abcdef0123456789'
 const REFRESH = 'refresh-secret-token-abcdef0123456789'
+const FIELDS = Object.fromEntries(['resume_conversation_token', 'oauth2_token', 'AccessToken'].map(name => [name, `value-of-${name}-0123456789`]))
 const SEED = 'seed-xyz'
 const DIFFICULTY = '0f'
 const accounts = [{ ref: 'chatgpt-website/1', cookiesRef: 'CHATGPT_WEBSITE_COOKIES_1', userAgent: UA }]
@@ -260,6 +261,12 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     [assistant(['The reply'], finished), textless('reasoning_recap'), finish],
     [assistant(['The reply'], finished), textless('thoughts'), finish],
     [assistant(['The reply'], finished), textless('thoughts', finished)],
+    // A streamed string belongs to the message before it, and one without text parts has no text of the answer.
+    [assistant(['The reply'], finished), textless('thoughts'), { p: '/message/content/thoughts/0/content', o: 'append', v: 'Let me' }, { v: ' think.' }, { p: '', o: 'append', v: ' Hm.' },
+      { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: ' So.' }] }, finish],
+    [assistant(['The reply'], finished), { message: { author: { role: 'assistant' }, content: { content_type: 'multimodal_text', parts: [{ content_type: 'image' }] } } }, { v: 'an image' }, finish],
+    [assistant([]), { v: 'The reply' }, finish],
+    [textless('thoughts'), { v: 'Let me think.' }, add('assistant'), { v: 'The reply' }, finish],
     // A message sent again under its ID is the same message.
     [assistant(['The reply'], finished), textless('thoughts', { id: 'm_1' }), textless('thoughts', { id: 'm_1', ...finished })],
   ]) {
@@ -325,6 +332,7 @@ test('the Account says which email its session belongs to, without a turn', { ti
 
 test('the unavailable classes are read from the website', { timeout: 300_000 }, async t => {
   const html = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/html'); res.end('<html>sign in</html>') }
+  const reported = (error: unknown) => ({ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error }) + '\n\ndata: [DONE]\n\n') } })
   for (const [options, unavailable] of [
     [{ cookie: null }, 'signed-out'],
     [{ session: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end('{}') } }, 'signed-out'],
@@ -344,18 +352,39 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"code":"message_length_exceeds_limit"}}') }, 'too-long'],
     [{ turn: (res: ServerResponse) => res.writeHead(403).end('Your message is too long') }, 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(408).end('Request took too long') }, 'overloaded'],
-    ...['The request took too long. Please try again.', 'Timeout exceeded while generating'].map(error => [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error }) + '\n\ndata: [DONE]\n\n') } }, 'overloaded'] as const),
-    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error: 'context_length_exceeded' }) + '\n\ndata: [DONE]\n\n') } }, 'too-long'],
+    ...['The request took too long. Please try again.', 'Timeout exceeded while generating', 'something went wrong',
+      // The word "usage" alone names no limit, and neither does the name of a field or an address.
+      'This content may violate our usage policies.', 'The conversation has reached the maximum length limit.', { message: 'This content may violate our usage policies.', code: 'content_policy_violation' },
+      { message: 'Something went wrong', rate_limit: null, doc_url: 'https://example.org/usage-limit' }, { status: 500 },
+    ].map(error => [reported(error), 'overloaded'] as const),
+    // Deeper than any call stack.
+    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end(`data: ${'{"error":'.repeat(100_000)}"x"${'}'.repeat(100_000)}\n\ndata: [DONE]\n\n`) } }, 'overloaded'],
+    ...['usage limit reached', 'You have hit your usage cap.', "You've reached our limit of messages per hour.", 'You exceeded your current quota', 'You have exceeded the hourly limit.', 'TEXT_USAGE_EXCEEDED', 'Too many requests', 'Rate limit: slow down',
+      { message: 'You have reached your usage limit.' }, { code: 'usage_limit_reached' }, { type: 'rate_limit_exceeded', message: 'Slow down' }, { error: { message: 'Usage limit reached' } }, { detail: { code: 'usage_limit_reached' } },
+    ].map(error => [reported(error), 'quota'] as const),
+    ...['context_length_exceeded', { code: 'context_length_exceeded', message: 'Failed' }, { message: 'Your message is too long.' }].map(error => [reported(error), 'too-long'] as const),
+    [reported({ code: 'token_expired' }), 'signed-out'],
+    [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"This content may violate our usage policies."}') }, undefined],
+    [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"code":"usage_limit_reached"}}') }, 'quota'],
     [{ turn: (res: ServerResponse) => res.writeHead(500).end('{"detail":"account service error, too many retries"}') }, 'overloaded'],
     [{ turn: (res: ServerResponse) => res.writeHead(502).end('<html>cf-error</html>') }, 'overloaded'],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"invalid model"}') }, undefined],
-    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error: 'something went wrong' }) + '\n\ndata: [DONE]\n\n') } }, 'overloaded'],
-    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error: 'usage limit reached' }) + '\n\ndata: [DONE]\n\n') } }, 'quota'],
   ] as const) {
     const { worker } = await setup(t, options)
     const result = await worker.run(request())
     assert.equal(result.status, 'failed', JSON.stringify(options))
     assert.equal(result.unavailable, unavailable, JSON.stringify(options))
+  }
+})
+
+test('a challenge whose page never ends leaves no request open when the Attempt is over', { timeout: 60_000 }, async t => {
+  for (const [status, headers] of [[403, { 'cf-mitigated': 'challenge' }], [302, { Location: '/login' }]] as const) {
+    let closed!: () => void
+    const over = new Promise<void>(resolve => { closed = resolve })
+    const { worker } = await setup(t, { turn: res => { res.on('close', closed); res.writeHead(status, headers).write('<html>') } })
+    const result = await worker.run(request())
+    assert.equal(result.unavailable, 'signed-out')
+    assert.equal(await Promise.race([over.then(() => 'closed'), new Promise(resolve => setTimeout(resolve, 10_000, 'open'))]), 'closed', `HTTP ${status}`)
   }
 })
 
@@ -366,7 +395,7 @@ test('no cookie value, access token or stream token appears in any recorded fiel
       res.setHeader('Content-Type', 'text/event-stream')
       // The website's first event carries a token that resumes the conversation; it is credential-like.
       res.write('data: ' + JSON.stringify({ type: 'resume_conversation_token', kind: 'topic', token: RESUME, conversation_id: 'c_test' }) + '\n\n')
-      res.write('data: ' + JSON.stringify({ echo: COOKIE, access: TOKEN, refresh_token: REFRESH, token: 'short-setting' }) + '\n\n')
+      res.write('data: ' + JSON.stringify({ echo: COOKIE, access: TOKEN, refresh_token: REFRESH, token: 'short-setting', ...FIELDS }) + '\n\n')
       if (ending === 'cut') return res.end('data: ' + JSON.stringify(assistant(['A partial answer'])) + '\n\n')
       res.write('data: ' + JSON.stringify(assistant(['The answer.'], { status: 'finished_successfully' })) + '\n\n')
       res.end('data: [DONE]\n\n')
@@ -375,7 +404,7 @@ test('no cookie value, access token or stream token appears in any recorded fiel
     assert.equal(result.status, ending === 'completed' ? 'succeeded' : 'failed', result.reason)
     assert.match(result.log!, /\[redacted\]/)
     assert.match(result.log!, /short-setting/, 'a value under 20 characters is a setting, not a credential')
-    const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abcdef', TOKEN, RESUME, REFRESH]
+    const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abcdef', TOKEN, RESUME, REFRESH, ...Object.values(FIELDS)]
     const fields = JSON.stringify(result)
     for (const secret of secrets) assert.ok(!fields.includes(secret), `leaked: ${secret}`)
   })

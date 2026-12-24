@@ -2,14 +2,17 @@
  * The five website Workers under the cases every Worker passes: the HTTP rows on a localhost website that says only
  * what each protocol needs for one turn, Muse on its stand-in command. The protocols themselves are proven beside this.
  */
+import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type ServerResponse } from 'node:http'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { TestContext } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Worker, WorkerRequest } from '@system/work'
+import { Agent } from 'undici'
 import { coversProfile, workerContract, type Answer, type Subject } from '../../work/tests/support/worker-contract.ts'
 import { chatgptWorkers } from '../src/providers/chatgpt/index.ts'
 import { deepseekWorkers } from '../src/providers/deepseek/index.ts'
@@ -148,9 +151,10 @@ async function muse(t: TestContext, answer: Answer): Promise<Subject> {
   const log = join(dir, 'calls.jsonl')
   const calls = (): { command: string; home?: string }[] => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   t.after(() => {
-    // A killed Host does not remove the private home of its turn.
-    for (const { home } of calls()) if (home) rmSync(home, { recursive: true, force: true })
+    const left = calls().flatMap(({ home }) => home && existsSync(home) ? [home] : [])
+    for (const home of left) rmSync(home, { recursive: true, force: true })
     rmSync(dir, { recursive: true, force: true })
+    assert.deepEqual(left, [], 'no private home is left, also of a Host that was killed')
   })
   const command = join(dir, 'muse-cli')
   // muse-cli is a Python script. It hands its arguments to the stand-in on the command line and, after an empty command
@@ -186,5 +190,87 @@ const rows: Record<string, (t: TestContext, answer: Answer) => Promise<Subject>>
 }
 
 for (const [row, make] of Object.entries(rows)) workerContract(row, { produces: ['text'], make })
+
+for (const [row, site] of [...Object.entries(websites), ['muse-website', { workers: museWorkers, account: { ref: 'muse-website/1', cookiesRef: 'COOKIES', command: '/nonexistent' }, credential: 'hatch_sess=contract-muse-session-0123456789' }]] as [string, Pick<Website, 'workers' | 'account' | 'credential'>][]) {
+  test(`${row}: a stored credential with a character that no header can hold is signed-out, without a request or the value`, async () => {
+    for (const [odd, unavailable] of [['…', 'signed-out'], ['\n', 'signed-out'], ['\0', 'signed-out'], ['\x7f', 'signed-out'], ['é\t', 'overloaded']] as const) {
+      let requests = 0
+      const credential = site.credential.replace('contract', `contract${odd}`)
+      assert.notEqual(credential, site.credential)
+      const [worker] = site.workers({ accounts: [site.account] }, {
+        credentials: { async resolve() { return { value: credential } } },
+        fetch: async (input, init) => { requests++; new Request(input, init); throw new TypeError('fetch failed') },
+      })
+      const result = await worker!.run(request())
+      assert.equal(result.unavailable, unavailable, result.reason)
+      if (unavailable !== 'signed-out') continue
+      assert.deepEqual([result.status, requests], ['failed', 0])
+      assert.match(result.reason!, /credential holds a character that no request can carry; a person must sign in again/)
+      assert.ok(!JSON.stringify(result).includes('0123456789'), 'no part of the value')
+      if (worker!.account?.ask) assert.deepEqual([await worker!.account.ask(new AbortController().signal), requests], [{ signedOut: true }, 0])
+    }
+  })
+}
+
+/** Moves the clock of the installed undici, which its two silence limits run on; undici exports it for tests. */
+const undiciClock: { tick(ms: number): void } = createRequire(import.meta.url)('undici/lib/util/timers.js')
+
+for (const [row, site] of Object.entries(websites)) for (const silent of ['before its headers', 'within its body'] as const) {
+  test(`${row}: a website silent for longer than five minutes ${silent} is waited for`, { timeout: 60_000 }, async t => {
+    let answer!: () => void
+    const server = createServer((req, res) => {
+      req.resume().on('end', () => {
+        if (req.url !== site.turn && req.url !== '/control') return site.before(req.url!, res)
+        // The whole answer is made now and held back; only its headers may go out.
+        const { write, end } = res
+        const held: Buffer[] = []
+        res.write = (chunk: any) => { held.push(Buffer.from(chunk)); return true }
+        res.end = (chunk?: any) => { if (chunk) held.push(Buffer.from(chunk)); return res }
+        site.succeeds(res)
+        if (silent === 'within its body') res.flushHeaders()
+        if (req.url === '/control') return controlled()
+        answer = () => { Object.assign(res, { write, end }); res.end(Buffer.concat(held)) }
+        asked()
+      })
+    })
+    let asked!: () => void
+    const turned = new Promise<void>(resolve => { asked = resolve })
+    let controlled!: () => void
+    const controlAsked = new Promise<void>(resolve => { controlled = resolve })
+    let headers!: () => void
+    const begun = new Promise<void>(resolve => { headers = resolve })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) }))
+    const address = server.address()
+    assert.ok(address && typeof address !== 'string')
+    const local = `http://127.0.0.1:${address.port}`
+    const [worker] = site.workers({ accounts: [site.account] }, {
+      credentials: { async resolve() { return { value: site.credential } } },
+      fetch: async (input, init) => {
+        const { pathname } = new URL(String(input))
+        const response = await fetch(`${local}${pathname}`, init)
+        if (pathname === site.turn) headers()
+        return response
+      },
+    })
+    const running = worker!.run(request())
+    // An Agent with undici's own limits proves that the clock moved far enough to end a silent request.
+    const stock = new Agent()
+    t.after(() => stock.destroy())
+    const sent = fetch(`${local}/control`, { dispatcher: stock } as unknown as RequestInit)
+    const control = silent === 'within its body' ? sent.then(response => response.text()) : sent
+    const refused = assert.rejects(control, (error: any) => /^UND_ERR_(HEADERS|BODY)_TIMEOUT$/.test(error.cause?.code))
+    await Promise.all([turned, controlAsked])
+    if (silent === 'within its body') await Promise.all([begun, sent])
+    // The first tick starts the limits that are waiting for one.
+    undiciClock.tick(1_000)
+    undiciClock.tick(310_000)
+    await refused
+    answer()
+    const result = await running
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, 'A proposal.')
+  })
+}
 
 coversProfile('@system/website', Object.keys(rows), ['@system/runtime', '@system/website'])
