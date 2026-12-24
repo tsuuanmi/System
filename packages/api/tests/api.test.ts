@@ -32,6 +32,7 @@ function handlers(seen: unknown[] = []): Handlers {
   return {
     status: () => { throw new ApiError('refused', 'not asked here') },
     'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
+    'todo.list': () => { throw new ApiError('refused', 'not asked here') },
     'todo.add': () => { throw new ApiError('refused', 'not asked here') },
     'todo.change': () => { throw new ApiError('refused', 'not asked here') },
     'work.submit': (params) => {
@@ -353,7 +354,7 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
-  assert.deepEqual(operationNames, ['status', 'host.status', 'todo.add', 'todo.change', 'work.submit', 'work.show', 'work.wait', 'work.publish', 'work.list', 'research.list', 'research.show', 'research.change', 'research.findings', 'research.insights', 'research.record', 'research.cleanable', 'research.clean', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
+  assert.deepEqual(operationNames, ['status', 'host.status', 'todo.list', 'todo.add', 'todo.change', 'work.submit', 'work.show', 'work.wait', 'work.publish', 'work.list', 'research.list', 'research.show', 'research.change', 'research.findings', 'research.insights', 'research.record', 'research.cleanable', 'research.clean', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)
