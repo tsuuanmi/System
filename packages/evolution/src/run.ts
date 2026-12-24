@@ -89,6 +89,10 @@ const ANSWER = [
 /** The Task a run was started with, with the form of the answer. */
 export const checkTask = (task: Run['task']): Run['task'] => ({ ...task, constraints: [...(Array.isArray(task.constraints) ? task.constraints : []), ANSWER] })
 
+/** Every text of an answer, made fit to publish. After the JSON is read: an escaped quote or line break would hide what to take out. */
+const cleaned = (answer: Answer, clean: (text: string) => string): Answer =>
+  JSON.parse(JSON.stringify(answer), (_key, value: unknown) => (typeof value === 'string' ? clean(value) : value)) as Answer
+
 const REPRODUCED = { id: 'reproduced', requirement: 'A test fails for the cause the finding names: it was seen failing before the change, for that reason, and passes with it.' }
 const rules = ({ files }: Answer): string[] => [
   `Write only these files, and a document that has to follow the change: ${files.join(', ')}.`,
@@ -112,20 +116,25 @@ export type Move =
   | { kind: 'ready' }
   | { kind: 'stop'; reason: string }
 
-/** What to do next for a run that has not ended. `proposer` is the provider that proposed the finding. */
-export function next(run: Run, stepAt: (step: StepName) => Step | undefined, proposer?: string): Move {
+/**
+ * What to do next for a run that has not ended. `clean` takes out of a text of a Work what must not be published: the Host
+ * posts the Task of a change or a repair as it is written. `proposer` is the provider that proposed the finding.
+ */
+export function next(run: Run, stepAt: (step: StepName) => Step | undefined, clean: (work: string, text: string) => string, proposer?: string): Move {
   const asked = { check: 0, change: 0, review: 0, repair: 0 }
   const stop = (reason: string): Move => ({ kind: 'stop', reason })
   /** The Work of the next step of a kind once it succeeded, or what to do before that. */
   const ask = (kind: Kind, what: Omit<Extract<Move, { kind: 'submit' }>, 'kind' | 'step'>): Step | Move => {
+    let lost = ''
     for (let again = false; ; again = true) {
-      if (kind === 'check' && asked.check === CHECKS) return stop(`${CHECKS} checks were asked, and none that says go is by another provider than ${proposer ?? 'the proposer'}`)
+      if (kind === 'check' && asked.check === CHECKS) return stop(`${CHECKS} checks were asked, and ${lost || `none that says go is by another provider than ${proposer ?? 'the proposer'}`}`)
       const name: StepName = `${kind}-${++asked[kind]}`
       const step = stepAt(name)
       if (!step) return { kind: 'submit', step: name, ...what }
       if (step.status === 'running') return { kind: 'wait' }
       if (step.status === 'succeeded') return step
-      if (!step.unserved || again) return stop(`the Work ${step.work} of ${name} failed: ${step.reason ?? 'no reason was recorded'}`)
+      lost = `the Work ${step.work} of ${name} failed: ${step.reason ?? 'no reason was recorded'}`
+      if (!step.unserved || again) return stop(lost)
     }
   }
 
@@ -142,7 +151,9 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, pro
     if (!('files' in answer)) return stop(`the check ${check.work} says ${answer.verdict}: ${answer.reason}`)
   } while (proposer !== undefined && check.provider === proposer)
 
-  const task = changeTask(run, check.work, answer)
+  const { work } = check
+  const safe = cleaned(answer, (text) => clean(work, text))
+  const task = changeTask(run, work, safe)
   const wrong = taskErrors(task, workflows.development!.task)
   if (wrong.length) return stop(`the answer of the check ${check.work} cannot be read: its Task does not fit development: ${wrong.join('; ')}`)
   const change = ask('change', { request: { workflow: 'development', tier: 'frontier', task }, expected: answer.files })
@@ -158,7 +169,7 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, pro
       const reason = `the change of Work ${newest.work} is not on its pull request: ${last.reason ?? 'no reason was recorded'}`
       return tries.length >= PUBLICATIONS ? stop(reason) : { kind: 'publish', work: newest.work, reason }
     }
-    const review = ask('review', {
+    const review: Step | Move = ask('review', {
       request: { workflow: 'review', task: { title: `Review: ${task.title}`, reviews: change.work, ...(earlier && { context: earlier }) } },
       made: { from: change.base!, to: newest.candidate! },
     })
@@ -170,16 +181,17 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, pro
     if (evidence.kinds !== 'none') return stop(`the review ${review.work} names what the operator is always asked about: ${evidence.kinds}`)
     if (!evidence.important) return { kind: 'ready' }
     if (repairs === REPAIRS) return stop(`the review ${review.work} names ${evidence.important} important finding(s) after ${REPAIRS} repairs, and a run has no third`)
+    const said = clean(review.work, review.text!)
     const repair = ask('repair', { request: { workflow: 'development', tier: 'frontier', task: {
       title: `Repair: ${task.title}`,
       goal: `Close every important finding of the review ${review.work}, which the context holds.`,
-      context: `${origin(run, check.work, answer)}\n\nThe review:\n\n${review.text}`,
+      context: `${origin(run, work, safe)}\n\nThe review:\n\n${said}`,
       constraints: task.constraints,
       repairs: change.work,
       acceptance: [REPRODUCED, { id: 'findings-closed', requirement: 'Each important finding of the review is closed, and the evidence says by what.' }],
     } } })
     if ('kind' in repair) return repair
-    earlier = `The last reviewed head is ${review.head}. The review of it, Work ${review.work}, said:\n\n${review.text}`
+    earlier = `The last reviewed head is ${review.head}. The review of it, Work ${review.work}, said:\n\n${said}`
     newest = repair
   }
 }

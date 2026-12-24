@@ -43,6 +43,13 @@ if (args[0] === 'api' && args[1] === 'markdown') {
   process.stdout.write(`<p>${html}</p>\n`)
   process.exit(0)
 }
+// The files of a pull request, page after page as `--paginate` asks for them, each as `--jq` writes it: the real one stops at 3000.
+const filesOf = args[0] === 'api' && /^repos\/test\/project\/pulls\/(\d+)\/files\?per_page=100$/.exec(args.at(-1))?.[1]
+if (filesOf) {
+  if (!args.includes('--paginate') || flag('--jq') !== '.[].filename | @json') fail(`unsupported command ${args.join(' ')}`)
+  process.stdout.write(state.prs.find(pr => pr.number === Number(filesOf)).files.slice(0, 3000).map(({ path }) => `${JSON.stringify(path)}\n`).join(''))
+  process.exit(0)
+}
 if (!['test/project', ...(state.repositories ?? [])].includes(repository)) fail('an explicit --repo test/project is required')
 const head = branch => spawnSync('git', ['--git-dir', state.remote, 'rev-parse', '--verify', `refs/heads/${branch}`], { encoding: 'utf8' })
 const select = value => Object.fromEntries(flag('--json').split(',').map(key => [key, value[key]]))

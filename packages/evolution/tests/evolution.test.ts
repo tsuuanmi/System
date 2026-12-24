@@ -23,7 +23,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 const TEST = "import assert from 'node:assert/strict'\nimport { test } from 'node:test'\ntest('kept', () => assert.ok(true))\n"
-/** Accounts 1 and 2 write; account 3 checks and reviews. A review and a repair do what the files `review` and `repair` say, one line for each in turn. */
+/** Accounts 1 and 2 write; account 3 checks and reviews. In the plan of a change `$SITE` is the site's directory, because a path of the machine does not stay in a Task. A review and a repair do what the files `review` and `repair` say, one line for each in turn. */
 function site(t: TestContext) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-evolution-')))
   // A Host that still serves would write its home again.
@@ -36,6 +36,8 @@ function site(t: TestContext) {
   mkdirSync(repo)
   git(repo, 'init', '--quiet', '--initial-branch=main')
   writeFileSync(join(repo, 'kept.test.ts'), TEST)
+  mkdirSync(join(repo, 'packages/a'), { recursive: true })
+  writeFileSync(join(repo, 'packages/a/package.json'), '{}\n')
   git(repo, 'add', '--all')
   git(repo, 'commit', '--quiet', '-m', 'first')
   git(repo, 'init', '--quiet', '--bare', remote)
@@ -53,6 +55,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 let prompt = ''
 for await (const chunk of process.stdin) prompt += chunk
+if (/^Step: implement$/m.test(prompt)) prompt = prompt.replaceAll('$SITE', ${JSON.stringify(dir)})
 const kind = /^Step: review$/m.test(prompt) ? 'review' : /^Repair: /m.test(prompt) ? 'repair' : undefined
 if (kind) {
   const log = ${JSON.stringify(dir)} + '/' + kind + '.log'
@@ -113,12 +116,12 @@ const refused = (why: RegExp) => (error: unknown) => error instanceof ApiError &
 
 const reproduced = [{ id: 'reproduced', status: 'met', evidence: 'kept.test.ts:3' }]
 const writes = (files: Record<string, string>, more: object = {}) => ({ mode: 'write', criteria: reproduced, files, ...more })
-const says = (evidence: string) => ({ mode: 'text', text: `What was found.\n\nMerge evidence: ${evidence}` })
+const says = (evidence: string, found = 'What was found.') => ({ mode: 'text', text: `${found}\n\nMerge evidence: ${evidence}` })
 /** The ID of a run follows from its Task, and two Hosts of one machine must not run Works of one ID. */
 const asker = randomUUID()
 /** The Task of a check whose Worker answers "go" for these files and this change. */
-function asks(files: string[], change: object, answer: object = {}) {
-  const task = { title: 'Mend it', goal: `Mend it.\nFAKE ${JSON.stringify(change)}`, context: '', constraints: [], acceptance: [{ id: 'reproduced', requirement: 'x' }] }
+function asks(files: string[], change: object, answer: object = {}, more: object = {}) {
+  const task = { title: 'Mend it', goal: `Mend it.\nFAKE ${JSON.stringify(change)}`, context: '', constraints: [], acceptance: [{ id: 'reproduced', requirement: 'x' }], ...more }
   const text = `Findings\n\n\`\`\`json\n${JSON.stringify({ verdict: 'go', reason: 'a Work failed', passage: 'kept.test.ts:3', files, task, ...answer })}\n\`\`\``
   return { title: 'Check it', goal: `Does it hold?\nFAKE ${JSON.stringify({ mode: 'text', text })}`, decides: `Whether it is mended, asked by ${asker}.`, evidence: 'The line.' }
 }
@@ -131,12 +134,20 @@ async function onlyStepsOf({ home }: Site, ...runs: RunView[]) {
   assert.deepEqual((await everyWork((params) => call(socketPath(home), 'work.list', params))).map(({ id }) => id).sort(), steps.sort())
 }
 
-test('a run whose change is large goes through check, change, review, repair and review to ready with no client asking, waits for the operator without polling, stands still while the row is off, and ends when its pull request is merged', { timeout: 300_000 }, async (t) => {
+test('a run whose change is large goes through check, change, review, repair and review to ready with no client asking, publishes no line of the Memory and no path of the machine that a Worker quoted, waits for the operator without polling, stands still while the row is off, and ends when its pull request is merged', { timeout: 300_000 }, async (t) => {
   const here = site(t)
-  here.plans('review', says('important=1; tests-weakened=0; always-asked=none'), says('important=0; tests-weakened=0; always-asked=none'))
+  // As JSON writes them, the quotes are escaped and the path stands right behind an escaped line break.
+  const remembered = 'The operator "Quill" keeps the spare machine in the cellar.'
+  const path = '/srv/quill/plan.txt'
+  const quoted = `${remembered}\n${path}`
+  mkdirSync(join(here.home, 'projects', 'repo'), { recursive: true })
+  writeFileSync(join(here.home, 'projects', 'repo', 'memory.md'), `# Memory\n\n- ${remembered}\n`)
+  here.plans('review', says('important=1; tests-weakened=0; always-asked=none', quoted), says('important=0; tests-weakened=0; always-asked=none'))
   here.plans('repair', writes({ 'b.ts': 'export const b = 1\n' }, { criteria: [...reproduced, { id: 'findings-closed', status: 'met', evidence: 'b.ts:1' }] }))
   let host = await serve(here.home)
-  const task = asks(['a.ts'], writes({ 'a.ts': 'export {}\n'.repeat(2_000) }))
+  const task = asks(['a.ts'], writes({ 'a.ts': 'export {}\n'.repeat(2_000) }, { criteria: [...reproduced, { id: 'mended', status: 'met', evidence: 'a.ts:1' }] }), { reason: quoted, passage: quoted }, {
+    title: `Mend it: ${remembered} ${path}`, context: quoted, constraints: [quoted], acceptance: [{ id: 'reproduced', requirement: 'x' }, { id: 'mended', requirement: quoted }],
+  })
   const run = await start(here, 'loops/F1', task)
   assert.deepEqual(await call(socketPath(here.home), 'evolution.start', { project: 'repo', finding: 'loops/F1', task }), { run, duplicate: true })
   const ready = await until(here.home, run, (view) => view.state === 'ready' || ended(view))
@@ -146,6 +157,17 @@ test('a run whose change is large goes through check, change, review, repair and
   await onlyStepsOf(here, ready)
   const change = await call(socketPath(here.home), 'work.show', { work: ready.steps[1]!.work })
   assert.deepEqual([change.tier, change.base?.commit], ['frontier', git(here.repo, 'ls-remote', 'origin', 'refs/heads/dev').split(/\s/)[0]])
+  const published = () => readState(join(here.home, 'github.json')).prs[0]
+  // The last review is posted after its Work has ended.
+  for (const end = Date.now() + 30_000; published().comments.length < 3; await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'two reviews and a repair are posted')
+  const { title, body, comments } = published()
+  const tasks = await Promise.all(ready.steps.slice(1).map(async ({ step, work }) => {
+    const { task } = await call(socketPath(here.home), 'work.show', { work })
+    return [`the Task of ${step}`, (await call(socketPath(here.home), 'artifact.read', { artifact: task })).text]
+  }))
+  const texts: [string, string][] = [['the title', title], ['the body', body], ...comments.map(({ body }: { body: string }) => [`the comment ${body.split('\n')[0]}`, body]), ...tasks]
+  assert.deepEqual(texts.filter(([, text]) => /Quill|cellar|quill\/plan/.test(text)).map(([where]) => where), [], 'these hold what is private')
+  assert.equal(texts.filter(([, text]) => text.includes('[line of the Memory]') && text.includes('[path outside repository]')).length, 8, 'all but the comment of the clean review say that something was there')
 
   const calls = () => readState(join(here.home, 'github.json')).calls.length
   let quiet = 0
@@ -184,7 +206,8 @@ test('while the git host does not say what the open pull requests change, a run 
   let run: string | undefined
   for (const [change, why] of [
     [(state) => { state.mode = 'unreachable' }, /could not reach github\.com/],
-    [(state) => { delete state.mode; state.prs = [pull(1, others(101))] }, /names 100 of the 101 files of the open pull request 1/],
+    [(state) => { delete state.mode; state.prs = [pull(1, others(3_001))] }, /names 3000 of the 3001 files of the open pull request 1/],
+    [(state) => { state.prs = [pull(1, [...others(100), 'a.ts'])] }, /waits for the open pull request 1, which changes a\.ts too/],
     [(state) => { state.prs = Array.from({ length: 101 }, (_, index) => pull(index + 1, [])) }, /more than 100 pull requests are open/],
   ] as [(state: any) => void, RegExp][]) {
     updateState(github, change)
@@ -214,7 +237,7 @@ test('a Host killed while a step runs, and one stopped after a step ended, go on
   here.plans('review', says('important=0; tests-weakened=0; always-asked=none'))
   let host = await serve(here.home)
   const pids = join(here.dir, 'pids')
-  const run = await start(here, 'loops/F1', asks(['a.ts'], writes({ 'a.ts': 'export const a = 1\n' }, { hangTokens: ['token-one'], pids })))
+  const run = await start(here, 'loops/F1', asks(['a.ts'], writes({ 'a.ts': 'export const a = 1\n' }, { hangTokens: ['token-one'], pids: '$SITE/pids' })))
   for (const end = Date.now() + 60_000; !existsSync(pids); await new Promise((wake) => setTimeout(wake, 50))) assert.ok(Date.now() < end, 'the change began')
   await stop(host, 'SIGKILL')
   git(here.repo, 'fetch', '--quiet', 'origin', 'dev')
@@ -265,8 +288,11 @@ test('each broken limit ends its run before the next Work', { timeout: 300_000 }
 
   // The change itself, whatever the check expected; a pull request into another base branch holds nothing up.
   seen.push(await end(await start(here, 'loops/F7', asks(['b.ts'], writes({ 'b.ts': 'export {}\n', 'kept.test.ts': '// nothing\n' }))), ['check-1', 'change-1'], /fewer tests are in kept\.test\.ts/))
+  // A package.json that the check names is judged by its content once it is changed.
+  const manifest = 'packages/a/package.json'
+  seen.push(await end(await start(here, 'loops/F8', asks([manifest], writes({ [manifest]: '{ "scripts": { "postinstall": "true" } }\n' }))), ['check-1', 'change-1'], /^packages\/a\/package\.json changes its scripts/))
   await onlyStepsOf(here, ...seen)
-  assert.deepEqual((await list(here.home)).runs.map(({ finding }) => finding), ['loops/F7', 'loops/F4', 'loops/F3', 'loops/F2'], 'newest first')
+  assert.deepEqual((await list(here.home)).runs.map(({ finding }) => finding), ['loops/F8', 'loops/F7', 'loops/F4', 'loops/F3', 'loops/F2'], 'newest first')
   const page = await call(socketPath(here.home), 'evolution.list', { limit: 2, after: seen[3]!.run })
   assert.deepEqual([page.runs.map(({ finding }) => finding), page.next], [['loops/F4', 'loops/F3'], seen[1]!.run])
 })
@@ -279,7 +305,7 @@ test('a run waits for every open pull request that changes a file of its check, 
   let host = await serve(here.home)
   const release = join(here.dir, 'release')
   const runs: string[] = []
-  for (const finding of ['loops/F1', 'loops/F2']) runs.push(await start(here, finding, asks(['a.ts'], writes({ 'a.ts': 'export {}\n' }, { until: release }))))
+  for (const finding of ['loops/F1', 'loops/F2']) runs.push(await start(here, finding, asks(['a.ts'], writes({ 'a.ts': 'export {}\n' }, { until: '$SITE/release' }))))
   for (const run of runs) {
     const view = await until(here.home, run, (view) => view.state === 'waiting' || ended(view))
     assert.deepEqual([view.state, view.steps.map(({ step }) => step)], ['waiting', ['check-1']], view.reason)
@@ -311,7 +337,7 @@ test('a fourth open run is refused while three go on at once, and starts on the 
   const host = await serve(here.home)
   const release = join(here.dir, 'release')
   const runs: string[] = []
-  for (const name of ['a', 'b', 'c']) runs.push(await start(here, `loops/F${runs.length + 1}`, asks([`${name}.ts`], writes({ [`${name}.ts`]: 'export {}\n' }, { until: release }))))
+  for (const name of ['a', 'b', 'c']) runs.push(await start(here, `loops/F${runs.length + 1}`, asks([`${name}.ts`], writes({ [`${name}.ts`]: 'export {}\n' }, { until: '$SITE/release' }))))
   const fourth = asks(['d.ts'], writes({}), { verdict: 'wait' })
   await assert.rejects(start(here, 'loops/F4', fourth), refused(/3 runs are open/))
   for (const run of runs) await until(here.home, run, (view) => view.state === 'waiting')

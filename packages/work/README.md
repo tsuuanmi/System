@@ -769,7 +769,7 @@ the Worker wrote it, its paths mapped as in a pull request body (a path under th
 Attempt's working directory becomes the path in the repository, any other absolute
 path becomes `[path outside repository]`, and so does a path under the home or the
 temporary directory wherever it stands; a line of the Memory quoted verbatim becomes
-`[line of the Memory]`, a paraphrase is not caught), with each mention of a user outside a code block put in a code
+`[line of the Memory]`, a paraphrase is not caught; `ctx.work.redaction` gives this mapping of a Work to another row), with each mention of a user outside a code block put in a code
 span, so it notifies nobody. That rewriting is exact only for the usual case, so
 before posting the Host asks the git host to render the comment (`gh api markdown`,
 mode `gfm`, the repository as context, the text as JSON on standard input). If the

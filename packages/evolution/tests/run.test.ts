@@ -31,6 +31,7 @@ const cases: [name: string, works: Record<string, Step>, expected: string | RegE
   ['a go by the provider that proposed the finding is asked again', { 'check-1': checked(go, 'claude-code') }, 'submit check-2'],
   ['another provider then goes on', { 'check-1': checked(go, 'claude-code'), 'check-2': checked(go) }, 'submit change-1'],
   ['there is no fifth check', Object.fromEntries([1, 2, 3, 4].map((n) => [`check-${n}`, checked(go, 'claude-code')])), /^stop 4 checks were asked/],
+  ['a fourth check that finds no Worker says so', { ...Object.fromEntries([1, 2, 3].map((n) => [`check-${n}`, checked(go, 'claude-code')])), 'check-4': unserved }, /^stop 4 checks were asked, and the Work w-lost of check-4 failed: no Worker is left$/],
   ['a step without a Worker is asked once more', { 'check-1': unserved }, 'submit check-2'],
   ['and not twice', { 'check-1': unserved, 'check-2': unserved }, /^stop the Work w-lost of check-2 failed: no Worker is left$/],
   ['any other failure stops at once', { ...check, 'change-1': { work: 'w-c', status: 'failed', reason: 'the Check failed' } }, /^stop the Work w-c of change-1 failed: the Check failed$/],
@@ -54,7 +55,7 @@ const cases: [name: string, works: Record<string, Step>, expected: string | RegE
 test('the next move of a run follows from its Works', async (t) => {
   for (const [name, works, expected] of cases) {
     await t.test(name, () => {
-      const move = next(run, (step) => works[step], 'claude-code')
+      const move = next(run, (step) => works[step], (_work, text) => text, 'claude-code')
       const told = move.kind === 'submit' ? `submit ${move.step}` : move.kind === 'publish' ? `publish ${move.work}` : move.kind === 'stop' ? `stop ${move.reason}` : move.kind
       if (typeof expected === 'string') assert.equal(told, expected)
       else assert.match(told, expected)
@@ -64,7 +65,7 @@ test('the next move of a run follows from its Works', async (t) => {
 
 test('each Task says where it comes from and what holds it', () => {
   const requestOf = (works: Record<string, Step>) => {
-    const move = next(run, (step) => works[step])
+    const move = next(run, (step) => works[step], (_work, text) => text)
     assert.equal(move.kind, 'submit')
     return move as Extract<typeof move, { kind: 'submit' }>
   }

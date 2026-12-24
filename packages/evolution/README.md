@@ -43,6 +43,12 @@ Work of the next step before it submits one.
 4. **repair**: when the review has an important finding, a `development` Work of tier
    `frontier` with `repairs`, then a review again.
 
+What a check or a review wrote is made fit to publish before it becomes part of a Task, with
+the redaction of [a review's comment](../work/README.md#review): the Host posts the Task of
+a change or a repair as it is written, so a line of the Memory quoted verbatim or a path of
+the machine is in neither the stored Task nor the pull request. The
+redaction takes any word that begins with a slash for such a path.
+
 A step that failed for want of a Worker (unavailable, lost or cancelled) is asked once more
 under the next number. A change that did not reach its pull request is published again,
 three tries in all, and a try is made only when the git host answers.
@@ -80,7 +86,12 @@ with a lower number, which were opened before it: of two that share a file the o
 on. The run goes on when that pull request is merged or closed.
 
 The git host names a renamed file of another pull request by its new path only. When it
-names fewer files than a pull request has, or more than 100 are open, the run waits too.
+names fewer files than a pull request has, which it does above 3000, or more than 100 are
+open, the run waits too.
+
+A run that waits keeps its place among the three, and no operation ends it. The way on is
+to merge or close the pull request that `reason` names, or enough of them when more than
+100 are open.
 
 ## Ready is not "may be merged"
 

@@ -8,6 +8,7 @@ import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { ApiError, type Params, type Result, type WorkView } from '@system/api'
 import { hashDomain } from '@system/artifacts'
 import { changesOf } from '@system/gate/changes'
+import type { Change } from '@system/gate/rule'
 import { git } from '@system/git'
 import { destinationRepository, fetchBranch, ghRun, taskErrors, workflows, workIdOf } from '@system/work'
 import { z } from 'zod'
@@ -39,14 +40,25 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 const workOf = (run: Run, step: StepName) => workIdOf(`evolution/${run.id}/${step}`)
 const pulls = z.array(z.object({ number: z.number().int(), changedFiles: z.number().int(), files: z.array(z.object({ path: z.string() })) }))
 
+/** A file that a check names, for the merge rule: judged by its path, with the least text of its kind, because what the change does in it is not known yet. */
+const unchanged = (path: string): Change => {
+  const text = path.endsWith('/package.json') ? '{}' : ''
+  return { path, added: 0, deleted: 0, before: text, after: text }
+}
+
 /** The open pull requests into a branch, each with its files. It throws when not all are known. */
 async function openPulls(repository: string, base: string): Promise<OpenPull[]> {
   const found = pulls.parse(JSON.parse(await ghRun(['pr', 'list', '--repo', repository, '--base', base, '--state', 'open', '--limit', String(PULLS + 1), '--json', 'number,changedFiles,files'])))
   if (found.length > PULLS) throw new Error(`more than ${PULLS} pull requests are open, so which files they change is not known`)
-  return found.map(({ number, changedFiles, files }) => {
-    if (files.length < changedFiles) throw new Error(`the git host names ${files.length} of the ${changedFiles} files of the open pull request ${number}, so which files it changes is not known`)
-    return { number, files: files.map(({ path }) => path) }
-  })
+  const open: OpenPull[] = []
+  for (const { number, changedFiles, files } of found) {
+    // The list names at most 100 files of each.
+    const paths = files.length === changedFiles ? files.map(({ path }) => path)
+      : (await ghRun(['api', '--paginate', '--jq', '.[].filename | @json', `repos/${repository}/pulls/${number}/files?per_page=100`])).split('\n').filter(Boolean).map((line) => z.string().parse(JSON.parse(line)))
+    if (paths.length < changedFiles) throw new Error(`the git host names ${paths.length} of the ${changedFiles} files of the open pull request ${number}, so which files it changes is not known`)
+    open.push({ number, files: paths })
+  }
+  return open
 }
 
 export async function apply(ctx: Context, raw: unknown): Promise<void> {
@@ -62,8 +74,8 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   const turning = new Set<string>()
   /** Until when a run is left alone, and why it waits. In memory: a new Host looks at once. */
   const pauses = new Map<string, { until: number; reason?: string | undefined }>()
-  /** The final texts of the Works of open runs. They never change. */
-  const texts = new Map<string, string>()
+  /** The final texts of the Works of open runs, and what makes a part of each fit to publish. They never change. */
+  const texts = new Map<string, { text: string; clean: (text: string) => string }>()
 
   const viewOf = (run: Run, step: StepName) => work.show(workOf(run, step))
   const stepsOf = (run: Run): { step: StepName; view: WorkView }[] => KINDS.flatMap((kind) => {
@@ -75,13 +87,13 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
 
   async function moveOf(run: Run): Promise<Move> {
     for (const { view: { id, status, result } } of stepsOf(run)) {
-      if (status === 'succeeded' && result !== undefined && !texts.has(id)) texts.set(id, (await artifacts.readText(result))?.text ?? '')
+      if (status === 'succeeded' && result !== undefined && !texts.has(id)) texts.set(id, { text: (await artifacts.readText(result))?.text ?? '', clean: await work.redaction(id) })
     }
     const proposal = run.proposedBy === undefined ? undefined : work.show(run.proposedBy)
     return next(run, (step) => {
       const view = viewOf(run, step)
-      return view && stepOf(view, texts.get(view.id))
-    }, proposal && providerOfWork(proposal))
+      return view && stepOf(view, texts.get(view.id)?.text)
+    }, (id, text) => texts.get(id)!.clean(text), proposal && providerOfWork(proposal))
   }
 
   async function end(run: Run, state: 'merged' | 'closed' | 'stopped', reason: string): Promise<void> {
@@ -94,7 +106,7 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   async function submit(run: Run, move: Extract<Move, { kind: 'submit' }>, open: () => Promise<OpenPull[]>, own: number | undefined, path: string, base: { remote: string; base: string }): Promise<void> {
     const { expected, made } = move
     if (expected || made) {
-      const changes = made ? await changesOf((...args) => git(path, args), made.from, made.to) : expected!.map((path) => ({ path, added: 0, deleted: 0, before: '', after: '' }))
+      const changes = made ? await changesOf((...args) => git(path, args), made.from, made.to) : expected!.map(unchanged)
       const paths = changes.map((change) => change.path)
       // What ends the run comes first: it must not wait for a pull request only to be stopped after it.
       const limit = forbidden(paths) ?? (await asksOf(changes)).join('; ')
