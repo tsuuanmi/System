@@ -3302,25 +3302,32 @@ test('repositoryPaths maps a path of the machine wherever it stands and leaves a
   for (const [text, shown] of [
     ['**/srv/data/x**', `**${out}**`], ['**/srv/data/x** and **b**', `**${out}** and **b**`], ['**/srv/data/x is gone**.', `**${out} is gone**.`], ['**/srv/data/**', `**${out}**`],
     ['*/srv/data/x*', `*${out}*`], ['__/srv/data/x__', `__${out}__`], ['_/srv/my_data/x_', `_${out}_`], ['~~/srv/data/x~~', `~~${out}~~`], ['**_/srv/data/x_**', `**_${out}_**`],
-    // A closing run longer than the opening one, one closed in two steps, and a text with a space that ends in a slash.
+    // What follows the word of the path decides nothing: a longer closing run, one in two steps, a glob in a code span.
     ['**/srv/a and *b***', `**${out} and *b***`], ['*/srv/a and **b***', `*${out} and **b***`], ['***/srv/a** b*', `***${out}** b*`],
-    ['**/srv/data (old)/**', `**${out} (old)/**`], ['**/srv/a and /srv/b/**', `**${out} and ${out}`], ['`**/srv/data (old)/**`', `\`**${out} (old)/**\``], ['**/tests/a.ts, src/**', `**${out}, src/**`],
-    ['**/srv/a and *.ts files**', `**${out} and *.ts files**`], ['__/srv/a and _b___', `__${out} and _b___`],
-    ['**/srv/a, *b* and *c***', `**${out}, *b* and *c***`], ['**/srv/a, * and *b***', `**${out}, * and *b***`], ['***/srv/a b/** c', `***${out} b/** c`],
+    ['**/srv/data (old)/**', `**${out} (old)/**`], ['**/srv/a and /srv/b/**', `**${out} and ${out}`],
+    ['**/srv/a holds the `**/*.ts` files**', `**${out} holds the \`**/*.ts\` files**`], ['**/srv/a: `src/**/x` is read**', `**${out}: \`src/**/x\` is read**`], ['*/srv/a and `*.ts`*', `*${out} and \`*.ts\`*`],
+    ['***/srv/***', `***${out}***`], ['_/srv/*.ts_', `_${out}_`], ['**/srv/a*/b_/x**.', `**${out}**.`],
+    // A glob outside a code span that the word itself does not show.
+    ['**/tests/a.ts', `**${out}`], ['**/a.ts,**/b.ts', `**${out},**${out}`],
+    // No code span: a backtick with none after it in its block, one that is escaped, and runs of other lengths.
+    ...['a `\n\n', 'a `\r\n\r\n', '- a `\n  - ', '1. a `\n2. ', '# a `\n# ', '| a ` |\n|', 'a \\` ', 'a `` '].map((before) => [`${before}**/srv/a** \`b\``, `${before}**${out}** \`b\``]),
+    ['`a` **/srv/a** `b`', `\`a\` **${out}** \`b\``],
     ['|/srv/data/x|/srv/y|', `|${out}|${out}|`], ['|**/srv/data/x**|', `|**${out}**|`], ['<td>/srv/data/x</td>', `<td>${out}</td>`],
     ['a,/srv/data/x', `a,${out}`], ['https://example.org|/srv/data/x', `https://example.org|${out}`], ['ran;/srv/data/x', `ran;${out}`],
     ['{/srv/data/x}', `{${out}}`], ['{/srv/data/x,/srv/y}', `{${out},${out}}`],
     ...[...' "\'`(=:[{,;|&“‘«„–—'].map((mark) => [`a${mark}/srv/data/x`, `a${mark}${out}`]), ['a&&/srv/data/x', `a&&${out}`],
-    ['**/tests/a=/srv/data/x', `**/tests/a=${out}`], ['https://example.org/a,/b?q=/srv/data/x', `https://example.org/a,/b?q=${out}`],
+    ['`**/tests/a=/srv/data/x`', `\`**/tests/a=${out}\``], ['https://example.org/a,/b?q=/srv/data/x', `https://example.org/a,/b?q=${out}`],
   ]) assert.equal(repositoryPaths(text!, []), shown, text)
   for (const text of [
     '<details>a</details>', '<b>a</b>/c', 'a <br/> b', 'https://example.org/a,/b;/c', 'https://example.org/*/b', 'https://example.org/a{/b}', '//example.org/a,/b',
     'src/a.ts', './src/a.ts', '../a.ts', '~/a and **~/b**', 'packages/*/src', 'packages/<name>/src', 'packages/{work,host}/src', 'packages/work{,/tests}/a', 'app/[id]/page.ts', '@/a',
-    '**/tests/a.ts', '**/tests/a.ts and **/src/b.ts', '**/tests/a.ts and **bold**', '**/tests/**/a.ts', '"**/dist/**"', '*/src/*.ts', '**/*.ts', '**/dir/**', 'src/**/x/**', '`**/tests/a.ts` and `src/**`', '`**/test*`, `src/a*`', '*/src/**', '*/src/a**b.ts', '`**/src/dir/**`', '*/src/a.ts (**bold**)', '*/src/a.ts and a **bold** word', '{/* a */}', '~/notes~ b', 'a 2>/dev/null </dev/null', '`**/tests/a.ts`, `**/dist/a.ts`', '`*-*-* */2:00`, `*-*-1`', '*/src/a*.ts',
+    '"**/dist/**"', '*/src/*.ts', '**/*.ts', '**/dir/**', '**/tests/**/a.ts', 'src/**/x/**', '*/src/**', '{/* a */}', '~/notes~ b', 'a 2>/dev/null </dev/null',
+    '`**/tests/a.ts` and `src/**`', '`**/src/dir/**`', '`*-*-* */2:00`, `*-*-1`', '``a ` **/b.ts``', '```\n**/a.ts\n```',
   ]) assert.equal(repositoryPaths(text, []), text)
   // Neither many openers nor one long line may hold the Host's one thread: work that is not linear in these takes minutes.
   const began = performance.now()
-  for (const part of ['**/a ', '*/a ', '_/a', '|/a', '{,/a', '<a>/b', '//', '*', '**/a\n', ',/a', '*/', '/*', '**/a *b ', '***/a *b* ']) repositoryPaths(part.repeat(300_000), [])
+  for (const part of ['**/a ', '*/a ', '_/a', '|/a', '{,/a', '<a>/b', '//', '*', '**/a\n', ',/a', '*/', '/*', '(**/a', '[**/a', '=**/a', '*/a(', '`**/a', '`(**/a']) repositoryPaths(part.repeat(300_000), [])
+  repositoryPaths(Array.from({ length: 2_000 }, (_, length) => '`'.repeat(length + 1)).join(' '), [])
   assert.ok(performance.now() - began < 30_000, 'the time grows with the text and no faster')
 })
 

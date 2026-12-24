@@ -397,53 +397,33 @@ const PATHS = new RegExp([
     /[,;|{&“‘«„—–]/,
     // An element, told by its closing tag from a name to fill in, as in `releases/<commit>/x`.
     /<(?<tag>[A-Za-z]\w*)(?:\s[^<>]*)?>(?=\/[^<>]*<\/\k<tag>\s*>)/,
-    // Emphasis, or a glob: `emphasisEnd` tells.
-    /(?<![\w/.)\]}\\*~-])[*_~]+/,
-  ].map(({ source }) => source).join('|')})\\/(?![/*])[^\\s"'\`<>)\\],}|]+`),
+    // Emphasis, but not a glob that shows itself in its first name, as `**/dir/**` does.
+    /(?<![\w/.)\]}\\*~-])(?!\*{1,2}\/[^\s/*]+\/\*)(?:[*_]|~~)+/,
+    // The path is the word without the marks and the punctuation at its end.
+  ].map(({ source }) => source).join('|')})\\/(?![/*])[^\\s"'\`<>)\\],}|]*[^\\s"'\`<>)\\],}|*_~.:;!?]`),
 ].map(({ source }) => source).join('|'), 'gm')
 
-// Where the emphasis ends that `marks` opens right before the slash at `start`; undefined when they open none, as in the glob
-// `**/tests/a.ts`. A later run closes it that has as many marks left once those opened in between are closed; any run closes a
-// part of three marks, which no glob has. The next run of the same length always decides, so each stretch of a text is read
-// once for each length. In doubt it is emphasis: a glob that is replaced costs less than a path that is not.
-function emphasisEnd(text: string, start: number, marks: string): number | undefined {
-  const mark = marks.at(-1)!
-  let length = 1
-  while (length < 4 && marks.at(-1 - length) === mark) length++
-  if (length > 3 || (mark === '~' && length !== 2)) return undefined
-  const runs = new RegExp(`\\${mark}+`, 'g')
-  runs.lastIndex = start
-  let opened = 0
-  for (let run; (run = runs.exec(text)) !== null;) {
-    const end = run.index
-    const size = run[0].length
-    const previous = text[end - 1]!
-    const next = text.slice(end + size, end + size + 2)
-    // A run that opens emphasis or begins a quoted glob closes nothing.
-    const opens = /\s/.test(previous) || (/["'`]/.test(previous) && /^[\w/*-]/.test(next))
-    const slash = previous === '/'
-    const inWord = mark === '_' && /^\w/.test(next)
-    const inGlob = /^\.?[\w/]/.test(next)
-    if (size === length) {
-      if (inWord) continue
-      if (opens || ((slash || length === 1) && inGlob)) return undefined
-      if (slash) {
-        const inside = text.slice(start, end)
-        // `**/dir/**` is a glob, and so is a quoted text that has no space or ends before this run.
-        if (marks.endsWith('**') && /^\/[^\s/]+\/$/.test(inside)) return undefined
-        const quote = /["'`]/.exec(text[start - marks.length - 1] ?? '')?.[0]
-        if (quote !== undefined && (!/\s/.test(inside) || inside.includes(quote))) return undefined
-      }
-      return end
-    }
-    if (opens || /[([{]/.test(previous)) {
-      if (/^\S/.test(next)) opened += size
-    } else if (!inGlob && !(slash && opened === 0 && length < 3)) {
-      if (size - opened >= (length === 3 ? 1 : length)) return end
-      opened = Math.max(0, opened - size)
-    }
+/** The text with an `x` for the slash after a mark in a code span: there it is a glob, and begins no path. A span ends at the next run of as many backticks in its paragraph, list item, heading or table row. */
+function withoutGlobs(text: string): string {
+  const runs = [...text.matchAll(/`+|\n(?=[ \t]*(?:[\r\n|]|(?:[-*+]|#+|\d+[.)])[ \t]))/g)]
+  const next = new Map<string, number>()
+  const closes = runs.map(() => 0)
+  for (let at = runs.length - 1; at >= 0; at--) {
+    const run = runs[at]![0]
+    if (run === '\n') next.clear()
+    closes[at] = next.get(run) ?? 0
+    next.set(run, at)
   }
-  return undefined
+  let shown = ''
+  let from = 0
+  for (let at = 0; at < runs.length; at++) {
+    const start = runs[at]!.index
+    if (!closes[at] || text[start - 1] === '\\') continue
+    at = closes[at]!
+    shown += text.slice(from, start) + text.slice(start, runs[at]!.index).replace(/(?<=[*_~])\//g, 'x')
+    from = runs[at]!.index
+  }
+  return shown + text.slice(from)
 }
 
 /** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path (`PATHS`) becomes `[path outside repository]`. */
@@ -451,27 +431,15 @@ export function repositoryPaths(text: string, prompts: string[], repository?: st
   const roots = [repository, ...prompts.map(prompt => /^Your working directory is (\/.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
   for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
   text = machinePaths(text)
-  const paths = new RegExp(PATHS)
-  let shown = ''
+  const shown: string[] = []
   let from = 0
-  for (let found; (found = paths.exec(text)) !== null;) {
-    const before = found.groups!.plain ?? found.groups!.before
+  for (const { 0: found, index, groups } of withoutGlobs(text).matchAll(PATHS)) {
+    const before = groups!.plain ?? groups!.before
     if (before === undefined) continue
-    const start = found.index + before.length
-    let end = paths.lastIndex
-    if (/[*_~]$/.test(before)) {
-      const close = emphasisEnd(text, start, before)
-      if (close === undefined) {
-        // The slash belongs to a glob, and a path may still follow in it.
-        paths.lastIndex = start
-        continue
-      }
-      end = Math.min(end, close)
-    }
-    shown += text.slice(from, start) + OUTSIDE
-    from = paths.lastIndex = end
+    shown.push(text.slice(from, index + before.length))
+    from = index + found.length
   }
-  return shown + text.slice(from)
+  return [...shown, text.slice(from)].join(OUTSIDE)
 }
 
 /** Each line of the Memory a Work was given, as it stands verbatim in a Worker's text, becomes `[line of the Memory]`. A line counts when, trimmed and without a leading list marker, it has at least 20 characters. A paraphrase is not caught. */
