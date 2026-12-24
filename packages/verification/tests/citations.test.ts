@@ -194,7 +194,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   const base = `http://page.test:${port}`
   const signal = new AbortController().signal
   const resolved: string[] = []
-  const resolve: ResolveAddress = async hostname => { resolved.push(hostname); if (hostname !== 'page.test') return publicAddress(hostname, signal); return '127.0.0.1' }
+  const resolve: ResolveAddress = async hostname => { resolved.push(hostname); if (hostname !== 'page.test') return publicAddress(hostname); return '127.0.0.1' }
   const opened = []
   for (const [path] of browserPages) {
     const started = performance.now()
