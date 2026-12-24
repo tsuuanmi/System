@@ -47,6 +47,11 @@ newest `dev`, the [log of the job `check`](https://docs.github.com/en/rest/actio
 **From the Host**: the `review` Works of the pull request that succeeded or still run, each
 with the head it reads, its Worker and its text. A comment on the pull request is not read.
 
+A row of [`work.list`](../api/README.md#lists-in-pages) names the pull request a `review` Work
+was admitted to read. The command opens, with `work.show`, the `review` Works whose row names this
+pull request, and those whose row names none, as an older Host gives them. It opens eight Works at
+a time.
+
 `not-yet` is answered when any of these lacks:
 
 - The pull request is open.
