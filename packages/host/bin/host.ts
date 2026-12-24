@@ -173,6 +173,7 @@ if (!report.ready) {
 // Every Worker is mounted before a step fails for want of one, and before an overdue Schedule asks admission.
 ctx.work.rowsMounted()
 ctx.get('schedule')?.start()
+ctx.get('evolution')?.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.
 const settings = scratch ? undefined : followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides)
 const answers = handlers(ctx, ROOT, settings?.status ?? (() => ({ pendingRestart: [] })))

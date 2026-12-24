@@ -100,7 +100,7 @@ Changing a definition does not rewrite admitted Work.
 
 Workflows may compose Workers, verifiers and effects; they cannot acquire
 credentials, install a dependency, grant egress or authorize an effect.
-The Host fires declared Schedules ([schedule](../../packages/schedule/README.md)). The Host can keep the lists of findings (the [`research`](../../packages/research/README.md) row) and does nothing with them by itself; what is sorted into them and chosen from them is the Coordinator's own program, outside the Host, which can be turned off, within the grant of [ADR-0003](../decisions/ADR-0003-host-and-caller.md#the-findings-loop). The Host resumes admitted Work; what to do next is the Coordinator's.
+The Host fires declared Schedules ([schedule](../../packages/schedule/README.md)). The Host can keep the lists of findings (the [`research`](../../packages/research/README.md) row) and does nothing with them by itself; what is sorted into them and chosen from them is the Coordinator's own program, outside the Host, which can be turned off, within the grant of [ADR-0003](../decisions/ADR-0003-host-and-caller.md#the-findings-loop). A finding that this program or a Coordinator started is carried by the Host to a draft pull request as one run ([`evolution`](../../packages/evolution/README.md)), while the operator has that row on. The Host resumes admitted Work; what else to do next is the Coordinator's.
 
 ## From submission to evidence
 

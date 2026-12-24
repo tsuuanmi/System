@@ -1,0 +1,91 @@
+# evolution
+
+The `evolution` row carries one finding through the existing Workflows as one run:
+`investigate` checks it and writes the Task, `development` makes the change and opens the
+draft pull request, `review` reads it, and at most two repairs follow. It provides
+`ctx.evolution` to the Host, which answers `evolution.start` and `evolution.list` with it.
+The grant and its limits are the findings loop of
+[ADR-0003](../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop). The row
+chooses no finding, merges nothing and closes no pull request: whoever starts a run does.
+
+## Settings
+
+`on` is the only field, `false` by default. While it is off the row is mounted,
+`evolution.list` answers, `evolution.start` is refused and no stored run goes on.
+[Turn it on or off](../../docs/operations/setup.md#carry-findings-through-as-runs).
+
+## What is here
+
+| File | What it is |
+| --- | --- |
+| `src/run.ts` | The limits, the Tasks of the steps and one pure function, `next`: what to do next for a run, from its Works. |
+| `src/index.ts` | The row: the store, starting, listing, and one turn a second for each open run. |
+| `src/judge.ts` | Asks the [merge rule](../gate/README.md) what of a change the operator is asked about, in a thread of its own with 30 seconds. |
+
+## A run
+
+Each step is an ordinary Work with the key `evolution/<run>/<step>-<n>`, so its ID follows
+from the run. The storage domain `system_evolution` holds only what the Works cannot tell:
+the run's ID, the finding, the Project, the Task of the check, the Work that proposed the
+finding, when it began and how it ended. After a stop at any point the row looks for the
+Work of the next step before it submits one.
+
+1. **check**: the `investigate` Task it was started with, on the newest base branch of the
+   Project's pull request destination, with the form of the answer added to `constraints`.
+   The text must end with one fenced block marked `json`: `verdict`, `reason`, and for
+   `"go"` also `passage`, `files`, `added` and `task`. A `go` by the provider that answered
+   `proposedBy` is asked again, at most four checks in all.
+2. **change**: a `development` Work of tier `frontier` with that Task. The Task is made to
+   say where it comes from, which files it may write and how many lines; its first
+   criterion is `reproduced`.
+3. **review**: a `review` Work. Its last line is read by the reader of [`gate`](../gate/README.md).
+4. **repair**: when the review has an important finding, a `development` Work of tier
+   `frontier` with `repairs`, then a review again.
+
+A step that failed for want of a Worker (unavailable, lost or cancelled) is asked once more
+under the next number. A change that did not reach its pull request is published again,
+three tries in all, and a try is made only when the git host answers.
+
+| State | Meaning |
+| --- | --- |
+| `running` | A step runs or is about to be submitted. |
+| `waiting` | It cannot go on now; `reason` says why. It looks again after five minutes, or when the Host starts. While the row is off every open run is so. |
+| `ready` | The review found nothing to repair or to ask. It waits for the operator, and the git host is asked every five minutes whether the pull request is still open. |
+| `merged`, `closed` | The pull request ended so. A run sees it when it is `ready` or between two Works, not while a step runs. |
+| `stopped` | `reason` says which limit was broken, or which step failed. |
+
+## What stops a run
+
+Before the change is submitted the files the check names are judged, and before each review
+the whole change from git, from the base of the first change to the newest candidate:
+
+- more than 150 added lines outside tests and documents, expected or real;
+- a file or part that the [merge rule](../gate/README.md) always asks about, a weakened
+  test among them, and also any file of `docs/decisions/` or of this package;
+- a file that another open pull request into the same base branch changes.
+
+A review that names a weakened test or a kind that is always asked, that does not end with
+its line, or that read another head than the change stops it too, and so does an important
+finding after two repairs.
+
+Of files the check only names, the merge rule can judge the path, not the content: a file
+of which it asks about a part is judged once it is changed. The git host names a renamed
+file of another pull request by its new path only. When it names fewer files than a pull
+request has, or more than 100 are open, the run waits.
+
+## Starting
+
+`evolution.start` is refused while the row is off, while three runs are open, and after two
+runs in 24 hours that got past their check. Runs that were started together are held to the
+second limit again before their change. The same finding with the same Task finds its run,
+also one that ended. The row does not count pull requests dropped in a row.
+
+```sh
+system evolution start --project System --finding loops/F3 --task check.yml --proposedBy w-0123456789abcdef
+system evolution list
+```
+
+## Tests
+
+`tests/run.test.ts` holds the table of cases of `next` and the limits. `tests/evolution.test.ts`
+runs a booted Host with stand-ins for the `claude` and `gh` commands.
