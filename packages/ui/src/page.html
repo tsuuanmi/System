@@ -156,32 +156,37 @@ if(m.merged==='unknown')return `<p class="bad">The outcome is not known. Look at
 if(!m.merged)return `<p class="bad">Not merged.${said}</p>${listed(m.reasons)}`;
 if(!m.ok)return `<p class="bad">The pull request is merged. Look at ${toPull(m.url,n)} on GitHub, where the comment that records your approval may be missing.${m.reason?' The command said: '+e(m.reason):''}</p>`;
 return `<p class="${m.commented===false?'bad':'wrap'}">${m.commented===false?'Merged into dev, but the record of your approval failed.':'Merged into dev.'}${said}</p>`};
-const sheet=(n,s,note,lost)=>{const r=s.read,m=s.merge,again='<p class="gap"><button data-reread="1">Read again</button></p>';let h=note?`<p class="bad" role="alert">${note}</p>`:'';
+const sheet=(n,s,note,lost,unsure,off)=>{const r=s.read,m=s.merge,again=unsure?'':'<p class="gap"><button data-reread="1">Read again</button></p>';let h=note?`<p class="bad" role="alert">${note}</p>`:'';
+if(off)return `<p class="bad">The dashboard cannot approve now.</p>${lost?`<p class="bad">The outcome of the merge is not known. Look at ${toPull(lost,n)}.</p>`:''}`;
 if(lost)return `${h}<p class="bad">The dashboard no longer knows of this merge. The outcome is not known. Look at ${toPull(lost,n)}.</p>${again}`;
 if(r?.failed)h+=`<p class="bad">The pull request could not be read: ${e(r.failed)}</p>`;
 else if(r){const at=link(r.url).replace(/\/pull\/\d+$/,'/commit/'+r.head),short=`<code>${e(r.head.slice(0,12))}</code>`;
 h+=`<p class="wrap">${e(r.title)}</p><p>${toPull(r.url,n)}, head ${at&&at!==r.url?`<a href="${e(at)}">${short}</a>`:short}</p><p><b>${ANSWER[r.answer]}</b></p>${listed(r.reasons)}`;
-if(!m&&r.answer!=='not-yet')h+=`<p>Approve and merge merges this commit into dev.</p><p class="gap"><button data-merge="${e(r.head)}">Approve and merge</button></p>`}
+if(!m&&!unsure&&r.answer!=='not-yet')h+=`<p>Approve and merge merges this commit into dev.</p><p class="gap"><button data-merge="${e(r.head)}">Approve and merge</button></p>`}
 if(s.reading)return h+'<p class="d">Reading the pull request. This takes from seconds to minutes; closing this does not stop it.</p>';
 if(m&&!ended(m))return h+`<p>Merging into dev the commit <code>${e(m.head.slice(0,12))}</code>. This can take over ten minutes. Closing this stops nothing.</p>`;
-if(m)h+=`<div id="end">${outcome(m,n)}</div>`;
+if(m)h+=`<p class="d">The merge of commit <code>${e(m.head.slice(0,12))}</code> ended at ${till(m.ended)}.</p><div id="end">${outcome(m,n)}</div>`;
 return h+(!r&&!m&&!note?'<p class="d">No read of this pull request is kept.</p>':'')+again};
-const paint=note=>{const box=$('appr'),P=shownPull,h=sheet(P.number,veil(P.state),note,P.lost);if(P.painted===h)return;P.painted=h;const inside=box.contains?.(document.activeElement);box.innerHTML=h;if(inside)$('dh').focus()};
+const paint=note=>{const box=$('appr'),P=shownPull,h=sheet(P.number,veil(P.state),note,P.lost,P.unsure,P.off);if(P.painted===h)return;P.painted=h;const inside=box.contains?.(document.activeElement);box.innerHTML=h;if(inside)$('dh').focus()};
 const here=mine=>mine===turn&&$('dlg').open;
 const later=(mine,opened)=>setTimeout(()=>here(mine)&&follow(mine,opened),3000);
 // A new state of the pull request shown: an end of a merge reads System again, and a merge that is gone is not known.
 const take=(s,mine)=>{const P=shownPull,was=P.state.merge,url=was&&!ended(was)?was.url:P.sent;
 if(s.merge){P.sent=P.lost=undefined;if(ended(s.merge)&&!ended(was))load(true)}
 else if(url&&(was&&!ended(was)||!s.read&&!s.reading)){P.lost=url;P.sent=undefined;load(true)}
-P.state=s;paint();if(going(s))later(mine)};
-const get=async n=>{try{const a=await fetch('approve?number='+n,{cache:'no-store'});return a.ok?await a.json():null}catch{return null}};
+P.unsure=false;P.state=s;paint();if(going(s))later(mine)};
+// A server that was started without the button refuses in plain text: nothing more is asked of it.
+const NO=[403,404,405],cannot=()=>{const P=shownPull,m=P.state.merge;P.lost=m&&!ended(m)?m.url:P.sent;P.off=true;paint();load(true)};
+const get=async n=>{try{const a=await fetch('approve?number='+n,{cache:'no-store'});return a.ok?await a.json():NO.includes(a.status)?{off:true}:null}catch{return null}};
 const post=async body=>{try{const a=await fetch('approve',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:R.approve?.token,...body})}),said=await a.json().catch(()=>({}));
-if(a.ok)return {state:said};if(a.status===403)load();return {refused:said.refused}}catch{return {}}};
+if(a.ok)return {state:said};if(NO.includes(a.status)&&!said?.refused)return {off:true};if(a.status===403)load();return {refused:said.refused}}catch{return {}}};
 const silent=(mine,opened,note='The dashboard could not be asked; asking again.')=>{paint(note);later(mine,opened)};
-const follow=async(mine,opened)=>{const n=shownPull.number,s=await get(n);if(!here(mine))return;if(!s)return silent(mine,opened);
-if(opened&&!s.reading&&!s.read&&!s.merge)return ask({do:'read',number:n},mine);take(s,mine)};
+const follow=async(mine,opened)=>{const n=shownPull.number,s=await get(n);if(!here(mine))return;if(!s)return silent(mine,opened);if(s.off)return cannot();
+if(opened&&!s.reading&&!s.read&&(!s.merge||s.merge.old))return ask({do:'read',number:n},mine);take(s,mine)};
 const ask=async(body,mine)=>{const said=await post(body);if(!here(mine))return;if(said.state)return take(said.state,mine);
-if(!said.refused)return silent(mine,false,'Whether anything was started is not known. Asking the dashboard for the state.');const s=await get(body.number);if(!here(mine))return;if(s)shownPull.state=s;shownPull.sent=undefined;paint(`Nothing was started: ${e(said.refused)}.`);if(!s||going(s))later(mine)};
+// This press started nothing.
+if(said.off){shownPull.sent=undefined;return cannot()}
+if(!said.refused){shownPull.unsure=true;return silent(mine,false,'Whether anything was started is not known. Asking the dashboard for the state.')}const s=await get(body.number);if(!here(mine))return;shownPull.sent=undefined;if(s?.off)return cannot();if(s)shownPull.state=s;paint(`Nothing was started: ${e(said.refused)}.`);if(!s||going(s))later(mine)};
 const old=()=>!D?.at||clock()-new Date(D.at)>=3e5;
 const show=h=>{shownAcc=undefined;turn++;$('dlg').innerHTML=h+'<p class="end2"><button data-close="1">Close</button></p>';const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();t.focus()};
 const act={now:()=>load(true),save,

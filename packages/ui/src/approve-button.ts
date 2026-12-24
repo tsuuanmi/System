@@ -32,6 +32,10 @@ export interface Merge {
   reason?: string
   answer?: string
   reasons?: string[]
+  /** When it ended. */
+  ended?: string
+  /** Given with a state: the end is over 30 minutes old. */
+  old?: true
 }
 
 export interface State {
@@ -43,7 +47,7 @@ export interface State {
 
 const READ_MS = 11 * 60_000
 const MERGE_MS = 35 * 60_000
-/** How long a read's answer can be acted on. */
+/** How long a read's answer can be acted on, and the end of a merge is shown as of now. */
 const GOOD_MS = 30 * 60_000
 /** Between SIGTERM, on which `bin/approve.ts` ends what it started in other groups, and SIGKILL. */
 const GRACE_MS = 2000
@@ -98,6 +102,8 @@ function run([file, ...args]: Setup['command'], line: string, ms: number): { ran
     } catch (error) {
       return resolve({ out: '', err: '', status: null, unstarted: (error as Error).message })
     }
+    // Without the file descriptors for its pipes there are none, and the reason comes as an event.
+    if (!child.stdout) return void child.on('error', (error) => resolve({ out: '', err: '', status: null, unstarted: error.message }))
     const group = child.pid
     const out: Buffer[] = []
     let size = 0
@@ -155,12 +161,14 @@ function answerOf({ out, err, status, unstarted, stopped }: Ran): Record<string,
   return out.trim() ? `the command's answer is not the one JSON line that was expected${said}` : `the command ended without an answer (${status === null ? 'by a signal' : `status ${status}`})${said}`
 }
 
-function readIn(ran: Ran, number: number): Read {
+function readIn(ran: Ran, number: number, repository: string): Read {
   const found = answerOf(ran)
   if (typeof found === 'string') return { failed: found }
   const { ok, title, head, url, answer, reasons, reason } = found
   if (!ok) return { failed: text(reason) ? reason : 'the command gave no reason' }
   if (found.number !== number || !text(title) || !text(head) || !/^[0-9a-f]{40}$/.test(head) || !text(url) || !(answer === 'merge' || answer === 'ask' || answer === 'not-yet') || !texts(reasons)) return { failed: 'the command\'s answer is not one to this read' }
+  // GitHub does not tell the cases of a name apart.
+  if (url.toLowerCase() !== `https://github.com/${repository}/pull/${number}`.toLowerCase()) return { failed: `the command read ${url}, which is not pull request #${number} of ${repository}` }
   return { title, head, url, answer, reasons }
 }
 
@@ -193,7 +201,8 @@ export function approvals({ repository, command }: Setup, { now = Date.now, read
     const { read, at } = reads.get(number) ?? {}
     const merge = merges.get(number)
     const reading = reads.has(number) && !read
-    return { number, ...(reading ? { reading } : {}), ...(read && now() - at! <= GOOD_MS ? { read } : {}), ...(merge ? { merge } : {}) }
+    const old = merge?.ended !== undefined && now() - Date.parse(merge.ended) > GOOD_MS
+    return { number, ...(reading ? { reading } : {}), ...(read && now() - at! <= GOOD_MS ? { read } : {}), ...(merge ? { merge: old ? { ...merge, old } : merge } : {}) }
   }
 
   return {
@@ -207,7 +216,7 @@ export function approvals({ repository, command }: Setup, { now = Date.now, read
       grants.delete(number)
       merges.delete(number)
       void start({ do: 'read', number }, readMs).then((ran) => {
-        const read = readIn(ran, number)
+        const read = readIn(ran, number, repository)
         Object.assign(entry, { read, at: now() })
         if (read.answer === 'merge' || read.answer === 'ask') grants.set(number, { head: read.head!, url: read.url!, at: now() })
       })
@@ -227,7 +236,7 @@ export function approvals({ repository, command }: Setup, { now = Date.now, read
       const merge: Merge = { head, url: grant.url }
       merges.set(number, merge)
       void start({ do: 'merge', number, head }, mergeMs).then((ran) => {
-        merges.set(number, { ...merge, ...mergeIn(ran, number, head) })
+        merges.set(number, { ...merge, ...mergeIn(ran, number, head), ended: new Date(now()).toISOString() })
         merging = undefined
       })
       return state(number)

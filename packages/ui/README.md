@@ -181,7 +181,9 @@ The file is the operator's, is read once at the start, and holds nothing but the
 on its input and answers one on its output, as
 [`bin/approve.ts`](#merge-what-the-operator-approved) does, which it is to reach.
 `repository` says where the buttons stand; which repository is merged in is decided by the
-checkout that `approve.ts` is set up with, so name the same one.
+checkout that `approve.ts` is set up with, so name the same one. A read whose answer gives
+an address other than `https://github.com/<repository>/pull/<number>`, the cases of the name
+aside, is a read that failed, and its head cannot be merged.
 
 ### Set it up with a bound SSH key
 
@@ -221,17 +223,26 @@ and two presses for it, also from two devices, start one. The server passes a me
 for a number and head that a read since its start answered with `merge` or `ask` within the
 last 30 minutes, and never sends one again by itself. A read may take 11 minutes and a merge
 35; the command is then ended with its process group (SIGTERM, and 2 seconds later
-SIGKILL), as when the server gets SIGTERM, SIGINT or SIGHUP. Over SSH that ends `ssh`
+SIGKILL), as when the server gets SIGTERM, SIGINT or SIGHUP, or ends on an error of its
+listening socket. A command that cannot be started, also for want of file descriptors, is
+told as one that did not start. Over SSH that ends `ssh`
 here, not what already runs on the Host's machine.
 
-The dialog then says what the command answered: merged; merged but the record failed; not
+The dialog then names the commit and the time its merge ended, and says what the command
+answered: merged; merged but the record failed; not
 merged and why; or, when no answer came or it does not know, that the outcome is not known,
 with a link to look. When the pull request is merged and the command did not carry out the
 request, as when it was stopped after its merge or the merge was of another head, the dialog
 says that it is merged, gives the reason and says to look at it on GitHub, where the comment
 that records the approval may be missing. Only a refusal of the server says that a press
 started nothing: after any other failure of one, the dialog says that this is not known and
-asks for the state. After a server that was started again, the state is gone: a dialog
+asks for the state, with no button until it has it. A refusal in plain text, with status
+403, 404 or 405, as of a server that was started again without `--approve`, ends the asking:
+the dialog says that the dashboard cannot approve now, and, where it was watching a merge or
+had an unanswered press of one, that the outcome is not known. An end of a merge is kept
+until the server stops or the pull request is read again. Opening the dialog on an end that
+is over 30 minutes old starts a new read. After a server that was started again with
+`--approve`, the state is gone: a dialog
 that was watching a merge says that the outcome is not known. After a merge ends, the page
 reads System again when the dialog shows it.
 
@@ -459,7 +470,8 @@ again.
   So is one that someone else merged while the gate ran, whether the gate then answered,
   failed or hit its time limit. Nothing more is sent, and the reason says when
   `ready` was sent before. A merge that the read after the merge call shows in another base
-  than `dev` is told with `ok` false and `merged` true.
+  than `dev`, or one made already into another base, is told with `ok` false, `merged` true
+  and the name of that branch.
 - A merge whose comment failed is told as merged, with that said and `commented` false.
 - Two merges of one repository by this command on one machine never run at once: the
   second waits for the first and then reads the state it left, and gives up after 15 minutes

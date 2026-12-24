@@ -59,8 +59,10 @@ if (approving) {
   }
   for (const one of signals) process.on(one, stop)
 }
-const fail = (error: Error) => {
+// A command leads a group of its own, so it would go on after this process.
+const fail = async (error: Error) => {
   process.stderr.write(`ui: ${error.message}\n`)
+  await approving?.stop()
   process.exit(1)
 }
 if (socket === undefined) {

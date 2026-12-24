@@ -1,6 +1,9 @@
 /** The script of the page, run against a stand-in DOM, on views made from made-up answers. No browser. */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createContext, runInContext } from 'node:vm'
@@ -912,4 +915,85 @@ test('the dialog is not written again while nothing changed, also when the brows
   await next()
   await next()
   assert.deepEqual([written, focused], before)
+})
+
+test('of a pull request that was merged already into another branch, the page says where, and not that it is in dev', { skip: process.platform !== 'linux' && 'merging needs Linux' }, async (t) => {
+  // The command itself, with the stand-in `gh` of its own tests, so that the page is given what it really answers.
+  const dir = mkdtempSync(join(tmpdir(), 'system-ui-base-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const [bin, checkout, file] = [join(dir, 'bin'), join(dir, 'checkout'), join(dir, 'gh.json')]
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\nexec '${process.execPath}' '${join(import.meta.dirname, 'support', 'approve-gh.ts')}' "$@"\n`, { mode: 0o755 })
+  symlinkSync(realpathSync(execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()), join(bin, 'git'))
+  const env = { HOME: dir, PATH: bin, GH_STATE: file }
+  const repository = `example/shop-${randomUUID()}`
+  execFileSync(join(bin, 'git'), ['init', '--quiet', checkout], { env })
+  execFileSync(join(bin, 'git'), ['-C', checkout, 'remote', 'add', 'origin', `https://github.com/${repository}.git`], { env })
+  writeFileSync(file, JSON.stringify({ repository, pull: { number: 41, title: 'A change', url: PULL, state: 'MERGED', isDraft: false, baseRefName: 'release', headRefOid: HEAD } }))
+  const { stdout } = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'bin', 'approve.ts'), checkout], { env, input: `${JSON.stringify({ do: 'merge', number: 41, head: HEAD })}\n`, encoding: 'utf8', timeout: 60_000 })
+  const { ok, merged, reason } = JSON.parse(stdout) as { ok: boolean; merged: boolean; reason: string }
+  const { open } = await approving([is({ merge: { head: HEAD, url: PULL, ok, merged, reason } })])
+  const said = text(await open())
+  assert.doesNotMatch(said, /Merged into dev/)
+  assert.match(said, /The pull request is merged\..*it was merged already, into release, not dev/)
+})
+
+test('an end of a merge names its commit and its time, and an old one makes a new read as the dialog opens', async () => {
+  const end = { head: HEAD, url: PULL, ok: true, merged: true, commented: true, ended: '2026-10-01T03:04:00Z' }
+  const recent = await approving([is({ merge: end })])
+  const html = text(await recent.open())
+  assert.match(html, new RegExp(`The merge of commit ${HEAD.slice(0, 12)} ended at [^.]*\\d\\d:04`))
+  assert.match(html, /Merged into dev\./)
+  assert.equal(recent.sent.length, 1)
+
+  const old = await approving([is({ merge: { ...end, old: true } }), is({ reading: true })])
+  assert.match(text(await old.open()), /Reading the pull request/)
+  assert.deepEqual(old.sent.at(-1), { token: 'made-up', do: 'read', number: 41 })
+  // A dialog that only watches keeps an old end: nothing is read over it.
+  const watched = await approving([is({ merge: { ...end, ok: undefined, merged: undefined, ended: undefined } }), is({ merge: { ...end, old: true } })])
+  await watched.open()
+  assert.match(text(await watched.next()), /Merged into dev\./)
+  assert.equal(watched.sent.length, 2)
+})
+
+test('after a press whose answer is not known there is no button until the state is read', async () => {
+  for (const press of [{ merge: HEAD }, { reread: '1' }] as Record<string, string>[]) {
+    const at = await approving([is({ read: read() }), 'lost', 'lost', is({ read: read() })])
+    await at.open()
+    assert.doesNotMatch(await at.press(press), /<button/)
+    assert.doesNotMatch(await at.next(), /<button/)
+    assert.match(await at.next(), /data-merge/)
+  }
+})
+
+test('after a refusal in plain text the page says that the dashboard cannot approve now, and stops asking', async () => {
+  // Such a refusal has no JSON to read.
+  const plain = (status: number) => ({ status, body: undefined as unknown as object })
+  const cannot = async (at: Awaited<ReturnType<typeof approving>>, html: string, unknown: boolean) => {
+    assert.match(text(html), /The dashboard cannot approve now/)
+    assert.equal(/The outcome of the merge is not known\. Look at PR #41/.test(text(html)), unknown, html)
+    assert.doesNotMatch(html, /<button/)
+    assert.equal(at.at.timers.length, 0)
+  }
+  for (const status of [403, 404]) {
+    const asked = await approving([plain(status)])
+    await cannot(asked, await asked.open(), false)
+  }
+  for (const status of [403, 405]) {
+    const pressed = await approving([is({ read: read() }), plain(status)])
+    await pressed.open()
+    await cannot(pressed, await pressed.press({ merge: HEAD }), false)
+  }
+  // While a merge was watched, or after a press that was not answered, what became of it is not known.
+  const watching = await approving([is({ merge: { head: HEAD, url: PULL } }), plain(404)])
+  await watching.open()
+  await cannot(watching, await watching.next(), true)
+  const unanswered = await approving([is({ read: read() }), 'lost', plain(404)])
+  await unanswered.open()
+  await unanswered.press({ merge: HEAD })
+  await cannot(unanswered, await unanswered.next(), true)
+  // A refusal of another press, after a read that was refused too.
+  const refused = await approving([is({ read: read() }), { status: 409, body: { refused: 'busy' } }, plain(404)])
+  await refused.open()
+  await cannot(refused, await refused.press({ merge: HEAD }), false)
 })
