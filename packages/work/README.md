@@ -438,8 +438,9 @@ and never keeps an Attempt unconfirmed. Stopping the Host cancels every active A
 has 3 seconds to keep its change ([the Attempt](../runtime/README.md#the-attempt)),
 waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
 While the ledger cannot be written that wait goes on, and the Host's stop limit ends it.
-From the signal on, before the Host has closed its calls, a move that fails ends no Work: a service stop
-also kills the git a move runs, and the next Host decides that move again.
+From the signal on, before the Host has closed its calls, a move that fails ends no Work, and the next Host
+decides that move again: the signal can reach the git a move runs too, as Ctrl-C does, or a stop of a service
+that signals every process of it. The unit that [`host unit`](../host/README.md) prints signals the Host alone.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
@@ -505,7 +506,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 6
+version: 7
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -519,6 +520,7 @@ steps:
     kind: worker
     capability: develop.implement
     instructions: |
+      Before you change anything, read the skills of the repository whose description fits your Task ...
       Write the test first: a change of behaviour starts with a test you have seen fail ...
   - id: check
     kind: check
@@ -535,6 +537,11 @@ steps:
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
 | A step of `kind: pool` | Its `steps`, Worker steps, once for each **lane**. A Work has as many lanes as its submission asks for (`reports`), or else one for each provider that offers the capability of the first step when it is admitted ([stand-by providers](#routing) only to reach `min`), and at least `min`. A lane's steps are named `<pool>-<n>.<step>`; its first step goes to the able Account [Routing](#lanes) picks when it starts, and a `reads` inside the pool names the lane's own steps. A later step that reads the pool reads the last step of every lane left. `min` (one by default) is how many reports the pool needs, of any provider: with fewer different Accounts on the Host that offer the capability the submission is refused, naming the Accounts there are. A lane drops out when one of its steps fails, or when no able Account is left for it (the step records why); the pool goes on while `min` reports can still come, and the Work's reason says how many reports are missing. Otherwise the Work fails once no other step runs, saying how many reports were needed and how many there were. When all reports left are by one provider the Work's reason says so and names it. The Work pins its lanes, and who took each is read from its Attempts, so a restart goes on with the same ones. |
+
+The `implement` step of `development` first tells its Worker to read the skills of the
+repository whose description fits its Task and to follow them, wherever the repository keeps
+them. Everything else the Worker was told wins where a skill says otherwise, and a
+repository without skills needs nothing.
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there. JSON is a part of YAML, so the same reader
@@ -674,10 +681,20 @@ and what makes a limit met, broken or not measured.
 
 ### `review`
 
-[`review.yml`](workflows/review.yml), version 3, has one step, `review`, with
+[`review.yml`](workflows/review.yml), version 4, has one step, `review`, with
 capability `review.finding`, that produces a text and reads a repository. Its Task
 declares `title`, `reviews` (required: the ID of the Work whose pull request is
 read) and `context`. A Coordinator submits it; the Host starts none by itself.
+
+The review also asks whether the change keeps the written architecture of the repository.
+The Worker names each written rule the change touches that no test proves and says for each
+whether it is broken, kept or cannot be judged from what was read, with the document and
+line, or says that the repository has written none. A passage that only describes or proposes
+is no rule, and a passage that requires or forbids is one whatever the status of its document;
+a rule the change itself rewrites is judged as it stood before, and the rewriting is
+named. A review of what changed since an earlier head answers about the rules that this newer
+part touches. A broken written rule is `important`; a taste in design that no written rule
+states is at most `minor`.
 
 The Worker is asked to end its text with one line that the [`gate`](../gate/README.md)
 command reads:
@@ -747,7 +764,7 @@ Among those, a Worker under the ceiling whose weekly window (`seven_day` in the 
 Quota reading) resets within the next 48 hours comes first, the soonest reset first:
 what is left of a week is lost when it resets, and choosing by what is left alone
 would prefer a week that has just begun. The others, and equal resets, go by the most
-**headroom**: 100 minus the share used of the fullest window in the reading, so the
+**headroom**: the Account's ceiling minus the share used of the fullest window in the reading, so the
 worse window decides. Equal headroom goes to the one used least recently, then to the
 one registered first. A reading with no `seven_day` window, or whose `seven_day`
 window has no reset time or one that has passed, gives no preference for its week.
@@ -774,7 +791,9 @@ out of quota, `signed-out` when its login was refused. `blind`: no reading. A wi
 whose reset has passed no longer counts, and a reading with no window left is no
 reading. Blind Workers come after every Worker with headroom, the one used least
 recently first. A Worker that is `over`, `signed-out` or `resting` is never chosen. The ceiling
-is `quotaCeilingPercent` on the `work` row: 1 to 100, default 80.
+is `quotaCeilingPercent` on the `work` row, in percent used: 1 to 100, default 80. An Account of the
+[Runtime rows](../runtime/README.md#accounts) `claude-code` and `codex` can name its own (`quotaCeilingPercent` on the
+Worker port), lower or higher, which then takes the place of the row's in everything said here of a ceiling.
 
 Routing keeps what it last learned of each Worker: from every Attempt's result
 and from asking the Worker (`quota` on the Worker port). Before a step is routed,
@@ -842,7 +861,7 @@ overloaded answer are read back, from the Attempts in the records, by the Worker
 once after a restart, because its login may be new.
 The records do not say whether a failure after `quota` had a named end, so after a restart it rests nobody, and an overloaded
 answer of an Attempt that ran beside it rests the Account.
-`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading and, when `over`, `resting` or `signed-out`, `until` if the end is known.
+`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading, the ceiling in force (`quotaCeilingPercent`) of a Worker that has a reading or can be asked for one and, when `over`, `resting` or `signed-out`, `until` if the end is known.
 `account.list` says which login each website Account holds; routing does not use it.
 
 ### How long an Account rests
@@ -876,12 +895,14 @@ an unnamed rest after `quota`: an Account that rests after an overloaded answer 
 ### Quota readings
 
 The Host keeps every reading routing learns, from the result of an Attempt and from asking an Account, in the storage
-domain `system_quota`: the Account's ref, `observedAt`, the windows with their resets, and the Attempt that gave it
+domain `system_quota`: the Account's ref, `observedAt`, the windows with their reset times, the free limit resets
+(`resets`) when the reading has them, and the Attempt that gave it
 when one did. It keeps also one that changes nothing of what routing knows. A
 reading is stored once, by ref and `observedAt`, and kept for 90 days from `observedAt`. Older ones are dropped at the
 first reading kept after the Host starts, and after that at the first one kept a day or more after the last drop, so
 one can stay past the 90 days until then. A field of a stored reading that this release does not know is ignored and
-does not stop the domain from opening. No Attempt waits for this, and a reading that cannot be kept, or a domain that cannot be opened, is
+does not stop the domain from opening; a reading without `resets` is read as one that says nothing of them. A
+release that keeps readings and does not know `resets` ignores it in the same way. No Attempt waits for this, and a reading that cannot be kept, or a domain that cannot be opened, is
 said on the Host's stderr and fails nothing. The Work record holds no reading, so a release without the domain opens
 the same home and leaves the domain alone. Routing does not read the kept readings.
 [The report](../../docs/operations/work-and-clients.md#read-the-report) says what they tell of each week.

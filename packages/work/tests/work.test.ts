@@ -185,7 +185,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 6 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 7 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -205,7 +205,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.deepEqual(seen.worker.map(({ work: id, attempt, step, instructions, base: from, check }) => ({ id, attempt, step, instructions, from, check })), [
     { id: view.id, attempt: `${view.id}.implement.1`, step: 'implement', instructions: 'title:\nTest Task\n\ngoal:\nAdd added.txt with a test.\n\nconstraints:\n- First constraint.\n- Second constraint.\n\nacceptance:\n- add-file: Add the file.\n', from: receipt.base, check: CHECK },
   ])
-  assert.match(seen.worker[0]!.stepInstructions ?? '', /^Write the test first/, 'what the Workflow says of the step reaches the Worker with the Task')
+  assert.match(seen.worker[0]!.stepInstructions ?? '', /^Before you change anything, read the skills of the repository whose description fits your Task.*, and follow them\. Where a skill says otherwise, everything else you were told wins\b.*\nWrite the test first/, 'what the Workflow says of the step reaches the Worker with the Task: its skills before its test')
   assert.deepEqual(seen.check.map(({ work: id, attempt, subject, check }) => ({ id, attempt, subject, check })), [{ id: view.id, attempt: `${view.id}.check.1`, subject: candidate, check: CHECK }])
 
   assert.deepEqual(JSON.parse((await read(view.task))!), { ...taskObject('Add added.txt with a test.'), constraints: ['First constraint.', 'Second constraint.'] })
@@ -1985,6 +1985,31 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   assert.deepEqual([await step('asked/1'), asked], [[false, 'signed-out', 129], 0], 'a question cannot renew a login')
   remove()
 
+  // The own ceiling of an Account decides when it is over, how soon it is asked again, which window its rest lasts to and
+  // what the reason and the list say; another Account keeps the ceiling of the row.
+  asked = 0
+  answer = { quota: reading(50, 300) }
+  remove = add('own/1', { quotaCeilingPercent: 50, quota: async () => (asked++, answer) })
+  const other = add('other/1', { quota: async () => ({ quota: reading(60, 300) }) })
+  const ceilings = () => Object.fromEntries(work.workers().map((worker) => [worker.ref, worker.quotaCeilingPercent]))
+  assert.deepEqual(ceilings(), { 'spare/1': undefined, 'own/1': 50, 'other/1': 80 }, 'one that can be asked shows its ceiling before it is, one that cannot shows none')
+  assert.deepEqual([await step('other/1'), marked('own/1')], [[true, 'headroom'], ['over', 300]])
+  minutes(29)
+  assert.deepEqual([await step('other/1'), asked], [[true, 'headroom'], 1], 'one over its own ceiling is asked again after thirty minutes, not ten')
+  other()
+  answer = { quota: reading(40, 300) }
+  minutes(1)
+  assert.deepEqual([await step('own/1', { unavailable: 'quota', quota: reading(60, 300) }), asked], [[true, 'over', 300], 2])
+  spare()
+  assert.match((await finished((await submit()).work)).reason!, /: own\/1 \(over the 50% ceiling until [^)]+\)$/)
+  spare = registerWorker('spare/1', ['other'], ['develop.implement'])
+  remove()
+  // The result of an Attempt gives the reading of a Worker that cannot be asked.
+  remove = add('told/1')
+  await step('told/1', { unavailable: 'quota', quota: reading(90, 30) })
+  assert.deepEqual(ceilings(), { 'spare/1': undefined, 'told/1': 80 })
+  remove()
+
   // Another login ends a signed-out mark at the next routing, also one stored while the refused Attempt ran, and also
   // while the step is held up by a busy Account.
   let login = ['the first login of the Account']
@@ -2985,7 +3010,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   const shape = workflows.review!
   assert.deepEqual(shape.steps.map(({ id, kind, capability, produces, repository }: any) => ({ id, kind, capability, produces, repository })), [{ id: 'review', kind: 'worker', capability: 'review.finding', produces: 'text', repository: 'read' }])
   const asked = (shape.steps[0] as { instructions: string }).instructions
-  for (const part of [/Read the Task, then the change, then the reports/, /Leave out only what a merge of the base branch brought in without a conflict: a line resolved or edited in the merge is read/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /Run things for real/, /break the code/, /what it printed/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /published on the pull request/, /path in the repository/, /nothing of the Memory/, /Do not push, comment or open/, /last line[^]*`Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`/, /`credentials`[^]*`permissions`[^]*`check`[^]*`dependency`[^]*`none`/]) assert.match(asked, part)
+  for (const part of [/Read the Task, then the change, then the reports/, /Leave out only what a merge of the base branch brought in without a conflict: a line resolved or edited in the merge is read/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /each rule of the architecture[^.]*change touches and that no test already proves[^.]*`broken`, `kept` or `cannot be judged from what was read`[^.]*document and line[^.]*passage that only describes or proposes is no rule[^.]*passage that requires or forbids is one whatever the status of its document[^.]*change itself rewrites is judged as it stood before[^.]*rewriting is named[^.]*written none/, /read what changed since that head[^.]*answer about the written rules that this newer part touches/, /broken written rule[^]*`important`[^]*no written rule[^]*at most `minor`/, /Run things for real/, /break the code/, /what it printed/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /published on the pull request/, /path in the repository/, /nothing of the Memory/, /Do not push, comment or open/, /last line[^]*`Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`/, /`credentials`[^]*`permissions`[^]*`check`[^]*`dependency`[^]*`none`/]) assert.match(asked, part)
 
   // A pull request the Host recorded, written by fake/1; a human then pushes one more commit to its branch.
   const original = await publication((await submit({ task: { ...taskObject('Make the change under review.'), context: 'Context of the reviewed Work.' } })).work)

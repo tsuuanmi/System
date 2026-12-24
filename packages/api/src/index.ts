@@ -31,11 +31,21 @@ export const unavailable = z.enum(['quota', 'signed-out', 'overloaded', 'too-lon
 export type Unavailable = z.infer<typeof unavailable>
 export type WorkStatus = z.infer<typeof workStatus>
 
+/** The free resets of its limits that a Provider said an Account has left: how many, and of each one it named, until when. */
+const quotaResets = z
+  .object({
+    available: z.number().int().min(0),
+    /** May be shorter than `available`. A reset without `until` was said not to expire. */
+    known: z.array(z.object({ name: z.string(), until: z.string().optional() }).strict()),
+  })
+  .strict()
+
 /** How much of an Account's quota a Provider said was used, window by window; window names are the Provider's own. */
 export const quota = z
   .object({
     observedAt: z.string(),
     windows: z.record(z.string(), z.object({ percentUsed: z.number().min(0).max(100), resetsAt: z.string().optional() }).strict()),
+    resets: quotaResets.optional(),
   })
   .strict()
 export type Quota = z.infer<typeof quota>
@@ -318,6 +328,8 @@ export const operations = {
         ready: z.boolean(),
         /** The commit of the release that runs, or the path of a checkout. */
         release: z.string(),
+        /** When the Host's process started: a restart moves it, also one of the same release. Absent from a Host that does not report it. */
+        servingSince: z.iso.datetime().optional(),
         slots: z.number().int().min(1),
         /** Attempts of an earlier Host not confirmed stopped. */
         unconfirmed: cutList(z.string()),
@@ -333,8 +345,8 @@ export const operations = {
         /** Works a Coordinator submitted, and Works of Schedules. */
         submitted: endedCount,
         schedules: endedCount,
-        /** Failures of both and what was not published, the largest group first. A reason has `<work>`, `<commit>`, `<time>`, `<number>` or `<Workers>` where Works differ only in those. */
-        failures: cutList(z.object({ class: z.enum([...failureClass.options, 'not-published']), reason: z.string(), count, works: cutList(id) }).strict()),
+        /** Failures of both and what was not published, the largest group first. A reason has `<work>`, `<commit>`, `<time>`, `<number>` or `<Workers>` where Works differ only in those. `lastAt` is when the newest Work of the group ended, or for a not-published one when its last publication attempt failed; absent from a Host that does not report it. */
+        failures: cutList(z.object({ class: z.enum([...failureClass.options, 'not-published']), reason: z.string(), count, lastAt: z.string().optional(), works: cutList(id) }).strict()),
         /** The latest a Coordinator submitted. `result` is the Artifact of a text; `pullRequest` is a URL, for a review of the one it read; `reason` says why a Work was not published. */
         latest: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), submittedFrom: z.string().optional(), status: z.enum(['succeeded', 'failed', 'not-published']), reason: z.string().optional(), endedAt: z.string(), pullRequest: z.string().optional(), result: id.optional() }).strict()),
       }).strict(),
@@ -615,6 +627,7 @@ export const operations = {
               standby: z.array(z.string()).optional().describe('Capabilities it offers only as a stand-by, when no regular Worker is left.'),
               state: workerState,
               quota: quota.optional(),
+              quotaCeilingPercent: z.number().optional().describe('The ceiling in force, in percent used: its own, else that of the `work` row. Absent for a Worker with no reading that cannot be asked for one.'),
               until: z.string().optional(),
             })
             .strict(),

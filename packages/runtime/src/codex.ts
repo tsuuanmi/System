@@ -10,7 +10,7 @@ import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolved, resolveWritable, runAttempt, sandboxSetting, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { checkCeilings, clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolved, resolveWritable, runAttempt, sandboxSetting, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -35,6 +35,8 @@ const accountSchema = z
     capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
     /** The steps it takes only when no regular Worker is left for them. */
     standby: z.array(z.string().min(1)).min(1).optional(),
+    /** The percent used, 1 to 100, from which it takes no step; absent, that of the `work` row. */
+    quotaCeilingPercent: z.number().optional(),
   })
   .strict()
 
@@ -244,6 +246,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
   const refs = config.accounts.map((account) => account.ref)
   const twice = refs.find((ref, index) => refs.indexOf(ref) !== index)
   if (twice !== undefined) throw new Error(`the config of the codex row lists the Account ${twice} twice`)
+  checkCeilings('codex', config.accounts)
   for (const { ref, capabilities, standby } of config.accounts) {
     const both = standby?.find((capability) => capabilities.includes(capability))
     if (both !== undefined) throw new Error(`the config of the codex row: the Account ${ref} names ${both} in both capabilities and standby`)
@@ -279,6 +282,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
       },
       capabilities: [...account.capabilities, ...tiers],
       ...(account.standby === undefined ? {} : { standby: account.standby }),
+      ...(account.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
       run(request) {
         return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, signed) })
       },
@@ -306,10 +310,46 @@ function readWindows(result: unknown): Quota['windows'] {
   return windows
 }
 
+/** How many resets a reading names, and how long a name of the vendor may be. */
+const RESETS_NAMED = 20
+const RESET_NAME_CHARS = 80
+
+/** The title of a reset, else its type, as one short line. Only the start of a long text is looked at. */
+function resetName(credit: Record<string, unknown>): string {
+  for (const text of [credit.title, credit.resetType]) {
+    if (typeof text !== 'string') continue
+    const line = Array.from(text.slice(0, 4 * RESET_NAME_CHARS).replace(/[\s\p{Cc}]+/gu, ' ').trim())
+    if (line.length > 0) return line.length <= RESET_NAME_CHARS ? line.join('') : `${line.slice(0, RESET_NAME_CHARS - 1).join('')}…`
+  }
+  return 'reset'
+}
+
+/**
+ * The `rateLimitResetCredits` of an `account/rateLimits/read` answer: undefined without a count. A credit is named when it
+ * is `available` and has not expired at `now`, the soonest to expire first; one whose `expiresAt` cannot be read is left out.
+ */
+function readResets(result: unknown, now: number): Quota['resets'] {
+  const summary = (result as { rateLimitResetCredits?: Record<string, unknown> } | null)?.rateLimitResetCredits
+  const count = summary?.availableCount
+  if (!isCount(count)) return undefined
+  const usable: { credit: Record<string, unknown>; ends: number }[] = []
+  let expired = 0
+  for (const credit of Array.isArray(summary!.credits) ? summary!.credits : []) {
+    if (credit?.status !== 'available') continue
+    const at: unknown = credit.expiresAt
+    const ends = at === null || at === undefined ? Infinity : typeof at === 'number' ? new Date(at * 1000).getTime() : Number.NaN
+    if (ends > now) usable.push({ credit, ends })
+    else if (ends <= now) expired++
+  }
+  usable.sort((a, b) => (a.ends === b.ends ? 0 : a.ends - b.ends))
+  const known = usable.slice(0, RESETS_NAMED).map(({ credit, ends }) => ({ name: resetName(credit), ...(ends === Infinity ? {} : { until: new Date(ends).toISOString() }) }))
+  return { available: Math.max(usable.length, count - expired), known }
+}
+
 /**
  * Asks an Account how much quota is used: `codex app-server` answers `account/rateLimits/read` without running a turn. The
- * process is ended once the answer is read, on abort and after `QUOTA_TIMEOUT_MS`. Only the two windows are kept. It never
- * throws; what it cannot read is `{}`.
+ * process is ended once the answer is read, on abort and after `QUOTA_TIMEOUT_MS`. Only the two windows and the free resets are
+ * kept, and no reset is used. It never throws; what it cannot read is `{}`.
  */
 async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime }, account: Signed, signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: NonNullable<WorkerResult['unavailable']> }> {
   if (!existsSync(join(account.home, 'auth.json'))) return { unavailable: 'signed-out' }
@@ -348,7 +388,10 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime },
       return kind === 'quota' || kind === 'signed-out' ? { unavailable: kind } : {}
     }
     const windows = readWindows(reply.result)
-    return Object.keys(windows).length > 0 ? { quota: { observedAt: new Date().toISOString(), windows } } : {}
+    if (Object.keys(windows).length === 0) return {}
+    const now = new Date()
+    const resets = readResets(reply.result, now.getTime())
+    return { quota: { observedAt: now.toISOString(), windows, ...(resets === undefined ? {} : { resets }) } }
   } catch {
     return {}
   } finally {
@@ -358,9 +401,9 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime },
   }
 }
 
-async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, { request, worktree, dir, signal }: TurnContext, account: Signed): Promise<TurnOutcome> {
+async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, { request, worktree, dir, signal, limit }: TurnContext, account: Signed): Promise<TurnOutcome> {
   // The CLI is run without keeping its sessions, so there is none to go on in.
-  const text = prompt({ ...request, continues: undefined }, worktree)
+  const text = prompt({ ...request, continues: undefined }, worktree, limit)
   if (!existsSync(join(account.home, 'auth.json')))
     return { failure: `the Account ${account.ref} is signed out: run CODEX_HOME=${account.home} codex login --device-auth`, unavailable: 'signed-out', prompt: text }
   config = resolveWritable(config)

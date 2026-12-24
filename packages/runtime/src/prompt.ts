@@ -1,8 +1,20 @@
 import type { WorkerRequest } from '@system/work'
 import { textStepContent } from '@system/work/step-text'
 
+/** The time limit of an Attempt: its length in words, and the time in milliseconds at which its timer stops the Attempt. */
+export interface TimeLimit {
+  length: string
+  stopsAt: number
+}
+
+/** What either prompt says of running commands and of the time limit; an Attempt without a limit is told of none. */
+const commandsAndTime = (limit: TimeLimit | undefined, unfinished: string) => [
+  `Run each command in the foreground and wait for it, ${limit ? 'within the time limit below, ' : ''}however long it takes while it keeps printing; do not start background jobs or monitors.`,
+  ...(limit ? [`This Attempt is stopped at ${new Date(limit.stopsAt).toISOString().slice(0, 16).replace('T', ' ')} UTC, ${limit.length} after it started, whatever it is doing; \`date -u\` tells the time now. Use the time the step needs, its tests included; before the limit, finish what you are on, ${unfinished}`] : []),
+]
+
 /** The prompt of the CLI Workers: the role, the earlier session a repair goes on in, step, Memory, Task and the instructions for its kind of result. */
-export function prompt(request: WorkerRequest, worktree: string): string {
+export function prompt(request: WorkerRequest, worktree: string, limit: TimeLimit | undefined): string {
   if (request.produces === 'text') return [
     'You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.',
     'You change no repository, and nothing you write to disk is kept.',
@@ -13,7 +25,7 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     `Your working directory is ${worktree}.`,
     'Do not read or change anything outside the working directory.',
     'A command you run may write to the system\'s temporary directory: leave `TMPDIR` as it is.',
-    'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
+    ...commandsAndTime(limit, 'leave the text coherent. An unfinished text says itself what is missing and leaves out any closing line that gives a verdict on the whole, even when the step asks for one: it then counts as complete, with status "done". With "blocked" only the reason is kept.'),
     '',
     'End with the structured result: status "done" when the text is complete, or "blocked" with the reason when you cannot complete it.',
     'Put the whole text in text of the final result, in Markdown, and reason is one line saying what it is.',
@@ -44,7 +56,7 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     '',
     'Do not read or change anything outside the working directory.',
     'A command you run may write to the system\'s temporary directory: leave `TMPDIR` as it is.',
-    'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
+    ...commandsAndTime(limit, 'leave the change coherent and report what remains.'),
     `Before you report, run the tests your change can affect and the typecheck, where the repository has one, and fix your change until they pass. If you cannot make them pass, report the affected criteria as unmet or blocked and say what failed. Do not run the whole Check, \`${request.check!.run}\`, unless that command is the only way to run the tests: System runs it on the exact candidate, and only that run is a Verdict.`,
     '',
     'End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.',

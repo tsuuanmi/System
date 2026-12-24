@@ -62,7 +62,8 @@ the Attempt cancelled with no change, and its reason ends with
 [settled after the restart](#settlement-after-a-restart).
 
 For a change step, the Worker reads what its Workflow says of the step (for
-`development`: write the test first), then the Task. The prompt tells it to run the tests its change can affect and the typecheck
+`development`: read the repository's skills that fit the Task, and write the test first),
+then the Task. The prompt tells it to run the tests its change can affect and the typecheck
 before reporting, fixing the change until they pass. When it cannot, it reports
 the affected criteria as unmet or blocked and says what failed. This is a
 Preflight. The prompt names the workspace Check command as the one to leave to the
@@ -80,6 +81,14 @@ evidence.
 The Task's fields appear under plain headings in Workflow declaration order,
 with omitted fields absent and criteria listed as `id: requirement`.
 Every Worker is told that a command it runs may write to the system's temporary directory: leave `TMPDIR` as it is.
+The prompt also names the time at which the Attempt is stopped, in UTC to the minute, and the length of its limit, the row's
+`timeoutMinutes`; `date -u` tells the Worker the time now. The time is the start of this Attempt's timer plus the limit, also
+when the Worker goes on in an earlier session or its turn starts again because that session was refused. A command is waited for
+within that limit. The prompt says to use the time the step needs, its tests included, and before the limit to finish what the
+Worker is on. A change is then left coherent, with a report of what remains. A text is left coherent. An unfinished
+one says itself what is missing, with status `done`, because `blocked` keeps only the reason, and leaves out any closing line
+that gives a verdict on the whole, even when the step asks for one: a program that reads that line would take the text for a
+finished one. An Attempt that `runAttempt` is given without a limit is told of none.
 
 For a text step, `<root>/<attempt>/work` is empty, with no git worktree, unless the
 request has a `base` (a step that reads a repository, such as `review`): then it is a
@@ -166,7 +175,7 @@ row should have.
 | --- | --- | --- |
 | `command` | `claude` | The CLI. |
 | `model` | the CLI's default | `--model`, where an Account maps no model. |
-| `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. |
+| `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. The [prompt](#the-attempt) tells the Worker of it. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. With the sandbox on its path must be short: [Temporary directories](#temporary-directories). |
 | `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement). `true` is [refused on macOS](#in-place-of-the-namespace-on-macos). |
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home: [Paths of your own](#paths-of-your-own-denyread). |
@@ -194,6 +203,7 @@ the separate `work.checks` limit ([controller](../work/README.md#slots-ownership
 | `models` | `{}` | The model of each tier: `economy`, `standard`, `frontier`. The Worker offers `tier.<name>` for each tier mapped, and a Work submitted with a tier goes only to a Worker that offers it. Without a tier the Worker runs `standard`, else the row's `model`. |
 | `capabilities` | `[develop.implement]` | The steps the Account may take. |
 | `standby` | none | Capabilities the Account offers only as a stand-by: it takes such a step when no regular Worker is left for it ([routing](../work/README.md#routing)). An Account naming one capability in both lists, its default `capabilities` included, is refused with the Account named. |
+| `quotaCeilingPercent` | the `work` row's value | The Account's own [quota ceiling](../work/README.md#routing), in percent used, 1 to 100. A number outside that is refused with the Account named. |
 | `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. Attempts share its login directory (`CLAUDE_CONFIG_DIR`); a quota read can run beside them when the Account is not full. |
 | `configDir` | `accounts/<ref>` in the Host home | The CLI's own directory for this login (`CLAUDE_CONFIG_DIR`): its sessions and settings. |
 
@@ -718,8 +728,23 @@ asks `account/rateLimits/read` (no turn is run, nothing is spent) and ends the p
 once the answer is read, on abort, and after 20 s. The reading is one window for
 `primary` and one for `secondary`, each only when `usedPercent` is a number from 0 to
 100, named by its length: 300 minutes is `five_hour`, 10080 is `seven_day`, any other
-`<n>_minutes`; `resetsAt` (Unix seconds) becomes an ISO time. Nothing else of the
-answer is kept, neither the account id nor the credits. No window is `{}`; a home
+`<n>_minutes`; `resetsAt` (Unix seconds) becomes an ISO time.
+
+The reading also has the Account's free limit resets (`resets`), from
+`rateLimitResetCredits` of the same answer; System only reads them and never uses
+one. A credit is named in `known` when its `status` is `available` and its
+`expiresAt` (Unix seconds) is in the future, with that time as `until`, or is null
+or absent, with no `until`. The soonest to expire comes first and at most 20 are
+named. A name is the `title`, else the `resetType`, else `reset`, as one line of at
+most 80 characters; of a very long text only the start is looked at. `available` is `availableCount` less the listed credits that say
+`available` and have expired, and never less than the number of usable credits
+listed; it can be more than `known` holds, as with `credits: null`, where only the
+count is known. A credit whose `expiresAt` cannot be read is not named. Without an
+`availableCount` that is a whole number of at least 0 the reading has no `resets`;
+nothing in these fields changes the windows.
+
+Nothing else of the answer is kept, neither the account id nor the `credits` of
+`rateLimits`. No window is `{}`, whatever the resets say; a home
 without `auth.json` is `signed-out` and the CLI is not started; an error answer that
 reads as signed out or out of quota is that `unavailable`; anything else it cannot read
 (CLI missing, crash, no answer in time) is `{}`. It never throws.
@@ -736,7 +761,7 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `command` | `codex` | The CLI. |
-| `timeoutMinutes` | `60` | The backstop for one Attempt. |
+| `timeoutMinutes` | `60` | The backstop for one Attempt, told in the prompt as for Claude Code. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
 | `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write` without network access, which also refuses every socket. |
 | `denyRead` | `[]` | Absolute paths its commands may not read, besides the Host home and the login. Needs the sandbox and `allowLocalSockets`: [Paths of your own](#paths-of-your-own-denyread). |
@@ -755,6 +780,7 @@ An unknown or wrong field is refused with its name. An Account:
 | `models` | `{}` | `economy`, `standard`, `frontier`; a tier mapped is a `tier.<name>` capability. Without a tier the Worker runs `standard`, else no `-m`. |
 | `capabilities` | `[develop.implement]` | The steps the Account may take. |
 | `standby` | none | Capabilities the Account offers only as a stand-by: it takes such a step when no regular Worker is left for it ([routing](../work/README.md#routing)). An Account naming one capability in both lists, its default `capabilities` included, is refused with the Account named. |
+| `quotaCeilingPercent` | the `work` row's value | The Account's own [quota ceiling](../work/README.md#routing), in percent used, 1 to 100. A number outside that is refused with the Account named. |
 | `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. Attempts share its login directory (`CODEX_HOME`); a quota read can run beside them when the Account is not full. A value above 1 is not yet tried: the login renews its refresh token there. This is a known limit, not a restriction enforced by the row. |
 
 Sign in once, per Account: `CODEX_HOME=<home> codex login --device-auth`. A home with
@@ -817,6 +843,10 @@ name.
   `{"id":1,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1797697780},"secondary":{"usedPercent":3,"windowDurationMins":10080,"resetsAt":1797916823},...},...}}`
   within 2 s (`codex-cli 0.171.0`, 2026-12-19). Notifications can come in between; the
   process does not exit by itself; a failed request answers `{"id":1,"error":{"code":...,"message":"..."}}`.
+- Two Accounts asked the same answered `"rateLimitResetCredits":{"availableCount":0,"credits":[]}`
+  beside `rateLimits` (`codex-cli 0.171.0`, 2026-12-24). No answer with a credit in it has
+  been seen: how a filled one is read is known only from the schema that
+  `codex app-server generate-json-schema` of that version writes.
 - One Work through a Host that listed only a Codex Account, at the `economy` tier:
   the Worker wrote a function and its test in 39 s (102,923 input and 1,017 output
   tokens), the Check passed on the exact commit and the branch was created.
