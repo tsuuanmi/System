@@ -156,8 +156,7 @@ test('a Question never asked is submitted once with its Project, and again when 
   // A copy under another name comes first in the directory and takes no title from the Topic's own file.
   s.ask('..--water.yml', question('How much water?'))
   s.ask('beans--again.yml', question('Which soil?'))
-  // It is the last with a Topic in its name: a broken file holds back those after it.
-  s.ask('peas--none.yml', '"not a Task"')
+  s.ask('beans--none.yml', '"not a Task"')
   s.ask('beans--refused.yml', question('Refused?'))
   const second = await s.run()
   assert.equal(second.status, 1)
@@ -165,7 +164,7 @@ test('a Question never asked is submitted once with its Project, and again when 
   assert.notEqual(s.submitted[2]!.key, s.submitted[0]!.key)
   const lines = second.stderr.trim().split('\n')
   assert.equal(lines.length, 4, second.stderr)
-  for (const file of ['..--water.yml', 'beans--soil.yml', 'peas--none.yml', 'beans--refused.yml']) assert.ok(lines.some(line => line.includes(` ${file}: `)), `${file} is not named in ${second.stderr}`)
+  for (const file of ['..--water.yml', 'beans--soil.yml', 'beans--none.yml', 'beans--refused.yml']) assert.ok(lines.some(line => line.includes(` ${file}: `)), `${file} is not named in ${second.stderr}`)
 })
 
 test('the command and a Schedule take the same files of a directory for Questions, and give the same reason for each other one', { timeout: 300_000 }, async t => {
@@ -201,11 +200,9 @@ test('the command and a Schedule take the same files of a directory for Question
 
   const run = await s.run()
   assert.equal(run.status, 1)
-  // The command asks no Question that comes after a broken file, which could have its title, and says so in one line.
-  assert.deepEqual(s.submitted.map(one => one.task.title), ['a--soil.yml', 'a-1--soil.yml'])
+  assert.deepEqual(s.submitted.map(one => String(one.task.title)).toSorted(), questions)
   const lines = run.stderr.trim().split('\n')
-  assert.equal(lines.length, refused.length + 1, run.stderr)
-  assert.ok(lines.at(-1)!.startsWith('garden/weekly: ') && ['.hidden.yml', 'Any name--of a--file.yml', 'plain.yml', 'weekly--plain.yml'].every(file => lines.at(-1)!.includes(file)), run.stderr)
+  assert.equal(lines.length, refused.length, run.stderr)
   for (const { file, refused: reason } of refused) assert.ok(lines.some(line => line.includes(` ${file}: `) && line.includes(reason!)), `${file} in ${run.stderr}`)
 
   // The Schedule asks one Question a Firing: one Firing more than there are Questions shows that it starts over.
@@ -229,11 +226,9 @@ test('the command and a Schedule take the same files of a directory for Question
   assert.deepEqual(asked, [...questions, questions[0]], reasons)
   for (const { file, refused: reason } of refused) assert.ok(reasons.split('; ').some(one => one.startsWith(`${join(directory, file)}: `) && one.includes(reason!)), `${file} in ${reasons}`)
 
-  for (const { file } of refused) rmSync(join(directory, file), { recursive: true })
-  assert.equal((await s.run()).status, 0)
-  assert.deepEqual(s.submitted.map(one => String(one.task.title)).toSorted(), questions)
   // The results of a name that is no <topic>--<question> are in the Topic named as the Schedule, each in its own part.
   assert.match(s.submitted.find(one => one.task.title === 'plain.yml')!.key!, /^reports\/garden\/weekly--plain\.yml\/[0-9a-f]{64}$/)
+  for (const { file } of refused) rmSync(join(directory, file), { recursive: true })
   s.push('main', { 'README.md': 'Mine.\n' })
   for (const file of questions) s.work(question(file), '2026-12-10T01:00:00.000Z', `The answer to ${file}.`)
   const carried = await s.run()
@@ -402,9 +397,13 @@ test('of two entries whose answers would go to one place the second is refused b
   }
   s.ask('beans--soil.yml', question('Which soil?'), 'kitchen/weekly')
   s.work(question('Which soil?'), '2026-12-10T01:00:00.000Z', 'Loam.', { project: 'kitchen' })
-  // The first file keeps its place while it is broken.
+  s.work(question('Water for peas?'), '2026-12-10T01:00:00.000Z', 'A cup.')
+  // The first file keeps its place while it is broken, and holds back nothing else of its Project.
   for (const broken of [false, true]) {
-    if (broken) s.ask('beans--water.yml', '- a list\n')
+    if (broken) {
+      s.ask('beans--water.yml', '- a list\n')
+      s.ask('peas--water.yml', question('Water for peas?'))
+    }
     const run = await s.run()
     assert.equal(run.status, 1)
     const lines = run.stderr.trim().split('\n')
@@ -415,9 +414,10 @@ test('of two entries whose answers would go to one place the second is refused b
       assert.ok(text.includes('The answer of the garden.') && text.includes('Loam.') && !/answer of the (kitchen|cellar|shed)/.test(text), text)
     }
   }
+  assert.ok(s.read('research/peas', 'peas/known.md').includes('A cup.'))
   assert.equal(s.submitted.length, 0)
 
-  // While what the first entry holds is not known, nothing else is asked or written at its place, and an entry with another place goes on.
+  // While the first entry is refused or its directory cannot be listed, no other is asked or written at its place, and an entry with another place goes on.
   s.ask('beans--water.yml', question('Water in the garden?'))
   const entries: object[] = [...JSON.parse(readFileSync(join(s.home, 'reports.yml'), 'utf8')), { ...SETTINGS, project: 'barn', directory: 'notes/barn' }]
   const settle = (first: object) => writeFileSync(join(s.home, 'reports.yml'), JSON.stringify([first, ...entries.slice(1)]))
@@ -425,7 +425,7 @@ test('of two entries whose answers would go to one place the second is refused b
   const page = () => s.read('research/beans', 'beans/known.md')
   const faults: [string, () => void, () => void][] = [
     ['garden/weekly', () => { settle(entries[0]!); renameSync(directory, `${directory}-away`) }, () => renameSync(`${directory}-away`, directory)],
-    ['reports.yml, entry 1', () => settle({ ...SETTINGS, reports: '../reports' }), () => settle(entries[0]!)],
+    ['reports.yml, entry 1', () => settle({ ...SETTINGS, base: '..' }), () => settle(entries[0]!)],
   ]
   for (const [turn, [name, fault, mend]] of faults.entries()) {
     s.submitted.length = 0
@@ -437,7 +437,9 @@ test('of two entries whose answers would go to one place the second is refused b
     const run = await s.run()
     assert.equal(run.status, 1)
     assert.ok(run.stderr.startsWith(`${name}: `), run.stderr)
-    assert.match(run.stderr, new RegExp(`^kitchen/weekly: .*beans--new${turn}\\.yml.* ${name}`, 'm'))
+    const lines = run.stderr.trim().split('\n').slice(1)
+    assert.deepEqual(lines.map(line => line.split(': ')[0]), ['kitchen/weekly', 'cellar/weekly', 'shed/weekly'], run.stderr)
+    for (const line of lines) assert.ok(line.includes(` ${name} `), line)
     assert.deepEqual([page(), s.submitted.map(one => one.project)], [before, ['barn']])
     mend()
     const next = await s.run()
@@ -461,34 +463,6 @@ test('of two Questions of a Project with one title in two directories the second
   assert.deepEqual(s.submitted.map(one => one.project), ['kitchen'])
   assert.deepEqual(pulls(s).map(pr => pr.head), ['research/beans'])
   for (const directory of ['topics', 'copy']) assert.ok(git(s.remote, ['show', `research/beans:notes/${directory}/beans/known.md`]).includes('Two litres.'))
-
-  // While the first file or its directory cannot be read, its title is not known: no later Question of the Project is asked or carried.
-  const directory = join(s.home, 'projects', 'garden', 'schedules', 'weekly')
-  const faults: [() => void, () => void][] = [
-    [() => s.ask('beans--water.yml', 'title: "How'), () => s.ask('beans--water.yml', question('How much water?'))],
-    [() => renameSync(directory, `${directory}-away`), () => renameSync(`${directory}-away`, directory)],
-  ]
-  for (const [turn, [fault, mend]] of faults.entries()) {
-    s.submitted.length = 0
-    s.ask('peas--climb.yml', question(`Do peas climb ${turn}?`), 'garden/monthly')
-    // This one comes before the broken file, so that its title is its own.
-    if (turn === 0) s.ask('beans--air.yml', question('How much air?'))
-    if (turn === 0) s.work(question('How much air?'), '2026-12-10T01:00:00.000Z', 'A breeze.')
-    fault()
-    const run = await s.run()
-    assert.equal(run.status, 1)
-    assert.match(run.stderr, /^garden\/monthly: .*peas--climb\.yml, peas--water\.yml.* garden\/weekly/m)
-    assert.equal(s.submitted.length, 0)
-    assert.deepEqual(pulls(s).map(pr => pr.head), ['research/beans'])
-    for (const place of ['topics', 'copy']) {
-      const page = git(s.remote, ['show', `research/beans:notes/${place}/beans/known.md`])
-      assert.ok(page.includes('Two litres.') && page.includes('A breeze.'), page)
-    }
-    mend()
-    const next = await s.run()
-    assert.match(next.stderr, /^garden\/monthly peas--water\.yml: has the title of garden\/weekly beans--water\.yml, .*\n$/)
-    assert.deepEqual(s.submitted.map(one => one.task.title), [`Do peas climb ${turn}?`])
-  }
 })
 
 test('what a person wrote outside the markers stays, on the base and on the branch', async t => {
@@ -597,7 +571,7 @@ for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'de
 
 test('nothing is written to a repository that is not known to be private, nor read outside the directory of a Topic', async t => {
   const entry = (name: string) => ({ ...SETTINGS, repository: `example/${name}` })
-  const s = await site(t, [entry('public'), entry('internal'), entry('silent'), entry('absent'), { ...SETTINGS, directory: 'notes/../..' }, { ...SETTINGS, page: '../known.md' }, SETTINGS, { ...SETTINGS, base: 'next' }, { ...SETTINGS, schedule: '..', reports: '..' }])
+  const s = await site(t, [null, entry('public'), entry('internal'), entry('silent'), entry('absent'), { ...SETTINGS, directory: 'notes/../..' }, SETTINGS, { ...SETTINGS, base: 'next' }, { ...SETTINGS, page: '../known.md' }, { ...SETTINGS, schedule: '..', reports: '..' }])
   s.push('main', { 'README.md': 'Mine.\n' })
   s.change(state => {
     const one = state.repositories[REPOSITORY]

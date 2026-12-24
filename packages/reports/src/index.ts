@@ -38,16 +38,19 @@ interface Asked { id: string; project: string; at: string; task: Task; result?: 
 interface Past { works: Asked[]; unsure: Set<string>; unread: Set<string> }
 /** A result of a Question, and the one before it on the same day. */
 interface Answer extends Question { day: string; at: string; work: string; result: string; older?: Answer | undefined }
-/** An entry of the settings with those of its fields that can be read. One that is refused has no `entry`. */
-interface Listed { what: string; fields: Partial<Entry>; entry?: Entry }
-/** What could not be read in this run: an entry or its directory, or one `file` there, whose name still gives its place. */
-interface Unread { what: string; fields: Partial<Entry>; file?: string }
 
 const message = (error: unknown): string =>
   (error instanceof z.ZodError ? error.issues.map(issue => `${issue.path.join('.') || 'entry'}: ${issue.message}`).join('; ') : error instanceof Error ? error.message : String(error)).trim().replace(/\s*\n\s*/g, '; ')
 
 /** Whether the Host is lost, which is the fault of no one Work or result. */
 const hostLost = (error: unknown): boolean => error instanceof ApiError && (error.code === 'not_connected' || error.code === 'not_answering')
+
+/** Whether an entry as the settings have it, which may be refused, gives the same place for its answers as this one. */
+function samePlace(value: unknown, entry: Entry): boolean {
+  const { repository, directory, page, reports } = (value ?? {}) as Task
+  // GitHub takes the name of a repository in either case.
+  return typeof repository === 'string' && repository.toLowerCase() === entry.repository.toLowerCase() && directory === entry.directory && (page === entry.page || reports === entry.reports)
+}
 
 /** The Topic and the Question a file name gives. One that is no `<topic>--<question>` is of the Topic named as the Schedule; the digest keeps two of them apart. */
 function namesOf(file: string, schedule: string): Pick<Question, 'topic' | 'question'> & { paired: boolean } {
@@ -115,60 +118,27 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     return other
   }
 
-  const unread: Unread[] = []
-  /**
-   * What could not be read so far and could hold a title of this entry's Project, or a place of its answers. An entry with the
-   * same directory of Questions holds the same ones, so it stands against none.
-   */
-  const doubts = (entry: Entry): { title?: string | undefined; place?: string | undefined } => {
-    const others = unread.filter(({ fields, file }) => file !== undefined || fields.project !== entry.project || fields.schedule !== entry.schedule)
-    const may = ({ fields }: Unread, field: keyof Entry) => fields[field] === undefined || (field === 'repository' ? fields[field].toLowerCase() === entry[field].toLowerCase() : fields[field] === entry[field])
-    return {
-      title: others.find(one => may(one, 'project'))?.what,
-      // The name of a file gives its place, which `holderOf` keeps.
-      place: others.find(one => one.file === undefined && may(one, 'repository') && may(one, 'directory') && (may(one, 'page') || may(one, 'reports')))?.what,
-    }
-  }
-
   /** The Questions of a Schedule's directory. One that no Work ever asked is submitted now, unless that is not known. */
   const questions = async (entry: Entry, { works, unsure }: Past): Promise<Question[]> => {
     const own = `${entry.project}/${entry.schedule}`
     const directory = join(home, 'projects', entry.project, 'schedules', entry.schedule)
     const found: Question[] = []
     const files: (QuestionEntry & ReturnType<typeof namesOf>)[] = []
-    /** The files held back in this run, by what could not be read. */
-    const held = new Map<string, string[]>()
-    try {
-      for await (const one of questionEntries(directory, parse)) files.push({ ...one, ...namesOf(one.file, entry.schedule) })
-    } catch (error) {
-      unread.push({ what: own, fields: entry })
-      throw error
-    }
+    for await (const one of questionEntries(directory, parse)) files.push({ ...one, ...namesOf(one.file, entry.schedule) })
     // Those with a Topic in their name go first, so that a copy under another name takes no title from them.
     for (const one of files.sort((a, b) => Number(b.paired) - Number(a.paired))) {
       const { file, topic, question, paired } = one
       try {
         // Before its text is looked at: a file that is broken for a while does not lose its place.
         const holder = holderOf(entry, own, one)
-        if (one.refusal !== undefined) {
-          unread.push({ what: `${own} ${file}`, fields: entry, file })
-          throw new Error(one.refusal)
-        }
+        if (one.refusal !== undefined) throw new Error(one.refusal)
         const { text, task } = one
         const title = task.title as string
-        const holds = titles.get(`${entry.project} ${title}`)
-        const same = holds ?? { schedule: entry.schedule, file }
+        const same = titles.get(`${entry.project} ${title}`) ?? { schedule: entry.schedule, file }
+        titles.set(`${entry.project} ${title}`, same)
         // Another entry may name this directory again: that is the same Question.
         if (same.schedule !== entry.schedule || same.file !== file) throw new Error(`has the title of ${same.schedule === entry.schedule ? '' : `${entry.project}/${same.schedule} `}${same.file}, so a result could belong to either`)
-        const { title: untitled, place } = doubts(entry)
-        // A title that this file had before the fault is its own.
-        if (holds || !untitled) titles.set(`${entry.project} ${title}`, same)
         if (holder !== undefined) throw new Error(`its answers would overwrite those of ${holder} ${file} in ${entry.repository}, ${entry.directory}/${topic}`)
-        const untold = (holds ? undefined : untitled) ?? place
-        if (untold !== undefined) {
-          held.set(untold, [...held.get(untold) ?? [], file])
-          continue
-        }
         found.push({ topic, question, title, file })
         if (unsure.has(entry.project)) continue
         // A Schedule writes its Round into the Task, which leaves the Question the same.
@@ -182,7 +152,6 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
         fail(`${own} ${file}`, error)
       }
     }
-    for (const [what, files] of held) fail(own, `${files.join(', ')}: not asked and not written in this run, because ${what} cannot be read and could have the same title or place`)
     return found
   }
 
@@ -326,7 +295,7 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     if (due.length || !open) stdout(`wrote ${topic}: ${url}`)
   }
 
-  const entries: Listed[] = []
+  const entries: { what: string; value: unknown; entry: Entry | undefined }[] = []
   let past: Past
   try {
     const path = join(home, 'reports.yml')
@@ -334,12 +303,8 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     if (!Array.isArray(settings)) throw new Error(`${path} is not a list of entries`)
     for (const [index, value] of settings.entries()) {
       const { data, error } = entrySchema.safeParse(value)
-      const fields = Object.fromEntries(Object.entries(entrySchema.shape).flatMap(([field, schema]) => {
-        const read = schema.safeParse((value as Task | null)?.[field])
-        return read.success ? [[field, read.data]] : []
-      }))
       const what = `reports.yml, entry ${index + 1}`
-      entries.push({ what, fields, ...(data && { entry: data }) })
+      entries.push({ what, value, entry: data })
       if (error) fail(what, error)
     }
     past = await asked(new Set(entries.flatMap(({ entry }) => entry?.project ?? [])))
@@ -347,14 +312,25 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     fail('reports', error)
     return status
   }
-  for (const { what, fields, entry } of entries) {
+  /** The entries refused so far, and those whose directory could not be listed. */
+  const unread: { what: string; value: unknown }[] = []
+  for (const { what, value, entry } of entries) {
     if (!entry) {
-      unread.push({ what, fields })
+      unread.push({ what, value })
+      continue
+    }
+    const own = `${entry.project}/${entry.schedule}`
+    const first = unread.find(one => samePlace(one.value, entry))
+    if (first) {
+      fail(own, `not asked and not written in this run, because ${first.what} cannot be read and has the same place`)
       continue
     }
     try {
       const topics = new Map<string, Map<string, Answer>>()
-      const known = await questions(entry, past)
+      const known = await questions(entry, past).catch(error => {
+        unread.push({ what: own, value })
+        throw error
+      })
       for (const { id, project, at, task, result } of past.works.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
         const question = known.find(one => one.title === task.title)
         if (project !== entry.project || !question || result === undefined) continue
@@ -379,7 +355,7 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
         fail('reports', error)
         return status
       }
-      fail(`${entry.project}/${entry.schedule}`, error)
+      fail(own, error)
     }
   }
   return status

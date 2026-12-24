@@ -56,25 +56,11 @@ carry many Topics. The command does not need the Schedule to exist.
   whose `title` its Task has. Two files of a Project with one title are ambiguous, in one
   directory or in those of two entries: the command names the second, does not ask it and
   carries nothing for it, while a Schedule asks both. The order is that of the entries, and in
-  a directory names that give a Topic come first.
+  a directory names that give a Topic come first. A file that cannot be read holds no title and
+  holds back no other Question. So while the first of two files with one title is broken, or its
+  directory cannot be listed, the second is asked and carried: this is accepted.
   Two entries may name one directory, to carry its results to two places. A link to a directory
   counts as another directory, so its files have the titles of the first. A replay is no result.
-- **Nothing takes the place of what cannot be read.** While an entry is refused, its directory
-  cannot be listed or a file is refused, what it holds is not known. A run then neither asks nor
-  carries a later Question that could have the same title or the same place, and names the
-  Questions it holds back and the cause in one line for each entry and cause:
-
-  | Not read | Held back, of what comes after it |
-  | --- | --- |
-  | A file | Every Question of the Project, in this directory and in those of later entries |
-  | An entry, or its directory | Every Question of the Project, and every Question of an entry with the same repository and `directory` and the same `page` or `reports` |
-
-  A field of a refused entry that is itself refused could have any value: an entry without a
-  `project` that can be read holds back all later ones. Not held back are Questions that come
-  before, a Question whose file already had its title in this run and whose place is not in
-  doubt, and those of an entry whose own directory of Questions is the one not listed or is
-  named by the refused entry. What is on a page stays there. The hold ends with the first run
-  that can read everything, so mend a broken file or entry, or take it away.
 
 ## What it writes
 
@@ -104,8 +90,10 @@ with one line that says so.
 A Question whose file name gives the same Topic and Question as one of an earlier entry, in
 the same repository and `directory` and with the same `page` or `reports`, would overwrite that
 one's answers. It is named, not asked and not carried, whatever the `base` of the two. The earlier
-file keeps its place also while it is itself refused, and while its entry or directory cannot be
-read [nothing takes that place](#questions).
+file keeps its place also while it is itself refused. While an entry is refused, or its directory
+cannot be listed, a later entry with the same repository, `directory` and the same `page` or
+`reports` is neither asked nor carried in that run, and one line names it and the cause. A refused
+entry whose fields do not give these holds back nothing.
 
 **The markers.** The command owns what is between these two lines and nothing else:
 
