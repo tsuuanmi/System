@@ -5,7 +5,9 @@ shows what waits for the operator, the running Works and their Workers, the work
 each Project, the research Schedules, the Accounts with how much of each limit is used,
 and failures. It only reads System: neither the page nor its server can change anything
 there. The one thing it can write is the label of an Account in the operator's own
-[names file](#save-a-label-on-the-page).
+[names file](#save-a-label-on-the-page). The package also holds a command that
+[merges what the operator approved](#merge-what-the-operator-approved), which the page
+does not call.
 
 ## Run it
 
@@ -95,7 +97,8 @@ among them, which can send any header; and the people and devices of your tailne
 ## Names of Accounts
 
 `--names <file>` gives the page a label and an email for an Account, and the free limit
-resets the operator knows of. The file is JSON, by Account ref:
+resets the operator knows of, which the page shows where a reading
+[tells of none](#what-it-shows). The file is JSON, by Account ref:
 
 ```json
 {"claude-code/3": {"label": "Night work", "email": "someone@example.com", "resets": [{"name": "Full reset", "until": "2026-12-25T07:59:00Z"}]}}
@@ -185,21 +188,44 @@ shows that part, and the address bar is not part of the page.
   ("5-hour limit", "Weekly limit" or the Provider's own), when it resets, a bar and the
   percent used. A `blind` Account's row says when it was read. A `headroom` or `blind`
   Account without such a window reads "Gives no number".
+- Where `worker.list` gives an Account a ceiling under 100 (the percent used at which
+  System gives it no new Work), each of its meters has a mark there and the words "System
+  stops at N%". Without one, as from an older Host, or at 100 there is neither.
 - An `over` Account is judged by its windows that had not reset when System was read. With
   such a window and none of them used up, it is stopped by System's ceiling and reads "Kept
   in reserve". A window that has reset since the read still counts.
-- Limit resets of the names file that have not expired are listed under their Account, with
-  when they expire and how many are available: entries with the same name and expiry share
-  a row. Home has a line for each entry that expires within 48 hours; it is nothing System
-  waits for. Both need `worker.list`: without it no Account is listed, and no reset.
+- Free limit resets that have not expired are listed under their Account, with when they
+  expire and how many are available: entries with the same name and expiry share a row.
+  Where the quota reading in `worker.list` tells of resets, they come from it, also when it
+  says that none is left, and those of the names file are not shown for that Account: the
+  ones its Provider named, each with its expiry or "does not expire", and the number it
+  says are available beyond those, with "expiry not known". Else they are those of the
+  names file. Home has a line for each entry that expires within 48 hours; it is nothing
+  System waits for. Both need `worker.list`: without it no Account is listed, and no reset.
 - A date that is not today's has its day and month, and one in another year its year.
 - A label stands for the ref of an Account that the answers name, in running Works, the tags
   of tasks, the Account's dialog, Home, and where the text of what a Work waits for names
   the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
 - Under "Asked of you" on Home each Project has a heading, with when its notes changed.
-- The Due filter narrows the tasks of a page only when one of them has its value, and the
-  Project filter of Tasks only while its Project is there.
+- The tasks of Tasks and of a Project page have filters for status, Worker ("Nobody" among
+  them) and due date, beside the Project filter of Tasks. Each lists only the values that
+  occur, and they hold for the board and the table and stay when the page reads again. One
+  whose value no task of the page has, and the Project filter while its Project is not
+  there, hold nothing back. While a filter holds, the page says how many of how many tasks
+  are shown and has "Clear filters", which clears the filters that the page has and leaves
+  the focus on the first of them; else it says how many tasks there are.
+- The table starts in the order of the columns of the board. The heading of a column sorts
+  by it and a second press turns the order round: Status in the order of the board, Worker
+  by the labels or refs it shows, Why by the reason without the words of the next point, Due with "now" first, then the `before-` and `after-`
+  days from January to December, then other words. Empty cells stay last both ways, and
+  equal rows keep their order. At 820 px and narrower the table is a stack without
+  headings, and "Sort" above it does the same. With headings, only Task and Why break a
+  word that is longer than its cell; a status stands on one line, and no word of a Worker
+  or a due date is broken. A word of a Worker wider than 24em is the exception: it wraps, so
+  that the table stays on the page.
+- The reason of a task that waits, or that the list says is done, is marked "Written by
+  hand". One whose state is not known reads "Could not be checked:" and why.
 - Health lists the failed and unpublished Works among the newest ended ones that `status`
   gives, none of them of a Schedule, and says how many more the period has.
 - What could not be read is said to be not known, not to be none: the schedules when
@@ -281,3 +307,108 @@ and what it leaves in the names file. `tests/server.test.ts` runs the command an
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
 No test uses a browser.
+
+## Merge what the operator approved
+
+`bin/approve.ts` reads the evidence of one pull request into `dev` again and merges only
+the head it is given. **The dashboard has no button for it yet**: neither the page nor its
+server calls it.
+
+It runs on the Host's machine, from a checkout or an install, and needs what the
+[gate](../gate/README.md#run-it) needs: a serving Host in `SYSTEM_HOME` (default
+`~/.system`), `git`, and `gh` on the `PATH`, signed in to an account that may here also
+merge and comment. Set it up with a checkout of the repository, whose `origin` on
+`github.com` names the repository it acts on:
+
+```sh
+node ~/.system/current/packages/ui/bin/approve.ts <checkout>
+```
+
+`--gate <file>` names another gate than the one beside it, and `--limit <seconds>` gives
+every step that one time limit; both are part of the setup, as the checkout is.
+
+It reads one line from standard input, to its end, and writes one JSON line. It takes
+nothing of a request from its arguments or from `SSH_ORIGINAL_COMMAND`, so an SSH key can
+be bound to it with a
+[forced command](https://man.openbsd.org/sshd#command=%22command%22) in `authorized_keys`,
+which gives the whole path of `node` and a `PATH` that holds `git` and `gh`:
+
+```text
+command="PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /home/you/.system/current/packages/ui/bin/approve.ts /home/you/System",restrict ssh-ed25519 <key>
+```
+
+**Whoever can run it can merge**, and its comment says "approved on the dashboard": give
+such a key to the dashboard alone. It does not know who asks.
+
+| Request | Answer, beside `ok` |
+| --- | --- |
+| `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, and the gate's `answer` and `reasons` |
+| `{"do":"merge","number":7,"head":"<40 hex>"}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), after a merge of this run `commented`, and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons` |
+
+`ok` is `false`, with a `reason`, when the request was not carried out; the exit status is
+then 1, and otherwise 0. An answer to something that failed or was stopped holds `ok`,
+`reason` and, but for `read`, `merged`; a failed answer can also hold `number`, `head` and
+`url`. A request with another field or `do`, a number that is no positive
+whole number, a head that is not 40 lowercase hexadecimal digits, a second line or a line
+over 1 KiB is refused before anything is asked.
+
+### What a merge needs
+
+It merges when all of this holds, and otherwise merges nothing:
+
+- the pull request is open and goes into `dev`;
+- its head on GitHub is the head named;
+- the gate, run now, answers `merge` or `ask` about that head. `ask` is what the operator
+  answers by approving; `not-yet` is never merged;
+- after the gate, the pull request is read again, and `check` has succeeded on the commit
+  `dev` is then at: in each check suite of that commit, such as one of a push and one of a
+  pull request, its newest run. So while `dev` is red or its run still goes,
+  nothing is merged here, also not the repair: a Coordinator
+  [merges that](../../.agents/skills/orchestration/SKILL.md#6-merge);
+- right before the merge, after a draft was marked ready, the pull request is still open,
+  goes into `dev` and has that head.
+
+It then marks a draft ready, squash-merges with the head as a condition of the call
+(`gh pr merge --squash --match-head-commit`), so a head that moved meanwhile is not merged,
+and writes the comment that
+[records the answer](../../docs/operations/work-and-clients.md#record-an-operators-answer).
+A merge that fails, or that the last read refuses, leaves the pull request ready, not a draft
+again.
+
+### After something goes wrong
+
+- When a step before the merge fails, such as the gate, a read or `ready`, it reads the pull
+  request once more and tells what is there: `merged` is `unknown` when it cannot be read.
+- After the merge call, and when `ready` or the comment fails or gets no reply, it reads
+  GitHub and tells what is there. It sends none of them twice. With the pull request still
+  open after the merge call, `merged` is `false` only when what `gh` says shows clearly that
+  GitHub refused: the head or base was modified, the pull request is not mergeable or still
+  a draft, or the base branch policy prohibits the merge. Any other end, also a success, a
+  lost connection, a 5xx or a time limit, is `unknown`: GitHub can still merge it. It is
+  `unknown` too when the merge call failed and GitHub cannot be read after it.
+- A pull request that is merged already is told as merged, also when its comment is missing.
+  So is one that someone else merged while the gate ran, whether the gate then answered,
+  failed or hit its time limit. Nothing more is sent, and the reason says when
+  `ready` was sent before. A merge that the read after the merge call shows in another base
+  than `dev` is told with `ok` false and `merged` true.
+- A merge whose comment failed is told as merged, with that said and `commented` false.
+- Two merges of one repository by this command on one machine never run at once: the
+  second waits for the first and then reads the state it left, and gives up after 15 minutes
+  of waiting. It then sends nothing and reads the pull request once: `merged` is `true` when
+  it is merged, `false` when it is closed, and `unknown` when it is open or cannot be read.
+  A merge by hand is not held back, so `dev` can move
+  between the read of its `check` and the merge.
+- The lock is an abstract Unix socket. It needs Linux: elsewhere the command does not merge.
+  It holds within one network namespace, so commands in different ones do not wait for each
+  other. Another user of the machine can take its name and so stop every merge; that only
+  denies.
+- Each step has a time limit: 30 seconds for the request and for `git`, 60 for each call of
+  `gh`, 10 minutes for the gate. The answer names the step that did not end.
+- Each program it starts is ended with its process group, also when the command gets
+  SIGTERM, SIGINT or SIGHUP. A signal leaves no time to read, so `merged` is then `unknown`
+  unless the pull request was already seen merged. A process that left that group, such as a connection that
+  `ssh` keeps open for later use, is not ended. When the command is killed with SIGKILL it
+  ends nothing: a step that runs goes on, so read the pull request before asking again.
+
+`tests/approve.test.ts` runs the command with a stand-in `gh` and a stand-in gate, on a
+`PATH` that holds that `gh` and `git` alone. No test calls GitHub.

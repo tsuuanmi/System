@@ -163,6 +163,34 @@ const span = (text: string): string => {
 }
 
 /**
+ * Whether a Markdown text may hold a heading of its own, which would look like one of the body: a line of `#`, also in a
+ * list item or a quote, or a line of `=` or `-` right under a text. A line in a fence is no heading, and neither is one
+ * four spaces in unless a list item stands above it. It does not parse Markdown: where the lines alone do not say it (a
+ * rule right under a list item or a quote, code indented in one), the answer is yes. It is asked of a `contained` text,
+ * whose fences are all whole.
+ */
+function headed(text: string): boolean {
+  let fence: string | undefined
+  let listed = false
+  let above = false
+  for (const line of text.split(/\r\n?|\n/)) {
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1]
+      if (close && close[0] === fence[0] && close.length >= fence.length) fence = undefined
+      continue
+    }
+    fence = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1]
+    if (fence) { above = false; continue }
+    listed ||= /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(line)
+    const code = !listed && /^(?: {4}| {0,3}\t)/.test(line)
+    if (!code && /^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])[ \t])*#{1,6}(?:[ \t]|$)/.test(line)) return true
+    if (!code && above && /^[ \t>]*(?:=+|-+)[ \t]*$/.test(line)) return true
+    above = (above || !code) && /[^ \t>]/.test(line)
+  }
+  return false
+}
+
+/**
  * Whether a Markdown text surely ends where it ends: it leaves no fence open, and every `<` that could begin a tag or a
  * comment stands in a whole fence or in a code span of one line. It does not parse Markdown: where the line alone does not
  * say what is code (a fence in a list item, a code span over two lines, an escaped backtick, a cell), the answer is no.
@@ -372,7 +400,7 @@ export function withoutMemory(text: string, memory?: string): string {
 /**
  * Task and evidence only: what a reader needs first at the top, the rest folded under Details, and no part with nothing in
  * it. Prompts supply the working-directory mapping, never their Memory. A Task field is rendered unless it could reach past
- * its place or `fieldsFenced` asks for all of them as written; a Worker's statement is never rendered.
+ * its place, may hold a heading or `fieldsFenced` asks for all of them as written; a Worker's statement is never rendered.
  */
 export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], fieldsFenced = false, memory?: string): string {
   const statement = (text: string): string => fenced(wrapped(repositoryPaths(withoutMemory(text, memory), prompts, admitted.repository)))
@@ -381,7 +409,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   const field = ([name, { kind }]: (typeof fields)[number]): string => {
     const value = task[name]!
     const text = kind === 'list' ? (value as string[]).map(entry => `- ${entry}`).join('\n') : String(value)
-    return `**${name}**\n\n${asWritten(text) ? fenced(text) : text}`
+    return `### ${name[0]!.toUpperCase()}${name.slice(1)}\n\n${asWritten(text) || headed(text) ? fenced(text) : text}`
   }
   const first = fields.filter(([name]) => name === 'goal' || (name === 'title' && admitted.repair))
   const others = fields.filter(([name, { kind }]) => name !== 'goal' && name !== 'title' && kind !== 'criteria')
@@ -438,7 +466,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   return [
     `System Host: Work ${view.id}`,
     ...(fieldsFenced ? [fieldsShownAsWritten] : []),
-    ...section('What changes', [...first.map(field), ...summaries.flatMap(({ by, text }) => [`**Worker's summary**: the Worker's own statement, not a Verdict.${said(by, summaries)}`, text])]),
+    ...section('What changes', [...first.map(field), ...summaries.flatMap(({ by, text }) => ["### Worker's summary", `The Worker's own statement, not a Verdict.${said(by, summaries)}`, text])]),
     ...section('Acceptance criteria', criteria.length ? [table] : []),
     ...section('Check', check ? [`**${check.name}** — ${check.verdict} on commit \`${check.subject}\` in ${(check.durationMs / 60_000).toFixed(1)} min`] : []),
     ...section('Details', [

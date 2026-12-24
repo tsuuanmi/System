@@ -15,8 +15,9 @@ const LATE_SCANS = 5
 /**
  * The `sandbox-exec` profile of a command's launchd job on macOS: `signals`, the default, lets it signal only what it starts.
  * `none` starts it without `sandbox-exec`, which refuses another sandbox inside it: for a CLI that holds its commands in one.
+ * `rules` are the caller's own, after those of `signals`: the last rule that matches wins.
  */
-export type Profile = 'signals' | 'none'
+export type Profile = 'signals' | 'none' | { rules: string }
 /** A text is an option of bubblewrap. `profile` means nothing on Linux, whose namespace holds the signals. */
 export type NamespaceOption = string | { profile: Profile }
 
