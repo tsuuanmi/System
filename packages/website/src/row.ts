@@ -39,6 +39,8 @@ export interface Turn<Account> {
   signal: AbortSignal
   /** The request's own signal: unlike `signal`, the time limit does not abort it. */
   cancel: AbortSignal
+  /** When the time limit aborts `signal`, on the clock of `Date.now()`, as long as nobody sets that clock. */
+  endsAt: number
 }
 
 export interface RowSpec<Shape extends z.ZodRawShape> {
@@ -62,6 +64,8 @@ export interface RowSpec<Shape extends z.ZodRawShape> {
 }
 
 const ASK_TIMEOUT_MS = 20_000
+/** What `fetch` refuses in the value of a header, with an error that may show the character. */
+const NOT_IN_A_HEADER = /[^\t\x20-\x7e\x80-\xff]/
 interface Account { ref: string; email?: string; capabilities: string[]; standby?: string[]; maxConcurrentAttempts?: number; models: Partial<Record<Tier, string>>; [field: string]: unknown }
 interface Config { maxConcurrentAttempts: number; accounts: Account[]; timeoutMinutes: number }
 
@@ -121,7 +125,9 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
           if (running >= limit) return { status: 'failed', reason: 'this website Account is already running an Attempt' }
           running++
           const started = performance.now()
-          const timeout = AbortSignal.timeout(Math.ceil(config.timeoutMinutes * 60_000))
+          const limitMs = Math.ceil(config.timeoutMinutes * 60_000)
+          const endsAt = Date.now() + limitMs
+          const timeout = AbortSignal.timeout(limitMs)
           const signal = AbortSignal.any([request.signal, timeout])
           const mode = models[request.tier ?? 'standard'] ?? spec.defaultMode
           let text = websitePrompt(request)
@@ -131,9 +137,10 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
           try {
             const value = await read()
             if (!value) return { status: 'failed', reason: `the Account has no website ${credentialKind} credential; a person must sign in again`, unavailable: 'signed-out' }
+            if (NOT_IN_A_HEADER.test(value)) return { status: 'failed', reason: `the Account's stored ${credentialKind} credential holds a character that no request can carry; a person must sign in again`, unavailable: 'signed-out' }
             credential = value
             text = redact(text)
-            await spec.turn({ attempt: request.attempt, http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksReport: asksReport(request), signal, cancel: request.signal }, kept)
+            await spec.turn({ attempt: request.attempt, http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksReport: asksReport(request), signal, cancel: request.signal, endsAt }, kept)
             if (!kept.text.trim()) throw noAnswer('the website completed the turn without text')
             return { ...record(), status: 'succeeded', text: redact(kept.text) }
           } catch (error) {
@@ -161,7 +168,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
   async function ask(account: Account, http: typeof fetch, read: () => Promise<string | undefined>, signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean }> {
     try {
       const credential = await read()
-      if (!credential) return { signedOut: true }
+      if (!credential || NOT_IN_A_HEADER.test(credential)) return { signedOut: true }
       const email = await spec.email!({ http, credential, account: account as never, signal: AbortSignal.any([signal, AbortSignal.timeout(ASK_TIMEOUT_MS)]) })
       return email ? { email } : {}
     } catch (error) {

@@ -68,7 +68,8 @@ Schedules), the git host (pull requests), `TODO.yml`, or, for `operator.asked`, 
 text was cut or that is left out: each has its directory in `projects/` of the Host home.
 
 `todo` is the board, from each `TODO.yml`: what is `waiting` or `in progress`, then `to do` or `unknown`, then the
-last 5 `done`; `omittedNotDone` above 0 means the open list is not whole. **Never write a state:** it follows from an
+last 5 `done`; `omittedNotDone` above 0 means the open list is not whole: `todo_list` gives the whole list of a
+Project, with the Works and pull requests of each item. **Never write a state:** it follows from an
 item's Works and pull requests. Keep the list as the work moves; while answering, correct only a line shown to be
 wrong. Give `waiting`, `doing` or `done` only for what the Host cannot see, and add what `todo.unlisted` names to the
 `works` or `pulls` of an item, or to a new one. Change it with `todo_add` and `todo_change`, not by hand (an empty
@@ -135,7 +136,8 @@ Owner, with an example Task: `docs/operations/work-and-clients.md`, "Ask for res
 
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
   as a cloud session, cannot call it. If the tools are missing, try `system host status`. If a call says
-  `not connected`, tell the operator and stop.
+  `not connected`, tell the operator and stop; a Host that was just started can say so for a minute or longer, so
+  ask again first.
 - **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` without a
   `project` need no approval. `development`, `investigate` and `engineering` run only in a repository the operator
   listed on the Host, a `review` reads only a Work of one, and `project`, which a Schedule always gives, names one. To

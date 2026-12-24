@@ -18,6 +18,7 @@ function handlers(seen: unknown[]): Handlers {
   return {
     status: () => { throw new ApiError('refused', 'not asked here') },
     'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
+    'todo.list': () => { throw new ApiError('refused', 'not asked here') },
     'todo.add': () => { throw new ApiError('refused', 'not asked here') },
     'todo.change': () => { throw new ApiError('refused', 'not asked here') },
     'work.submit': (params) => {

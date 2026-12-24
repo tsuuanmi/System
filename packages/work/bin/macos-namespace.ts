@@ -48,12 +48,10 @@ const listen = (socket: Socket, take: (line: string) => void) => {
 }
 
 /**
- * The text of each profile that has one. `signals`: the command signals its own children, escaped ones too, and nothing
+ * The profile `signals`, which every other begins with: the command signals its own children, escaped ones too, and nothing
  * else. ps and top are refused inside a sandbox, so they run outside it.
  */
-const PROFILES: Record<Exclude<Profile, 'none'>, string> = {
-  signals: '(version 1)(allow default)(deny signal)(allow signal (target same-sandbox))(allow process-exec (literal "/bin/ps") (literal "/usr/bin/top") (with no-sandbox))',
-}
+const SIGNALS = '(version 1)(allow default)(deny signal)(allow signal (target same-sandbox))(allow process-exec (literal "/bin/ps") (literal "/usr/bin/top") (with no-sandbox))'
 
 /**
  * The shell that waits for the command, for the exit status a process namespace gives: 128 and the number of a signal, 127
@@ -268,7 +266,7 @@ async function inside({ tools, profile, label, directory, record }: Inside): Pro
   const start = ({ argv, cwd, env, umask }: Command) => {
     process.umask(umask)
     const shell = ['/bin/sh', '-c', FIRST, 'system-command', ...argv]
-    const [file, ...args] = profile === 'none' ? shell : [tools.sandboxExec, '-p', PROFILES[profile], ...shell]
+    const [file, ...args] = profile === 'none' ? shell : [tools.sandboxExec, '-p', typeof profile === 'string' ? SIGNALS : SIGNALS + profile.rules, ...shell]
     const command = child = spawn(file!, args, { cwd, env, detached: true, stdio: 'pipe' })
     pipeline(stdin, command.stdin!).catch(quiet)
     const drained = Promise.allSettled([pipeline(command.stdout!, stdout), pipeline(command.stderr!, stderr)])
