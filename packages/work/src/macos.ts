@@ -7,6 +7,7 @@
  * at a coalition, the records in the Host home from which a later Host settles, and the settlement's part of the platform.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -183,7 +184,11 @@ export async function bootSession(tools: Tools): Promise<string> {
 }
 
 /** The files of an Attempt's jobs begin with its ID, so that even one that cannot be read is known to be its own. */
-const prefix = (attempt: string) => `${encodeURIComponent(attempt)}+`
+const prefix = (attempt: string) => {
+  const id = encodeURIComponent(attempt)
+  // A file name has at most 255 bytes, and the job's label follows. An encoded ID holds no `=`.
+  return `${id.length <= 150 ? id : `${id.slice(0, 80)}=${createHash('sha256').update(id).digest('hex')}`}+`
+}
 export const recordPath = (records: string, attempt: string, label: string) => join(records, `${prefix(attempt)}${label}.json`)
 
 function recorded(records: string, attempt: string): { path: string; job: Job }[] {
