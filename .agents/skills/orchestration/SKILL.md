@@ -142,11 +142,15 @@ the operator afterwards, with the link. The conditions are:
   join: `dev` has since received no change to a package that the pull request changes
   too, nor to what all packages share (the root `package.json`, `pnpm-lock.yaml`,
   `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`, `scripts/`, `.github/`). Otherwise
-  CI runs again first: closing and reopening the pull request does that without a new
-  head. The run can still get the merge that GitHub made before `dev` moved, so read
-  [which commit it tested](../../../packages/gate/README.md#the-commit-of-dev-that-check-tested)
-  and reopen once more when it is the old one. Running a finished run again does not
-  help: it
+  ([which commit it tested](../../../packages/gate/README.md#the-commit-of-dev-that-check-tested))
+  join the newest `dev` into its branch once it is the next to merge:
+  `gh api -X PUT repos/<owner>/<repository>/pulls/<number>/update-branch -f expected_head_sha=<head>`
+  adds a merge commit, on which CI runs and for which earlier reviews count as below.
+  Wait while a repair Work of it runs or has still to push: that push would be refused.
+  Join before asking the operator to approve a head. A conflict is
+  [cleared by hand](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev)
+  and needs a new review. Never close and reopen, rebase or force-push for a run, nor
+  push to `dev` or `main`. Running a finished run again does not help: it
   [tests the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
   the old join;
 - it has an [independent review](#5-prove-the-result) of that exact head: a `review`
