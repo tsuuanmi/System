@@ -64,18 +64,25 @@ export function planned(findings: Table<Finding>, insights: Table<Insight>, { pr
   const newInsights = new Map<string, Insight>()
 
   const changed = { findings: [] as string[], insights: [] as string[] }
-  for (const { topic, ...given } of entries.findings ?? []) {
-    if (given.id === undefined && (typeof topic !== 'string' || !topic)) throw new ApiError('refused', 'a finding without an id names its topic')
-    if (given.id !== undefined && topic !== undefined) throw new ApiError('refused', `finding ${String(given.id)} has its topic in its id: leave topic out`)
-    const id = given.id === undefined ? `${String(topic)}/F${next(String(topic))}` : String(given.id)
-    const entry = merged(researchFinding, 'finding', newFindings.get(id) ?? findings.get(key(project, id))?.entry, id, given)
+  /** The IDs this call gave; whoever sends one could not know it. */
+  const given = new Set<string>()
+  const numbered = (id: string) => (given.add(id), id)
+  const asked = (id: string) => {
+    if (given.has(id)) throw new ApiError('refused', `${id} is the number that an entry without an id gets in this call: write one of the two later`)
+    return id
+  }
+  for (const { topic, ...fields } of entries.findings ?? []) {
+    if (fields.id === undefined && (typeof topic !== 'string' || !topic)) throw new ApiError('refused', 'a finding without an id names its topic')
+    if (fields.id !== undefined && topic !== undefined) throw new ApiError('refused', `finding ${String(fields.id)} has its topic in its id: leave topic out`)
+    const id = fields.id === undefined ? numbered(`${String(topic)}/F${next(String(topic))}`) : asked(String(fields.id))
+    const entry = merged(researchFinding, 'finding', newFindings.get(id) ?? findings.get(key(project, id))?.entry, id, fields)
     newFindings.set(id, entry)
     use(topicOf(id), id)
     changed.findings.push(id)
   }
-  for (const given of entries.insights ?? []) {
-    const id = given.id === undefined || given.id === null ? `I${next('')}` : String(given.id)
-    const entry = merged(researchInsight, 'insight', newInsights.get(id) ?? insights.get(key(project, id))?.entry, id, given)
+  for (const fields of entries.insights ?? []) {
+    const id = fields.id === undefined || fields.id === null ? numbered(`I${next('')}`) : asked(String(fields.id))
+    const entry = merged(researchInsight, 'insight', newInsights.get(id) ?? insights.get(key(project, id))?.entry, id, fields)
     const lost = entry.gaps.filter((gap) => !newFindings.has(gap) && !findings.get(key(project, gap)))
     if (lost.length > 0) throw new ApiError('refused', `insight ${id} rests on findings that are not here: ${lost.join(', ')}`)
     newInsights.set(id, entry)

@@ -754,7 +754,7 @@ test('brainstorm and research Works store their final texts and supply the earli
     assert.deepEqual((await client.call('research_clean', {})).structuredContent, cleanable, 'without delete it only says')
     assert.ok((await call(socketPath(home), 'artifact.read', { artifact: logs[0]! })).text)
     const lock = await acquireLock(home, 'Host backup')
-    assert.match(system(home, 'research', 'clean', '--delete', 'true').stderr, /a backup of this Host is running/)
+    assert.match(system(home, 'research', 'clean', '--delete', 'true').stderr, /a backup or another cleaning of this Host is running/)
     await lock.release()
     assert.deepEqual(JSON.parse(system(home, 'research', 'clean', '--delete', 'true').stdout), { ...cleanable, removed: true })
     for (const artifact of logs) await assert.rejects(call(socketPath(home), 'artifact.read', { artifact }), /was removed at .*: log of any other Attempt, kept 0 days/)

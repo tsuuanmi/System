@@ -11,7 +11,7 @@ content-addressed already, and one record per Artifact goes to the storage domai
 
 | File | What it is |
 | --- | --- |
-| `src/index.ts` | The row and the service: `putText({ kind, text, work?, attempt? })`, `get(id)`, `readText(id, { offset?, maxBytes? })`, `list()`, `remove(ids, rule)`, `removed(id)`. |
+| `src/index.ts` | The row and the service: `putText({ kind, text, work?, attempt? })`, `get(id)`, `readText(id, { offset?, maxBytes? })`, `list()`, `remove(chosen, rule)`, `removed(id)`. |
 | `src/canonical.ts` | Canonical JSON and the SHA-256 content address an ID is made of. |
 
 - **Identity.** An ID is the hash of the kind and the content. Storing equal content
@@ -22,7 +22,9 @@ content-addressed already, and one record per Artifact goes to the storage domai
   and holds at least one, even where that is longer than `maxBytes`.
 - **Removal.** `remove` deletes the bytes for good and keeps the record; reading it is
   then an error that says when and by which rule. Bytes that another kept Artifact has
-  stay, and the same text put again is back. DSH's store has no removal, so the two files
+  stay, an Artifact produced again since it was chosen stays too, and the same text put
+  again is back. A removal that failed or was stopped stays in `list()`, so the next one
+  ends it. DSH's store has no removal, so the two files
   it keeps of a text are deleted directly. The marks are in a storage domain of their
   own, `system_artifacts_removed`, which an earlier release does not read: there a
   removed text counts as missing, so that release cannot make a backup.

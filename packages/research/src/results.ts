@@ -91,16 +91,15 @@ function citationsOf(body: string, block: string): Shown['citations'] {
   }).filter(({ quote }) => quote)
 }
 
-/** Whether the paragraph that ends at this line only leads into what follows: it ends in a colon, and no quotation is next. */
+/** Whether the paragraph that ends at this line only leads into what follows: it ends in a colon, and a list or a heading is next. */
 function leadsOn(lines: string[], end: number): boolean {
   if (!/:[*_]*\s*$/.test(lines[end]!)) return false
   const next = lines.slice(end + 1).find((line) => line.trim())
-  // The Host's notice stands where the quotation was.
-  return next !== undefined && !isQuotation(next) && !/^\s*Left out: a (?:passage|quotation)\b/.test(next)
+  return next !== undefined && (ITEM.test(next) || isHeading(next))
 }
 
-/** The lines of a section without the Host's notices and without each paragraph that only leads into a list or the next one. */
-function proposals(lines: string[]): string[] {
+/** The lines of a section without each paragraph that only leads into a list or a heading. */
+function withoutLeads(lines: string[]): string[] {
   const kept: string[] = []
   for (let i = 0; i < lines.length; i++) {
     const start = i
@@ -108,26 +107,31 @@ function proposals(lines: string[]): string[] {
       while (i + 1 < lines.length && /^[^\s>#]/.test(lines[i + 1]!) && !ITEM.test(lines[i + 1]!)) i++
       if (leadsOn(lines, i)) continue
     }
-    kept.push(...lines.slice(start, i + 1).filter((line) => !LEFT_OUT.test(line)))
+    kept.push(...lines.slice(start, i + 1))
   }
   return kept
 }
 
+const level = (line: string) => /^#*/.exec(line)![0].length
+
 /**
  * The findings of their section: each item of a list and each paragraph. Below a heading of its own the text before a
- * list is one, with the heading; a heading without such text is none.
+ * list is one, with the heading. A heading with nothing below it is one too; over a list, a deeper heading or only what
+ * the Host left out it is none.
  */
 function findingsOf(lines: string[]): string[] {
   const parts: string[][] = [[]]
-  for (const line of proposals(lines)) {
+  for (const line of withoutLeads(lines)) {
     if (isHeading(line)) parts.push([line])
     else parts.at(-1)!.push(line)
   }
-  return parts.flatMap((part) => {
+  return parts.flatMap((part, i) => {
     const title = part.find(isHeading)
-    const [before, ...items] = joined(title === undefined ? part : part.slice(1)).split(ITEMS)
+    const own = (title === undefined ? part : part.slice(1)).filter((line) => !LEFT_OUT.test(line))
+    const [before, ...items] = joined(own).split(ITEMS)
     if (title === undefined) return [...before!.split(/\n\n/), ...items]
-    return before!.trim() ? [`${title.replace(/^#+/, '')}\n${before}`, ...items] : items
+    const alone = part.slice(1).every((line) => !line.trim()) && level(parts[i + 1]?.[0] ?? '') <= level(title)
+    return before!.trim() || alone ? [`${title.replace(/^#+/, '')}\n${before}`, ...items] : items
   }).map((finding) => finding.replace(/\s+/g, ' ').trim()).filter(Boolean)
 }
 
@@ -160,8 +164,12 @@ const admission = ({ events }: Work) => events[0]?.type === 'admitted' ? events[
 /** The Schedule that asked, or the Topic whose Question the command of `reports` asked: both stand in the key. */
 const topicOf = (work: Work) => /^(?:schedule\/([^/]+)\/|reports\/[^/]+\/(.+?)--)/.exec(admission(work)?.key ?? '')?.slice(1).find(Boolean)
 
+/** The steps of a Work that ask a Worker for one of these. */
+export const reportSteps = (work: Work, ...capabilities: string[]) =>
+  new Set(admission(work)?.workflow.steps.flatMap((step) => (step.kind === 'worker' && capabilities.includes(step.capability) ? [step.id] : [])))
+
 function answeredBy(work: Work): string[] {
-  const reports = new Set(admission(work)?.workflow.steps.flatMap((step) => (step.kind === 'worker' && ['research.investigate', 'brainstorm.idea'].includes(step.capability) ? [step.id] : [])))
+  const reports = reportSteps(work, 'research.investigate', 'brainstorm.idea')
   return [...new Set(work.view.steps.filter(({ id }) => reports.has(id)).flatMap(({ attempts }) => attempts.find(({ status }) => status === 'succeeded')?.worker ?? []))]
 }
 
@@ -178,7 +186,7 @@ function recorded(work: Work) {
   }
 }
 
-export const isResearch = ({ view }: Work) => view.workflow.id === 'research'
+const isResearch = ({ view }: Work) => view.workflow.id === 'research'
 /** Ideas that a Schedule asks for are sorted as the results of research are; one brainstorm asked for by hand is not. */
 const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 'brainstorm' && admission(work)?.key.startsWith('schedule/') === true)
 
@@ -201,6 +209,8 @@ async function fieldsOf(work: Work, artifacts: Texts, store: Store): Promise<Fie
   return fields
 }
 
+const newestFirst = ({ view: a }: Work, { view: b }: Work) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
 /** What became of a result: its mark, or that it has waited too long for one. */
 function became(work: Work, store: Store, now: number): Pick<Shown, 'handled' | 'overdue'> {
   const handled = store.handled(work.view.id)
@@ -220,9 +230,11 @@ export async function listResearch(works: readonly Work[], artifacts: Texts, sto
       const is = became(work, store, now)
       return handled === undefined || (handled === 'yes' ? is.handled !== undefined : handled === 'overdue' ? is.overdue === true : is.handled === undefined && work.view.status === 'succeeded')
     })
-    .sort(({ view: a }, { view: b }) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : 1))
-  const start = after === undefined ? 0 : asked.findIndex(({ view }) => view.id === after) + 1
-  if (after !== undefined && start === 0) throw new ApiError('not_found', `no result that fits these filters has the ID ${after}`)
+    .sort(newestFirst)
+  // By place, not by presence: the result a page ended with may have been marked since.
+  const last = after === undefined ? undefined : researchWork(works, after)
+  const next = last === undefined ? 0 : asked.findIndex((work) => newestFirst(last, work) < 0)
+  const start = next < 0 ? asked.length : next
   const words = text?.toLowerCase()
   const fits: { work: Work; fields: Fields }[] = []
   // One more than the page tells whether another follows.

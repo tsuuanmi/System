@@ -5,7 +5,7 @@
  */
 import type { ArtifactRecord } from '@system/artifacts'
 import type { Facts } from '@system/work'
-import { isResearch } from './results.ts'
+import { reportSteps } from './results.ts'
 
 type Work = Facts['works'][number]
 
@@ -16,17 +16,18 @@ export interface Rule { rule: string; days: number }
 const DAY_MS = 86_400_000
 const isWebsite = (worker: string | undefined) => /^[a-z]+-website\//.test(worker ?? '')
 
-const endedAt = ({ events }: Work) => events.findLast(({ type }) => type === 'terminal')?.at
+export const endedAt = ({ events }: Work) => events.findLast(({ type }) => type === 'terminal')?.at
 
 /** The rule under which `work` lets go of what its Attempt `attempt` produced, and the time its days count from. */
 function letsGo(work: Work, kind: string, id: string, attempt: string | undefined, handledAt: string | undefined, limits: Limits): (Rule & { from: string }) | undefined {
   const ended = endedAt(work)
-  const made = work.view.steps.flatMap(({ attempts }) => attempts).find((one) => one.id === attempt)
-  if (ended === undefined || work.publishing || made === undefined) return undefined
+  const step = work.view.steps.find(({ attempts }) => attempts.some((one) => one.id === attempt))
+  const made = step?.attempts.find((one) => one.id === attempt)
+  if (ended === undefined || work.publishing || step === undefined || made === undefined) return undefined
   const website = isWebsite(made.worker)
   if (website && made.status === 'succeeded' && (kind === 'worker-log' || kind === 'worker-prompt')) return { rule: 'log or prompt of a website turn that succeeded', days: limits.websiteLogs, from: ended }
   if (kind === 'worker-log') return { rule: 'log of any other Attempt', days: limits.logs, from: ended }
-  if (kind === 'worker-output' && website && isResearch(work) && id !== work.view.result && handledAt !== undefined) {
+  if (kind === 'worker-output' && website && reportSteps(work, 'research.investigate').has(step.id) && id !== work.view.result && handledAt !== undefined) {
     return { rule: 'separate report of a website, its result handled', days: limits.reports, from: handledAt }
   }
   return undefined

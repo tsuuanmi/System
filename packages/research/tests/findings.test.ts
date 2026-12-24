@@ -46,6 +46,8 @@ test('nothing is written when one entry is refused, and the refusal names it and
   await assert.rejects(write({ findings: [good, finding] }), /without an id names its topic/)
   await assert.rejects(write({ findings: [{ ...good, topic: 'soil' }] }), /leave topic out/)
   await assert.rejects(write({ findings: [good], insights: [{ ...insight, gaps: ['soil/F1', 'soil/F7'] }] }), /insight I1 rests on findings that are not here: soil\/F7$/)
+  await assert.rejects(write({ findings: [{ ...finding, topic: 'soil' }, { id: 'soil/F1', state: 'closed' }] }), /soil\/F1 is the number that an entry without an id gets/)
+  await assert.rejects(write({ findings: [good], insights: [{ ...insight, gaps: ['soil/F1'] }, { id: 'I1', state: 'done' }] }), /I1 is the number/)
   assert.deepEqual(findings().findings, [])
   await write({ findings: [good] })
   await assert.rejects(write({ findings: [{ id: 'soil/F1', state: 'gone' }] }), /not valid with this change: state/)

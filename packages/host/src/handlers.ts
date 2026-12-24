@@ -46,7 +46,7 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
       if (!params.delete) return research().clean(params)
       // A backup copies the records first and the bytes after, so it fails when bytes go in between.
       const lock = await acquireLock(hostHome(), 'Host backup').catch((error: unknown) => {
-        throw error instanceof LockHeld ? new ApiError('refused', 'a backup of this Host is running; clean when it has ended') : error
+        throw error instanceof LockHeld ? new ApiError('refused', 'a backup or another cleaning of this Host is running; clean when it has ended') : error
       })
       try {
         return await research().clean(params)

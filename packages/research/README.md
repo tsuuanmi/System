@@ -42,7 +42,9 @@ or a program of its own does, and writes what came of it with `research.record`.
   elsewhere is brought in. Every entry of a call is checked before the first is written,
   and an insight must name findings that are kept. `handled` marks the
   results the entries were sorted from in the same write. A call is written whole or not
-  at all: one that a stop or the disk broke off is finished at the next start or write.
+  at all: one that a stop or the disk broke off is finished at the next start or write, and
+  its error says that it was accepted and must not be sent again. An ID that the same call
+  gave to an entry without one is refused.
 - **Order.** Insights are listed by `rank`, which the writer gives, and then by number.
 - **Fields.** The schemas `researchFinding` and `researchInsight` in
   [`api`](../api/src/index.ts) name them. The [states of a finding](../../.agents/skills/schedule-questions/SKILL.md#keep-the-findings-list)
@@ -77,13 +79,15 @@ These are the defaults. An edit of them applies when the Host starts again.
 | --- | --- | --- |
 | Log and prompt of a website turn that succeeded | `websiteLogs` | The end of the Work |
 | Log of any other Attempt | `logs` | The end of the Work |
-| The separate report of a website in a `research` Work | `reports` | The mark that the result was handled |
+| The report of a website that investigated for a `research` Work, not a synthesis | `reports` | The mark that the result was handled |
 
 Everything else is kept: Tasks, final results, reviews, the reports of code Attempts, the
 output of Checks, and every record. A result that was never marked keeps its reports.
 
 - A Work that runs or is being published lets nothing go, and neither does one whose
   pull request is open or cannot be read; `waiting` counts the latter.
+- The choice is made again after the git host has answered, so what was marked, started or
+  produced meanwhile counts. A removal that broke off is ended by the next one.
 - A text that several Works share goes only when each of them lets it go.
 - `research.cleanable` only says what would go. `research.clean` does the same until it
   is given `delete: true`, and refuses that until the operator sets `delete: true` here.

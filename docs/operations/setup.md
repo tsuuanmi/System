@@ -1370,7 +1370,9 @@ before the mode.
   it left, which the update printed as `previous`, and start the Host again.
 
 Nothing converts the store for the older release: go back no further than a
-release that reads what the store holds.
+release that reads what the store holds. After `research.clean` removed texts, a release
+without that operation still runs, but it cannot make a backup: it takes a removed text
+for a missing one ([artifacts](../../packages/artifacts/README.md)).
 
 | Case | What the update does |
 | --- | --- |

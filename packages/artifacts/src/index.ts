@@ -42,7 +42,11 @@ export type ArtifactRecord = z.infer<typeof record>
 
 const domainSpec = defineDomain({ name: 'system_artifacts', version: 1, tables: { artifacts: domainTable<string, ArtifactRecord>(record) } })
 
-const removal = z.object({ id: contentId, at: z.string(), rule: z.string().min(1) }).strict()
+const removal = z.object({
+  id: contentId, at: z.string(), rule: z.string().min(1),
+  /** Set from before the files are deleted until they are gone. */
+  unfinished: z.literal(true).optional(),
+}).strict()
 export type Removal = z.infer<typeof removal>
 const removedSpec = defineDomain({ name: 'system_artifacts_removed', version: 1, tables: { removed: domainTable<string, Removal>(removal) } })
 
@@ -74,15 +78,16 @@ export interface Artifacts {
   /** Store text as an Artifact. Putting equal text of the same kind again returns the same ID. */
   putText(input: PutText): Promise<ArtifactRecord>
   get(id: string): ArtifactRecord | undefined
-  /** Every record whose bytes are kept. */
+  /** Every record whose bytes are kept, and each whose removal began and did not end. */
   list(): ArtifactRecord[]
   /** When and by which rule the bytes of an Artifact were removed; `undefined` for one that is kept or not known. */
   removed(id: string): Removal | undefined
   /**
-   * Remove the bytes of these Artifacts for good and say how many bytes that freed. Each record stays, marked with the
-   * rule. Bytes that a kept Artifact also has stay.
+   * Remove the bytes of these Artifacts, given as they were chosen, for good and say how many bytes that freed. Each
+   * record stays, marked with the rule. Bytes that a kept Artifact also has stay, and so does an Artifact that was
+   * produced again since it was chosen. After a failure or a stop the same call goes on where the removal ended.
    */
-  remove(ids: readonly string[], rule: string): Promise<number>
+  remove(chosen: readonly ArtifactRecord[], rule: string): Promise<number>
   /**
    * Read part of an Artifact as text, from byte `offset`, at most `maxBytes` long. A part never ends inside a character,
    * and one that would be empty for that holds the one character at `offset`, so that reading always moves on.
@@ -152,23 +157,29 @@ export async function apply(ctx: Context): Promise<void> {
     )
   }
 
-  const take = async (ids: readonly string[], rule: string): Promise<number> => {
+  const take = async (chosen: readonly ArtifactRecord[], rule: string): Promise<number> => {
     await Promise.allSettled(puts)
     const at = new Date().toISOString()
-    const taken = [...new Set(ids)].flatMap((id) => (removed.get(id) ? [] : table.get(id) ?? []))
-    // Marked first: a stop between the two leaves bytes that nothing names, never a record without its bytes.
-    for (const { id } of taken) await removed.put(id, { id, at, rule })
-    const kept = new Set(artifacts.list().map(({ content }) => content))
-    const gone = new Map(taken.filter(({ content }) => !kept.has(content)).map((one) => [one.content, one]))
+    const taken = new Map(chosen.flatMap(({ id, occurrences }) => {
+      const now = table.get(id)
+      const mark = removed.get(id)
+      return !now || (mark && !mark.unfinished) || now.occurrences.length !== occurrences.length ? [] : [[id, now] as const]
+    }))
+    const kept = new Set([...table.entries()].flatMap(([id, { content }]) => (taken.has(id) || removed.get(id) ? [] : content)))
     let freed = 0
-    for (const [content, one] of gone) {
-      // DSH's store has no removal: it keeps an object and, hard-linked to it, the file under its display name.
-      const hex = content.slice('sha256:'.length)
-      const path = attachments.fileHostPath(ref(one))
-      if (path === undefined) throw new Error('the attachment store keeps its files where this Host cannot remove them')
-      await rm(dirname(path), { recursive: true, force: true })
-      await rm(join(dirname(path), '..', '..', '..', 'file-objects', hex.slice(0, 2), hex), { force: true })
-      freed += one.bytes
+    for (const [content, all] of Map.groupBy(taken.values(), (one) => one.content)) {
+      if (!kept.has(content)) {
+        // Marked first: a stop in between never leaves a record that says its bytes are there when they are not.
+        for (const { id } of all) await removed.put(id, { id, at, rule, unfinished: true })
+        // DSH's store has no removal: it keeps an object and, hard-linked to it, the file under its display name.
+        const hex = content.slice('sha256:'.length)
+        const path = attachments.fileHostPath(ref(all[0]!))
+        if (path === undefined) throw new Error('the attachment store keeps its files where this Host cannot remove them')
+        await rm(dirname(path), { recursive: true, force: true })
+        await rm(join(dirname(path), '..', '..', '..', 'file-objects', hex.slice(0, 2), hex), { force: true })
+        freed += all[0]!.bytes
+      }
+      for (const { id } of all) await removed.put(id, { id, at, rule })
     }
     return freed
   }
@@ -182,12 +193,12 @@ export async function apply(ctx: Context): Promise<void> {
       return put.finally(() => puts.delete(put))
     },
 
-    list: () => [...table.entries()].flatMap(([id, one]) => (removed.get(id) ? [] : one)),
+    list: () => [...table.entries()].flatMap(([id, one]) => (removed.get(id) && !removed.get(id)!.unfinished ? [] : one)),
     removed: (id) => removed.get(id),
 
-    remove(ids, rule) {
+    remove(chosen, rule) {
       waiting++
-      const removal = removing.then(() => take(ids, rule)).finally(() => waiting--)
+      const removal = removing.then(() => take(chosen, rule)).finally(() => waiting--)
       removing = removal.catch(() => {})
       return removal
     },

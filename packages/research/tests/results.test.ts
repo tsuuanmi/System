@@ -164,7 +164,8 @@ test('research.show gives each field of a result, and each passage with its sour
   assert.deepEqual(section('- Do A.\n\nLeft out: a quotation no citation check found.\n\n- Do B.'), ['Do A.', 'Do B.'])
   assert.deepEqual(section('Do A.\n\nDo B.\n\n### Large\n\n1. Do C.\n2. Do D.\n\n### Do E\n\nIt is cheap.'), ['Do A.', 'Do B.', 'Do C.', 'Do D.', 'Do E It is cheap.'], 'a heading over a list is no finding')
   assert.deepEqual(section('Do A.\n\nRaise it, as the page\nsays:\n\n> Words.\n\nTwo smaller\nones:\n- Do B:\n  now.\n- Do C.'), ['Do A.', 'Raise it, as the page says:', 'Do B: now.', 'Do C.'], 'only what leads into the list goes')
-  assert.deepEqual(section('It suggests:\n\nDo A.\n\nSay it, as the page has it:\n\nLeft out: a passage, as no citation check lists it as found ([r:9]).'), ['Do A.', 'Say it, as the page has it:'])
+  assert.deepEqual(section('It suggests:\n\nDo A.\n\nSay it, as the page has it:\n\nLeft out: a passage, as no citation check lists it as found ([r:9]).'), ['It suggests:', 'Do A.', 'Say it, as the page has it:'], 'a colon before a paragraph introduces nothing that is listed')
+  assert.deepEqual(section('Run this:\n\n```\nsystem status\n```\n\n### Do A\n\n### Do B\n\nIt is cheap.\n\n### Do C'), ['Run this:', '``` system status ```', 'Do A', 'Do B It is cheap.', 'Do C'], 'a heading with nothing below it says it all')
   assert.deepEqual(section('Raise it, as the title says:'), ['Raise it, as the title says:'])
   assert.deepEqual(section('It suggests:\n\n- Left out: a statement, as it rests on a quotation no citation check found.\n\n### Large\n\n#### Do B\n\nIt is short.\n\n- It is safe.'), ['Do B It is short.', 'It is safe.'], 'a heading without words of its own is no finding')
   for (const line of ['Evidence: _not found_', 'Evidence: **not found**', '`Evidence:` `not found`', '**Evidence**: Not found —', '**Evidence:** **not found**.']) {
@@ -185,13 +186,17 @@ test('research.list gives the research Works alone, newest first, by every filte
   assert.deepEqual(await ids({ text: 'title of w-4' }), [['w-4'], undefined], 'and the title')
   assert.deepEqual(await ids({ status: 'succeeded', limit: 2 }), [['w-5', 'w-2'], 'w-2'])
   assert.deepEqual(await ids({ status: 'succeeded', limit: 2, after: 'w-2' }), [['w-1'], undefined])
-  await assert.rejects(ids({ status: 'succeeded', after: 'w-4' }), /no result that fits these filters has the ID w-4/)
+  assert.deepEqual(await ids({ status: 'succeeded', after: 'w-4' }), [['w-2', 'w-1'], undefined], 'the pages go on after a result that no longer fits')
+  assert.deepEqual(await ids({ project: 'garden', after: 'w-1' }), [[], undefined])
+  await assert.rejects(ids({ after: 'w-9' }), /holds no Work w-9/)
   const [plain] = (await list({ topic: 'daily' })).results
   assert.equal([...plain!.conclusion!].length, 400)
   assert.ok(plain!.conclusion!.endsWith('…'))
   const [full] = (await list({ topic: 'soil' })).results
   assert.deepEqual([full!.findings, full!.citations, full!.evidence, plain!.findings], [2, { found: 3, total: 6 }, 'partly found', 1])
-  assert.deepEqual((await listResearch([...works, work('w-6', 6, { workflow: 'brainstorm', key: 'schedule/ideas/1' })], artifacts, keeping(), operations['research.list'].params.parse({ topic: 'ideas' }))).results.map(({ work }) => work), ['w-6'], 'a brainstorm that a Schedule asked for is a result too')
+  const ideas = work('w-6', 6, { workflow: 'brainstorm', key: 'schedule/ideas/1' })
+  for (const step of (ideas.events[0] as unknown as { workflow: { steps: { capability: string }[] } }).workflow.steps) step.capability = step.capability.replace('research.investigate', 'brainstorm.idea')
+  assert.deepEqual((await listResearch([...works, ideas], artifacts, keeping(), operations['research.list'].params.parse({ topic: 'ideas' }))).results.map(({ work, answeredBy }) => [work, answeredBy]), [['w-6', ['web/1', 'web/2']]], 'a brainstorm that a Schedule asked for is a result too')
   // As many as the page holds are read at once: that another follows is still seen.
   const many = Array.from({ length: 33 }, (_, i) => work(`m-${i}`, i))
   assert.equal((await listResearch(many, artifacts, keeping(), operations['research.list'].params.parse({ limit: 32 }))).next, 'm-1')

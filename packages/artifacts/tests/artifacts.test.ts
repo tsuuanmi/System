@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
-import type { Artifacts } from '../src/index.ts'
+import type { ArtifactRecord, Artifacts } from '../src/index.ts'
 
 const profile = resolve(import.meta.dirname, 'cordis.yml')
 const home = mkdtempSync(join(tmpdir(), 'system-artifacts-'))
@@ -100,14 +100,14 @@ test('a removed Artifact keeps its record and says why it cannot be read, its by
   const twin = await artifacts.putText({ kind: 'worker-output', text: 'shared text', work: 'w-1' })
   const full = files()
   // A put that starts beside the removal keeps its bytes, whichever comes first.
-  const [freed, beside] = await Promise.all([artifacts.remove([log.id, shared.id, 'sha256:unknown'], 'too old'), artifacts.putText({ kind: 'worker-prompt', text: 'raw log' })])
+  const [freed, beside] = await Promise.all([artifacts.remove([log, shared, { ...log, id: 'sha256:unknown' }], 'too old'), artifacts.putText({ kind: 'worker-prompt', text: 'raw log' })])
   assert.equal(freed, 7)
   assert.equal((await artifacts.readText(beside.id))?.text, 'raw log')
-  assert.equal(await artifacts.remove([beside.id], 'too old'), 7)
+  assert.equal(await artifacts.remove([beside], 'too old'), 7)
   const old = await artifacts.putText({ kind: 'worker-log', text: 'met halfway' })
-  const [halfway] = await Promise.all([artifacts.putText({ kind: 'worker-output', text: 'met halfway' }), artifacts.remove([old.id], 'too old')])
+  const [halfway] = await Promise.all([artifacts.putText({ kind: 'worker-output', text: 'met halfway' }), artifacts.remove([old], 'too old')])
   assert.equal((await artifacts.readText(halfway.id))?.text, 'met halfway')
-  await artifacts.remove([halfway.id], 'too old')
+  await artifacts.remove([halfway], 'too old')
   assert.equal(files(), full - (full - before) / 2, 'both files of the one text that nothing holds any more are gone')
   assert.deepEqual(artifacts.get(log.id), log)
   assert.equal((await artifacts.readText(twin.id))?.text, 'shared text')
@@ -118,4 +118,20 @@ test('a removed Artifact keeps its record and says why it cannot be read, its by
   await artifacts.putText({ kind: 'worker-log', text: 'raw log', work: 'w-2' })
   assert.equal((await artifacts.readText(log.id))?.text, 'raw log')
   assert.equal(artifacts.removed(log.id), undefined)
+})
+
+test('a removal that fails is named again and ended by the next one, and an Artifact produced again since it was chosen stays', async () => {
+  const [stuck, next, again] = [await artifacts.putText({ kind: 'worker-log', text: 'stuck' }), await artifacts.putText({ kind: 'worker-log', text: 'next' }), await artifacts.putText({ kind: 'worker-log', text: 'again', work: 'w-1' })]
+  const files = (one: ArtifactRecord) => readdirSync(join(home, 'attachments', 'v1'), { recursive: true }).filter((name) => String(name).includes(one.content.slice('sha256:'.length))).length
+  const { fileHostPath } = ctx.attachments
+  ctx.attachments.fileHostPath = () => undefined
+  await assert.rejects(artifacts.remove([stuck, next], 'too old'), /cannot remove them/)
+  ctx.attachments.fileHostPath = fileHostPath
+  assert.ok(files(stuck) > 0)
+  assert.deepEqual([stuck, next].map(({ id }) => artifacts.list().some((one) => one.id === id)), [true, true])
+  assert.equal(await artifacts.remove([stuck, next], 'too old'), 9)
+  assert.deepEqual([files(stuck), files(next), artifacts.list().some(({ id }) => id === stuck.id), artifacts.removed(stuck.id)?.unfinished], [0, 0, false, undefined])
+  await artifacts.putText({ kind: 'worker-log', text: 'again', work: 'w-2' })
+  assert.equal(await artifacts.remove([again], 'too old'), 0)
+  assert.equal((await artifacts.readText(again.id))?.text, 'again')
 })

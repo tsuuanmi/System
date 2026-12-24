@@ -8,7 +8,7 @@ import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { ApiError, operations, type Params, type Result } from '@system/api'
 import { recordedPullRequestStates } from '@system/work'
 import { z } from 'zod'
-import { choose, type Chosen } from './clean.ts'
+import { choose, endedAt, type Chosen } from './clean.ts'
 import { findingsTable, insightsTable, listFindings, listInsights, pendingTable, planned, store as storeEntries } from './findings.ts'
 import { listResearch, researchWork, showResearch, type Fields, type Handled, type Store } from './results.ts'
 
@@ -27,12 +27,14 @@ const configSchema = z.object({
 
 /** Raised when `readResult` reads a text differently, so that what an earlier reader kept is read again. */
 const READER = 1
-const { handled, overdue: _overdue, ...said } = operations['research.show'].result.shape
+const { handled } = operations['research.show'].result.shape
+/** The fields are what `reader` wrote, and are not checked against the form of today: another reader reads the text again. */
+const kept = z.object({ reader: z.number().int(), fields: z.record(z.string(), z.unknown()) }).strict() as unknown as z.ZodType<{ reader: number; fields: Fields }>
 const domainSpec = defineDomain({
   name: 'system_research',
   version: 1,
   tables: {
-    results: domainTable<string, { reader: number; fields: Fields }>(z.object({ reader: z.number().int(), fields: z.object(said).strict() }).strict()),
+    results: domainTable<string, { reader: number; fields: Fields }>(kept),
     handled: domainTable<string, Handled>(handled.unwrap()),
     findings: findingsTable,
     insights: insightsTable,
@@ -78,8 +80,13 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   const marks = domain.table('handled')
   const findings = domain.table('findings')
   const insights = domain.table('insights')
-  /** One write of entries at a time: the next number of a new one is read from the tables. */
   let writing: Promise<unknown> = Promise.resolve()
+  /** One at a time: the number of a new entry is read from the tables, and a mark must not change while it decides a removal. */
+  function inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const done = writing.then(run)
+    writing = done.catch(() => {})
+    return done
+  }
   const pending = domain.table('pending')
   /** Bring a write that was accepted to its end, also one that a stop or the disk broke off. */
   async function finish() {
@@ -109,43 +116,51 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   ctx.provide('research', {
     list: (params) => listResearch(work.facts().works, artifacts, store, params),
     show: (id) => showResearch(work.facts().works, artifacts, store, id),
-    async change({ works: ids, handled: to, note }) {
+    change: ({ works: ids, handled: to, note }) => inTurn(async () => {
+      // A mark that an earlier write still owes would replace this one later.
+      await finish()
       // All are looked at before one is marked.
       ended(ids)
       const at = new Date().toISOString()
       for (const id of ids) await (to === 'no' ? marks.delete(id) : marks.put(id, { at, to, ...(note === undefined ? {} : { note }) }))
       return { changed: ids }
-    },
+    }),
     findings: (params) => listFindings(findings, params),
     insights: (params) => listInsights(insights, params),
-    record(params) {
-      const done = writing.then(async () => {
-        await finish()
-        ended(params.entries.handled ?? [])
-        const { write, changed } = planned(findings, insights, params)
-        await pending.put('record', write)
-        await finish()
-        return changed
+    record: (params) => inTurn(async () => {
+      await finish()
+      ended(params.entries.handled ?? [])
+      const { write, changed } = planned(findings, insights, params)
+      await pending.put('record', write)
+      await finish().catch((error: unknown) => {
+        const ids = [...changed.findings, ...changed.insights].join(', ')
+        throw new ApiError('internal', `the write was accepted (${ids}) and broke off: the next write or start of the Host finishes it, so do not send it again: ${error instanceof Error ? error.message : String(error)}`)
       })
-      writing = done.catch(() => {})
-      return done
-    },
+      return changed
+    }),
     async clean({ delete: remove, limit }) {
       if (remove && !config.delete) throw new ApiError('refused', 'this Host may not remove anything: the operator sets delete: true on the row research first')
-      const { works } = work.facts()
-      const chosen = choose(works, artifacts.list(), (id) => marks.get(id)?.at, config.keepDays, Date.now())
-      const views = new Map(works.map(({ view }) => [view.id, view]))
-      // The git host is asked only about the Works something would be removed of.
-      const published = [...new Set(chosen.flatMap((one) => one.works))].map((id) => views.get(id)!).filter(({ publication }) => publication?.number !== undefined)
-      const states = await recordedPullRequestStates(published.filter(({ publication }) => publication!.repository !== undefined))
-      const waiting = new Set(published.filter(({ id }) => !['closed', 'merged'].includes(states.get(id)?.state ?? 'unknown')).map(({ id }) => id))
-      const free = chosen.filter((one) => !one.works.some((id) => waiting.has(id)))
-      const now = remove ? free.slice(0, limit) : free
-      if (remove) for (const [rule, all] of Map.groupBy(now, ({ rule, days }) => `${rule}, kept ${days} days`)) await artifacts.remove(all.map(({ artifact }) => artifact.id), rule)
-      return {
-        allowed: config.delete, removed: remove, rules: counted(now, (id) => views.get(id)!.updatedAt), waiting: waiting.size,
-        ...(free.length > now.length ? { left: free.length - now.length } : {}),
+      const pick = () => {
+        const { works } = work.facts()
+        const views = new Map(works.map((one) => [one.view.id, one]))
+        const chosen = choose(works, artifacts.list(), (id) => marks.get(id)?.at, config.keepDays, Date.now())
+        const published = [...new Set(chosen.flatMap((one) => one.works))].map((id) => views.get(id)!.view).filter(({ publication }) => publication?.number !== undefined)
+        return { views, chosen, published }
       }
+      // The git host is asked only about the Works something would be removed of.
+      const states = await recordedPullRequestStates(pick().published.filter(({ publication }) => publication!.repository !== undefined))
+      return inTurn(async () => {
+        // Chosen again: a mark, a Work or its publication may have changed while the git host was asked.
+        const { views, chosen, published } = pick()
+        const waiting = new Set(published.filter(({ id }) => !['closed', 'merged'].includes(states.get(id)?.state ?? 'unknown')).map(({ id }) => id))
+        const free = chosen.filter((one) => !one.works.some((id) => waiting.has(id)))
+        const now = remove ? free.slice(0, limit) : free
+        if (remove) for (const [rule, all] of Map.groupBy(now, ({ rule, days }) => `${rule}, kept ${days} days`)) await artifacts.remove(all.map(({ artifact }) => artifact), rule)
+        return {
+          allowed: config.delete, removed: remove, rules: counted(now, (id) => endedAt(views.get(id)!)!), waiting: waiting.size,
+          ...(free.length > now.length ? { left: free.length - now.length } : {}),
+        }
+      })
     },
   } satisfies ResearchService)
 }
