@@ -6,7 +6,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./processes": "./src/processes.ts",
-    "./step-text": "./src/step-text.ts"
+    "./step-text": "./src/step-text.ts",
+    "./task": "./src/task.ts",
+    "./workflows": "./src/workflows.ts"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",

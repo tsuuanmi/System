@@ -102,17 +102,61 @@ test('one read of the file is under way at a time, and answers all that waited w
   assert.equal(reads, 2)
 })
 
-test('a line that one read missed or gave twice is looked for again, at most twice more, and one of another user is not', linux, async () => {
+test('a line that a read missed or gave twice is looked for again for about a second, and one of another user is not', linux, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const mine = line(1, 80, 7)
+  /** Looks one connection up where the reads give `given`, the last one from then on, and counts them and the pauses. */
+  async function ask(given: readonly string[]) {
+    let reads = 0
+    let ms = 0
+    let answer: boolean | undefined
+    const own = ownConnections('unused', 7, () => (async function* () { yield given[Math.min(reads++, given.length - 1)]! })() as never)
+    void own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket).then((yes) => { answer = yes })
+    for (;;) {
+      await new Promise(setImmediate)
+      if (answer !== undefined || ms > 5000) return { answer, reads, ms }
+      t.mock.timers.tick(1)
+      ms++
+    }
+  }
+  const five = (text: string) => Array<string>(5).fill(text)
   for (const [given, answer, reads] of [
     [['', mine], true, 2], [[mine + mine, mine], true, 2], [['', mine + mine, mine], true, 3],
-    [['', '', '', mine], false, 3], [['', line(1, 80, 8), mine], false, 2], [[line(1, 80, 8), mine], false, 1], [[line(1, 80, 7, 0), mine], false, 1],
+    [[...five(''), mine], true, 6], [[...five(mine + mine), mine], true, 6],
+    [['', line(1, 80, 8), mine], false, 2], [[line(1, 80, 8), mine], false, 1], [[line(1, 80, 7, 0), mine], false, 1],
   ] as const) {
-    let read = 0
-    const own = ownConnections('unused', 7, () => (async function* () { yield given[read++]! })() as never)
-    assert.equal(await own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket), answer, given.join())
-    assert.equal(read, reads, given.join())
+    const got = await ask(given)
+    assert.deepEqual([got.answer, got.reads], [answer, reads], given.join())
   }
+  for (const given of ['', mine + mine]) {
+    const { answer, reads, ms } = await ask([given])
+    assert.equal(answer, false, 'no one line in any read')
+    assert.ok(reads > 6 && ms > 800 && ms < 1300, `${reads} reads in ${ms} ms of pauses`)
+  }
+})
+
+test('a connection that waits for its next look holds up no other, and those that wait together share a read', linux, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let text = ''
+  let reads = 0
+  const own = ownConnections('unused', 7, () => (async function* () { reads++; yield text })() as never)
+  const from = (remotePort: number) => own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort, localPort: 80 } as Socket)
+  const turn = () => new Promise(setImmediate)
+  // The first read begins with 1 alone, and the next one has 2 and 3, which came meanwhile.
+  const missed = [from(1), from(2), from(3)]
+  await turn()
+  assert.equal(reads, 2)
+  // All wait now. Another is answered without any of their pauses passing.
+  text = line(4, 80, 7)
+  assert.equal(await from(4), true)
+  await turn()
+  text = line(1, 80, 7) + line(2, 80, 7) + line(3, 80, 7)
+  reads = 0
+  t.mock.timers.tick(1)
+  await turn()
+  assert.deepEqual(await Promise.all(missed), [true, true, true])
+  // The pauses end together: the first to end starts a read, and the next one has both others.
+  assert.equal(reads, 2)
 })
 
 test('a read of the file that fails answers no one, also a connection whose line it had given', linux, async () => {

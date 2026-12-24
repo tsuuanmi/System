@@ -10,6 +10,7 @@
     "@modelcontextprotocol/client": "catalog:",
     "@system/api": "workspace:*",
     "@system/schedule": "workspace:*",
+    "@system/work": "workspace:*",
     "yaml": "catalog:"
   }
 }
