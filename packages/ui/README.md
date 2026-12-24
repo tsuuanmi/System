@@ -364,20 +364,32 @@ shows that part, and the address bar is not part of the page.
   Schedule.
 - The reason of a failure that the answers do not hold reads "The reason was not read."
 - Health lists the failed Works of the period and those whose result was not published: those
-  of `work.list` that began in it, and those `status` names. Each row has the title, the
+  of `work.list` that began in it, and those `status` names, save that a Work named only in a
+  group of reasons and held by no page is counted as not listed, not listed. Each row has the
+  title (that of `work.list` where a page holds the Work: `status` may cut its own), the
   Project, the reason, when it began (when it ended, where no page of the list holds it) and
   what became of the same work later: "succeeded later", "running again", "failed again" or
   nothing. The same work is a Work with the same Project, Workflow and title, and later is one
   admitted after it; a Work without a title is the same as none. Several failed Works of the
   same work are one row that says how often, and "failed again" is what such a row says where
-  none succeeded or runs since. Rows without a later success come first, under "Not succeeded
-  since"; where `work.list` was not read, there are no such headings. It shows 20 rows and a
-  button for the rest, and says how many failed and unpublished Works of the counts of `status`
-  it does not list, such as one that began before the period and that `status` does not name.
+  none is known to have succeeded since and none runs. Of a Work that no page holds, nothing
+  is said of what came after it, and it is a row of its own. A success that is known as unpublished does not count;
+  while `status` counts unpublished Works that the list does not have, no success does, since
+  it may be one of them. One whose last publication attempt failed before the period is in no
+  count of `status`, and counts as a success.
+- Rows without a later success come first, under "Not succeeded since"; those of which that
+  is not known stand under "Not known whether succeeded since", and the others under
+  "Succeeded later". Where `work.list` was not read, there are no such headings. Health shows
+  20 rows and a button for the rest, and says how many failed and unpublished Works of the
+  counts of `status` it does not list, such as one that began before the period and that
+  `status` does not name. A failed Work that ran when `status` was read, or began after, is
+  listed and stands for none of its counts; where `status` leaves running Works out, one of
+  those that failed before its page was read may stand for one that is not listed.
 - A press on a row opens a [dialog](#the-dialog-of-a-task) with its Works, read then, the pressed one
   unfolded. A pull request that a Work published to is a link.
 - Home's line of failed Works leads to Health and says how many of them have not succeeded
-  since: "at least" so many where some are not listed, and nothing where that leaves it open.
+  since, never more than the count of `status`: "at least" so many where some are not listed
+  or it is not known of some, and nothing where that leaves it open.
 - What could not be read is said to be not known, not to be none: the schedules when
   `host.status` failed, the open pull requests of a repository, and the task lists, also
   beside the tasks that Tasks does show.

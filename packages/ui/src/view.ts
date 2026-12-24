@@ -265,9 +265,10 @@ type Failure = { id: string; status: 'failed' | 'not-published'; title?: string 
 
 /**
  * The failed and unpublished Works of the period: those of `work.list` that began in it, and those `status` names. Works
- * with the same Project, Workflow and title are one row, newest first; a Work without a title is a row of its own. A row
- * says what became of the newest of them: a Work of the same three that was admitted after it succeeded, or runs, or else
- * the row has failed more than once.
+ * of `work.list` with the same Project, Workflow and title are one row, newest first; a Work without a title, or that no
+ * page holds, is a row of its own. A row says what became of the newest of them: a Work of the same three that was
+ * admitted after it succeeded, or runs, or else the row has failed more than once. Of a success it is not known whether it
+ * was published while `status` counts unpublished Works that are not here.
  */
 function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answered: boolean) {
   const { since, submitted, schedules, failures, latest } = status.ended
@@ -283,10 +284,11 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
   for (const item of latest.items) {
     if (item.status === 'succeeded') continue
     const one = found.get(item.id) ?? of(item.id, item.status, grouped.get(item.id))
-    found.set(item.id, { ...one, status: item.status, title: item.title ?? one.title, project: item.project ?? one.project, workflow: item.workflow, reason: item.reason ?? one.reason, endedAt: item.endedAt })
+    // The title of `status` may be cut or otherwise changed: that of `work.list` comes first.
+    found.set(item.id, { ...one, status: item.status, title: one.title ?? item.title, project: item.project ?? one.project, workflow: item.workflow, reason: item.reason ?? one.reason, endedAt: item.endedAt })
   }
 
-  const keyOf = ({ id, title, project, workflow }: { id: string; title?: string | undefined; project?: string | undefined; workflow?: string | undefined }) => (title === undefined ? id : JSON.stringify([project, workflow, title]))
+  const keyOf = ({ id, title, project, workflow }: { id: string; title?: string | undefined; project?: string | undefined; workflow?: string | undefined }) => (title === undefined || !listed.has(id) ? id : JSON.stringify([project, workflow, title]))
   /** When the newest Work of each key that succeeded, and was published, or that runs was admitted. */
   const newest = { succeeded: new Map<string, string>(), running: new Map<string, string>() }
   for (const work of listed.values()) {
@@ -294,32 +296,49 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
     const key = keyOf(work)
     if (work.admittedAt > (newest[work.status].get(key) ?? '')) newest[work.status].set(key, work.admittedAt)
   }
+  const counted = (status: Failure['status'], but = (_: Failure) => false) => [...found.values()].filter((one) => one.status === status && !but(one)).length
+  // One that ran when `status` was read, or began after, is in none of its counts, so it does not stand for one of them.
+  const ran = new Set(status.running.items.map(({ id }) => id))
+  const afterStatus = (one: Failure) => ran.has(one.id) || (one.at ?? '') > status.at
+  const failed = submitted.failed + schedules.failed
+  const left = { failed: Math.max(0, failed - counted('failed', afterStatus)), notPublished: Math.max(0, submitted.notPublished + schedules.notPublished - counted('not-published')) }
+  /** Whether a success of this key was admitted after `one`; `undefined` where that is not known. */
+  const succeededAfter = (key: string, one: Failure) => {
+    // Of one that no page holds, nothing is said of what came after it.
+    if (!listed.has(one.id)) return undefined
+    if (!((newest.succeeded.get(key) ?? '') > one.at!)) return false
+    return left.notPublished ? undefined : true
+  }
   const groups = new Map<string, Failure[]>()
   let open = 0
+  let unsure = 0
   for (const one of found.values()) {
     const key = keyOf(one)
     const group = groups.get(key)
     if (group) group.push(one)
     else groups.set(key, [one])
-    // One that no page holds began before all that they hold, so any Work of them is later.
-    if (one.status === 'failed' && !((newest.succeeded.get(key) ?? '') > (one.at ?? ''))) open++
+    if (one.status !== 'failed' || afterStatus(one)) continue
+    const succeeded = succeededAfter(key, one)
+    if (succeeded === undefined) unsure++
+    else if (!succeeded) open++
   }
   const time = (one: Failure) => one.at ?? one.endedAt ?? ''
   const rows = [...groups].map(([key, group]) => {
     group.sort((a, b) => time(b).localeCompare(time(a)))
     const first = group[0]!
     const after = (map: Map<string, string>) => (map.get(key) ?? '') > (first.at ?? '')
-    const later = after(newest.succeeded) ? 'succeeded' as const : after(newest.running) ? 'running' as const : group.length > 1 ? 'failed' as const : undefined
+    const succeeded = succeededAfter(key, first)
+    const later = succeeded ? 'succeeded' as const : after(newest.running) ? 'running' as const : group.length > 1 ? 'failed' as const : undefined
     return {
       sorted: time(first),
+      unsure: succeeded === undefined || undefined,
       id: first.id, status: first.status, title: short(first.title, 300), project: first.project, at: first.at, endedAt: first.endedAt, reason: short(first.reason, 300), later,
       works: group.map(({ id, status, workflow, title, at }) => ({ id, status: status === 'failed' ? status : 'succeeded' as const, workflow, title: short(title, 300), at })),
     }
   }).sort((a, b) => Number(a.later === 'succeeded') - Number(b.later === 'succeeded') || b.sorted.localeCompare(a.sorted))
-  const counted = (status: Failure['status']) => [...found.values()].filter((one) => one.status === status).length
-  const left = { failed: Math.max(0, submitted.failed + schedules.failed - counted('failed')), notPublished: Math.max(0, submitted.notPublished + schedules.notPublished - counted('not-published')) }
-  // Without `work.list`, what came later is not known.
-  return { rows: rows.map(({ sorted: _, ...row }) => row), left, open: answered ? open : undefined }
+  // Without `work.list`, what came later is not known. Where `status` leaves running Works out, one of them may be among
+  // those counted here: never more than its count.
+  return { rows: rows.map(({ sorted: _, ...row }) => row), left, open: answered ? Math.min(open, failed) : undefined, unsure }
 }
 
 /**
