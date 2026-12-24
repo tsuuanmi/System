@@ -56,10 +56,7 @@ flowchart TB
     class Coding,Web,Models,Tools execution
 ```
 
-The Claude Projects Coordinator, the optional planner and the Workers mirror
-the coordinator, "Professor" and Workers arrangement Anthropic has described
-for multi-agent research; here the Workers may differ in provider, model,
-Runtime and Machine. Claude Projects is an example, not a required provider.
+Claude Projects is an example, not a required provider.
 The planner offers advice; it does not admit Work,
 approve results or dispatch Workers. The Coordinator can submit directly without it.
 System dispatches only when capability, data access, environment and authority
@@ -103,7 +100,7 @@ Changing a definition does not rewrite admitted Work.
 
 Workflows may compose Workers, verifiers and effects; they cannot acquire
 credentials, install a dependency, grant egress or authorize an effect.
-A Schedule is a Coordinator under preauthorized rules: the Host fires a Topic's ordered Questions for one Project, asks systemd when the declared calendar expression next elapses, catches up once after downtime and asks a failed Question once more. It adds no planner, queue or ledger ([ADR-0003](../decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection)). The lists of findings and what is chosen from them are kept outside the Host by the Coordinator's own program, which can be turned off, within the grant of [ADR-0003](../decisions/ADR-0003-host-and-caller.md#the-findings-loop). The Host resumes admitted Work; what to do next is the Coordinator's.
+The Host fires declared Schedules ([schedule](../../packages/schedule/README.md)). The Host can keep the lists of findings (the [`research`](../../packages/research/README.md) row) and does nothing with them by itself; what is sorted into them and chosen from them is the Coordinator's own program, outside the Host, which can be turned off, within the grant of [ADR-0003](../decisions/ADR-0003-host-and-caller.md#the-findings-loop). The Host resumes admitted Work; what to do next is the Coordinator's.
 
 ## From submission to evidence
 
@@ -143,6 +140,7 @@ covers only that Check; the operator decides acceptance beyond it, and a result
 without a Verdict stays unverified.
 
 An Artifact is immutable and attributable to its producer and exact inputs;
+raw text can be removed by the operator's rule, and its record then stays and says so;
 its ID does not grant access. A Verdict binds the exact subject, criteria,
 Check or Verifier version, evidence and relevant execution environment. Missing evidence or a
 changed subject invalidates a pass. An approval binds separately to its
@@ -169,54 +167,17 @@ Work does not prove its entire Intent.
   which policy and whether it was a human confirmation or standing
   delegation. Enforce credentials, data locality and egress outside
   untrusted Workers and candidate code; a worktree is not a sandbox.
-- **Development phase.** Workers and Checks run without a sandbox, with the
-  operator's own access, only in approved workspaces that hold nothing sensitive
-  ([Profile](component-boundaries.md#profile-and-the-development-phase)). A
-  successful build does not qualify isolation, which is proven before sensitive
-  Work.
 
 ## Stack and reuse
 
 System builds on DSH, Cordis and the official MCP SDK, and reuses an existing
 tool before writing its own ([ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md)).
-The workspace pins [DSH 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)
-(a pre-release), [`@deepseek-ai/cordis` 4.2.1](https://www.npmjs.com/package/@deepseek-ai/cordis?activeTab=versions)
-and the [MCP TypeScript server SDK 2.6.0](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/packages/server/CHANGELOG.md#260);
-the catalog in `pnpm-workspace.yaml` is where a version is chosen.
+The [package index](../../packages/README.md#built-on) says what each package is built on
+and what System adds; the catalog in `pnpm-workspace.yaml` is where a version is chosen.
 [RES-0010](../research/RES-0010-dsh-0-3-stack-qualification.md) records what was
-qualified: they resolve together and boot an empty Host with no local patch. It
-does not qualify a Host that carries Work. A clean patch application does not
-show that a patch is still needed or that its fix works.
-
-The MCP SDK implements the client protocol, not the Host's deployment model.
-A working stdio session does not prove that sockets, background services or
-durable recovery are supported in that environment. See
-[execution and portability](../operations/execution-and-portability.md) for
-qualification.
-
-| Need | Reused | What System builds or owns at that boundary |
-| --- | --- | --- |
-| Composition, plugin lifecycle, Profile | Cordis and DSH app boot | The choice of Plugins in the Host's Profile; loading one grants no authority. |
-| Durable storage | DSH storage on SQLite | The Work ledger, its transitions and receipts. |
-| Starting and supervising processes | DSH subprocess | Attempt records, retries and reattachment. |
-| Isolation of execution | DSH local Sandbox (the `sandbox` row) when qualified; off in the Development phase ([ADR-0009](../decisions/ADR-0009-development-phase.md)) | Prove isolation of the Worker and candidate Check before sensitive Work. |
-| Credentials | DSH credentials | Which Account a Worker may use; credentials are never Artifacts. |
-| Attachments, atomic writes, output retention, command line | DSH helper packages | Only the wiring. |
-| Config schema | schemastery, zod | The schemas of Tasks, Workflows and client operations. |
-| Client boundary | Official MCP SDK | The client operations, their receipts and the Approval path. |
-| Workers | Claude Code, and Codex since its adapter carried one Work end to end. Website Workers for Gemini, ChatGPT, DeepSeek, Kimi and Muse: the [Profile](../../packages/host/cordis.yml) names a [row](../../packages/website/README.md) for each, with no Worker without a listed Account. Antigravity requires separate qualification; a browser transport comes later ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md)). | Runtime adapters and the choice of Worker for each step. |
-| Clients | Claude Code for the first slice; Claude Projects as a target client | Nothing: a Coordinator uses a client to coordinate, the Host owns Work. |
-| Repository work | git worktrees, GitHub pull requests | Exact capture of a change and its merge after the Check. |
-| Schedule calendar expressions | `systemd-analyze calendar` | The Host waits for the next elapse, submits the next Question, catches up once and retries a failed Question once. |
-| Toolchain | Node.js, pnpm, TypeScript | Nothing. |
-
-System itself builds only:
-
-- the Work ledger and controller;
-- Artifact identity and provenance;
-- the binding of a Verdict to its exact subject;
-- Approvals;
-- recovery.
+qualified, which does not include a Host that carries Work, and
+[execution and portability](../operations/execution-and-portability.md) what each
+environment must prove.
 
 See [Component Boundaries](component-boundaries.md) and the [ADRs](../decisions/README.md)
 for ownership, accepted decisions, open proposals and qualification evidence.

@@ -52,10 +52,10 @@ const RULE = 'the merge rule'
 
 /** The files the operator is asked about whenever they change, by what they hold. */
 const FILES: [string, RegExp][] = [
-  [CHECK, /^(?:\.github\/|scripts\/|packages\/verification\/(?:src\/(?:checks|contain)\.ts|package\.json)$|packages\/work\/(?:src\/processes\.ts|workflows\/development\.yml)$|packages\/git\/src\/|package\.json$|tsconfig\.json$|\.nvmrc$)/],
+  [CHECK, /^(?:\.github\/|scripts\/|packages\/verification\/(?:src\/(?:checks|contain|remote)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:macos|processes)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/|package\.json$|tsconfig\.json$|\.nvmrc$)/],
   [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex)\.ts|website\/src\/(?:row|secrets|providers\/[^/]+\/(?:http|index))\.ts|work\/src\/accounts\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts)$/],
   [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$)/],
-  [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/work\/workflows\/review\.yml$)/],
+  [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/ui\/(?:src|bin)\/approve\.ts$|packages\/work\/workflows\/review\.yml$)/],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
 ]
 
@@ -65,20 +65,20 @@ const PARTS: [string, string, string[]][] = [
   [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance']],
   // What records a Verdict and the logins that may not review, reads them back from the store, and decides what a failed Check blocks.
   [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold', 'dropped', 'nextMoves', 'nextMove']],
-  [LOGINS, 'packages/runtime/src/index.ts', ['spawn', 'KEEP', 'workerEnv']],
+  [LOGINS, 'packages/runtime/src/index.ts', ['hostHome', 'accountDirectory', 'known', 'loginPaths', 'openLogin', 'loginValues', 'spawn', 'KEEP', 'workerEnv']],
   // Where the cookie of the Account is sent.
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   [LOGINS, 'packages/work/src/publish.ts', ['publicationGuard']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
   // With the refusal to push, what the sandbox of a Worker hides and lets it write.
-  [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL', 'hostHomes', 'SOCKET_DIRECTORIES', 'within', 'resolved', 'resolveWritable', 'listeningDirectories']],
+  [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL', 'seatbelt', 'hostHomes', 'SOCKET_DIRECTORIES', 'within', 'resolved', 'resolveWritable', 'listeningDirectories']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '4. Move `main`, update the Host']],
   [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
   [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
-  [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'From a Work to `dev`', 'Ask for a review']],
-  [RULE, 'packages/mcp/skills/system/SKILL.md', ['5. Prove the result', '7. When to ask the operator']],
+  [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
+  [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   // What keeps a login that wrote the change from reviewing it.
   [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'admitReview']],
 ]

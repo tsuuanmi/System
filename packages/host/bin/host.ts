@@ -7,7 +7,7 @@
  * home and switches the Host to it, and `backup` copies what the Host knows out of the home. `scratch` serves like
  * `serve`, on a temporary home and repository it removes when it stops.
  */
-import { mkdirSync, realpathSync } from 'node:fs'
+import { realpathSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -18,6 +18,7 @@ import { namespaceRemedy, probeNamespace } from '@system/work/processes'
 import { keepAwake } from '../src/awake.ts'
 import { backupHome, BackupFailed } from '../src/backup.ts'
 import { handlers } from '../src/handlers.ts'
+import { openHome } from '../src/home.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
 import { acquireLock, LockHeld } from '../src/lock.ts'
 import { handlersFor } from '../src/machines.ts'
@@ -40,7 +41,7 @@ const USAGE = `usage: host check    boot the Profile, print the state of every r
                      at most <n> Works, and remove both when stopped
 `
 const PROFILE = resolve(import.meta.dirname, '..', 'cordis.yml')
-/** A Host that cannot finish stopping in this long exits anyway; the Attempt it leaves is marked lost at the next boot. */
+/** A Host that cannot finish stopping in this long exits anyway; the Attempt it leaves is marked lost by the next Host that serves. */
 const STOP_LIMIT_MS = 10_000
 
 /** The directory the code runs from, symlinks resolved: a checkout, or `<home>/releases/<commit>`. */
@@ -67,7 +68,7 @@ const copying = (() => {
     return values.to === '' || !/^[1-9]\d*$/.test(values.keep) ? undefined : { ...(values.to === undefined ? {} : { to: values.to }), keep: Number(values.keep) }
   } catch { return undefined }
 })()
-const shaped = command === 'backup' ? copying !== undefined : command === 'scratch' ? trial !== undefined : command === 'update' ? args.length === 1 || (args.length === 3 && to !== undefined) : args.length === 1
+const shaped = command === 'backup' ? copying !== undefined : command === 'scratch' ? trial !== undefined : command === 'update' ? args.length === 1 || (args.length === 3 && Boolean(to)) : args.length === 1
 if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit' && command !== 'update' && command !== 'scratch' && command !== 'backup')) {
   process.stderr.write(USAGE)
   process.exit(2)
@@ -87,11 +88,21 @@ if (command === 'unit') {
   process.stdout.write(process.platform === 'darwin' ? plistText({ ...input, user: userInfo().username, logs: join(canonical, 'logs') }) : unitText(input))
   process.exit(0)
 }
-if (command === 'update') {
-  const target = hostHome()
-  mkdirSync(target, { recursive: true, mode: 0o700 })
+/** The real path of the Host home, closed to other users, or the end of this process with the reason. */
+function closedHome(): string {
+  const say = (line: string) => process.stderr.write(`host: ${line}\n`)
   try {
-    process.stdout.write(`${JSON.stringify(await update({ home: realpathSync(target), root: ROOT, ...(to ? { to } : {}) }))}\n`)
+    return openHome(hostHome(), say)
+  } catch (error) {
+    say((error as Error).message)
+    process.exit(1)
+  }
+}
+
+if (command === 'update') {
+  const target = closedHome()
+  try {
+    process.stdout.write(`${JSON.stringify(await update({ home: target, root: ROOT, ...(to ? { to } : {}) }))}\n`)
     process.exit(0)
   } catch (error) {
     if (error instanceof LockHeld) {
@@ -143,9 +154,12 @@ if (trial) {
 
 // Never DSH's default home, which another DSH installation may own.
 const home = hostHome()
-mkdirSync(home, { recursive: true, mode: 0o700 })
+closedHome()
 // DSH's plugins place their files through DSH_HOME. One inherited from the environment is never the Host home.
 process.env.DSH_HOME = home
+// The loader of DSH's native modules then loads each from the release itself, not from a copy in the temporary directory.
+// A Worker and a Check are given a list of variables that does not have this one, and only that loader reads it.
+process.env.NARB_DISABLE_NATIVE_CACHE = '1'
 
 // One Host per home: a second boot would open the same store and take a running Attempt for a lost one.
 const lock = await acquireLock(home, 'Host').catch((error: unknown) => {

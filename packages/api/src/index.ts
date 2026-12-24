@@ -14,8 +14,10 @@ const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not a slug')
 /** A bound of a period: a date alone (the start of that day in UTC), or a date and a time that ends with `Z` or an offset. */
 const time = z
   .string()
-  .refine((value) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/.test(value), 'not a time: write a date alone (2026-12-01, UTC) or a time with its zone, ending with Z or an offset (2026-12-01T08:30:00+07:00)')
-  .refine((value) => !Number.isNaN(Date.parse(value)), 'not a time')
+  .refine((value) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/.test(value), { error: 'not a time: write a date alone (2026-12-01, UTC) or a time with its zone, ending with Z or an offset (2026-12-01T08:30:00+07:00)', abort: true })
+  .refine((value) => !Number.isNaN(Date.parse(value)), { error: 'not a time', abort: true })
+  // `Date.parse` reads 30 February as 2 March.
+  .refine((value) => new Date(value.slice(0, 10)).toISOString().startsWith(value.slice(0, 10)), 'not a time: its month does not have that day')
 
 /** An exact state of a repository. `parent` is the commit a captured change was made on. */
 export const gitTree = z.object({ repository: z.string(), commit: sha, tree: sha, parent: sha.optional() }).strict()
@@ -286,6 +288,8 @@ const place = (more: string) => ({
 const onePlace = ({ before, after }: { before?: string | undefined; after?: string | undefined }) => before === undefined || after === undefined
 const twoPlaces = { path: ['after'], error: 'give before or after, not both' }
 const project = projectName.describe('The Project: the name of its directory under projects/ in the Host home.')
+/** Where a result went: into the findings, into a repository by a change, or nowhere because nothing in it is of use. */
+const handledTo = z.enum(['findings', 'repository', 'dropped'])
 /** What `research.list` and `research.show` both say of a result. */
 const researchFields = {
   work: id,
@@ -299,10 +303,92 @@ const researchFields = {
   /** The Workers whose reports the result was written from. */
   answeredBy: z.array(z.string()),
   conclusion: z.string().optional(),
-  /** Whether the reports found the evidence the Task asked for, as the synthesis states it. */
+  /** Whether what the Task's `decides` names has to change, as the first line of the synthesis states it. */
+  outcome: z.enum(['change needed', 'no change needed', 'cannot tell']).optional(),
+  /** How many of the points of the Task's `evidence` were found, and the name of each other one. */
+  points: z.object({ found: count, asked: count, missing: z.array(z.string()) }).strict().optional(),
+  /** In place of these two, of a result of `research` up to version 10: whether the evidence was found. */
   evidence: z.enum(['found', 'partly found', 'not found']).optional(),
   reason: z.string().optional(),
+  /** What became of the result, as `research.change` recorded it. */
+  handled: z.object({ at: z.string(), to: handledTo, note: z.string().optional() }).strict().optional(),
+  /** It succeeded, has no such mark, and ended longer ago than the `overdueDays` of the `research` row. */
+  overdue: z.literal(true).optional(),
 }
+const workId = z.string().regex(/^w-[0-9a-f]{16}$/, 'not a Work ID')
+const findingId = z.string().regex(/^[a-z0-9-]+\/F[1-9][0-9]*$/, 'a finding ID is <topic>/F<number>')
+/** One finding of a Topic, as a sort of its results wrote it: a statement, not a fact. */
+export const researchFinding = z.object({
+  id: findingId,
+  finding: line,
+  state: z.enum(['new', 'waiting', 'propose', 'doing', 'done', 'closed']),
+  /** Why it is in this state. */
+  reason: z.string(),
+  /** Where the code or a document shows it. */
+  passage: z.string(),
+  /** The smallest change that closes it, and how one sees that it did. */
+  change: z.string(),
+  done: z.string(),
+  /** The event it waits for. */
+  admits: z.string(),
+  /** The Works whose results named it. */
+  seen: z.array(workId),
+  /** The day of its last change. */
+  changed: z.iso.date(),
+  /** Closed because its time ran out, not because it was settled. */
+  aged: z.boolean().optional(),
+  /** The Work or the person that judged it last. */
+  by: z.string().optional(),
+  /** What carries it out. */
+  work: z.string().optional(),
+  pr: z.int32().positive().optional(),
+  source: z.string().optional(),
+}).strict()
+/** One claim that several findings support together, with its next step. */
+export const researchInsight = z.object({
+  id: z.string().regex(/^I[1-9][0-9]*$/, 'an insight ID is I<number>'),
+  claim: line,
+  kind: z.enum(['act', 'check', 'decide', 'drop']),
+  step: z.string(),
+  /** Where a check looks. */
+  where: z.enum(['code', 'records']),
+  /** What is done differently if it holds, and how one sees that the step worked. */
+  changes: z.string(),
+  done: z.string(),
+  size: z.string(),
+  sure: z.string(),
+  gaps: z.array(findingId).min(1),
+  by: z.string(),
+  since: z.iso.date(),
+  /** Its place in the order in which they are to be looked at; those without one come last. */
+  rank: z.int32().positive().optional(),
+  /** Absent while nobody took it up. */
+  state: z.enum(['doing', 'done', 'closed']).optional(),
+  why: z.string().optional(),
+  /** What a look at it showed, and the Work that is looking now. */
+  found: z.string().optional(),
+  check: workId.optional(),
+}).strict()
+/** An entry as a write gives it: the fields that change, `null` for one to take away, everything for a new entry. */
+const entryOf = <T extends z.ZodRawShape>(entry: z.ZodObject<T>) => z.record(z.string(), z.unknown()).describe(`Fields: ${Object.keys(entry.shape).join(', ')}.`)
+/** What cleaning removes or would remove, by rule. */
+const cleaning = z.object({
+  /** Whether the settings of the Host let `research.clean` remove anything. */
+  allowed: z.boolean(),
+  /** True when the bytes were removed; false when this only says what would be. */
+  removed: z.boolean(),
+  rules: z.array(z.object({
+    rule: z.string(), days: z.number().nonnegative(), artifacts: count, works: count, bytes: count,
+    /** The Work of the rule that ended first. */
+    oldest: id.optional(),
+  }).strict()),
+  /** Ended Works whose pull request is open, or could not be read, and of which nothing is removed for that. */
+  waiting: count,
+  /** Set after a removal that reached its limit or its time: about how many Artifacts are left for the next. It can count one of an earlier removal that this call ended. */
+  left: count.optional(),
+  /** The Artifacts that could not be removed, with the first error. The next removal tries them again. */
+  failed: z.object({ artifacts: count, error: z.string() }).strict().optional(),
+}).strict()
 const todoResult = z.object({
   /** The file that was changed. */
   path: z.string(),
@@ -505,20 +591,21 @@ export const operations = {
       .strict(),
     result: z
       .object({
-        works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
+        works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), reviews: z.object({ number: count, url: z.string() }).strict().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
         /** Set when there are more Works: what to pass as `after`. */
         next: id.optional(),
       })
       .strict(),
   }),
   'research.list': operation({
-    summary: 'List the results of research Works, newest first, by Project, topic, time, status or words, each with its conclusion, whether the evidence was found, and how many findings and checked quotations it has. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
+    summary: 'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many findings and checked quotations it has. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
     read: true,
     params: z
       .object({
         project: projectName.optional().describe('Only the results of this Project.'),
         topic: id.optional().describe('Only the results of this Schedule or Topic, as the list names it.'),
         status: workStatus.optional().describe('Only Works with this status; without it running and failed ones are listed too.'),
+        handled: z.enum(['yes', 'no', 'overdue']).optional().describe('yes: only results marked as handled. no: only those that succeeded and are not marked. overdue: of these, the ones that have waited too long.'),
         since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'),
         until: time.optional().describe('Include Works admitted before this time, written as since is.'),
         text: z.string().trim().min(1).optional().describe('Only results whose title or final text holds these words, whatever their case.'),
@@ -528,7 +615,7 @@ export const operations = {
       .strict(),
     result: z
       .object({
-        /** `conclusion` is cut to 400 characters here. */
+        /** `conclusion` is cut to 400 characters here, and so are the missing points together. */
         results: z.array(z.object({ ...researchFields, findings: count, citations: z.object({ found: count, total: count }).strict() }).strict()),
         /** Set when there are more results: what to pass as `after`. */
         next: id.optional(),
@@ -536,7 +623,7 @@ export const operations = {
       .strict(),
   }),
   'research.show': operation({
-    summary: 'See one research result field by field: the question and what it decides, the conclusion, the findings, and every quotation with its source and whether the citation check found it there. The findings are proposals of a Worker, not facts.',
+    summary: 'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the findings, and every quotation with its source and whether the citation check found it there. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. The findings are proposals of a Worker, not facts.',
     read: true,
     params: z.object({ work: id.describe('The Work ID, as research.list gives it.') }).strict(),
     result: z
@@ -553,6 +640,67 @@ export const operations = {
         result: id.optional(),
       })
       .strict(),
+  }),
+  'research.change': operation({
+    summary: 'Mark research results as handled, once what they say was read and used or set aside. The mark says where it went; the time a website report is kept starts at it. A later mark replaces it.',
+    read: false,
+    params: z.object({
+      works: z.array(id).min(1).describe('The Work IDs, as research.list gives them. On the command line, with commas between them.'),
+      handled: z.enum([...handledTo.options, 'no']).describe('findings: its findings are in the list of the Topic. repository: a change to a repository came of it. dropped: nothing in it is of use. no: take the mark away.'),
+      note: z.string().trim().min(1).optional().describe('One line on what was done with it, such as the pull request.'),
+    }).strict(),
+    result: z.object({ changed: z.array(id) }).strict(),
+  }),
+  'research.findings': operation({
+    summary: 'List the findings that the results of research were sorted into, by Topic and number, each with its state and reason, the passage it is about, the smallest change and the results that named it. A finding is a proposal, not a fact.',
+    read: true,
+    params: z.object({
+      project: projectName.describe('The Project the findings are about.'),
+      topic: slug.optional().describe('Only the findings of this Topic.'),
+      state: researchFinding.shape.state.optional().describe('Only findings in this state.'),
+      text: z.string().trim().min(1).optional().describe('Only findings that hold these words in any field, whatever their case.'),
+      after: findingId.optional().describe('The next of the answer before: list the findings that follow it.'),
+      limit: z.number().int().min(1).max(100).default(50).describe('The most findings to give.'),
+    }).strict(),
+    result: z.object({ findings: z.array(researchFinding), next: findingId.optional() }).strict(),
+  }),
+  'research.insights': operation({
+    summary: 'List the insights of a Project: each one claim that several findings support together, with its one next step, by rank and then by number. Without state it lists those that are not done or closed.',
+    read: true,
+    params: z.object({
+      project: projectName.describe('The Project the insights are about.'),
+      state: z.enum(['open', 'doing', 'done', 'closed', 'all']).default('open').describe('open: not done and not closed.'),
+    }).strict(),
+    result: z.object({ insights: z.array(researchInsight) }).strict(),
+  }),
+  'research.record': operation({
+    summary: 'Write findings and insights of a Project. An entry with a known id changes only the fields it gives, and null takes an optional one away. One with a new id must be whole; a finding without an id gives its topic instead and gets the next number, an insight without one gets the next too. Every entry is checked before one is written, and all are written or none.',
+    read: false,
+    params: z.object({
+      project: projectName.describe('The Project the entries are about.'),
+      entries: z.object({
+        findings: z.array(entryOf(researchFinding)).max(200).optional(),
+        insights: z.array(entryOf(researchInsight)).max(200).optional(),
+        handled: z.array(id).max(200).optional(),
+      }).strict().describe('The findings and insights to write, and in handled the Work IDs of the results they were sorted from, marked as research.change does with findings.'),
+    }).strict(),
+    /** The IDs, in the order the entries were given. */
+    result: z.object({ findings: z.array(findingId), insights: z.array(z.string()) }).strict(),
+  }),
+  'research.cleanable': operation({
+    summary: 'Say what research.clean would remove now, by rule, and remove nothing. Only raw text is ever named: the logs and prompts of Attempts, and the separate reports of websites once their result was handled. Works that run or have an open pull request are left out.',
+    read: true,
+    params: z.object({}).strict(),
+    result: cleaning,
+  }),
+  'research.clean': operation({
+    summary: 'Remove the raw text that research.cleanable names. Without delete it removes nothing and gives the same answer. The removal cannot be undone, and is refused until the settings of the Host allow it. Tasks, final results with their quotations, findings, reviews, Check outputs and Work records are never removed.',
+    read: false,
+    params: z.object({
+      delete: z.boolean().default(false).describe('true to remove for good what the answer names; only when the operator asked for it.'),
+      limit: z.number().int().min(1).max(5000).default(1000).describe('The most Artifacts to remove in one call, beside those that an earlier removal left unfinished. A call also stops after about 15 seconds: call again while the answer has left.'),
+    }).strict(),
+    result: cleaning,
   }),
   'work.report': operation({
     summary:
@@ -594,7 +742,7 @@ export const operations = {
         pullRequests: z
           .object({
             recorded: count, open: count, merged: count, closed: count, mergedWithoutRepair: count, repairWorks: count, repairsPerPullRequest: z.number().nonnegative(),
-            /** Pull requests whose state the git host could not give, with the Work that opened each and why. They are in no count of a state. */
+            /** Pull requests whose state the git host could not give, with the Work that opened each and why. They are in no count of a state. A long list is cut, and the reason of its last entry ends with how many are left out. */
             unknown: z.array(z.object({ work: id, url: z.string().optional(), reason: z.string() }).strict()),
           })
           .strict(),

@@ -10,7 +10,7 @@ import { git } from '@system/git'
 import { countingWindows, destinationRepository, failureClass, openPullRequests, pullRequestStates, type Facts, type PullRequestState, type WorkService } from '@system/work'
 import type { Readiness } from './index.ts'
 import { inRelease } from './release.ts'
-import { linker, nameOf, readList, runs, stateOf, type Item, type Linked, type Lookup, type Stated } from './todo.ts'
+import { linkerOf, nameOf, readList, runs, stateOf, type Item, type Linked, type Lookup, type Stated } from './todo.ts'
 
 type Status = Result<'status'>
 type Work = Facts['works'][number]
@@ -275,7 +275,7 @@ const wantedOf = (pulls: Linked['pulls']) => {
 export async function itemState(facts: Facts, project: string, item: Item): Promise<Pick<Stated, 'state' | 'because'>> {
   const destinations = await destinationsOf(facts.projects.filter(({ name }) => name === project))
   const repository = repositoryOf(destinations, project)
-  const linked = linker(project, oldestFirst(facts))(item, repository)
+  const linked = linkerOf(oldestFirst(facts))(item, project, repository)
   const { lookup } = await gitHostOf(linked.pulls.length === 0 ? new Map() : destinations, wantedOf(linked.pulls))
   const { state, because } = stateOf(item, linked, repository, lookup)
   return { state, because }
@@ -313,12 +313,12 @@ function fill(queues: Queue[], room: number): void {
 async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promise<Pick<Status, 'pullRequests' | 'todo'> & { fill: (room: number) => void }> {
   const destinations = await destinationsOf(facts.projects)
   const works = oldestFirst(facts)
+  const linkedTo = linkerOf(works)
   const { names, unknown } = projectsOf(home, facts.projects, 'TODO.yml')
   const lists = names.map((project) => {
     const read = readList(home, project)
     const repository = repositoryOf(destinations, project)
-    const link = linker(project, works)
-    return { project, repository, ...('items' in read ? { items: read.items.map((item) => ({ item, linked: link(item, repository) })) } : read) }
+    return { project, repository, ...('items' in read ? { items: read.items.map((item) => ({ item, linked: linkedTo(item, project, repository) })) } : read) }
   })
   const linked = lists.flatMap((one) => ('items' in one ? one.items.map((item) => item.linked) : []))
   const [host, contains] = await Promise.all([gitHostOf(destinations, wantedOf(linked.flatMap(({ pulls }) => pulls))), containedBy(root, linked)])
@@ -380,8 +380,8 @@ export async function todoList({ home, root, work }: Pick<Sources, 'home' | 'roo
   const destination = destinations.get(project)
   /** False where `repository` is a text in place of one. */
   const named = destination !== undefined && destination.unknown === undefined
-  const link = linker(project, oldestFirst(facts))
-  const linked = page.map((item) => ({ item, linked: link(item, repository) }))
+  const linkedTo = linkerOf(oldestFirst(facts))
+  const linked = page.map((item) => ({ item, linked: linkedTo(item, project, repository) }))
   const all = linked.map((one) => one.linked)
   const [host, contains] = await Promise.all([gitHostOf(destinations, wantedOf(all.flatMap(({ pulls }) => pulls)), false), containedBy(root, all)])
 

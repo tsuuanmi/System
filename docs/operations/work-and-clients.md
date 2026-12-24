@@ -12,6 +12,27 @@ Claude Projects or another MCP client may organize conversations and handoffs.
 System owns the durable Work. A new thread should need the repository and Work
 ID, not a transcript or the previous operator's credentials.
 
+## Can System take it?
+
+- **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
+  as a cloud session, cannot call it. If the tools are missing, try `system host status`. If a call says
+  `not connected`, tell the operator and stop; a Host that was just started can say so for a minute or longer, so
+  ask again first.
+- **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` without a
+  `project` need no approval. `development`, `investigate` and `engineering` run only in a repository the operator
+  listed on the Host, a `review` reads only a Work of one, and `project`, which a Schedule always gives, names one. To
+  register one, follow [Add a Project](setup.md#add-a-project): you prepare the row and try it; the operator approves
+  it and the restart. To take one off: [Remove a Project](setup.md#remove-a-project). In
+  a sandbox or not (`status`, `host.sandbox`), an approved repository holds no sensitive data
+  ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does, do
+  not ask for its approval: do this repository's work without System.
+- **The Check passes before the first Task.** For a repository's first `development` Task, first run the block
+  of [Add a Project](setup.md#add-a-project), step
+  "Prove the Check", and repair what it reports: a red Check found on a Worker's result reads as the Worker's
+  fault. It runs the repository's code with the operator's access.
+- **The work is committed.** A Worker starts from a commit (`ref`, by default `HEAD` of the repository path
+  you give), so it sees nothing uncommitted.
+
 ## Write a Task
 
 A Task is met when its Worker reports every acceptance criterion `met` with
@@ -23,13 +44,23 @@ pull request lists; the Host adds a Work suffix according to its
 [branch rule](../../packages/work/README.md#branch-names). Omit it on a repair,
 which inherits the original Work's branch.
 
+The Worker does not see the Coordinator's conversation. It has the Task, the Project's Memory and, for
+`development`, `investigate`, `engineering` and `review`, a checkout. Write down what you know that it needs. A Task
+that comes from the operator's own words goes through the skill
+[`intent`](../../packages/mcp/skills/intent/SKILL.md) first: what to look up, what little to ask, and how to compare
+the Task with what they said.
+
+- **One whole Task.** Split work only for a reason, such as parts that are independent.
+- **Scope.** `goal` says what must be true and why; `constraints` say what must stay as it is and what is out
+  of scope.
 - **Every criterion is one the Worker can show by itself, with what it is
   given.** Its evidence is something a reader can open: a test, a file and line,
   a command and what it printed. What only the Host or the Coordinator can
   establish is not a criterion: the Check Verdict (the Host runs the Check on the
-  exact candidate, and only that run is a Verdict), how long the whole Check
-  takes, a run against the real git host or a real agent CLI. A review checks
-  those. A Worker that cannot show a criterion reports it `blocked`, and the Work
+  exact candidate, and only that run is a Verdict), a merge, a deployment, how
+  long the whole Check takes, a run against the real git host or a real agent CLI. The Coordinator proves a
+  merge and a deployment after the merge; a review checks the others. A Worker that cannot show a criterion
+  reports it `blocked`, and the Work
   fails although the work may be done.
 - **A criterion about behaviour names its entry point, the action and the
   observed result.** The entry point is what a user calls: a command, an MCP tool
@@ -48,12 +79,52 @@ which inherits the original Work's branch.
 - **A criterion asks for one thing.** A criterion that holds two requirements is
   reported `met` or not as a whole, and the report does not say which half
   failed.
+- **In a Task file, quote a text with ` #` in it, or write it as a block with `|`.**
+  In YAML a space and `#` begin a comment, so of `goal: The report of PR #252 is wrong`
+  only "The report of PR" is the value. The command line
+  [refuses such a value](../../packages/cli/README.md#use) and names the field.
+  MCP takes the Task as an object, where `#` is a character like any other.
 - **A Task holds nothing that may not be published.** The Task is published with
   the pull request; what that rules out is in
   [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#the-pull-request).
 - **A repair Task says what the review found and how it was seen:** the command,
   the input, what came back. The Worker can then see it again before changing
   anything.
+
+```yaml
+title: The export command writes CSV
+goal: A user can open an export in a spreadsheet. Today the command writes only JSON.
+context: The command is src/export.ts and its tests are tests/export.test.ts.
+constraints:
+  - JSON stays the default output.
+  - The import command is out of scope.
+acceptance:
+  - id: csv-output
+    requirement: "`app export --format csv` prints the records as CSV; a test runs the command."
+  - id: unknown-format
+    requirement: "`app export --format xml` prints the formats it accepts; a test runs the command."
+```
+
+### The fields of each Workflow
+
+| Workflow | Required fields | Optional fields | Submit with |
+| --- | --- | --- | --- |
+| `development` | `title`, `goal`, `acceptance` | `context`, `constraints`, `branch`, `repairs` | `repository`, maybe `ref` |
+| `investigate` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` | `repository`, maybe `ref` |
+| `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | `project` required with `round`, otherwise optional |
+| `attest` | `title`, `report` | `decides`, `context`, `constraints` | maybe `project` |
+| `sort` | `title`, `goal`, `known`, `results` | `context`, `constraints` | maybe `project` |
+| `brainstorm` | `title`, `goal` | `context`, `constraints` | maybe `project` |
+| `engineering` | `title`, `case`, `since`, `until` | `context` | `repository`, maybe `ref` |
+| `review` | `title`, `reviews` (a Work ID) | `context` | neither `repository` nor `ref` |
+
+`decides` is what the answer would change; `evidence` is what counts as an answer and what does not.
+`sort` merges `results` into findings against `known` (one a line with ID and state) and reads no repository;
+`goal` says how to sort and the exact form of the answer.
+`round` is a pull request number; it needs a `project` whose workspace has a pull request destination.
+When the Work succeeds, the Host posts its result on that pull request, which may be public.
+`engineering` fits the question whether a running system keeps the limits of a case, from `since` to `until`.
+Its `case` is the ID of `cases/<id>.yml`, or the path of the file, `<directories>/cases/<id>.yml`.
 
 ## Submit once
 
@@ -66,6 +137,17 @@ which inherits the original Work's branch.
    is feedback, not the recorded Verdict.
 3. Keep the Work ID and admission receipt. If the call drops before the response,
    resolve the original request or look up the existing Work before resubmitting.
+
+Call `work_submit` with the `key` `<item id>/<n>`, the item of
+[`TODO.yml`](coordinator-notes.md#the-list-of-the-work) and the next number not yet used for it
+(`status/1`), so that the item moves by itself, and keep the Work ID in `HANDOFF.md`. A repair or a review of a Work
+of the item needs no such key; a Work without a `repository` needs the `project` too. A full Host is no reason to do
+the work by hand, a web search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
+`running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
+the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
+it back. The list of `work_list` comes [in pages](../../packages/api/README.md#lists-in-pages). A `work_submit`
+answered too late says in its error how to get the ID. The Host itself reopens a step it interrupted, once
+([work](../../packages/work/README.md)).
 
 ### After a late answer
 
@@ -107,6 +189,8 @@ usage stays 2. A shell or client may run the command in the background and handl
 its completion.
 
 A call the Host answers too late (`not_answering`) is sent again until the limit.
+Each call has what is left of the limit and 2 seconds more, at most 30 seconds, so a
+Host that does not answer ends the wait about 2 seconds after its limit at the latest.
 If no call was answered by then, the command exits 1 with `not_answering`;
 otherwise it gives the last answer. No Host, or a Host that stops while the
 command waits, ends it with exit 3. The Work goes on when the Host is back: run
@@ -129,9 +213,26 @@ opened on the web. Use `investigate` to ask the project's own sources: files in 
 repository at a pinned commit. Both take a Task with required `title` (one line),
 `goal` (the question as text), `decides` (text: what the answer would change) and
 `evidence` (text: what counts as an answer, and what does not), with optional
-`context` (text) and `constraints` (a list). When to ask at all, and what each
-state of a citation check asks of the reader, is in the
+`context` (text) and `constraints` (a list). When to ask at all is in the
 [skill `system`](../../packages/mcp/skills/system/SKILL.md#look-something-up).
+A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets.
+What must stay on the machine is read on the machine, and the question is asked in general terms.
+
+To ask with a `research` or `investigate` Work, in order:
+
+1. Look for an earlier result: the notes, the project's documents, `research_list` with words of the question in
+   `text`, then `research_show`. A Host without them: `work_list`.
+2. Ask one question a Work: with several, the check does not reach the later ones once its limits are used up.
+3. Say in the Task what the answer decides, what counts as evidence, and "at most 15 quotations, those that carry
+   the decision", or about that many.
+4. Go on with other work while it runs.
+5. Submit a second Work only for a gap you can name.
+6. Record the Work ID, the question and the conclusion in the project's notes, or in its research documents when the
+   conclusion lasts.
+7. Mark the result of a `research` Work (an `investigate` one takes no mark) with `research_change`, in a session
+   that has it, once it was used or set aside, within two days;
+   `research_list` with `handled: overdue` names those that wait longer. Never call `research_clean` with `delete`
+   unless the operator asked for it.
 
 Keep a question small enough for the check to open all it quotes: it reads a
 limited number of quotations and addresses of each text
@@ -179,9 +280,15 @@ opened files by repository path and lines with verbatim passages, says what it d
 not find and changes nothing that lasts. No citation Verifier checks these passages.
 
 Read either kind's last text Artifact through `work.show`'s `result` and `artifact.read`.
-Both reports open with what the sources support for `decides`, then an `Evidence:`
-line (`found`, `partly found` or `not found`), and close with `Findings`: proposals
-resting on supporting passages, or that no change is suggested. No program reads these lines.
+Both are asked to say in the first line whether what `decides` names has to change: `Decision: change needed`,
+`Decision: no change needed` or `Decision: cannot tell`. Then come the support for it and a line such as
+`Evidence: 2 of 3 found; missing: the cost`, which counts the points that `evidence` asks for. They close with
+`Findings`: proposals resting on supporting passages, or that no change is suggested. A Worker states all of
+this; no program judges it. Name the points one by one in `evidence`, so that they can be counted.
+For `research`, `system research list` and `system research show --work <id>` give the first line as `outcome` and the
+count as `points`, and leave out one that they cannot read ([fields](../../packages/api/README.md#a-research-result)).
+`research` up to version 10 and `investigate` up to version 3 ask for no such first line, and for an `Evidence:` line that says
+`found`, `partly found` or `not found`; for `research` the two commands show that as `evidence`, and `show` adds `missing`.
 For research, the synthesis reads every report, named by the Account that wrote it, with its citation block and
 keeps the found passages of the claims it keeps by label; a deterministic `quotations` step writes each
 passage and its address in its place. The deterministic
@@ -212,6 +319,28 @@ under its Question and Work ID), and optionally `context` and `constraints`. It 
 [`findings.sort`](setup.md#let-an-account-sort-research-results), which can be a website Account: the Task, and with
 `--project` the Project's Memory, can go to outside websites, so put nothing private or sensitive in it. The result is
 the sorted text. It settles nothing that only the code can: the Worker is asked to mark such a finding as one to check, for `investigate`.
+
+### The states of a citation check
+
+A citation check reports each quotation as one of these:
+
+| State | Meaning | What to do |
+| --- | --- | --- |
+| `found` | The words are on the page. | Judge that the passage supports the claim, then use it with its link. |
+| `not opened`: `quotation limit`, `address limit` | The text had more than the check reads; the page was not tried. | Open the page yourself and look for the words, or mark the claim as unconfirmed. |
+| `not opened`: any reason but these and those of the next two rows, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
+| `not opened`: `words not in the text of the PDF` | The PDF was read, and its text lacks a passage: the PDF shows it otherwise, as in a table, or does not hold it. | Open the PDF and look for the words before you use the claim. |
+| `not opened`: `not public`, `credentials in address` | The address is not a public one, or holds a login. | Do not open it yourself either; mark the claim as unconfirmed. |
+| `not found` | The page opened without these words. | Drop only what rests on this quotation, not the report. |
+| without a source | No address to check. | The same. |
+
+A `research` succeeds whatever its last check finds, so read the check's block at the end of its result. An `attest`
+fails when a quotation is not found, and the output of its step `attest` keeps the text, without states: `reason`
+gives the counts and names only the first quotation not found: when it counts more as `not found` or `not opened`,
+every other quotation is unconfirmed until you open it. In a check's block, a quotation without a source is only
+counted, and a `not opened` line gives the address: find the words in the report by it. The unopened quotations of a
+`research` are in the blocks of its `reports-<n>.citations` steps, and can also be in the block of its final result.
+A finding copied into a document takes its link and its state along.
 
 ### Read results in a repository of your own
 
@@ -245,7 +374,8 @@ opens no pull request, commits nothing and never merges it: read it for its find
 
    ```yaml
    title: Does the system keep its limits
-   case: small   # for cases/small.yml; a case elsewhere by its path, such as packages/x/cases/small.yml
+   # For cases/small.yml; a case elsewhere by its path, such as packages/x/cases/small.yml.
+   case: small
    since: 2026-01-01T00:00:00Z
    until: 2026-01-08T00:00:00Z
    ```
@@ -277,11 +407,13 @@ Coordinator, for its subject alone.
 ## Record an operator's answer
 
 A Coordinator writes an operator's answer down when it is given, with the time (date,
-time and zone) and the operator's words as they were said.
+time and zone) and the operator's words as they were said. A merge approved on the
+dashboard is recorded by the command instead, without the operator's words.
 
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
 | A merge, also of a batch approved at once | A signed comment on each pull request the answer covers: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit of that pull request |
+| A merge approved on the dashboard, whose button is not there yet | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes after the merge. It starts `**Dashboard (approve command)**`, says "approved on the dashboard" with the time in UTC, and holds no login, name or words of the operator | The head commit of that pull request |
 | A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged. This line does not replace the comment on each pull request |
 | A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
 | Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
@@ -289,7 +421,9 @@ time and zone) and the operator's words as they were said.
 The files are a [project's notes](coordinator-notes.md), and each project has
 its own. A pull request may be public: quote in the comment only
 what answers the question and may be published. Rely only on a comment posted from
-the account the Coordinator posts with.
+the account the Coordinator posts with; the command posts with the account of `gh` on
+the Host's machine. When the command says that it merged and the comment failed, the
+merge stands without its record.
 
 A recorded answer holds for the next Coordinator for exactly its subject and no
 wider: a merge answer for that pull request at that head, a release answer for that
@@ -340,6 +474,41 @@ Work has failed.
    request's head, without the kept change, so its Task asks for the whole
    change and may name the kept commit to read.
 
+## Prove the result
+
+The Worker's report is its own statement, and a passing Check covers only what the Check runs. Neither is
+acceptance.
+
+1. **Read the diff** of `candidate` against each criterion, and open the evidence the report names. For a
+   text, open the sources that carry the decision: the citation check of `research` and `attest` looks for the
+   quoted words on the page and does not judge whether they support the claim; nothing checks the quotations
+   of `investigate`.
+2. **Ask for a [`review`](#ask-for-a-review) Work** when the Work has an open pull request. An Account that did not
+   write the change reads it, breaks code to try its tests, and posts one comment. Try a new test yourself only when no
+   review did. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
+   with the base before the merge. A later push needs a new review, unless it is only a merge of the base that git
+   made without a conflict and nobody edited. Once as many reviews, by as many Accounts, as the merge needs have
+   read the change
+   whole, the `context` of the next names the last head they all covered and the earlier findings: it reads what
+   changed since, not the whole again. A fault that the reviewer lists as older than the change and not made
+   worse by it is work of its own; when reviews differ on that, it is an important finding.
+3. **Repair the original Work that owns the pull request**, once for the findings of all reviews of the head: a
+   `development` Task with `repairs: <original work id>`
+   and the same `repository`, without `ref` or `branch`, even when the last change was itself a repair. Say
+   what is wrong and how you saw it. It adds a commit to the same pull request.
+   Without a pull request, submit a new Task: use the existing branch as `ref`; if the Check failed, use
+   `candidate.commit`; if only the Worker's Attempt kept a change, use its `change.commit`. If nothing was
+   kept, start from the original Work's `base.commit`.
+
+## After a failure
+
+Find the cause in the record before you submit again: `reason`, then the failed step's Attempt (its report and
+`log`), then the `stdout` and `stderr` of `check`. Then change what caused it. Without an explicit `key`,
+the same request returns the same Work only while its `ref` resolves to the same commit; a moved `HEAD` or
+branch starts a new Work. To retry the same request at the same commit after fixing an outside cause
+(such as an Account out of quota), give a new `key`: the item's next number. Read any
+[kept change](#read-a-failed-workers-change) before [continuing from it](#prove-the-result).
+
 ## From a Work to `dev`
 
 For a workspace with a [pull request destination](setup.md#add-a-project), the
@@ -353,10 +522,12 @@ reported; and under Check the Verdict, commit and minutes. Details holds the res
 folded: the other fields of the Task, the Worker's evidence for each criterion, and the
 record of the Work with the Check's command and output hashes, the Workflow, tier,
 base commit, and each Attempt's Worker and usage. A part with nothing in it is left out.
-A repair comment has the same order, with its Task's title first.
+A repair comment has the same order, with its Task's title first. Each Task field outside the
+table, and the Worker's summary, stands under a smaller heading of its own.
 
 Worker statements are inert fenced text: mentions, issue references and markup
-cannot act on GitHub. A Task field that could reach past its place is fenced too.
+cannot act on GitHub. A Task field that could reach past its place, or that holds a
+heading of its own, is fenced too.
 Only Worker statements have paths mapped to repository
 paths or redacted for other absolute paths; a path under the home or the temporary
 directory is redacted wherever it stands, and so is one in the title. Memory is excluded:
@@ -372,6 +543,8 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
    `system work publish --work <id>` (MCP: `work_publish`). No timer retries it.
    The Host finds an existing pull request before creating anything and never
    replaces a closed or merged one. Multiple matches or another base stop the try.
+   It retries a review's and a research round's comment too, and never publishes a
+   replay, or a `development` Work admitted without a destination.
 3. Review on the pull request with a comment review. The first line of a comment
    an agent writes names its role and model, such as `**Coordinator (model name)**`.
    Post proof of the tests: what ran for real, and each test deleted, skipped,
@@ -388,6 +561,11 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
    ready and squash-merges it. A yes does not lift the hold of a noted correction;
    the merge rule says when that hold ends. The Host never merges, deletes a remote branch,
    or edits or closes a pull request.
+
+   The operator's approval can also be carried out without a Coordinator, by the
+   [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved), for
+   which the dashboard has no button yet. A Coordinator does not run it: it merges
+   as above.
 
 A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft
@@ -458,7 +636,7 @@ every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of t
 that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
 asked for one list of the pull requests of each repository the period recorded one in, its 1000 newest. A pull request
 the list does not hold, and every one of a repository whose list cannot be read (`gh` missing or signed out, the git
-host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given. The report
+host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given; [a long list is cut](../../packages/api/README.md#the-unknown-pull-requests-of-the-report). The report
 itself is not stored; `weeks` is computed from the [quota readings](../../packages/work/README.md#quota-readings) the
 Host keeps.
 

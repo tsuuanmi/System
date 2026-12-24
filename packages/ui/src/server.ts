@@ -8,8 +8,9 @@ import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { join } from 'node:path'
 import { readNames, writeLabel } from './names.ts'
-import { read, readWorks, type Session } from './read.ts'
+import { read, type Session } from './read.ts'
 import type { View } from './view.ts'
+import { readWorks } from './read.ts'
 
 export interface Options {
   /** A new route to the Host, for one read. */

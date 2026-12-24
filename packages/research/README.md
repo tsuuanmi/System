@@ -1,0 +1,113 @@
+# research
+
+The `research` row keeps what each `research` Work and each scheduled `brainstorm` found, field by field, with the mark
+of what became of it, the findings and insights of each Project, and removes raw text that is no longer needed. It provides
+`ctx.research` to the Host, which answers the
+[`research` operations](../api/README.md#a-research-result) with it. It starts no Work.
+
+## What is here
+
+| File | What it is |
+| --- | --- |
+| `src/index.ts` | The row: its settings, its store and its operations. |
+| `src/results.ts` | Reads the fields off a Work's record, its Task and its final text. |
+| `src/findings.ts` | Lists and writes the findings and insights. |
+| `src/clean.ts` | Chooses the raw text that may go. |
+
+- **The store.** The storage domain `system_research` has tables for the results and
+  their marks, both by Work ID, for the findings and for the insights, and one that holds
+  a write of marks, findings and insights while it is under way.
+  `results` holds the fields of a Work that has ended, written the first time they are
+  asked for; the final text stays the evidence. Beside them stands
+  the number of the reader that wrote them, one for each form of the opening. When a form
+  is read differently, raise its number in `readerOf`, and those texts are read again.
+  `handled` holds the marks, which nothing else has.
+- **What is a result.** Each `research` Work, and each `brainstorm` Work that a Schedule
+  asked for. A brainstorm asked for by hand is not listed and cannot be marked.
+- **Handled.** A result is handled once its findings are in the list of the Topic, a
+  change to a repository came of it, or it was dropped. `research.change` records which.
+  One that succeeded and has no mark after `overdueDays` is overdue, and
+  `research.list` with `handled: overdue` names those.
+
+## Findings and insights
+
+A finding is one thing that results of a Topic say would change something; an insight is
+one claim that several findings support together, with its one next step. The row keeps
+and checks them. It does not sort results, judge a finding or start a Work: a Coordinator
+or a program of its own does, and writes what came of it with `research.record`.
+
+- **IDs.** A finding is `<topic>/F<number>` and an insight `I<number>`, each within its
+  Project. An entry written without an ID gets the next number. No entry is deleted, so
+  no number is used twice: one that is settled is `closed`, with its reason.
+- **Writing.** An entry with a known ID changes only the fields it gives, and `null`
+  takes an optional one away. One with a new ID must be whole, which is how a list kept
+  elsewhere is brought in. Every entry of a call is checked before the first is written,
+  and an insight must name findings that are kept. `handled` marks the
+  results the entries were sorted from in the same write. A call is written whole or not
+  at all: one that a stop or the disk broke off is finished at the next start or write, and
+  its error says that it was accepted and must not be sent again. An ID that the same call
+  gave to an entry without one is refused.
+- **Order.** Insights are listed by `rank`, which the writer gives, and then by number.
+- **Fields.** The schemas `researchFinding` and `researchInsight` in
+  [`api`](../api/src/index.ts) name them. The [states of a finding](../../.agents/skills/research/schedules.md#keep-the-findings-list)
+  are those of the findings list.
+
+```sh
+system research findings --project System --state propose
+system research record --project System --entries changes.yml
+```
+
+```yaml
+# changes.yml
+findings:
+  - { id: queue/F3, state: closed, reason: The status shows the age since pull request 12. }
+```
+
+## Settings
+
+```yaml
+- id: research
+  config:
+    overdueDays: 2
+    keepDays: { websiteLogs: 7, logs: 30, reports: 30 }
+    delete: false
+```
+
+These are the defaults. An edit of them applies when the Host starts again.
+
+## What cleaning removes
+
+| Raw text | Kept for | Counted from |
+| --- | --- | --- |
+| Log and prompt of a website turn that succeeded | `websiteLogs` | The end of the Work |
+| Log of any other Attempt | `logs` | The end of the Work |
+| The report of a website that investigated for a `research` Work, not a synthesis | `reports` | The mark that the result was handled |
+
+Everything else is kept: Tasks, final results, reviews, the reports of code Attempts, the
+output of Checks, and every record. A result that was never marked keeps its reports.
+
+- A Work that runs or is being published lets nothing go, and neither does one whose
+  pull request is open or cannot be read, a repair included; `waiting` counts the latter.
+- The choice is made again after the git host has answered, so what was marked, started or
+  produced meanwhile counts. A removal that broke off is ended by the next one,
+  also when its text is no longer chosen. A text that cannot be deleted holds up no other;
+  the answer counts it in `failed`. What a call ends of an earlier removal beside its own
+  choice is not in its counts or its `limit`, and `left` can still count it.
+- A removal goes in parts of 200, and other writes take their turn between two of them. After
+  15 seconds no further part begins: call again while the answer has `left`.
+- A text that several Works share goes only when each of them lets it go.
+- `research.cleanable` only says what would go. `research.clean` does the same until it
+  is given `delete: true`, and refuses that until the operator sets `delete: true` here.
+- The record of a removed text stays, and reading it says when it went and by which rule
+  ([artifacts](../artifacts/README.md)). A removal is not undone by going back to an
+  earlier release; until the backups that hold the text are themselves removed, it can be
+  copied from one.
+
+It does not touch the session files that a Worker's own CLI writes in its Account
+directory.
+
+## Tests
+
+`node --test packages/research/tests/*.test.ts` reads made-up records and runs the row on
+tables in memory. The test of `research` in `packages/host/tests/work.test.ts` records, marks,
+cleans and backs up on a real Host.

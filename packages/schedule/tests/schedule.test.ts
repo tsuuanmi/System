@@ -152,6 +152,40 @@ test('a Schedule waits, fires in filename order, skips running Work, wraps, rere
   }
 })
 
+test('a refused entry is named with its reason while the other Questions are asked, until a Firing finds it repaired', async t => {
+  const h = harness(t)
+  const path = join(h.questions, 'a.yml')
+  rmSync(path)
+  mkdirSync(path)
+  let row = createSchedules({ schedules: [declaration] }, h.io)
+  await row.tick()
+  const reason = `${path}: is not a file`
+  const fire = async (now: string, following: string) => {
+    h.at(now, following)
+    await row.tick()
+    for (const work of h.works.values()) work.status = 'succeeded'
+    return [h.submitted.length, h.submitted.at(-1)?.task.title, row.status()[0]!.reason]
+  }
+  assert.deepEqual(await fire('03', '06'), [1, 'c', reason])
+  row = createSchedules({ schedules: [declaration] }, h.io)
+  assert.equal(row.status()[0]!.reason, reason, 'the reason survives a restart')
+  // The rotation does not reach these entries at this Firing, and they are named all the same.
+  for (let entry = 10; entry < 22; entry++) writeFileSync(join(h.questions, `b${entry}.yml`), 'goal: untitled\n')
+  writeFileSync(join(h.questions, 'd.yml'), 'title: d\n')
+  const [count, title, many] = await fire('06', '09')
+  assert.deepEqual([count, title], [2, 'd'])
+  assert.deepEqual(String(many).split('; '), [reason, ...Array.from({ length: 9 }, (_, index) => `${join(h.questions, `b${index + 10}.yml`)}: has no title that is text`), 'and 3 more'])
+  h.answer(() => { throw new ApiError('refused', 'not admitted') })
+  h.at('09', '10')
+  await row.tick()
+  assert.equal(row.status()[0]!.reason, `not admitted; ${many}`, 'a refused admission is told beside them')
+  h.answer()
+  for (let entry = 10; entry < 22; entry++) rmSync(join(h.questions, `b${entry}.yml`))
+  rmSync(path, { recursive: true })
+  writeFileSync(path, 'title: repaired\n')
+  assert.deepEqual(await fire('10', '12'), [4, 'repaired', undefined])
+})
+
 test('two consecutive skipped due times report overrun until admission, including across restart', async t => {
   const h = harness(t)
   let row = createSchedules({ schedules: [declaration] }, h.io)
@@ -317,8 +351,8 @@ test('each Schedule keeps its reason, isolates trouble and recovers; a refused a
     { name: 'cannot run', reason: /ENOENT/, break: h => h.calendar(async at => { if (at === declaration.at) throw new Error('systemd-analyze: ENOENT'); return 'Next elapse: Mon 2026-12-21 03:00:00 UTC' }), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
     { name: 'missing directory', reason: /ENOENT.*nightly/, break: h => rmSync(h.questions, { recursive: true }), fix: h => { mkdirSync(h.questions); writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') } },
     { name: 'empty directory', reason: /empty/, break: h => { for (const file of ['a.yml', 'c.yml']) rmSync(join(h.questions, file)) }, fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
-    { name: 'not a map', reason: /a.yml.*YAML map/, break: h => writeFileSync(join(h.questions, 'a.yml'), '- not a map\n'), fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
-    { name: 'round in both', reason: /a.yml.*round/, break: h => writeFileSync(join(h.questions, 'a.yml'), 'title: a\nround: 8\n'), fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
+    { name: 'not a map', reason: /a.yml.*YAML map/, break: h => { rmSync(join(h.questions, 'c.yml')); writeFileSync(join(h.questions, 'a.yml'), '- not a map\n') }, fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
+    { name: 'round in both', reason: /a.yml.*round/, break: h => { rmSync(join(h.questions, 'c.yml')); writeFileSync(join(h.questions, 'a.yml'), 'title: a\nround: 8\n') }, fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
     { name: 'refused', reason: /not admitted/, break: h => h.answer(p => { if (p.key!.includes('/nightly/')) throw new ApiError('refused', 'not admitted') }), fix: h => { h.answer(); writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') } },
   ]
   for (const scenario of cases) await t.test(scenario.name, async t => {
@@ -546,8 +580,11 @@ test('a due time that fired nothing for another reason is recorded too', async t
   const serve = async ({ h, row }: Awaited<ReturnType<typeof started>>, minutes: number) => {
     for (let half = 0; half < minutes * 2; half++) { h.advance(30_000); await row.tick() }
   }
+  // Its only file is refused, so there is no other Question to ask.
   const question = await started()
+  rmSync(join(question.h.questions, 'c.yml'))
   writeFileSync(join(question.h.questions, 'a.yml'), '- not a map\n')
+  await question.row.tick()
   await question.row.tick()
   assert.deepEqual(await kinds(question.h, question.row), [['refused', utc('03'), utc('03')]])
   assert.match((await question.row.history(day))[0]!.gaps[0]!.message, /YAML map/)
@@ -561,6 +598,7 @@ test('a due time that fired nothing for another reason is recorded too', async t
     const unparsed = await started()
     const path = join(unparsed.h.questions, 'a.yml')
     writeFileSync(path, contents)
+    rmSync(join(unparsed.h.questions, 'c.yml'))
     await unparsed.row.tick()
     assert.equal(unparsed.row.status()[0]!.reason, `${path}: ${fault}`)
     assert.equal((await unparsed.row.history(day))[0]!.gaps[0]!.message, `The due time ${utc('03')} admitted no Work: ${path}: ${fault}`)
@@ -690,6 +728,22 @@ test('a new Schedule, a changed cadence and a removed Schedule give no false cou
     assert.deepEqual(await told(row), [undefined, 6, 0, ['dropped', 'dropped', ...gaps]], 'a Schedule added again counts from then')
   }
 
+  for (const change of ['removed', 'corrected']) await t.test(`mistyped, then ${change}`, async t => {
+    const h = harness(t)
+    periodic(h)
+    await createSchedules({ schedules: [threeHourly] }, h.io).tick()
+    h.at('03', '03')
+    await createSchedules({ schedules: [threeHourly] }, h.io).tick()
+    h.at('05', '05')
+    await createSchedules({ schedules: [{ ...declaration, at: 'x' }] }, h.io).tick()
+    h.advance(60_000)
+    const row = createSchedules({ schedules: change === 'removed' ? [] : [threeHourly] }, h.io)
+    await row.tick()
+    const [entry] = await row.history(day)
+    assert.deepEqual([entry!.unknown, entry!.due, entry!.unreported], [undefined, 1, 0], 'an expression without a time had no due times')
+    assert.deepEqual(entry!.gaps.map(gap => [gap.kind, gap.since, gap.until]), [['dropped', utc('05'), '2026-12-21T05:01:00.000Z']])
+  })
+
   for (const change of ['removed', 'cadence changed']) await t.test(change, async t => {
     const h = harness(t)
     periodic(h)
@@ -716,7 +770,7 @@ test('a new Schedule, a changed cadence and a removed Schedule give no false cou
   })
 })
 
-test('the due times are unknown with the reason, never 0, where the state, its start or the calendar cannot be read', async t => {
+test('the due times are unknown with the reason, never 0, where the state, its start or the calendar cannot be read; a state that cannot be read fires nothing and stays as it is', async t => {
   const unknown = async (row: ReturnType<typeof createSchedules>, reason: RegExp, period: { since?: string; until?: string } = day) => {
     const [entry] = await row.history(period)
     assert.match(entry!.unknown!, reason)
@@ -768,10 +822,18 @@ test('the due times are unknown with the reason, never 0, where the state, its s
   rmSync(h.state)
   await unknown(createSchedules({ schedules: [threeHourly] }, h.io), /recorded only since/)
   // The state file holds the text of a Question, so its parser's message is not repeated either.
-  for (const [contents, fault] of [['{"next": ann@example.com}', 'SyntaxError'], ['{"next": "ann@example.com', 'SyntaxError at line 1, column 26']] as const) {
+  for (const [contents, fault] of [['{"next": ann@example.com}', 'SyntaxError'], ['{"next": "ann@example.com', 'SyntaxError at line 1, column 26'], ['{}', 'state is not one this Schedule wrote']] as const) {
     writeFileSync(h.state, contents)
     for (const schedules of [[threeHourly], []]) {
-      const [entry] = await createSchedules({ schedules }, h.io).history(day)
+      h.at('14', '14')
+      const row = createSchedules({ schedules }, h.io)
+      const before = h.submitted.length
+      await row.tick()
+      h.at('15', '15')
+      await row.tick()
+      assert.equal(h.submitted.length, before, `a due time fires nothing on ${contents}`)
+      assert.equal(readFileSync(h.state, 'utf8'), contents)
+      const [entry] = await row.history(day)
       assert.deepEqual([entry!.unknown, entry!.due, entry!.unreported], [`${h.state}: ${fault}`, undefined, undefined])
     }
   }
@@ -797,6 +859,234 @@ test('the due times are unknown with the reason, never 0, where the state, its s
   })
 })
 
+/** What the record says of the day: each gap, and the due times that have neither a Work nor a gap. */
+async function told(row: ReturnType<typeof createSchedules>) {
+  const [entry] = await row.history(day)
+  assert.deepEqual([entry!.unknown, entry!.unreported], [undefined, 0])
+  return entry!.gaps.map(gap => [gap.kind, gap.since, gap.until])
+}
+
+test('a due time whose admission a kill cut off is handled once, whatever its request is answered', async t => {
+  /** The Host is killed at 03 before the admission answers. */
+  const killed = async (prepare: (h: ReturnType<typeof harness>) => Promise<void> = async () => {}) => {
+    const h = harness(t)
+    periodic(h)
+    await createSchedules({ schedules: [threeHourly] }, h.io).tick()
+    await prepare(h)
+    const admit = h.io.work.submit
+    const row = createSchedules({ schedules: [threeHourly] }, h.io)
+    const sent = new Promise<void>(arrived => { h.io.work.submit = () => { arrived(); return new Promise(() => {}) } })
+    if (h.io.now() < Date.parse(utc('03'))) h.at('03', '03')
+    void row.tick()
+    await sent
+    h.io.work.submit = admit
+    h.advance(5_000)
+    return h
+  }
+  const again = async (h: ReturnType<typeof harness>, at = threeHourly.at) => {
+    const row = createSchedules({ schedules: [{ ...threeHourly, at }] }, h.io)
+    await row.tick()
+    await row.tick()
+    assert.deepEqual(h.submitted.map(params => params.key), ['schedule/nightly/0'], 'one due time makes one request')
+    return row
+  }
+
+  const soon = await killed()
+  // A second kill, while the calendar is asked, finds the receipt and the due time settled in one write.
+  soon.calendar(() => new Promise(() => {}))
+  void createSchedules({ schedules: [threeHourly] }, soon.io).tick()
+  await new Promise<void>(done => setImmediate(done))
+  periodic(soon)
+  let row = await again(soon)
+  assert.deepEqual([row.status()[0]!.nextAt, row.status()[0]!.trouble, row.status()[0]!.reason], [utc('06'), undefined, undefined])
+  assert.deepEqual(await told(row), [])
+  soon.at('06', '06')
+  await row.tick()
+  assert.equal(row.status()[0]!.trouble, undefined, 'the first skip is not told as the second')
+
+  const late = await killed()
+  late.at('10', '10')
+  row = await again(late)
+  assert.deepEqual(row.status()[0]!.trouble, [{ kind: 'missed', since: utc('03'), work: 'w-1', message: `Firing due ${utc('03')} was made more than one minute late.` }])
+  assert.deepEqual(await told(row), [['missed', utc('03'), utc('10')]])
+
+  for (const [code, kind] of [['refused', 'refused'], ['internal', 'uncertain']] as const) {
+    const h = await killed()
+    h.answer(() => { throw new ApiError(code, 'no Work') })
+    row = await again(h)
+    assert.deepEqual([row.status()[0]!.nextAt, row.status()[0]!.reason], [utc('06'), 'no Work'], kind)
+    assert.deepEqual(await told(row), [[kind, utc('03'), utc('03')]])
+  }
+
+  // The cadence is another one at the start: the request still stands for its due time, and only later ones are dropped.
+  const edited = await killed()
+  row = await again(edited, '60')
+  assert.deepEqual(await told(row), [['uncertain', utc('03'), utc('03')]])
+  const editedLate = await killed()
+  editedLate.at('10', '10')
+  row = await again(editedLate, '60')
+  assert.deepEqual(await told(row), [['uncertain', utc('03'), utc('03')], ['dropped', '2026-12-21T03:00:00.001Z', utc('10')]])
+  assert.equal(row.status()[0]!.trouble?.[0]?.kind, 'missed')
+
+  // The stored time is from before the Schedule was added again, so the request does not name it as a due time.
+  const added = await killed(async h => {
+    h.at('01', '01')
+    await createSchedules({ schedules: [] }, h.io).tick()
+    h.at('03', '03')
+    h.advance(30_000)
+  })
+  added.at('05', '05')
+  row = await again(added)
+  assert.equal(row.status()[0]!.nextAt, utc('06'))
+  assert.deepEqual(row.status()[0]!.trouble?.map(item => item.kind), ['missed'])
+
+  // A retry is made for no due time: the stored one is still there to fire.
+  const retried = harness(t)
+  periodic(retried)
+  retriesEnd(retried, () => 'succeeded')
+  row = createSchedules({ schedules: [threeHourly] }, retried.io)
+  await row.tick()
+  retried.at('03', '03')
+  await row.tick()
+  await createSchedules({ schedules: [] }, retried.io).tick()
+  retried.works.get('w-1')!.status = 'failed'
+  retried.at('07', '07')
+  await createSchedules({ schedules: [threeHourly] }, retried.io).tick()
+  assert.deepEqual(retried.submitted.map(params => params.key), ['schedule/nightly/0', 'schedule/nightly/0/retry', 'schedule/nightly/1'])
+})
+
+test('what waited while the Host served is told so after an edit made the row anew', async t => {
+  const waiting = async (fault: (h: ReturnType<typeof harness>) => void) => {
+    const h = harness(t)
+    periodic(h)
+    const io = { ...h.io, host: { turns: new Map() } }
+    let row = createSchedules({ schedules: [threeHourly] }, io)
+    const serve = async (minutes: number) => {
+      for (let half = 0; half < minutes * 2; half++) { h.advance(30_000); await row.tick() }
+    }
+    const edit = async (at = threeHourly.at) => {
+      row = createSchedules({ schedules: [{ ...threeHourly, at }] }, io)
+      row.start()
+      await row.stop()
+      row = createSchedules({ schedules: [{ ...threeHourly, at }] }, io)
+    }
+    await edit()
+    h.at('03', '03')
+    fault(h)
+    await row.tick()
+    await serve(239)
+    await edit()
+    return { h, serve, edit, row: () => row }
+  }
+  const admission = await waiting(h => h.answer(() => { throw new ApiError('internal', 'lost receipt') }))
+  admission.h.answer()
+  await admission.serve(1)
+  const [late] = admission.h.works.values()
+  assert.equal(admission.row().status()[0]!.last!.work, late!.id)
+  assert.equal(admission.row().status()[0]!.trouble, undefined, 'a Firing late while the Host served is not missed')
+  assert.deepEqual((await told(admission.row())).at(-1), ['delayed', utc('06'), '2026-12-21T06:59:30.000Z'])
+
+  const calendar = await waiting(h => h.calendar(async () => { throw new Error('cannot run') }))
+  periodic(calendar.h)
+  await calendar.serve(1)
+  assert.deepEqual(await told(calendar.row()), [['calendar', utc('03'), '2026-12-21T06:59:30.000Z']], 'the reason of the wait is kept too')
+
+  // Under another expression the earlier trouble with the calendar is over, and the wait is for the admission alone.
+  const both = await waiting(h => {
+    h.calendar(async () => { throw new Error('cannot run') })
+    h.answer(() => { throw new ApiError('internal', 'lost receipt') })
+  })
+  periodic(both.h)
+  both.h.answer(() => both.h.at('09', '09'))
+  await both.edit('60')
+  await both.row().tick()
+  assert.deepEqual((await told(both.row())).map(([kind]) => kind), ['uncertain', 'dropped', 'delayed'])
+})
+
+test('the reason of a refused Question stands until a Firing is admitted, and that of the calendar until it answers', async t => {
+  const h = harness(t)
+  periodic(h)
+  const reason = (row: ReturnType<typeof createSchedules>) => row.status()[0]!.reason
+  const question = `${join(h.questions, 'a.yml')}: is not a YAML map`
+  // No other Question can take its place.
+  rmSync(join(h.questions, 'c.yml'))
+  writeFileSync(join(h.questions, 'a.yml'), '- not a map\n')
+  let row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  h.at('03', '03')
+  await row.tick()
+  assert.equal(reason(row), question)
+  const mistyped = "Failed to parse calendar specification 'x'"
+  row = createSchedules({ schedules: [{ ...declaration, at: 'x' }] }, h.io)
+  await row.tick()
+  assert.equal(reason(row), `${question}; ${mistyped}`)
+  row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  assert.equal(reason(row), question, 'the calendar takes only its own reason away')
+  const refused = readFileSync(h.state, 'utf8')
+  h.at('06', '06')
+  await row.tick()
+  assert.equal(reason(row), question)
+  writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n')
+  h.at('09', '09')
+  await row.tick()
+  assert.equal(reason(row), undefined)
+
+  // A release that keeps no `reasons` wrote the file last: it took the reason away, or has one of its own.
+  h.at('04', '04')
+  for (const [change, before, after] of [
+    [{ reason: undefined }, undefined, undefined],
+    [{ reason: 'not admitted' }, 'not admitted', 'not admitted'],
+    [{ reason: 'cannot run', nextAt: undefined }, 'cannot run', undefined],
+  ] as const) {
+    const { cadences: _, seal: __, ...rest } = { ...JSON.parse(refused), ...change }
+    writeFileSync(h.state, JSON.stringify(rest))
+    row = createSchedules({ schedules: [threeHourly] }, h.io)
+    assert.equal(reason(row), before)
+    await row.tick()
+    assert.equal(reason(row), after)
+  }
+})
+
+test('while the state cannot be written nothing is submitted, and once it can the due time makes one Work', async t => {
+  const h = harness(t)
+  periodic(h)
+  const row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  // Refuse the atomic write even when the tests run as a user who can write the directory.
+  const block = `${h.state}.${process.pid}.tmp`
+  const second = async () => { h.advance(1_000); await row.tick() }
+  let calls = 0
+  const admit = h.io.work.submit
+  h.io.work.submit = params => { calls++; return admit(params) }
+  h.at('03', '03')
+  mkdirSync(block)
+  for (let i = 0; i < 90; i++) await second()
+  assert.equal(calls, 0)
+  assert.match(row.status()[0]!.reason!, /EISDIR/)
+  assert.match((await row.history(day))[0]!.unknown!, /not settled yet: EISDIR/)
+  rmSync(block, { recursive: true })
+  for (let i = 0; i < 3; i++) await second()
+  assert.deepEqual(h.submitted.map(params => params.key), ['schedule/nightly/0'])
+  assert.equal(row.status()[0]!.reason, undefined, 'the reason goes with the fault')
+  assert.deepEqual((await told(row)).map(([kind]) => kind), ['delayed'])
+
+  // The receipt came and could not be written: that is no uncertain admission, and it is not asked again.
+  h.works.get('w-1')!.status = 'succeeded'
+  h.at('06', '06')
+  h.answer(() => { mkdirSync(block) })
+  await row.tick()
+  h.answer()
+  await second()
+  assert.match(row.status()[0]!.reason!, /EISDIR/)
+  rmSync(block, { recursive: true })
+  await second()
+  assert.equal(calls, 2)
+  assert.equal(row.status()[0]!.reason, undefined)
+  assert.equal(JSON.parse(readFileSync(h.state, 'utf8')).next, 2)
+  assert.deepEqual((await told(row)).map(([kind]) => kind), ['delayed'])
+})
+
 test('a period with more due times than one answer of systemd holds is counted whole, or is unknown', async t => {
   const h = harness(t)
   periodic(h)
@@ -815,6 +1105,7 @@ test('a period with more due times than one answer of systemd holds is counted w
 test('the record is kept for 31 days and at most 1000 entries, and a period before what is left is unknown', async t => {
   const h = harness(t)
   periodic(h)
+  rmSync(join(h.questions, 'c.yml'))
   let row = createSchedules({ schedules: [threeHourly] }, h.io)
   await row.tick()
   const saved = JSON.parse(readFileSync(h.state, 'utf8'))
@@ -1034,6 +1325,14 @@ registerHooks({ resolve(specifier, context, next) {
     assert.equal(fired.pid, child.pid)
   }
   assert.deepEqual(lanes, [2, 4])
+
+  // The stored time of a Schedule added again is long past, but this Host served all the while.
+  writeFileSync(patchPath, JSON.stringify(changed))
+  const back = await waitFor(s => {
+    const last = s.schedules.find(entry => entry.name === 'nightly')?.last
+    return last !== undefined && last.work !== saved.last.work
+  }, 'the Schedule added again fires')
+  assert.equal(back.schedules.find(entry => entry.name === 'nightly')!.trouble, undefined, 'an edit does not begin the time the Host serves')
 })
 
 
@@ -1045,6 +1344,13 @@ test('stopping the row prevents new Firings while the Host shuts down', { timeou
   h.at('03', '06')
   await row.tick()
   assert.equal(h.submitted.length, 0)
+
+  const reading = createSchedules({ schedules: [declaration] }, h.io)
+  const read = reading.tick()
+  await Promise.all([read, reading.stop()])
+  assert.equal(h.submitted.length, 0, 'a stop while the Questions are read admits nothing')
+  await createSchedules({ schedules: [declaration] }, h.io).tick()
+  assert.equal(h.submitted.length, 1, 'and the due time is kept for the next start')
 
   const pending = harness(t)
   let resumed = createSchedules({ schedules: [declaration] }, pending.io)
@@ -1081,7 +1387,7 @@ test('stopping the row prevents new Firings while the Host shuts down', { timeou
   assert.equal(pending.submitted.length, 2, 'an admission finishing during shutdown starts no retry')
 })
 
-test('a calendar command waiting for one Schedule does not delay another Schedule at its time', async t => {
+test('a calendar command waiting for one Schedule does not delay another Schedule at its time, and a due time that fired does not fire again while its own command waits', async t => {
   const h = harness(t)
   const healthy = join(h.home, 'projects', 'P', 'schedules', 'healthy')
   mkdirSync(healthy)
@@ -1089,19 +1395,30 @@ test('a calendar command waiting for one Schedule does not delay another Schedul
   let release!: (output: string) => void
   const pending = new Promise<string>(done => { release = done })
   let next = '03'
-  h.calendar(async at => at === 'stuck' ? pending : `Next elapse: Mon 2026-12-21 ${next}:00:00 UTC`)
-  const row = createSchedules({ schedules: [{ ...declaration, at: 'stuck' }, { ...declaration, name: 'healthy', at: 'daily' }] }, h.io)
-  const first = row.tick()
+  let waits = 0
+  h.calendar(async at => at === 'stuck' || next === '06' ? (waits++, pending) : `Next elapse: Mon 2026-12-21 ${next}:00:00 UTC`)
+  const daily = { ...declaration, name: 'healthy', at: 'daily' }
+  const row = createSchedules({ schedules: [{ ...declaration, at: 'stuck' }, daily] }, h.io)
+  const turns = [row.tick()]
   await new Promise<void>(done => setImmediate(done))
   h.at('03', '06')
   next = '06'
-  const second = row.tick()
+  turns.push(row.tick())
   try {
-    await new Promise<void>(done => setImmediate(done))
+    // The Question is read from disk before it is asked.
+    for (const end = Date.now() + 10_000; !h.submitted.length && Date.now() < end;) await delay(1)
     assert.equal(h.submitted.length, 1, 'healthy Schedule fires while the other calendar is still waiting')
     assert.equal(h.submitted[0]!.key, 'schedule/healthy/0')
+    // The Host ends here, before the next time is known, and the next one reads what is on disk. A running Work would skip the Firing.
+    h.works.get('w-1')!.status = 'succeeded'
+    const before = waits
+    turns.push(createSchedules({ schedules: [daily] }, h.io).tick())
+    // It asks for the next time once it has dealt with the due one, which it would fire first.
+    for (const end = Date.now() + 10_000; waits === before && h.submitted.length === 1 && Date.now() < end;) await delay(1)
+    assert.equal(waits, before + 1, 'the next Host asks for the next time')
+    assert.equal(h.submitted.length, 1, 'the due time was taken when it fired')
   } finally {
     release('Next elapse: Mon 2026-12-21 06:00:00 UTC')
-    await Promise.all([first, second])
+    await Promise.all(turns)
   }
 })

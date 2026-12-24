@@ -48,7 +48,7 @@ skill of a Coordinator, the pull request says it was not tried.
 
 ## 3. Check
 
-Commit, then run the [documentation checks](../../../docs/governance/bootstrap.md#check-a-change)
+Commit, then run the [documentation checks](../../../docs/governance/documentation.md#check-a-change)
 against `origin/dev`. `pnpm check` runs `check` and `sync --check`; CI also runs `impact`,
 on a pull request that touches documents.
 

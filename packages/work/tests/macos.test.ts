@@ -8,7 +8,7 @@ import { connect, createServer, type Socket } from 'node:net'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { bootSession, domain, emptyCoalition, look, macos as macosPlatform, recordPath, run, type Job } from '../src/macos.ts'
+import { bootSession, domain, emptyCoalition, look, macos as macosPlatform, recorded, recordPath, run, type Job } from '../src/macos.ts'
 import { probeNamespace, settleAttempt } from '../src/processes.ts'
 import { macosHere } from './support/macos.ts'
 
@@ -47,16 +47,7 @@ const group = (child: ChildProcess, signal: NodeJS.Signals) => process.kill(-chi
 const strayed = (file: string) => `perl -MPOSIX -e 'exit if fork; POSIX::setsid(); exit if fork; open my $f, ">", "$ARGV[0].new"; print $f $$; close $f; rename "$ARGV[0].new", $ARGV[0]; %ENV = (); exec "/bin/sleep", "300"' '${file}' > /dev/null 2>&1; while [ ! -e '${file}' ]; do sleep 0.02; done`
 const numberIn = (file: string) => existsSync(file) && Number(readFileSync(file, 'utf8'))
 
-const jobs = (here: Here, attempt: string): Job[] => existsSync(here.records)
-  ? readdirSync(here.records).filter(name => name.startsWith(`${encodeURIComponent(attempt)}+`)).flatMap(name => {
-    try { return [JSON.parse(readFileSync(join(here.records, name), 'utf8'))] }
-    catch (error) {
-      // One that its own job removed after the listing is no longer there.
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-      throw error
-    }
-  })
-  : []
+const jobs = (here: Here, attempt: string): Job[] => recorded(here.records, attempt).map(({ job }) => job)
 /** The process of the job that runs the command, the inside part. */
 async function inside(here: Here, { label }: Job): Promise<number> {
   const line = (await run(here.tools.ps, ['-axww', '-o', 'pid=', '-o', 'command='])).stdout.split('\n').find(one => one.includes(' inside ') && one.includes(label))
@@ -120,7 +111,7 @@ exit $code
   }
 }
 
-test('the records of an Attempt are read without one that is removed after the listing, and one that cannot be read otherwise fails the test', t => {
+test('the records of an Attempt are read without one that is removed after the listing, and one that cannot be read otherwise is an error', t => {
   const here = macosHere(t)
   mkdirSync(here.records, { recursive: true })
   const job: Job = { label: 'system.kept', directory: here.root, boot: 'A-BOOT', coalition: '1' }
@@ -330,7 +321,7 @@ test('the inside part ends the command, its job and itself when its socket is re
       return socket.on('error', () => {})
     })
     const tools = { ...here.tools, perl: join(here.root, 'perl'), launchctl: join(here.root, 'launchctl') }
-    const argv = [process.execPath, join(import.meta.dirname, '../bin/macos-namespace.ts'), 'inside', JSON.stringify({ tools, label, directory, record })]
+    const argv = [process.execPath, join(import.meta.dirname, '../bin/macos-namespace.ts'), 'inside', JSON.stringify({ tools, profile: 'signals', label, directory, record })]
     const plist = join(directory, 'job.plist')
     const log = join(here.root, 'log')
     writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>${label}</string><key>ProgramArguments</key><array>${argv.map(one => `<string>${one}</string>`).join('')}</array><key>LimitLoadToSessionType</key><string>Background</string><key>RunAtLoad</key><true/><key>StandardErrorPath</key><string>${join(directory, 'log')}</string></dict></plist>`, { mode: 0o600 })
@@ -411,7 +402,7 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   const here = macosHere(t)
   /** Kill both parts at once: only what the command left is there, and nothing in it names the Attempt. */
   const orphaned = async (attempt: string) => {
-    const file = join(here.root, `${attempt}.pid`)
+    const file = join(here.root, `${attempt.length}-${attempt.slice(0, 20)}.pid`)
     const { child, ended } = start(t, here, attempt, ['/bin/sh', '-c', `${strayed(file)}; exec sleep 300`])
     const pid = await until(t, () => numberIn(file))
     const [job] = jobs(here, attempt)
@@ -445,6 +436,15 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.equal(await settle('w-1.implement.1'), true)
   assert.deepEqual(await left(here, 'w-1.implement.1', one.job), [])
   assert.equal(alive(other.pid), true, 'the other Attempt goes on')
+
+  // An ID longer than a file name can be, and one that differs only at its end.
+  const long = 'w-2.implement.'.padEnd(300, '1')
+  const { pid } = await orphaned(long)
+  assert.equal(await settle(`${long}2`), true)
+  assert.equal(alive(pid), true)
+  assert.equal(await settle(long), true)
+  assert.equal(alive(pid), false)
+  assert.notEqual(recordPath(here.records, long, 'x'), recordPath(here.records, `${long}2`, 'x'))
 
   // One process that refuses its KILL keeps no other from getting it.
   const refusing = await orphaned('w-3.implement.1')
@@ -493,7 +493,7 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.deepEqual([naming.exitCode, naming.signalCode], [null, null])
 })
 
-test('a trial run says which program fails where no such job can be made', BOUND, async t => {
+test('a trial run says which program fails where no such job can be made, and a command whose caller names the profile `none` needs no sandbox-exec', BOUND, async t => {
   const here = macosHere(t)
   await probeNamespace({}, here.platform)
   for (const [tool, path, reason] of [['launchctl', '/usr/bin/false', /bootstrap failed: exit status 1/], ['sandboxExec', '/no/sandbox-exec', /\/no\/sandbox-exec/], ['perl', '/usr/bin/false', /\/usr\/bin\/false failed/]] as const) {
@@ -503,6 +503,8 @@ test('a trial run says which program fails where no such job can be made', BOUND
       return true
     })
   }
+  const without = macosPlatform({ tools: { ...here.tools, sandboxExec: '/no/sandbox-exec' }, records: here.records })
+  await probeNamespace({}, { ...without, argv: argv => without.argv(argv, [{ profile: 'none' }]) })
   assert.equal(existsSync(here.records), false, 'a trial of the Host itself records nothing')
 })
 

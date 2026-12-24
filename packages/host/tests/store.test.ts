@@ -9,9 +9,17 @@ import { test } from 'node:test'
 import { recordSchema } from '../../work/src/record.ts'
 
 /** What the schema has and the release that wrote the store does not write, named as the test names it. */
-const newerThanTheStore: string[] = ['admitted.submittedFrom']
+const newerThanTheStore: string[] = [
+  'admitted.submittedFrom',
+  'attempt-lost.change',
+  'attempt-lost.reason',
+  'verified.machine',
+  'verified.returned',
+  'verified.returnedStderr',
+  'verified.returnedStdout',
+]
 
-test('the store of the previous release holds every type of event, every optional field of `admitted` and `observed`, and every outcome and field of `published`', () => {
+test('the store of the previous release holds every type of event, every optional field of each, and every outcome of `published`', () => {
   const store = new DatabaseSync(resolve(import.meta.dirname, 'fixtures', 'previous-release', 'state.sqlite'), { readOnly: true })
   const events = store.prepare('SELECT value FROM u_system_work_work').all().flatMap((row) => (JSON.parse(String(row.value)) as { events: Record<string, unknown>[] }).events)
   store.close()
@@ -23,7 +31,6 @@ test('the store of the previous release holds every type of event, every optiona
     const type = event.shape.type.value
     const stored = events.filter((one) => one.type === type)
     if (stored.length === 0) missing.push(type)
-    if (type !== 'admitted' && type !== 'observed' && type !== 'published') continue
     for (const [name, field] of Object.entries(event.shape)) {
       if (field.def.type === 'optional' && !stored.some((one) => one[name] !== undefined)) missing.push(`${type}.${name}`)
     }

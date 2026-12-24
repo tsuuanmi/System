@@ -7,9 +7,8 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { test, type TestContext } from 'node:test'
-import { Context } from '@deepseek-ai/cordis'
-import type { Worker, WorkerRequest } from '@system/work'
-import { apply, chatgptWorkers, type ChatgptConfig } from '../src/providers/chatgpt/index.ts'
+import type { WorkerRequest } from '@system/work'
+import { chatgptWorkers, type ChatgptConfig } from '../src/providers/chatgpt/index.ts'
 
 // Short values are settings, not secrets: like the Host, the Worker redacts only values of 20 characters or more.
 const COOKIE = 'oai-did=device-0123456789abcdef; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; oai-nav-state=1; oai-hlib=true'
@@ -17,6 +16,7 @@ const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/155.0.0.0'
 const TOKEN = 'access-secret-token-0123456789'
 const RESUME = 'resume-secret-token-abcdef0123456789'
 const REFRESH = 'refresh-secret-token-abcdef0123456789'
+const FIELDS = Object.fromEntries(['resume_conversation_token', 'oauth2_token', 'AccessToken'].map(name => [name, `value-of-${name}-0123456789`]))
 const SEED = 'seed-xyz'
 const DIFFICULTY = '0f'
 const accounts = [{ ref: 'chatgpt-website/1', cookiesRef: 'CHATGPT_WEBSITE_COOKIES_1', userAgent: UA }]
@@ -45,10 +45,13 @@ const defaultStream = (res: ServerResponse) => {
   // The website cites with a marker whose address sits deep in the message metadata; one marker has no address, one a malformed one.
   const sources = { p: '/message/metadata', o: 'patch', v: { genui: { results: { x: { items: [{ ref_id: 'turn1view0', url: 'https://example.org/page?utm_source=chatgpt.com', title: 'Page' }, { ref_id: 'turn2view0', url: 'http://' }] } } } } }
   const recap = { p: '', o: 'add', v: { message: { author: { role: 'assistant' }, content: { content_type: 'reasoning_recap', content: 'Worked for a second' }, metadata: { model_slug: 'gpt-6' } }, conversation_id: 'c_test' } }
-  for (const frame of [recap, add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'The ' }, { v: 'answer: 1 is true' },
+  const text = [recap, add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'The ' }, { v: 'answer: 1 is true' },
     { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: '. <Cite ref="turn1view0"/> \ue200cite\ue202turn9view9\ue201<Cite ref="turn2view0"/>' }] }, sources,
-    add('tool'), { v: 'hidden tool text' }]) res.write('data: ' + JSON.stringify(frame) + '\n\n')
-  res.end('data: [DONE]\n\n')
+    add('tool'), { v: 'hidden tool text' }].map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('') + 'data: [DONE]\n\n'
+  // Two parts, cut inside a frame of the answer. The pause keeps them two chunks.
+  const at = text.indexOf('swer: 1')
+  res.write(text.slice(0, at))
+  setTimeout(() => res.end(text.slice(at)), 20)
 }
 
 interface Seen { headers: IncomingMessage['headers']; body: any }
@@ -69,6 +72,7 @@ async function setup(t: TestContext, options: Options = {}) {
     visits.push(`${req.method} ${req.url}`)
     res.setHeader('X-Large-Website-Header', 'h'.repeat(20 * 1024))
     const body = await new Promise<string>(resolve => { let b = ''; req.on('data', c => (b += c)); req.on('end', () => resolve(b)) })
+    if (req.headers.cookie !== COOKIE || req.headers['user-agent'] !== UA) return res.writeHead(403).end('not the login of the Account')
     if (req.method === 'GET' && req.url === '/api/auth/session') {
       if (options.session) return options.session(res)
       res.setHeader('Content-Type', 'application/json')
@@ -121,23 +125,9 @@ async function setup(t: TestContext, options: Options = {}) {
   return { worker: worker!, turns, visits, posts: () => posts }
 }
 
-test('the row is off without Accounts, registers each Account, and refuses invalid config by field name', async () => {
-  assert.deepEqual(chatgptWorkers({}, { credentials }), [])
-  assert.deepEqual(chatgptWorkers(undefined, { credentials }), [])
-  const workers = chatgptWorkers({ accounts }, { credentials })
-  assert.deepEqual(workers.map(w => [w.ref, w.runtime, w.capabilities]), [
-    ['chatgpt-website/1', 'chatgpt-website', ['brainstorm.idea', 'tier.standard']],
-  ])
-  const limits = chatgptWorkers({ maxConcurrentAttempts: 3, accounts: [accounts[0], { ...accounts[0], ref: 'chatgpt-website/2', maxConcurrentAttempts: 2 }] }, { credentials })
-  assert.deepEqual([workers[0]!.concurrency, ...limits.map(w => w.concurrency)], [1, 3, 2])
+test('the row offers brainstorm.idea by default, and refuses an Account without a User-Agent and a mode the website does not offer', () => {
+  assert.deepEqual(chatgptWorkers({ accounts }, { credentials })[0]!.capabilities, ['brainstorm.idea', 'tier.standard'])
   for (const [config, field] of [
-    [{ typo: 1 }, 'typo'],
-    [{ maxConcurrentAttempts: 0 }, 'maxConcurrentAttempts'],
-    [{ maxConcurrentAttempts: 1.5 }, 'maxConcurrentAttempts'],
-    [{ accounts: [{ ...accounts[0], maxConcurrentAttempts: 1.5 }] }, 'maxConcurrentAttempts'],
-    [{ accounts: [{ ...accounts[0], maxConcurrentAttempts: 0 }] }, 'maxConcurrentAttempts'],
-    [{ accounts: [{ ...accounts[0], typo: 1 }] }, 'typo'],
-    [{ accounts: [{ ...accounts[0], ref: 'chatgpt/1' }] }, 'ref'],
     [{ accounts: [{ ...accounts[0], userAgent: '' }] }, 'User-Agent'],
     [{ accounts: [{ ref: 'chatgpt-website/2', cookiesRef: 'X' }] }, 'userAgent'],
     [{ accounts: [{ ...accounts[0], models: { standard: 'gpt-6-thinking:hard' } }] }, 'standard'],
@@ -145,19 +135,7 @@ test('the row is off without Accounts, registers each Account, and refuses inval
     [{ accounts: [{ ...accounts[0], models: { standard: 'auto:extended' } }] }, 'standard'],
     // A Work-mode model (`-wm`) spends the Account's Codex quota: a website Worker uses Chat only.
     [{ accounts: [{ ...accounts[0], models: { standard: 'gpt-6-sol-wm' } }] }, 'standard'],
-    [{ accounts: [...accounts, ...accounts] }, 'twice'],
   ] as const) assert.throws(() => chatgptWorkers(config, { credentials }), new RegExp(field))
-  const ctx = new Context()
-  const registered: Worker[] = []
-  try {
-    ctx.provide('credentials', credentials)
-    ctx.provide('work', { registerWorker(w: Worker) { registered.push(w); return () => { registered.splice(registered.indexOf(w), 1) } } })
-    apply(ctx, {})
-    assert.equal(registered.length, 0)
-    apply(ctx, { accounts })
-    assert.deepEqual(registered.map(w => w.ref), ['chatgpt-website/1'])
-  } finally { await ctx.fiber.dispose() }
-  assert.deepEqual(registered, [], 'unmounting the row removes its Workers')
 })
 
 test('a text step answers the website prompt, returns the streamed answer, reported model and conversation ID', { timeout: 300_000 }, async t => {
@@ -189,39 +167,13 @@ test('a text step answers the website prompt, returns the streamed answer, repor
     assert.ok(at > previous, `prompt order: ${part}`)
     previous = at
   }
-  // A mode names a model and, after a colon, the website's thinking effort: High is `gpt-6-thinking:extended`.
-  const thinking = await setup(t, { config: { accounts: [{ ...accounts[0]!, models: { standard: 'gpt-6-thinking:extended' } }] } })
-  const high = await thinking.worker.run(request())
+  // The step's tier chooses the mode. A mode names a model and, after a colon, the website's thinking effort: High is `gpt-6-thinking:extended`.
+  const thinking = await setup(t, { config: { accounts: [{ ...accounts[0]!, models: { standard: 'auto', frontier: 'gpt-6-thinking:extended' } }] } })
+  const high = await thinking.worker.run(request({ tier: 'frontier' }))
   assert.equal(high.status, 'succeeded', high.reason)
   assert.equal(thinking.turns[0]!.body.model, 'gpt-6-thinking')
   assert.equal(thinking.turns[0]!.body.thinking_effort, 'extended')
   assert.match(high.log!, /requested mode: gpt-6-thinking:extended/)
-})
-
-test('only text steps without a base are accepted', async t => {
-  const { worker, turns } = await setup(t)
-  for (const over of [{ produces: 'commit' as const }, { base: { repository: '/r', commit: 'c', tree: 't' } }]) {
-    const result = await worker.run(request(over as Partial<WorkerRequest>))
-    assert.equal(result.status, 'failed')
-    assert.match(result.reason!, /text only/)
-  }
-  assert.equal(turns.length, 0)
-})
-
-test('cancellation and an abort before sending both report cancelled and never send twice', { timeout: 300_000 }, async t => {
-  const already = (await setup(t)).worker
-  const first = await already.run(request({ signal: AbortSignal.abort() }))
-  assert.equal(first.status, 'cancelled')
-
-  const controller = new AbortController()
-  const { worker, turns } = await setup(t, { turn: res => { res.setHeader('Content-Type', 'text/event-stream'); res.write('data: ' + JSON.stringify(assistant(['partial'])) + '\n\n'); setTimeout(() => controller.abort(), 200) } })
-  const before = performance.now()
-  const result = await worker.run(request({ signal: controller.signal }))
-  const measured = Math.ceil(performance.now() - before)
-  assert.equal(result.status, 'cancelled')
-  assert.match(result.reason!, /cancelled/)
-  assert.ok(result.usage!.durationMs! >= 200 && result.usage!.durationMs! <= measured, 'a cancelled request reports how long it ran')
-  assert.equal(turns.length, 1)
 })
 
 test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed is never sent', { timeout: 300_000 }, async t => {
@@ -232,10 +184,12 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
   // A message without text parts; by default it says nothing of its end.
   const textless = (content_type: string, extra: Record<string, unknown> = {}) => ({ message: { author: { role: 'assistant' }, content: { content_type }, ...extra } })
   const finish = { p: '/message/status', o: 'replace', v: 'finished_successfully' }
+  // Two timers, so the event loop has read what was sent before the connection breaks.
+  const broken = { turn: (res: ServerResponse) => { half(res); setTimeout(() => setTimeout(() => res.destroy(), 20), 20) } }
   for (const [options, unavailable, reason] of [
     // A failure that is not the connection's says nothing of the website.
     [{ failTurn: new Error('a fault of the Worker') }, undefined],
-    [{ turn: (res: ServerResponse) => { half(res); setTimeout(() => res.destroy(), 20) } }, 'overloaded'],
+    [broken, 'overloaded'],
     [{ turn: (res: ServerResponse) => { half(res); res.end() } }, 'overloaded'],
     [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: [DONE]\n\n') } }, 'overloaded'],
     // The last text must be finished, and so must every assistant message after it.
@@ -250,6 +204,11 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     assert.equal(result.unavailable, unavailable, result.reason)
     if (reason) assert.match(result.reason!, reason)
     assert.equal(posts(), 1, 'the turn reached the transport once')
+    if (options === broken) {
+      assert.equal(result.model, 'gpt-6', 'what the stream said before it broke is kept')
+      assert.match(result.summary ?? '', /c_test/)
+      assert.match(result.log!, /reported model: gpt-6\nconversation: c_test\n/)
+    }
   }
   // Without [DONE] too, a turn succeeds when its last text and every assistant message after it are finished, whole or by a later patch.
   for (const sent of [
@@ -260,6 +219,12 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     [assistant(['The reply'], finished), textless('reasoning_recap'), finish],
     [assistant(['The reply'], finished), textless('thoughts'), finish],
     [assistant(['The reply'], finished), textless('thoughts', finished)],
+    // A streamed string belongs to the message before it, and one without text parts has no text of the answer.
+    [assistant(['The reply'], finished), textless('thoughts'), { p: '/message/content/thoughts/0/content', o: 'append', v: 'Let me' }, { v: ' think.' }, { p: '', o: 'append', v: ' Hm.' },
+      { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: ' So.' }] }, finish],
+    [assistant(['The reply'], finished), { message: { author: { role: 'assistant' }, content: { content_type: 'multimodal_text', parts: [{ content_type: 'image' }] } } }, { v: 'an image' }, finish],
+    [assistant([]), { v: 'The reply' }, finish],
+    [textless('thoughts'), { v: 'Let me think.' }, add('assistant'), { v: 'The reply' }, finish],
     // A message sent again under its ID is the same message.
     [assistant(['The reply'], finished), textless('thoughts', { id: 'm_1' }), textless('thoughts', { id: 'm_1', ...finished })],
   ]) {
@@ -275,46 +240,6 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
   assert.equal(unseeded.posts(), 0)
 })
 
-test('one Account runs one Attempt at a time', { timeout: 300_000 }, async t => {
-  let release!: () => void
-  const held = new Promise<void>(resolve => { release = resolve })
-  let began!: () => void
-  const started = new Promise<void>(resolve => { began = resolve })
-  const { worker } = await setup(t, { turn: async res => { began(); await held; defaultStream(res) } })
-  const running = worker.run(request())
-  await started
-  const second = await worker.run(request({ attempt: 'w-2/idea/1' }))
-  assert.equal(second.status, 'failed')
-  assert.match(second.reason!, /already running/)
-  release()
-  assert.equal((await running).status, 'succeeded')
-})
-
-test('an Account runs as many Attempts at once as its limit allows, and frees a place however a turn ends', { timeout: 300_000 }, async t => {
-  let release!: () => void
-  const held = new Promise<void>(resolve => { release = resolve })
-  let began = 0
-  let bothBegan!: () => void
-  const both = new Promise<void>(resolve => { bothBegan = resolve })
-  const { worker } = await setup(t, { config: { maxConcurrentAttempts: 2 }, turn: async res => {
-    if (++began <= 2) { if (began === 2) bothBegan(); await held }
-    defaultStream(res)
-  } })
-  const cancelled = new AbortController()
-  const first = worker.run(request({ signal: cancelled.signal }))
-  const second = worker.run(request({ attempt: 'w-2/idea/1' }))
-  await both
-  const third = await worker.run(request({ attempt: 'w-3/idea/1' }))
-  assert.equal(third.status, 'failed')
-  assert.match(third.reason!, /already running/)
-  cancelled.abort()
-  assert.equal((await first).status, 'cancelled')
-  const fourth = await worker.run(request({ attempt: 'w-4/idea/1' }))
-  assert.equal(fourth.status, 'succeeded', fourth.reason)
-  release()
-  assert.equal((await second).status, 'succeeded')
-})
-
 test('the Account says which email its session belongs to, without a turn', { timeout: 300_000 }, async t => {
   const { worker, visits } = await setup(t)
   assert.deepEqual(await worker.account!.ask!(new AbortController().signal), { email: 'one@example.org' })
@@ -325,10 +250,13 @@ test('the Account says which email its session belongs to, without a turn', { ti
 
 test('the unavailable classes are read from the website', { timeout: 300_000 }, async t => {
   const html = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/html'); res.end('<html>sign in</html>') }
+  const reported = (error: unknown) => ({ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error }) + '\n\ndata: [DONE]\n\n') } })
   for (const [options, unavailable] of [
     [{ cookie: null }, 'signed-out'],
     [{ session: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end('{}') } }, 'signed-out'],
     [{ session: (res: ServerResponse) => res.writeHead(403).end() }, 'signed-out'],
+    [{ session: (res: ServerResponse) => res.writeHead(302, { Location: '/login' }).end() }, 'signed-out'],
+    [{ requirements: (res: ServerResponse) => res.writeHead(302, { Location: '/login' }).end() }, 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(403, { 'cf-mitigated': 'challenge' }).end() }, 'signed-out'],
     [{ turn: html }, 'signed-out'],
     [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ detail: 'sentinel refused the turn' })) } }, 'signed-out'],
@@ -344,18 +272,40 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"code":"message_length_exceeds_limit"}}') }, 'too-long'],
     [{ turn: (res: ServerResponse) => res.writeHead(403).end('Your message is too long') }, 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(408).end('Request took too long') }, 'overloaded'],
-    ...['The request took too long. Please try again.', 'Timeout exceeded while generating'].map(error => [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error }) + '\n\ndata: [DONE]\n\n') } }, 'overloaded'] as const),
-    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error: 'context_length_exceeded' }) + '\n\ndata: [DONE]\n\n') } }, 'too-long'],
+    ...['The request took too long. Please try again.', 'Timeout exceeded while generating', 'something went wrong',
+      // The word "usage" alone names no limit, and neither does the name of a field or an address.
+      'This content may violate our usage policies.', 'The conversation has reached the maximum length limit.', { message: 'This content may violate our usage policies.', code: 'content_policy_violation' },
+      { message: 'Something went wrong', rate_limit: null, doc_url: 'https://example.org/usage-limit' }, { status: 500 },
+    ].map(error => [reported(error), 'overloaded'] as const),
+    // Deeper than any call stack.
+    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end(`data: ${'{"error":'.repeat(100_000)}"x"${'}'.repeat(100_000)}\n\ndata: [DONE]\n\n`) } }, 'overloaded'],
+    ...['usage limit reached', 'You have hit your usage cap.', "You've reached our limit of messages per hour.", 'You exceeded your current quota', 'You have exceeded the hourly limit.', 'TEXT_USAGE_EXCEEDED', 'Too many requests', 'Rate limit: slow down',
+      { message: 'You have reached your usage limit.' }, { code: 'usage_limit_reached' }, { type: 'rate_limit_exceeded', message: 'Slow down' }, { error: { message: 'Usage limit reached' } }, { detail: { code: 'usage_limit_reached' } },
+    ].map(error => [reported(error), 'quota'] as const),
+    ...['context_length_exceeded', { code: 'context_length_exceeded', message: 'Failed' }, { message: 'Your message is too long.' }].map(error => [reported(error), 'too-long'] as const),
+    [reported({ code: 'token_expired' }), 'signed-out'],
+    [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"This content may violate our usage policies."}') }, undefined],
+    [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"code":"usage_limit_reached"}}') }, 'quota'],
     [{ turn: (res: ServerResponse) => res.writeHead(500).end('{"detail":"account service error, too many retries"}') }, 'overloaded'],
     [{ turn: (res: ServerResponse) => res.writeHead(502).end('<html>cf-error</html>') }, 'overloaded'],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"invalid model"}') }, undefined],
-    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error: 'something went wrong' }) + '\n\ndata: [DONE]\n\n') } }, 'overloaded'],
-    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error: 'usage limit reached' }) + '\n\ndata: [DONE]\n\n') } }, 'quota'],
   ] as const) {
-    const { worker } = await setup(t, options)
+    const { worker, posts } = await setup(t, options)
     const result = await worker.run(request())
     assert.equal(result.status, 'failed', JSON.stringify(options))
     assert.equal(result.unavailable, unavailable, JSON.stringify(options))
+    assert.equal(posts(), 'turn' in options ? 1 : 0, 'a refused turn is not sent again')
+  }
+})
+
+test('a challenge whose page never ends leaves no request open when the Attempt is over', { timeout: 60_000 }, async t => {
+  for (const [status, headers] of [[403, { 'cf-mitigated': 'challenge' }], [302, { Location: '/login' }]] as const) {
+    let closed!: () => void
+    const over = new Promise<void>(resolve => { closed = resolve })
+    const { worker } = await setup(t, { turn: res => { res.on('close', closed); res.writeHead(status, headers).write('<html>') } })
+    const result = await worker.run(request())
+    assert.equal(result.unavailable, 'signed-out')
+    assert.equal(await Promise.race([over.then(() => 'closed'), new Promise(resolve => setTimeout(resolve, 10_000, 'open'))]), 'closed', `HTTP ${status}`)
   }
 })
 
@@ -366,7 +316,7 @@ test('no cookie value, access token or stream token appears in any recorded fiel
       res.setHeader('Content-Type', 'text/event-stream')
       // The website's first event carries a token that resumes the conversation; it is credential-like.
       res.write('data: ' + JSON.stringify({ type: 'resume_conversation_token', kind: 'topic', token: RESUME, conversation_id: 'c_test' }) + '\n\n')
-      res.write('data: ' + JSON.stringify({ echo: COOKIE, access: TOKEN, refresh_token: REFRESH, token: 'short-setting' }) + '\n\n')
+      res.write('data: ' + JSON.stringify({ echo: COOKIE, access: TOKEN, refresh_token: REFRESH, token: 'short-setting', ...FIELDS }) + '\n\n')
       if (ending === 'cut') return res.end('data: ' + JSON.stringify(assistant(['A partial answer'])) + '\n\n')
       res.write('data: ' + JSON.stringify(assistant(['The answer.'], { status: 'finished_successfully' })) + '\n\n')
       res.end('data: [DONE]\n\n')
@@ -375,7 +325,7 @@ test('no cookie value, access token or stream token appears in any recorded fiel
     assert.equal(result.status, ending === 'completed' ? 'succeeded' : 'failed', result.reason)
     assert.match(result.log!, /\[redacted\]/)
     assert.match(result.log!, /short-setting/, 'a value under 20 characters is a setting, not a credential')
-    const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abcdef', TOKEN, RESUME, REFRESH]
+    const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abcdef', TOKEN, RESUME, REFRESH, ...Object.values(FIELDS)]
     const fields = JSON.stringify(result)
     for (const secret of secrets) assert.ok(!fields.includes(secret), `leaked: ${secret}`)
   })

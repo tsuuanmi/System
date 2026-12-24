@@ -1,6 +1,7 @@
 /**
  * The report over the Works of a period: a pure function of their views and the state of each recorded pull request.
- * Nothing it computes is stored.
+ * Nothing it computes is stored. It holds the Host's one thread, so it looks through the Works a fixed number of times and
+ * finds the ones that belong together by a map.
  */
 import type { Result, WorkView } from '@system/api'
 import { providerOf } from './record.ts'
@@ -73,9 +74,9 @@ function criteriaOf(works: WorkView[]): Report['criteria'] {
 
 /** One entry for each label: the replays are in none of the other figures of the report. */
 function replaysOf(replays: WorkView[]): Report['replays'] {
-  const labels = [...new Set(replays.map((view) => view.replay!))].sort()
-  return labels.map((label) => {
-    const works = replays.filter((view) => view.replay === label)
+  const byLabel = Map.groupBy(replays, (view) => view.replay!)
+  return [...byLabel.keys()].sort().map((label) => {
+    const works = byLabel.get(label)!
     const byStatus = { succeeded: 0, failed: 0, running: 0 }
     for (const view of works) byStatus[view.status]++
     return {
@@ -131,9 +132,9 @@ function projectWorks(works: ReportWork[]) {
 
 /** One entry for each Project of these Works, by name, and last the one of the Works that name none. */
 function projectsOf(views: ReportWork[]): Report['projects'] {
-  const names = [...new Set(views.map(view => view.project))].sort()
-  return names.map(project => {
-    const works = views.filter(view => view.project === project)
+  const byProject = Map.groupBy(views, view => view.project)
+  return [...byProject.keys()].sort().map(project => {
+    const works = byProject.get(project)!
     const attempts = works.flatMap(workerAttempts).filter(attempt => attempt.worker !== undefined && !HOST_PROVIDERS.has(providerOf(attempt.worker)))
     const providers = [...new Set(attempts.map(attempt => providerOf(attempt.worker!)))].sort()
     return {
@@ -146,18 +147,25 @@ function projectsOf(views: ReportWork[]): Report['projects'] {
 }
 
 function schedulesOf(input: ReportInput): Report['schedules'] {
-  const works = input.views.filter(work => scheduleKey(work))
-  return [...new Set(works.map(work => scheduleKey(work)![1]!))].sort().map(name => {
-    const members = works.filter(work => scheduleKey(work)![1] === name)
+  const byName = Map.groupBy(input.views.filter(work => scheduleKey(work)), work => scheduleKey(work)![1]!)
+  /** Of every Work the Host holds: the retries by their key, and the newest Firing of each Schedule that has a first Work. */
+  const retries = new Map<string, ReportWork>()
+  const newest = new Map<string, bigint>()
+  for (const work of input.all) {
+    const key = scheduleKey(work)
+    if (!key) continue
+    if (key[3]) { retries.set(key[0], work); continue }
+    const firing = BigInt(key[2]!)
+    if (firing > (newest.get(key[1]!) ?? -1n)) newest.set(key[1]!, firing)
+  }
+  return [...byName.keys()].sort().map(name => {
+    const members = byName.get(name)!
     const firsts = members.filter(work => !scheduleKey(work)![3])
     let questionsEnded = 0, firstFailures = 0, unanswered = 0, failedPendingQuestions = 0
     for (const first of firsts) {
-      const retry = input.all.find(work => work.replay === undefined && work.key === `${first.key}/retry`)
+      const retry = retries.get(`${first.key}/retry`)
       if (first.status === 'succeeded') questionsEnded++
-      else if (first.status === 'failed' && (retry ? retry.status !== 'running' : input.all.some(work => {
-        const key = scheduleKey(work)
-        return key && key[1] === name && !key[3] && BigInt(key[2]!) > BigInt(scheduleKey(first)![2]!)
-      }))) {
+      else if (first.status === 'failed' && (retry ? retry.status !== 'running' : (newest.get(name) ?? -1n) > BigInt(scheduleKey(first)![2]!))) {
         questionsEnded++
         firstFailures++
         if (!retry || retry.status === 'failed') unanswered++
@@ -178,6 +186,31 @@ function schedulesOf(input: ReportInput): Report['schedules'] {
   })
 }
 
+/** The most bytes of the list of unknown pull requests, and the most characters of a reason once the list is cut. */
+const UNKNOWN_BYTES = 64 * 1024
+const UNKNOWN_REASON = 300
+
+/**
+ * The first entries of the list that have room. A client may refuse a field it does not know, so how many are left out is
+ * said in the reason of the last entry; it is also what the counts of the states leave of `recorded`, less the entries shown.
+ */
+function cutUnknown(unknown: Report['pullRequests']['unknown']): Report['pullRequests']['unknown'] {
+  const fitting = (entries: typeof unknown) => {
+    let room = UNKNOWN_BYTES
+    const end = entries.findIndex((entry) => (room -= Buffer.byteLength(JSON.stringify(entry))) < 0)
+    return end === -1 ? entries.length : end
+  }
+  if (fitting(unknown) === unknown.length) return unknown
+  // The cut may fall between the two halves of a character: the first half goes too.
+  const cut = (reason: string) => `${reason.slice(0, UNKNOWN_REASON - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+  const short = unknown.map((entry) => entry.reason.length <= UNKNOWN_REASON ? entry : { ...entry, reason: cut(entry.reason) })
+  // At least one is shown: with its reason cut, an entry is far smaller than the room.
+  const shown = short.slice(0, fitting(short))
+  const omitted = unknown.length - shown.length
+  const last = shown.at(-1)!
+  return omitted === 0 ? shown : [...shown.slice(0, -1), { ...last, reason: `${last.reason}; ${omitted} more pull requests of unknown state are left out of this list` }]
+}
+
 export function report(input: ReportInput): Report {
   const replays = replaysOf(input.views.filter((view) => view.replay !== undefined))
   const { pullRequests } = input
@@ -191,7 +224,8 @@ export function report(input: ReportInput): Report {
 
   // A group is the Work that opened a pull request and the repairs that name it; a review Work and a Work without a pull request are in none.
   const openers = views.filter(opensPullRequest)
-  const groups = openers.map((first) => ({ first, repairs: input.all.filter((view) => view.repairs === first.id), state: pullRequests.get(first.id) }))
+  const repairsOf = Map.groupBy(input.all, (view) => view.repairs)
+  const groups = openers.map((first) => ({ first, repairs: repairsOf.get(first.id) ?? [], state: pullRequests.get(first.id) }))
 
   const count = { open: 0, closed: 0, merged: 0, mergedWithoutRepair: 0 }
   const unknown: Report['pullRequests']['unknown'] = []
@@ -214,24 +248,25 @@ export function report(input: ReportInput): Report {
 
   const criteria = criteriaOf(views)
 
-  const failures: Report['failures'] = []
+  const failures = new Map<string, Report['failures'][number]>()
   for (const view of views.filter((one) => one.status === 'failed')) {
     const kind = failureClass(view)
     const reason = kind === 'other' ? view.reason ?? 'no reason was recorded' : undefined
-    const group = failures.find((one) => one.class === kind && one.reason === reason)
+    const key = reason === undefined ? kind : `${kind} ${reason}`
+    const group = failures.get(key)
     if (group) group.works.push(view.id)
-    else failures.push({ class: kind, works: [view.id], ...(reason === undefined ? {} : { reason }) })
+    else failures.set(key, { class: kind, works: [view.id], ...(reason === undefined ? {} : { reason }) })
   }
 
   const recorded = groups.length
   const repairWorks = groups.reduce((sum, group) => sum + group.repairs.length, 0)
   return {
     works: { total: views.length, byWorkflow, byStatus },
-    pullRequests: { recorded, open: count.open, merged: count.merged, closed: count.closed, mergedWithoutRepair: count.mergedWithoutRepair, repairWorks, repairsPerPullRequest: recorded === 0 ? 0 : repairWorks / recorded, unknown },
+    pullRequests: { recorded, open: count.open, merged: count.merged, closed: count.closed, mergedWithoutRepair: count.mergedWithoutRepair, repairWorks, repairsPerPullRequest: recorded === 0 ? 0 : repairWorks / recorded, unknown: cutUnknown(unknown) },
     acceptedOutcomes: { count: merged, ...spentOn(accepted) },
     criteria,
     timeToMerge: { count: times.length, ...(times.length === 0 ? {} : { medianMs: median(times), longestMs: times.at(-1)! }) },
-    failures,
+    failures: [...failures.values()],
     workers: workersOf(views),
     schedules: schedulesOf(input),
     scheduleDuration: durationsOf(input.views.filter(work => scheduleKey(work))),

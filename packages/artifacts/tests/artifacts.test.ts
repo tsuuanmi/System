@@ -1,12 +1,12 @@
 /** The Artifact store on real DSH storage and attachments, booted in this process on a temporary home. */
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
-import type { Artifacts } from '../src/index.ts'
+import type { ArtifactRecord, Artifacts } from '../src/index.ts'
 
 const profile = resolve(import.meta.dirname, 'cordis.yml')
 const home = mkdtempSync(join(tmpdir(), 'system-artifacts-'))
@@ -20,6 +20,8 @@ async function start(): Promise<void> {
   assert.ok(mounted, 'the artifacts row provides ctx.artifacts')
   artifacts = mounted
 }
+
+const remove = (...chosen: ArtifactRecord[]) => artifacts.remove(chosen.map((artifact) => ({ artifact, rule: 'too old' })))
 
 before(start)
 after(async () => {
@@ -50,6 +52,32 @@ test('equal text of one kind is one Artifact with an occurrence per producer; an
     ['w-1/a-1', 'w-2/a-9'],
   )
   assert.equal(artifacts.get(first.id)!.createdAt, first.createdAt, 'a later occurrence does not change when the Artifact was created')
+})
+
+test('first puts of one text at once keep every producer, also after one that fails, and hold up no other text', async () => {
+  const { saveFile } = ctx.attachments
+  const texts = ['at once', 'at once', 'at once', 'beside it']
+  const allSaved = Promise.withResolvers<void>()
+  let saves = 0
+  // Every put has stored its bytes before the first one looks for its record; they go on in the order they were asked for.
+  ctx.attachments.saveFile = async (input) => {
+    const myTurn = allSaved.promise.then(() => {})
+    const ref = await saveFile.call(ctx.attachments, input)
+    if (++saves === texts.length) allSaved.resolve()
+    await myTurn
+    return ref
+  }
+  const written: string[] = []
+  const stop = ctx.on('domain/changed', ({ domain, key }) => { if (domain === 'system_artifacts') written.push(key) })
+  // The storage cannot write a bigint, so the first put fails in its turn.
+  const works = [1n as unknown as string, 'w-1', 'w-2', 'w-3']
+  const [failed, first, second, beside] = await Promise.allSettled(texts.map((text, index) => artifacts.putText({ kind: 'worker-log', text, work: works[index]! })))
+    .finally(() => { ctx.attachments.saveFile = saveFile; stop() })
+  assert.equal(failed!.status, 'rejected')
+  assert.ok(first!.status === 'fulfilled' && second!.status === 'fulfilled' && beside!.status === 'fulfilled')
+  assert.deepEqual(artifacts.get(first!.value.id)!.occurrences.map(({ work }) => work), ['w-1', 'w-2'])
+  assert.equal(second!.value.createdAt, first!.value.createdAt)
+  assert.deepEqual(written, [beside!.value.id, first!.value.id, second!.value.id], 'another text does not wait for the puts of this one')
 })
 
 test('a long Artifact is read in parts that never cut a character, each naming the offset of the next', async () => {
@@ -90,4 +118,60 @@ test('an unknown Artifact is absent, an empty one is stored, and both survive a 
   assert.equal((await artifacts.readText(empty.id))?.text, '')
   assert.equal((await artifacts.readText(kept.id))?.text, 'kept across a restart')
   assert.deepEqual(artifacts.get(kept.id), kept)
+})
+
+test('a removed Artifact keeps its record and says why it cannot be read, its bytes are gone unless another has them, and the same text put again is back', async () => {
+  const files = () => readdirSync(join(home, 'attachments', 'v1'), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length
+  const before = files()
+  const log = await artifacts.putText({ kind: 'worker-log', text: 'raw log', work: 'w-1' })
+  const shared = await artifacts.putText({ kind: 'worker-log', text: 'shared text', work: 'w-1' })
+  const twin = await artifacts.putText({ kind: 'worker-output', text: 'shared text', work: 'w-1' })
+  const full = files()
+  // A put that starts beside the removal keeps its bytes, whichever comes first.
+  const [gone, beside] = await Promise.all([remove(log, shared, { ...log, id: 'sha256:unknown' }), artifacts.putText({ kind: 'worker-prompt', text: 'raw log' })])
+  assert.deepEqual(gone, { removed: [log.id, shared.id], failed: new Map() })
+  assert.equal((await artifacts.readText(beside.id))?.text, 'raw log')
+  assert.deepEqual((await remove(beside)).removed, [beside.id])
+  const old = await artifacts.putText({ kind: 'worker-log', text: 'met halfway' })
+  const [halfway] = await Promise.all([artifacts.putText({ kind: 'worker-output', text: 'met halfway' }), remove(old)])
+  assert.equal((await artifacts.readText(halfway.id))?.text, 'met halfway')
+  await remove(halfway)
+  assert.equal(files(), full - (full - before) / 2, 'both files of the one text that nothing holds any more are gone')
+  assert.deepEqual(artifacts.get(log.id), log)
+  assert.equal((await artifacts.readText(twin.id))?.text, 'shared text')
+  await ctx.fiber.dispose()
+  await start()
+  await assert.rejects(artifacts.readText(log.id), /were removed at 2.*: too old/)
+  assert.deepEqual([artifacts.removed(log.id)?.rule, artifacts.removed(twin.id), artifacts.list().some(({ id }) => id === log.id)], ['too old', undefined, false])
+  await artifacts.putText({ kind: 'worker-log', text: 'raw log', work: 'w-2' })
+  assert.equal((await artifacts.readText(log.id))?.text, 'raw log')
+  assert.equal(artifacts.removed(log.id), undefined)
+})
+
+test('a removal that fails is named again and ended by the next one, and an Artifact produced again since it was chosen stays', async () => {
+  const [stuck, next, again] = [await artifacts.putText({ kind: 'worker-log', text: 'stuck' }), await artifacts.putText({ kind: 'worker-log', text: 'next' }), await artifacts.putText({ kind: 'worker-log', text: 'again', work: 'w-1' })]
+  const files = (one: ArtifactRecord) => readdirSync(join(home, 'attachments', 'v1'), { recursive: true }).filter((name) => String(name).includes(one.content.slice('sha256:'.length))).length
+  const { fileHostPath } = ctx.attachments
+  ctx.attachments.fileHostPath = (ref) => (ref.attachmentId === stuck.content ? undefined : fileHostPath.call(ctx.attachments, ref))
+  const { removed, failed } = await remove(stuck, next)
+  assert.deepEqual([removed, [...failed.keys()]], [[next.id], [stuck.id]])
+  assert.match(String(failed.get(stuck.id)), /cannot remove them/)
+  ctx.attachments.fileHostPath = fileHostPath
+  assert.ok(files(stuck) > 0)
+  assert.deepEqual([stuck, next].map(({ id }) => artifacts.list().some((one) => one.id === id)), [true, false], 'one that cannot go holds up no other')
+  assert.deepEqual((await remove()).removed, [stuck.id], 'also when it is not chosen again')
+  assert.equal(artifacts.removed(stuck.id)?.rule, 'too old')
+  assert.deepEqual([files(stuck), files(next), artifacts.list().some(({ id }) => id === stuck.id), artifacts.removed(stuck.id)?.unfinished], [0, 0, false, undefined])
+  // The second put has stored its bytes and not yet its record when the removal is asked for.
+  const { saveFile } = ctx.attachments
+  const [saved, record] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  ctx.attachments.saveFile = async (input) => { const ref = await saveFile.call(ctx.attachments, input); saved.resolve(); await record.promise; return ref }
+  const putting = artifacts.putText({ kind: 'worker-log', text: 'again', work: 'w-2' })
+  await saved.promise
+  ctx.attachments.saveFile = saveFile
+  const removal = remove(again)
+  setTimeout(record.resolve, 50)
+  await putting
+  assert.deepEqual((await removal).removed, [])
+  assert.equal((await artifacts.readText(again.id))?.text, 'again')
 })

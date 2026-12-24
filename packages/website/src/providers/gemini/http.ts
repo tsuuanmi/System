@@ -3,48 +3,40 @@
  * Source: src/agx_cli.py lines 2891–2923, 3325–3446 and 5366–5672.
  * License: ../../../LICENSE.agx. Node fetch replaces curl; only the HTTP text route is carried.
  */
-import { Agent } from 'undici'
-import { WebsiteError, noAnswer, saysTooLong, serverFault, tooLong } from '../../errors.ts'
-import { ORIGIN, endpoints, emailFromPage, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isWrongRequest, isXsrf400, type Answer } from './protocol.ts'
+import { WebsiteError, noAnswer, outOfQuota, refuse, saysTooLong, signedOut, statusFault, tooLong } from '../../errors.ts'
+import type { Kept } from '../../row.ts'
+import { transport } from '../../transport.ts'
+import { ORIGIN, endpoints, emailFromPage, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isWrongRequest, isXsrf400, emptyAnswer } from './protocol.ts'
 
-// Google returns response headers larger than Node fetch's default limit.
-const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
-
-const challenge = () => new WebsiteError('the website requires a person to sign in again', 'signed-out')
-function checkStatus(status: number): void {
-  if (status >= 200 && status < 300) return
-  if (status === 413) throw tooLong()
-  const unavailable = unavailableForCode(String(status))
-  throw new WebsiteError(unavailable === 'signed-out' ? 'the Account is signed out; a person must sign in again' : unavailable === 'quota' ? 'the Account has reached a website usage limit' : `the website returned HTTP ${status}`, unavailable ?? serverFault(status))
+/** Throws for a status that is no success. */
+async function guardStatus(response: Response): Promise<void> {
+  if (!response.ok) await refuse(response, response.status === 413 ? tooLong() : statusFault(response.status))
 }
-
-export interface Transcript { answer: Answer; raw: string }
 
 interface Login { http: typeof fetch; cookie: string; signal: AbortSignal }
 const PAGE = `${ORIGIN}/agent`
 async function read(o: Login, url: string, accept: string): Promise<string> {
   const response = await o.http(url, { ...transport, headers: { Cookie: o.cookie, Accept: accept }, signal: o.signal, redirect: 'manual' })
-  if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); throw challenge() }
-  try { checkStatus(response.status) } catch (error) { await response.body?.cancel(); throw error }
+  await guardStatus(response)
   return response.text()
 }
 
 /** The email the cookies are signed in as; a page that names none is a signed-out one. */
 export async function signedInEmail(o: Login): Promise<string> {
   const email = emailFromPage(await read(o, PAGE, 'text/html'))
-  if (!email) throw challenge()
+  if (!email) throw signedOut()
   return email
 }
 
-export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: Transcript): Promise<void> {
+export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: Kept): Promise<void> {
   const page = await read(o, PAGE, 'text/html')
   let session
-  try { session = sessionFromPage(page) } catch { throw challenge() }
+  try { session = sessionFromPage(page) } catch { throw signedOut() }
   const urls = endpoints(session.prefix)
   const xsrf = async () => {
     const token = (await read(o, urls.xsrf, 'text/plain')).trim()
     // Signed out, the website still serves the page and answers with no token: nothing, a page or other text.
-    if (!token || token.startsWith('<') || /[\r\n]/.test(token) || token.length > 512) throw challenge()
+    if (!token || token.startsWith('<') || /[\r\n]/.test(token) || token.length > 512) throw signedOut()
     return token
   }
   let token = await xsrf()
@@ -58,43 +50,42 @@ export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: 
     if (response.status === 400) {
       const rejected = await response.text()
       kept.raw += rejected
-      if (isXsrf400(response.status, rejected)) {
+      if (isXsrf400(rejected)) {
         if (attempt > 0) throw noAnswer('the website refused a fresh XSRF token')
         token = await xsrf()
         continue
       }
       throw saysTooLong(rejected) ? tooLong() : new WebsiteError('the website returned HTTP 400')
     }
-    if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); throw challenge() }
-    try { checkStatus(response.status) } catch (error) { await response.body?.cancel(); throw error }
-    if (/text\/html/i.test(response.headers.get('content-type') ?? '')) { await response.body?.cancel(); throw challenge() }
+    await guardStatus(response)
+    if (/text\/html/i.test(response.headers.get('content-type') ?? '')) await refuse(response, signedOut())
     if (!response.body) throw noAnswer('the website returned no answer stream')
     const parser = new GraphQLStream()
+    const answer = emptyAnswer()
     const decoder = new TextDecoder()
     let started = false
-    for await (const chunk of response.body) {
-      const text = decoder.decode(chunk, { stream: true })
+    const fold = (text: string) => {
       kept.raw += text
       if (!started && text.trim()) {
         started = true
-        if (text.trimStart().startsWith('<')) throw challenge()
+        if (text.trimStart().startsWith('<')) throw signedOut()
       }
-      summarize(parser.push(text), kept.answer)
+      summarize(parser.push(text), answer)
+      Object.assign(kept, { model: answer.model, conversation: answer.conversationId, text: answer.text })
     }
-    const tail = decoder.decode()
-    kept.raw += tail
-    summarize(parser.push(tail), kept.answer)
-    for (const error of kept.answer.errors) {
+    for await (const chunk of response.body) fold(decoder.decode(chunk, { stream: true }))
+    fold(decoder.decode())
+    for (const error of answer.errors) {
       const code = errorCode(error)
       const unavailable = unavailableForCode(code)
-      if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
+      if (unavailable) throw unavailable === 'quota' ? outOfQuota() : signedOut()
     }
-    if (kept.answer.errors.length) {
-      if (kept.answer.errors.some(error => saysTooLong(`${errorCode(error)} ${error?.message ?? ''}`))) throw tooLong()
+    if (answer.errors.length) {
+      if (answer.errors.some(error => saysTooLong(`${errorCode(error)} ${error?.message ?? ''}`))) throw tooLong()
       const reason = 'the website reported a GraphQL error'
-      throw kept.answer.errors.some(error => isWrongRequest(errorCode(error))) ? new WebsiteError(reason) : noAnswer(reason)
+      throw answer.errors.some(error => isWrongRequest(errorCode(error))) ? new WebsiteError(reason) : noAnswer(reason)
     }
-    if (kept.answer.phase !== 'COMPLETED') throw noAnswer('the answer stream ended without a completed turn; the request was not repeated')
+    if (answer.phase !== 'COMPLETED') throw noAnswer('the answer stream ended without a completed turn; the request was not repeated')
     return
   }
 }

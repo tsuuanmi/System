@@ -1,7 +1,8 @@
 /** What `status` makes of more than a test can carry through a Host: the Works are records folded as the Host folds them. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -310,6 +311,8 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
   const review = { ...target, head: change.base, mergeBase: commit, evidence: 'e', writers: [] }
   const works = [
     keyed(9, 'mine/1', 'repo'), keyed(8, 'theirs/1', 'other'), keyed(7, 'mine/x', 'repo'), keyed(6, 'schedule/watch/1', 'repo'), keyed(5, 'closed/1', 'bad'),
+    // It was admitted before the repair that brings the Work both repair, so it is not of the item.
+    record(20, undefined, { ago: 13.5 * 60_000, admitted: { ...change, key: 'k20', repair: ninth } }),
     // The item has a repair and not the Work it repairs: the next repair of that one, a review of it and its pull request are of the item too.
     record(14, { status: 'succeeded' }, { admitted: { ...change, key: 'k14' }, later: [{ ...published(9), at: at(HOUR) }] }), keyed(13, 'again/1', 'repo', { repair: ninth }), record(12, { status: 'failed', reason: 'x' }, { admitted: { ...change, key: 'k12', repair: ninth } }),
     record(11, { status: 'succeeded' }, { admitted: { review: { ...review, work: record(14).view.id, number: 9, url: ninth.url } } }),
@@ -336,7 +339,7 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
   assert.deepEqual([found.get('again')!.pulls, found.get('idle')!.works, found.get('idle')!.pulls], [[open(9)], [], []])
 
   // The Work of a Schedule was submitted by no Coordinator, and what the list of `bad` names is not known.
-  assert.deepEqual(answer.todo.unlisted, { works: { items: [id(8), id(7)], omitted: 0 }, pullRequests: { items: ['test/project#8'], omitted: 0 } })
+  assert.deepEqual(answer.todo.unlisted, { works: { items: [id(20), id(8), id(7)], omitted: 0 }, pullRequests: { items: ['test/project#8'], omitted: 0 } })
 
   updateState(github, (state) => { state.mode = 'unreachable' })
   assert.equal((await answerOf(sources)).todo.unlisted.unknown, 'the open pull requests of test/project were not read', 'none named is not none open')
@@ -348,6 +351,31 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
   updateState(github, (state) => { delete state.mode })
   todo(sources.home, 'repo', 'items: none\n')
   assert.deepEqual((await answerOf(sources)).todo.unlisted, { works: { items: [id(8)], omitted: 0 }, pullRequests: { items: [], omitted: 0 } }, 'a list that cannot be read may name them')
+})
+
+test('more items do not make `status` look through the Works more often, and each still gets its Works', async (t) => {
+  let reads = 0
+  // Every fourth is a repair of one Work, every fourth has the key of an item; the last one is of the item 0.
+  const plain = Array.from({ length: 1000 }, (_, n) => record(n, n === 0 ? undefined : { status: 'failed', reason: 'x' }, { ago: n * 60_000, admitted: n % 4 === 0
+    ? { ...change, repair: { work: record(999).view.id, branch: 'b', number: 7, url: 'u', repository: 'test/project' } } : n % 4 === 1 ? { project: 'repo', key: `item-${n % 200}/${n}` } : {} }))
+  const works = plain.map((one) => new Proxy(one, { get: (target, field) => { reads++; return Reflect.get(target, field) } }))
+  const sources = sourcesOf(t, works)
+  sources.work.facts = () => ({ works, accounts: [], projects: [{ name: 'repo', path: sources.home }] })
+  const readsWith = async (items: number) => {
+    // The first item names the repaired Work, and so has its repairs.
+    todo(sources.home, 'repo', `items:\n${Array.from({ length: items }, (_, n) => `  - { id: item-${n}, title: T, when: soon${n === 0 ? `, works: [${record(999).view.id}]` : ''} }\n`).join('')}`)
+    reads = 0
+    const { list } = listOf(await answerOf(sources))
+    return { reads, items: list!.items }
+  }
+  const few = await readsWith(2)
+  const many = await readsWith(200)
+  assert.ok(many.reads - few.reads < 10 * works.length, `198 items more took ${many.reads - few.reads} reads more of ${works.length} Works`)
+  assert.deepEqual(many.items.slice(0, 3).map(({ id, state, because }) => [id, state, because]), [
+    ['item-0', 'in progress', `${record(0).view.id} runs`],
+    ['item-1', 'to do', `its last Work ${record(1).view.id} failed`],
+    ['item-2', 'to do', 'nothing is linked'],
+  ])
 })
 
 test('a done item says whether the Host runs what was merged, and leaves the answer 7 days after the last merge or the done date', async (t) => {
@@ -545,7 +573,7 @@ test('a TODO.yml that cannot be used is unknown with the path of what is wrong, 
   assert.deepEqual(await todoOf(sources, { project: 'notes' }), { project: 'notes', none: true })
 })
 
-test('an edit of the list changes the lines of its item alone: comments, folded and quoted texts, field order and long lines of the others stay byte for byte, and a form it cannot keep is refused', (t) => {
+test('an edit of the list changes the lines of its item alone: comments, folded and quoted texts, field order and long lines of the others stay byte for byte, and a form it cannot keep or an edit by another during the call is refused', (t) => {
   const { home } = sourcesOf(t, [])
   const read = () => readFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'utf8')
   const add = (fields: object) => addItem(home, operations['todo.add'].params.parse({ project: 'repo', ...fields }))
@@ -647,4 +675,20 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
     assert.throws(() => change({ id: 'a', remove: true }), why)
     assert.deepEqual(readFileSync(join(home, 'projects', 'repo', 'TODO.yml')), Buffer.from(text))
   }
+
+  // Another writes the list while the new one is flushed, just before it takes the place of the old one.
+  const theirs = `items:\n${one('a')}${one('theirs')}`
+  todo(home, 'repo', `items:\n${one('a')}`)
+  const flush = fs.fsyncSync
+  const during = t.mock.method(fs, 'fsyncSync', (fd: number) => { flush(fd); todo(home, 'repo', theirs) })
+  syncBuiltinESMExports()
+  try {
+    assert.throws(() => add({ id: 'ours', title: 'T', when: 'now' }), { code: 'refused', message: /TODO\.yml was changed by somebody else during this call/ })
+  } finally {
+    during.mock.restore()
+    syncBuiltinESMExports()
+  }
+  assert.equal(during.mock.callCount(), 1)
+  assert.equal(read(), theirs)
+  assert.deepEqual(readdirSync(join(home, 'projects', 'repo')), ['TODO.yml'], 'the list that was not written is gone')
 })

@@ -69,59 +69,41 @@ function pullOf({ view: { repository, publication }, events: [first] }: Work): P
 export interface Linked { works: Work[]; pulls: Pull[] }
 
 /**
- * What belongs to each item of the Project `project`. `works` are all Works, oldest first, so what a Work repairs or
- * reviews comes before it; `repository` is where the numbers of `pulls` count. The Works are walked once, and an item
- * then costs what belongs to it: a Host holds thousands of Works and a list hundreds of items.
+ * What belongs to an item of a Project. `works` are all Works, oldest first, so what a Work repairs or reviews comes
+ * before it. They are looked through once, here, and then only the Works of the item are; `repository` is where the
+ * numbers of `pulls` count.
  */
-export function linker(project: string, works: readonly Work[]): (item: Item, repository: string) => Linked {
-  /** The places in `works`, ascending, of those that are, repair or review an ID, and of those submitted with the key of an item. */
+export function linkerOf(works: readonly Work[]): (item: Item, project: string, repository: string) => Linked {
+  /** The places in `works`, in order, of the Works that are, repair or review the Work of an ID, and of those with the key of an item. */
   const naming = new Map<string, number[]>()
   const keyed = new Map<string, number[]>()
-  const put = (map: Map<string, number[]>, key: string, at: number) => {
-    const places = map.get(key)
-    if (places) places.push(at)
-    else map.set(key, [at])
+  const add = (places: Map<string, number[]>, name: string, place: number) => {
+    const list = places.get(name)
+    if (list) list.push(place)
+    else places.set(name, [place])
   }
-  works.forEach(({ view, events: [first] }, at) => {
-    for (const id of new Set([view.id, view.repairs, view.reviews?.work])) if (id !== undefined) put(naming, id, at)
-    const item = view.project === project && first?.type === 'admitted' ? /^(.*)\/\d+$/s.exec(first.key)?.[1] : undefined
-    if (item !== undefined) put(keyed, item, at)
+  const keyOf = (project: string, item: string) => JSON.stringify([project, item])
+  works.forEach(({ view: { id, repairs, reviews, project }, events: [first] }, place) => {
+    for (const name of new Set([id, repairs, reviews?.work])) if (name !== undefined) add(naming, name, place)
+    const item = project !== undefined && first?.type === 'admitted' ? /^(.*)\/\d+$/s.exec(first.key)?.[1] : undefined
+    if (item !== undefined) add(keyed, keyOf(project!, item), place)
   })
-  return (item, repository) => {
-    const found = new Set<number>()
-    const todo: number[] = []
-    const take = (at: number) => {
-      if (found.has(at)) return
-      found.add(at)
-      todo.push(at)
+  return (item, project, repository) => {
+    const own = new Set(keyed.get(keyOf(project, item.id)))
+    const reach = (name: string, after: number) => {
+      for (const place of naming.get(name) ?? []) if (place > after) own.add(place)
     }
-    /** For each ID, the place after which the Works that name it were taken. */
-    const from = new Map<string, number>()
-    /** Take the Works that name `id` and were admitted after the place `after`. */
-    const follow = (id: string, after: number) => {
-      const taken = from.get(id) ?? Infinity
-      if (after >= taken) return
-      from.set(id, after)
-      const places = naming.get(id) ?? []
-      let low = 0
-      for (let high = places.length; low < high;) {
-        const middle = (low + high) >> 1
-        if (places[middle]! <= after) low = middle + 1
-        else high = middle
-      }
-      for (; low < places.length && places[low]! <= taken; low++) take(places[low]!)
-    }
-    for (const id of item.works ?? []) follow(id, -1)
-    for (const at of keyed.get(item.id) ?? []) take(at)
-    for (const at of todo) {
-      const { id, repairs } = works[at]!.view
-      follow(id, at)
+    for (const id of item.works ?? []) reach(id, -1)
+    // The set grows while it is read. A Work brings only later ones.
+    for (const place of own) {
+      const { id, repairs } = works[place]!.view
+      reach(id, place)
       // Every repair names the first Work of the change, so the next one is found by it.
-      if (repairs !== undefined) follow(repairs, at)
+      if (repairs !== undefined) reach(repairs, place)
     }
-    const own = [...found].sort((a, b) => a - b).map((at) => works[at]!)
-    const pulls = [...(item.pulls ?? []).map((number) => ({ repository, number })), ...own.flatMap(pullOf)]
-    return { works: own, pulls: [...new Map(pulls.map((pull) => [nameOf(pull), pull])).values()] }
+    const linked = [...own].sort((a, b) => a - b).map((place) => works[place]!)
+    const pulls = [...(item.pulls ?? []).map((number) => ({ repository, number })), ...linked.flatMap(pullOf)]
+    return { works: linked, pulls: [...new Map(pulls.map((pull) => [nameOf(pull), pull])).values()] }
   }
 }
 

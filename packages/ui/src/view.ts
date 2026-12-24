@@ -218,7 +218,7 @@ export function view(answers: Answers) {
       const work = last && works.get(last.work)
       return { name, title: work?.title, project: work?.project, nextAt, reason: short(reason), last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
     }),
-    results: research.map(({ work, title, project, admittedAt, status, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, evidence, conclusion })),
+    results: research.map(({ work, title, project, admittedAt, status, outcome, points, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, outcome, points: points && { found: points.found, asked: points.asked }, evidence, conclusion })),
     pulls: pulls.map(({ repository: _, ...pull }) => pull),
     /** What `status` left out of the open pull requests and of the Projects' task lists. */
     pullsLeft: {
@@ -313,6 +313,8 @@ export interface Asked {
   /** When the item says it was asked. */
   at?: string
   question?: string
+  /** The numbered options after a question in prose, which the page shows with it. */
+  options?: string
   recommend?: string
   /** `status` cut the recommendation, which is then in `rest` and not in `recommend`. */
   recommendCut?: true
@@ -328,18 +330,58 @@ export interface Asked {
 
 /**
  * The items of the list of an asked text, each with the lines that belong to it; what stands before the first is left
- * out. A text without a list is one item.
+ * out, save a question before numbered options. A text without a list is one item.
  */
 function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operator']['asked']['items'][number]): Asked[] {
   if (text === undefined) return []
   // A number of over three digits, such as a year at the start of a wrapped line, begins no item.
-  const [before, ...listed] = text.split(/^(?:[-*]|\d{1,3}[.)])(?:[ \t]+|$)/m)
+  const [before, ...parts] = text.split(/^([-*]|\d{1,3}[.)])(?:[ \t]+|$)/m)
+  const listed = parts.filter((_, n) => n % 2)
   const items = listed.length ? listed : [before!]
-  return items.flatMap((raw, n) => {
+  // A cut just after a marker leaves an item with nothing in it.
+  const bare = omitted && listed.length > 0 && !unmarked(listed.at(-1)!).trim()
+  const asked = optionsAsked(project, before!, parts, omitted, changedAt)
+  const rows: Asked[] = asked ? [asked.row] : []
+  for (const [n, raw] of items.entries()) {
+    const last = n === items.length - 1
+    if (n < (asked?.count ?? 0) || (bare && last)) continue
     const item = unmarked(raw).trim()
-    const cut = omitted && n === items.length - 1 ? true : undefined
-    return NOTHING.test(item) && !cut ? [] : [{ project, ...formOf(item, cut, changedAt), cut }]
-  })
+    const cut = omitted && last ? true : undefined
+    if (!NOTHING.test(item) || cut) rows.push({ project, ...formOf(item, cut, changedAt), cut })
+  }
+  // What stands before the cut is whole. With nothing there, a "…" still says that there is more.
+  if (bare) {
+    if (rows.length) rows.at(-1)!.cut = true
+    else rows.push({ project, ...formOf('', true, changedAt), cut: true })
+  }
+  return rows
+}
+
+/** A question in the prose directly before a list, with the numbered entries after it as its options. */
+function optionsAsked(project: string, before: string, parts: string[], omitted: number | undefined, changedAt: string | undefined): { count: number; row: Asked } | undefined {
+  const { at, text } = timed(unmarked(before).trim().split(/\n[ \t]*\n/).at(-1)!.trim())
+  if (!text.endsWith('?')) return
+  const options: string[] = []
+  let count = 0
+  // A numbered entry that says when it was asked is a question of its own.
+  for (; /^\d/.test(parts[2 * count] ?? ''); count++) {
+    const option = unmarked(parts[2 * count + 1]!).trim()
+    if (timed(option).at !== undefined) break
+    if (option) options.push(`${parts[2 * count]} ${option}`)
+  }
+  if (!count) return
+  const cut = omitted && 2 * count === parts.length ? true : undefined
+  // An empty last entry says that the cut is after the last option, not in it.
+  if (cut && unmarked(parts.at(-1)!).trim()) options.push(ended(options.pop()!))
+  return { count, row: { project, ...(at === undefined ? { changedAt } : { at }), question: oneLine(text), options: options.join('\n') || undefined, cut } }
+}
+
+/** The time a text says it was asked, and what follows it. */
+function timed(item: string): { at?: string; text: string } {
+  const [, day, time, after] = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC: ([\s\S]*)$/.exec(item) ?? []
+  const date = new Date(`${day}T${time}:00.000Z`)
+  // A day the calendar does not have, such as 30 February, is no time.
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${day}T${time}`) ? { at: date.toISOString(), text: after! } : { text: item }
 }
 
 /**
@@ -366,10 +408,14 @@ const STOP = String.raw`(?:(?:[?!]|(?<!\d|${ABBREVIATION})\.)(?=\s(?!\s*\p{Ll}))
 /** Where a sentence ends a line, which a number may do. */
 const LINE_END = new RegExp(String.raw`(?:[?!]|(?<!${ABBREVIATION})\.)["')\]]?(?=\n)`, 'u')
 const MARKED = /^[ \t]+(?:[-*]|\d{1,3}[.)])[ \t]/
+const NUMBERED = /^[ \t]+(\d{1,3})[.)][ \t]/
+/** A line that begins with a small letter goes on with the sentence above. */
+const GOES_ON = /^[ \t]*["'([]*\p{Ll}/u
 
 /**
  * Where the detail of an item begins: at an empty line, or at an indented line that follows the end of a sentence or
- * begins a list. A question and its `Recommend:` that come later are no detail.
+ * begins a list. A line that begins with a small letter is none. Inside an unfinished sentence a number begins a list
+ * only as 1 with a 2 after it, so a wrapped number is none. A question and its `Recommend:` that come later are no detail.
  */
 function detailOf(text: string): number {
   const blank = text.search(/\n[ \t]*\n/)
@@ -381,8 +427,14 @@ function detailOf(text: string): number {
   let length = 0
   for (const [n, line] of lines.entries()) {
     if (n && /^[ \t]/.test(line) && (advised || lastRecommend < n)) {
-      const stopped = LINE_END.test(`${lines[n - 1]!.trimEnd()}\n${line.trim()}`) && (asked || lastQuestion < n)
-      if (stopped || MARKED.test(line)) return length - 1
+      const above = lines[n - 1]!.trimEnd()
+      const over = LINE_END.test(`${above}\n${line.trim()}`)
+      const stopped = over && !GOES_ON.test(line) && (asked || lastQuestion < n)
+      const number = NUMBERED.exec(line)?.[1]
+      const listBegins = number === undefined
+        ? MARKED.test(line)
+        : over || above.endsWith(':') || (number === '1' && lines.slice(n + 1).some((next) => NUMBERED.exec(next)?.[1] === '2'))
+      if (stopped || listBegins) return length - 1
     }
     asked ||= /\?(?:\s|$)/.test(line)
     advised ||= line.includes('Recommend:')
@@ -393,11 +445,7 @@ function detailOf(text: string): number {
 
 /** `<date> <time> UTC: <question?> Recommend: <answer>.` as `docs/operations/coordinator-notes.md` gives it. */
 function formOf(item: string, cut: true | undefined, changedAt: string | undefined): Omit<Asked, 'project' | 'cut'> {
-  const [, day, time, after] = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC: ([\s\S]*)$/.exec(item) ?? []
-  const date = new Date(`${day}T${time}:00.000Z`)
-  // A day the calendar does not have, such as 30 February, is no time.
-  const at = !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${day}T${time}`) ? date.toISOString() : undefined
-  const text = at === undefined ? item : after!
+  const { at, text } = timed(item)
   const end = detailOf(text)
   const detail = text.slice(end).trim()
   const note = () => {

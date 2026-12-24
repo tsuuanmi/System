@@ -12,12 +12,13 @@
  */
 import { readFile } from 'node:fs/promises'
 import { ApiError, errorLine, operationNames, operations, type Operation, type OperationName } from '@system/api'
+import { ANSWER_LIMIT_MS } from '@system/api/socket'
 import { z } from 'zod'
-import { parse } from 'yaml'
+import { isPair, isSeq, parseDocument, visit } from 'yaml'
 
 export interface Io {
-  /** Ask the Host for one operation: the result, or a rejection with an `ApiError`. */
-  call(name: OperationName, params: unknown): Promise<unknown>
+  /** Ask the Host for one operation: the result, or a rejection with an `ApiError`. `timeoutMs` is how long to wait for the answer, where the operation bounds it. */
+  call(name: OperationName, params: unknown, timeoutMs?: number): Promise<unknown>
   stdout(text: string): void
   stderr(text: string): void
   /** All of standard input, for `--<parameter> -`. A value that is not an object is taken without its final newline. */
@@ -34,6 +35,9 @@ interface Flag {
   maximum?: number
   description?: string
 }
+
+/** How much longer than the wait it asks for a call of a repeated read has: the Host may answer only when that wait ends. */
+const ANSWER_MARGIN_MS = 2000
 
 class Usage extends Error {}
 
@@ -105,19 +109,56 @@ function resolve(args: string[]): { name: OperationName; rest: string[] } {
   throw new Usage(`unknown operation ${JSON.stringify(args.filter((arg) => !arg.startsWith('-')).slice(0, 2).join(' ') || first)}; the operations are ${operationList()}`)
 }
 
+/**
+ * The value of a YAML text. A plain value, also an empty one, with a comment after it on its line is refused: a space
+ * and `#` end the value, so what the writer may have meant as text would be dropped.
+ */
+function readYaml(text: string): unknown {
+  const document = parseDocument(text)
+  // Before the errors, because a cut in the middle of a text also leaves lines that do not parse.
+  visit(document, {
+    Scalar(_key, node, ancestors) {
+      if (node.type !== 'PLAIN' || !node.range) return
+      const end = node.range[1]
+      const after = /[ \t]*(?:,[ \t]*)?#/y
+      after.lastIndex = end
+      if (!after.test(text)) return
+      const path = ancestors.flatMap((parent, index): PropertyKey[] => {
+        if (isPair(parent)) return [String(parent.key)]
+        return isSeq(parent) ? [parent.items.indexOf(ancestors[index + 1] ?? node)] : []
+      })
+      const line = text.slice(0, end).split('\n').length
+      // Quoted, a number, a boolean or an empty value would become a text.
+      const advice = node.source && typeof node.value === 'string'
+        ? 'Quote the value, or write it as a block with |; a comment can stand on a line of its own'
+        : 'Move the comment to a line of its own; only where the # belongs to a text, quote the whole text'
+      throw new Error(`${z.core.toDotPath(path) || 'the text'} on line ${line} is cut at a comment: # after a space begins one. ${advice}`)
+    },
+  })
+  if (document.errors[0]) throw document.errors[0]
+  for (const warning of document.warnings) process.emitWarning(warning)
+  return document.toJS()
+}
+
 async function parameters(name: OperationName, args: string[], io: Io): Promise<Record<string, unknown>> {
   const flags = flagsOf(name)
   const given: Record<string, unknown> = {}
+  let fromStdin: string | undefined
   for (let index = 0; index < args.length; index += 2) {
     const arg = args[index]!
     const flag = flags.find((candidate) => `--${candidate.name}` === arg)
     if (!flag) throw new Usage(`unknown flag ${JSON.stringify(arg)} for ${name}; the flags are ${flags.map((known) => `--${known.name}`).join(', ')}`)
     const value = args[index + 1]
     if (value === undefined) throw new Usage(`${arg} needs a value`)
+    if (Object.hasOwn(given, flag.name)) throw new Usage(`${arg} is given twice; give it once${flag.type === 'array' ? ', with commas between its values' : ''}`)
+    if (value === '-') {
+      if (fromStdin !== undefined) throw new Usage(`${arg} - cannot read standard input: ${fromStdin} - has read it already`)
+      fromStdin = arg
+    }
     if (flag.type === 'object') {
       const source = value === '-' ? 'standard input (-)' : value
       try {
-        const parsed: unknown = parse(value === '-' ? await io.readStdin() : await readFile(value, 'utf8'))
+        const parsed = readYaml(value === '-' ? await io.readStdin() : await readFile(value, 'utf8'))
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('top level must be a map')
         given[flag.name] = parsed
       } catch (error) {
@@ -153,7 +194,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
       let late: ApiError | undefined
       do {
         try {
-          result = await io.call(name, { ...values, [wait.limit]: Math.max(0.001, (deadline - performance.now()) / 1000) })
+          const left = Math.max(1, deadline - performance.now())
+          result = await io.call(name, { ...values, [wait.limit]: left / 1000 }, Math.min(ANSWER_LIMIT_MS, Math.ceil(left) + ANSWER_MARGIN_MS))
         } catch (error) {
           // A repeated read is safe to send again; the last answer, if any, still stands.
           if (!(error instanceof ApiError && error.code === 'not_answering')) throw error

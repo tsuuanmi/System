@@ -129,20 +129,16 @@ export class DeepSeekStream {
     this.buffer = ''
   }
 
-  /** The answer: the text of every RESPONSE fragment, without thinking or tool fragments. */
-  get text(): string {
-    const fragments = Array.isArray(this.response.fragments) ? this.response.fragments : []
-    return fragments.filter((f: any) => f?.type === 'RESPONSE' && typeof f.content === 'string').map((f: any) => f.content).join('')
-  }
-
   /**
-   * The answer with each `[reference:N]` marker written as the address of the Nth page the turn opened, in
-   * parentheses, as the ChatGPT Worker writes its citations; a marker naming no opened page is dropped.
+   * The answer: the text of every RESPONSE fragment, without thinking or tool fragments. Each `[reference:N]` marker is
+   * written as the address of the Nth page the turn opened, in parentheses, as the ChatGPT Worker writes its citations;
+   * a marker naming no opened page is dropped.
    */
   get answer(): string {
-    const opened = (Array.isArray(this.response.fragments) ? this.response.fragments : [])
-      .filter((f: any) => f?.type === 'TOOL_OPEN').map((f: any) => typeof f.result?.url === 'string' ? f.result.url.replace(/#\d+$/, '') : '')
-    return this.text.replace(/\s*\[reference:(\d+)\]/g, (_, n: string) => {
+    const fragments: any[] = Array.isArray(this.response.fragments) ? this.response.fragments : []
+    const opened = fragments.filter(f => f?.type === 'TOOL_OPEN').map(f => typeof f.result?.url === 'string' ? f.result.url.replace(/#\d+$/, '') : '')
+    const text = fragments.filter(f => f?.type === 'RESPONSE' && typeof f.content === 'string').map(f => f.content).join('')
+    return text.replace(/\s*\[reference:(\d+)\]/g, (_, n: string) => {
       const url = opened[Number(n)]
       return url && /^https?:\/\//.test(url) ? ` (${url})` : ''
     })

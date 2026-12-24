@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
-import { addWorktree, git, type GitTree } from '@system/git'
+import { addWorktree, git, inTurn, type GitTree } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '@system/work'
+import { crowdedGit } from '../../git/tests/support/crowded-git.ts'
 import { engineeringWorkers } from '../src/engineering.ts'
 import { bootTree, makeRepo, type Tree } from './support/index.ts'
 
@@ -261,15 +262,87 @@ test('a command and what it started end before the step answers, also when the A
   await assertCleaned(failing.repository)
 })
 
-test('the settlement of an Attempt that an earlier Host left removes its scratch directory, and its registration in the repository it is given', async t => {
+test('a command step keeps its result when its checkout cannot be deleted, which is reported, and a cancel during the checkout ends it and what it started', async t => {
+  const { repository, trees } = await repoWith(t, JSON.stringify(caseOf({ measure: `mkdir held && touch held/file && /bin/chmod 555 held; ${print({ delay: { value: 1, source: 'a' } })}` })))
+  // Only another user's file resists the Host's own `chmod`, and a test cannot make one: here that `chmod` does nothing.
+  const bin = mkdtempSync(join(tmp, 'bin-'))
+  writeFileSync(join(bin, 'chmod'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  const open = () => spawnSync('/bin/chmod', ['-R', 'u+rwX', tmp])
+  t.after(() => {
+    process.env.PATH = path
+    open()
+  })
+  let reported = ''
+  const stderr = t.mock.method(process.stderr, 'write', (text: string) => { reported += text; return true })
+  const kept = await run('measure', trees[0]!)
+  stderr.mock.restore()
+  process.env.PATH = path
+  assert.equal(kept.status, 'succeeded', kept.reason)
+  assert.deepEqual(JSON.parse(kept.text!).results, { delay: { value: 1, source: 'a' } })
+  const [scratch] = readdirSync(tmp).filter(name => name.startsWith('system-case-'))
+  assert.ok(reported.includes(`removing ${join(tmp, scratch!)}: EACCES`), reported)
+  open()
+  rmSync(join(tmp, scratch!), { recursive: true })
+  await assertCleaned(repository)
+
+  const hang = `sleep 100.${RUN}`
+  t.after(() => matching(hang).forEach(pid => process.kill(pid, 'SIGKILL')))
+  writeFileSync(join(repository, '.git', 'info', 'attributes'), '* filter=hang\n')
+  await git(repository, ['config', 'filter.hang.smudge', `${hang}; cat`])
+  const abort = new AbortController()
+  const pending = run('measure', trees[0]!, { signal: abort.signal })
+  for (; !exists(hang); await new Promise(wake => setTimeout(wake, 20))) t.signal.throwIfAborted()
+  const since = Date.now()
+  abort.abort()
+  assert.equal((await pending).status, 'cancelled')
+  assert.ok(Date.now() - since < 60_000, `the step ended ${Date.now() - since} ms after the cancel`)
+  assert.equal(exists(hang), false)
+  await assertCleaned(repository)
+})
+
+test('the settlements of Attempts that an earlier Host left, at once in one repository, remove their scratch directories and every registration, whatever is in the place of a directory', { timeout: 120_000 }, async t => {
   const { repository, trees } = await repoWith(t, JSON.stringify(caseOf()))
-  for (const worker of engineeringWorkers(tree.subprocess).filter(({ ref }) => ref !== 'engineering/verdict')) {
-    const [work, step] = [`w-${RUN}`, 'left']
+  const [work, step] = [`w-${RUN}`, 'left']
+  const [measure, faults] = engineeringWorkers(tree.subprocess)
+  const leave = async (worker = measure!, whole = true) => {
     const attempt = `${work}.${step}.${++attempts}`
     const scratch = join(tmp, `system-case-${attempt}`)
     mkdirSync(scratch)
-    await addWorktree(repository, join(scratch, 'work'), trees[0]!.commit)
-    assert.equal(await worker.settle!(attempt, { work, step, produces: 'text', base: trees[0]! }), true)
-    await assertCleaned(repository)
+    if (whole) await addWorktree(repository, join(scratch, 'work'), trees[0]!.commit)
+    // The Host was killed between the registration and the files.
+    else await git(repository, ['worktree', 'add', '--detach', '--quiet', '--lock', '--no-checkout', join(scratch, 'work'), trees[0]!.commit])
+    // What git takes for this checkout, and would delete, when a link to it has the name.
+    const outside = join(tmp, `outside-${attempts}`)
+    mkdirSync(join(outside, 'work'), { recursive: true })
+    writeFileSync(join(outside, 'work', '.git'), readFileSync(join(scratch, 'work', '.git')))
+    return { scratch, outside, settle: () => worker.settle!(attempt, { work, step, produces: 'text', base: trees[0]! }) }
   }
+  const [gone, linked, swapped, taken, loosed] = [await leave(), await leave(), await leave(), await leave(), await leave()]
+  const left = [await leave(), await leave(faults), await leave(measure, false), gone, linked, swapped, taken, loosed]
+  const link = ({ scratch, outside }: typeof gone) => {
+    rmSync(scratch, { recursive: true, force: true })
+    symlinkSync(outside, scratch)
+  }
+  for (const { scratch } of [gone, taken]) rmSync(scratch, { recursive: true })
+  link(linked)
+  link(loosed)
+  const asked = crowdedGit(t)
+  // Another removal has its turn, and links take the place of one directory and the name of one that is gone, and one link goes, when every settlement has asked for its own.
+  let settled!: Promise<unknown[]>
+  await inTurn(repository, {}, async () => {
+    const before = asked()
+    settled = Promise.all(left.map(one => one.settle()))
+    for (; asked() < before + left.length; await new Promise(wake => setImmediate(wake))) t.signal.throwIfAborted()
+    rmSync(loosed.scratch)
+    link(swapped)
+    link(taken)
+  })
+  assert.deepEqual(await settled, left.map(() => true))
+  for (const { scratch, outside } of [linked, swapped, taken]) {
+    assert.deepEqual(readdirSync(join(outside, 'work')), ['.git'], 'git ran behind no link')
+    rmSync(scratch)
+  }
+  await assertCleaned(repository)
 })

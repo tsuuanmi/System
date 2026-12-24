@@ -4,14 +4,14 @@
  * subprocess service, and the environment every Worker is started with.
  */
 import { spawn as start } from 'node:child_process'
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, pin, removeWorktree, resolve, toplevel } from '@system/git'
+import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, pin, removeWorktree, resolve, worktreeGitDirectory } from '@system/git'
 import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/work'
-import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
+import { ATTEMPT_ENV, inNamespace, settleAttempt, type Profile } from '@system/work/processes'
 import { workerReport, type WorkerReport } from '@system/api'
 import { z } from 'zod'
 import type { TimeLimit } from './prompt.ts'
@@ -163,6 +163,7 @@ export async function removeDirectory(path: string, attempt: string, source: str
   if (blocked !== undefined) process.stderr.write(`${source}: removing ${path}, the ${what} of Attempt ${attempt}: ${(stopped + blocked).replace(/\s+/g, ' ')}\n`)
 }
 
+const CANCELLED = 'cancelled; the Worker was stopped'
 /**
  * How long the change of a cancelled Attempt may take. The Host gives its whole stop 10 seconds, and a Worker may use 5 of
  * them to end: this leaves 2 to remove the worktree and record the Attempt.
@@ -213,33 +214,60 @@ async function keptChange(attempt: string, { repository, commit: base }: GitTree
   return commit && tree && (await resolve(repository, `${commit}^`)) === base ? { repository, commit, tree, parent: base } : undefined
 }
 
+/**
+ * Move what is kept under the ID of an Attempt that starts now to `refs/system/earlier/<attempt>`. An earlier Attempt left
+ * it: a restored store, or one that no longer holds the Work, gives an ID again.
+ */
+async function setEarlierAside(attempt: string, repository: string, env: Record<string, string>): Promise<void> {
+  const ref = stoppedRef(attempt)
+  const commit = await resolve(repository, ref)
+  if (commit) await git(repository, ['update-ref', '--stdin'], env, { input: `update refs/system/earlier/${pathSafe(attempt)} ${commit}\ndelete ${ref}\n` })
+}
+
+/** Whether the worktree is marked whole. Only a file is the mark: a directory that a command put there would not go as the removal starts. */
+const markedWhole = ({ turn }: Place) => lstatSync(turn, { throwIfNoEntry: false })?.isFile() ?? false
+
 /** Capture and keep the files of a stopped Attempt; nothing when it changed nothing. No process of the Attempt may be left. */
-async function captureStopped(attempt: string, ended: EndedAttempt, { dir, worktree, turn, env }: Place, signal: AbortSignal): Promise<GitTree | undefined> {
+async function captureStopped(attempt: string, ended: EndedAttempt, place: Place, signal: AbortSignal): Promise<GitTree | undefined> {
+  const { dir, worktree, env } = place
   const { repository, commit: base } = ended.base!
   if (!existsSync(dir)) throw new Error('its directory was gone')
-  if (!existsSync(turn)) throw new Error('its worktree was not marked whole: its checkout or removal was under way, or an older release made it')
-  // Without its own `.git`, git would capture a repository around the worktree, and through a link one somewhere else.
-  if ((await toplevel(worktree)) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
+  if (!markedWhole(place)) throw new Error('its worktree was not marked whole: its checkout or removal was under way, or an older release made it')
+  // Through a link the files are those of a place somewhere else. The capture itself refuses a `.git` that is not the worktree's own.
+  if (resolved(worktree) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
   const change = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal)
   if (change.commit === base) return undefined
   await git(repository, ['update-ref', stoppedRef(attempt), change.commit], env, { signal })
   return change
 }
 
+/**
+ * Give the Host access to the directory of an Attempt again, which a command can have closed, and say whether neither it nor
+ * the worktree in it is a link. False also when that cannot be known: git removes a worktree through a link.
+ */
+function openOwn(dir: string, worktree: string): boolean {
+  try {
+    if (!lstatSync(dir).isDirectory()) return false
+    // Without it the worktree cannot be looked at.
+    chmodSync(dir, 0o700)
+    return !lstatSync(worktree, { throwIfNoEntry: false })?.isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
 /** Remove what an Attempt left: its worktree, the registration of it in the repository, and its directory. It never throws. */
 async function clear({ dir, worktree, turn, env }: Place, attempt: string, base: GitTree | undefined): Promise<void> {
-  // Nothing is removed through a link: the link itself goes with the directory.
-  const linked = [dir, worktree].some(path => {
-    try { return lstatSync(path).isSymbolicLink() } catch { return false }
-  })
-  try {
+  const own = openOwn(dir, worktree)
+  if (own) {
     // First: from here on the worktree is not whole.
-    if (!linked) rmSync(turn, { force: true })
-  } catch { /* A command took the write access to its directory; the removal below gives it back. */ }
-  if (base && !linked) await removeWorktree(base.repository, worktree, env)
+    try { rmSync(turn, { force: true }) } catch { /* What took its place is no mark, and goes with the directory. */ }
+    if (base) await removeWorktree(base.repository, worktree, env)
+  }
+  // A link goes with the directory, itself and not what it leads to.
   await removeDirectory(dir, attempt, 'runtime', 'directory')
   // git keeps the registration of a worktree it may not look into or that lost its `.git` file; with the directory gone it takes it out.
-  if (base) await removeWorktree(base.repository, worktree, env)
+  if (base && (own || !existsSync(dir))) await removeWorktree(base.repository, worktree, env)
 }
 
 /**
@@ -257,9 +285,13 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
   try {
     const change = await limited(LOST_LIMIT_MS, async (signal) => {
       if (!base) return undefined
-      const kept = text ? undefined : await keptChange(attempt, base)
+      // In a closed directory a worktree would look gone.
+      openOwn(place.dir, place.worktree)
       ours = (await hasWorktree(base.repository, place.worktree, place.env, signal)) || !existsSync(place.worktree)
-      if (text || kept) return kept
+      if (text) return undefined
+      // A whole worktree is the Attempt's own; what is kept can be of an earlier one, when an older release started this one.
+      const kept = existsSync(place.worktree) && markedWhole(place) ? undefined : await keptChange(attempt, base)
+      if (kept) return kept
       if (!ours) throw new Error(`${place.worktree} is not a worktree of ${base.repository}`)
       return captureStopped(attempt, ended, place, signal)
     })
@@ -277,6 +309,19 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
 }
 
 /**
+ * The real path of the attempt root `root`, made when it is not there. It throws for one of another user or one that group or
+ * others may write, a link judged by the directory it leads to: the settings and the environment of a Worker are written there.
+ */
+export function openRoot(root: string): string {
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  const real = realpathSync.native(root)
+  const { uid, mode } = statSync(real)
+  if (uid !== process.geteuid!()) throw new Error(`the attempt root ${real} belongs to another user: make a directory of your own with mkdir -m 700 and set root to it`)
+  if (mode & 0o022) throw new Error(`the attempt root ${real} may be written by other users: close it with chmod go-w '${real.replaceAll("'", "'\\''")}'`)
+  return real
+}
+
+/**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
  * failure, then success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
  * the Worker was unavailable and when it reached the time limit; one whose files equal the base then returns its base, so a
@@ -285,19 +330,25 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
  * the Attempt directory are removed whatever happens; one that cannot be removed costs the result nothing.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
-  const { root } = o
   let { request } = o
-  let place = placeOf(root, request.attempt)
-  let { dir, worktree, env: attemptEnv } = place
   const text = request.produces === 'text'
+  const unprepared = (error: unknown): WorkerResult => ({ status: 'failed', reason: `could not prepare the ${text && !request.base ? 'working directory' : 'worktree'}: ${message(error)}` })
+  if (request.signal.aborted) return { status: 'cancelled', reason: CANCELLED }
+  let place: Place
+  try {
+    // The Attempt runs under the real path of the root. Nothing is made or removed in one that is refused.
+    place = placeOf(openRoot(o.root), request.attempt)
+  } catch (error) {
+    return unprepared(error)
+  }
+  const { dir, worktree, env: attemptEnv } = place
   const stopper = new AbortController()
   const forward = () => stopper.abort()
-  if (request.signal.aborted) forward()
   request.signal.addEventListener('abort', forward, { once: true })
   let timer: NodeJS.Timeout | undefined
   let timedOut = false
   let outcome: TurnOutcome = {}
-  const cancelled = (): WorkerResult => ({ ...carry(outcome), status: 'cancelled', reason: 'cancelled; the Worker was stopped' })
+  const cancelled = (): WorkerResult => ({ ...carry(outcome), status: 'cancelled', reason: CANCELLED })
   const cancelledTurn = async (): Promise<WorkerResult> => {
     if (text) return cancelled()
     try {
@@ -312,15 +363,12 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
   }
   try {
-    if (request.signal.aborted) return cancelled()
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
-      // The Attempt runs under the real path of the root.
-      place = placeOf(realpathSync(root), request.attempt)
-      ;({ dir, worktree, env: attemptEnv } = place)
       if (text && !request.base) mkdirSync(worktree)
       else {
         const { repository, commit } = request.base!
+        await setEarlierAside(request.attempt, repository, attemptEnv)
         const add = (from: string) => addWorktree(repository, worktree, from, attemptEnv)
         if (request.kept === undefined) await add(commit)
         else await add(request.kept).catch(() => {
@@ -331,7 +379,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       }
       writeFileSync(place.turn, '')
     } catch (error) {
-      return { status: 'failed', reason: `could not prepare the ${text && !request.base ? 'working directory' : 'worktree'}: ${message(error)}` }
+      return unprepared(error)
     }
     let failure: string | undefined
     if (!stopper.signal.aborted) {
@@ -390,8 +438,17 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
   }
 }
 
-/** The `sandbox` of a Worker row. macOS refuses a sandbox-exec inside another one, and there every command is in one (`work/src/macos.ts`). */
-export const sandboxSetting = z.boolean().default(false).refine((on) => !on || process.platform !== 'darwin', "on macOS a command already runs under sandbox-exec, which refuses the CLI's own sandbox inside it: leave it false")
+/** The machine a row's Workers run on, as a test may name another. Absent: this one. */
+export interface Machine {
+  platform?: NodeJS.Platform
+  namespace?: typeof inNamespace
+}
+
+/** Whether the CLI holds its commands in the sandbox of macOS, Seatbelt, which knows paths and no mounts, namespaces or network of its own. */
+export const seatbelt = (config: { sandbox: boolean }, { platform = process.platform }: Machine) => config.sandbox && platform === 'darwin'
+
+/** Why `allowLocalSockets` is refused there. */
+export const NO_LOCAL_SOCKETS = "on macOS a sandboxed command has no network of its own, so its sockets would be the machine's: leave it false"
 
 /** Refuse an Account's own quota ceiling outside 1 to 100. The schema would name the Account only by its place in the list. */
 export function checkCeilings(row: string, accounts: readonly { ref: string; quotaCeilingPercent?: number | undefined }[]): void {
@@ -400,7 +457,38 @@ export function checkCeilings(row: string, accounts: readonly { ref: string; quo
 }
 
 /** The Host home, which the launcher sets for every row. */
-export const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
+const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
+
+/** Where an Account keeps its login: `given`, a relative path taken from `accounts` in the Host home. */
+export const accountDirectory = (given: string) => (isAbsolute(given) ? given : join(hostHome(), 'accounts', given))
+
+const known = new Set<string>()
+/** Every login a command on macOS is denied: the directories of each Account that a row of this process has listed, of both CLIs, and the files of the operator's own. */
+export const loginPaths = (): string[] => [...known, join(homedir(), '.claude', '.credentials.json'), join(homedir(), '.codex', 'auth.json')]
+
+/** Makes the login directory of an Account and returns its real path. */
+export function openLogin(given: string): string {
+  const dir = accountDirectory(given)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  // Native, because macOS compares names in the case the disk has.
+  const real = realpathSync.native(dir)
+  known.add(real)
+  return real
+}
+
+/** The strings of a login file that can be a credential: those of 20 characters or more, at any depth, but under the keys in `shared`, whose values are no secret. None when it cannot be read. */
+export function loginValues(file: string, shared: readonly string[]): string[] {
+  try {
+    const pending: unknown[] = [JSON.parse(readFileSync(file, 'utf8'))]
+    const values: string[] = []
+    while (pending.length) {
+      const value = pending.shift()
+      if (typeof value === 'string' && value.length >= 20) values.push(value)
+      else if (value && typeof value === 'object') for (const [key, child] of Object.entries(value)) if (!shared.includes(key)) pending.push(child)
+    }
+    return values
+  } catch { return [] }
+}
 
 /** The homes of the Host, with its socket and its credentials, whether or not they exist. */
 export function hostHomes(): string[] {
@@ -417,10 +505,10 @@ export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), jo
 /** Whether `path` is `directory` or lies in it, as written. */
 export const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
 
-/** The path without symlinks; as written where nothing can be resolved, such as a directory that does not exist. */
+/** The path without symlinks and in the case the disk has; as written where nothing can be resolved, such as a directory that does not exist. */
 export function resolved(path: string): string {
   try {
-    return realpathSync(path)
+    return realpathSync.native(path)
   } catch {
     return path
   }
@@ -465,6 +553,38 @@ export function listeningDirectories(hidden: readonly string[], writable: readon
   return [...found].filter((directory) => existsSync(directory))
 }
 
+/**
+ * Where Git LFS keeps the files of the repository, which its filter writes on `git add`. Only what is there can be mounted, so
+ * it is made for a repository whose configuration names that filter; any other has none.
+ */
+async function lfsDirectory(repository: string, common: string): Promise<string[]> {
+  const directory = join(common, 'lfs')
+  if (!existsSync(directory)) {
+    // Without a match git exits with 1.
+    const filter = await git(repository, ['config', '--get-regexp', '^filter\\.lfs\\.(clean|process)$']).catch(() => '')
+    if (filter === '') return []
+    mkdirSync(directory, { recursive: true })
+  }
+  return [directory]
+}
+
+/**
+ * The mounts, as options of bubblewrap, that keep the git directory of the repository from every command of a sandboxed Attempt:
+ * read-only as a whole, so that a part which is not there cannot be made either. `commondir` is such a part: git takes
+ * the configuration from where it says. Open are the objects, the files of Git LFS and the worktree's own git
+ * directory, for a commit, without the two files in it that say where it belongs. Each open one is a mount, which cannot be
+ * renamed away. The CLI's own sandbox is made inside these and cannot undo them.
+ */
+export async function gitMounts(repository: string, worktree: string): Promise<string[]> {
+  const common = (await git(repository, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).replace(/\n$/, '')
+  // An older git prints the option it does not know.
+  if (!isAbsolute(common)) throw new Error('the sandbox needs git 2.31 or later: this git does not say where the git directory of the repository is, so it cannot be kept from the commands of the Attempt')
+  const own = worktreeGitDirectory(common, worktree)
+  const mount = (kind: '--bind' | '--ro-bind', path: string) => [kind, path, path]
+  const lfs = await lfsDirectory(repository, common)
+  return [...mount('--ro-bind', realpathSync(common)), ...[join(common, 'objects'), ...lfs].flatMap((part) => mount('--bind', realpathSync(part))), ...mount('--bind', own), ...['commondir', 'gitdir'].flatMap((part) => mount('--ro-bind', join(own, part)))]
+}
+
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024
 const MAX_STDERR_BYTES = 64 * 1024
 /** Appended to a stdout that was cut at the limit, so a reader never mistakes the tail for the whole. */
@@ -480,10 +600,16 @@ export interface SpawnSpec {
   /** Written to the child's standard input, which is then closed. */
   stdin: string
   signal: AbortSignal
+  /** Mounts of the child's namespace, as options of bubblewrap (`gitMounts`): Linux only. */
+  mounts?: string[]
   /** How long the child's process group has between TERM and KILL. */
   graceMs?: number
   /** How long after the child exits its process group has to empty; what is left is terminated. */
   drainMs?: number
+  /** The profile of the command's job on macOS: `none` for a CLI that holds its commands in a sandbox of its own. */
+  profile?: Profile
+  /** What puts `argv` in its namespace. Absent, that of this machine. */
+  namespace?: Machine['namespace']
 }
 
 export interface Spawned {
@@ -503,7 +629,7 @@ export function spawn(subprocess: SubprocessRuntime, spec: SpawnSpec): Spawned {
   const env: NodeJS.ProcessEnv = { ...spec.env }
   for (const key of Object.keys(process.env)) if (!(key in spec.env)) env[key] = undefined
   const handle = subprocess.spawn({
-    argv: inNamespace(spec.argv),
+    argv: (spec.namespace ?? inNamespace)(spec.argv, { profile: spec.profile ?? 'signals' }, ...(spec.mounts ?? [])),
     cwd: spec.cwd,
     env,
     signal: spec.signal,

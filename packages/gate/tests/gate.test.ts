@@ -4,6 +4,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers, type WorkView } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
@@ -19,6 +20,8 @@ const GH = join(import.meta.dirname, 'fixtures', 'gh.ts')
 const LIMIT = 10 * 60_000
 const ADDRESS = 'https://github.com/example/system.git'
 const URL = 'https://github.com/example/system/pull/7'
+/** When the pull request was opened, as GitHub writes it. */
+const OPENED = '2026-12-01T00:00:00Z'
 const CLEAN = 'The change holds.\n\nMerge evidence: important=0; tests-weakened=0; always-asked=none\n'
 const line = (important: number, tests: number, asked: string) => `Read.\n\nMerge evidence: important=${important}; tests-weakened=${tests}; always-asked=${asked}\n`
 
@@ -86,7 +89,7 @@ const BASE = {
   'package.json': '{ "name": "system" }\n',
 }
 
-interface Review { worker?: string; text?: string; head?: string; url?: string; status?: WorkView['status'] }
+interface Review { worker?: string; text?: string; head?: string; url?: string; status?: WorkView['status']; admittedAt?: string; named?: false }
 type Files = Record<string, string | Buffer | undefined>
 interface Setup {
   /** Files of `dev` beside those of BASE. */
@@ -116,7 +119,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
   git(remote, ['update-ref', 'refs/heads/topic', head])
   const github = {
     repository: 'example/system', remote,
-    pull: { number: 7, state: 'open', html_url: URL, head: { sha: head }, base: { ref: 'dev' } },
+    pull: { number: 7, created_at: OPENED, state: 'open', html_url: URL, head: { sha: head }, base: { ref: 'dev' } },
     checks: [ran(2, 'check'), ran(1, 'docs')],
     statuses: [] as { context: string; state: string }[],
     threads: [{ isResolved: true, path: 'README.md' }],
@@ -129,12 +132,15 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
 
   const works = new Map<string, WorkView>()
   const artifacts = new Map<string, string>()
-  const review = ({ worker = 'codex/1', text = CLEAN, head: read = head, url = URL, status = 'succeeded' }: Review = {}): string => {
+  /** The Works whose rows do not name the pull request, as an older Host gives them. */
+  const unnamed = new Set<string>()
+  const review = ({ worker = 'codex/1', text = CLEAN, head: read = head, url = URL, status = 'succeeded', admittedAt = '2026-12-01T00:00:00.000Z', named }: Review = {}): string => {
     const id = `w-${String(works.size + 1).padStart(16, '0')}`
     artifacts.set(`result-${id}`, text)
+    if (named === false) unnamed.add(id)
     works.set(id, {
       id, status, workflow: { id: 'review', version: 2 }, task: `task-${id}`, integration: { state: 'none' }, acceptance: 'unverified', events: 1,
-      admittedAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
+      admittedAt, updatedAt: '2026-12-01T00:00:00.000Z',
       reviews: { work: 'w-reviewed', number: 7, url, head: read, mergeBase: base },
       steps: [{ id: 'review', kind: 'worker', state: 'succeeded', attempts: [{ id: `${id}.review.1`, status: 'succeeded', worker }] }],
       ...(status === 'succeeded' ? { result: `result-${id}` } : {}),
@@ -142,9 +148,23 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     return id
   }
   for (const one of reviews) review(one)
+  /** The Works asked for with `work.show`, in order. */
+  const shown: string[] = []
+  /** When `hold` is set, `work.show` answers nothing until that many calls wait, and a moment more, so that any further call joins them. */
+  const reading = { hold: 0, now: 0, most: 0, gate: Promise.withResolvers<void>() }
   const handlers = {
-    'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, workflow }) => ({ id, status, admittedAt, workflow: workflow.id })) }),
-    'work.show': ({ work }) => works.get(work)!,
+    'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, workflow, reviews }) => ({ id, status, admittedAt, workflow: workflow.id, ...(unnamed.has(id) ? {} : { reviews: { number: reviews!.number, url: reviews!.url } }) })) }),
+    'work.show': async ({ work }) => {
+      shown.push(work)
+      reading.most = Math.max(reading.most, ++reading.now)
+      if (reading.hold) {
+        if (reading.now === reading.hold) setTimeout(reading.gate.resolve, 500)
+        // A command that reads fewer at a time is let go after a while, and `most` says how many it read.
+        await Promise.race([reading.gate.promise, delay(5000, undefined, { ref: false })])
+      }
+      reading.now--
+      return works.get(work)!
+    },
     // A text comes in short parts, as a long one does, so its last line is never in the first.
     'artifact.read': ({ artifact, offset = 0 }) => {
       const text = artifacts.get(artifact)!
@@ -160,7 +180,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
   })
 
   return {
-    dir, base, head, remote, checkout, github, save, review, works, commit, local, close: () => served.close(),
+    dir, base, head, remote, checkout, github, save, review, works, shown, reading, commit, local, close: () => served.close(),
     calls: () => (existsSync(`${state}.calls`) ? readFileSync(`${state}.calls`, 'utf8').trim().split('\n') : []),
     /** The head of the pull request moves to `sha`. */
     at: (sha: string) => { github.pull.head.sha = sha; git(remote, ['update-ref', 'refs/heads/topic', sha]); save() },
@@ -211,14 +231,14 @@ const RULE = 'the merge rule'
 const INSTALL = 'how packages are installed'
 /** Every file asked about whole, by what it holds. */
 const FILES: Record<string, string[]> = {
-  [CHECK]: ['.github/workflows/check.yml', '.nvmrc', 'package.json', 'packages/git/src/index.ts', 'packages/verification/package.json', 'packages/verification/src/checks.ts', 'packages/verification/src/contain.ts', 'packages/work/src/processes.ts', 'packages/work/workflows/development.yml', 'scripts/docs.py', 'tsconfig.json'],
+  [CHECK]: ['.github/workflows/check.yml', '.nvmrc', 'package.json', 'packages/git/src/index.ts', 'packages/verification/bin/check-machine.ts', 'packages/verification/package.json', 'packages/verification/src/checks.ts', 'packages/verification/src/contain.ts', 'packages/verification/src/remote.ts', 'packages/work/bin/macos-namespace.ts', 'packages/work/src/macos.ts', 'packages/work/src/processes.ts', 'packages/work/workflows/development.yml', 'scripts/docs.py', 'tsconfig.json'],
   [LOGINS]: [
     'packages/host/src/backup.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts',
     ...['chatgpt/http', 'chatgpt/index', 'deepseek/index', 'gemini/http', 'gemini/index', 'kimi/index', 'muse/index'].map(name => `packages/website/src/providers/${name}.ts`),
     'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/work/src/accounts.ts',
   ],
   [PERMISSIONS]: ['.claude/settings.json', 'packages/host/cordis.yml'],
-  [RULE]: ['CLAUDE.md', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/reports/src/github.ts', 'packages/work/workflows/review.yml'],
+  [RULE]: ['CLAUDE.md', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/src/approve.ts', 'packages/work/workflows/review.yml'],
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
 }
 /** Files the repository may hold and does not. */
@@ -228,18 +248,18 @@ const PARTS: [string, string, string[]][] = [
   [CHECK, '.agents/project.md', ['Commands']],
   [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance']],
   [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold', 'dropped', 'nextMoves', 'nextMove']],
-  [LOGINS, 'packages/runtime/src/index.ts', ['spawn', 'KEEP', 'workerEnv']],
+  [LOGINS, 'packages/runtime/src/index.ts', ['hostHome', 'accountDirectory', 'known', 'loginPaths', 'openLogin', 'loginValues', 'spawn', 'KEEP', 'workerEnv']],
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   [LOGINS, 'packages/work/src/publish.ts', ['publicationGuard']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
-  [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL', 'hostHomes', 'SOCKET_DIRECTORIES', 'within', 'resolved', 'resolveWritable', 'listeningDirectories']],
+  [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL', 'seatbelt', 'hostHomes', 'SOCKET_DIRECTORIES', 'within', 'resolved', 'resolveWritable', 'listeningDirectories']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '4. Move `main`, update the Host']],
   [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
   [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
-  [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'From a Work to `dev`', 'Ask for a review']],
-  [RULE, 'packages/mcp/skills/system/SKILL.md', ['5. Prove the result', '7. When to ask the operator']],
+  [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
+  [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'admitReview']],
 ]
 const source = (path: string): string => readFileSync(join(ROOT, path), 'utf8')
@@ -284,7 +304,7 @@ describe('what the change itself asks', () => {
       ['.agents/project.md', ['Where tests live', 'Evidence map']],
       ['.agents/skills/orchestration/SKILL.md', ['1. Take over', '2. Choose who does it', '7. Hand over']],
       ['AGENTS.md', ['Documents']],
-      ['packages/mcp/skills/system/SKILL.md', ['4. Submit once, then follow the ID']],
+      ['packages/mcp/skills/system/SKILL.md', ['Submit once, then follow the ID']],
       ['packages/work/src/index.ts', ['boundedLog', 'running', 'bind', 'titleOf']],
       ['packages/work/src/record.ts', ['textName', 'oneProvider']],
       ['packages/verification/src/citations.ts', ['checkCitations']],
@@ -532,6 +552,39 @@ describe('the command', () => {
       await answers(here, 'not-yet', ...reasons)
     })
   }
+
+  test('no time leaves a review of the pull request out, also one stamped 90 minutes before the opening', { timeout: LIMIT }, async t => {
+    const here = await site(t, { reviews: [] })
+    const [early, later] = ['2026-11-30T22:30:00.000Z', '2026-12-02T00:00:00.000Z']
+    here.review({ admittedAt: early, text: line(1, 0, 'none') })
+    here.review({ admittedAt: later })
+    await answers(here, 'not-yet', /missing: .*w-0000000000000001 names 1 important/)
+
+    here.works.clear()
+    here.review({ admittedAt: early, status: 'running' })
+    here.review({ admittedAt: early, text: line(0, 1, 'none') })
+    here.review({ admittedAt: later })
+    await answers(here, 'not-yet', /missing: .*w-0000000000000001 .*still running/, /ask: .*w-0000000000000002 names 1 test/)
+  })
+
+  test('only a `review` row that names this pull request, or names none, is asked for', { timeout: LIMIT }, async t => {
+    const here = await site(t, { reviews: [] })
+    const other = 'https://github.com/example/system/pull/8'
+    here.review({ url: other })
+    here.review({ url: other, status: 'running' })
+    const asked = [here.review({ url: URL.replace('example/system', 'Example/System') }), here.review({ named: false }), here.review({ url: other, named: false })]
+
+    assert.equal((await here.run()).answer, 'merge')
+    assert.deepEqual(here.shown.toSorted(), asked)
+  })
+
+  test('the `review` Works are asked for eight at a time', { timeout: LIMIT }, async t => {
+    const here = await site(t, { reviews: Array.from({ length: 20 }, () => ({})) })
+    here.reading.hold = 8
+
+    assert.equal((await here.run()).answer, 'merge')
+    assert.deepEqual([here.reading.most, here.shown.length], [8, 20])
+  })
 
   test('a large change with reviews by two Accounts, also of one provider, is `merge`, also when one writes the fixed line in backticks', { timeout: LIMIT }, async t => {
     const here = await site(t, { change: { 'packages/api/src/a.ts': lines(200) }, reviews: [{ worker: 'codex/1' }] })
