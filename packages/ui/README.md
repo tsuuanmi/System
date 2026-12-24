@@ -825,32 +825,36 @@ Home has four sections: "For you", "Quota", "Running" and "Done today". The docu
 in this order, so that a screen reader and the Tab key follow it, and a phone, or a window
 narrower than 1100 px, shows them so. In a wider window the style puts "For you" and "Running"
 on the left, "Quota" and "Done today" on the right; where "For you" is the shorter of its row,
-"Running" begins level with "Done today". A title here shows without the backticks of its
-Markdown.
+"Running" begins level with "Done today". From 1280 px the rows of "Quota" stand in two columns,
+so that it is half as high. A title here shows without the backticks of its Markdown.
 
 **For you.** The heading of the page counts what is asked of the operator: the questions and
 notes that [the notes of the Projects](#what-it-shows) ask (`operator.asked` of `status`) and the
 signed-out Accounts (`operator.signedOut` of `status` and `worker.list`), one row each, in that
 order. A signed-out row leads to Accounts. The page says "At least N things" where some of these
 may be left out: notes of Projects that were left out or not read, a note that was cut, or
-sign-ins that `status` left out; and then not that nothing waits. Pull requests are not counted.
+sign-ins that `status` left out; and then not that nothing waits. Where the directory of the notes
+cannot be listed, the section says why. Pull requests are not counted.
 
 Below the rows, the ready pull requests are one fold, "N pull requests passed their checks",
 closed until the operator opens it, with a row for each and the line on the open pull requests
-that are left out or not known. Where none is ready, that line stands alone. A ready pull request
+that are left out or not known. Its title says "At least" where that list was cut. Where none is
+ready, that line stands alone. A ready pull request
 is an open one of `status` whose checks passed, a draft too, unless it is known to belong to work
-that still runs: a running review of `work.list` names it, or `todo.list` (else the reason in
-`status`) links it to a task with a running Work. It has "Review", the button of Health, where
+that still runs: a running review of `work.list` names it, or it is the pull request of a running
+Work of a task. That is the one the Work published or reads, and for a repair or a review that of
+its change, as `work.show`, `work.list` or `status` tells. Where no answer tells that of a repair or
+a review, and where `todo.list` failed and the reason in `status` names a running Work, every pull
+request of the task counts. It has "Review", the button of Health, where
 the page can [approve](#approve-a-merge-on-the-page), and else its link.
 
-A question or note that names open pull requests of `status` has "Review" of each, or its link,
-in its own row, and the fold does not list them. It names one by its address, as `owner/name#41`,
-or, where `status` lists only one repository, as `#41`, "pull request 41" or "PR 41", and after
-"pull requests" or "PRs" each number of a list. A number without a repository names none where
-the words can mean another repository's: they give an address of GitHub or `owner/name#41` of
-another one, say "upstream", "fork", "repo" or "repository", put "of", "in", "on", "for" or "from"
-and a name after the number, or before it a word that may be a name: any but a few common ones,
-such as "merge", "the", "open" or "and", and the repository's own name.
+A question or note that names open pull requests of `status` has, in its own row, each with its
+repository, number and title, then "Review", or only its link where the page cannot approve. It
+names one by its address, as `owner/name#41`, or, where `status` lists only one repository, as
+`#41`, "pull request 41" or "PR 41", and after "pull requests" or "PRs" each number of a list. A
+bare number can be that of another repository, which no rule on words can rule out, so the row
+says which pull request "Review" reads, and the fold lists it too. One named by its address or as
+`owner/name#41` leaves the fold.
 
 Under the section, in small text, are the lines on stalled tasks, the Host, failed and
 unpublished Works, Schedules that report a problem and limit resets that expire.
@@ -858,15 +862,18 @@ unpublished Works, Schedules that report a problem and limit resets that expire.
 **Quota.** One row for each Claude Code or Codex Account of `worker.list` that has a window of
 quota, or is out of quota or signed out. It gives the name, then what its state says ("In
 reserve", "Out of quota", "Resting", "Sign-in needed", "Quota left", "Quota not known") or, of
-one with quota that has running Works, how many run. In the warning colour: out of quota, signed
+one with quota that has running Works, how many run. Of one whose quota is not known and that shows
+a number, it says only "Read at" a time. Where `status` leaves running Works out, a count of those
+of an Account, here and on Accounts, says "at least". In the warning colour: out of quota, signed
 out, each window that reached the Account's ceiling, and "Read at" a time for a reading that was
-more than an hour old at the read or whose quota is not known. For the 5-hour and the weekly
+more than an hour old at the read. For the 5-hour and the weekly
 window it shows the percent used, a meter and when the window resets: a time today, else a day.
 Another window of the Provider is shown only when it is fuller than the weekly one. A row opens
 the [dialog of the Account](#what-it-shows). Websites are not listed.
 
 **Running.** The three running Works of `status` that began last, and "N more", a fold with the
-others. `status` lists the oldest 30 and leaves out the newest; the page says how many.
+others. `status` lists the oldest 30 and leaves out the newest; below the fold the page says how
+many.
 
 **Done today.** What ended well since midnight in the time zone of the browser, newest first:
 three rows, then "All of today", which opens the rest.
@@ -874,12 +881,19 @@ three rows, then "All of today", which opens the rest.
 | Row | Where it comes from |
 | --- | --- |
 | A task that became done | `todo.list` (else `status`), by the day its reason says. "done on" a day of the list counts when it is today. "merged, the last on" a day is a day of UTC: it counts when that day began after midnight; a day that began before midnight and ends after it counts only when a Work of the task ended after midnight, and else the page says how many such tasks it does not list. |
-| A result of research | `research.list`: one that succeeded, by its `endedAt`. One without that time is not listed, and the page says so. |
+| A result of research | `research.list`: one that succeeded, by its `endedAt`. One without that time is not listed, and the page says so. It reads "Research answered", one of a brainstorm "Proposals made", by the Workflow that `work.list` gives; where no answer tells which, "Answered". |
 | A change that was published | `ended.latest` of `status`: a `development` Work that succeeded and has a pull request. These are the Works a Coordinator submitted, at most 10. |
 
 One piece of work is one row: a Work of a done task, by its ID or its pull request, is not listed
-beside the task, and two Works with one pull request are one. Where a list was cut or could not be
-read (the Works of `status`, a work list, the results of research), the section says so.
+beside the task, and two Works with one pull request are one. Where `todo.list` failed, the Works
+of a task are not known: it stands for the changes of its Project whose pull request numbers its
+reason names. It is left out, and the section says so, where something listed may be its own: a
+change of its Project (or of none) that no task stands for, when the reason names no pull request,
+counts some as "more" or is cut, or a result of research of its Project, when it names none.
+`status` only counts the Works of Schedules, so a change that one published is not listed: the
+section says that one may be missing where a Work of a Schedule succeeded in the period of `status`
+and no answer says that it is of another Workflow than `development`. Where a list was cut or could
+not be read (the Works of `status`, a work list, the results of research), the section says so.
 
 ### The whole list
 

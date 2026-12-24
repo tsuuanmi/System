@@ -3022,6 +3022,7 @@ const quiet = (answer: any) => {
   answer.accounts.items = []
   answer.pullRequests.items[0].open.items = []
   answer.running.items = []
+  answer.ended.schedules.succeeded = 0
 }
 const noAccounts: Partial<Answers> = { workers: { result: { workers: [] } } }
 const pullOf = (number: number, more: object = {}) => ({ number, title: `Pull ${number}`, url: `https://github.com/example/shop/pull/${number}`, draft: false, checks: 'passed' as const, ...more })
@@ -3034,7 +3035,8 @@ test('For you holds the questions, the signed-out Accounts and a fold of the rea
     ] } }]
     answer.todo.items = [{ project: 'shop', list: listed([item('a', { state: 'in progress' })]) }]
   }, {
-    // PR 5 is of a task with a running Work, PR 6 is read by a review that runs.
+    // PR 5 is what a running Work publishes, PR 6 is read by a review that runs.
+    shown: [[RUNNING, { result: { ...workShow(RUNNING, [['implement', 'running', [['running', 'claude-code/1']]]]), publication: { number: 5, url: 'https://github.com/example/shop/pull/5', attempts: [] } } as any }]],
     lists: [['shop', { result: { project: 'shop', doneEarlier: 0, items: [{ id: 'a', title: 'a', when: 'now', state: 'in progress', because: `${RUNNING} runs; #5 is open`, works: [{ id: RUNNING, workflow: 'development', status: 'running' }], pulls: [{ repository: 'example/shop', number: 5, state: 'open' }] }] } }]],
     works: { result: { works: [{ id: SECOND, status: 'running', workflow: 'review', admittedAt: AT, reviews: { number: 6, url: 'https://github.com/example/shop/pull/6' } }] } },
   })
@@ -3108,54 +3110,45 @@ const asks = async (questions: string[], { approve = true, repositories = ['exam
   }
 }
 
-test('a question that names a pull request has its Review or link in its row, and the fold lists it no more', async () => {
+test('a question that names a pull request by its link or as owner/name#41 has it in its row, and the fold lists it no more', async () => {
   for (const words of [
-    'Merge pull request 365 into dev?',
-    'Merge PR 365?',
-    'Merge #365?',
-    'Merge pull request 365 (https://github.com/example/shop/pull/365)?',
     'Merge https://github.com/example/shop/pull/365?',
-    'Merge pull request 365 of shop?',
-    'Should the open shop PR 365 go in?',
+    'Merge pull request 365 (https://github.com/example/shop/pull/365)?',
+    'Merge example/shop#365?',
   ]) {
     const one = await asks([words])
     assert.deepEqual([one.buttons, one.ready], [[365], [41, 366]], words)
+    assert.match(text(one.rows), /example\/shop PR 365 Pull 365 Review/, words)
   }
-  // Where the page cannot approve, its link.
-  const linked = await asks(['Merge pull request 365?'], { approve: false })
-  assert.match(linked.rows, /<a href="https:\/\/github\.com\/example\/shop\/pull\/365">PR 365<\/a>/)
-  assert.deepEqual([linked.buttons, linked.ready], [[], [41, 366]])
 })
 
-test('a question that names two pull requests has both, and each leaves the fold', async () => {
+test('a question that names a pull request by a bare number has it in its row, and the fold keeps it', async () => {
+  for (const words of ['Merge pull request 41?', 'Merge PR 41?', 'Merge #41?']) {
+    const one = await asks([words])
+    assert.deepEqual([one.buttons, one.ready], [[41], [41, 365, 366]], words)
+  }
+  // Where the page cannot approve, its link, after its repository and before its title.
+  const linked = await asks(['Merge pull request 365?'], { approve: false })
+  assert.match(linked.rows, /example\/shop <a href="https:\/\/github\.com\/example\/shop\/pull\/365">PR 365<\/a> Pull 365/)
+  assert.deepEqual(linked.buttons, [])
+})
+
+test('a question that names two pull requests has both in its row', async () => {
   for (const words of ['Merge pull requests 365 and 366?', 'Merge PRs 365, 366?', 'Merge pull request 365 before pull request 366?']) {
     const two = await asks([words])
-    assert.deepEqual([two.buttons, two.ready], [[365, 366], [41]], words)
+    assert.deepEqual(two.buttons, [365, 366], words)
   }
-  const apart = await asks(['Merge pull request 365?', 'Close PR 41?'])
-  assert.deepEqual([apart.buttons.sort(), apart.ready], [[365, 41].sort(), [366]])
 })
 
-test('a question that can mean a pull request of another repository gets none', async () => {
-  for (const words of [
-    'Merge example/other#365?',
-    'Merge pull request 365 of example/other?',
-    'Merge pull request 365 in cordis?',
-    'Merge pull request 365 for cordis?',
-    'Merge DSH pull request 365?',
-    'Merge cordis pull request 365?',
-    'Merge cordis #365?',
-    "Merge the library's PR 365?",
-    'Merge the upstream pull request 365?',
-    'Take pull request 365 (https://github.com/example/other/pull/365)?',
-  ]) {
-    const other = await asks([words])
-    assert.deepEqual([other.buttons, other.ready], [[], [41, 365, 366]], words)
-    assert.doesNotMatch(other.rows, /href="https:\/\/github/, words)
+test('a question that may be about another repository shows which pull request "Review" reads, and takes none out of the fold', async () => {
+  for (const words of ['In cordis, merge PR 41?', 'Merge cordis - pull request 41?', 'Merge PR 41 (cordis)?', 'DSH, should we merge PR 41?', 'Take pull request 41 of example/other?']) {
+    const one = await asks([words])
+    assert.match(text(one.rows), /example\/shop PR 41 Pull 41 Review$/, words)
+    assert.deepEqual(one.ready, [41, 365, 366], words)
   }
-  // With two repositories a number alone names none.
-  const two = await asks(['Merge pull request 365?'], { repositories: ['example/shop', 'example/library'] })
-  assert.deepEqual([two.buttons, two.ready], [[], [41, 365, 366]])
+  // What names another repository's by its link or `owner/name#41` names none here, and with two repositories a number alone none.
+  for (const words of ['Merge example/other#365?', 'Merge https://github.com/example/other/pull/365?']) assert.deepEqual((await asks([words])).buttons, [], words)
+  assert.deepEqual((await asks(['Merge pull request 365?'], { repositories: ['example/shop', 'example/library'] })).buttons, [])
 })
 
 test('a question that names a pull request the page does not know gets none', async () => {
@@ -3309,6 +3302,8 @@ test('Home has its four sections in the document in the order of the eye, and th
   const wide = /@media\(min-width:1100px\)\{(\.home\{.*)\}/.exec(html)![1]!
   assert.match(wide, /\.home\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);grid-template-rows:auto auto 1fr\}/)
   assert.match(wide, /\.home>\.top\{grid-area:1\/1\/3\}.*\.home>\.quota\{grid-area:1\/2\}.*\.home>\.run\{grid-area:3\/1\}.*\.home>\.done\{grid-area:2\/2\/4\}/)
+  // On a wider one Quota has two columns of rows, and is half as high.
+  assert.match(html, /@media\(min-width:1280px\)\{\.home>\.quota \.box\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
 })
 
 test('a title on Home is shown without the backticks of its Markdown', async () => {
@@ -3335,4 +3330,172 @@ test('a task of Done today opens its dialog over Home as it stands, also from an
   at.go('#home?task=shop/a')
   assert.ok(at.dialog().open)
   assert.equal(at.byId('view').innerHTML, 'as it stands')
+}))
+
+/** Home of a quiet System with these Accounts, running Works and answers. */
+const homeWith = async (change: (answer: any) => void = () => {}, more: Partial<Answers> = {}) => (await page(made((answer) => { quiet(answer); change(answer) }, { ...noAccounts, research: { result: { results: [] } }, ...more })))()
+const doneText = (html: string) => text(part(html, 'done'))
+const failedList: Partial<Answers> = { lists: [['shop', { failed: 'no answer in time' }]] }
+const statusTasks = (...items: [id: string, because: string][]) => (answer: any) => { answer.todo.items = [{ project: 'shop', list: listed(items.map(([id, because]) => item(id, { title: `Task ${id}`, state: 'done', because }))) }] }
+
+test('with todo.list failed, a done task and the Work that may be its own are one row', () => zone('UTC', async () => {
+  const home = async (because: string, ...works: object[]) => homeWith((answer) => {
+    statusTasks(['a', because])(answer)
+    answer.ended.latest.items = works
+  }, failedList)
+  const change = (n: number, more: object = {}) => latest(n, '2026-01-15T08:00:00.000Z', more)
+  const unsaid = /1 done task of shop is not listed: its Works are not known, and it may be what is listed here\./
+  // The number the reason names tells: the task stands for the Work.
+  for (const because of ['#4 is merged, the last on 2026-01-15', 'done on 2026-01-15, says the list; example/shop#4 is merged']) {
+    const one = await home(because, change(4))
+    assert.deepEqual(doneNames(one), ['Task a'], because)
+    assert.doesNotMatch(doneText(one), unsaid)
+  }
+  // Where the numbers cannot tell, one of them is listed, and that the list is not whole.
+  for (const because of ['done on 2026-01-15, says the list', '#1, #2, #3 and 1 more are merged, the last on 2026-01-15', '#1, #2…; done on 2026-01-15, says the list']) {
+    const one = await home(because.startsWith('#1, #2…') ? 'done on 2026-01-15, says the list; #1, #2…' : because, change(4))
+    assert.deepEqual(doneNames(one), ['Change 4'], because)
+    assert.match(doneText(one), unsaid, because)
+  }
+  // A whole list of numbers without that of the Work says it is not of this task, and a Work of another Project is not.
+  assert.deepEqual(doneNames(await home('#9 is merged, the last on 2026-01-15', change(4))).sort(), ['Change 4', 'Task a'])
+  assert.deepEqual(doneNames(await home('done on 2026-01-15, says the list', change(4, { project: 'garden' }))).sort(), ['Change 4', 'Task a'])
+  // Nor does a task that names no pull request stand beside an answer of its Project.
+  const answered = await homeWith(statusTasks(['a', 'done on 2026-01-15, says the list']), { ...failedList, research: { result: { results: [result(20, '2026-01-15T07:00:00.000Z')] as any } } })
+  assert.deepEqual(doneNames(answered), ['Question 20'])
+  assert.match(doneText(answered), unsaid)
+}))
+
+test('a blind Account with numbers says only when it was read, in the warning colour from an hour old', async () => {
+  const row = async (observedAt: string) => quotaRows(await homeWith(undefined, { workers: { result: { workers: [account('claude-code/1', 'blind', usual(40, 50), { quota: { observedAt, windows: usual(40, 50) } })] } as any } })).get('claude-code/1')!
+  const fresh = await row('2026-01-15T08:30:00.000Z')
+  assert.match(fresh.html, /<br><span class="d">Read at 08:30<\/span><\/span>/)
+  assert.doesNotMatch(fresh.text, /Quota not known/)
+  assert.match((await row('2026-01-15T07:00:00.000Z')).html, /<br><span class="bad">Read at 07:00<\/span><\/span>/)
+})
+
+test('where running Works are left out, the counts say "at least" and the line on them stands outside the fold', async () => {
+  const workers = [account('claude-code/1', 'headroom', usual(1, 2))]
+  const shown: Answers['shown'] = [[RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['running', 'claude-code/1']]]]) }]]
+  const at = await page(made((answer) => {
+    answer.running.items = [1, 2, 3, 4].map((hour) => ({ id: hour === 1 ? RUNNING : `w-00000000000000a${hour}`, title: `Work ${hour}`, workflow: 'development', admittedAt: `2026-01-15T0${hour}:00:00.000Z` }))
+    answer.running.omitted = 2
+  }, { shown, workers: { result: { workers } as any } }))
+  const home = at()
+  assert.match(quotaRows(home).get('claude-code/1')!.text, /at least 1 running/)
+  const run = part(home, 'run')
+  assert.match(run, /<summary>3 more<\/summary>/)
+  assert.match(text(run.split('</details>')[1]!), /^2 running Works that began after these are not shown\.$/)
+  assert.match(text(at('#accounts')), /1 account, at least 1 Work running.*claude-code\/1 Manage at least 1 Work running/)
+})
+
+test('the fold of the ready pull requests says "at least" where the list was cut', async () => {
+  const summary = async (change: (answer: any) => void) => /<summary>([^<]*)<\/summary>/.exec(part(await homeWith((answer) => { answer.pullRequests.items[0].open.items = [pullOf(1)]; change(answer) }), 'you'))![1]
+  for (const change of [(answer: any) => { answer.pullRequests.items[0].open.omitted = 2 }, (answer: any) => { answer.pullRequests.items[0].open.atLeast = true }, (answer: any) => { answer.pullRequests.omitted = 1 }]) {
+    assert.equal(await summary(change), 'At least 1 pull request passed its checks')
+  }
+  assert.equal(await summary(() => {}), '1 pull request passed its checks')
+})
+
+test('a task with a running Work hides only the pull requests of that Work', async () => {
+  const work = (n: number, more: object = {}) => ({ id: WID(n), workflow: 'development', status: 'succeeded', ...more })
+  const ready = async (works: object[], { published, review }: { published?: number; review?: number } = {}) => {
+    const url = (number: number) => `https://github.com/example/shop/pull/${number}`
+    const html = await homeWith((answer) => {
+      answer.pullRequests.items[0].open.items = [5, 7].map((number) => pullOf(number))
+      answer.todo.items = [{ project: 'shop', list: listed([item('a', { state: 'in progress' })]) }]
+    }, {
+      lists: [['shop', { result: { project: 'shop', doneEarlier: 0, items: [{ id: 'a', title: 'a', when: 'now', state: 'in progress', because: `${WID(9)} runs`, works, pulls: [5, 7].map((number) => ({ repository: 'example/shop', number, state: 'open' })) }] } as any }]],
+      shown: published === undefined ? [] : [[WID(9), { result: { ...workShow(WID(9), [['implement', 'running', []]]), publication: { number: published, url: url(published), attempts: [] } } as any }]],
+      works: { result: { works: review === undefined ? [] : [{ id: WID(2), status: 'succeeded' as const, workflow: 'review', admittedAt: AT, reviews: { number: review, url: url(review) } }] } },
+    })
+    return [...part(html, 'you').matchAll(/>PR (\d+)<\/a>/g)].map(([, number]) => Number(number))
+  }
+  // A new change of the task has no pull request yet, or its own.
+  const change = work(9, { status: 'running' })
+  assert.deepEqual(await ready([change, work(1)]), [5, 7])
+  assert.deepEqual(await ready([change, work(1)], { published: 7 }), [5])
+  // A repair and a review are of the pull request of their change, which a review of it tells.
+  const repair = work(9, { status: 'running', repairs: WID(1) })
+  assert.deepEqual(await ready([repair, work(2, { workflow: 'review', reviews: WID(1) }), work(1)], { review: 5 }), [7])
+  assert.deepEqual(await ready([work(9, { status: 'running', workflow: 'review', reviews: WID(1) }), work(2, { workflow: 'review', reviews: WID(1) }), work(1)], { review: 5 }), [7])
+  // Where no answer tells which that is, both.
+  assert.deepEqual(await ready([repair, work(1)]), [])
+})
+
+test('Done today says that a change of a Schedule may be missing, and not that nothing ended', () => zone('UTC', async () => {
+  const home = async (works: object[], succeeded: number, omitted = 0) => doneText(await homeWith((answer) => {
+    answer.ended.latest = { items: [], omitted }
+    answer.ended.schedules.succeeded = succeeded
+    answer.todo.items = []
+  }, { works: { result: { works: works as any } } }))
+  const made = (workflow: string, n = 30) => ({ id: WID(n), status: 'succeeded', workflow, admittedAt: '2026-01-15T07:00:00.000Z' })
+  const said = /Nothing is known to have ended well since midnight\. A change that a Work of a Schedule published is not listed: 1 Work of Schedules that succeeded since .* may have published one\./
+  assert.match(await home([made('development')], 1), said)
+  // One that `work.list` does not hold may be any.
+  assert.match(await home([], 1), said)
+  // Those that are known to be of another Workflow published none, save that some may be ones `latest` left out.
+  assert.equal(await home([made('research')], 1), 'Done today Nothing ended well since midnight.')
+  assert.match(await home([made('sort')], 1, 1), said)
+  assert.equal(await home([], 0), 'Done today Nothing ended well since midnight.')
+}))
+
+test('Done today says of a brainstorm that it made proposals, and not that research was answered', () => zone('UTC', async () => {
+  const row = async (workflow: string | undefined, more: object = {}) => doneRows(await homeWith(undefined, {
+    research: { result: { results: [result(20, '2026-01-15T07:00:00.000Z', more)] as any } },
+    works: { result: { works: workflow === undefined ? [] : [{ id: WID(20), status: 'succeeded', workflow, admittedAt: AT }] } },
+  }))[0]!
+  assert.match(await row('brainstorm'), /Question 20 Proposals made, shop/)
+  assert.match(await row('research'), /Question 20 Research answered, shop/)
+  assert.match(await row(undefined, { outcome: 'cannot tell' }), /Question 20 Research answered, shop/)
+  // Of one that no answer tells, neither.
+  assert.match(await row(undefined), /Question 20 Answered, shop/)
+}))
+
+test('Home says why nothing is known when the directory of notes cannot be listed', async () => {
+  const home = await homeWith((answer) => { answer.operator.asked.unknown = 'the notes do not tell: projects in the Host home could not be listed (EACCES)' })
+  assert.match(text(home), /^Nothing known waits for you/)
+  assert.match(text(part(home, 'you')), /The notes do not tell: projects in the Host home could not be listed \(EACCES\)/)
+})
+
+test('a window that has reset shows no percent, and one at exactly the ceiling says it is there', async () => {
+  const workers = [account('claude-code/1', 'headroom', { five_hour: win(33, '2026-01-15T08:00:00.000Z'), seven_day: win(90) }, { quotaCeilingPercent: 90 })]
+  const row = quotaRows(await homeWith(undefined, { workers: { result: { workers } as any } })).get('claude-code/1')!
+  assert.match(row.text, /5-hour reset since the reading/)
+  assert.doesNotMatch(row.text, /33%/)
+  assert.match(row.html, /<span class="bad">Weekly: at the ceiling of 90%<\/span>/)
+})
+
+test('an Account out of quota or signed out is listed without windows', async () => {
+  const workers = [account('claude-code/1', 'over'), account('codex/1', 'signed-out'), account('codex/2', 'headroom')]
+  const rows = quotaRows(await homeWith((answer) => { answer.accounts.items = [] }, { workers: { result: { workers } as any } }))
+  assert.deepEqual([...rows.keys()], ['claude-code/1', 'codex/1'])
+})
+
+test('"N more" of Running counts the Works that are not shown too', async () => {
+  const home = await homeWith((answer) => {
+    answer.running = { items: [1, 2, 3, 4].map((hour) => ({ id: WID(hour), title: `Work ${hour}`, workflow: 'development', admittedAt: `2026-01-15T0${hour}:00:00.000Z` })), omitted: 5 }
+  })
+  assert.match(part(home, 'run'), /<summary>6 more<\/summary>/)
+})
+
+test('a result of research of a done task is not listed again, and two Works with one pull request are one row', () => zone('UTC', async () => {
+  const home = await homeWith((answer) => {
+    answer.ended.latest.items = [latest(1, '2026-01-15T08:00:00.000Z'), latest(2, '2026-01-15T07:00:00.000Z', { pullRequest: 'https://github.com/example/shop/pull/1' })]
+  }, {
+    ...tasksDone([doneItem('a', 'done on 2026-01-15, says the list', { works: [{ id: WID(20), workflow: 'research', status: 'succeeded' }] })]),
+    research: { result: { results: [result(20, '2026-01-15T06:00:00.000Z')] as any } },
+  })
+  assert.deepEqual(doneNames(home), ['Change 1', 'Task a'])
+}))
+
+test('Done today says since when the ended Works are known, that older research is not read, and whose list is not known', () => zone('UTC', async () => {
+  const home = await homeWith((answer) => {
+    answer.ended.since = '2026-01-15T03:00:00.000Z'
+    answer.todo.items = [{ project: 'garden', unknown: 'TODO.yml is not YAML' }]
+  }, { research: { result: { results: [result(20, '2026-01-15T07:00:00.000Z', { admittedAt: '2026-01-15T06:00:00.000Z' })] as any, next: WID(1) } } })
+  const said = doneText(home)
+  assert.match(said, /The Works that ended are known only since 03:00\./)
+  assert.match(said, /Older results of research are not read\./)
+  assert.match(said, /The task list of garden is not known\. Health says why\./)
 }))
