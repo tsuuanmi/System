@@ -96,13 +96,18 @@ function elsewhere(t: TestContext) {
       assert.equal(run.status, 0, run.stderr)
       return JSON.parse(run.stdout)
     },
-    /** Nothing of any Attempt is there: no directory, no worktree and no process. */
+    /** Nothing of any Attempt stays there: no directory, no worktree and no process. A result does not wait long for the removal, so it is asked for until it is done. */
     async assertClean(when: string) {
-      for (const place of ['attempts', 'tmp']) assert.deepEqual(existsSync(join(kept, place)) ? readdirSync(join(kept, place)) : [], [], `${when}: ${place}`)
-      for (const name of existsSync(join(kept, 'repositories')) ? readdirSync(join(kept, 'repositories')) : []) {
-        assert.equal((await git(join(kept, 'repositories', name), ['worktree', 'list'])).trim().split('\n').length, 1, `${when}: a worktree is still registered`)
-      }
-      assert.deepEqual(marked(), [], `${when}: processes are left`)
+      const paths = (place: string) => (existsSync(join(kept, place)) ? readdirSync(join(kept, place)).map((name) => join(kept, place, name)) : [])
+      const left = async () => [
+        ...['attempts', 'tmp'].flatMap(paths),
+        // Git can fail while a registration goes.
+        ...(await Promise.all(paths('repositories').map((repository) => git(repository, ['worktree', 'list']).then((listed) => listed.trim().split('\n').slice(1), (error) => [String(error)])))).flat(),
+        ...marked().map((pid) => `process ${pid}`),
+      ]
+      let found = await left()
+      for (const end = Date.now() + 120_000; found.length && Date.now() < end; found = await left()) await delay(50)
+      assert.deepEqual(found, [], `${when}: something is left`)
     },
   }
 }
@@ -144,8 +149,10 @@ test('a start sent twice at the same moment, and again later, runs the command o
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const other = elsewhere(t)
   const ran = join(other.dir, 'ran')
-  const start = await startRequest(other.dir, trees[0]!, check(`${where(ran)}; cat a.txt; mkdir locked && touch locked/f && chmod 555 locked; exit 3`))
-  // The pair is for a commit that is there already: without a bundle to wait for, nothing but the claim keeps the second runner from the command.
+  const release = join(other.dir, 'release')
+  const start = await startRequest(other.dir, trees[0]!, check(`${where(ran)}; until [ -e ${release} ]; do sleep 0.1; done; cat a.txt; mkdir locked && touch locked/f && chmod 555 locked; exit 3`))
+  // The pair is for a commit that is there already: without a bundle to wait for, nothing but the claim keeps the second
+  // runner from the Check. It would find the scratch directory of the first, and leave that refusal as the outcome.
   const { bundle: _, ...pair } = { ...start, attempt: `${start.attempt}.pair` }
   const { attempt } = pair
   other.ask({ ...start, check: check('true') })
@@ -168,6 +175,10 @@ if (process.argv[2] === 'run') {
     return JSON.parse(text)
   }))
   assert.deepEqual(both, [{ state: 'started' }, { state: 'started' }])
+  const runners = readdirSync(gathered)
+  await until(() => other.marked().filter((pid) => runners.includes(pid)).length === 1, 'the end of the second runner')
+  assert.equal(other.ask({ request: 'status', attempt }).state, 'running', 'the second runner leaves no outcome')
+  writeFileSync(release, '')
   await until(() => other.ask({ request: 'status', attempt }).state === 'done', 'the end of the Check')
   assert.deepEqual(other.ask(pair), { state: 'started' })
   await until(() => other.marked().length === 0, 'the end of every runner')
@@ -186,6 +197,9 @@ if (process.argv[2] === 'run') {
   const sleeping = () => Number(spawnSync('pgrep', ['-fxc', nap], { encoding: 'utf8' }).stdout)
   await until(() => sleeping() === 2, 'the start of the Check')
   assert.equal(other.ask({ request: 'status', attempt: long.attempt }).state, 'running')
+  const unheard = { NODE_OPTIONS: '--import=data:text/javascript,process.kill=()=>true' }
+  assert.match(other.ask({ request: 'stop', attempt: long.attempt }, unheard).refused, /^processes of Attempt .* remain$/)
+  assert.deepEqual([sleeping(), other.ask({ request: 'status', attempt: long.attempt }).state], [2, 'running'])
   // What is registered cannot be removed, as when a second stop at the same time ends the git of the first.
   const [registered] = readdirSync(join(other.kept, 'repositories', 'repo.git', 'worktrees'), { withFileTypes: true }).map((entry) => join(entry.parentPath, entry.name))
   chmodSync(registered!, 0o500)
@@ -495,7 +509,8 @@ test('an abort stops the Check elsewhere; after a restart the settlement does to
   assert.equal(await runner([other.machine]).settle!(start.attempt), true)
   await other.assertClean('after a settlement')
   let given: unknown[] = []
-  await withMachines({ run: () => assert.fail('no Check'), settle: async (...asked) => Boolean(given = asked) }, [], { env: {}, sandbox: undefined }).settle!('an Attempt', '/a repository')
+  const local: Checker = { run: () => assert.fail('no Check'), settle: async (...asked) => (given = asked, false) }
+  assert.equal(await withMachines(local, [], { env: {}, sandbox: undefined }).settle!('an Attempt', '/a repository'), false, "the Attempt is not settled while the Host's own runner says so")
   assert.deepEqual(given, ['an Attempt', '/a repository'], "the Host's own runner removes the registration of the checkout there")
 
   // The machine goes down in the middle of two Checks, and no Host asks for them again.

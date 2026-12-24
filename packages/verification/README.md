@@ -728,8 +728,8 @@ their own, and `python3` for a socket whose name is not UTF-8. They connect to `
 
 On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4, git 2.55, Node 24.22.3:
 
-- The suite: pass, hidden roots, write and read policy, `git status` in the linked checkout, environment, time-out, output
-  tail, abort and cleanup, the Check row registration. Citation tests cover parsing, public addresses, fetching, Verdicts and Worker registration.
+- The suite: pass, hidden roots, write and read policy, `git status` in the linked checkout, environment, time-out, backstop, output
+  tail, abort and cleanup, a settlement that is not done, the Check row registration. Citation tests cover parsing, public addresses, fetching, Verdicts and Worker registration.
   Engineering tests cover the case file, what counts as measured, the table, a namespace that cannot be made and the
   end of a command's processes.
 - This repository's own Check under the containment, through `checkRunner`, with the config

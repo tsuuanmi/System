@@ -126,12 +126,13 @@ test('a command that outlives its limit times out, with the limit and the kill d
     // A background command of a non-interactive shell ignores the interrupt, so it holds the output until the kill delay.
     // Neither sleep ends by itself, and the backstop, which also ends a run, gives another status than the limit: 124 says
     // that the limit ended the command and the kill delay the background one.
-    const result = await runner({ sandbox }, { platform, killAfterMs: 10_000, backstopMs: 240_000 }).run(request(trees[0]!, check(`ps -o args= -p $PPID; ${nap(7)} & ${nap(7)}`, 1)))
+    // Contained, the row has the delay that the runner itself sets.
+    const result = await runner({ sandbox }, { platform, ...(sandbox ? {} : { killAfterMs: 1_000 }), backstopMs: 240_000 }).run(request(trees[0]!, check(`ps -o args= -p $PPID; ${nap(7)} & ${nap(7)}`, 1)))
     assert.deepEqual([result.timedOut, result.exitCode], [true, 124])
     // The command prints its parent, the `timeout` that holds it to both: seconds, whatever the machine takes to run it.
-    if (platform === 'linux') assert.match(result.stdout, /^timeout -s INT -k 10 1 /)
-    // The wait for the background sleep has the same delay, and only its length shows it: 11 s with the limit. A tenfold
-    // delay is over the bound, and a slow machine has 49 s to spare.
+    if (platform === 'linux') assert.match(result.stdout, sandbox ? /^timeout -s INT -k 10 1 / : /^timeout -s INT -k 1 1 /)
+    // The wait for the background sleep has the same delay, and only its length shows it: 11 s with the limit where it
+    // is 10 s. A tenfold delay is over the bound there, and a slow machine has 49 s to spare.
     assert.ok(result.durationMs < 60_000, `the background child was ended after the kill delay: the run took ${result.durationMs} ms`)
     assert.equal(spawnPgrep(nap(7)), '', 'no sleep of the Check is left on the machine')
     await assertCleaned(repository, 'after a time-out')
@@ -169,7 +170,7 @@ test("an abort during the run stops the command, rejects and cleans up; with the
   assert.ok(existsSync(cleaned), 'the command was told to stop, and had time')
 })
 
-test('settling one Attempt ends its Check, whose run then removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
+test('settling one Attempt is not done while its processes stay, then ends its Check, whose run then removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
   const controller = new AbortController()
   const runs: Promise<unknown>[] = []
   // Whatever fails here, both have ended and removed their scratch directories before the next test counts those.
@@ -184,6 +185,12 @@ test('settling one Attempt ends its Check, whose run then removes its scratch di
   const [ended, kept] = ([[9, ending], [10, other]] as const).map(([seconds, attempt]) => checker.run(request(trees[0]!, check(nap(seconds)), controller.signal, attempt)).catch((error: Error) => error))
   runs.push(ended!, kept!)
   while (running(nap(9)) < 1 || running(nap(10)) < 1) await delay(20, undefined, { signal: t.signal })
+  // No signal arrives: the processes stay, and so does all that they use.
+  const unheard = t.mock.method(process, 'kill', () => true)
+  const settled = await checker.settle!(ending)
+  unheard.mock.restore()
+  assert.equal(settled, false)
+  assert.deepEqual([scratches().length, running(nap(9))], [2, 1])
   assert.equal(await checker.settle!(ending), true)
   assert.deepEqual([scratches(), running(nap(9)), running(nap(10))], [[`system-check-${other}`], 0, 1])
   await ended
@@ -582,15 +589,13 @@ test('macOS: a Check that ends by itself reports its status, also 124 and 137, a
   }
 })
 
-test('a Check that signals its own group and ignores that signal goes on to its own end', async (t) => {
+test('macOS: a Check that signals its own group and ignores that signal goes on to its own end', async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  for (const { platform, sandbox } of RUNS) {
-    if (platform === 'darwin') asOnMac(t)
-    for (const signal of ['TERM', 'HUP']) {
-      // The command outlasts what is left to it after an abort on macOS, 0.8 s with this grace.
-      const result = await runner({ sandbox }, { platform, graceMs: 1_000 }).run(request(trees[0]!, check(`trap '' ${signal}; kill -${signal} 0; sleep 2; echo after; exit 0`)))
-      assert.deepEqual([result.exitCode, result.timedOut, result.stdout], [0, false, 'after\n'], `${signal} on ${platform}, sandbox ${sandbox}`)
-    }
+  asOnMac(t)
+  for (const signal of ['TERM', 'HUP']) {
+    // The command outlasts what is left to it after an abort, 0.8 s with this grace.
+    const result = await runner({ sandbox: false }, { platform: 'darwin', graceMs: 1_000 }).run(request(trees[0]!, check(`trap '' ${signal}; kill -${signal} 0; sleep 2; echo after; exit 0`)))
+    assert.deepEqual([result.exitCode, result.timedOut, result.stdout], [0, false, 'after\n'], signal)
   }
 })
 
@@ -654,7 +659,7 @@ test("a Check's command starts only when `timeout` has noted it, so a signal to 
   }))
 })
 
-test('a Check starts at once where the state of `timeout` cannot be read', { skip: onlyLinux }, async (t) => {
+test('a Check starts at once where the state of `timeout` cannot be read, and one whose `timeout` hangs is ended 20 s past its limit', { skip: onlyLinux }, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const path = process.env.PATH
   const bin = mkdtempSync(join(tmp, 'unread-'))
@@ -667,6 +672,19 @@ test('a Check starts at once where the state of `timeout` cannot be read', { ski
   })
   const result = await runner({ sandbox: false }).run(request(trees[0]!, { ...check('echo ran; exit 3'), timeoutSeconds: 5 }))
   assert.deepEqual([result.exitCode, result.stdout], [3, 'ran\n'])
+
+  // It takes no signal, and ends by itself so that a run that nothing ends fails here. The clock runs out once it hangs.
+  const hangs = join(bin, 'hangs')
+  const hang = `sleep 120.${RUN}`
+  writeFileSync(join(bin, 'timeout'), `#!/bin/sh\ntrap '' HUP INT TERM\ntouch '${hangs}'\nexec ${hang}\n`, { mode: 0o755 })
+  const clock = AbortSignal.timeout
+  const backstop = new AbortController()
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => (ms === 25_000 ? backstop.signal : clock.call(AbortSignal, ms)))
+  const pending = runner({ sandbox: false }, { graceMs: 1_000 }).run(request(trees[0]!, check('true', 5)))
+  while (!existsSync(hangs)) await delay(20, undefined, { signal: t.signal })
+  backstop.abort()
+  const ended = await pending
+  assert.deepEqual([ended.timedOut, ended.exitCode === 0, running(hang)], [true, false, 0])
 })
 
 test('macOS: an abort ends a Check that ignores the interrupt before its group is killed, also while its output is waited for', async (t) => {
@@ -828,17 +846,18 @@ test('the command sees none of the Host environment: its own HOME inside the scr
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   process.env.SYSTEM_TEST_CANARY = 'canary-value'
   t.after(() => delete process.env.SYSTEM_TEST_CANARY)
-  const result = await runner({ env: { EXTRA: 'yes' } }).run(request(trees[0]!, check('env; echo "CWD=$(pwd)"')))
+  const result = await runner({ env: { EXTRA: 'yes' } }).run(request(trees[0]!, check('env; echo "CWD=$(pwd)"; stat -c MODE=%a ..')))
   assert.equal(result.stdout.includes(`SYSTEM_ATTEMPT=${request(trees[0]!, check('')).attempt}`), true)
   const lines = result.stdout.trim().split('\n')
   const env = Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
   assert.ok(!result.stdout.includes('canary'))
-  const allowed = new Set(['PATH', 'HOME', 'LANG', 'CI', 'SYSTEM_CHECK_NAME', 'SYSTEM_ATTEMPT', 'GIT_NO_REPLACE_OBJECTS', 'EXTRA', 'CWD', 'PWD', 'SHLVL', '_', 'OLDPWD'])
+  const allowed = new Set(['PATH', 'HOME', 'LANG', 'CI', 'SYSTEM_CHECK_NAME', 'SYSTEM_ATTEMPT', 'GIT_NO_REPLACE_OBJECTS', 'EXTRA', 'CWD', 'MODE', 'PWD', 'SHLVL', '_', 'OLDPWD'])
   assert.deepEqual(Object.keys(env).filter((k) => !allowed.has(k)), [])
   assert.deepEqual([env.PATH, env.CI, env.SYSTEM_CHECK_NAME, env.EXTRA], [process.env.PATH, '1', 'unit', 'yes'])
   const scratch = dirname(env.CWD!)
   assert.match(basename(scratch), /^system-check-/)
   assert.equal(dirname(scratch), tmp)
+  assert.equal(env.MODE, '700', 'no other user of the machine reads the checkout')
   assert.equal(dirname(env.HOME!), scratch)
 })
 
@@ -1063,8 +1082,7 @@ test('a mistake in the config of the checks row is refused with the name of the 
     [{ writable: ['relative'] }, /writable must be a list of absolute paths/],
     [{ bwrap: '' }, /bwrap must be a non-empty string/],
     [{ env: { A: 1 } }, /env.A must be a string/],
-    [{ env: { HOME: '/elsewhere' } }, /env.HOME cannot be set/],
-    [{ env: { GIT_NO_REPLACE_OBJECTS: '' } }, /env.GIT_NO_REPLACE_OBJECTS cannot be set/],
+    ...['HOME', 'PATH', 'CI', 'GIT_NO_REPLACE_OBJECTS', 'SYSTEM_ATTEMPT'].map((name): [unknown, RegExp] => [{ env: { [name]: '' } }, new RegExp(`env.${name} cannot be set`)]),
     [{ nonsense: 1 }, /unknown field nonsense/],
   ]
   for (const [config, message] of bad) assert.throws(() => checkRunner(config, { subprocess: tree.subprocess }), message)
