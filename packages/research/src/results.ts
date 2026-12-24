@@ -31,6 +31,8 @@ const AT_ONCE = 32
 
 const isQuotation = (line: string) => line.trimStart().startsWith('>')
 const isHeading = (line: string) => /^#{1,6}\s/.test(line)
+/** The other forms of a heading: spaces before the `#`, or a line of `=` or `-` right below its text. */
+const isOtherHeading = (line: string, above = '') => /^ {1,3}#{1,6}\s/.test(line) || (above.trim() !== '' && /^ {0,3}(?:=+|-+)\s*$/.test(line))
 /** The label, the verdict or both can stand in emphasis or backticks. */
 const EVIDENCE = /^[*_`]*Evidence[*_`]*:[*_`]*\s*[*_`]*(partly found|not found|found)(?![a-z])[*_`]*[.,:;]?[*_`]*[\s—–:;,.-]*(.*)$/i
 const OUTCOME = /^Decision: (change needed|no change needed|cannot tell)$/
@@ -76,7 +78,7 @@ function passagesOf(lines: string[]): { quote: string; source?: string }[] {
         all.push(passage)
       }
     } else if (line.startsWith('Source:')) {
-      const source = /https?:\/\/[^\s<>[\]"]+/.exec(line)?.[0].replace(/[.,;:!?]+$/, '')
+      const source = /https?:\/\/[^\s<>[\]"]+/.exec(line)?.[0].replace(/(?<![.,;:!?])[.,;:!?]+$/, '')
       if (source !== undefined) for (const passage of open) passage.source = source
       open = []
     } else if (line) open = []
@@ -150,7 +152,7 @@ function namesOf(list: string): string[] | undefined {
   if (names.some((name) => !name || EMPHASIS.test(name) || name.split('`').length % 2 === 0)) return undefined
   // `**` before one path and after the same or a later one is two patterns or one emphasis: nothing here tells which.
   const all = names.join(' ')
-  const [, ...after] = all.split(/(?<!\S)\*+/)
+  const [, ...after] = all.split(/(?<!\S)\*/)
   return after.some((rest) => /\/\*+(?!\S)/.test(rest)) ? undefined : names
 }
 
@@ -171,7 +173,7 @@ function openingOf(lines: string[]): { start: number; summary: number } & Pick<S
   const first = wordsFrom(0)
   const outcome = whole(first) ? OUTCOME.exec(lines[first]!)?.[1] as Shown['outcome'] : undefined
   const start = outcome === undefined ? first : wordsFrom(first + 1)
-  const end = lines.findIndex((line, i) => i > start && isHeading(line))
+  const end = lines.findIndex((line, i) => i >= start && (isHeading(line) || isOtherHeading(line, lines[i - 1])))
   const summaries = lines.flatMap((line, i) => (i >= start && (end < 0 || i < end) && SUMMARY.test(line) ? [i] : []))
   const [summary] = summaries
   const points = summaries.length === 1 && summary! > start && whole(summary!) ? pointsOf(lines[summary!]!) : undefined
@@ -235,6 +237,9 @@ const cut = (text: string) => {
   const characters = [...text]
   return characters.length > CONCLUSION ? `${characters.slice(0, CONCLUSION - 1).join('')}…` : text
 }
+
+/** The names cut together; one of which only the mark of the cut is left goes. */
+const cutNames = (names: string[]) => (names.length ? cut(names.join('\n')).split('\n').filter((name, i) => name !== '…' || names[i] === name) : [])
 
 const isResearch = ({ view }: Work) => view.workflow.id === 'research'
 /** Ideas that a Schedule asks for are sorted as the results of research are; one brainstorm asked for by hand is not. */
@@ -305,7 +310,7 @@ export async function listResearch(works: readonly Work[], artifacts: Texts, sto
     return {
       ...fields, ...became(work, store, now),
       ...(conclusion === undefined ? {} : { conclusion: cut(conclusion) }),
-      ...(points === undefined ? {} : { points: { ...points, missing: points.missing.length ? cut(points.missing.join('\n')).split('\n') : [] } }),
+      ...(points === undefined ? {} : { points: { ...points, missing: cutNames(points.missing) } }),
       findings: findings.length, citations: { found: citations.filter(({ state }) => state === 'found').length, total: citations.length },
     }
   })

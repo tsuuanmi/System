@@ -148,6 +148,7 @@ An absent `outcome` or `points` says only that its line could not be read; the W
 stays in the `conclusion`, where that reaches it. Each of the two lines must have exactly the form above, with an empty
 line or the end of the text after it. `points` is absent too when:
 
+- a heading with spaces before its `#`, or made by a line of `=` or `-` under its text, stands anywhere above it;
 - another line before that heading begins with `Evidence:`, whatever marks stand around the word;
 - `found` and the names do not add up to `asked`, which is from 1 to 999;
 - a mark in the names can be emphasis or half a code span. `src/**`, `**/*.ts` and `waiting_age` are given; `**cost**` is

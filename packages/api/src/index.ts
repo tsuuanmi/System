@@ -557,7 +557,7 @@ export const operations = {
       .strict(),
   }),
   'research.list': operation({
-    summary: 'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many findings and checked quotations it has. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
+    summary: 'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many findings and checked quotations it has. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
     read: true,
     params: z
       .object({
@@ -582,7 +582,7 @@ export const operations = {
       .strict(),
   }),
   'research.show': operation({
-    summary: 'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the findings, and every quotation with its source and whether the citation check found it there. The findings are proposals of a Worker, not facts.',
+    summary: 'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the findings, and every quotation with its source and whether the citation check found it there. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. The findings are proposals of a Worker, not facts.',
     read: true,
     params: z.object({ work: id.describe('The Work ID, as research.list gives it.') }).strict(),
     result: z

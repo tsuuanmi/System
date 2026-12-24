@@ -194,6 +194,10 @@ test('a result of research from version 11 on gives its outcome and points, one 
   const long = [work('w-6', 6, { result: 'long', version: 11 })]
   assert.deepEqual((await listResearch(long, artifacts, own, operations['research.list'].params.parse({}))).results[0]!.points, { found: 0, asked: 3, missing: ['x'.repeat(300), `${'y'.repeat(98)}…`] }, 'the names together are cut as a conclusion is')
   assert.equal((await showResearch(long, artifacts, own, 'w-6')).points!.missing[1]!.length, 300)
+  texts.set('edge', `Decision: cannot tell\n\nUse A.\n\nEvidence: 0 of 2 found; missing: ${'x'.repeat(398)}; the cost`)
+  assert.deepEqual((await listResearch([work('w-8', 8, { result: 'edge', version: 11 })], artifacts, own, operations['research.list'].params.parse({}))).results[0]!.points, { found: 0, asked: 2, missing: ['x'.repeat(398)] }, 'no name is only the mark of the cut')
+  texts.set('mark', 'Decision: cannot tell\n\nUse A.\n\nEvidence: 0 of 1 found; missing: …')
+  assert.deepEqual((await listResearch([work('w-9', 9, { result: 'mark', version: 11 })], artifacts, own, operations['research.list'].params.parse({}))).results[0]!.points!.missing, ['…'], 'a name that was written so stays')
 })
 
 test('only the first line and the one summary line of the opening, each whole and in the plain form, give an outcome and points', () => {
@@ -209,9 +213,12 @@ test('only the first line and the one summary line of the opening, each whole an
   }
   assert.equal(read('Use A.\n\nDecision: change needed').outcome, undefined, 'only the first line says it')
 
-  assert.deepEqual(read(`Use A. Evidence: one report.\n\n${good}`).points, whole, 'the words inside a line are no summary')
+  for (const support of ['Use A. Evidence: one report.', 'Evidence for this is thin.']) assert.deepEqual(read(`${support}\n\n${good}`).points, whole, `no summary: ${support}`)
+  assert.deepEqual(read(`Decision: cannot tell\n \t\nUse A.\n\n${good}\n  \nMore.`), { outcome: 'cannot tell', points: whole, conclusion: 'Use A.' }, 'a line of spaces is empty')
+  assert.deepEqual(read(`Use A.\n\n---\n\n${good}\n\n---`).points, whole, 'a line drawn below an empty one is no heading')
+  assert.deepEqual(read(`Use A.\n\n    # a comment\n    ---\n\n${good}`).points, whole, 'four spaces make code, not a heading')
 
-  const refused = (opening: string, why = opening) => assert.deepEqual(read(`Decision: cannot tell\n\n${opening}`), { outcome: 'cannot tell', points: undefined, conclusion: opening.split('\n\n## ')[0]! }, why)
+  const refused = (opening: string, why = opening) => assert.deepEqual(read(`Decision: cannot tell\n\n${opening}`), { outcome: 'cannot tell', points: undefined, conclusion: opening.split('\n\n## ')[0]!.trim() }, why)
   for (const line of [
     'Evidence: partly found, no cost', '- Evidence: 2 of 2 found', 'Evidence: 2 of 2 found, mostly', '**Evidence: 1 of 2 found; missing: the cost**', `Evidence: ${'9'.repeat(400)} of ${'9'.repeat(400)} found`,
     'Evidence: 0 of 0 found', 'Evidence: 3 of 2 found', 'Evidence: 1 of 3 found; missing: the cost', 'Evidence: 1 of 3 found; missing: the cost;',
@@ -220,6 +227,9 @@ test('only the first line and the one summary line of the opening, each whole an
   refused(good, 'a count before the support')
   refused(`Use A.\n\nEvidence: 1 of 2 found\n\n## Details\n\nIt fits.\n\n${good}`, 'a later section')
   refused(`Use A.\n\n## Details\n\nIt fits.\n\n${good}`, 'a later section alone')
+  for (const heading of [' # Details', '   ## Details', 'Details\n=======', 'Details\n---', 'Details\n   -  ']) {
+    for (const before of ['Use A.\n\n', '']) refused(`${before}${heading}\n\nIt fits.\n\n${good}`)
+  }
   for (const other of ['Evidence: 1 of 2 found', '**Evidence:** none', '_EVIDENCE_: none', '- Evidence: none']) {
     refused(`Use A.\n\n${other}\n\n${good}`)
     refused(`Use A.\n\n${good}\n\n${other}`)
@@ -240,6 +250,14 @@ test('a missing point is named as it was written, and a line with a mark of emph
     readResult(`${part.repeat(200_000)}x`, true)
   }
   assert.ok(performance.now() - started < 5_000, 'a very long line is read in linear time')
+  const sourceOf = (address: string) => readResult(`Use A.\n\n> Words.\n\nSource: ${address}`, true).citations[0]!.source
+  assert.equal(sourceOf('https://a.example/b;c.,;:!?'), 'https://a.example/b;c', 'only the marks at the end go')
+  const address = `https://a.example/${';'.repeat(200_000)}x`
+  const before = process.cpuUsage()
+  assert.equal(sourceOf(`${address}.`), address)
+  // The time of this process alone, which other processes on the machine do not lengthen.
+  const { user, system } = process.cpuUsage(before)
+  assert.ok(user + system < 1_000_000, `a long address took ${user + system} microseconds`)
 })
 
 test('research.list gives the research Works alone, newest first, by every filter and in pages', async () => {
