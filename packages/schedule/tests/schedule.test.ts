@@ -1381,9 +1381,11 @@ test('stopping the row prevents new Firings while the Host shuts down', { timeou
   resumed = createSchedules({ schedules: [declaration] }, pending.io)
   const turn = resumed.tick()
   await entered
+  const during = resumed.tick()
+  assert.equal(pending.submitted.length, 2, 'a tick while an admission waits sends no second request')
   const stopped = resumed.stop()
   release()
-  await Promise.all([turn, stopped])
+  await Promise.all([turn, during, stopped])
   assert.equal(pending.submitted.length, 2, 'an admission finishing during shutdown starts no retry')
 })
 
