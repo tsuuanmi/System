@@ -1,0 +1,50 @@
+acceptance:
+- id: nothing-left
+  requirement: A Work whose first Account ended out of quota with nothing changed and whose second wrote the change gives
+    a review to the first Account.
+- id: still-barred
+  requirement: The Account of an Attempt that failed with a kept change, of one that is lost, and of one whose change could
+    not be captured, is still refused as a writer. Each case turns a test red when its condition is removed.
+- id: older-records
+  requirement: A record written before this change is read as before wherever it does not prove that nothing was left.
+- id: documented
+  requirement: packages/work/README.md says in its one place on independence who counts as a writer.
+- id: checks
+  requirement: The tests of packages/work, the typecheck and the three documentation checks pass.
+branch: fix/writer-without-change
+constraints:
+- Nothing else about who may review changes - a login shared by two Accounts is still one login, `barredFor`, the review evidence
+  and the two providers of the merge rule stay.
+- Four open pull requests change packages/work/src/index.ts, so change as few lines as possible and move none.
+- The function keeps its name; packages/gate lists it as always asked.
+- Extend an existing test of the review's independence in packages/work/tests/work.test.ts before adding one. See each new
+  assertion red for its reason.
+- Run the tests of packages/work, the typecheck and the documentation checks with `nice -n 19 taskset -c 0-7`. Do not run
+  the whole Check; the Host runs it on your result.
+context: '`writersOf` in packages/work/src/index.ts counts the login of every Attempt of a worker step, also one that ended
+  out of quota or signed out before it wrote a file. With few Accounts a pull request then has no reviewer left: `no Worker
+  is left for review.finding ... (wrote the change under review)` was seen on several pull requests on 2026-12-23.
+
+  The rule must stay on the strict side. An Attempt leaves its login out only when its ending is recorded and that record
+  proves that it left nothing:
+
+  - An Attempt that is running, lost, or has no recorded end counts as a writer.
+
+  - An Attempt that ended with any change kept counts, whatever its status: failed, cancelled, timed out and blocked Attempts
+  can keep a change (packages/work/README.md, the kept change of a failed Attempt), and a later Worker or a Coordinator can
+  go on from it.
+
+  - Where the record does not tell "nothing was changed" from "the change could not be captured", it counts. Find out how
+  packages/runtime reports both, for each way an Attempt can end. If they look the same today, prefer the smallest addition
+  to the record that tells them apart, and let every older record count as a writer; say in the report which endings are left
+  out in the end.
+
+  - A report or a partial answer without a file changed is not writing.
+
+  Two open pull requests make a cut-off Attempt hand its files to the next one and keep files when the Host stops (work of
+  the same file). The rule has to hold with them too: files handed on mean a kept change.
+
+  '
+goal: An Account that was given a step of a change and left nothing of it is not counted as a writer of the change, so it
+  can review the pull request. An Account that left anything, or of which this cannot be told, is still barred.
+title: An Account whose run left nothing in a change may review it
