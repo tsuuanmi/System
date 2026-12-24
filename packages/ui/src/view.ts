@@ -140,6 +140,8 @@ export function view(answers: Answers) {
     asked: asked.items.flatMap(askedIn).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')),
     askedLeft: asked.omitted,
     askedUnknown: asked.unknown !== undefined || undefined,
+    // A missing file or heading says that nothing is asked there; every other cause may hide a question.
+    askedUnread: asked.items.flatMap(({ project, unknown }) => (unknown === undefined || /there is no HANDOFF\.md$|has no heading "/.test(unknown) ? [] : [project])),
     signedOut: status.operator.signedOut.items,
     running,
     runningLeft: status.running.omitted,
@@ -250,6 +252,8 @@ export interface Asked {
   at?: string
   question?: string
   recommend?: string
+  /** `status` cut the recommendation, which is then in `rest` and not in `recommend`. */
+  recommendCut?: true
   /** The first sentence of the note. */
   note?: string
   /** When the notes changed, for a note that says no time. */
@@ -266,38 +270,98 @@ export interface Asked {
  */
 function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operator']['asked']['items'][number]): Asked[] {
   if (text === undefined) return []
-  const [before, ...listed] = text.split(/^- /m)
-  const items = (listed.length ? listed : [before!]).map((item) => item.trim())
-  return items.flatMap((item, n) => {
+  // A number of over three digits, such as a year at the start of a wrapped line, begins no item.
+  const [before, ...listed] = text.split(/^(?:[-*]|\d{1,3}[.)])(?:[ \t]+|$)/m)
+  const items = listed.length ? listed : [before!]
+  return items.flatMap((raw, n) => {
+    const item = unmarked(raw).trim()
     const cut = omitted && n === items.length - 1 ? true : undefined
-    return NOTHING.test(item) && !cut ? [] : [{ project, ...formOf(unmarked(item), changedAt), cut }]
+    return NOTHING.test(item) && !cut ? [] : [{ project, ...formOf(item, cut, changedAt), cut }]
   })
 }
 
-/** Without the backticks and the `**` of Markdown; the `**` of a path such as `src/**` stays. */
-const unmarked = (text: string) => text.replace(/`|(?<![/*])\*\*(?![/*])/g, '')
+/**
+ * Without the backticks, the `**`, the marks of headings and the boxes of Markdown; the `**` of a path such as `src/**`
+ * stays. A heading begins a paragraph.
+ */
+const unmarked = (text: string) => text
+  .replace(/`|(?<![/*])\*\*(?![/*])/g, '')
+  .replace(/^[ \t]*#{1,6}[ \t]+/gm, '\n')
+  .replace(/^([ \t]*(?:(?:[-*]|\d{1,3}[.)])[ \t]+)?)\[[ xX]\](?=\s|$)[ \t]*/gm, '$1')
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
 
+/** With the "…" that says the text goes on. */
+const ended = (text: string) => (text.endsWith('…') ? text : /[.?!:]$/.test(text) ? `${text} …` : `${text}…`)
+
+/** A dot after one of these ends no sentence: a number, an abbreviation, or "no." before a number. */
+const ABBREVIATION = String.raw`(?<!\p{L})(?:e\.g|i\.e|vs|cf|approx|incl|fig|Mr|Mrs|Ms|Dr|[Nn]os?(?=\.\s*[\d#]))`
+/**
+ * Where a sentence ends before more text; else it ends with the paragraph. Before a small letter it ends none, so
+ * "etc. and" goes on.
+ */
+const STOP = String.raw`(?:(?:[?!]|(?<!\d|${ABBREVIATION})\.)(?=\s(?!\s*\p{Ll})))`
+/** Where a sentence ends a line, which a number may do. */
+const LINE_END = new RegExp(String.raw`(?:[?!]|(?<!${ABBREVIATION})\.)["')\]]?(?=\n)`, 'u')
+const MARKED = /^[ \t]+(?:[-*]|\d{1,3}[.)])[ \t]/
+
+/**
+ * Where the detail of an item begins: at an empty line, or at an indented line that follows the end of a sentence or
+ * begins a list. A question and its `Recommend:` that come later are no detail.
+ */
+function detailOf(text: string): number {
+  const blank = text.search(/\n[ \t]*\n/)
+  const lines = (blank < 0 ? text : text.slice(0, blank)).split('\n')
+  const lastQuestion = lines.findLastIndex((line) => /\?(?:\s|$)/.test(line))
+  const lastRecommend = lines.findLastIndex((line) => line.includes('Recommend:'))
+  let asked = false
+  let advised = false
+  let length = 0
+  for (const [n, line] of lines.entries()) {
+    if (n && /^[ \t]/.test(line) && (advised || lastRecommend < n)) {
+      const stopped = LINE_END.test(`${lines[n - 1]!.trimEnd()}\n${line.trim()}`) && (asked || lastQuestion < n)
+      if (stopped || MARKED.test(line)) return length - 1
+    }
+    asked ||= /\?(?:\s|$)/.test(line)
+    advised ||= line.includes('Recommend:')
+    length += line.length + 1
+  }
+  return length - 1
+}
+
 /** `<date> <time> UTC: <question?> Recommend: <answer>.` as `docs/operations/coordinator-notes.md` gives it. */
-function formOf(item: string, changedAt: string | undefined): Omit<Asked, 'project' | 'cut'> {
+function formOf(item: string, cut: true | undefined, changedAt: string | undefined): Omit<Asked, 'project' | 'cut'> {
   const [, day, time, after] = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC: ([\s\S]*)$/.exec(item) ?? []
   const date = new Date(`${day}T${time}:00.000Z`)
   // A day the calendar does not have, such as 30 February, is no time.
   const at = !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${day}T${time}`) ? date.toISOString() : undefined
-  if (at === undefined) return { ...noteOf(item), changedAt }
-  const [head, ...tail] = after!.split(/\n[ \t]*\n/)
-  const [, question, recommend] = /^(.+?\?)(?: Recommend: (.+))?$/.exec(oneLine(head!)) ?? []
-  return question === undefined ? { at, ...noteOf(after!) } : { at, question, recommend, rest: tail.join('\n\n').trim() || undefined }
+  const text = at === undefined ? item : after!
+  const end = detailOf(text)
+  const detail = text.slice(end).trim()
+  const note = () => {
+    const { note, rest } = noteOf(text, end)
+    // With detail after it, what stands unfolded is whole: the cut is in the detail.
+    return cut ? { note: detail ? note : ended(note), rest: rest && ended(rest) } : { note, rest }
+  }
+  if (at === undefined) return { ...note(), changedAt }
+  const line = oneLine(text.slice(0, end))
+  if (cut && !detail) {
+    // The last line of what `status` gave: no recommendation in it is known to be whole.
+    const [, question, recommend] = /^(.+?\?) (Recommend:.*)$/.exec(line) ?? /^(.+\?) (R\S*)$/.exec(line) ?? []
+    if (question !== undefined && ('Recommend:'.startsWith(recommend!) || recommend!.startsWith('Recommend:'))) return { at, question, recommendCut: true, rest: ended(recommend!) }
+    return /\?(?: |$)/.test(line) ? { at, question: ended(line) } : { at, ...note() }
+  }
+  const [, question, recommend] = /^(.+?\?)(?: Recommend: (.+))?$/.exec(line) ?? []
+  return question === undefined ? { at, ...note() } : { at, question, recommend, rest: detail ? (cut ? ended(detail) : detail) : undefined }
 }
 
 /** The most characters of a note that stand unfolded. */
 const SHORT = 160
 
-/** The first sentence of a text within `SHORT` characters, and the rest of the text. */
-function noteOf(text: string): { note: string; rest?: string } {
-  // A sentence ends before a small letter only at the end of a paragraph, so "e.g. this" ends none.
-  const sentence = /^[\s\S]*?(?:[.?!](?=\s(?!\s*\p{Ll})|$)|(?=\n[ \t]*(?:\n|[-*] )))/u.exec(text)?.[0] ?? text
+/** The first sentence of the first `head` characters of a text, within `SHORT` characters, and the rest of the text. */
+function noteOf(text: string, head: number): { note: string; rest?: string } {
+  const first = text.slice(0, head)
+  const sentence = new RegExp(String.raw`^[\s\S]*?${STOP}`, 'u').exec(first)?.[0] ?? first
   let note = oneLine(sentence)
   let end = sentence.length
   if ([...note].length > SHORT) {

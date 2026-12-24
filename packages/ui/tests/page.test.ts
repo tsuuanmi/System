@@ -131,7 +131,7 @@ test('a waiting reason, an asked note, a title and a Project name are shown as t
   const shown = await page(made((answer) => {
     answer.running.items = [{ ...answer.running.items[0], title: bad('work'), project, waiting: bad('waiting') }]
     answer.todo.items = [{ project, list: { items: [{ id: 'a', title: bad('task'), when: 'now', state: 'to do', because: 'nothing is linked' }], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } }, { project, unknown: 'TODO.yml is not YAML' }]
-    answer.operator.asked.items = [{ project, text: `${bad('intro')}\n- ${bad('note')}`, omitted: 0 }]
+    answer.operator.asked.items = [{ project, text: `${bad('intro')}\n- ${bad('note')}\n- 2026-01-15 07:00 UTC: Keep "all"?\n\n  ${bad('folded')}`, omitted: 0 }]
     answer.ended.latest.items = [{ ...answer.ended.latest.items[0], title: bad('failure'), project }]
   }, { research: { result: research } }))
   const slug = `#project-${encodeURIComponent(project)}`
@@ -140,7 +140,9 @@ test('a waiting reason, an asked note, a title and a Project name are shown as t
     for (const one of what) assert.ok(text(html).includes(bad(one)), `${one}: ${html}`)
   }
   // What stands before the first item is not shown.
-  see(shown(), 'project', 'note', 'work', 'waiting')
+  see(shown(), 'project', 'note', 'work', 'waiting', 'folded')
+  // A quote in a question does not end the name of its fold.
+  assert.match(shown(), /<details data-note="[^"]*Keep &#34;all&#34;\?">/)
   assert.doesNotMatch(text(shown()), /intro/)
   see(shown('#tasks'), 'project', 'task')
   shown.press({ mode: 'table' })
@@ -180,7 +182,10 @@ test('a note in another form shows its first sentence and folds out the rest, wh
   ))
   const folds = () => at().match(/<details data-note="[^"]*"( open)?>[\s\S]*?<\/details>/g)!
   const [cut, long] = folds()
-  assert.match(text(cut!), /^Show the note There is more in this Project’s notes than is shown here\.$/)
+  assert.match(text(cut!), /^Show the note Recommend: ye… There is more in this Project’s notes than is shown here\.$/)
+  // A cut recommendation is not shown as one.
+  assert.match(at(), /<h3>Raise the limit\?<\/h3><p>The recommendation was cut; see the note\.<\/p>/)
+  assert.doesNotMatch(text(at()), /Recommended/)
   assert.match(text(long!), /^Show the note It needs a look at x+$/)
   assert.match(at(), /<div class="note">The release waits\.<\/div><p class="d">shop, [^<]*<\/p><details/)
   assert.doesNotMatch(text(at()), /1801|more characters/)
@@ -204,6 +209,18 @@ test('a Project without the heading or without notes is not on Home and leaves i
   // Notes that could not be listed may hold a question.
   const unlisted = await page(made((answer) => { answer.operator = { signedOut: { items: [], omitted: 0 }, asked: { items: [], omitted: 0, unknown: 'no' } }; answer.accounts.items = [] }, { workers: { result: { workers: [] } } }))
   assert.match(text(unlisted()), /^Nothing known waits for you/)
+})
+
+test('notes that could not be read are named on Home and their Project page, and then Home does not say that nothing waits', async () => {
+  const unread = { project: 'shop', unknown: 'the notes do not tell: HANDOFF.md could not be read (EACCES)' }
+  const at = await page(asking(unread, { project: 'library', unknown: 'the notes do not tell: there is no HANDOFF.md' }))
+  assert.match(text(at()), /^Nothing known waits for you .*Asked of you The notes of shop could not be read\. Health says why\./)
+  assert.doesNotMatch(text(at()), /library could/)
+  assert.match(text(at('#project-shop')), /Asked of you The notes of shop could not be read\./)
+  assert.doesNotMatch(text(at('#project-library')), /Asked of you|could not be read/)
+  // Beside a question, the title says that System waits.
+  const asked = await page(asking(unread, { project: 'library', text: '- Say when.' }))
+  assert.match(text(asked()), /^System waits for you .*Say when\..*The notes of shop could not be read\./)
 })
 
 test('Health says how many failed and unpublished Works it does not list, and None only when there are none', async () => {
@@ -585,7 +602,12 @@ test('the content takes the window beside the side list, in columns, and no line
   assert.match(wide, /:where\(([^)]*)\)\{max-width:var\(--measure\)\}/)
   const kept = /:where\(([^)]*)\)\{max-width:var\(--measure\)\}/.exec(wide)![1]!.split(',')
   for (const one of ['p', 'li', 'h1', 'h2', 'h3', '.li>div', '.acc>span', '.note', '.card', '.text']) assert.ok(kept.includes(one), one)
-  assert.match(wide, /--measure:/)
+  // A line of about 80 characters, and columns that a window of a computer holds side by side.
+  const measure = Number(/--measure:(\d+)em\}/.exec(wide)![1])
+  assert.ok(measure >= 25 && measure <= 40, `${measure}em`)
+  const least = [...wide.matchAll(/minmax\(min\(100%,(\d+)px\),1fr\)/g)].map(([, px]) => Number(px))
+  assert.equal(least.length, 3)
+  for (const px of least) assert.ok(px >= 280 && px <= 480, `${px}px`)
   // A width holds no inline text.
   assert.match(wide, /\.text\{display:block\}/)
   // The text grows with a very wide window, never under its size on a phone, and every size follows it.

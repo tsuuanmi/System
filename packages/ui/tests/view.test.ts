@@ -135,7 +135,7 @@ test('what the Host cannot tell is shown: its problems, a cut note, and pull req
     'settings wait for a restart: schedule',
     'an edit of the settings was refused: the settings file is not YAML',
   ])
-  assert.deepEqual(all.asked, [{ project: 'shop', note: 'keep it?', cut: true }])
+  assert.deepEqual(all.asked, [{ project: 'shop', note: 'keep it? …', cut: true }])
   assert.equal(all.askedUnknown, true)
   assert.deepEqual(all.unknown, ['pull requests of example/shop: gh is not signed in', 'work lists: the lists could not be found', 'notes: projects could not be listed'])
 })
@@ -202,7 +202,7 @@ test('a text that says only that nothing is asked is not asked, and its Project 
 
 test('a cut text that begins by saying nothing is asked is still asked', () => {
   const { asked } = made({}, (answer) => { answer.operator.asked.items = [{ project: 'shop', text: 'Nothing.', omitted: 40 }] })
-  assert.deepEqual(asked, [{ project: 'shop', note: 'Nothing.', cut: true }])
+  assert.deepEqual(asked, [{ project: 'shop', note: 'Nothing. …', cut: true }])
 })
 
 test('a Work not read one by one that names the Check is at the Check, and one that waits for a place for it waits', () => {
@@ -294,4 +294,70 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
   assert.equal(sent(detail(work)).took, undefined)
   assert.deepEqual(sent(detail(work)).published, { number: 3, url: 'https://example.com/pull/3' })
   assert.equal(sent(detail(Object.assign(work, { status: 'running', publication: undefined }))).took, undefined)
+})
+
+test('the last item of a text that status cut ends with "…" where the cut is, and a cut recommendation is not one', () => {
+  const rows = askedOf(...[
+    'Keep the old import comm', 'Keep it?', 'Keep it? Recomm', 'Keep it? Recommend:', 'Keep it? Recommend: do', 'Why? And wh',
+    'Keep it? Recommend: yes.\n\n  It is ol', 'Keep it? Recommend: yes.\n  It is ol',
+  ].map((one): [string, number] => [`- 2026-01-14 07:30 UTC: ${one}`, 9]), ['- The release waits. It needs a lo', 9], ['- The release waits.\n\n  It needs a lo', 9], ['- 2026-01-14 07:3', 9])
+  const seen = Object.fromEntries(rows.map(({ project, question, note, recommend, recommendCut, rest }: any) => [project, [question ?? note, recommendCut ? 'recommendation cut' : recommend, rest]]))
+  assert.deepEqual(Object.values(seen), [
+    ['Keep the old import comm…', undefined, undefined],
+    ['Keep it? …', undefined, undefined],
+    ['Keep it?', 'recommendation cut', 'Recomm…'],
+    ['Keep it?', 'recommendation cut', 'Recommend: …'],
+    ['Keep it?', 'recommendation cut', 'Recommend: do…'],
+    ['Why? And wh…', undefined, undefined],
+    ['Keep it?', 'yes.', 'It is ol…'],
+    ['Keep it?', 'yes.', 'It is ol…'],
+    ['The release waits. …', undefined, 'It needs a lo…'],
+    ['The release waits.', undefined, 'It needs a lo…'],
+    ['2026-01-14 07:3…', undefined, undefined],
+  ])
+})
+
+test('numbered items and items with * are each their own, and a dot after a number or "no." ends no sentence', () => {
+  assert.deepEqual(askedOf('Two:\n1. First thing.\n2) Second thing.\n* Third thing.\n10. Fourth thing.').map(({ note }: any) => note), ['First thing.', 'Second thing.', 'Third thing.', 'Fourth thing.'])
+  const notes = askedOf('Merge PR no. 5 today. Then tell.', 'Raise it to 3. Or not.', 'Ask Dr. Who first. Then.', 'The answer is no. Merge it.', 'Wait\n  1. one\n  2. two').map(({ note }: any) => note)
+  assert.deepEqual(notes, ['Merge PR no. 5 today.', 'Raise it to 3. Or not.', 'Ask Dr. Who first.', 'The answer is no.', 'Wait'])
+})
+
+test('indented lines right below an item are its detail, and headings and boxes of Markdown are not shown as such', () => {
+  const rows = askedOf(
+    '- 2026-01-14 07:30 UTC: Keep it? Recommend: yes.\n  It is old.\n  Very old.',
+    '- 2026-01-14 07:30 UTC: Keep it?\n  It is old.',
+    '- 2026-01-14 07:30 UTC: Keep it? Recommend: no\n  - it is old',
+    '- 2026-01-14 07:30 UTC: We moved it.\n  Keep it?\n  Recommend: wait for no.\n  5 of them.',
+    '- 2026-01-14 07:30 UTC: Why?\n  And when? Recommend: at\n  once.',
+    '- [ ] 2026-01-14 07:30 UTC: Keep it? Recommend: yes.\n### Later\n  - [x] done',
+    '- ### Heading\n\n  Text.',
+    '- [ ] Nothing.',
+    '- 2026-01-14 07:30 UTC: We moved it.\n  Keep it?',
+    '- 2026-01-14 07:30 UTC: Keep it? Recommend: yes.\nOnly then.',
+    '- 2026-01-14 07:30 UTC: Keep it? Recommend: say "no."\n  It is old.',
+  )
+  assert.deepEqual(rows.map(({ question, note, recommend, rest }: any) => [question ?? note, recommend, rest]), [
+    ['Keep it?', 'yes.', 'It is old.\n  Very old.'],
+    ['Keep it?', undefined, 'It is old.'],
+    ['Keep it?', 'no', '- it is old'],
+    ['We moved it. Keep it?', 'wait for no. 5 of them.', undefined],
+    ['Why? And when?', 'at once.', undefined],
+    ['Keep it?', 'yes.', 'Later\n  - done'],
+    ['We moved it. Keep it?', undefined, undefined],
+    ['Keep it?', 'yes. Only then.', undefined],
+    ['Keep it?', 'say "no."', 'It is old.'],
+    ['Heading', undefined, 'Text.'],
+  ])
+})
+
+test('the Projects whose notes could not be read are listed, not those without the file or the heading', () => {
+  const { askedUnread } = made({}, (answer) => {
+    answer.operator.asked.items = [
+      { project: 'a', unknown: 'the notes do not tell: there is no HANDOFF.md' },
+      { project: 'b', unknown: 'the notes do not tell: HANDOFF.md has no heading "## Asked of the operator"' },
+      { project: 'c', unknown: 'the notes do not tell: HANDOFF.md could not be read (EACCES)' },
+    ]
+  })
+  assert.deepEqual(askedUnread, ['c'])
 })

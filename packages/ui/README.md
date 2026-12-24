@@ -216,14 +216,20 @@ shows that part, and the address bar is not part of the page.
   [notes](../../docs/operations/coordinator-notes.md#the-notes) under "Asked of the
   operator". An item in the form `<date> <time> UTC: <question?> Recommend: <answer>.`
   is the question as a heading, "Recommended: <answer>" under it where there is one, the
-  Project (on Home) and how long ago it was asked. What follows an empty line in it is
-  folded under "Show the note".
+  Project (on Home) and how long ago it was asked. Its detail, as that of any item, is folded
+  under "Show the note": what follows an empty line, and, right below the item, the indented lines from the
+  first that begins a list or follows a line ending a sentence. A line goes with the text
+  above while the question or a `Recommend:` of the item is still to come.
 - An item in another form shows its first sentence, at most 160 characters, and folds the
   rest under "Show the note"; an opened fold stays open over a read. It says how long ago
   it was asked when it begins with a date and time as above, else when its notes changed.
+- An item begins with `-`, `*` or a number of at most three digits with `.` or `)`. In the first
+  sentence of a note, a dot after a number or an abbreviation such as "e.g." ends no sentence
+  where the paragraph goes on, nor does "no." before a number.
 - Items with a time stand first, the newest first over all Projects, then the others. What
-  stands before the first item of a list is not shown, nor are backticks and the `**` of
-  Markdown; a `**` beside a `/`, as in a path pattern, stays.
+  stands before the first item of a list is not shown, nor are backticks, the `**`, the `#`
+  of a heading below `##` and the boxes `[ ]` of Markdown; a `**` beside a `/`, as in a path
+  pattern, stays.
 - The tasks of Tasks and of a Project page have filters for status, Worker ("Nobody" among
   them) and due date, beside the Project filter of Tasks. Each lists only the values that
   occur, and they hold for the board and the table and stay when the page reads again. One
@@ -264,12 +270,16 @@ shows that part, and the address bar is not part of the page.
 - In the reason of a task, `owner/name#41` is a link when `status` lists that pull request
   of that repository as open. `#41` alone is one only when `status` lists exactly one
   repository and left none out. `item#41` and a number cut off with "…" name none.
-- A text without a list is one item. The last item of a text that `status` cut says, in
-  its fold, that the notes hold more.
+- A text without a list is one item. The last item of a text that `status` cut ends with
+  "…" where the cut is, and says in its fold that the notes hold more. A recommendation,
+  in the form above, that the cut may have reached reads "The recommendation was cut; see the note." and what
+  there is of it is in the fold.
 - A text or an item that is empty, or says only `Nothing.` or `None.`, with or without
   `- `, counts as nothing asked, unless it was cut there.
-- A Project whose notes do not tell (no `HANDOFF.md`, no heading, or unreadable) has
-  nothing under "Asked of you" and does not change the title of Home. Health names it.
+- A Project whose notes do not tell has nothing under "Asked of you", and Health names it.
+  Without a `HANDOFF.md` or the heading it does not change the title of Home. Where the
+  notes could not be read for another reason, Home does not say that nothing waits, and it
+  and the Project's page say whose notes those are.
 - What `status` left out is counted: the notes of Projects on Home, where the page then does
   not say that nothing waits, open pull requests on Health, and tasks and task lists on
   Tasks and Project pages, in place of "No task here." where no task is left to show.
