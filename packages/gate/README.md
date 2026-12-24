@@ -6,6 +6,11 @@ answer and **merges nothing**: it has no option that does, and it writes nothing
 to the refs or objects of the checkout, or to the Host. It is a client of the running Host,
 through the operations of [`api`](../api/README.md).
 
+Who merges is not the gate: a Coordinator does, and the
+[command of `ui`](../ui/README.md#merge-what-the-operator-approved) does for a pull
+request the operator approved. That command runs this one first, merges only on
+`merge` or `ask`, never on `not-yet`, and asks more than this answer.
+
 The rule a Coordinator follows is
 [in the `orchestration` skill](../../.agents/skills/orchestration/SKILL.md#6-merge). The
 command reads the part of it named here, and [what it cannot tell](#what-it-cannot-tell)
