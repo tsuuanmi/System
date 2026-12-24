@@ -43,8 +43,13 @@ of that commit, not of the pull request's head:
 gh api repos/<owner>/<repository>/commits/<commit>/check-runs --jq '.check_runs[] | "\(.name) \(.conclusion)"'
 ```
 
-Done when `check` says `success` for the full hash of the release commit. A local
-`pnpm check` adds nothing to a green run.
+Start the tests on macOS on that commit too, at once, while it is the head of `dev`:
+`gh workflow run macos.yml --ref dev`. The command above then shows the run as `macos`.
+One that got no runner is started again, not counted as a failure
+([the run on macOS](../../project.md#the-run-on-macos)).
+
+Done when `check` and `macos` each say `success` for the full hash of the release
+commit. A local `pnpm check` adds nothing to a green run.
 
 ## 3. Rehearse that commit
 
