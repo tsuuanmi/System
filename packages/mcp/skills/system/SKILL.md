@@ -128,10 +128,14 @@ Owner, with an example Task: `docs/operations/work-and-clients.md`, "Ask for res
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
   as a cloud session, cannot call it. If the tools are missing, try `system host status`. If a call says
   `not connected`, tell the operator and stop.
-- **The repository is approved.** `development`, `investigate` and `engineering` run only in a repository the
-  operator listed on the Host; any other is refused by name. Commands of a Worker run without a sandbox, with
-  the operator's own access, so an approved repository holds no sensitive data. If this one does, do not ask
-  for its approval: do the work without System.
+- **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm`
+  without a `project` need no approval. `development`, `investigate` and `engineering` run only in a repository
+  the operator listed on the Host, a `review` reads only a Work of one, and `project`, which a Schedule always
+  gives, names one. To register one, follow
+  [`docs/operations/setup.md`, "Add a Project"](../../../../docs/operations/setup.md#add-a-project): you prepare
+  the row and try it; the operator approves it and the restart. Whether Workers run in a sandbox is a setting,
+  which `host.sandbox` of `status` shows for each of its rows. With it on or off, an approved repository holds
+  no sensitive data. If this one does, do not ask for its approval: do the work without System.
 - **The Check passes before the first Task.** For a repository's first `development` Task, first run the block
   of [`docs/operations/setup.md`, "Add a Project"](../../../../docs/operations/setup.md#add-a-project), step
   "Prove the Check", and repair what it reports: a red Check found on a Worker's result reads as the Worker's
