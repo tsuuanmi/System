@@ -197,8 +197,8 @@ to that home before starting.
 
    The `work` row needs the trial and restart below, as does
    every edit that [does not apply live](../../packages/host/README.md#edits-while-the-host-serves);
-   `system host status` names the rows that wait in `settings.pendingRestart`, and a refused
-   edit in `settings.reason`.
+   `system host status` names the rows that wait in `settings.pendingRestart`, and
+   `settings.reason` says why it refused an edit of a row that applies live.
 
 3. **Try the settings before the restart.** Run the installed release's launcher
    directly: the installed `system` launcher fixes its Host home. These commands
@@ -647,7 +647,7 @@ uses your own `~/.codex`.
 
 3. **Look**, as above. `worker list` shows a Codex
    Worker's reading, a `five_hour` and a `seven_day` window with the share used
-   and when it resets, and a step goes to the Account that runs the fewest Attempts, then to one whose week resets within 48 hours, then to the one with the most headroom
+   and when it resets, and a step other than a repair goes to the Account that runs the fewest Attempts, then to one whose week resets within 48 hours, then to the one with the most headroom
    ([routing](../../packages/work/README.md#routing)).
    A signed-out Account shows `signed-out` instead.
 
@@ -1518,8 +1518,8 @@ prunes. Make none when you go back to an earlier release: enough of them would r
 The update boots the new release once on a copy of your settings and waits, without a limit and with
 no way to force it, until the Host has no unfinished Work; one that waits for a Worker to be
 [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back) is unfinished too.
-Then it switches and restarts the unit `system-host`, and goes back by itself when the Host does not
-come up on the new release. It keeps the release before, for `--to`. It switches code only and never
+Then it switches and, when the unit `system-host` runs the Host, restarts it, and goes back by itself
+when the Host does not come up on the new release. It keeps the release before, for `--to`. It switches code only and never
 reads or rewrites the store, so it does not make it safe to go back to a release that cannot read what
 a newer one wrote. Interrupting it while it waits is safe: running it again finishes it.
 The [host package](../../packages/host/README.md#the-install) has each step, the layout of the install
