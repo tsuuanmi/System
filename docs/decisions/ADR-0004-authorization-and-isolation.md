@@ -1,8 +1,8 @@
 ---
 id: ADR-0004
 type: decision
-status: proposed
-date: 2026-12-20
+status: accepted
+date: 2026-12-24
 summary: "Keep protected operations separate from untrusted Work and candidate code."
 related: [operations/execution-and-portability, ADR-0009]
 ---
@@ -31,6 +31,12 @@ Workers run only on the Host's machine. One on another machine would need its ow
 
 Qualify each platform and mode separately. A macOS Worker pass is not Linux verification or native Host support. Test the exact transport, isolation, denial, credential containment, safe interruption and cleanup.
 
+### Not built
+
+- A boundary that keeps a Worker or a Coordinator from the operator's own access while the sandbox is off: until then the limits on their authority are rules, and what is kept from a Worker is no boundary ([ADR-0009](ADR-0009-development-phase.md)).
+- An executor for Effects other than publishing a Work's candidate or its comment, with an Approval for each.
+- Workers on another machine, and what they would need as said above.
+
 ## Consequences
 
 In the Development phase ([ADR-0009](ADR-0009-development-phase.md)) the isolation above is deferred, authority is not: Workers and candidate Checks run without a sandbox, with the operator's own access, and an ordinary Coordinator or Worker still cannot grant approval, change its own permissions or publish directly to a protected target. Restrict the scope to approved workspaces that hold nothing sensitive. Before sensitive Work is admitted, turn the sandbox on and prove the isolation on the target environment, with a safe offline rejection fixture.
@@ -41,3 +47,4 @@ Explicitly qualified post-install checks are a separate release stage, not permi
 
 - 2026-12-23: by the operator's decision, no sandbox in the Development phase, and isolation proven before sensitive Work ([ADR-0009](ADR-0009-development-phase.md)).
 - 2026-12-23: a silent Check on another machine may run again before it has settled, and only a pass is taken from there, so that no Work depends on a machine that is only there to help.
+- 2026-12-24: the operator accepted this record.

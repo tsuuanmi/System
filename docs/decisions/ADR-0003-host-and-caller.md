@@ -1,8 +1,8 @@
 ---
 id: ADR-0003
 type: decision
-status: proposed
-date: 2026-12-23
+status: accepted
+date: 2026-12-24
 summary: "Keep Work recovery in the Host and selection of work in the Coordinator."
 related: [architecture/system-architecture, operations/recovery-and-releases]
 ---
@@ -63,6 +63,7 @@ A Schedule's trouble leaves the Host serving and other Schedules firing. The [fi
 
 ## Changes
 
+- 2026-12-24: the operator accepted this record.
 - 2026-12-23: the operator decided the third way for a finding to qualify, because an improvement that no failure announced could never qualify; and that the loop may start once this decision is in `dev`, so that what it learns is used sooner.
 - 2026-12-22: the operator decided that the findings loop may start a Work and have a draft pull request opened before asking, within fixed limits, as the one grant beside the rule that a proposal carries no authority.
 - 2026-12-21: the operator decided that the Host fires Schedules declared in its settings, catches up once and asks a failed Question once more, without a planner, queue or ledger.
