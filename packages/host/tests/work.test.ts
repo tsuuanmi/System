@@ -74,8 +74,8 @@ const host = (home: string, command: string) => spawnSync(process.execPath, [lau
 const system = (home: string, ...args: string[]) => spawnSync(process.execPath, [commandLine, ...args], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
 const exited = (child: ChildProcess) => new Promise<number | null>((done) => (child.exitCode !== null || child.signalCode !== null ? done(child.exitCode) : child.once('exit', (code) => done(code))))
 
-/** Start `host serve`, or the serving command given, and wait until it listens. */
-async function serve(t: TestContext, home: string, command = ['serve'], heard: (line: string) => void = () => {}, node: string[] = []): Promise<ChildProcess> {
+/** Start `host serve`, or the serving command given, and wait until it listens. `said` is what it wrote to stderr so far. */
+async function serve(t: TestContext, home: string, command = ['serve'], heard: (line: string) => void = () => {}, node: string[] = []): Promise<ChildProcess & { said(): string }> {
   const child = spawn(process.execPath, [...node, launcher, ...command], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
   let stderr = ''
   child.stderr.on('data', (chunk) => (stderr += chunk))
@@ -90,7 +90,7 @@ async function serve(t: TestContext, home: string, command = ['serve'], heard: (
     child.stdout.once('data', (chunk) => (clearTimeout(timer), heard(String(chunk)), ready()))
     child.once('exit', (code) => (clearTimeout(timer), fail(new Error(`the Host exited with ${code}: ${stderr}`))))
   })
-  return child
+  return Object.assign(child, { said: () => stderr })
 }
 
 /** The processes whose command line matches, as the machine sees them: a process of an Attempt knows itself by another ID. */
@@ -885,13 +885,14 @@ test('a Host killed while engineering commands run removes their checkouts when 
   first.kill('SIGKILL')
   await exited(first)
   assert.deepEqual(scratches.map(existsSync), [true, true], 'the killed Host left them')
-  await serve(t, home)
+  const second = await serve(t, home)
   for (const [index, work] of works.entries()) {
     const { steps: ended } = await finished(home, work)
     assert.equal(ended.find(step => step.id === steps[index])!.attempts[0]!.status, 'lost')
   }
   assert.deepEqual(scratches.map(existsSync), [false, false], 'no scratch directory is left')
-  assert.equal(git(repo, 'worktree', 'list').split('\n').length, 1, 'no worktree is left')
+  const registered = git(repo, 'worktree', 'list')
+  assert.equal(registered.split('\n').length, 1, `no worktree is left:\n${registered}\nthe second Host wrote to stderr:\n${second.said()}`)
 })
 
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 300_000 }, async (t) => {

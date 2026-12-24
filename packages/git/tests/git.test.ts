@@ -5,7 +5,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { addWorktree, captureTree, createBranch, git, GitError, pin, removeWorktree, resolve, snapshot } from '../src/index.ts'
+import { addWorktree, captureTree, createBranch, git, GitError, hasWorktree, inTurn, pin, removeWorktree, resolve, snapshot } from '../src/index.ts'
+import { crowdedGit } from './support/crowded-git.ts'
 
 function scratch(t: TestContext): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-git-')))
@@ -147,4 +148,34 @@ test('pin keeps a commit reachable under refs/system, and a branch is created on
 
 test('an empty directory argument is refused instead of running in the caller\'s checkout', async () => {
   await assert.rejects(git('', ['status']), /empty working directory/)
+})
+
+test('removals of worktrees and a look for one, asked for at once in one repository and in a linked checkout of it, do not meet, also after one that fails', { timeout: 120_000 }, async (t) => {
+  const { repo, base } = await repository(t)
+  const [linked, first, second] = [await worktree(t, repo, base), await worktree(t, repo, base), await worktree(t, repo, base)]
+  crowdedGit(t)
+  const failed = inTurn(repo, {}, () => Promise.reject(new Error('git failed')))
+  const [, , , found] = await Promise.all([assert.rejects(failed, /git failed/), removeWorktree(repo, first), removeWorktree(linked, second), hasWorktree(repo, linked)])
+  assert.equal(found, true)
+  const left = (await git(repo, ['worktree', 'list', '--porcelain'])).split('\n').filter((line) => line.startsWith('worktree '))
+  assert.deepEqual(left, [`worktree ${repo}`, `worktree ${linked}`])
+})
+
+test('a removal does not wait for ever for one that hangs', { timeout: 60_000 }, async (t) => {
+  const { repo, base } = await repository(t)
+  const work = await worktree(t, repo, base)
+  let hangs = false
+  let end = () => {}
+  const hung = inTurn(repo, {}, () => new Promise<void>((done) => { hangs = true; end = done }))
+  t.after(() => { end(); return hung })
+  while (!hangs) await new Promise((wake) => setImmediate(wake))
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let removed = false
+  void removeWorktree(repo, work).then(() => { removed = true })
+  for (const until = Date.now() + 20_000; !removed && Date.now() < until;) {
+    t.mock.timers.tick(1_000)
+    await new Promise((wake) => setImmediate(wake))
+  }
+  assert.ok(removed, 'the removal went on')
+  assert.equal(await hasWorktree(repo, work), false)
 })
