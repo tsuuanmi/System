@@ -5,7 +5,7 @@ related: [governance/documentation]
 # Operations
 
 Operator checklists for running, observing and recovering System. Apart from the
-setup guide, the guides to another machine and to signing in, the analysis Check and the project notes,
+setup guide, the guides to another machine, to other devices and to signing in, the analysis Check and the project notes,
 these describe the intended operating contract, not a shipped install.
 Publish provider commands, service units and release-specific troubleshooting only
 when they are supported and tested.
