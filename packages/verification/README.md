@@ -325,6 +325,7 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    (`git replace`) of the repository are not followed, because `rev-parse` does not show them: neither here nor by git in
    the command, as long as that keeps the variable `GIT_NO_REPLACE_OBJECTS`. An abort, or a checkout that takes longer than
    30 minutes, ends git and every process it started that carries the Attempt's mark, such as a filter.
+   An abort while git registers the worktree, before its files, is heard when that is done.
 2. With `sandbox: true`: builds the policy, and runs `/bin/true` under the same arguments. If `bwrap` is missing or that fails, the run rejects
    and the command never runs unconfined. With `sandbox: false` the same trial is made of the process namespace alone.
    With both, the run rejects too when bubblewrap fails at the run itself, after a trial that worked, or when the script of
