@@ -30,7 +30,7 @@ Read before you ask, and stop when you can say what exists today in the part the
 
 Two things found here are questions for step 3, because they can end the wish: it **exists already**, or it **goes against
 a decision** (name it and its reason). A word of theirs that **means something else** in this project is only told, in the
-reading: say which meaning you take. Where the two meanings give different results, it is a question too.
+reading: say which meaning you take. Where their message does not show which one they mean and the two give different results, it is a question too.
 
 ## 3. Sort what is still open
 
@@ -62,10 +62,10 @@ In their language, short enough for one phone screen:
 - what is left out.
 
 If nothing is open, submit right after it, without waiting for a yes: a wrong reading is then corrected early. A
-correction after that is a new Task, because the Task of a Work never changes. While the
-first Work runs, wait for it. If it opens a pull request, repair that Work (skill `system`, "Prove the result"), and say at
-once in a comment there and in `HANDOFF.md` that its head waits for the correction, so that nobody merges it. If it ends
-without one, submit the corrected Task.
+correction after that is a new Task, because the Task of a Work never changes. Write the
+correction in `HANDOFF.md` at once, with the Work it holds, so that nobody merges that Work uncorrected. While the first
+Work runs, wait for it. If it opens a pull request, repair that Work (skill `system`, "Prove the result"). If it ends
+without one, or its pull request is already merged or closed, submit the corrected Task.
 
 ## 5. Write the Task
 
@@ -75,7 +75,7 @@ among the criteria.
 **Development.** `goal` is their wish and its reason; `constraints` hold their limits, the decisions found in step 2 that still hold and
 what is out of scope.
 
-**Research.** Ask for the end first: a direction ends in something that is put to use, such as a decision, a pipeline or
+**Research.** Settle the end first, and ask for it only when neither their words nor the notes say it: a direction ends in something that is put to use, such as a decision, a pipeline or
 a workflow, and `decides` names it. `evidence` says what would change their mind, `context` what they already know or
 have ruled out. A direction to follow over time is a Schedule: it changes the
 Host's settings, so ask the operator first. `.agents/skills/schedule-questions/SKILL.md` says how to write its Questions,
@@ -84,7 +84,7 @@ and name the research Works in the `context` of the development Task.
 
 **Their words in the Task.** A development Task is shown on its pull request, which may be public, and a `research`,
 `attest`, `sort` or `brainstorm` Task can go to outside websites. Quote them, with a translation, only where every word may be published; otherwise say it in general terms and
-keep the original in the notes.
+keep the original in the notes, without a secret or company data that may not reach a provider: name it only.
 
 ## 6. Compare the Task with their words
 
@@ -124,6 +124,8 @@ settings still need one; I leave them out. A config with a mistake keeps the old
 
 | Criterion | Comes from |
 | --- | --- |
-| With the server running, set `export: off`; the next export does not run and the process is the same one | Their words: "from the config", "don't want to restart" |
-| With a config that does not parse, the export goes on as before and the log names the mistake | Added, and told in the reading |
+| With the server running, set `export: off`; the next export does not run | Their words: "from the config" |
+| After that edit the server's process is the same one | Their words: "don't want to restart" |
+| With a config that does not parse, the next export runs as before | Added, and told in the reading |
+| With a config that does not parse, the log names the mistake | Added, and told in the reading |
 | Constraint: the job stays in the server | The decision log |
