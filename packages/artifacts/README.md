@@ -16,7 +16,9 @@ content-addressed already, and one record per Artifact goes to the storage domai
 
 - **Identity.** An ID is the hash of the kind and the content. Storing equal content
   again adds an occurrence (which Work and Attempt produced it) to the same record
-  instead of making a second Artifact.
+  instead of making a second Artifact. Puts of one ID look for the record and write it
+  one after another, so two first puts at once keep both occurrences; a put of another
+  ID does not wait for them to end.
 - **Reading.** `readText` returns a part of the text and `next`, the offset of the
   following part, when there is more. A part never cuts a UTF-8 character,
   and holds at least one, even where that is longer than `maxBytes`.
