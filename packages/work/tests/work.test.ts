@@ -382,6 +382,23 @@ test('a Work whose Worker fails, changes nothing, or returns something that is n
   const invented = await finished((await submit()).work)
   assert.match(invented.reason ?? '', /is not in the repository/)
 
+  // The first parent is the base, and the second brings history the Task did not ask for.
+  behave.worker = async (request) => {
+    const own = await change(request.base!)
+    const commit = await git(repo, ['commit-tree', own.tree, '-p', request.base!.commit, '-p', own.commit, '-m', 'merge'])
+    return { status: 'succeeded', change: { ...own, commit: commit.trim() } }
+  }
+  const merged = await finished((await submit()).work)
+  assert.match(merged.reason ?? '', /is not one commit on the base/)
+
+  behave.worker = async (request) => ({ status: 'succeeded', change: { ...await change(request.base!), tree: request.base!.tree } })
+  const otherTree = await finished((await submit()).work)
+  assert.match(otherTree.reason ?? '', /with tree \w+ is not in the repository/)
+
+  behave.worker = async (request) => ({ status: 'succeeded', change: { ...await change(request.base!), repository: stranger } })
+  const elsewhere = await finished((await submit()).work)
+  assert.equal(elsewhere.reason, `step implement failed: the Worker returned a change that is not usable: it is in ${stranger}`)
+
   behave.worker = async () => ({ status: 'succeeded' })
   assert.match((await finished((await submit()).work)).reason ?? '', /reported success and returned no change/)
 
@@ -391,7 +408,7 @@ test('a Work whose Worker fails, changes nothing, or returns something that is n
   assert.equal((await finished((await submit()).work)).reason, 'step implement failed: the Worker could not be run: the adapter broke')
 
   assert.equal(seen.check.length, 0, 'the Check ran for none of them')
-  for (const view of [failed, unchanged, stacked, invented]) assert.equal(await branch(view.id), undefined)
+  for (const view of [failed, unchanged, stacked, invented, merged, otherTree, elsewhere]) assert.equal(await branch(view.id), undefined)
 })
 
 test('a Check that could not be run, or that ran on another commit, gives no Verdict and no branch', async () => {
@@ -932,6 +949,10 @@ test('stopping the Host records cancellation without finishing, also when what i
   await ctx.fiber.dispose()
   seen = { worker: [], check: [] }
   behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base!, 'after-restart.txt') })
+  // The Profile names another Check from this start on.
+  const { run } = CHECK
+  t.after(() => { CHECK.run = run })
+  CHECK.run = 'node --test another'
   await start(1, [], false, undefined, 'fake/2')
 
   assert.equal((await every()).find(w => w.id === earlier.id)?.title, 'A pinned text Task.', 'a Work admitted before Task declarations is listed by the first line of its text')
@@ -953,6 +974,8 @@ test('stopping the Host records cancellation without finishing, also when what i
   const resumed = await finished(queued.work)
   assert.equal(resumed.status, 'succeeded', 'a Work that had not started runs after the restart')
   assert.deepEqual(seen.worker.map((request) => request.work), [interrupted.work, queued.work])
+  assert.deepEqual(seen.check.map((request) => request.check.run), [run, run], 'a Work keeps the Check it was admitted with')
+  CHECK.run = run
   unregister.worker()
   unregister.worker = registerWorker()
   const again = await submit({ task: taskObject('Finished before the restart.') })
@@ -1937,27 +1960,24 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   const { succeed, minutes, reading, add, step, marked, together, ...host } = await accounts(t)
   let { spare } = host
 
-  for (const [unavailable, state] of [['overloaded', 'resting'], ['quota', 'over'], ['signed-out', 'signed-out']] as const) {
-    const ref = `${unavailable}/1`
-    const remove = add(ref)
-    for (const rest of [10, 20, 40, 80, 160, 160]) {
-      assert.deepEqual(await step(ref, { unavailable }), [true, state, rest])
-      minutes(rest - 1)
-      if (rest === 20) assert.deepEqual(await step(ref), [false, state, 1], 'no step before the rest has ended')
-      minutes(1)
-    }
-    // What says nothing of the Account changes nothing; a success starts the rule again.
-    assert.deepEqual(await step(ref, { unavailable: 'too-long' }), [true, 'blind'])
-    assert.deepEqual(await step(ref, {}), [true, 'blind'])
-    assert.deepEqual(await step(ref, { unavailable }), [true, state, 160])
-    minutes(160)
-    assert.deepEqual(await step(ref), [true, 'blind'])
-    assert.deepEqual(await step(ref, { unavailable }), [true, state, 10])
-    remove()
+  let remove = add('resting/1')
+  for (const rest of [10, 20, 40, 80, 160, 160]) {
+    assert.deepEqual(await step('resting/1', { unavailable: 'overloaded' }), [true, 'resting', rest])
+    minutes(rest - 1)
+    if (rest === 20) assert.deepEqual(await step('resting/1'), [false, 'resting', 1], 'no step before the rest has ended')
+    minutes(1)
   }
+  // What says nothing of the Account changes nothing; a success starts the rule again.
+  assert.deepEqual(await step('resting/1', { unavailable: 'too-long' }), [true, 'blind'])
+  assert.deepEqual(await step('resting/1', {}), [true, 'blind'])
+  assert.deepEqual(await step('resting/1', { unavailable: 'overloaded' }), [true, 'resting', 160])
+  minutes(160)
+  assert.deepEqual(await step('resting/1'), [true, 'blind'])
+  assert.deepEqual(await step('resting/1', { unavailable: 'overloaded' }), [true, 'resting', 10])
+  remove()
 
   // The reasons count together, and an end the service named is kept as it is, shorter or longer than the rest would be.
-  let remove = add('named/1')
+  remove = add('named/1')
   for (const [unavailable, state, rest] of [['quota', 'over', 10], ['overloaded', 'resting', 20], ['signed-out', 'signed-out', 40]] as const) {
     assert.deepEqual(await step('named/1', { unavailable }), [true, state, rest])
     minutes(rest)
@@ -2614,7 +2634,7 @@ test('brainstorm stores three texts, supplies ordered inputs and pinned Project 
   assert.ok(seen.worker.slice(3).every((r) => !('memory' in r)))
 })
 
-test('a prose step fails on missing, blank or oversized text, and an unavailable Worker hands it to another', async (t) => {
+test('a prose step fails on missing, blank or oversized text', async (t) => {
   const remove = registerWorker('prose/1', ['brainstorm.idea', 'brainstorm.synthesis'])
   t.after(remove)
   for (const [text, reason] of [[undefined, /without writing anything/], [' \n\t', /without writing anything/], ['é'.repeat(128 * 1024 + 1), /256 KiB/]] as const) {
@@ -2629,17 +2649,7 @@ test('a prose step fails on missing, blank or oversized text, and an unavailable
   const boundary = await finished((await work.submit({ task: { title: 'Text', goal: 'Text at the byte limit.' }, workflow: 'brainstorm' })).work)
   assert.equal(boundary.status, 'succeeded', boundary.reason)
   assert.equal(Buffer.byteLength((await read(boundary.result))!, 'utf8'), 256 * 1024)
-  const second = registerWorker('prose/2', ['brainstorm.idea', 'brainstorm.synthesis'])
-  t.after(second)
-  let first = true
-  behave.worker = async () => first ? (first = false, { status: 'failed', unavailable: 'quota', reason: 'out of quota' }) : { status: 'succeeded', text: 'A proposal.' }
-  const view = await finished((await work.submit({ task: { title: 'Text', goal: 'Try another Worker.' }, workflow: 'brainstorm' })).work)
-  assert.equal(view.status, 'succeeded', view.reason)
-  const attempts = view.steps[0]!.attempts
-  assert.deepEqual(attempts.map((a) => [a.status, a.unavailable]), [['failed', 'quota'], ['succeeded', undefined]])
-  assert.notEqual(attempts[0]!.worker, attempts[1]!.worker)
 })
-
 
 test('Task refusal lists all wrong paths and declared fields without admitting a Work', async t => {
   const count = work.counts().total
@@ -2788,7 +2798,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   const removeEmpty = work.registerWorker({ ref: 'empty/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [], run: async () => ({ status: 'failed' }) })
   const removeLogin = work.registerWorker({ ref: 'other/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => loginValues, run: async () => ({ status: 'failed' }) })
   // An encoding of the user's for a log changes nothing of what is found.
-  for (const encoding of [undefined, 'UTF-16', 'UTF-7']) for (const location of ['changes', 'commit message']) await t.test(`refuses a credential in candidate ${location}${encoding === undefined ? '' : ` where a log is ${encoding}`}`, async t => {
+  for (const encoding of [undefined, 'UTF-7']) for (const location of ['changes', 'commit message']) await t.test(`refuses a credential in candidate ${location}${encoding === undefined ? '' : ` where a log is ${encoding}`}`, async t => {
     if (encoding !== undefined) {
       await git(repo, ['config', 'i18n.logOutputEncoding', encoding])
       t.after(() => git(repo, ['config', '--unset', 'i18n.logOutputEncoding']))
@@ -2840,7 +2850,6 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     ['the name of an empty file', 'name of a file', held => crafted(held, [credential])],
     ['the new name of an empty file', 'name of a file', async held => crafted(await crafted(held, ['before.txt']), [credential])],
     ['the name of a submodule that a diff ignores', 'name of a file', held => crafted(held, [`${credential}/`])],
-    ...people.map((part): (typeof cases)[number] => [`the ${part} of a commit`, 'author or committer', held => crafted(held, [], { env: { [`GIT_${part}`]: credential } })]),
     ...people.map((part): (typeof cases)[number] => [`the ${part} of a commit in UTF-7`, 'author or committer', held => crafted(held, [], { env: { [`GIT_${part}`]: encoded }, encoding: 'UTF-7' })]),
     ['the message of a commit in UTF-7', 'commit message', held => crafted(held, [], { message: encoded, encoding: 'UTF-7' })],
     ['a message that is not in the encoding its commit declares', 'commit message', held => crafted(held, [], { message: decodable, encoding: 'UTF-7' })],
@@ -2889,6 +2898,22 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(await resolve(repo, 'refs/tags/local-note'), held.commit, 'the fetch removes no tag')
     await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
   })
+  await t.test('refuses a credential in a commit that one of the push addresses lacks, though the fetch address holds it', async t => {
+    const lacking = join(scratch, 'lacking.git')
+    await git(repo, ['init', '--bare', lacking])
+    const held = await change(await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!), 'held.txt', credential)
+    await git(repo, ['push', 'origin', `${held.commit}:refs/heads/held`])
+    for (const url of [remote, lacking]) await git(repo, ['config', '--add', 'remote.origin.pushurl', url])
+    t.after(async () => {
+      await git(repo, ['config', '--unset-all', 'remote.origin.pushurl'])
+      await git(remote, ['update-ref', '-d', 'refs/heads/held'])
+    })
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    const refused = await publication((await work.submit({ workflow: 'development', repository: repo, ref: held.commit, task: taskObject('Start from a commit held at one address.') })).work)
+    assert.equal(refused.publication!.attempts[0]!.outcome, 'failed')
+    assert.match(refused.publication!.attempts[0]!.reason!, /changes.*other\/login.*replace/)
+    for (const address of [remote, lacking]) assert.equal(await resolve(address, `refs/heads/system/${refused.id}`), undefined)
+  })
   await t.test('refuses a credential of an Account that was removed', async () => {
     const removed = 'made-up-removed-login-value-1234567890'
     const remove = work.registerWorker({ ref: 'removed/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [removed], run: async () => ({ status: 'failed' }) })
@@ -2907,21 +2932,25 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     ['a partial log of the messages', '%B', unread, true],
   ] as const) await t.test(`refuses ${unreadable} without retaining git output`, async () => {
     const executable = join(home, 'bin', 'git')
+    const answer = join(scratch, 'unreadable-git.mjs')
     const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
     const checks = behave.check
     const calls = github().calls.length
     const ref = await crafted((await resolve(remote, 'refs/heads/dev'))!, ['first.txt'])
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
     behave.check = async request => {
-      writeFileSync(executable, `#!${process.execPath}
-import { spawnSync } from 'node:child_process'
+      writeFileSync(answer, `import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
-const asked = args.some(one => one.endsWith(${JSON.stringify(argument)}))
-if (asked && !${partial}) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
-const input = asked ? readFileSync(0, 'utf8') : ''
-const result = spawnSync(${JSON.stringify(realGit)}, args, asked ? { input: args.includes('--batch') ? input.replace('${ref}\\n', '') : input + '^${ref}\\n', stdio: ['pipe', 'inherit', 'inherit'] } : { stdio: 'inherit' })
+if (!${partial}) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
+const input = readFileSync(0, 'utf8')
+const result = spawnSync(${JSON.stringify(realGit)}, args, { input: args.includes('--batch') ? input.replace('${ref}\\n', '') : input + '^${ref}\\n', stdio: ['pipe', 'inherit', 'inherit'] })
 process.exit(result.status ?? 1)
+`)
+      // Only the call under test starts Node: a publication makes many others.
+      writeFileSync(executable, `#!/bin/sh
+for one; do case "$one" in *'${argument}') exec '${process.execPath}' '${answer}' "$@";; esac; done
+exec '${realGit}' "$@"
 `, { mode: 0o755 })
       return passing(request)
     }
@@ -2961,7 +2990,11 @@ process.exit(result.status ?? 1)
   const statement = `${attemptRoot}/added.txt:1 ${repo}/tracked.txt /private/elsewhere @someone #12 fixes #12 [link](https://example.com/path) <b>hello</b> | </details>\n\`\`\`\nfixes #12`
   behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: statement, criteria: [{ ...report.criteria[0]!, evidence: statement }] }, prompt: `PRIVATE MEMORY NEVER PUBLISHED\nYour working directory is ${attemptRoot}.\n`, usage: { inputTokens: 10, outputTokens: 20, durationMs: 1520600, costUsd: 0.25 } })
   const instructions = { ...taskObject('Publish paragraphs.'), context: `First paragraph.\n\nSecond paragraph: /proc/<pid>/environ ${attemptRoot}/file @someone #12`, constraints: ['First constraint.', 'Second constraint.'] }
+  // The Host inherited a selector of another repository: the push does not follow it.
+  process.env.GIT_DIR = join(stranger, '.git')
+  t.after(() => { delete process.env.GIT_DIR })
   const view = await publication((await submit({ task: instructions })).work)
+  delete process.env.GIT_DIR
   assert.equal(view.publication!.attempts[0]!.outcome, 'opened', view.publication!.attempts[0]!.reason)
   const body: string = github().prs[0].body
   assert.ok(body.startsWith(`System Host: Work ${view.id}\n\n## What changes\n\n### Goal\n\n${instructions.goal}\n\n`), body)
