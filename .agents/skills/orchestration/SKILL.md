@@ -161,15 +161,16 @@ the operator afterwards, with the link. The conditions are:
   Work owns, which can have no `review` Work, an `investigate` Work that read that exact
   head counts as a review when the Account that carried it wrote no part of the change.
   The Host does not bar the writers from it, so look up that Account. Its Task asks for
-  the [fixed line](../../../packages/work/README.md#review), and all else here about
-  reviews holds for it;
+  the [fixed line](../../../packages/work/README.md#review), the Coordinator posts its
+  text on the pull request, and all else here about reviews holds for it;
 - no review that counts for the head names an important finding. A repair and a new
   review close one, never the Coordinator's own answer; a disputed one goes to the
   operator. A fault that the review lists as older than the change and not made worse
   by it does not hold the pull request: write it down as work of its own. When reviews
   that count differ on that, it is an important finding;
 - when `HANDOFF.md` notes a correction of the operator for it, its head holds the
-  correction and that head was reviewed. Until then it is not merged, asked or not;
+  correction and that head was reviewed. Until then it is not merged, asked or not.
+  A correction the operator withdraws no longer holds the merge;
 - it touches nothing that is always asked.
 
 When more than one ready pull request changes the same package, keep one order for
