@@ -222,9 +222,9 @@ async function roundPosting(repository: string, line: string, body: string, why:
   return `${line}\n\n${why}\n\n${fenced(body)}\n`
 }
 
-/** The first line of a review's comment: the role, the Worker and its model, the review Work and the head it read. */
-export const reviewLine = (worker: string, model: string | undefined, work: string, head: string): string =>
-  `Reviewer: ${worker}, model ${model ?? 'not reported'}; review Work ${work}; head ${head}`
+/** The first line of a review's comment: the role, the Worker and its model, the review Work or the Attempt of a Work that reviews its own change, and the head it read. */
+export const reviewLine = (worker: string, model: string | undefined, review: string, head: string): string =>
+  `Reviewer: ${worker}, model ${model ?? 'not reported'}; ${review}; head ${head}`
 
 /** Post a review as one comment, unless the pull request already holds it: the answer of an earlier post may have been lost. */
 export async function postReview(repository: string, number: number, line: string, text: string, guard: (text: string, location: string) => void, round = false): Promise<Omit<Outcome, 'at'>> {
@@ -373,8 +373,9 @@ export function withoutMemory(text: string, memory?: string): string {
  * Task and evidence only: what a reader needs first at the top, the rest folded under Details, and no part with nothing in
  * it. Prompts supply the working-directory mapping, never their Memory. A Task field is rendered unless it could reach past
  * its place or `fieldsFenced` asks for all of them as written; a Worker's statement is never rendered.
+ * With `step`, the comment of that repair of the Work's own change: its Attempts alone, without the Task, which the pull request holds.
  */
-export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], fieldsFenced = false, memory?: string): string {
+export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], fieldsFenced = false, memory?: string, step?: string): string {
   const statement = (text: string): string => fenced(wrapped(repositoryPaths(withoutMemory(text, memory), prompts, admitted.repository)))
   const asWritten = (text: string): boolean => fieldsFenced || !contained(text)
   const fields = Object.entries(admitted.workflow.task ?? {}).filter(([name]) => Object.hasOwn(task, name))
@@ -383,11 +384,11 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
     const text = kind === 'list' ? (value as string[]).map(entry => `- ${entry}`).join('\n') : String(value)
     return `**${name}**\n\n${asWritten(text) ? fenced(text) : text}`
   }
-  const first = fields.filter(([name]) => name === 'goal' || (name === 'title' && admitted.repair))
-  const others = fields.filter(([name, { kind }]) => name !== 'goal' && name !== 'title' && kind !== 'criteria')
+  const first = fields.filter(([name]) => step === undefined && (name === 'goal' || (name === 'title' && admitted.repair)))
+  const others = fields.filter(([name, { kind }]) => step === undefined && name !== 'goal' && name !== 'title' && kind !== 'criteria')
   const criteria = fields.flatMap(([name, { kind }]) => kind === 'criteria' ? task[name] as Criterion[] : [])
 
-  const attempts = view.steps.filter(step => step.kind === 'worker').flatMap(step => step.attempts.map(attempt => ({ by: `${step.id}, ${attempt.id}`, attempt })))
+  const attempts = view.steps.filter(one => one.kind === 'worker' && (step === undefined || one.id === step)).flatMap(step => step.attempts.map(attempt => ({ by: `${step.id}, ${attempt.id}`, attempt })))
   const summaries = attempts.flatMap(({ by, attempt }) => {
     const text = attempt.report?.criteria.length ? attempt.report.reason : attempt.summary ?? attempt.report?.reason
     return text?.trim() ? [{ by, text: statement(text) }] : []
@@ -436,7 +437,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   // Which Attempt says it, where more than one says something.
   const said = (by: string, all: unknown[]): string => all.length > 1 ? ` (${by})` : ''
   return [
-    `System Host: Work ${view.id}`,
+    firstLine(view.id, step),
     ...(fieldsFenced ? [fieldsShownAsWritten] : []),
     ...section('What changes', [...first.map(field), ...summaries.flatMap(({ by, text }) => [`**Worker's summary**: the Worker's own statement, not a Verdict.${said(by, summaries)}`, text])]),
     ...section('Acceptance criteria', criteria.length ? [table] : []),
@@ -586,10 +587,16 @@ async function inspectCandidate(work: WorkState, guard: (text: string, location:
   }
 }
 
-export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void): Promise<Omit<Outcome, 'at'>> {
+/** The first line of what the Host says of a Work, or of one repair in it: it finds the comment again. */
+const firstLine = (work: string, step?: string): string => `System Host: Work ${work}${step === undefined ? '' : `, ${step}`}`
+
+/** The open pull request that a repair goes onto, for a repair inside its Work with the step. */
+export interface Into { branch: string; number: number; step?: string }
+
+export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void, into?: Into): Promise<Omit<Outcome, 'at'>> {
   const { view, admitted } = work
   const destination = admitted.destination!
-  const branch = admitted.repair?.branch ?? view.integration.branch!
+  const branch = into?.branch ?? view.integration.branch!
   let pushed: string | undefined
   let pr: PullRequest | undefined
   try {
@@ -599,10 +606,10 @@ export async function publishCandidate(work: WorkState, repository: string, body
     guard(body(false), "the Task or Worker's statement")
     guard(body(true), "the Task or Worker's statement")
     if (pr && pr.state !== 'OPEN') throw new Error(`pull request ${pr.url} is ${pr.state.toLowerCase()}; it will not be replaced`)
-    if (!admitted.repair && pr) return { outcome: 'found', number: pr.number, url: pr.url }
-    const marker = `System Host: Work ${view.id}\n`
-    if (admitted.repair) {
-      if (!pr || pr.number !== admitted.repair.number) throw new Error('the repair has no matching open pull request')
+    if (!into && pr) return { outcome: 'found', number: pr.number, url: pr.url }
+    const marker = `${firstLine(view.id, into?.step)}\n`
+    if (into) {
+      if (!pr || pr.number !== into.number) throw new Error('the repair has no matching open pull request')
       const current = await readPullRequest(repository, pr.number, true)
       if (current.state !== 'OPEN') throw new Error(`pull request ${pr.url} is ${current.state.toLowerCase()}; a new repair is needed`)
       if (current.comments?.some(comment => comment.body.startsWith(marker))) return { outcome: 'found', number: pr.number, url: pr.url }
@@ -610,12 +617,12 @@ export async function publishCandidate(work: WorkState, repository: string, body
     try {
       await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
     } catch (error) {
-      if (admitted.repair && error instanceof GitError && /rejected|non-fast-forward|fetch first/.test(error.stderr)) throw new Error('the pull request branch moved; the push was refused and a new repair is needed')
+      if (into && error instanceof GitError && /rejected|non-fast-forward|fetch first/.test(error.stderr)) throw new Error('the pull request branch moved; the push was refused and a new repair is needed')
       throw error
     }
     pushed = view.candidate!.commit
     const posting = await chosen(repository, body(false), () => body(true))
-    if (admitted.repair) {
+    if (into) {
       await withBody(posting, file => gh(['comment', String(pr!.number), '--repo', repository, '--body-file', file]))
       return { outcome: 'found', commit: pushed, number: pr!.number, url: pr!.url }
     }

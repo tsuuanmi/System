@@ -26,6 +26,9 @@ export interface ReportInput {
 /** A Work that opened a pull request: it recorded a number and is neither a repair, a review nor a research Work that posted to a round (it has a destination and no base: no candidate). */
 export const opensPullRequest = (view: WorkView) => view.publication?.number !== undefined && view.repairs === undefined && view.reviews === undefined && !(view.publication.destination !== undefined && view.base === undefined)
 
+/** The repairs a Work made of its own change, asked for by its own reviews; `withRounds` names their steps. */
+const repairsInside = (view: WorkView): number => view.steps.filter((step) => /^repair-\d+$/.test(step.id) && step.attempts.length > 0).length
+
 const workerAttempts = (view: WorkView) => view.steps.filter((step) => step.kind === 'worker').flatMap((step) => step.attempts)
 
 /** What Attempts used, as their Runtimes reported it: a figure that was not reported is counted as such and not guessed. */
@@ -227,7 +230,7 @@ export function report(input: ReportInput): Report {
   const repairsOf = Map.groupBy(input.all, (view) => view.repairs)
   const groups = openers.map((first) => ({ first, repairs: repairsOf.get(first.id) ?? [], state: pullRequests.get(first.id) }))
 
-  const count = { open: 0, closed: 0, merged: 0, mergedWithoutRepair: 0 }
+  const count = { open: 0, closed: 0, merged: 0, mergedWithoutRepair: 0, mergedRepairedInside: 0 }
   const unknown: Report['pullRequests']['unknown'] = []
   const accepted: ReturnType<typeof workerAttempts> = []
   let merged = 0
@@ -239,7 +242,7 @@ export function report(input: ReportInput): Report {
     }
     count[state.state]++
     if (state.state !== 'merged') continue
-    if (repairs.length === 0) count.mergedWithoutRepair++
+    if (repairs.length === 0) count[repairsInside(first) === 0 ? 'mergedWithoutRepair' : 'mergedRepairedInside']++
     merged++
     accepted.push(...[first, ...repairs].flatMap(workerAttempts))
     times.push(Date.parse(state.mergedAt) - Date.parse(first.admittedAt))
@@ -259,10 +262,10 @@ export function report(input: ReportInput): Report {
   }
 
   const recorded = groups.length
-  const repairWorks = groups.reduce((sum, group) => sum + group.repairs.length, 0)
+  const repairWorks = groups.reduce((sum, group) => sum + group.repairs.length + repairsInside(group.first), 0)
   return {
     works: { total: views.length, byWorkflow, byStatus },
-    pullRequests: { recorded, open: count.open, merged: count.merged, closed: count.closed, mergedWithoutRepair: count.mergedWithoutRepair, repairWorks, repairsPerPullRequest: recorded === 0 ? 0 : repairWorks / recorded, unknown: cutUnknown(unknown) },
+    pullRequests: { recorded, open: count.open, merged: count.merged, closed: count.closed, mergedWithoutRepair: count.mergedWithoutRepair, mergedRepairedInside: count.mergedRepairedInside, repairWorks, repairsPerPullRequest: recorded === 0 ? 0 : repairWorks / recorded, unknown: cutUnknown(unknown) },
     acceptedOutcomes: { count: merged, ...spentOn(accepted) },
     criteria,
     timeToMerge: { count: times.length, ...(times.length === 0 ? {} : { medianMs: median(times), longestMs: times.at(-1)! }) },

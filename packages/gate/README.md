@@ -61,8 +61,8 @@ with the head it reads, its Worker and its text. A comment on the pull request i
   `scripts/` and `.github/`. The reason line names the tested commit, and each package and
   file that made the run out of date.
 - No review thread is open.
-- No `review` Work of the head is still running.
-- A `review` Work read the head and its text ends with the fixed line that the
+- No review of the head is still running: no `review` Work, and no `development` Work of the pull request that still goes on.
+- A `review` Work, or the [review step of a `development` Work](../work/README.md#review-and-repairs-inside-a-work), read the head and its text ends with the fixed line that the
   [Workflow](../work/README.md#review) asks for, bare or in one pair of backticks, naming
   no important finding. No review of
   the head names one. A fault older than the change is not in that number
@@ -75,7 +75,7 @@ with the head it reads, its Worker and its text. A comment on the pull request i
 A review of an earlier commit counts as one of the head when every later commit is a merge
 of `dev` whose tree is exactly what `git merge-tree` gives for its two parents. A merge
 that needed a conflict solved or was edited by hand, and any other commit, ends that. The
-`met:` line names the review Work, and `system work show` gives the head it read.
+`met:` line names the review Work, or the Attempt of a review step, and `system work show` gives the head it read.
 
 ### The commit of `dev` that `check` tested
 

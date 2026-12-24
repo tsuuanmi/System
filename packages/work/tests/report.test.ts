@@ -36,18 +36,24 @@ test('pull requests, repairs, accepted outcomes and time to merge come from the 
     view('R', { workflow: { id: 'review', version: 1 }, reviews: { work: 'A', number: 1, url: 'u', head: SHA, mergeBase: SHA }, publication: { attempts: [], number: 1 }, steps: [worker({ usage: usage(50) })] }),
     // A research Work that posted to a round: a destination and a number, and no candidate. It is counted under its Workflow and holds no pull request.
     view('Q', { workflow: { id: 'research', version: 4 }, publication: { destination: { remote: 'origin', base: 'dev' }, owner: 'Q', attempts: [], number: 9, url: 'https://github.com/o/r/pull/9', repository: 'o/r' }, steps: [worker({ usage: usage(70) })], integration: { state: 'none' } }),
+    // D and E: merged after repairs inside the Work; a Coordinator had to ask for one more of E.
+    opened('D', 4, { admittedAt: '2026-12-02T00:00:00.000Z', steps: [worker(), check('succeeded'), ...['repair-1', 'repair-2'].map(id => ({ ...worker(), id }))] }),
+    opened('E', 5, { admittedAt: '2026-12-02T00:00:00.000Z', steps: [worker(), check('succeeded'), { ...worker(), id: 'repair-1' }, { ...worker(), id: 'repair-2', state: 'pending', attempts: [] }] }),
+    view('E1', { repairs: 'E', steps: [worker()] }),
     view('P', { workflow: { id: 'brainstorm', version: 1 }, status: 'running', steps: [worker({ usage: usage(60) })], integration: { state: 'none' } }),
   ]
   const states = new Map<string, PullRequestState>([
     ['A', { state: 'merged', mergedAt: '2026-12-01T10:00:00.000Z' }],
     ['B', { state: 'merged', mergedAt: '2026-12-02T02:00:00.000Z' }],
     ['C', { state: 'open' }],
+    ['D', { state: 'merged', mergedAt: '2026-12-02T03:00:00.000Z' }],
+    ['E', { state: 'merged', mergedAt: '2026-12-02T04:00:00.000Z' }],
   ])
   const result = report({ views, pullRequests: states })
-  assert.deepEqual(result.works, { total: 8, byWorkflow: { development: 5, review: 1, research: 1, brainstorm: 1 }, byStatus: { succeeded: 7, failed: 0, running: 1 } })
-  assert.deepEqual(result.pullRequests, { recorded: 3, open: 1, merged: 2, closed: 0, mergedWithoutRepair: 1, repairWorks: 2, repairsPerPullRequest: 2 / 3, unknown: [] })
-  assert.deepEqual(result.acceptedOutcomes, { count: 2, inputTokens: 1 + 2 + 3 + 4, outputTokens: 2 * (1 + 2 + 3 + 4), costUsd: 1, durationMs: 10_000, attempts: 6, attemptsWithoutUsage: 1, attemptsWithoutCost: 1 })
-  assert.deepEqual(result.timeToMerge, { count: 2, medianMs: 6 * 3600_000, longestMs: 10 * 3600_000 })
+  assert.deepEqual(result.works, { total: 11, byWorkflow: { development: 8, review: 1, research: 1, brainstorm: 1 }, byStatus: { succeeded: 10, failed: 0, running: 1 } })
+  assert.deepEqual(result.pullRequests, { recorded: 5, open: 1, merged: 4, closed: 0, mergedWithoutRepair: 1, mergedRepairedInside: 1, repairWorks: 6, repairsPerPullRequest: 6 / 5, unknown: [] })
+  assert.deepEqual(result.acceptedOutcomes, { count: 4, inputTokens: 1 + 2 + 3 + 4, outputTokens: 2 * (1 + 2 + 3 + 4), costUsd: 1, durationMs: 10_000, attempts: 12, attemptsWithoutUsage: 7, attemptsWithoutCost: 1 })
+  assert.deepEqual(result.timeToMerge, { count: 4, medianMs: 3.5 * 3600_000, longestMs: 10 * 3600_000 })
 })
 
 test('a pull request the git host could not give is listed with the reason and is in no count of a state', () => {

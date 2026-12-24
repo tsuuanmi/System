@@ -101,14 +101,23 @@ recommendation, which can be to do the work by hand.
 A Worker's report and a passing Check are not acceptance.
 
 1. Read the diff against each acceptance criterion.
-2. Submit a [`review`](../../../docs/operations/work-and-clients.md#ask-for-a-review)
-   Work, which another Account carries, and read it.
+2. Read the review that the `development` Work had by itself. The Host opened the pull
+   request, had it reviewed by an Account that wrote none of it, and gave important
+   findings back to the writer, at most twice
+   ([what a Work does by itself](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)).
+   Do not submit a review or a repair while that Work runs. Submit a
+   [`review`](../../../docs/operations/work-and-clients.md#ask-for-a-review) Work for
+   what is left: the second review of a large change ([step 6](#6-merge)), and a head
+   that a `repairs` Work, a human commit or a join made.
 3. Break the code yourself only for a new test that no review says it broke, and see
    the test go red ([`lean`](../lean/SKILL.md), [`verify`](../verify/SKILL.md)).
-4. For what is wrong, wait for every review of the head, then submit one repair Task
+4. For what is still wrong, such as an important finding of the second review or one
+   that CI showed, wait for every review of the head, then submit one repair Task
    that names the Work and which findings of which review to repair: the Worker is given the review texts.
-   A pull request gets at most two repairs of review findings; a join with `dev` or a
-   new run of CI is not a repair. When the review after the second still names an important finding, cut
+   A pull request gets at most two repairs of review findings, those inside the Work
+   counted; a join with `dev` or a
+   new run of CI is not a repair. When the review after the second still names an important finding, as the reason of a
+   Work that ended `failed` for it says, cut
    the change, write the Task anew or ask the operator. A repair waits for the Account
    that wrote the change where that is possible, because every Account that wrote a
    part is lost as a reviewer.

@@ -126,8 +126,10 @@ export const pullRequestDestination = z.object({ remote: z.string().min(1).regex
 export const publicationAttempt = z.object({
   at: z.string(), outcome: z.enum(['opened', 'found', 'failed']), reason: z.string().optional(),
   commit: sha.optional(), number: count.optional(), url: z.string().optional(),
-  /** The URL of the comment a review Work posted. */
+  /** The URL of the comment a review posted. */
   comment: z.string().optional(),
+  /** For a Work that goes on through its review: the step whose result this try published. With `commit`, for a review, the commit it read. */
+  step: id.optional(),
 }).strict()
 export const publicationView = z.object({
   destination: pullRequestDestination.optional(), owner: id.optional(),
@@ -698,7 +700,9 @@ export const operations = {
         works: z.object({ total: count, byWorkflow: z.record(z.string(), count), byStatus: z.object({ succeeded: count, failed: count, running: count }).strict() }).strict(),
         pullRequests: z
           .object({
-            recorded: count, open: count, merged: count, closed: count, mergedWithoutRepair: count, repairWorks: count, repairsPerPullRequest: z.number().nonnegative(),
+            recorded: count, open: count, merged: count, closed: count, mergedWithoutRepair: count,
+            /** Of the merged ones that were repaired, those whose every repair ran inside the Work that opened them. */
+            mergedRepairedInside: count.optional(), repairWorks: count, repairsPerPullRequest: z.number().nonnegative(),
             /** Pull requests whose state the git host could not give, with the Work that opened each and why. They are in no count of a state. A long list is cut, and the reason of its last entry ends with how many are left out. */
             unknown: z.array(z.object({ work: id, url: z.string().optional(), reason: z.string() }).strict()),
           })

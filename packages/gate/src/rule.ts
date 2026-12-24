@@ -1,4 +1,4 @@
-/** What of the merge rule is read from the change itself and from a review's fixed line. It reads nothing and asks nobody. */
+/** What of the merge rule is read from the change itself. It reads nothing and asks nobody. */
 import { isDeepStrictEqual } from 'node:util'
 import { parse, parseAllDocuments } from 'yaml'
 import { z } from 'zod'
@@ -10,17 +10,6 @@ export interface Change {
   deleted?: number
   before?: string
   after?: string
-}
-
-/** The last line a `review` Worker writes; its form is in the instructions of the Workflow. */
-const KIND = '(?:credentials|permissions|check|dependency)'
-const LINE = new RegExp(`^(\`?)Merge evidence: important=(\\d+); tests-weakened=(\\d+); always-asked=(none|${KIND}(?:, ${KIND})*)\\1$`)
-
-export interface Evidence { important: number; weakened: number; kinds: string }
-
-export function evidenceOf(text: string): Evidence | undefined {
-  const found = LINE.exec(text.trimEnd().split('\n').at(-1)!)
-  return found ? { important: Number(found[2]), weakened: Number(found[3]), kinds: found[4]! } : undefined
 }
 
 export const isTest = (path: string): boolean => /^packages\/[^/]+\/tests\/|\.test\.ts$/.test(path)
@@ -55,7 +44,7 @@ const FILES: [string, RegExp][] = [
   [CHECK, /^(?:\.github\/|scripts\/|packages\/verification\/(?:src\/(?:checks|contain)\.ts|package\.json)$|packages\/work\/(?:src\/(?:macos|processes)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/|package\.json$|tsconfig\.json$|\.nvmrc$)/],
   [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex)\.ts|website\/src\/(?:row|secrets|providers\/[^/]+\/(?:http|index))\.ts|work\/src\/accounts\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts)$/],
   [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$)/],
-  [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/ui\/(?:src|bin)\/approve\.ts$|packages\/work\/workflows\/review\.yml$)/],
+  [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src|bin)\/approve\.ts$|packages\/work\/workflows\/review\.yml$)/],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
 ]
 
@@ -80,7 +69,7 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['5. Prove the result', '7. When to ask the operator']],
   // What keeps a login that wrote the change from reviewing it.
-  [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'admitReview']],
+  [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'admitReview', 'readersOf']],
 ]
 
 /** A file whose text before and after the change is compared. */

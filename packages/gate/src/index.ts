@@ -6,7 +6,8 @@ import { z } from 'zod'
 import { everyWork, type Input, type OperationName, type Result } from '@system/api'
 import { git, GitError, toplevel } from '@system/git'
 import { Repository } from '@system/reports/github'
-import { asks, evidenceOf, isRead, outdating, size, type Change, type Evidence } from './rule.ts'
+import { evidenceOf, type Evidence } from '@system/api/evidence'
+import { asks, isRead, outdating, size, type Change } from './rule.ts'
 
 export interface Io {
   /** A directory of the checkout whose `origin` is the repository on GitHub. */
@@ -92,28 +93,46 @@ async function open(repository: Repository, number: number): Promise<string[]> {
   }
 }
 
+/** `work` names it for a reader: a `review` Work, or the Attempt of a Work that had its own change read. */
 interface Review { work: string; head: string; running: boolean; account?: string; evidence?: Evidence }
 
-/** The `review` Works of one pull request that succeeded or still run. The line of one that read none of `heads` is not read. */
+async function textOf(call: Io['call'], artifact: string): Promise<string> {
+  let text = ''
+  for (let offset: number | undefined = 0; offset !== undefined;) {
+    const part: Result<'artifact.read'> = await call('artifact.read', { artifact, offset })
+    text += part.text
+    offset = part.next
+  }
+  return text
+}
+
+/** The reviews of one pull request that succeeded or still run: `review` Works, and those a `development` Work asked for itself. The line of one that read none of `heads` is not read. */
 async function reviewsOf(call: Io['call'], url: string, heads: string[]): Promise<Review[]> {
   const found: Review[] = []
   for (const { id, workflow } of await everyWork(params => call('work.list', params))) {
     if (workflow === undefined) throw new Error(`the Host does not say the Workflow of ${id}, so its reviews are not known`)
-    if (workflow !== 'review') continue
+    if (workflow !== 'review' && workflow !== 'development') continue
     const work = await call('work.show', { work: id })
+    if (workflow === 'development') {
+      const { url: own, attempts = [] } = work.publication ?? {}
+      if (own?.toLowerCase() !== url.toLowerCase()) continue
+      // Only a Work that goes on through its review says which step it published.
+      if (work.status === 'running' && work.repairs === undefined && attempts.some(({ step }) => step !== undefined)) found.push({ work: `of Work ${id}`, head: heads[0]!, running: true })
+      for (const { step, comment, commit } of attempts) {
+        if (step === undefined || comment === undefined || commit === undefined) continue
+        const attempt = work.steps.find(({ id }) => id === step)?.attempts.findLast(({ status }) => status === 'succeeded')
+        if (attempt?.output === undefined) throw new Error(`the review of step ${step} of Work ${id} has no text`)
+        found.push({ work: `Attempt ${attempt.id}`, head: commit, running: false, ...(attempt.worker === undefined ? {} : { account: attempt.worker }), ...(heads.includes(commit) ? { evidence: evidenceOf(await textOf(call, attempt.output)) } : {}) })
+      }
+      continue
+    }
     if (!['succeeded', 'running'].includes(work.status) || work.reviews?.url.toLowerCase() !== url.toLowerCase()) continue
-    const review: Review = { work: id, head: work.reviews.head, running: work.status === 'running' }
+    const review: Review = { work: `Work ${id}`, head: work.reviews.head, running: work.status === 'running' }
     found.push(review)
     if (review.running || !heads.includes(review.head)) continue
     if (work.result === undefined) throw new Error(`the review Work ${id} has no result`)
-    let text = ''
-    for (let offset: number | undefined = 0; offset !== undefined;) {
-      const part: Result<'artifact.read'> = await call('artifact.read', { artifact: work.result, offset })
-      text += part.text
-      offset = part.next
-    }
     review.account = work.steps.flatMap(step => step.attempts).findLast(attempt => attempt.status === 'succeeded')?.worker
-    review.evidence = evidenceOf(text)
+    review.evidence = evidenceOf(await textOf(call, work.result))
   }
   return found
 }
@@ -228,12 +247,12 @@ async function judge(number: number, { directory, call }: Io): Promise<Answer> {
   need(await open(repository, number), 'no conversation is open')
 
   const found = await reviewsOf(call, pull.html_url, heads)
-  for (const { work, head: other, running } of found) if (running && heads.includes(other)) missing.push(`the review Work ${work} of this head is still running`)
+  for (const { work, head: other, running } of found) if (running && heads.includes(other)) missing.push(`the review ${work} of this head is still running`)
   const reviews = found.filter(review => !review.running)
   const read = reviews.filter(review => heads.includes(review.head))
   if (!read.length) {
     if (!reviews.length) missing.push('no review Work that succeeded has read this pull request')
-    for (const { work, head: other } of reviews) missing.push(`the review Work ${work} read ${other}, and the commits after it are not all clean merges of ${BASE}`)
+    for (const { work, head: other } of reviews) missing.push(`the review ${work} read ${other}, and the commits after it are not all clean merges of ${BASE}`)
   }
   const said = read.filter(review => review.evidence)
   const lines = size(changes)
@@ -241,15 +260,15 @@ async function judge(number: number, { directory, call }: Io): Promise<Answer> {
   const large = lines > LARGE
   const enough = large ? accounts.length >= 2 : said.length > 0
   for (const { work, evidence } of read) {
-    if (!evidence) (enough ? ask : missing).push(`the review Work ${work} does not end with the fixed line, so what it found is not known`)
+    if (!evidence) (enough ? ask : missing).push(`the review ${work} does not end with the fixed line, so what it found is not known`)
     else {
-      if (evidence.important) missing.push(`the review Work ${work} names ${evidence.important} important finding(s)`)
-      if (evidence.weakened) ask.push(`the review Work ${work} names ${evidence.weakened} test(s) deleted, skipped, loosened or isolated`)
-      if (evidence.kinds !== 'none') ask.push(`the review Work ${work} names what the operator is asked about: ${evidence.kinds}`)
+      if (evidence.important) missing.push(`the review ${work} names ${evidence.important} important finding(s)`)
+      if (evidence.weakened) ask.push(`the review ${work} names ${evidence.weakened} test(s) deleted, skipped, loosened or isolated`)
+      if (evidence.kinds !== 'none') ask.push(`the review ${work} names what the operator is asked about: ${evidence.kinds}`)
     }
   }
   if (large && !enough) missing.push(`${lines} lines outside tests and documents are more than ${LARGE}: reviews by two Accounts are needed, and there is ${accounts.join(', ') || 'none'}`)
-  else if (enough) met.push(`read with its fixed line by ${said.map(review => `the review Work ${review.work}`).join(' and ')}; ${lines} lines outside tests and documents`)
+  else if (enough) met.push(`read with its fixed line by ${said.map(review => `the review ${review.work}`).join(' and ')}; ${lines} lines outside tests and documents`)
   return { head, met, missing, ask }
 }
 

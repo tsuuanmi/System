@@ -1494,6 +1494,10 @@ of a known field that the older release does not know, by a record that lacks a
 field it requires, and by an Artifact record with a field it does not know. What
 follows says what else closes it.
 
+A store with a `development` Work of version 8 or later that was admitted for a workspace
+with a pull request destination, finished or unfinished, cannot be opened by an older release: its pinned
+review and repair steps require a release that can read them.
+
 A store with a
 `research` Work of version 8 or later, finished or unfinished, cannot be opened by an older
 release: its pinned lanes require a release that can read them. Add a

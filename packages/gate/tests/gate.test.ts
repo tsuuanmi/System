@@ -10,7 +10,8 @@ import { serve, socketPath } from '@system/api/socket'
 import { Repository } from '@system/reports/github'
 import { commitTree, git, tipOf, treeOn } from '../../reports/tests/support/remote.ts'
 import { workflows } from '../../work/src/workflows.ts'
-import { asks, evidenceOf, isRead } from '../src/rule.ts'
+import { evidenceOf } from '@system/api/evidence'
+import { asks, isRead } from '../src/rule.ts'
 
 const ROOT = join(import.meta.dirname, '..', '..', '..')
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'gate.ts')
@@ -218,7 +219,7 @@ const FILES: Record<string, string[]> = {
     'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/work/src/accounts.ts',
   ],
   [PERMISSIONS]: ['.claude/settings.json', 'packages/host/cordis.yml'],
-  [RULE]: ['CLAUDE.md', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/src/approve.ts', 'packages/work/workflows/review.yml'],
+  [RULE]: ['CLAUDE.md', 'packages/api/src/evidence.ts', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/src/approve.ts', 'packages/work/workflows/review.yml'],
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
 }
 /** Files the repository may hold and does not. */
@@ -240,7 +241,7 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['5. Prove the result', '7. When to ask the operator']],
-  [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'admitReview']],
+  [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'admitReview', 'readersOf']],
 ]
 const source = (path: string): string => readFileSync(join(ROOT, path), 'utf8')
 /** `text` with the part `name` changed where it ends: a section under it at its end, or the end of the line that closes the declaration. */
@@ -532,6 +533,22 @@ describe('the command', () => {
       await answers(here, 'not-yet', ...reasons)
     })
   }
+
+  test('a review that a development Work had by itself counts for the commit it read, and the Work is waited for while it goes on', { timeout: LIMIT }, async t => {
+    const here = await site(t, { reviews: [] })
+    const id = here.review({ worker: 'codex/1' })
+    const { reviews: _, result, ...asReview } = here.works.get(id)!
+    const own = (commit: string, status: WorkView['status']): WorkView => ({
+      ...asReview, status, workflow: { id: 'development', version: 8 }, steps: [{ ...asReview.steps[0]!, attempts: [{ ...asReview.steps[0]!.attempts[0]!, output: result! }] }],
+      publication: { url: URL, attempts: [{ at: '2026-12-01T00:00:00.000Z', step: 'implement', outcome: 'opened', commit }, { at: '2026-12-01T00:00:00.000Z', step: 'review', outcome: 'opened', commit, comment: `${URL}#issuecomment-1` }] },
+    })
+    here.works.set(id, own(here.head, 'succeeded'))
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: .*the review Attempt w-0000000000000001\.review\.1/)
+    here.works.set(id, own(here.head, 'running'))
+    await answers(here, 'not-yet', /missing: the review of Work w-0000000000000001 of this head is still running/)
+    here.works.set(id, own('a'.repeat(40), 'succeeded'))
+    await answers(here, 'not-yet', /missing: the review Attempt .* read a{40}/)
+  })
 
   test('a large change with reviews by two Accounts, also of one provider, is `merge`, also when one writes the fixed line in backticks', { timeout: LIMIT }, async t => {
     const here = await site(t, { change: { 'packages/api/src/a.ts': lines(200) }, reviews: [{ worker: 'codex/1' }] })

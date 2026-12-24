@@ -23,7 +23,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/fit.ts` | Whether what a Worker or the Check runner returned [fits the ledger](#what-a-port-returns-is-checked). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis, its quotations and a last citation note; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `sort`: research results in the Task merged into findings, with no repository; `engineering`: the limits of a running system, measured, explained and judged. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`, and for a Work with a pull request its [review and repairs](#review-and-repairs-inside-a-work); `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis, its quotations and a last citation note; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `sort`: research results in the Task merged into findings, with no repository; `engineering`: the limits of a running system, measured, explained and judged. |
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
 | `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
 | `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, or none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), whose login is then a file and in no environment. What that sandbox hides, that a command still sees every process and its environment, and that it was not yet run on a Mac with a real login, is said there. |
@@ -273,13 +273,14 @@ for this step, and is neither `over` nor `signed-out`:
 - Otherwise (out of quota, signed out, no longer registered, resting for longer, or no such login known) the repair is routed like any step.
 
 When git fails while the Host reads which change is in that head, the answer is not known: the repair is given to nobody, `waiting` says
-`the Host to read which Account wrote the change` with what git said, and the Host asks git again about a second later, for as long as it fails.
+`the Host to read which Account wrote the change` with what git said, and the Host asks git again about a second later.
+When git still fails 60 minutes after the step became ready, the repair is routed like any step.
 Other Works go on meanwhile. A commit that the repository no longer holds is not in the head.
 
 A repair that waits holds no Slot. The lane looks at it before every other Work, so it takes a freed place of that login, and
 the Slot for it, before an earlier Work. The record and the Attempts say who wrote the change, so a restart keeps the wait.
 
-**A place kept.** While a `review` has not ended, the login that changed its pull request last keeps its last place: only a
+**A place kept.** While a `review` has not ended, and from the integration of a `development` Work's first candidate to the end of its [last review](#review-and-repairs-inside-a-work), the login that changed its pull request last keeps its last place: only a
 repair of a pull request which that login changed last takes it. Every other step sees the login as busy, and `waiting` says
 `<login> runs 2 of 3 Attempts, and keeps its last place for a repair of pull request #7`. It is one place for a login,
 however many reviews there are. A login with a limit of 1 keeps none, so every login has a place that any step may take, and
@@ -555,7 +556,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 7
+version: 8
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -573,6 +574,10 @@ steps:
       Write the test first: a change of behaviour starts with a test you have seen fail ...
   - id: check
     kind: check
+  - id: review
+    kind: review
+    repairs: 2
+    say: Repair the important findings of this review ...
 ```
 
 | Field | Meaning |
@@ -585,6 +590,7 @@ steps:
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
+| A step of `kind: review` | The last step, after a Check. The step itself is that of `review.yml`, which holds its text, capability and rules. `repairs` is how many times the writer may be sent back, and `say` the one line it is then given. See [Review and repairs inside a Work](#review-and-repairs-inside-a-work). |
 | A step of `kind: pool` | Its `steps`, Worker steps, once for each **lane**. A Work has as many lanes as its submission asks for (`reports`), or else one for each provider that offers the capability of the first step when it is admitted ([stand-by providers](#routing) only to reach `min`), and at least `min`. A lane's steps are named `<pool>-<n>.<step>`; its first step goes to the able Account [Routing](#lanes) picks when it starts, and a `reads` inside the pool names the lane's own steps. A later step that reads the pool reads the last step of every lane left. `min` (one by default) is how many reports the pool needs, of any provider: with fewer different Accounts on the Host that offer the capability the submission is refused, naming the Accounts there are. A lane drops out when one of its steps fails, or when no able Account is left for it (the step records why); the pool goes on while `min` reports can still come, and the Work's reason says how many reports are missing. Otherwise the Work fails once no other step runs, saying how many reports were needed and how many there were. When all reports left are by one provider the Work's reason says so and names it. The Work pins its lanes, and who took each is read from its Attempts, so a restart goes on with the same ones. |
 
 The `implement` step of `development` first tells its Worker to read the skills of the
@@ -604,8 +610,39 @@ wrong filename, duplicate step IDs or invalid reads. Only worker, check and pool
 are allowed. A step ID may hold a dot, as the research lanes' IDs do.
 
 A Workflow has one of two kinds: every step is a Worker that produces a text
-(a **prose** Workflow), or no step produces a text or has `reads`. A mix is
-refused. A prose Workflow has no Check step.
+(a **prose** Workflow), or no step has `reads` and the only step that produces a text is a review
+after a Check. Any other mix is refused. A prose Workflow has no Check step.
+
+### Review and repairs inside a Work
+
+A `development` Work whose workspace names a [pull request destination](#configuration), that names no `repairs` and is no
+replay, goes on by itself after its Check. At admission the Host pins every step it may need: `implement`, `check`,
+`review`, then twice `repair-<n>`, `check-<n>`, `review-<n>`. Any other `development` Work pins `implement` and `check` only. `work show`
+lists the steps of a repair once a review asked for it. As for any step, the submission is refused when no Worker offers `review.finding`.
+
+1. When a Check passed, the Host integrates the candidate and publishes it: the first time it opens the draft pull request, and
+   after a repair it pushes to that branch and posts the repair as one comment, as for a [repair](#repairs-and-publication-safety) of its own.
+   The local branch of a repair is `<branch>-repair-<n>`.
+2. The review step is given what a [`review`](#review) Work is given, goes by the same rule to a login that wrote no part, and
+   its text is posted as one comment, whose first line names the review Attempt.
+3. The Host reads the last line of that text (`evidenceOf` in [`@system/api/evidence`](../api/README.md), which the gate uses too).
+   `important=0` ends the Work as `succeeded`, with minor findings too.
+4. With an important finding the writer repairs it. The step [waits for the writer's Account](#repairs-and-publication-safety),
+   for which a place is kept from the integration of the first candidate to the end of the last review, and goes on in its session, given the
+   line `say` and the text of the review. A Worker without that session is given the record as well. A Worker that shows a finding
+   wrong may change nothing: its report is posted, no Check runs again on the same commit, and the next review decides.
+5. When the review after the second repair still names an important finding, the Work ends `failed`. Its candidate, branch and pull
+   request stay, and its reason names what is open: the sentences of the lines that begin with `Important <number>:`, up to ten, or their number.
+
+A review whose text ends without the line, or that ran out of its time, is no clean review. The step is asked once more, of another
+Account; after a second such answer the Work ends `failed` and says so, everything kept. A text without the line is not posted.
+
+A publication that fails is tried again after one and after five minutes, and then ends the Work as `failed` with its reason; `waiting`
+says when the next try is. A branch that somebody else moved is refused like that, and nothing is forced. `work publish` on the ended Work
+publishes what is due; it does not start the review.
+
+Everything the next step depends on is in the Work record, so a Host that starts again goes on from there. Between two steps the Work holds no
+Slot and no Attempt, and no process waits for it. The Host merges nothing.
 
 `work.submit` takes `workflow: development` (the default), `brainstorm`, `review`,
 `investigate`, `research`, `attest`, `sort` or `engineering`.
@@ -730,10 +767,10 @@ and what makes a limit met, broken or not measured.
 
 ### `review`
 
-[`review.yml`](workflows/review.yml), version 4, has one step, `review`, with
+[`review.yml`](workflows/review.yml), version 5, has one step, `review`, with
 capability `review.finding`, that produces a text and reads a repository. Its Task
 declares `title`, `reviews` (required: the ID of the Work whose pull request is
-read) and `context`. A Coordinator submits it; the Host starts none by itself.
+read) and `context`. A Coordinator submits it. A `development` Work [asks for the same review by itself](#review-and-repairs-inside-a-work), with this step.
 
 The review also asks whether the change keeps the written architecture of the repository.
 The Worker names each written rule the change touches that no test proves and says for each
@@ -745,13 +782,13 @@ named. A review of what changed since an earlier head answers about the rules th
 part touches. A broken written rule is `important`; a taste in design that no written rule
 states is at most `minor`.
 
-The Worker is asked to end its text with one line that the [`gate`](../gate/README.md)
-command reads:
+The Worker is asked to begin each important finding with `Important <number>:` and the finding in one sentence, and
+to end its text with one line that the [`gate`](../gate/README.md) command reads:
 `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
 The numbers count its important findings and the tests the change deleted, skipped,
 loosened or isolated. The kinds are those of `credentials`, `permissions`, `check` and
-`dependency` that the change touches, separated by a comma and a space, or `none`. The
-Host does not read the line. A Work keeps the Workflow it was admitted with, so one of
+`dependency` that the change touches, separated by a comma and a space, or `none`. Of a
+`review` Work the Host does not read the line. A Work keeps the Workflow it was admitted with, so one of
 version 1 reads as before and its text need not end with it.
 
 **Admission.** `reviews` must name a Work of this Host whose pull request the Host

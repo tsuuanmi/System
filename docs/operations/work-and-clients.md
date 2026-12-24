@@ -356,7 +356,7 @@ Work has failed.
 ## From a Work to `dev`
 
 For a workspace with a [pull request destination](setup.md#add-a-project), the
-Host records the finished Work and its branch, then pushes the candidate that
+Host records the branch, then pushes the candidate that
 passed its Check and opens a draft pull request to the configured base
 ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). It uses the Task's
 title. The Markdown body starts with `System Host: Work <id>`, then says under
@@ -377,19 +377,29 @@ a line of it that a Worker's statement quotes verbatim (at least 20 characters) 
 as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
 [package's README](../../packages/work/README.md).
 
+A `development` Work does not end there. The Host gives its pull request to a reviewer whose Account wrote none of it, posts the
+review as a comment, and gives an important finding back to the writer, whose repair is checked, pushed and reviewed again, at most
+twice. The Work succeeds when the Check passed and a review of that exact commit names no important finding; else it ends
+`failed`, keeps its candidate, branch and pull request, and its reason names what is open
+([the steps](../../packages/work/README.md#review-and-repairs-inside-a-work)). Some Account other than the writer's must offer
+`review.finding` ([setup](setup.md#ask-for-a-brainstorm)): when no Account offers it the submission is refused, and when only
+an Account that wrote a part does, the Work ends `failed` after its pull request was opened.
+What stays with the Coordinator: the Task, a second review of a large change, a Work that ended `failed`, and the merge.
+
 1. Reopen with `system work show --work <id>`. Read the Work's result and the
    `publication` attempts separately. Its number and URL are recorded; its
    open, draft, closed or merged state is read from GitHub for this response.
    An unreachable GitHub gives unknown with the reason, leaving the Work readable.
 2. If publishing failed, fix the reported cause and run
-   `system work publish --work <id>` (MCP: `work_publish`). No timer retries it.
+   `system work publish --work <id>` (MCP: `work_publish`). While a `development` Work still goes on, the Host
+   tries again by itself, three times in all; once the Work has ended, no timer retries it.
    The Host finds an existing pull request before creating anything and never
    replaces a closed or merged one. Multiple matches or another base stop the try.
 3. Review on the pull request with a comment review. The first line of a comment
    an agent writes names its role and model, such as `**Coordinator (model name)**`.
    Post proof of the tests: what ran for real, and each test deleted, skipped,
    loosened or isolated.
-4. To fix what review found, submit a new development Task with `repairs: <work id>`
+4. To fix what the Work did not repair by itself (a second review, CI, a Work that ended `failed` with findings open), submit a new development Task with `repairs: <work id>`
    naming the Work that owns the pull request. Omit `ref`: the Host fetches and pins
    its remote head, including human commits. A passed repair pushes to that branch
    and posts one comment with its own Task and evidence. It
@@ -413,8 +423,8 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
 
 A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft
-by hand, with the same body described above. Failed Works and failed Checks
-publish nothing. Of the Workflows that change no repository, a
+by hand, with the same body described above. A failed Check publishes nothing, and
+a Work that failed before its first Check passed has no pull request. Of the Workflows that change no repository, a
 [review](#ask-for-a-review) and a research with a
 [`round`](#follow-research-on-a-round) post one comment; the others publish nothing.
 
@@ -436,9 +446,9 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 
 `review` is a Workflow that changes no repository. A Worker whose login is
 [no writer of the change](../../packages/work/README.md#review) reads a pull request the Host recorded, at its head, against
-the Task, and the Host posts its text as one comment. A Coordinator submits it after
-a pull request is opened, and again after a repair or a human commit; the Host
-starts none.
+the Task, and the Host posts its text as one comment. A `development` Work [has this review by itself](#from-a-work-to-dev). A Coordinator submits it
+for what that leaves: a second review of a large change, and the new head after a
+`repairs` Work, a human commit or a join with `dev`.
 
 1. **Let an Account take it.** Give the capability `review.finding` to an Account
    other than the one that writes ([setup](setup.md#ask-for-a-brainstorm)).
@@ -489,7 +499,9 @@ not its own commit reached the pull request: a repair that failed is still a rep
 `repairWorks`, in `mergedWithoutRepair` and in the cost.
 
 - `works`: how many, by Workflow and by status.
-- `pullRequests`: recorded, and open, merged and closed now; `mergedWithoutRepair`; `repairWorks` and
+- `pullRequests`: recorded, and open, merged and closed now; `mergedWithoutRepair`; `mergedRepairedInside`, the merged ones that
+  were repaired and whose every repair a `development` Work made by itself, without a Coordinator's Task; `repairWorks`, which counts
+  a repair inside a Work like a repair Work, and
   `repairsPerPullRequest`; `unknown`.
 - `acceptedOutcomes`: the groups whose pull request is merged, and the input tokens, output tokens, cost and
   Worker time of every Worker Attempt of those groups, failed ones and repairs included. A figure a Runtime did

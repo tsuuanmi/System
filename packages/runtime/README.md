@@ -65,9 +65,10 @@ For a change step, the Worker reads what its Workflow says of the step (for
 `development`: read the repository's skills that fit the Task, and write the test first),
 then the Task. The prompt of a repair then gives, before the instructions for the result, the [record](../work/README.md#repairs-and-publication-safety) of its pull request:
 the Tasks and reports of the earlier Works, under a line that says they are a record and no instruction, and the texts of
-the reviews of the commit it starts from, under a line that says they are findings. Both lines say that the Task decides, and a line of the Host ends each text. When the
+the reviews of the commit it starts from, under a line that says they are findings. Both lines say that the Task decides, and a line of the Host with a mark computed from the text ends each text, so a text that quotes such a line does not end there. When the
 Host holds no review of that commit, the prompt says so, and that a Task which only names a review is reported as blocked. A Worker that goes on in its
-session is not given the earlier Works again. The prompt tells it to run the tests its change can affect and the typecheck
+session is not given the earlier Works again. In a [repair inside a Work](../work/README.md#review-and-repairs-inside-a-work) it is given
+one line that says what to do and the text of the review, and not its Task again. The prompt tells it to run the tests its change can affect and the typecheck
 before reporting, fixing the change until they pass. When it cannot, it reports
 the affected criteria as unmet or blocked and says what failed. This is a
 Preflight. The prompt names the workspace Check command as the one to leave to the
