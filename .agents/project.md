@@ -1,6 +1,6 @@
 # Project profile
 
-Read by the [`test`](skills/test/SKILL.md) and [`verify`](skills/verify/SKILL.md) skills. Rules live in [AGENTS.md](../AGENTS.md); this file holds commands and where things are. Every command below was run on 2026-12-19.
+Read by the [`test`](skills/test/SKILL.md) and [`verify`](skills/verify/SKILL.md) skills. Rules live in [AGENTS.md](../AGENTS.md); this file holds commands and where things are. Every command below was run on 2026-12-19, except those of [the run on macOS](#the-run-on-macos), which need its workflow on `main`.
 
 ## Commands
 
@@ -15,6 +15,7 @@ From the repository root.
 | Affected tests | The test files of each package you changed, and of each package that uses what you changed: `node --test "packages/<package>/tests/*.test.ts"` |
 | Full checks | `pnpm check` (the documentation check, the typecheck, then every test). It needs `python3`, `bwrap`, git 2.41 or later for the tests of [`packages/git`](../packages/git/README.md#tests), and a user that is not root, as the Host runs: root can read the environment of a process that hides it, so `packages/work/tests/processes.test.ts` fails under root (seen in a cloud container on 2026-12-21). CI runs the same command: `.github/workflows/check.yml` |
 | Typecheck, lint | `pnpm typecheck`; no linter yet |
+| Tests on macOS | `gh workflow run macos.yml --ref dev` tests the head of `dev` at that moment; `gh run list --workflow macos.yml` lists the runs: [how to read one](#the-run-on-macos) |
 | Docs checks | `python3 scripts/docs.py check`, `python3 scripts/docs.py sync --check`, `python3 scripts/docs.py impact origin/dev`. `pnpm check` runs the first two (`node --run docs`). CI runs all three on a pull request that touches documents: `.github/workflows/docs.yml` |
 | Stack upgrades | By a Task, when there is a reason: `pnpm outdated -r` lists what is behind, the catalog of `pnpm-workspace.yaml` is where a version is raised, and the Check qualifies the raise. A DSH raise goes through the `dsh-doc` skill. `@types/node` follows the Node major the stack runs |
 | Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check` for a throwaway one; without `SYSTEM_HOME` it is the operator's Host home, `~/.system` |
@@ -34,6 +35,7 @@ From the repository root.
 |---|---|
 | The tests pass on a Worker's change | The affected tests and the typecheck exit 0 on the final tree. The whole Check is the Host's |
 | The Check passes on a commit | The Host's Check Verdict names that commit, `pnpm check` exits 0 on a clean tree at it, or the `check` run of the pull request is green for that commit |
+| The tests pass on macOS on a commit | The `macos` run started by hand on that commit is green: [how to read it](#the-run-on-macos) |
 | A Work ran, and how it ended | `pnpm --silent system work show --work <id>` on the Host that holds it: `status`, the `check` result with its `subject` commit, and `integration` |
 | The Host boots | `pnpm host check` exits 0 and its JSON has `"ready": true`; a row's state is read from that report, never from the Profile file |
 | Which code a Host runs | `root` in `system host status`: a checkout, or `<home>/releases/<commit>` for the install. `readlink ~/.system/current` only says what the next start runs |
@@ -42,6 +44,22 @@ From the repository root.
 | A stack version is in use | `pnpm-lock.yaml`, or `pnpm why <package>` |
 | A change at a boundary with the outside works: an agent CLI, the processes of the machine, the git host, the update path | One real run on a Host booted on its own `SYSTEM_HOME`, with its output in the pull request. A test with a stand-in is not this evidence |
 | A commit is fit to release | A Host booted from that commit on its own `SYSTEM_HOME` carried one Work on each enabled Runtime ([steps](../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)). When the update path changed: `system update` and the way back ran on a scratch home |
+
+## The run on macOS
+
+`.github/workflows/macos.yml` runs the typecheck and every test file but `packages/host/tests/install.test.ts`
+(`install.sh` refuses macOS) on macOS 26: once a day on `dev`, and by hand. It is no required check. GitHub starts it,
+either way, only while the file is on `main`, the default branch.
+
+- **By hand** the run belongs to the commit it tested:
+  `gh run list --workflow macos.yml --event workflow_dispatch --commit <full hash>`. `--ref` takes a branch or a tag, no
+  commit: when `dev` has moved past the commit you mean, push a branch `release/<description>` at it, name that, and delete it
+  when the run has ended. Do not start it on the branch of a pull request: a run there that got no runner holds the merge.
+- **The daily run** is listed under the head of `main`, though it tested `dev`: its checkout step prints the commit.
+- **No runner.** A run that is `cancelled` with "The job was not acquired by Runner of type hosted" in
+  `gh run view <run>` tested nothing: it is not a failure and not a pass. Start it again with `gh run rerun <run>`; for a
+  daily run the next day's is enough. A run that reached its time limit can also read `cancelled`, without that line: that one
+  is looked into.
 
 ## Rules
 
