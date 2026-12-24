@@ -12,8 +12,8 @@ is not a Sandbox, and nothing here pushes, merges or publishes.
 | `git(dir, args, env?, options?)` | Runs git in `dir` with no hooks, no signing and no prompt, in an environment built from `PATH` and `HOME` alone, as the author `System`. A failure is a `GitError` with the exit status and output. |
 | `snapshot(path, ref)` | The exact commit and tree `ref` names in the repository holding `path`. |
 | `pin(repository, commit, env?)` | Keeps the commit reachable under `refs/system/artifacts/`, so garbage collection cannot drop the subject of a record. |
-| `addWorktree(repository, path, commit, env?, { signal, timeoutMs }?)` | A detached, locked worktree at a commit: registered [in turn](#calls-that-read-every-registration), then its files checked out. A checkout that fails, is aborted or takes longer than `timeoutMs` leaves nothing. |
-| `removeWorktree(repository, path, env?)` | Removes a worktree with its registration, also one whose checkout was cut short. What git cannot remove is not reported. |
+| `addWorktree(repository, path, commit, env?, { signal, timeoutMs }?)` | A detached, locked worktree at a commit: registered [in turn](#calls-that-read-every-registration), then its files checked out. A checkout that fails, is aborted or takes longer than `timeoutMs` leaves nothing, and neither does a registration that takes longer, [but for two cases](#calls-that-read-every-registration). |
+| `removeWorktree(repository, path, env?, timeoutMs?)` | Removes a worktree with its registration, also one whose checkout was cut short. Git is ended after `timeoutMs`. What git cannot remove is not reported. |
 | `hasWorktree(repository, path, env?, signal?)` | Whether the path is registered as a linked worktree of the repository, its directory present or not. |
 | `inTurn(repository, env, run)` | Does `run` one at a time with the other calls of this process in the same repository, as [below](#calls-that-read-every-registration). |
 | `captureTree(repository, worktree, base, message, env?, signal?)` | Everything in the worktree except ignored files, as one commit on `base`. Commits made inside the worktree are flattened into it, and an unchanged worktree is `base` itself. The worktree's own index is not changed. A file that the worktree's own sparse checkout leaves out is not a deletion; where that cannot be told, the capture fails. What a nested repository or the worktree's own git directory configures is not read, or runs nothing ([what a capture takes](../runtime/README.md#what-a-capture-takes)). An aborted `signal` fails the capture. |
@@ -39,6 +39,10 @@ A checkout can take minutes, so only the registration of `addWorktree` is in its
 files come after it. A process killed between the two leaves a registered, locked worktree that has
 no files: `removeWorktree` and the removal of scratch directories take it out like one that was cut
 short in the middle of its files.
+
+What `addWorktree` made and did not finish it removes itself, and gives git `timeoutMs` for that, at most 30 seconds. Two
+things can stay for the caller to settle: what a removal that hangs has not removed, and what a registration killed before it wrote the
+`.git` of the worktree has made, an empty directory or an entry in `worktrees` of the git directory.
 
 Three things can still meet a call: a git that this process did not start, such as the operator's; a call that is
 still running after those 10 seconds, and then also the calls that waited behind it, which stop

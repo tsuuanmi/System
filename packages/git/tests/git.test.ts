@@ -361,6 +361,7 @@ test('adds and removals of worktrees and a look for one, asked for at once in on
 
 test('a checkout that fails, is aborted or passes its limit leaves neither the worktree nor its registration', { timeout: 120_000 }, async (t) => {
   const { repo, base } = await repository(t)
+  const other = await worktree(t, repo, base)
   const { commit, begun } = await slowCheckout(t, repo)
   const path = join(scratch(t), 'work')
   const left = async () => [existsSync(path), await hasWorktree(repo, path)]
@@ -383,7 +384,7 @@ test('a checkout that fails, is aborted or passes its limit leaves neither the w
   const bin = scratch(t)
   const saved = process.env.PATH
   t.after(() => { process.env.PATH = saved })
-  const after = (what: string) => writeFileSync(join(bin, 'git'), `#!/bin/sh\nPATH="\${PATH#*:}"\ncase " $* " in *' worktree add '*) ;; *) exec git "$@" ;; esac\ngit "$@"\n${what}\n`, { mode: 0o755 })
+  const after = (what: string, call = 'add') => writeFileSync(join(bin, 'git'), `#!/bin/sh\nPATH="\${PATH#*:}"\ncase " $* " in *' worktree ${call} '*) ;; *) exec git "$@" ;; esac\ngit "$@"\n${what}\n`, { mode: 0o755 })
   rmSync(join(repo, '.git', 'info', 'attributes'))
   const inner = join(repo, 'inner')
   after(`rm '${inner}/.git'`)
@@ -392,10 +393,21 @@ test('a checkout that fails, is aborted or passes its limit leaves neither the w
   await assert.rejects(addWorktree(repo, inner, base), GitError)
   assert.equal(readFileSync(join(repo, 'tracked.txt'), 'utf8'), 'not committed\n')
   after('exec sleep 30')
-  await assert.rejects(addWorktree(repo, join(scratch(t), 'work'), base, {}, { timeoutMs: 3_000 }), /worktree .*took longer than 3 s/)
+  await assert.rejects(addWorktree(repo, path, base, {}, { timeoutMs: 3_000 }), /worktree .*took longer than 3 s/)
+  assert.deepEqual(await left(), [false, false], 'a registration past its limit')
+  // The worktree of another caller at that path is not the call's to remove, also when git did not say so in time.
+  await assert.rejects(addWorktree(repo, other, base, {}, { timeoutMs: 3_000 }), /worktree .*took longer than 3 s/)
+  assert.ok(existsSync(join(other, 'tracked.txt')))
+  // A removal that hangs has a limit too.
+  after('exec sleep 60', 'remove')
+  await git(repo, ['config', 'filter.slow.smudge', 'false'])
+  writeFileSync(join(repo, '.git', 'info', 'attributes'), 'slow.txt filter=slow\n')
+  const since = Date.now()
+  await assert.rejects(addWorktree(repo, path, commit, {}, { timeoutMs: 3_000 }), GitError)
+  assert.ok(Date.now() - since < 45_000, `the call ended after ${Date.now() - since} ms`)
   process.env.PATH = saved
 
-  // A path that is taken is not the call's to remove.
+  // Nor is a path that is taken.
   mkdirSync(path)
   writeFileSync(join(path, 'kept'), '')
   await assert.rejects(addWorktree(repo, path, base), GitError)

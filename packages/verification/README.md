@@ -330,7 +330,8 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    and the command never runs unconfined. With `sandbox: false` the same trial is made of the process namespace alone.
    With both, the run rejects too when bubblewrap fails at the run itself, after a trial that worked, or when the script of
    step 3 cannot make its fifo: just before the command that script writes into a file that the runner holds open, and when nothing is in it there
-   is no Verdict, and the reason says `the Check was not run`. A command that deletes its scratch directory keeps its result.
+   is no Verdict, and the reason says `the Check was not run`. A command that deletes its scratch directory keeps its result;
+   one that empties that file loses it.
 3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, in a small script that also waits for every
    process holding the output, through a fifo in the scratch directory, inside the containment when the sandbox is on, and else in a
    [process namespace](../runtime/README.md#the-process-namespace) of its own: the Check cannot see or signal a process of
@@ -350,7 +351,8 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    The registration goes too when the command deleted or replaced the scratch directory; that changes no result, and
    [what is in its place](#settlement-after-a-restart) is left and reported on stderr. A file that cannot be deleted, such as
    one that a container wrote as another user, changes no result either: stderr names it, and it
-   [stays in the scratch directory](#settlement-after-a-restart).
+   [stays in the scratch directory](#settlement-after-a-restart). For a Check on another machine the Host's stderr names
+   the machine and the scratch directory there, once ([left behind](#left-behind)).
    After a Host was killed, the next one [removes them](#settlement-after-a-restart). With the sandbox off a run puts
    nothing of its own in the operator's `HOME`, however it ends. An abort of
    `request.signal` stops the checkout or the command and rejects with the signal's reason. A checkout that fails or a containment that
@@ -527,6 +529,11 @@ A machine that is away does not hear the stop, and one that went down in the mid
 removes them itself: at the next `hello`, an Attempt whose limit passed more than an hour ago goes with its processes and its
 checkout, and a file in `stopped` goes after a day, longer than a call with a start can last. A large checkout may take
 longer to remove than the 30 s of that call: then that Check runs on the Host's machine, and the removal goes on. A machine that is asked nothing more keeps what it has.
+
+Files that cannot be deleted there, such as those of another user, change no result. The machine refuses the stop and names them, and the Host
+writes that on its stderr once for the Check, `checks: <machine>: Attempt <ID>: files cannot be deleted there and stay in <scratch directory>: <error>`,
+though it asks for the stop again. The place there stays taken [as after every stop that is not confirmed](#when-it-comes-back).
+Delete them there: the next stop, or a `hello` after the time above, removes the rest.
 
 After a restart the Host asks each machine once to stop the Checks of the earlier Host, and then counts all its places
 as free. Where a machine did not answer, a Check of the earlier Host may still run beside the new ones, so for up to its

@@ -5,7 +5,7 @@
  */
 import { addWorktree, git, GitError, inTurn } from '@system/git'
 import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, rmdirSync, type Stats } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -103,8 +103,14 @@ function look(scratch: string): { found?: Stats; fd?: number } {
  * the Host's thread. It never fails: the removal reports what is left.
  */
 const openUp = (directory: string, fd: number | undefined, attempt: string, limitMs: number) => new Promise<void>((done) => {
-  // The command gets the open directory as its own 3.
-  const child = spawn('chmod', ['-R', 'u+rwX', fd === undefined ? directory : `${OPEN_DIRECTORIES}/3`], { stdio: ['ignore', 'ignore', 'ignore', fd ?? 'ignore'], env: { PATH: process.env.PATH, [ATTEMPT_ENV]: attempt } })
+  let child: ChildProcess
+  try {
+    // The command gets the open directory as its own 3.
+    child = spawn('chmod', ['-R', 'u+rwX', fd === undefined ? directory : `${OPEN_DIRECTORIES}/3`], { stdio: ['ignore', 'ignore', 'ignore', fd ?? 'ignore'], env: { PATH: process.env.PATH, [ATTEMPT_ENV]: attempt } })
+  } catch {
+    // Some errors, such as ENOMEM, are thrown and not emitted.
+    return done()
+  }
   const timer = setTimeout(() => {
     // Not waited for: on storage that does not answer not even KILL ends it at once.
     child.kill('SIGKILL')

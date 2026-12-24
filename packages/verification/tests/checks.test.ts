@@ -6,7 +6,7 @@
  * for bubblewrap with a command that makes no namespace, so nothing but the script ends what a Check leaves behind.
  */
 import assert from 'node:assert/strict'
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import childProcess, { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
 import fs, { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -219,8 +219,8 @@ test('a Check keeps its pass or its fail when a file of the checkout cannot be d
   }
 })
 
-test('while a slow `chmod` runs at the end of a Check the process goes on, and one that never ends is stopped at the limit', async (t) => {
-  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+test('while a slow `chmod` runs at the end of a Check the process goes on, one that never ends is stopped at the limit, and one that cannot be started keeps nothing', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const bin = mkdtempSync(join(tmp, 'bin-'))
   const [begun, go, late] = ['begun', 'go', 'late'].map((name) => join(bin, name)) as [string, string, string]
   const path = process.env.PATH
@@ -243,6 +243,20 @@ test('while a slow `chmod` runs at the end of a Check the process goes on, and o
   assert.equal(await settleScratch('check', attempt, undefined, 500), true)
   assert.deepEqual(scratches(), [])
   while (running(nap(4))) await delay(20, undefined, { signal: t.signal })
+
+  // For some errors, such as ENOMEM, `spawn` throws and emits nothing.
+  const started = childProcess.spawn
+  let refused = 0
+  const mock = t.mock.method(childProcess, 'spawn', (...asked: Parameters<typeof started>) => {
+    if (asked[0] !== 'chmod') return started(...asked)
+    refused++
+    throw Object.assign(new Error('spawn ENOMEM'), { code: 'ENOMEM' })
+  })
+  syncBuiltinESMExports()
+  t.after(() => (mock.mock.restore(), syncBuiltinESMExports()))
+  assert.equal((await checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, check('true')))).exitCode, 0)
+  assert.equal(refused, 1)
+  await assertCleaned(repository, 'after a `chmod` that could not be started')
 })
 
 test('an abort during a checkout that hangs in a filter, or the limit of the checkout, ends the run and leaves no process, no scratch directory and no registration', async (t) => {
