@@ -72,6 +72,9 @@ the Task with what they said.
   publication failed; `system work show --work <id>` then reports one pull request
   number." The operator decided to judge this rule after ten pull requests whose
   Tasks follow it: six or more merged without a repair is a sign that it helps.
+- **Three more cases each get a criterion that says what the reader sees:** the action fails or is
+  cancelled halfway; the input is not of the form; there is more than the answer can hold, also as many
+  small items. The Worker shows each by a run. Leave out a case that cannot happen, and say why in the Task.
 - **A Task does not contradict what the Host tells every Worker.** The prompt
   says where the Worker works and what it runs before it reports
   ([runtime](../../packages/runtime/README.md)). Where a Task says otherwise, the
@@ -583,7 +586,9 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 2. Resolve there text both sides only added or moved, or one side renamed and the other uses.
    For a choice about behaviour, a repair Work whose Task names both changes comes first;
    then make the merge of step 1 and take the repaired text for those lines.
-3. Run the typecheck and the conflicted files' tests.
+3. Run the typecheck and the tests of each package that both sides changed. `git grep` each name that
+   either side added, renamed or removed, and correct in this merge a document that says otherwise, a
+   test that repeats another, and a test that holds the old source text.
 4. Push. The new head needs everything that
    [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks. The
    `context` of its review names each side's added rule, for the reviewer to break.
