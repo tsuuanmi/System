@@ -13,7 +13,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { checkCeilings, clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, removeDirectory, resolveWritable, runAttempt, sandboxSetting, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { checkCeilings, accountDirectory, clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, removeDirectory, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -28,13 +28,17 @@ const REF = 'claude-code/1'
 const TIERS = ['economy', 'standard', 'frontier'] as const
 const absolute = z.string().refine(isAbsolute, 'must be an absolute path')
 
-/** One login of the CLI. It keeps its state in a directory of its own and signs in with the token the credentials service holds under `tokenRef`. */
+/**
+ * One login of the CLI. It keeps its state in a directory of its own and signs in with the token the credentials service holds
+ * under `tokenRef`. On macOS with the sandbox on, where a command could read that token in the environment of the CLI, it signs
+ * in with the file `LOGIN_FILE` of that directory, and `tokenRef` is refused.
+ */
 const accountSchema = z
   .object({
     /** How records name the Worker: `claude-code/<number>`. A number is not given to another login later. */
     ref: z.string().regex(/^claude-code\/[1-9][0-9]*$/, 'an Account is named claude-code/<number>'),
     /** The name of the credential that holds this login's token, as `claude setup-token` prints it. */
-    tokenRef: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier'),
+    tokenRef: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier').optional(),
     /** The CLI's config directory for this login (`CLAUDE_CONFIG_DIR`). Default `accounts/<ref>` in the Host home; a relative path is taken from `accounts` there. */
     configDir: z.string().min(1).optional(),
     /** The model of each tier this Account offers. A step that asks for a tier goes only to an Account that maps it. */
@@ -61,16 +65,16 @@ const configSchema = z
     /** Where Attempt directories go: outside the Host home, so the Host home can be denied. */
     root: absolute.default(join(tmpdir(), 'system-attempts')),
     /** The CLI's own sandbox for the Worker's commands. Off in the Development phase (ADR-0009); true turns it on. */
-    sandbox: sandboxSetting,
+    sandbox: z.boolean().default(false),
     /** Paths the Worker may not read, besides the Host home and the CLI's login file. */
     denyRead: z.array(absolute).default([]),
     /** Paths the Worker's commands may write besides the worktree, for example a package manager's store. */
     allowWrite: z.array(absolute).default([]),
     /** Domains the Worker's commands may reach. None: no network. */
     allowedDomains: z.array(z.string().min(1)).default([]),
-    /** The Worker's commands may open and use Unix sockets. The directories that hold those of the machine are hidden, `/tmp` too. */
+    /** The Worker's commands may open and use Unix sockets. The directories that hold those of the machine are hidden, `/tmp` too. Refused on macOS with the sandbox on. */
     allowLocalSockets: z.boolean().default(false),
-    /** The Worker's commands may make user namespaces, as a bubblewrap of their own does. */
+    /** The Worker's commands may make user namespaces, as a bubblewrap of their own does. Refused on macOS with the sandbox on. */
     allowNestedNamespaces: z.boolean().default(false),
     /** The `HOME` of the Worker's commands, which they may write. The operator makes the directory. Absent: the operator's home, read-only. */
     commandHome: absolute.optional(),
@@ -82,12 +86,34 @@ const configSchema = z
   .strict()
 export type ClaudeCodeConfig = z.input<typeof configSchema>
 type Settled = z.output<typeof configSchema>
+
+/** The file of a login in the CLI's config directory. The CLI keeps the login in the Keychain instead where that takes it. */
+const LOGIN_FILE = '.credentials.json'
+const signInWith = (dir: string) => `CLAUDE_CONFIG_DIR=${dir} claude auth login`
+
+/** The config of a row on `machine`: what has no meaning there is refused by name. */
+const configOn = (machine: Machine) => configSchema.superRefine((config, ctx) => {
+  const refuse = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message })
+  const onMac = seatbelt(config, machine)
+  if (onMac && config.allowLocalSockets) refuse(['allowLocalSockets'], NO_LOCAL_SOCKETS)
+  if (onMac && config.allowNestedNamespaces) refuse(['allowNestedNamespaces'], 'macOS has no user namespaces: leave it false')
+  for (const [index, { ref, tokenRef, configDir }] of config.accounts.entries()) {
+    const at = ['accounts', index, 'tokenRef']
+    if (onMac && tokenRef !== undefined) refuse(at, `on macOS any command can read the environment of the CLI, a token in it too: leave tokenRef out of the Account ${ref}, and sign it in with ${signInWith(accountDirectory(configDir ?? ref))}`)
+    if (!onMac && tokenRef === undefined) refuse(at, `the Account ${ref} needs the name of the credential that holds its token`)
+  }
+})
 /** An Account with its config directory settled. */
 type Signed = Settled['accounts'][number] & { configDir: string }
 
 /** The credentials service, as far as this row uses it. */
 export interface Credentials {
   resolve(ref: CredentialRef): Promise<{ value: string } | undefined>
+}
+
+export interface Deps extends Machine {
+  subprocess: SubprocessRuntime
+  credentials?: Credentials
 }
 
 /** A path as a permission rule: `//` is the start of the absolute path in the CLI's rule syntax. */
@@ -107,17 +133,18 @@ async function gitGuards(repository: string): Promise<string[]> {
 /** The directory the CLI makes in `/tmp`, or in the CLAUDE_CODE_TMPDIR it is given, and names to its commands as `TMPDIR`. */
 const cliDirectory = (parent: string) => join(parent, `claude-${process.getuid?.()}`)
 
-/** Where every Claude Code session of this user keeps scratch files and scripts, unless CLAUDE_CODE_TMPDIR names another directory. */
-const sharedDirectory = () => cliDirectory('/tmp')
+/** Where every Claude Code session of this user keeps scratch files and scripts, unless CLAUDE_CODE_TMPDIR names another directory. On macOS `/tmp` is a link. */
+const sharedDirectory = (onMac: boolean) => cliDirectory(onMac ? '/private/tmp' : '/tmp')
 
 /**
  * The shared directory, to be denied for writing where a command could reach it: `/tmp` is in view without `allowLocalSockets`,
  * and a writable path that holds the directory or lies in it opens it again. It is made when it is not there, because one that
  * another session makes during the Attempt would be open. Left out when it is no directory: the CLI skips a writable path that
- * is a symlink, and a denied one that cannot be mounted breaks every command.
+ * is a symlink, and a denied one that cannot be mounted breaks every command. On macOS nothing is mounted: it is always named.
  */
-function sharedGuard(config: Pick<Settled, 'allowWrite' | 'allowLocalSockets' | 'commandHome'>): string[] {
-  const shared = sharedDirectory()
+function sharedGuard(config: Pick<Settled, 'allowWrite' | 'allowLocalSockets' | 'commandHome'>, onMac: boolean): string[] {
+  const shared = sharedDirectory(onMac)
+  if (onMac) return [shared]
   const opened = [...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
   if (config.allowLocalSockets && !opened.some((path) => within(path, shared) || within(shared, path))) return []
   try {
@@ -131,9 +158,10 @@ function sharedGuard(config: Pick<Settled, 'allowWrite' | 'allowLocalSockets' | 
 /**
  * The longest path of the CLI's own directory, the part of the user ID counted. Measured with the CLI 2.1.354: one of 42, 43 and
  * 44 bytes is the `TMPDIR` of a command; with 45, 48 and 54 bytes the commands get the shared directory again, without a word
- * but in the debug log.
+ * but in the debug log. The CLI keeps sockets there, and the path of one is 4 bytes shorter on macOS: the limit there is worked
+ * out from that, not measured.
  */
-const CLI_DIRECTORY_BYTES = 44
+const cliDirectoryBytes = (onMac: boolean) => (onMac ? 40 : 44)
 /** As many as the default root under `/tmp` leaves for a user ID of six digits. */
 const NAME_CHARS = 9
 
@@ -192,11 +220,11 @@ const PROXY_SOCKETS = ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock']
  * parts of the repository's git directory that would change the operator's repository (see `gitGuards`) and the directory that
  * all sessions share, where a command could reach it (see `sharedGuard`). On Linux the CLI refuses every Unix socket or none, so
  * `allowLocalSockets` opens all and hides the directories that hold the machine's; the worktree and the temporary directory of
- * the Attempt stay open inside a hidden `/tmp`. With the sandbox off, a command the Worker runs has the operator's own access.
+ * the Attempt stay open inside a hidden `/tmp`. On macOS every socket is refused, the machine's loopback ports too. With the sandbox off, a command the Worker runs has the operator's own access.
  */
-function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>, worktree: string, denied: string[], denyWrite: string[]) {
+function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>, worktree: string, denied: string[], denyWrite: string[], onMac: boolean) {
   const writable = [worktree, ...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
-  const hidden = [...denied, ...SOCKET_DIRECTORIES, ...(config.allowLocalSockets ? ['/tmp'] : [])]
+  const hidden = [...denied, ...(onMac ? [] : SOCKET_DIRECTORIES), ...(config.allowLocalSockets ? ['/tmp'] : [])]
   return {
     sandbox: config.sandbox
       ? {
@@ -211,7 +239,7 @@ function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDo
             allowWrite: writable,
             denyWrite,
           },
-          network: { allowedDomains: config.allowedDomains, allowAllUnixSockets: config.allowLocalSockets },
+          network: { allowedDomains: config.allowedDomains, allowAllUnixSockets: config.allowLocalSockets, ...(onMac ? { allowLocalBinding: false } : {}) },
         }
       : { enabled: false },
     permissions: {
@@ -425,19 +453,22 @@ function argvFor(command: string, model: string | undefined, settingsFile: strin
  * The Workers of the row, ready to run Attempts: one for each Account, or one on the operator's own login when the row
  * lists no Account. `deps.subprocess` and `deps.credentials` are the DSH services.
  */
-export function claudeCodeWorkers(input: unknown, deps: { subprocess: SubprocessRuntime; credentials?: Credentials }): Worker[] {
-  const parsed = configSchema.safeParse(input ?? {})
+export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
+  const parsed = configOn(deps).safeParse(input ?? {})
   if (!parsed.success) throw new Error(`the config of the claude-code row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
   const worker = (ref: string, capabilities: string[], account?: Signed): Worker => ({
     ref,
     runtime: 'claude-code',
     concurrency: account ? account.maxConcurrentAttempts ?? config.maxConcurrentAttempts : 1,
-    login: account ? `claude-code/credential/${account.tokenRef}` : 'claude-code/operator',
+    login: !account ? 'claude-code/operator' : account.tokenRef === undefined ? account.configDir : `claude-code/credential/${account.tokenRef}`,
     settle: (attempt, ended) => settleIn(config.root, attempt, ended),
     async secrets() {
+      if (!account) return []
+      // The names of scopes and tiers are the same for every login.
+      if (account.tokenRef === undefined) return loginValues(join(account.configDir, LOGIN_FILE), ['scopes', 'subscriptionType', 'rateLimitTier'])
       try {
-        const value = account && (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
+        const value = (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
         return value ? [value] : []
       } catch { return [] }
     },
@@ -450,7 +481,7 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
     ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
   })
   if (config.accounts.length === 0) return [worker(REF, ['develop.implement'])]
-  if (!deps.credentials) throw new Error('the claude-code row lists Accounts, and no credentials service holds their tokens')
+  if (!deps.credentials && config.accounts.some(({ tokenRef }) => tokenRef !== undefined)) throw new Error('the claude-code row lists Accounts, and no credentials service holds their tokens')
   const refs = config.accounts.map((account) => account.ref)
   const twice = refs.find((ref, index) => refs.indexOf(ref) !== index)
   if (twice !== undefined) throw new Error(`the config of the claude-code row lists the Account ${twice} twice`)
@@ -460,12 +491,20 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
     if (both !== undefined) throw new Error(`the config of the claude-code row: the Account ${ref} names ${both} in both capabilities and standby`)
   }
   return config.accounts.map((account) => {
-    const given = account.configDir ?? account.ref
-    const dir = isAbsolute(given) ? given : join(hostHome(), 'accounts', given)
-    mkdirSync(dir, { recursive: true, mode: 0o700 })
     const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
-    return worker(account.ref, [...account.capabilities, ...tiers], { ...account, configDir: realpathSync(dir) })
+    return worker(account.ref, [...account.capabilities, ...tiers], { ...account, configDir: openLogin(account.configDir ?? account.ref) })
   })
+}
+
+/** What signs the CLI in to an Account, as its environment, or why it is signed out. The token is read each time, so one the operator replaced is used by the next Attempt. */
+async function signIn(deps: Deps, { ref, tokenRef, configDir }: Signed): Promise<{ env: Record<string, string> } | { signedOut: string }> {
+  const env = { CLAUDE_CONFIG_DIR: configDir }
+  if (tokenRef === undefined) {
+    if (existsSync(join(configDir, LOGIN_FILE))) return { env }
+    return { signedOut: `the Account ${ref} is signed out: there is no ${LOGIN_FILE} in ${configDir}. Run ${signInWith(configDir)} over SSH, where the CLI cannot put the login in the Keychain` }
+  }
+  const token = (await deps.credentials!.resolve(credentialRef(tokenRef)))?.value
+  return token ? { env: { ...env, CLAUDE_CODE_OAUTH_TOKEN: token } } : { signedOut: `the credential ${tokenRef} of the Account ${ref} is not set` }
 }
 
 const QUOTA_PROMPT = 'Reply with the single word: ok'
@@ -475,11 +514,11 @@ const QUOTA_TIMEOUT_MS = 60_000
  * Asks an Account how much quota is used: one small run of the CLI at the economy model, in an empty directory of its own.
  * It never throws; what it cannot read is `{}`.
  */
-async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime; credentials?: Credentials }, account: Signed, signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: Unavailable }> {
+async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: Unavailable }> {
   let dir: string | undefined
   try {
-    const token = (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
-    if (!token) return { unavailable: 'signed-out' }
+    const signed = await signIn(deps, account)
+    if ('signedOut' in signed) return { unavailable: 'signed-out' }
     mkdirSync(config.root, { recursive: true, mode: 0o700 })
     dir = mkdtempSync(join(realpathSync(config.root), 'quota-'))
     const model = account.models.economy ?? account.models.standard ?? config.model
@@ -487,9 +526,10 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime; c
     const handle = spawn(deps.subprocess, {
       argv: [config.command, '-p', '--output-format', 'stream-json', '--verbose', ...(model ? ['--model', model] : []), '--no-session-persistence', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--setting-sources', 'project', '--tools', ''],
       cwd: dir,
-      env: { ...workerEnv(), CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
+      env: { ...workerEnv(), ...signed.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
       stdin: QUOTA_PROMPT,
       signal: AbortSignal.any([signal, AbortSignal.timeout(QUOTA_TIMEOUT_MS)]),
+      namespace: deps.namespace,
     })
     await handle.done
     const parsed = parse(handle.stdout(), started)
@@ -527,7 +567,7 @@ const configDirOf = (account?: Signed) => account?.configDir ?? join(homedir(), 
 
 async function turnOf(
   config: Settled,
-  deps: { subprocess: SubprocessRuntime; credentials?: Credentials },
+  deps: Deps,
   { request, worktree, dir, signal, limit }: TurnContext,
   account?: Signed,
   earlier?: { id: string; used: Usage },
@@ -536,37 +576,42 @@ async function turnOf(
   // A fork: the session of the earlier Attempt stays as it was. The CLI refuses a session ID it already keeps.
   const session = [...(earlier ? ['--resume', earlier.id, '--fork-session'] : []), ...(sessionFile(configDirOf(account), own) ? [] : ['--session-id', own])]
   const text = prompt(request, worktree, limit)
-  // The token is read for each Attempt, so a token the operator replaced is used by the next one.
-  const token = account && (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
-  if (account && !token) return { failure: `the credential ${account.tokenRef} of the Account ${account.ref} is not set`, unavailable: 'signed-out', prompt: text }
+  const onMac = seatbelt(config, deps)
+  // The operator's own login may be in the Keychain, which no setting here hides.
+  const inFile = !onMac || existsSync(join(configDirOf(), LOGIN_FILE))
+  const signed = account ? await signIn(deps, account) : inFile ? { env: {} } : { signedOut: `the claude-code row lists no Account and there is no ${LOGIN_FILE} in ${configDirOf()}: list an Account` }
+  if ('signedOut' in signed) return { failure: signed.signedOut, unavailable: 'signed-out', prompt: text }
   const model = account ? ((request.tier ? account.models[request.tier] : account.models.standard) ?? config.model) : config.model
-  const denied = [...new Set([...hostPaths(), ...(account ? [account.configDir] : []), ...config.denyRead])]
+  const named = [...hostPaths(), ...(account ? [account.configDir] : []), ...config.denyRead]
+  // Seatbelt compares the path a file really has.
+  const denied = [...new Set(onMac ? [...named, ...loginPaths()].flatMap((path) => [path, resolved(path)]) : named)]
   const inside = denied.find((p) => worktree === p || worktree.startsWith(`${p}/`))
   if (inside !== undefined) return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }
-  const shared = sharedDirectory()
+  const shared = sharedDirectory(onMac)
   if (config.sandbox && worktree.startsWith(`${shared}/`)) return { failure: `the attempt root ${config.root} is inside ${shared}, which a sandboxed command may not write: set root elsewhere`, prompt: text }
   const temporary = config.sandbox ? temporaryDirectory(dirname(dir), request.attempt) : undefined
   if (temporary !== undefined) {
     const own = cliDirectory(temporary)
-    const over = Buffer.byteLength(own) - CLI_DIRECTORY_BYTES
-    if (over > 0) return { failure: `the temporary directory ${own} has ${CLI_DIRECTORY_BYTES + over} bytes, and the CLI takes at most ${CLI_DIRECTORY_BYTES}: set root to a path of at most ${Buffer.byteLength(dirname(dir)) - over} bytes, its symlinks resolved`, prompt: text }
+    const most = cliDirectoryBytes(onMac)
+    const over = Buffer.byteLength(own) - most
+    if (over > 0) return { failure: `the temporary directory ${own} has ${most + over} bytes, and the CLI takes at most ${most}: set root to a path of at most ${Buffer.byteLength(dirname(dir)) - over} bytes, its symlinks resolved`, prompt: text }
   }
   config = resolveWritable(config)
   const settingsFile = join(dir, 'settings.json')
-  // The CLI signs in with the token and keeps its state in the Account's directory. Its commands get neither: the CLI
-  // sources CLAUDE_ENV_FILE before each one, which takes the token out of their environment, and the directory is denied.
-  const login: Record<string, string> = account ? { CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token! } : {}
+  // The CLI keeps its state in the Account's directory. Its commands get neither that nor a token: the CLI sources
+  // CLAUDE_ENV_FILE before each one, which takes the token out of their environment, and the directory is denied.
+  const login: Record<string, string> = { ...signed.env }
   if (temporary !== undefined) login.CLAUDE_CODE_TMPDIR = temporary
   const commandEnv = [
-    ...(account ? ['unset CLAUDE_CODE_OAUTH_TOKEN\n'] : []),
+    ...(login.CLAUDE_CODE_OAUTH_TOKEN ? ['unset CLAUDE_CODE_OAUTH_TOKEN\n'] : []),
     ...(config.sandbox && config.commandHome !== undefined ? [`export HOME='${config.commandHome.replaceAll("'", "'\\''")}'\n`] : []),
   ]
   if (commandEnv.length > 0) {
     login.CLAUDE_ENV_FILE = join(dir, 'env.sh')
     writeFileSync(login.CLAUDE_ENV_FILE, commandEnv.join(''), { mode: 0o600 })
   }
-  const denyWrite = config.sandbox ? [...(request.base === undefined ? [] : await gitGuards(request.base.repository)), ...sharedGuard(config)] : []
-  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, denyWrite), null, 2)}\n`, { mode: 0o600 })
+  const denyWrite = config.sandbox ? [...(request.base === undefined ? [] : await gitGuards(request.base.repository)), ...sharedGuard(config, onMac)] : []
+  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, denyWrite, onMac), null, 2)}\n`, { mode: 0o600 })
   // Not recursive, so that it throws for a directory or a link that is there already.
   if (temporary !== undefined) mkdirSync(temporary, { mode: 0o700 })
   const started = Date.now()
@@ -579,6 +624,8 @@ async function turnOf(
       env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
       stdin: text,
       signal,
+      profile: config.sandbox ? 'none' : 'signals',
+      namespace: deps.namespace,
     })
     outcome = await handle.done
   } catch (error) {
