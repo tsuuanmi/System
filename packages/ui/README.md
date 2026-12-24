@@ -266,26 +266,31 @@ shows that part, and the address bar is not part of the page.
   Schedule then says so in place of "No schedule yet."
 - A running Work whose Attempt runs shows its step and Workers. What `status` says it
   waits for is shown only while none of its Attempts runs, and one that names a Worker on a
-  step that has ended meanwhile is left out. An Attempt that `status` says is of an earlier
-  Host and not confirmed stopped keeps that text, and its Worker is not shown. A Work that was not read one by
-  one and whose `status` names its Check reads "At the Check": the page does not know
-  whether the Check runs.
+  step that has ended meanwhile is left out. An Attempt that is of an earlier Host and not
+  confirmed stopped is not at work: its Worker is not shown on the Work, its Account or its
+  task. These are all that `status` lists as such and the one that the Work waits for, so one
+  that is cut off the list and not named there still shows. A Work that waits for one keeps
+  that text. A Work that was not read one by one and whose `status` names its Check reads
+  "At the Check": the page does not know whether the Check runs.
 - When `status` left running Works out, the page says how many, on Home, on a Project page
   and in an Account's dialog, and does not say there that nothing is running. They may be of
   any Project and Account.
 - A task in progress is under "Stalled" when nothing further is linked, and when its last
   Work failed or was not published while nothing runs, no pull request is open or of unknown
-  state and nobody wrote `doing`. Of a list that `todo.list` did not give, the words of the
-  reason tell this.
-- A reason names no Work ID: "its last Work failed", "2 Works run", "the Host no longer
-  holds a Work it names", and else "a Work".
-- `owner/name#41` of the Project's own repository reads `#41`. Taken for it is the only repository
-  of the pull requests of the Project's tasks, else the one that `status` lists when there
-  is just one and they are in it too; of a list that `todo.list` did not give it is not
-  known.
-- In the reason of a task, `owner/name#41` is a link when `status` lists that pull request
-  of that repository as open. `#41` alone is one only when `status` lists exactly one
-  repository and left none out. `item#41` and a number cut off with "…" name none.
+  state and nobody wrote `doing`. With `todo.list`, its Works and pull requests tell this,
+  and a list of merged pull requests that is cut in the reason counts as one; other words
+  in the reason keep the task "In progress". Of a list that `todo.list` did not give, the
+  words of the reason tell all of it.
+- A reason names no Work ID. Where the Host itself says one, at the start of the reason, it
+  reads "its last Work failed", "2 Works run" or "the Host no longer holds a Work it names";
+  elsewhere, as in words of the list, an ID reads "a Work".
+- A pull request in a reason is named as the Host says it.
+- In the reason of a task, a number that is one of the task's own pull requests (those of
+  `todo.list`) links to that one: `#41` only when exactly one of them has the number, and
+  none when several do or its address is not known. Any other `owner/name#41` is a link when
+  `status` lists that pull request of that repository as open, and `#41` alone only when
+  `status` lists exactly one repository and left none out. `item#41` and a number cut off
+  with "…" name none.
 - A text without a list is one item. The last item of a text that `status` cut ends with
   "…" where the cut is, and says in its fold that the notes hold more. A recommendation,
   in the form above, that the cut may have reached reads "The recommendation was cut; see the note." and what
@@ -330,8 +335,10 @@ duration, and the pull request or comment it published.
   older ones. They are not read again while it stays open; its state, reason and pull
   requests follow the reads of the page, and so does the end of a Work that was read while it
   ran. A read that failed says so and can be asked again.
-- "This task is not in the list." is said of a list that was read whole; else the dialog says
-  that the list is not known. A task with no Work, whose reason says that the Host holds no
+- "This task is not in the list." is said of a list that was read whole, and of a Project
+  that no list here is of when no list is unknown or left out; else the dialog says that the
+  list is not known. It says so too when `status` cut a long ID that the open one begins
+  with. A task with no Work, whose reason says that the Host holds no
   Work it names, says so in place of "No Work yet."
 - The dialog is at most 760 px wide.
 - A Work is said to have taken the time from its admission to its last event. A running one,
@@ -340,6 +347,8 @@ duration, and the pull request or comment it published.
 - A long title or reason is cut, evidence at 1500 characters. Of a step, the newest 20
   Attempts are shown, and of a report the first 50 criteria; the dialog says how many more
   there are.
+- A running Attempt that the last read did not know to be stopped, or that its Work waits
+  for as such, reads "not confirmed stopped".
 - Without the whole list the Works are not known, and the dialog says so.
 
 ## What it reads

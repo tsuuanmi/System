@@ -154,9 +154,9 @@ export const read = (session: Session, ms = READ_MS, namesFile?: string): Promis
 
 /**
  * `work.show` of each of these Works, within `ms`. A title that is not known yet is looked for in the pages of
- * `work.list` after `next`.
+ * `work.list` after `next`. `unconfirmed` are the Attempts that the read of the view did not know to be stopped.
  */
-export function readWorks(session: Session, works: { id: string; title?: string | undefined }[], next: string | undefined, ms = READ_MS): Promise<(Work | { id: string; failed: string })[]> {
+export function readWorks(session: Session, works: { id: string; title?: string | undefined }[], next: string | undefined, ms = READ_MS, unconfirmed?: string[]): Promise<(Work | { id: string; failed: string })[]> {
   const answer = asker(session)
   const titles = new Map(works.map(({ id, title }) => [id, title]))
   const untitled = async () => {
@@ -172,6 +172,6 @@ export function readWorks(session: Session, works: { id: string; title?: string 
   }
   return within(session, ms, Promise.all([untitled(), ...works.map(({ id }) => answer('work.show', { work: id }))]).then(([, ...shown]) => shown.map((one, n) => {
     const { id } = works[n]!
-    return 'failed' in one! ? { id, failed: one.failed } : detail(one!.result, titles.get(id))
+    return 'failed' in one! ? { id, failed: one.failed } : detail(one!.result, titles.get(id), unconfirmed)
   })))
 }

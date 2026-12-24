@@ -64,11 +64,14 @@ till=t=>!t?'at an unknown time':dm(t)===dm(clock())?hm(t):hm(t)+', '+dm(t),n=(c,
 ago=t=>{const m=Math.max(1,Math.round((clock()-new Date(t))/6e4));return m<60?m+' min':m<2880?Math.round(m/60)+' h':Math.round(m/1440)+' days'};
 const cap=s=>{const m=/^(before|after)-(\d\d)-(\d\d)$/.exec(s||'');return m?`${m[1]==='before'?'Before':'After'} ${+m[3]} ${z({month:'short'}).format(new Date(2000,m[2]-1))}`:s?s[0].toUpperCase()+s.slice(1).replace(/[-_]/g,' '):''};
 // The Works a reason names, as the Host lists them: from the first of a list, some and "and N more".
-const IDS=/(?<!w-[0-9a-f]{16}, )(w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*)(?: and (\d+) more)?/.source,many=(l,m)=>l.split(', ').length+(+m||0);
-const plain=t=>t.because.replace(/(last Work) w-[0-9a-f]{16}/g,'$1')
-.replace(RegExp('the Host holds no Work '+IDS,'g'),(_,l,m)=>`the Host no longer holds ${many(l,m)===1?'a Work':many(l,m)+' Works'} it names`)
-.replace(RegExp(IDS+' runs?(?!\\w)','g'),(_,l,m)=>`${n(many(l,m),'Work')} run${many(l,m)===1?'s':''}`)
-.replace(/w-[0-9a-f]{16}/g,'a Work');
+const IDS=/(w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*)(?: and (\d+) more)?/.source,many=(l,m)=>l.split(', ').length+(+m||0);
+// What the Host itself says before anybody's words, each a whole part of the reason or what `status` cut of one.
+// An ID anywhere else is in words of the list, and is "a Work".
+const SAID=[[/^done on [\d-]+, says the list$/,m=>m],[/ merged, the last on [\d-]+$/,m=>m],
+[/^((?:its|the result of its) last Work) w-[0-9a-f]{16}(?= failed$| was not published$|[^;]*…$)/,(_,a)=>a],
+[RegExp('^the Host holds no Work '+IDS+'(?=$|;?…$)'),(_,l,m)=>`the Host no longer holds ${many(l,m)===1?'a Work':many(l,m)+' Works'} it names`],
+[RegExp('^'+IDS+' runs?(?=$|;?…$)'),(_,l,m)=>`${n(many(l,m),'Work')} run${many(l,m)===1?'s':''}`]];
+const plain=t=>{const parts=t.because.split('; ');for(let i=0;i<parts.length;i++){const form=SAID.find(([x])=>x.test(parts[i]));if(!form)break;parts[i]=parts[i].replace(...form)}return parts.join('; ').replace(/w-[0-9a-f]{16}/g,'a Work')};
 const why=t=>plain(t).split(/(?<![\w./#-])((?:[\w.-]+\/[\w.-]+)?#\d+)(?![\d…])/).map((s,i)=>{const p=i%2&&t.pulls.find(x=>x.ref===s&&link(x.url));return p?`<a href="${e(p.url)}">${e(s)}</a>`:e(s)}).join('');
 const reason=t=>`${t.column==='unknown'?'Could not be checked: ':''}${why(t)}${t.byHand?' <span class="tag">Written by hand</span>':''}`;
 const ST={headroom:'Quota left',blind:'Quota not known',over:'Out of quota',resting:'Resting','signed-out':'Sign-in needed'},QN={five_hour:'5-hour limit',seven_day:'Weekly limit'},
@@ -214,10 +217,11 @@ for(const w of rows){const up=w.reviews?known.get(w.reviews)?.repairs??w.reviews
 return [...of].flatMap(([top,g])=>g.sort((a,b)=>(b.w.id===top)-(a.w.id===top))).map(({w,top})=>workRow(w,full.get(w.id),w.id!==top)).join('')};
 const taskHtml=()=>{const i=D.tasks.findIndex(t=>t.project===T.project&&t.id===T.id),t=D.tasks[i];
 // Not in a list that was read whole, or of a Project that no list could be of.
-if(!t)return `<h2>Task</h2><p class="d">${D.tasksWhole.includes(T.project)||(!D.listsUnknown&&!D.listsLeft&&!D.projects.includes(T.project))?'This task is not in the list.':'The task list is not known, so this task cannot be shown.'}</p>`;
+// `status` cuts a long ID and ends it with "…", so the open task may be that one.
+if(!t)return `<h2>Task</h2><p class="d">${!D.tasks.some(x=>x.project===T.project&&x.id.endsWith('…')&&T.id.startsWith(x.id.slice(0,-1)))&&(D.tasksWhole.includes(T.project)||(!D.listsUnknown&&!D.listsLeft&&!D.projects.includes(T.project)))?'This task is not in the list.':'The task list is not known, so this task cannot be shown.'}</p>`;
 const prs=t.prs?t.prs.map(p=>`<li>${out0(p.url,`PR ${e(p.number)}`)} <span class="d">${p.state?e(p.state):'state not known: '+e(p.unknown)}</span></li>`):t.pulls.map(p=>`<li>${out0(p.url,`PR ${e(p.number)}`)}</li>`);
 const full=new Map(veil({w:[...T.full.values()],accounts:R.accounts}).w.map(w=>[w.id,w])),total=t.works?.length;
-const works=!t.works?'<p class="d">The Works are not known: the Host gave no whole list of this Project.</p>':!total?`<p class="d">${/the Host holds no Work w-/.test(t.because)?'The Host no longer holds the Works this task names.':'No Work yet.'}</p>`:workRows(t.works,full)+(T.busy?'<p class="d gap" role="status">Reading the Works…</p>':'')+bad(T.failed&&`The Works could not be read: ${T.failed}.`)+(!T.busy&&(T.failed||total>T.want)?`<p class="gap"><button data-older="1">${T.failed?'Read again':`Show older Works (${total-T.want} more)`}</button></p>`:'');
+const works=!t.works?'<p class="d">The Works are not known: the Host gave no whole list of this Project.</p>':!total?`<p class="d">${/the Host holds no Work w-/.test(t.because)?'The Host no longer holds the Works this task names.':'No Work yet.'}</p>`:workRows(t.works,full)+(T.busy?'<p class="d gap" role="status">Reading the Works…</p>':'')+bad(T.failed&&veil({f:`The Works could not be read: ${T.failed}.`,accounts:R.accounts}).f)+(!T.busy&&(T.failed||total>T.want)?`<p class="gap"><button data-older="1">${T.failed?'Read again':`Show older Works (${total-T.want} more)`}</button></p>`:'');
 return `<h2>${e(t.title)}</h2><p class="d">${e(t.project)}, ${e(t.id)}</p><p><b>${e(own(Object.fromEntries(COL),t.column))}:</b> ${reason(t)}</p>${prs.length?`<h2>Pull requests</h2><ul class="prs">${prs.join('')}</ul>`:''}<h2>Works</h2>${works}`};
 // Drawn again, the dialog keeps its place and the focus.
 const paint=first=>{const d=$('dlg'),at=d.scrollTop,f=!first&&key(document.activeElement),h=taskHtml();if(first)show(h);else{d.innerHTML=h+CLOSE;const t=d.querySelector('h2');t.id='dh';t.tabIndex=-1;d.scrollTop=at;if(f)d.querySelector(f)?.focus({preventScroll:true})}};

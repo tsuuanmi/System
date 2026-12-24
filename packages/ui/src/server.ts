@@ -68,7 +68,7 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     const some = (task.works ?? []).slice(Number(from), Number(from) + WORKS)
     const key = some.map(({ id }) => id).join()
     let shown = details.get(key)
-    if (!shown && some.length) details.set(key, (shown = readWorks(open(), some, good.view.worksNext, readMs).finally(() => details.delete(key))))
+    if (!shown && some.length) details.set(key, (shown = readWorks(open(), some, good.view.worksNext, readMs, good.view.unconfirmed).finally(() => details.delete(key))))
     try {
       return { works: (await shown) ?? [] }
     } catch (failure) {

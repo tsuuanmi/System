@@ -47,12 +47,14 @@ export function view(answers: Answers) {
   const workers = got('worker.list', answers.workers)?.workers ?? []
   const research = got('research.list', answers.research)?.results ?? []
   const works = new Map(got('work.list', answers.works)?.works.map((work) => [work.id, work]))
+  /** The Attempts that are not confirmed stopped, as far as `status` lists them. */
+  const unconfirmed = new Set(status.host.unconfirmed.items)
 
-  /** For each running Work that was shown: the step that runs, whether an Attempt does, and their Workers. */
+  /** For each running Work that was shown: the step that runs, its Attempts that are at work, and the steps that ended. */
   const shown = new Map(answers.shown.flatMap(([id, answer]) => {
     const work = got(`work.show ${id}`, answer)
     if (!work) return []
-    const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running'))
+    const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running' && !unconfirmed.has(attempt.id)))
     const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
     return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended }] as const]
   }))
@@ -74,13 +76,26 @@ export function view(answers: Answers) {
     return { number, state, unknown: why, url }
   }
 
-  /** The pull requests a `because` names: `#41`, or `owner/name#41` for one of another repository than the Project's. */
-  const pullsIn = (because: string, own?: { repository: string; refs: Set<string> }) => {
+  /**
+   * The pull requests a `because` names: `#41`, or `owner/name#41` for one of another repository than the Project's.
+   * One that the item has (`own`, of `todo.list`) links to its address, and `#41` only when the item has one of that
+   * number. Else the address is that of `status` while it is open.
+   */
+  const pullsIn = (because: string, own: ListItem['pulls'] = []) => {
+    // Once for an item: it may have very many.
+    const byNumber = new Map<number, ListItem['pulls']>()
+    for (const pull of own) {
+      const same = byNumber.get(pull.number)
+      if (same) same.push(pull)
+      else byNumber.set(pull.number, [pull])
+    }
     // Not `item#41`, and not a number that `status` cut, which ends with "…". The page splits a `because` by the same rule.
     const named = new Map([...because.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)?#(\d+)(?![\d…])/g)].map(([text, repository, number]) => [text, { repository, number: Number(number) }]))
     return [...named].map(([ref, { repository, number }]) => {
-      const open = pulls.filter((pull) => pull.number === number && (repository !== undefined ? pull.repository === repository : own?.refs.has(ref) ? pull.repository.toLowerCase() === own.repository : sole))
-      return { ref, number, ...(open.length === 1 ? { url: open[0]!.url } : {}) }
+      const mine = byNumber.get(number)?.filter((pull) => repository === undefined || pull.repository === repository) ?? []
+      const open = mine.length ? [] : pulls.filter((pull) => pull.number === number && (repository !== undefined ? pull.repository === repository : sole))
+      const url = mine.length ? (mine.length === 1 ? prOf(mine[0]!).url : undefined) : open.length === 1 ? open[0]!.url : undefined
+      return { ref, number, ...(url === undefined ? {} : { url }) }
     })
   }
 
@@ -90,7 +105,8 @@ export function view(answers: Answers) {
     const [, worker, step] = (!read && /^the Worker (?:(\S+) )?on step (\S+)$/.exec(waiting ?? '')) || []
     // Or for the Check by its name, which may be running: only a Work read one by one tells.
     const atCheck = !read && waiting?.startsWith('the Check "')
-    // An Attempt that is not confirmed stopped still reads as running, and its Worker is not at work.
+    // An Attempt that is not confirmed stopped still reads as running, and its Worker is not at work. The one that the
+    // Work waits for counts also where `status` cut it off its list.
     const stuck = UNSTOPPED.exec(waiting ?? '')?.[1]
     const workers = read ? [...new Set(read.running.flatMap((attempt) => (attempt.id === stuck ? [] : attempt.worker ?? [])))] : worker ? [worker] : []
     // The step was read after `status`, and may have ended since.
@@ -107,31 +123,6 @@ export function view(answers: Answers) {
   }))
   const left = status.running.omitted > 0
 
-  /**
-   * The repository of a Project, as far as the pull requests of its items tell: the only one they are in, else the one
-   * that `status` lists when there is just one and they are in it too. `status` items name none.
-   */
-  const repositoryFrom = (project: string) => {
-    const all = new Set(lists.get(project)?.items.flatMap((item) => item.pulls.flatMap(({ repository }) => repository?.toLowerCase() ?? [])))
-    if (all.size === 1) return [...all][0]
-    const one = sole ? status.pullRequests.items[0]!.repository.toLowerCase() : undefined
-    return one !== undefined && all.has(one) ? one : undefined
-  }
-
-  // Once for a Project: a list holds hundreds of items.
-  const repositories = new Map(status.todo.items.map(({ project }) => [project, repositoryFrom(project)]))
-
-  /** A reason with a pull request of the Project's own repository by its number alone, and the pull requests it names. */
-  const reasonIn = (because: string, repository: string | undefined) => {
-    const refs = new Set<string>()
-    const said = because.replace(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g, (ref, name: string, number: string) => {
-      if (name.toLowerCase() !== repository) return ref
-      refs.add(`#${number}`)
-      return `#${number}`
-    })
-    return { because: said, pulls: pullsIn(said, repository === undefined ? undefined : { repository, refs }) }
-  }
-
   const tasks = status.todo.items.flatMap(({ project, list }) => (lists.get(project)?.items ?? list?.items ?? []).map((item) => {
     const { id, title, when, state, because } = item
     // Only `todo.list` gives these; an item of `status` has neither.
@@ -145,17 +136,17 @@ export function view(answers: Answers) {
     })
     // With `todo.list` the Works and pull requests tell what goes on; without it, the words of the reason do.
     const [first, ...others] = because.split('; ')
-    const stopped = STOPPED.test(first!) && others.every((part) => IDLE.test(part)) && byHand !== 'doing' && !busy.length
+    const merged = own?.filter((pull) => pull.state === 'merged') ?? []
+    const stopped = STOPPED.test(first!) && others.every((part) => IDLE.test(part) || isMergedList(part, merged)) && byHand !== 'doing' && !busy.length
       && (own ?? []).every((pull) => pull.state === 'merged' || pull.state === 'closed')
-    const reason = reasonIn(because, repositories.get(project))
     return {
-      project, id, title, when, because: reason.because,
+      project, id, title, when, because,
       // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
       byHand: (made ? byHand !== undefined : state === 'waiting' || /^done on [^,]+, says the list/.test(because)) || undefined,
       column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : stopped || because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
       workers: [...new Set([...named, ...busy].flatMap((work) => runningBy.get(work)?.workers ?? shown.get(work)?.running.flatMap(({ worker }) => worker ?? []) ?? []))],
       unsure: unsure || undefined,
-      pulls: reason.pulls,
+      pulls: pullsIn(because, own),
       prs: own?.map(prOf),
       works: made?.map((work) => ({ ...work, title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
     }
@@ -173,6 +164,8 @@ export function view(answers: Answers) {
 
   return {
     at: status.at,
+    /** Kept for the dialog of a task, whose Works are read apart. */
+    unconfirmed: [...unconfirmed],
     host: {
       ready: status.host.ready,
       release: /^[0-9a-f]{40}$/.test(status.host.release) ? status.host.release.slice(0, 7) : status.host.release,
@@ -249,6 +242,24 @@ export function view(answers: Answers) {
 
 export type View = ReturnType<typeof view>
 
+/**
+ * Whether a part of a reason is what the Host says of the merged pull requests of an item, whole or cut at its end:
+ * `#1, owner/name#2, #3 and 1 more are merged`.
+ */
+function isMergedList(part: string, merged: ListItem['pulls']): boolean {
+  if (!merged.length) return false
+  let rest = part.replace(/;?…$/, '')
+  const cut = rest !== part
+  for (const [n, { repository, number }] of merged.slice(0, 3).entries()) {
+    const names = [`#${number}`, `${repository}#${number}`].map((name) => (n ? `, ${name}` : name))
+    const name = names.find((one) => rest.startsWith(one))
+    if (name === undefined) return cut && names.some((one) => one.startsWith(rest))
+    rest = rest.slice(name.length)
+  }
+  const tail = `${merged.length > 3 ? ` and ${merged.length - 3} more` : ''} ${merged.length === 1 ? 'is' : 'are'} merged`
+  return cut ? tail.startsWith(rest) : rest === tail
+}
+
 /** The text, cut to `most` characters and "…". */
 const cut = (text: string, most: number) => (text.length <= most ? text : `${text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')}…`)
 const short = (text: string | undefined, most = 600) => (text === undefined ? undefined : cut(text, most))
@@ -257,9 +268,14 @@ const short = (text: string | undefined, most = 600) => (text === undefined ? un
 const ATTEMPTS = 20
 const CRITERIA = 50
 
-/** One Work of a task, as its dialog shows it, with its long texts cut. A time that `work.show` does not give is absent. */
-export function detail(work: Result<'work.show'>, title?: string) {
+/**
+ * One Work of a task, as its dialog shows it, with its long texts cut. A time that `work.show` does not give is absent.
+ * A running Attempt that is in `unconfirmed`, or that the Work waits for as not confirmed stopped, does not read as
+ * running.
+ */
+export function detail(work: Result<'work.show'>, title?: string, unconfirmed: string[] = []) {
   const { id, status, workflow, publication, check } = work
+  const stopping = new Set([...unconfirmed, UNSTOPPED.exec(work.waiting ?? '')?.[1]])
   const tried = publication?.attempts ?? []
   const last = tried.at(-1)
   const url = publication?.url
@@ -277,8 +293,8 @@ export function detail(work: Result<'work.show'>, title?: string) {
     steps: work.steps.map((step) => ({
       id: step.id, kind: step.kind, state: step.state, reason: short(step.reason),
       earlier: Math.max(0, step.attempts.length - ATTEMPTS) || undefined,
-      attempts: step.attempts.slice(-ATTEMPTS).map(({ status, worker, model, reason, unavailable, usage, report }) => ({
-        status, worker, model, unavailable, reason: short(reason),
+      attempts: step.attempts.slice(-ATTEMPTS).map(({ id, status, worker, model, reason, unavailable, usage, report }) => ({
+        status: status === 'running' && stopping.has(id) ? 'not confirmed stopped' : status, worker, model, unavailable, reason: short(reason),
         ms: usage?.durationMs, inputTokens: usage?.inputTokens, outputTokens: usage?.outputTokens,
         criteria: report?.criteria.slice(0, CRITERIA).map((one) => ({ id: cut(one.id, 100), status: one.status, evidence: cut(one.evidence, 1500) })),
         criteriaLeft: Math.max(0, (report?.criteria.length ?? 0) - CRITERIA) || undefined,

@@ -1212,6 +1212,11 @@ test('a dialog shows 10 Works and asks for older ones on a press, one read at a 
   assert.deepEqual(at.asked, ['project=shop&item=a&from=0', 'project=shop&item=a&from=10', 'project=shop&item=a&from=10'])
   assert.equal(rows(), 20)
   assert.doesNotMatch(text(at.dialog().innerHTML), /could not be read: the read/)
+  const veiled = await page(lists([item('a', { works: made })]), { item: async () => ({ status: 200, body: { failed: 'no login for night@example.com' } }) })
+  veiled.press({ hide: '1' })
+  veiled.go(linkOf(veiled('#tasks'), 'a'))
+  await veiled.settle()
+  assert.match(text(veiled.dialog().innerHTML), /The Works could not be read: no login for hidden\./)
   const unlisted = await page(lists([item('a', { works: made })]))
   unlisted.go(linkOf(unlisted('#tasks'), 'a'))
   await unlisted.settle()
@@ -1294,16 +1299,23 @@ test('the mark of the ceiling stays on a meter after a label is saved', async ()
   assert.deepEqual(at.placed('b[data-c]'), [{ left: '50%' }])
 })
 
-test('a reason says its Works in words, and a pull request of the Project itself by its number alone', async () => {
+test('a reason says its Works in words where the Host says them', async () => {
   const [a, b, c, d, e_] = [1, 2, 3, 4, 5].map(ref)
   const own = (number: number) => ({ repository: 'example/shop', number, state: 'merged' })
   const at = await page(lists([
-    item('one', { state: 'in progress', because: `its last Work ${a} failed; ${b} runs; EXAMPLE/shop#278 is open; example/other#278 is open`, pulls: [own(278), own(279)] }),
+    item('one', { state: 'in progress', because: `its last Work ${a} failed; ${b} runs; example/other#278 is open`, pulls: [own(278), own(279)] }),
+    item('done', { state: 'done', because: `#1 is merged, the last on 2026-01-02; the Host holds no Work ${b}` }),
+    item('listed', { state: 'done', because: `done on 2026-01-03, says the list; the Host holds no Work ${b}, ${c}` }),
     item('two', { state: 'in progress', because: `${a}, ${b} run; the Host holds no Work ${c}` }),
     item('many', { state: 'in progress', because: `${a}, ${b}, ${c} and 2 more run; the Host holds no Work ${d}, ${e_}` }),
   ]))
   const all = text(at('#tasks'))
-  assert.match(all, /its last Work failed; 1 Work runs; #278 is open; example\/other#278 is open/)
+  assert.match(all, /its last Work failed; 1 Work runs; example\/other#278 is open/)
+  // Words of the list are not the Host's: an ID in them is "a Work".
+  const words = await page(lists([item('words', { state: 'waiting', because: `its last Work ${a} failed; ask who saw the last Work ${b}; ${c}, ${d} and 2 more run late; ${c}, ${d} run` })]))
+  assert.match(text(words('#tasks')), /its last Work failed; ask who saw the last Work a Work; a Work, a Work and 2 more run late; a Work, a Work run/)
+  assert.match(all, /the last on 2026-01-02; the Host no longer holds a Work it names/)
+  assert.match(all, /done on 2026-01-03, says the list; the Host no longer holds 2 Works it names/)
   assert.match(all, /2 Works run; the Host no longer holds a Work it names/)
   assert.match(all, /5 Works run; the Host no longer holds 2 Works it names/)
   assert.doesNotMatch(all, /Work a Work|a Work, a|a Work run/)
@@ -1382,18 +1394,20 @@ test('a read that does not know the task lists does not set the filters back', a
 test('a dialog follows the newer state of its Works, says when the list is not known, and counts one criterion as one', async () => {
   const work = shownWork(1, [['implement', 'running', [['running', 'codex/1']]]], (one) => {
     one.status = 'running'
+    one.waiting = 'a free Slot'
     one.steps[0].attempts[0].report = { status: 'done', reason: '', criteria: Array.from({ length: 51 }, (_, n) => ({ id: `c${n}`, status: 'met', evidence: 'x' })) }
   })
   const shown = lists([item('a', { works: [{ id: work.id, workflow: 'development', status: 'running' }] })])
   const at = await page(shown, { item: async () => ({ status: 200, body: { works: [work] } }) })
   at.go(linkOf(at('#tasks'), 'a'))
   await at.settle()
-  assert.match(text(at.dialog().innerHTML), /Change development Title 1 Running.* 1 more criterion /)
+  assert.match(text(at.dialog().innerHTML), /Change development Title 1 Running.* Waiting for a free Slot .* 1 more criterion /)
   Object.assign(shown, lists([item('a', { works: [{ id: work.id, workflow: 'development', status: 'failed' }] })]))
   at.press({ now: '1' })
   await at.settle()
   assert.match(text(at.dialog().innerHTML), /Change development Title 1 Failed/)
   assert.match(text(at.dialog().innerHTML), /Its steps were read while it ran/)
+  assert.doesNotMatch(text(at.dialog().innerHTML), /Waiting for/)
   const unread = made((answer) => { answer.todo.items = []; answer.todo.unknown = 'the lists could not be found' })
   const lost = await page(unread, { hash: '#tasks?task=shop/a' })
   assert.match(text(lost.dialog().innerHTML), /The task list is not known, so this task cannot be shown\./)
@@ -1401,6 +1415,22 @@ test('a dialog follows the newer state of its Works, says when the list is not k
   assert.match(text(cut.dialog().innerHTML), /The task list is not known/)
   const all = await page(made((answer) => { answer.todo.items = [{ project: 'shop', list: listed([item('b')]) }] }), { hash: '#tasks?task=shop/a' })
   assert.match(text(all.dialog().innerHTML), /This task is not in the list\./)
+  // A Project that no list here is of may be among those that are not known or were left out.
+  for (const [change, says] of [
+    [() => {}, /This task is not in the list\./],
+    [(answer: any) => { answer.todo.unknown = 'no' }, /The task list is not known/],
+    [(answer: any) => { answer.todo.omitted = 1 }, /The task list is not known/],
+  ] as const) {
+    const attic = await page(made(change), { hash: '#tasks?task=attic/a' })
+    assert.match(text(attic.dialog().innerHTML), says)
+  }
+  // status cuts a long ID, so without todo.list the open task may be the one with the cut ID.
+  const long = `a-${'long-'.repeat(20)}id`
+  const short = made((answer) => { answer.todo.items = [{ project: 'shop', list: listed([item(`${long.slice(0, 37)}…`)]) }] })
+  const open = await page(short, { hash: `#tasks?task=shop/${long}` })
+  assert.match(text(open.dialog().innerHTML), /The task list is not known/)
+  const other = await page(short, { hash: '#tasks?task=shop/b' })
+  assert.match(text(other.dialog().innerHTML), /This task is not in the list\./)
 })
 
 test('a reason of a failure that was not read is not said to be none', async () => {

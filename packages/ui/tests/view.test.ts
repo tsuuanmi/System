@@ -405,14 +405,65 @@ test('a Work of a dialog names the pull request it published to or reviews', () 
   assert.equal(detail({ ...work, publication: { attempts: [], number: 291 } }).pr, 291)
 })
 
-test('a pull request of the repository of its Project is named by its number alone, and the reason of a Schedule is cut', () => {
-  const merged = (repository: string, number: number) => ({ repository, number, state: 'merged' })
-  const reasons = (pulls: object[], change: (answer: any) => void = () => {}) => made({ lists: [['shop', { result: { project: 'shop', items: [listItem('a', { because: 'example/own#5, example/shop#41 are merged', pulls })] } }]] }, change).tasks[0].because
-  const two = (answer: any) => { answer.pullRequests.items.push({ repository: 'example/garden', open: { items: [], omitted: 0 } }) }
-  // The only repository of its pull requests; else the one status lists, when there is just one.
-  assert.equal(reasons([merged('Example/Own', 5)], two), '#5, example/shop#41 are merged')
-  assert.equal(reasons([merged('example/own', 5), merged('example/shop', 41)]), 'example/own#5, #41 are merged')
-  assert.equal(reasons([merged('example/own', 5), merged('example/shop', 41)], two), 'example/own#5, example/shop#41 are merged')
+test('a pull request is named as the Host says it, and the reason of a Schedule is cut', () => {
+  const one = { repository: 'example/other', number: 41, state: 'open' }
+  const [task] = made({ lists: [['shop', { result: { project: 'shop', items: [listItem('a', { because: 'example/other#41 is open', pulls: [one] })] } }]] }).tasks
+  assert.equal(task.because, 'example/other#41 is open')
+  assert.deepEqual(task.pulls, [{ ref: 'example/other#41', number: 41, url: 'https://github.com/example/other/pull/41' }])
   const long = { ...hostStatus(), schedules: [{ name: 'a', reason: 'r'.repeat(5000) }] }
   assert.equal(made({ host: { result: long } }).schedules[0].reason.length, 601)
+})
+
+test('each number of a reason that is a pull request of the task links to it, also when status does not list it', () => {
+  const own = (number: number, repository = 'example/shop') => ({ repository, number, state: 'open' })
+  const pullsOf = (because: string, pulls: object[]) => made({ lists: [['shop', { result: { project: 'shop', items: [listItem('a', { because, pulls })] } }]] }).tasks[0].pulls
+  const url = (number: number, repository = 'example/shop') => `https://github.com/${repository}/pull/${number}`
+  assert.deepEqual(pullsOf('#306, #298, #293 and 2 more are open', [own(306), own(298), own(293), own(290), own(289)]).map((pull: any) => pull.url), [url(306), url(298), url(293)])
+  // Two pull requests of the task have the number: which is the Project's own is not known, though status lists a #41.
+  assert.deepEqual(pullsOf('#41 and example/other#41 are open', [own(41), own(41, 'example/other')]), [{ ref: '#41', number: 41 }, { ref: 'example/other#41', number: 41, url: url(41, 'example/other') }])
+  // A number that the task does not have is that of status.
+  assert.deepEqual(pullsOf('see #41', [own(7)]), [{ ref: '#41', number: 41, url: 'https://example.com/shop/pull/41' }])
+})
+
+test('no Attempt that the Host does not confirm stopped is a Worker at work, also where the Work names only one or the list is cut', () => {
+  const [first, second] = [`${RUNNING}.report-0.1`, `${RUNNING}.report-1.1`]
+  const work = workShow(RUNNING, [['report-0', 'running', [['running', 'codex/1']]], ['report-1', 'running', [['running', 'muse-website/1']]]])
+  work.steps[0]!.attempts[0]!.id = first
+  work.steps[1]!.attempts[0]!.id = second
+  const waiting = `Attempt ${first} of an earlier Host is not confirmed stopped`
+  const run = (items: string[], omitted: number, says: string | undefined) => made({ shown: [[RUNNING, { result: work }]] }, (answer) => {
+    answer.host.unconfirmed = { items, omitted }
+    answer.running.items[0].waiting = says
+  })
+  const both = run([first, second], 0, waiting)
+  assert.deepEqual([both.running[0].workers, both.running[0].waiting, both.tasks[0].workers, both.unconfirmed], [[], waiting, [], [first, second]])
+  // Cut off the list, the one the Work names still counts.
+  assert.deepEqual(run([second], 1, waiting).running[0].workers, [])
+  // With no Attempt at work, what the Work waits for is said.
+  assert.equal(run([first, second], 0, 'a free Slot').running[0].waiting, 'a free Slot')
+  const shown = sent(detail({ ...work, waiting }, undefined, [second]))
+  assert.deepEqual(shown.steps.map((step: any) => step.attempts[0].status), ['not confirmed stopped', 'not confirmed stopped'])
+})
+
+test('a task that todo.list says stopped is stalled though its reason is cut in the merged pull requests, and a closed one keeps it no more', () => {
+  const stop = `its last Work ${FAILED} failed`
+  const merged = (number: number, repository = 'example/shop') => ({ repository, number, state: 'merged' })
+  const pulls = [merged(12), merged(13, 'example/other'), merged(14), merged(15)]
+  const rows = [
+    ...['#12, example/other#13, #14 and 1 more are mer…', '#12, example/oth…', '#12, example/other#13, #14 and 1…', '#12, example/other#13, #14 and 1 more are merged'].map((part) => [`${stop}; ${part}`, pulls]),
+    [`${stop}; #12 is merged`, [merged(12), { repository: 'example/shop', number: 3, state: 'closed' }]],
+    // Words of the list, also cut, say that something goes on.
+    [`${stop}; #12 is being tried by ha…`, pulls],
+    [`${stop}; ask the oper…`, pulls],
+  ]
+  const { tasks } = made({ lists: [['shop', { result: { project: 'shop', items: rows.map(([because, own], n) => listItem(`t${n}`, { state: 'in progress', because, pulls: own })) } }]] })
+  assert.deepEqual(tasks.map((task: any) => task.column), ['stalled', 'stalled', 'stalled', 'stalled', 'stalled', 'progress', 'progress'])
+})
+
+test('a Project is whole from todo.list, without a list file, or from a status list that left nothing out', () => {
+  const { tasksWhole } = made({ lists: [['listed', { result: { project: 'listed', items: [] } }]] }, (answer) => {
+    const list = (omitted: number) => ({ items: [], omitted, omittedNotDone: omitted, doneEarlier: 0 })
+    answer.todo.items = [{ project: 'listed', list: list(3) }, { project: 'bare', none: true }, { project: 'all', list: list(0) }, { project: 'cut', list: list(1) }, { project: 'bad', unknown: 'no' }]
+  })
+  assert.deepEqual(tasksWhole, ['listed', 'bare', 'all'])
 })

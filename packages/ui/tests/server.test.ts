@@ -329,6 +329,13 @@ test('the route of a task asks for at most 10 of its Works at a time, the newest
   stand.asked.length = 0
   const last = JSON.parse((await itemOf(port, 'project=shop&item=many&from=20')).body)
   assert.deepEqual([last.works.map((one: any) => one.id), shows().length], [[ID(80), ID(79), ID(78)], 3])
+  // What `status` did not confirm stopped at the read of the view is so in the dialog too.
+  const unstopped = await host(t, listing({
+    status: () => status((answer) => { answer.host.unconfirmed.items = ['implement-0']; answer.todo.items = [{ project: 'shop', list: { items: [], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } }] }),
+    'work.show': (({ work }: { work: string }) => workShow(work, [['implement', 'running', [['running', 'codex/1']]]])) as never,
+  }))
+  const dialog = JSON.parse((await itemOf(await server(t, unstopped.home), 'project=shop&item=many')).body)
+  assert.equal(dialog.works[0].steps[0].attempts[0].status, 'not confirmed stopped')
 })
 
 test('the route of a task answers only GET, only the allowed login and only for a listed item', async (t) => {
@@ -423,6 +430,18 @@ test('a todo.list that never answers, or stops on a later page, leaves that Proj
     const why = from === 0 ? /^todo\.list shop: it was not in within 0\.[23]\d* s$/ : /^todo\.list shop: it was not in within 1 s$/
     assert.ok(view.unknown.some((line) => why.test(line)), view.unknown.join())
   }
+  // Past the time limit no further page is asked for.
+  let asked = 0
+  const slow = open(9)()
+  await read({ ...slow, ask: async (name, params) => {
+    if (name !== 'todo.list') return slow.ask(name, params)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    return { project: (params as { project: string }).project, items: [], next: `n${asked++}`, doneEarlier: 0 }
+  } }, 900)
+  const then = asked
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  // The page that was under way of each of the two lists may still come in.
+  assert.ok(asked <= then + 2, `${then}, then ${asked}`)
   // A page that fails after others does not give the pages so far as the whole list.
   const failing = (): Session => {
     const inner = open(9)()
