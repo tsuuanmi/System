@@ -1,0 +1,75 @@
+/** What is taken from the operator's names file, and what is refused. */
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { readNames } from '../src/names.ts'
+
+function directory(t: TestContext): string {
+  const dir = mkdtempSync(join(tmpdir(), 'system-ui-names-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+test('every field is optional, and a blank email is none', async (t) => {
+  const path = join(directory(t), 'names.json')
+  writeFileSync(path, JSON.stringify({ 'codex/1': {}, 'codex/2': { email: ' ', resets: [{}] }, 'codex/3': { label: ' Spare ' } }))
+  assert.deepEqual(await readNames(path), { result: new Map<string, object>([['codex/1', {}], ['codex/2', { resets: [{}] }], ['codex/3', { label: 'Spare' }]]) })
+})
+
+test('a wrong field is named by the number of its entry, never by what the file holds', async (t) => {
+  const path = join(directory(t), 'names.json')
+  const cases: [unknown, string][] = [
+    [['Secret'], 'it is not an object'],
+    [null, 'it is not an object'],
+    [{ 'codex/1': {}, Secret: 'Secret' }, 'entry 2 is not an object'],
+    [{ Secret: { Secret: 1 } }, 'entry 1 has a field that is not label, email or resets'],
+    [{ Secret: { label: 7 } }, 'entry 1: label is not text'],
+    [{ Secret: { resets: 'Secret' } }, 'entry 1: resets is not a list'],
+    [{ Secret: { resets: ['Secret'] } }, 'entry 1: a reset is not an object'],
+    [{ Secret: { resets: [{ Secret: 1 }] } }, 'entry 1: a reset has a field that is not name or until'],
+    [{ Secret: { resets: [{ name: 7 }] } }, 'entry 1: name of a reset is not text'],
+    // Without a zone the time would depend on the machine that reads it.
+    [{ Secret: { resets: [{ until: '2026-12-25T07:59:00' }] } }, 'entry 1: until of a reset is not a time such as 2026-12-25T07:59:00Z'],
+    [{ Secret: { resets: [{ until: '2026-13-25T07:59:00Z' }] } }, 'entry 1: until of a reset is not a time such as 2026-12-25T07:59:00Z'],
+    [{ Secret: { resets: [{ until: 'Secret' }] } }, 'entry 1: until of a reset is not a time such as 2026-12-25T07:59:00Z'],
+    ...['2026-02-30T07:59:00Z', '2026-04-31T07:59:00Z', '2026-12-25T24:00:00Z', '2027-02-29T07:59:00+07:00'].map((until): [unknown, string] => [{ Secret: { resets: [{ until }] } }, 'entry 1: until of a reset is not a time such as 2026-12-25T07:59:00Z']),
+    ...['', '   ', '\u200b', ' \u3164\u2060 ', '\u2800'].map((label): [unknown, string] => [{ Secret: { label } }, 'entry 1: label shows nothing']),
+    ...['codex/2', ' codex/2 ', 'co\u200bdex/2', '\uff43odex/2'].map((label): [unknown, string] => [{ 'codex/1': { label } }, 'entry 1: label has the form of the ref of another Account']),
+    [{ 'codex/1': { label: 'Night work' }, 'codex/2': { label: ' Night  work\u200b' } }, 'entry 2: label is also that of another entry'],
+    [{ Secret: { label: 'x'.repeat(41) } }, 'entry 1: label is over 40 characters'],
+    [{ Secret: { resets: Array.from({ length: 21 }, () => ({})) } }, 'entry 1: resets are more than 20'],
+  ]
+  for (const [file, failed] of cases) {
+    writeFileSync(path, JSON.stringify(file))
+    assert.deepEqual(await readNames(path), { failed }, JSON.stringify(file))
+  }
+})
+
+test('what is at a limit is taken: 40 characters, 20 resets, its own ref, and 29 February of a leap year', async (t) => {
+  const path = join(directory(t), 'names.json')
+  const resets = Array.from({ length: 20 }, () => ({ until: '2028-02-29T23:59:00Z' }))
+  writeFileSync(path, JSON.stringify({ 'codex/1': { label: '\u{1f319}'.repeat(40), resets }, 'codex/2': { label: 'codex/2' } }))
+  const read = await readNames(path)
+  assert.ok('result' in read, JSON.stringify(read))
+  assert.equal(read.result.get('codex/1')!.resets!.length, 20)
+})
+
+// A pipe that nobody writes to would hold the read for ever.
+test('what is not a file of at most 1 MiB is not read', async (t) => {
+  const dir = directory(t)
+  const at = (name: string) => join(dir, name)
+  execFileSync('mkfifo', [at('pipe')])
+  symlinkSync(at('nowhere'), at('dangling'))
+  writeFileSync(at('large'), `{}${' '.repeat(1024 * 1024)}`)
+  // In a process of its own, which can be ended: an open that waits for a writer would keep this one running.
+  const code = `const { readNames } = await import(process.argv[1]); console.log(JSON.stringify(await readNames(process.argv[2])))`
+  const module = join(import.meta.dirname, '..', 'src', 'names.ts')
+  const piped = execFileSync(process.execPath, ['--input-type=module', '-e', code, module, at('pipe')], { encoding: 'utf8', timeout: 10_000, killSignal: 'SIGKILL' })
+  assert.deepEqual(JSON.parse(piped), { failed: 'it is not a file' })
+  for (const [path, failed] of [[dir, 'it is not a file'], [at('dangling'), 'there is no such file'], [at('large'), 'it is over 1 MiB']] as const) {
+    assert.deepEqual(await readNames(path), { failed }, path)
+  }
+})
