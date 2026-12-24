@@ -15,7 +15,8 @@ is not a Sandbox, and nothing here pushes, merges or publishes.
 | `addWorktree`, `removeWorktree` | A detached, locked worktree at a commit, and its removal with its registration. |
 | `hasWorktree(repository, path, env?, signal?)` | Whether the path is registered as a linked worktree of the repository, its directory present or not. |
 | `inTurn(repository, env, run)` | Does `run` one at a time with the other calls of this process in the same repository, as [below](#calls-that-read-every-registration). |
-| `captureTree(repository, worktree, base, message, env?, signal?)` | Everything in the worktree except ignored files, as one commit on `base`. Commits made inside the worktree are flattened into it, and an unchanged worktree is `base` itself. The worktree's own index is not used. An aborted `signal` fails the capture. |
+| `captureTree(repository, worktree, base, message, env?, signal?)` | Everything in the worktree except ignored files, as one commit on `base`. Commits made inside the worktree are flattened into it, and an unchanged worktree is `base` itself. The worktree's own index is not changed. A file that the worktree's own sparse checkout leaves out is not a deletion; where that cannot be told, the capture fails. What a nested repository or the worktree's own git directory configures is not read, or runs nothing ([what a capture takes](../runtime/README.md#what-a-capture-takes)). An aborted `signal` fails the capture. |
+| `worktreeGitDirectory(common, worktree)` | The git directory that `git worktree add` made for the worktree in the repository's common one, found without running git. A `.git` that names anything else throws. |
 | `createBranch(repository, name, commit)` | Creates the branch at the commit. An existing branch is never moved. |
 
 The worktree operations and `pin` accept an optional `env`, passed to every
@@ -42,4 +43,4 @@ it then has a turn only with calls that name the same path.
 ## Tests
 
 `tests/git.test.ts` runs real git on repositories it creates in a temporary
-directory. Run it alone with `node --test packages/git/tests/git.test.ts`.
+directory. It needs git 2.41 or later, for `git sparse-checkout check-rules`. Run it alone with `node --test packages/git/tests/git.test.ts`.

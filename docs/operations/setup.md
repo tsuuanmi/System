@@ -26,7 +26,8 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
 | `pdftotext` | of Poppler, in Ubuntu's package `poppler-utils`; tried with 0.86.1 | Optional: without it, the [citation check](../../packages/verification/README.md#citation-workers) opens no PDF. |
-| Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change), two of which the Check runs. |
+| Git | 2.31 or later | With an older one the first `system update` works, and a second one to the release `current` names refuses that good release: it says the directory "is not what the commit holds". One to another release already there installs it anew. |
+| Python | 3.8 or later | For the [documentation checks](../governance/bootstrap.md#check-a-change), two of which the Check runs. |
 
 ## Steps
 
@@ -42,8 +43,9 @@ pnpm host check                   # boot the Host's Profile and print its readin
 
 ## Expected result
 
-`pnpm check` ends with `fail 0` in under a minute; its Host tests each start a
-real Host in a temporary home. `pnpm host check` exits 0 and prints:
+`pnpm check` ends with `fail 0` after some minutes
+([measured](recovery-and-releases.md#move-the-host-to-another-machine): 130 s on 8 threads,
+210 s on 4); its Host tests each start a real Host in a temporary home. `pnpm host check` exits 0 and prints:
 
 ```json
 {
@@ -231,6 +233,7 @@ and [Add an Account](#add-an-account).
    [unit table](#install-the-host). Stop submitting Works while doing this. A
    restart interrupts a running Attempt, so do not use it to try the settings.
    Ask for status again: it must report `ready: true` from the installed release.
+   For a minute or longer after its start a Host can answer `not connected`: ask again.
 
 5. **Prove the Check.** Before the first Task, run the repository's Check on the
    commit it would start from: a red Check, a missing tool or secret or a wrong
@@ -332,10 +335,8 @@ and [Add an Account](#add-an-account).
    `Website` is the row's Project name; substitute yours:
 
    ```sh
-   system work submit --workflow brainstorm --project Website --task - <<'YAML'
-   title: Check the Project
-   goal: Suggest one sentence for a welcome page.
-   YAML
+   printf '%s\n' 'title: Check the Project' 'goal: Suggest one sentence for a welcome page.' |
+     system work submit --workflow brainstorm --project Website --task -
    ```
 
    `refused: the Project Nowhere is not a workspace of this Host` means the
@@ -484,7 +485,7 @@ With the sandbox on:
 
 | | A Worker's command | The Check |
 | --- | --- | --- |
-| Writes | The worktree, its temporary directory, `allowWrite`, `commandHome` and, for Claude Code, the objects of the repository's git directory, wherever it is; else not your home or `/etc` | Its checkout, its own empty home and temporary directories, and `writable` |
+| Writes | The worktree, its temporary directory, `allowWrite`, `commandHome` and, for Claude Code, the objects and the files of Git LFS in the repository's git directory, wherever it is; else not your home or `/etc` | Its checkout, its own empty home and temporary directories, and `writable` |
 | Reads | Not the Host home, the Account's login or [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread), nor, with `allowLocalSockets`, `/tmp`. **Codex without `allowLocalSockets` is denied no read (and refuses a `denyRead`): the Host home and the logins stay readable**, so the example sets it for this too. **Most of the disk stays readable** | Not your home, the Host home or any directory in `/` but the system's, except what [is opened again](../../packages/verification/README.md#what-the-containment-enforces) |
 | Network | Claude Code: only `allowedDomains`. Codex: none, so a package that is not in the store cannot be installed | Open, unless `network` is `false` |
 | Sockets of the machine, such as Docker's | Hidden; from Codex only with `allowLocalSockets`, and without it a connection is refused | Hidden, unless `readable` or `writable` opens one |
@@ -752,7 +753,8 @@ typed on a command line or pasted into a chat.
    reads the whole file and replaces it, so one of two writes would be lost. It uses
    the `yaml` package of the [installed release](#install-the-host); set `SYSTEM_HOME`
    for another Host home. A client whose permissions deny `.credentials.yaml`, such as
-   the [Codex profile](#connect-a-coordinator), leaves this step to the operator.
+   the [Codex profile](#connect-a-coordinator), leaves this step to the operator. Copy
+   it without the list's indentation, or the shell waits for its `EOF`.
 
    ```sh
    node - ~/muse2-login.txt MUSE_WEBSITE_COOKIES_2 <<'EOF'
@@ -969,23 +971,35 @@ existing Host's store to this machine, follow
    the repository to follow. It clones `origin` into the Host home, installs the
    release of `origin/main` there and writes the launcher, `bin/system`.
 2. **Put the launcher on `PATH`.** `system` is then the installed command line
-   from any directory, and `system mcp` the installed MCP server.
+   from any directory, and `system mcp` the installed MCP server. The block links it
+   in `~/.local/bin`; where `command -v system` then finds nothing, add that
+   directory to the `PATH` of your shell's profile.
 3. **Write the unit** in a shell whose `PATH` finds `claude`, `git` and Node 24:
    the unit keeps that `PATH`, and a Worker's commands and the Check run with it.
    Reload systemd, enable and start the unit, and let it run without a login.
-4. **Look.** `root` in the Host's status is the release it runs from.
+4. **Look.** The Host can take a minute or longer until it answers; before that a call says
+   `not connected`. The block asks for a minute; when it ends without an answer, ask
+   again with `system host status`. `root` in its status is the release it runs from.
 5. **[Connect a Coordinator](#connect-a-coordinator)**, so that a session of any
    repository can use the Host.
 
+The block stops at the first command that fails:
+
 ```sh
-pnpm --silent host update
-ln -sf ~/.system/bin/system ~/.local/bin/system
-mkdir -p ~/.config/systemd/user
-system unit > ~/.config/systemd/user/system-host.service
-systemctl --user daemon-reload
-systemctl --user enable --now system-host    # `restart` when a unit of that name already runs
-loginctl enable-linger "$USER"
-system host status
+(
+  set -e
+  system=${SYSTEM_HOME:-~/.system}/bin/system
+  unit=~/.config/systemd/user/system-host.service
+  pnpm --silent host update
+  mkdir -p ~/.local/bin ~/.config/systemd/user
+  ln -sf "$system" ~/.local/bin/system
+  "$system" unit > "$unit.new"
+  mv "$unit.new" "$unit"
+  systemctl --user daemon-reload
+  systemctl --user enable --now system-host    # `restart` when a unit of that name already runs
+  loginctl enable-linger "$USER"    # when refused, the Host runs already: run this line with `sudo`, then step 4
+  timeout 60 sh -c 'until "$0" host status; do sleep 2; done' "$system"
+)
 journalctl --user -u system-host
 ```
 
@@ -1402,9 +1416,20 @@ An update leaves `bin/system` with the launcher text of the release `current` na
 Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
 ```sh
-system update                  # to the head of origin/main
-system update --to <commit>    # to that commit: an earlier release, or one that is not on main yet
+# Once no Work runs, to the head of origin/main; a backup that fails starts no update:
+system backup --to ~/.system-backups/before-update && system update
+# Instead, to <commit>, one that is not on main yet:
+#   system backup --to ~/.system-backups/before-update && system update --to <commit>
+# With --to <branch> it is the head of that branch on origin.
+# Back to <commit>, an earlier release, without a backup:
+#   system update --to <commit>
 ```
+
+Submit nothing between the backup and the update, and see that no Schedule is due:
+that backup is the only way back when the new release writes a record that the
+older one [cannot read](#what-closes-the-way-back), and it holds nothing that came after it.
+In a directory of its own it is not among the backups that a [daily one](#back-up-every-day)
+prunes. Make none when you go back to an earlier release: enough of them would remove it.
 
 An update never changes the release that is serving until the new one has shown
 it boots:
@@ -1436,6 +1461,30 @@ without a new install. An update switches code only. It never reads or rewrites
 the store, so going back to a release that cannot read what a newer one wrote is
 not made safe by it ([Recovery and releases](recovery-and-releases.md)).
 
+| Case | What the update does |
+| --- | --- |
+| No Host serves the home | Switches `current` and restarts nothing. |
+| The Host of the home is not the unit `system-host` (started by hand, or from a checkout) | Switches `current`, restarts nothing and says so: whoever started that Host restarts it. |
+| A Work is unfinished | Waits, without a limit; there is no force. Interrupting the update is safe, and running it again finishes it. |
+| systemd cannot be asked which process the unit runs (a shell without `XDG_RUNTIME_DIR`, such as one started by `cron` or `sudo -u`) | Exits 1 before it switches, with what `systemctl` said. Run the update from a login session of the user. |
+| A Host listens on the home and does not answer | Asks again; after three unanswered asks in a row it exits 1 before it switches. Run the update again once the Host answers or is stopped. |
+| Another update is running | Exits 3. |
+
+The [host package](../../packages/host/README.md#the-host-home) owns the layout
+of the install and the exit statuses.
+
+**Machines that run Checks.** An update does not move the checkout of System on a
+machine under `machines` of the [`checks` row](../../packages/verification/README.md#checks-on-other-machines).
+After each update, and after going back, move each to the release the Host now runs;
+until then its Checks go on with the old code, or on the Host's machine when the two
+no longer understand each other. `<node directory>` holds that machine's `node` and `corepack`:
+
+```sh
+ssh <ssh> 'cd <checkout> && git fetch --quiet origin && git checkout --quiet --detach <commit> && PATH=<node directory>:$PATH corepack pnpm install --frozen-lockfile'
+```
+
+### What closes the way back
+
 A release whose `packages/work/src/record.ts` names `storedRecordSchema` reads a
 Work record that holds a field it does not know, and writes the field back with
 the record. From such a release on, a field that a newer release added to a Work
@@ -1443,19 +1492,28 @@ record does not close the way back to it; a release without that name refuses th
 record. A field added later must be safe to ignore; what an older release may not
 ignore is a new event type. The way back stays closed by an event type or a value
 of a known field that the older release does not know, by a record that lacks a
-field it requires, and by an Artifact record with a field it does not know. The
-rest of this section says what else closes it.
+field it requires, and by an Artifact record with a field it does not know. What
+follows says what else closes it.
 
 A store with a
 `research` Work of version 8 or later, finished or unfinished, cannot be opened by an older
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,
-`codex`, the website rows and `schedule`) reject unknown config keys: a row that rejects its config does not mount,
+`codex`, the website rows, `checks`, `machines`, `research` and `schedule`) reject unknown config keys: a row that rejects its config does not mount,
 nor does a row that needs it. With such a key left in place, the older release
 fails the boot trial and the update exits before switching; if the key were added
 before an update that failed after switching, the automatic rollback would put
 `current` back on a release that cannot mount those rows.
+
+Two settings close it without an unknown key:
+
+- **`disabled: true` on the `schedule` row**, for a release without commit `bad4929`: it
+  passes the boot trial and then stops at its start. Before going back, take that
+  line out and write `config: { schedules: [] }` in the row, with the list kept in a
+  comment: that also fires nothing.
+- **`sandbox: true` together with `machines` on the `checks` row**, for a release
+  without commit `e2edf62`: it refuses the row, so the boot trial fails. Take out one of the two.
 
 A store in which a Work ended or continued after a `too-long`
 [refusal](../../packages/work/README.md#routing), or in which a `lost` Attempt
@@ -1468,36 +1526,55 @@ with the path `unavailable`, `change` or `reason` of an event. The boot trial do
 it uses an empty store.
 
 The same holds for a store with a Work that [another machine submitted](#submit-from-another-device),
-ended or not, and a release without that mode: the path of the event is then
-`submittedFrom`. Taking the name out of the settings does not change the record. A store
-without such a Work opens there, and a `machines` row left in the settings only prints
-`patch: entry "machines" not found`. Both were tried on 2026-12-23 with the release
-before the mode.
+ended or not, and a release whose `record.ts` names neither `submittedFrom` nor
+`storedRecordSchema`: the path of the event is then `submittedFrom`. A release that names
+only `storedRecordSchema` reads the field and keeps it. Taking the name out of the settings
+does not change the record. A store without such a Work is not refused for this, and a
+`machines` row left in the settings of a release without that mode only prints
+`patch: entry "machines" not found`. The refusal and that line were tried on 2026-12-23
+with a release that names neither.
 
 - When the update restarts the unit `system-host`, the older release does not
   answer `ready`, so the update goes back to the release the Host ran before and
-  exits 1. Stay on that release or a newer one;
+  exits 1. Stay on that release or a newer one, or [go back with a backup](#go-back-with-a-backup);
   `journalctl --user -u system-host` has the message.
 - When the update restarts nothing, it switches `current`, and the failure shows
   at the next start of the Host. Run `system update --to <commit>` with the commit
   it left, which the update printed as `previous`, and start the Host again.
 
 Nothing converts the store for the older release: go back no further than a
-release that reads what the store holds. After `research.clean` removed texts, a release
-without that operation still runs, but it cannot make a backup: it takes a removed text
-for a missing one ([artifacts](../../packages/artifacts/README.md)).
+release that reads what the store holds, or go back with a backup.
 
-| Case | What the update does |
-| --- | --- |
-| No Host serves the home | Switches `current` and restarts nothing. |
-| The Host of the home is not the unit `system-host` (started by hand, or from a checkout) | Switches `current`, restarts nothing and says so: whoever started that Host restarts it. |
-| A Work is unfinished | Waits, without a limit; there is no force. Interrupting the update is safe, and running it again finishes it. |
-| systemd cannot be asked which process the unit runs (a shell without `XDG_RUNTIME_DIR`, such as one started by `cron` or `sudo -u`) | Exits 1 before it switches, with what `systemctl` said. Run the update from a login session of the user. |
-| A Host listens on the home and does not answer | Asks again; after three unanswered asks in a row it exits 1 before it switches. Run the update again once the Host answers or is stopped. |
-| Another update is running | Exits 3. |
+After `research.clean` removed texts, a release without that operation still runs, but it
+cannot make a backup: it takes a removed text for a missing one
+([artifacts](../../packages/artifacts/README.md)). Every backup made before stays good, the
+one before the update too, and a restore of one made before the cleaning brings the texts
+back. While that release serves, and for the backup before the next update, make it from
+a checkout of the newer release: `pnpm --silent host backup --to <directory>`.
 
-The [host package](../../packages/host/README.md#the-host-home) owns the layout
-of the install and the exit statuses.
+### Go back with a backup
+
+Only when the older release, `<commit>` below, does not come up because it cannot read the
+store, whether you went back to it or a failed update did so by itself. The Host's log says so
+(`journalctl --user -u system-host`); a release that reads the store needs no restore.
+This gives up every Work and setting that came after a backup that the older release made
+or reads. Submit nothing until the last step is done. The steps of a restore are those of
+[Back up and restore](recovery-and-releases.md#back-up-and-restore):
+
+1. Stop the Host and the backup timer, as in step 1 of a restore.
+2. Run `system update --to <commit>`: with no Host serving, it only switches `current`.
+3. Move the store aside and copy the backup, with the block in step 2 of a restore. For the
+   backup made before an update, `<time>` there is `before-update/<time>`. The logins stay in
+   the home, so there is nothing to sign in to.
+4. The settings are now those of the backup, with the Schedules it held. Set these aside in
+   `cordis.patch.yml` before the start, as in
+   [step 3 of a move](recovery-and-releases.md#move-the-host-to-another-machine): one whose
+   time has passed would fire at the start.
+5. Read step 4 of a restore, on what happened outside after the backup, then start and look
+   as in its step 5.
+6. In this order: move the [machines that run Checks](#update-and-go-back) to this release,
+   connect the `system` MCP server again in each open session (`/mcp` in Claude Code), put
+   the Schedules back, and submit again.
 
 ## Back up every day
 
@@ -1568,6 +1645,8 @@ repository. Run in the Host home (`~/.system` by default; use your configured
 Host home instead when different):
 
 ```sh
+(
+set -e
 cd ~/.system
 git init
 cat > .gitignore <<'EOF'
@@ -1584,9 +1663,14 @@ cat > .gitignore <<'EOF'
 /schedules/
 __pycache__/
 EOF
-git add .gitignore cordis.patch.yml projects/
+for f in .gitignore cordis.patch.yml reports.yml projects; do
+  if [ -e "$f" ]; then git add "$f"; fi
+done
+git config user.name >/dev/null || git config user.name "$(id -un)"
+git config user.email >/dev/null || git config user.email "$(id -un)@localhost"
 git diff --cached
 git commit -m "Track Host settings and Project files"
+)
 ```
 
 Keep `cordis.patch.yml`, `reports.yml` when there is one, and `projects/`, including the Questions under each
@@ -1616,9 +1700,9 @@ uses in this repository and the one plugin to install.
 | The boot stops on `cordis.patch.yml` | Your settings in the Host home cannot be applied. The message names the file; fix or remove it. |
 | After a run with `sandbox: true`, a new login shell has lost its `PATH` (an older `tmux`, no `claude`) | The CLI's sandbox leaves an empty file in the home for each path it protects and that did not exist, among them `~/.bash_profile`, and bash then skips `~/.profile`. Seen with bubblewrap 0.4.0. Delete the empty `~/.bash_profile`; the other empty files (`~/.zshrc`, `~/.npmrc`, `~/.netrc` and the like) do no harm and can go too. |
 | The Host does not start, a Check is not run or a step of a case fails, with "no process namespace can be made"; with `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
-| `not connected` from the command line or an MCP tool | No Host is serving this home. Start the service or `pnpm host serve`; do not submit a new Work to recover an old one. |
+| `not connected` from the command line or an MCP tool | No Host is serving this home, or one is still starting, which can take a minute or longer. Run `systemctl --user is-active system-host`: when it prints `active` or `activating`, start nothing and ask again; `journalctl --user -u system-host` says why when no answer comes. Otherwise start the service, or `pnpm host serve` where no unit runs the Host; do not submit a new Work to recover an old one. |
 | `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
-| `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before. `journalctl --user -u system-host` has the reason. |
+| `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before; when the release was installed already, `current` stays on it. `journalctl --user -u system-host` has the reason. |
 | `system update` exits 1 with "the launcher bin/system could not be written" | The update did switch: `current` names the new release. Fix what the message names under `bin/` in the Host home and run the update again to write the launcher. |
 | `system update` exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, so the update cannot tell whether the unit runs the Host. Nothing was switched. Run it from a login session of the user, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)`. |
 | `system`: "No such file or directory" under `current` | No install yet, or `current` was removed. Run the first update from a checkout: `pnpm --silent host update`. |

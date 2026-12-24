@@ -283,11 +283,13 @@ Coordinator, for its subject alone.
 ## Record an operator's answer
 
 A Coordinator writes an operator's answer down when it is given, with the time (date,
-time and zone) and the operator's words as they were said.
+time and zone) and the operator's words as they were said. A merge approved on the
+dashboard is recorded by the command instead, without the operator's words.
 
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
 | A merge, also of a batch approved at once | A signed comment on each pull request the answer covers: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit of that pull request |
+| A merge approved on the dashboard, whose button is not there yet | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes after the merge. It starts `**Dashboard (approve command)**`, says "approved on the dashboard" with the time in UTC, and holds no login, name or words of the operator | The head commit of that pull request |
 | A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged. This line does not replace the comment on each pull request |
 | A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
 | Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
@@ -295,7 +297,9 @@ time and zone) and the operator's words as they were said.
 The files are a [project's notes](coordinator-notes.md), and each project has
 its own. A pull request may be public: quote in the comment only
 what answers the question and may be published. Rely only on a comment posted from
-the account the Coordinator posts with.
+the account the Coordinator posts with; the command posts with the account of `gh` on
+the Host's machine. When the command says that it merged and the comment failed, the
+merge stands without its record.
 
 A recorded answer holds for the next Coordinator for exactly its subject and no
 wider: a merge answer for that pull request at that head, a release answer for that
@@ -359,10 +363,12 @@ reported; and under Check the Verdict, commit and minutes. Details holds the res
 folded: the other fields of the Task, the Worker's evidence for each criterion, and the
 record of the Work with the Check's command and output hashes, the Workflow, tier,
 base commit, and each Attempt's Worker and usage. A part with nothing in it is left out.
-A repair comment has the same order, with its Task's title first.
+A repair comment has the same order, with its Task's title first. Each Task field outside the
+table, and the Worker's summary, stands under a smaller heading of its own.
 
 Worker statements are inert fenced text: mentions, issue references and markup
-cannot act on GitHub. A Task field that could reach past its place is fenced too.
+cannot act on GitHub. A Task field that could reach past its place, or that holds a
+heading of its own, is fenced too.
 Only Worker statements have paths mapped to repository
 paths or redacted for other absolute paths; a path under the home or the temporary
 directory is redacted wherever it stands, and so is one in the title. Memory is excluded:
@@ -394,6 +400,11 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
    ready and squash-merges it. A yes does not lift the hold of a noted correction;
    the merge rule says when that hold ends. The Host never merges, deletes a remote branch,
    or edits or closes a pull request.
+
+   The operator's approval can also be carried out without a Coordinator, by the
+   [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved), for
+   which the dashboard has no button yet. A Coordinator does not run it: it merges
+   as above.
 
 A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft

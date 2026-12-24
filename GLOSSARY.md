@@ -6,7 +6,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | --- | --- |
 | Intent | The goal and reason for delegating it, including the desired outcome and relevant limits. |
 | Outcome | The state the operator wants. A successful run can support it without proving it. |
-| Accepted outcome | A Work whose pull request a Coordinator merged into the integration branch. For a Work that has no pull request, acceptance stays unknown until someone records that its result was used. |
+| Accepted outcome | A Work whose pull request was merged into the integration branch, by a Coordinator or on the Operator's Approval. For a Work that has no pull request, acceptance stays unknown until someone records that its result was used. |
 | Task | The unit of work: the request a Work carries, pinned when it is submitted. It states a goal and its Acceptance criteria, in the form its Workflow asks for. A plan that was not submitted is not a Task. |
 | Acceptance criterion | One requirement of a Task, under an ID that stays the same. A Worker reports each as met, unmet or blocked, with its evidence. That report is the Worker's statement, not a Verdict. |
 | Repair | A Task that names an earlier Work and continues from its result, to fix what a review or a run found. |
@@ -17,7 +17,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Project | An approved workspace under a name, with its Check and its Memory. |
 | Memory | Facts about a Project on one Host that stay true and do not belong in its repository, such as where a tool is on that machine; the Host gives them to every Worker. What is true of the repository is written in the repository. |
 | Work | One durable run of a Task. A retry can create another Attempt without replacing the Work. |
-| Pull request | The record of a Work that changed a repository: where its Task and its evidence are read, where it is reviewed, and what a Coordinator merges. A Work that changes no repository has none. |
+| Pull request | The record of a Work that changed a repository: where its Task and its evidence are read, where it is reviewed, and what is merged, by a Coordinator or on the Operator's Approval. A Work that changes no repository has none. |
 | Research | Asking sources for a decision. `research` asks outside sources opened on the web; `investigate` asks the project's own repository at a pinned commit. Both return a text with evidence and Findings. |
 | Line of research | Research on one proposed direction that goes on and changes with its findings and the Operator's steering, until it ends in a result that can be put to use or in a stated reason to stop. A Coordinator carries it from one Work to the next. |
 | Topic | A set of Questions that serve one decision or watch one thing a Project depends on. |
@@ -42,7 +42,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Host | The System service responsible for durable Work, policy and evidence. Distinct from the machine it runs on. |
 | Worker | An eligible executor; it may use an account, model, deterministic tool or runtime. |
 | Runtime | The tool that executes an Attempt, such as a coding-agent CLI or a browser session. |
-| Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It is observed at a time and goes stale. |
+| Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets, and, where it says, which free resets of them are left. It is observed at a time and goes stale. |
 | Provider | Who answers a Worker's steps, such as Google, OpenAI or DeepSeek: the part of the Worker's ref before the slash, as in `gemini-website/2`. Steps of one Work that ask for the same capability are answered by different Providers; a pool's [lanes](packages/work/README.md#lanes) prefer that. |
 | Lane | One of the parallel members of a Workflow's pool, such as one report of a `research` with its citation note. Any able Account takes it, and no two lanes of a pool have the same Account. |
 | Headroom | How much of an Account's quota System may still use: what the fullest window of its Quota reading leaves below the Account's quota ceiling. A step goes to the Account whose login runs the fewest Attempts, and among those first to one whose week is about to reset, then to the one with the most ([routing](packages/work/README.md#routing)). |
