@@ -44,8 +44,9 @@ export function choose(works: readonly Work[], artifacts: readonly ArtifactRecor
       const rule = work && letsGo(work, artifact.kind, artifact.id, attempt, handledAt(work.view.id), limits)
       return rule && now - Date.parse(rule.from) >= rule.days * DAY_MS ? rule : undefined
     })
-    const first = rules[0]
-    if (first === undefined || rules.includes(undefined)) return []
-    return [{ rule: first.rule, days: first.days, artifact, works: [...new Set(artifact.occurrences.map(({ work }) => work!))] }]
+    if (rules.length === 0 || rules.includes(undefined)) return []
+    // The one that kept it longest.
+    const { rule, days } = rules.map((one) => one!).toSorted((a, b) => Date.parse(b.from) + b.days * DAY_MS - Date.parse(a.from) - a.days * DAY_MS)[0]!
+    return [{ rule, days, artifact, works: [...new Set(artifact.occurrences.map(({ work }) => work!))] }]
   })
 }

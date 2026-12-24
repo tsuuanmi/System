@@ -23,8 +23,8 @@ content-addressed already, and one record per Artifact goes to the storage domai
 - **Removal.** `remove` deletes the bytes for good and keeps the record; reading it is
   then an error that says when and by which rule. Bytes that another kept Artifact has
   stay, an Artifact produced again since it was chosen stays too, and the same text put
-  again is back. A removal that failed or was stopped stays in `list()`, so the next one
-  ends it. DSH's store has no removal, so the two files
+  again is back. A removal that failed or was stopped stays in `list()`, and the next call
+  of `remove` ends it, whatever that call names. A text that cannot be deleted holds up no other. DSH's store has no removal, so the two files
   it keeps of a text are deleted directly. The marks are in a storage domain of their
   own, `system_artifacts_removed`, which an earlier release does not read: there a
   removed text counts as missing, so that release cannot make a backup.

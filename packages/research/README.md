@@ -85,9 +85,12 @@ Everything else is kept: Tasks, final results, reviews, the reports of code Atte
 output of Checks, and every record. A result that was never marked keeps its reports.
 
 - A Work that runs or is being published lets nothing go, and neither does one whose
-  pull request is open or cannot be read; `waiting` counts the latter.
+  pull request is open or cannot be read, a repair included; `waiting` counts the latter.
 - The choice is made again after the git host has answered, so what was marked, started or
-  produced meanwhile counts. A removal that broke off is ended by the next one.
+  produced meanwhile counts. A removal that broke off is ended by the next one,
+  also when its text is no longer chosen.
+- A removal goes in parts of 200, and other writes take their turn between two of them. After
+  15 seconds no further part begins: call again while the answer has `left`.
 - A text that several Works share goes only when each of them lets it go.
 - `research.cleanable` only says what would go. `research.clean` does the same until it
   is given `delete: true`, and refuses that until the operator sets `delete: true` here.

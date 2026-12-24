@@ -35,6 +35,8 @@ const EVIDENCE = /^[*_`]*Evidence[*_`]*:[*_`]*\s*[*_`]*(partly found|not found|f
 /** What the Host writes in place of a statement or a quotation that no check found, as an item of a list or alone. */
 const LEFT_OUT = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?Left out: a (?:statement|passage|quotation)\b/
 
+/** A line drawn across the text. */
+const RULE = /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/
 /** The start of an item of a list. */
 const ITEM = /^(?:[-*+]|\d+[.)])\s+/
 const ITEMS = new RegExp(ITEM.source, 'm')
@@ -121,7 +123,7 @@ const level = (line: string) => /^#*/.exec(line)![0].length
  */
 function findingsOf(lines: string[]): string[] {
   const parts: string[][] = [[]]
-  for (const line of withoutLeads(lines)) {
+  for (const line of withoutLeads(lines.filter((line) => !RULE.test(line)))) {
     if (isHeading(line)) parts.push([line])
     else parts.at(-1)!.push(line)
   }

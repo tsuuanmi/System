@@ -85,7 +85,8 @@ export interface Artifacts {
   /**
    * Remove the bytes of these Artifacts, given as they were chosen, for good and say how many bytes that freed. Each
    * record stays, marked with the rule. Bytes that a kept Artifact also has stay, and so does an Artifact that was
-   * produced again since it was chosen. After a failure or a stop the same call goes on where the removal ended.
+   * produced again since it was chosen. A text that cannot be deleted holds up no other: the first failure is thrown at
+   * the end. Any call also ends the removals that a failure or a stop broke off, each under its own rule.
    */
   remove(chosen: readonly ArtifactRecord[], rule: string): Promise<number>
   /**
@@ -160,17 +161,20 @@ export async function apply(ctx: Context): Promise<void> {
   const take = async (chosen: readonly ArtifactRecord[], rule: string): Promise<number> => {
     await Promise.allSettled(puts)
     const at = new Date().toISOString()
-    const taken = new Map(chosen.flatMap(({ id, occurrences }) => {
+    const begun = [...removed.entries()].flatMap(([id, { unfinished }]) => (unfinished ? [[id, table.get(id)!] as const] : []))
+    const taken = new Map([...begun, ...chosen.flatMap(({ id, occurrences }) => {
       const now = table.get(id)
       const mark = removed.get(id)
       return !now || (mark && !mark.unfinished) || now.occurrences.length !== occurrences.length ? [] : [[id, now] as const]
-    }))
+    })])
     const kept = new Set([...table.entries()].flatMap(([id, { content }]) => (taken.has(id) || removed.get(id) ? [] : content)))
+    const mark = (id: string): Removal => { const { unfinished: _unfinished, ...known } = removed.get(id) ?? { id, at, rule }; return known }
     let freed = 0
-    for (const [content, all] of Map.groupBy(taken.values(), (one) => one.content)) {
+    const failures: unknown[] = []
+    const removeText = async (content: string, all: readonly ArtifactRecord[]) => {
       if (!kept.has(content)) {
         // Marked first: a stop in between never leaves a record that says its bytes are there when they are not.
-        for (const { id } of all) await removed.put(id, { id, at, rule, unfinished: true })
+        for (const { id } of all) await removed.put(id, { ...mark(id), unfinished: true })
         // DSH's store has no removal: it keeps an object and, hard-linked to it, the file under its display name.
         const hex = content.slice('sha256:'.length)
         const path = attachments.fileHostPath(ref(all[0]!))
@@ -179,8 +183,10 @@ export async function apply(ctx: Context): Promise<void> {
         await rm(join(dirname(path), '..', '..', '..', 'file-objects', hex.slice(0, 2), hex), { force: true })
         freed += all[0]!.bytes
       }
-      for (const { id } of all) await removed.put(id, { id, at, rule })
+      for (const { id } of all) await removed.put(id, mark(id))
     }
+    for (const [content, all] of Map.groupBy(taken.values(), (one) => one.content)) await removeText(content, all).catch((error: unknown) => failures.push(error))
+    if (failures.length > 0) throw failures[0]
     return freed
   }
 

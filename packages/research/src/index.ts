@@ -6,7 +6,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { ApiError, operations, type Params, type Result } from '@system/api'
-import { recordedPullRequestStates } from '@system/work'
+import { recordedPullRequestStates, type Facts } from '@system/work'
 import { z } from 'zod'
 import { choose, endedAt, type Chosen } from './clean.ts'
 import { findingsTable, insightsTable, listFindings, listInsights, pendingTable, planned, store as storeEntries } from './findings.ts'
@@ -42,6 +42,11 @@ const domainSpec = defineDomain({
     pending: pendingTable,
   },
 })
+
+/** How many Artifacts are removed at a time: nothing can store a text or write a mark meanwhile. */
+const PART = 200
+/** After this long no further part begins, so that the answer comes before a client stops waiting for it (30 s). */
+const PARTS_MS = 15_000
 
 export interface ResearchService {
   list(params: Params<'research.list'>): Promise<Result<'research.list'>>
@@ -140,27 +145,45 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     }),
     async clean({ delete: remove, limit }) {
       if (remove && !config.delete) throw new ApiError('refused', 'this Host may not remove anything: the operator sets delete: true on the row research first')
+      const began = Date.now()
+      const answer = ({ views, waiting }: { views: Map<string, Facts['works'][number]>; waiting: number }, all: readonly Chosen[], left: number): Result<'research.clean'> => ({
+        allowed: config.delete, removed: remove, rules: counted(all, (id) => endedAt(views.get(id)!)!), waiting, ...(left > 0 ? { left } : {}),
+      })
       const pick = () => {
         const { works } = work.facts()
         const views = new Map(works.map((one) => [one.view.id, one]))
         const chosen = choose(works, artifacts.list(), (id) => marks.get(id)?.at, config.keepDays, Date.now())
-        const published = [...new Set(chosen.flatMap((one) => one.works))].map((id) => views.get(id)!.view).filter(({ publication }) => publication?.number !== undefined)
+        // The pull request of each Work, which for a repair can stand only on the Work that opened it.
+        const published = new Map([...new Set(chosen.flatMap((one) => one.works))].flatMap((id) => {
+          const own = views.get(id)!.view
+          const holder = own.publication?.number === undefined ? views.get(own.publication?.owner ?? '')?.view : own
+          return holder?.publication?.number === undefined ? [] : [[id, holder] as const]
+        }))
         return { views, chosen, published }
       }
       // The git host is asked only about the Works something would be removed of.
-      const states = await recordedPullRequestStates(pick().published.filter(({ publication }) => publication!.repository !== undefined))
-      return inTurn(async () => {
-        // Chosen again: a mark, a Work or its publication may have changed while the git host was asked.
+      const states = await recordedPullRequestStates([...new Set(pick().published.values())].filter(({ publication }) => publication!.repository !== undefined))
+      const free = () => {
         const { views, chosen, published } = pick()
-        const waiting = new Set(published.filter(({ id }) => !['closed', 'merged'].includes(states.get(id)?.state ?? 'unknown')).map(({ id }) => id))
-        const free = chosen.filter((one) => !one.works.some((id) => waiting.has(id)))
-        const now = remove ? free.slice(0, limit) : free
-        if (remove) for (const [rule, all] of Map.groupBy(now, ({ rule, days }) => `${rule}, kept ${days} days`)) await artifacts.remove(all.map(({ artifact }) => artifact), rule)
-        return {
-          allowed: config.delete, removed: remove, rules: counted(now, (id) => endedAt(views.get(id)!)!), waiting: waiting.size,
-          ...(free.length > now.length ? { left: free.length - now.length } : {}),
-        }
-      })
+        const waiting = new Set([...published].flatMap(([id, holder]) => (['closed', 'merged'].includes(states.get(holder.id)?.state ?? 'unknown') ? [] : id)))
+        return { views, waiting: waiting.size, free: chosen.filter((one) => !one.works.some((id) => waiting.has(id))) }
+      }
+      if (!remove) {
+        const now = free()
+        return answer(now, now.free, 0)
+      }
+      const done: Chosen[] = []
+      for (;;) {
+        const now = await inTurn(async () => {
+          // Chosen again for each part: a mark, a Work or its publication may have changed meanwhile.
+          const now = free()
+          const part = now.free.slice(0, Math.min(PART, limit - done.length))
+          for (const [rule, all] of Map.groupBy(part, ({ rule, days }) => `${rule}, kept ${days} days`)) await artifacts.remove(all.map(({ artifact }) => artifact), rule)
+          done.push(...part)
+          return { ...now, left: now.free.length - part.length }
+        })
+        if (now.left === 0 || done.length >= limit || Date.now() - began >= PARTS_MS) return answer(now, done, now.left)
+      }
     },
   } satisfies ResearchService)
 }

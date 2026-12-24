@@ -124,14 +124,24 @@ test('a removal that fails is named again and ended by the next one, and an Arti
   const [stuck, next, again] = [await artifacts.putText({ kind: 'worker-log', text: 'stuck' }), await artifacts.putText({ kind: 'worker-log', text: 'next' }), await artifacts.putText({ kind: 'worker-log', text: 'again', work: 'w-1' })]
   const files = (one: ArtifactRecord) => readdirSync(join(home, 'attachments', 'v1'), { recursive: true }).filter((name) => String(name).includes(one.content.slice('sha256:'.length))).length
   const { fileHostPath } = ctx.attachments
-  ctx.attachments.fileHostPath = () => undefined
+  ctx.attachments.fileHostPath = (ref) => (ref.attachmentId === stuck.content ? undefined : fileHostPath.call(ctx.attachments, ref))
   await assert.rejects(artifacts.remove([stuck, next], 'too old'), /cannot remove them/)
   ctx.attachments.fileHostPath = fileHostPath
   assert.ok(files(stuck) > 0)
-  assert.deepEqual([stuck, next].map(({ id }) => artifacts.list().some((one) => one.id === id)), [true, true])
-  assert.equal(await artifacts.remove([stuck, next], 'too old'), 9)
+  assert.deepEqual([stuck, next].map(({ id }) => artifacts.list().some((one) => one.id === id)), [true, false], 'one that cannot go holds up no other')
+  assert.equal(await artifacts.remove([], 'another rule'), 5, 'also when it is not chosen again')
+  assert.equal(artifacts.removed(stuck.id)?.rule, 'too old')
   assert.deepEqual([files(stuck), files(next), artifacts.list().some(({ id }) => id === stuck.id), artifacts.removed(stuck.id)?.unfinished], [0, 0, false, undefined])
-  await artifacts.putText({ kind: 'worker-log', text: 'again', work: 'w-2' })
-  assert.equal(await artifacts.remove([again], 'too old'), 0)
+  // The second put has stored its bytes and not yet its record when the removal is asked for.
+  const { saveFile } = ctx.attachments
+  const [saved, record] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  ctx.attachments.saveFile = async (input) => { const ref = await saveFile.call(ctx.attachments, input); saved.resolve(); await record.promise; return ref }
+  const putting = artifacts.putText({ kind: 'worker-log', text: 'again', work: 'w-2' })
+  await saved.promise
+  ctx.attachments.saveFile = saveFile
+  const removal = artifacts.remove([again], 'too old')
+  setTimeout(record.resolve, 50)
+  await putting
+  assert.equal(await removal, 0)
   assert.equal((await artifacts.readText(again.id))?.text, 'again')
 })

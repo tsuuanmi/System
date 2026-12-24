@@ -649,7 +649,7 @@ export const operations = {
     read: false,
     params: z.object({
       delete: z.boolean().default(false).describe('true to remove for good what the answer names; only when the operator asked for it.'),
-      limit: z.number().int().min(1).max(5000).default(1000).describe('The most Artifacts to remove in one call.'),
+      limit: z.number().int().min(1).max(5000).default(1000).describe('The most Artifacts to remove in one call. A call also stops after about 15 seconds: call again while the answer has left.'),
     }).strict(),
     result: cleaning,
   }),
