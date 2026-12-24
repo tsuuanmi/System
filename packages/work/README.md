@@ -248,12 +248,14 @@ are ignored. The Codex adapter omits values under `oauth_provenance` (public
 constants shared by logins) and `last_refresh` (a time), at any depth; it returns
 every other string of at least 20 characters, including identifiers and unknown
 fields ([runtime](../runtime/README.md#the-codex-row)). The Host looks for exact
-values in the candidate's added lines against the pinned base (the pinned pull request head for a repair), reading every file as
-text and the whole diff regardless of size, and in its commit messages. Removed
-lines alone do not refuse publication. It also checks
+values in every commit the push would send: each commit of the candidate's history that the destination does not
+hold, its added lines and its message, reading every file as text and the whole of each patch regardless of size. Of a
+merge, the added lines are those that no parent has. The destination holds what its branches and tags reach at the
+push URL when publication starts; a tip the repository lacks is fetched without moving or removing a ref, and a commit the
+destination holds is not read again. The push sends no tag. Removed lines alone do not refuse publication. It also checks
 the title, each requirement as submitted and both forms of the body or repair comment before rendering, and the
 forms of a review comment before rendering or posting. It guesses at no other secret.
-An unreadable diff or commit message refuses publication. A matching value refuses
+An unreadable list of what the destination holds, diff or commit message refuses publication. A matching value refuses
 the whole publication: nothing is pushed, created or posted, and no value is masked.
 The existing `failed` outcome names the location and the Worker's `ref`, asks for the
 credential to be replaced, and includes none of its value. The Work keeps its status

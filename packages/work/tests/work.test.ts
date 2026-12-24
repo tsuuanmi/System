@@ -17,7 +17,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, everyWork, operations, workView, type Input, type WorkView } from '@system/api'
 import { canonicalJson } from '@system/artifacts'
-import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
+import { addWorktree, captureTree, git, removeWorktree, resolve, snapshot, type GitTree } from '@system/git'
 import { citationWorkers } from '../../verification/src/index.ts'
 import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundComment } from '../src/publish.ts'
 import { fold, type WorkEvent, type WorkRecord } from '../src/record.ts'
@@ -2579,6 +2579,60 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(github().prs.length, prs)
     assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false)
   })
+  // The Work starts from a commit that the destination does not hold; the Worker's own change is safe.
+  for (const [from, location] of [['one commit', 'changes'], ['a commit that a later one undoes', 'changes'], ['the message of a commit', 'commit message'], ['a merge', 'changes'], ['a commit with a local replacement', 'changes']] as const) await t.test(`refuses a credential in ${from} before the Worker's change`, async t => {
+    const held = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
+    const clean = await change(held, 'clean.txt')
+    let added = await change(held, 'from.txt', location === 'changes' ? credential : 'safe', location === 'commit message' ? credential : 'safe')
+    if (from === 'a commit that a later one undoes') added = await change(added, 'from.txt', 'safe')
+    let ref = added.commit
+    if (from === 'a merge') {
+      const other = await change(held, 'other.txt')
+      const tree = (await change(clean, 'merged.bin', '\0' + credential)).tree
+      ref = (await git(repo, ['commit-tree', tree, '-p', clean.commit, '-p', other.commit, '-m', 'merge'])).trim()
+    }
+    if (from === 'a commit with a local replacement') {
+      await git(repo, ['replace', ref, clean.commit])
+      t.after(() => git(repo, ['replace', '-d', ref]))
+    }
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    const refused = await publication((await work.submit({ workflow: 'development', repository: repo, ref, task: taskObject(`Start from ${from}.`) })).work)
+    assert.equal(refused.publication!.attempts[0]!.outcome, 'failed')
+    assert.match(refused.publication!.attempts[0]!.reason!, new RegExp(`${location}.*other/login.*replace`))
+    assert.equal(JSON.stringify(refused.publication).includes(credential), false)
+    assert.equal(await resolve(remote, `refs/heads/system/${refused.id}`), undefined)
+  })
+  await t.test('does not read a commit again that the destination holds, also one behind a branch that moved there or only behind a tag', async t => {
+    const dev = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
+    const held = await change(dev, 'old.txt', credential, credential)
+    const tagged = await change(dev, 'tagged.txt', credential, credential)
+    await git(repo, ['push', 'origin', `${tagged.commit}:refs/tags/kept`])
+    // Each parent brings the merge a line that only the other parent lacks.
+    const tree = (await change(await change(dev, 'old.txt', credential), 'tagged.txt', credential)).tree
+    const merged = (await git(repo, ['commit-tree', tree, '-p', tagged.commit, '-p', held.commit, '-m', 'merge'])).trim()
+    await git(repo, ['push', 'origin', `${held.commit}:refs/heads/old`])
+    // Only the destination has the new tip of the branch.
+    const tip = (await git(remote, ['commit-tree', held.tree, '-p', held.commit, '-m', 'moved there'])).trim()
+    await git(remote, ['update-ref', 'refs/heads/old', tip])
+    await git(repo, ['tag', '-a', '-m', credential, 'local-note', held.commit])
+    const settings = ['push.followTags', 'fetch.prune', 'fetch.pruneTags']
+    for (const setting of settings) await git(repo, ['config', setting, 'true'])
+    const before = github().prs
+    t.after(async () => {
+      // The tests after this one count the pull requests.
+      setGithub(s => { s.prs = before })
+      for (const setting of settings) await git(repo, ['config', '--unset', setting])
+      await git(repo, ['tag', '-d', 'local-note'])
+      await git(remote, ['update-ref', '-d', 'refs/heads/old'])
+      await git(remote, ['update-ref', '-d', 'refs/tags/kept'])
+    })
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    const published = await publication((await work.submit({ workflow: 'development', repository: repo, ref: merged, task: taskObject('Start from a held commit.') })).work)
+    assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
+    assert.equal(await resolve(remote, 'refs/tags/local-note', 'tree'), undefined, 'the push sends the commits only')
+    assert.equal(await resolve(repo, 'refs/tags/local-note'), held.commit, 'the fetch removes no tag')
+    await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
+  })
   await t.test('refuses a credential of an Account that was removed', async () => {
     const removed = 'made-up-removed-login-value-1234567890'
     const remove = work.registerWorker({ ref: 'removed/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [removed], run: async () => ({ status: 'failed' }) })
@@ -2586,7 +2640,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`, removed) })
     assert.match((await publication((await submit()).work)).publication!.attempts.at(-1)!.reason!, /changes.*removed\/login.*replace/)
   })
-  await t.test('refuses an unreadable candidate diff without retaining git output', async () => {
+  for (const [unreadable, argument, reason] of [['candidate diff', '-p', /diff.*could not be read/], ['list of what the destination holds', 'ls-remote', /destination holds could not be read/]] as const) await t.test(`refuses an unreadable ${unreadable} without retaining git output`, async () => {
     const executable = join(home, 'bin', 'git')
     const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
     const checks = behave.check
@@ -2596,7 +2650,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
       writeFileSync(executable, `#!${process.execPath}
 import { spawnSync } from 'node:child_process'
 const args = process.argv.slice(2)
-if (args.includes('diff')) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
+if (args.includes(${JSON.stringify(argument)})) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
 const result = spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit' })
 process.exit(result.status ?? 1)
 `, { mode: 0o755 })
@@ -2606,7 +2660,7 @@ process.exit(result.status ?? 1)
       const refused = await publication((await submit()).work)
       for (const view of [refused, await work.publish(refused.id)]) {
         assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
-        assert.match(view.publication!.attempts.at(-1)!.reason!, /diff.*could not be read/)
+        assert.match(view.publication!.attempts.at(-1)!.reason!, reason)
         assert.equal(JSON.stringify(work.show(view.id)).includes(credential), false)
         assert.equal(await resolve(remote, `refs/heads/system/${view.id}`), undefined)
       }
@@ -2872,6 +2926,7 @@ process.exit(result.status ?? 1)
   await t.test('publishes a candidate that only removes a login value', async () => {
     loginValues = [credential, 'Task']
     const base = await change(view.base!, 'login.txt', `${credential}\n`)
+    await git(repo, ['push', 'origin', `${base.commit}:refs/heads/login`])
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'login.txt', '') })
     behave.check = async request => passing(request)
     const published = await publication((await submit({ ref: base.commit })).work)
