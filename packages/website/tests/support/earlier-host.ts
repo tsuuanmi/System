@@ -1,4 +1,4 @@
-/** A Host of its own that runs one Muse Attempt until the contract test kills it. Argument: `{account, credential, request}` as JSON. */
+/** A Host of its own that runs one Muse Attempt until a test kills it. Argument: `{account, credential, request}` as JSON. */
 import { museWorkers } from '../../src/providers/muse/index.ts'
 
 const { account, credential, request } = JSON.parse(process.argv[2]!)

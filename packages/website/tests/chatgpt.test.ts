@@ -17,6 +17,7 @@ const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/155.0.0.0'
 const TOKEN = 'access-secret-token-0123456789'
 const RESUME = 'resume-secret-token-abcdef0123456789'
 const REFRESH = 'refresh-secret-token-abcdef0123456789'
+const FIELDS = Object.fromEntries(['resume_conversation_token', 'oauth2_token', 'AccessToken'].map(name => [name, `value-of-${name}-0123456789`]))
 const SEED = 'seed-xyz'
 const DIFFICULTY = '0f'
 const accounts = [{ ref: 'chatgpt-website/1', cookiesRef: 'CHATGPT_WEBSITE_COOKIES_1', userAgent: UA }]
@@ -394,7 +395,7 @@ test('no cookie value, access token or stream token appears in any recorded fiel
       res.setHeader('Content-Type', 'text/event-stream')
       // The website's first event carries a token that resumes the conversation; it is credential-like.
       res.write('data: ' + JSON.stringify({ type: 'resume_conversation_token', kind: 'topic', token: RESUME, conversation_id: 'c_test' }) + '\n\n')
-      res.write('data: ' + JSON.stringify({ echo: COOKIE, access: TOKEN, refresh_token: REFRESH, token: 'short-setting' }) + '\n\n')
+      res.write('data: ' + JSON.stringify({ echo: COOKIE, access: TOKEN, refresh_token: REFRESH, token: 'short-setting', ...FIELDS }) + '\n\n')
       if (ending === 'cut') return res.end('data: ' + JSON.stringify(assistant(['A partial answer'])) + '\n\n')
       res.write('data: ' + JSON.stringify(assistant(['The answer.'], { status: 'finished_successfully' })) + '\n\n')
       res.end('data: [DONE]\n\n')
@@ -403,7 +404,7 @@ test('no cookie value, access token or stream token appears in any recorded fiel
     assert.equal(result.status, ending === 'completed' ? 'succeeded' : 'failed', result.reason)
     assert.match(result.log!, /\[redacted\]/)
     assert.match(result.log!, /short-setting/, 'a value under 20 characters is a setting, not a credential')
-    const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abcdef', TOKEN, RESUME, REFRESH]
+    const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abcdef', TOKEN, RESUME, REFRESH, ...Object.values(FIELDS)]
     const fields = JSON.stringify(result)
     for (const secret of secrets) assert.ok(!fields.includes(secret), `leaked: ${secret}`)
   })
