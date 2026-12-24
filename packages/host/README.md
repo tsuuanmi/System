@@ -20,7 +20,6 @@ only the plugins the Profile names are installed.
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
 | `src/status.ts` | The answers of [`status`](../api/README.md#the-status), from the rows' services, the notes in the Host home and the git host, and of [`todo.list`](../api/README.md#the-whole-work-list). |
 | `src/todo.ts` | Reads the [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) of a Project for `status` and `todo.list`, finds what belongs to each item and gives it its state. |
-| `src/research.ts` | The answers of [`research.list` and `research.show`](../api/README.md#a-research-result): the fields read off the records and the final texts. |
 | `src/todo-edit.ts` | Changes that file for [`todo.add` and `todo.change`](../api/README.md#the-operations-of-the-work-list). |
 | `src/machines.ts` | The `machines` row, and what the Host allows a [machine](#other-machines) at each of its calls. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
@@ -30,12 +29,14 @@ only the plugins the Profile names are installed.
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
-| `tests/` | `awake.test.ts` runs `serve` as if on macOS, with a stand-in for `caffeinate`; `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `status.test.ts` the bounds of `status`, what it must not hide, and what an edit of a work list leaves as it was; `research.test.ts` the fields, filters and pages of the research results; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release), and `store.test.ts` holds that store to every kind of record. |
+| `tests/` | `awake.test.ts` runs `serve` as if on macOS, with a stand-in for `caffeinate`; `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `status.test.ts` the bounds of `status`, what it must not hide, and what an edit of a work list leaves as it was; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release), and `store.test.ts` holds that store to every kind of record. |
 
 ## Locks
 
 One Host per home (`Host`), one update per home (`Host update`), and one backup of
-a home and into a destination (`Host backup`). The kernel holds each and releases it
+a home and into a destination (`Host backup`), which a [cleaning](../research/README.md#what-cleaning-removes)
+that removes texts holds too: neither starts beside the other, and a backup refused for a
+cleaning also says that a `Host backup` is running. The kernel holds each and releases it
 when the process dies, however it dies; a child of that process does not keep it.
 
 | Platform | The lock |
@@ -57,6 +58,7 @@ removed, and a new one arrives with the package that needs it.
 | `credentials` | DSH local credentials | The tokens of the Accounts, by name: `.credentials.yaml` in the Host home. |
 | `artifacts` | [`@system/artifacts`](../artifacts/README.md) | The Artifact store. |
 | `work` | [`@system/work`](../work/README.md) | The Work Controller and its ledger. |
+| `research` | [`@system/research`](../research/README.md) | Keeps the fields of each research result and its mark, and the findings and insights of each Project, and removes raw text once the operator allows it. |
 | `claude-code` | [`@system/runtime/claude-code`](../runtime/README.md) | The Claude Code Worker. |
 | `codex` | [`@system/runtime/codex`](../runtime/README.md) | One Codex Worker for each Account the row lists; none without. |
 | `gemini-website`, `chatgpt-website`, `deepseek-website`, `kimi-website`, `muse-website` | [`@system/website/<site>`](../website/README.md) | Text steps through that website, one Worker per listed Account; none without. |
@@ -71,7 +73,7 @@ decided in [Component Boundaries](../../docs/architecture/component-boundaries.m
 ## Use
 
 ```sh
-pnpm host check    # boot, print every row's state as JSON, exit
+pnpm host check    # boot, print every row's state as JSON, exit; no Work moves and nothing is published
 pnpm host serve    # boot and serve clients until SIGTERM or SIGINT
 pnpm host unit    # print the systemd user unit (macOS: launchd property list) that runs serve from this checkout or install
 pnpm host update [--to <rev>]    # install origin/main (or <rev>) in the Host home and switch to it
@@ -82,9 +84,9 @@ pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code
 | Exit status | Meaning |
 | --- | --- |
 | 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `update` and `backup`: done. |
-| 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. |
+| 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start, and leaves every [Work](../work/README.md#routing) as it is. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. |
 | 2 | Usage. `unit` on macOS: it was run [as root](#under-launchd-on-macos). |
-| 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running. |
+| 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running, or a [cleaning](#locks) of this home. |
 
 `unit` prints a systemd user unit that runs `host serve`, with the Node it was run
 with and the `PATH` of the shell that asked, and boots nothing. Run from a release
@@ -132,9 +134,9 @@ one that contains it, is refused.
 | Holds | `state.sqlite`, `attachments/` (without its staging directory), `cordis.patch.yml`, `projects/` and the Schedule state in `schedules/`, and `backup.json`, which marks the directory as this command's and records the home's real path. |
 | Symlinks | Those four entries may be symlinks, and are followed. No symlink below them is followed. One whose real target is within an entry that copies it is made again as a relative link to the same file of the copy, even when another entry excludes that target. Every other one (to a login, to anything outside, broken or a loop) is left out, and `leftOut` lists it. |
 | Never holds | A login: `.credentials.yaml` and `accounts/`, neither through a symlink nor through a hard link to `.credentials.yaml` or to a file reached through `accounts/`, including linked Account directories. Linked login directories are walked once each, so loops end. After a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore), sign in to every Account again. |
-| Order | The store first, with SQLite's online backup, then the files. An attachment is written before the record that names it, so the copy holds each file its records name. |
+| Order | The store first, with SQLite's online backup, then the files. An attachment is written before the record that names it, so the copy holds each file its records name, but those of texts that a cleaning removed. |
 | Attachments | An attachment whose bytes equal those of the newest complete backup of this home is a hard link to that copy. Nothing is linked to the live home. A run reads both to compare them. |
-| Check | The copy of the store passes SQLite's integrity check, and every Artifact record's file is in the copy with the recorded size and SHA-256. A failure names the Artifacts. |
+| Check | The copy of the store passes SQLite's integrity check, and the file of every Artifact record that no [cleaning](../research/README.md#what-cleaning-removes) marked as removed is in the copy with the recorded size and SHA-256. A failure names the Artifacts. |
 | Complete or nothing | The copy is made under `.system-backup-partial-` followed by its UTC timestamp and renamed after the check. A failed run removes it; the next run removes leftovers with exactly that name format. Other names stay. |
 | Kept | The newest `--keep` complete backups of this home, 7 by default. Older ones are removed only after a new one passed. A backup of another home, and anything else in the destination, stays. |
 

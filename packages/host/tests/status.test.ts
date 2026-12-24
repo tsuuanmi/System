@@ -310,6 +310,8 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
   const review = { ...target, head: change.base, mergeBase: commit, evidence: 'e', writers: [] }
   const works = [
     keyed(9, 'mine/1', 'repo'), keyed(8, 'theirs/1', 'other'), keyed(7, 'mine/x', 'repo'), keyed(6, 'schedule/watch/1', 'repo'), keyed(5, 'closed/1', 'bad'),
+    // It was admitted before the repair that brings the Work both repair, so it is not of the item.
+    record(20, undefined, { ago: 13.5 * 60_000, admitted: { ...change, key: 'k20', repair: ninth } }),
     // The item has a repair and not the Work it repairs: the next repair of that one, a review of it and its pull request are of the item too.
     record(14, { status: 'succeeded' }, { admitted: { ...change, key: 'k14' }, later: [{ ...published(9), at: at(HOUR) }] }), keyed(13, 'again/1', 'repo', { repair: ninth }), record(12, { status: 'failed', reason: 'x' }, { admitted: { ...change, key: 'k12', repair: ninth } }),
     record(11, { status: 'succeeded' }, { admitted: { review: { ...review, work: record(14).view.id, number: 9, url: ninth.url } } }),
@@ -336,7 +338,7 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
   assert.deepEqual([found.get('again')!.pulls, found.get('idle')!.works, found.get('idle')!.pulls], [[open(9)], [], []])
 
   // The Work of a Schedule was submitted by no Coordinator, and what the list of `bad` names is not known.
-  assert.deepEqual(answer.todo.unlisted, { works: { items: [id(8), id(7)], omitted: 0 }, pullRequests: { items: ['test/project#8'], omitted: 0 } })
+  assert.deepEqual(answer.todo.unlisted, { works: { items: [id(20), id(8), id(7)], omitted: 0 }, pullRequests: { items: ['test/project#8'], omitted: 0 } })
 
   updateState(github, (state) => { state.mode = 'unreachable' })
   assert.equal((await answerOf(sources)).todo.unlisted.unknown, 'the open pull requests of test/project were not read', 'none named is not none open')
@@ -348,6 +350,31 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
   updateState(github, (state) => { delete state.mode })
   todo(sources.home, 'repo', 'items: none\n')
   assert.deepEqual((await answerOf(sources)).todo.unlisted, { works: { items: [id(8)], omitted: 0 }, pullRequests: { items: [], omitted: 0 } }, 'a list that cannot be read may name them')
+})
+
+test('more items do not make `status` look through the Works more often, and each still gets its Works', async (t) => {
+  let reads = 0
+  // Every fourth is a repair of one Work, every fourth has the key of an item; the last one is of the item 0.
+  const plain = Array.from({ length: 1000 }, (_, n) => record(n, n === 0 ? undefined : { status: 'failed', reason: 'x' }, { ago: n * 60_000, admitted: n % 4 === 0
+    ? { ...change, repair: { work: record(999).view.id, branch: 'b', number: 7, url: 'u', repository: 'test/project' } } : n % 4 === 1 ? { project: 'repo', key: `item-${n % 200}/${n}` } : {} }))
+  const works = plain.map((one) => new Proxy(one, { get: (target, field) => { reads++; return Reflect.get(target, field) } }))
+  const sources = sourcesOf(t, works)
+  sources.work.facts = () => ({ works, accounts: [], projects: [{ name: 'repo', path: sources.home }] })
+  const readsWith = async (items: number) => {
+    // The first item names the repaired Work, and so has its repairs.
+    todo(sources.home, 'repo', `items:\n${Array.from({ length: items }, (_, n) => `  - { id: item-${n}, title: T, when: soon${n === 0 ? `, works: [${record(999).view.id}]` : ''} }\n`).join('')}`)
+    reads = 0
+    const { list } = listOf(await answerOf(sources))
+    return { reads, items: list!.items }
+  }
+  const few = await readsWith(2)
+  const many = await readsWith(200)
+  assert.ok(many.reads - few.reads < 10 * works.length, `198 items more took ${many.reads - few.reads} reads more of ${works.length} Works`)
+  assert.deepEqual(many.items.slice(0, 3).map(({ id, state, because }) => [id, state, because]), [
+    ['item-0', 'in progress', `${record(0).view.id} runs`],
+    ['item-1', 'to do', `its last Work ${record(1).view.id} failed`],
+    ['item-2', 'to do', 'nothing is linked'],
+  ])
 })
 
 test('a done item says whether the Host runs what was merged, and leaves the answer 7 days after the last merge or the done date', async (t) => {

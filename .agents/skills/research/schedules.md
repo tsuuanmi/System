@@ -1,8 +1,3 @@
----
-name: schedule-questions
-description: Use before adding, changing or retiring a Schedule or a Question, and before changing a cadence or sorting a Topic's results. Guides a Coordinator in writing briefs, keeping the findings list, choosing timing and knowing when a Question rests.
----
-
 # Schedules and Questions
 
 ## Give the Topic a purpose
@@ -61,7 +56,10 @@ private and that it comes from a `waiting` finding or a failed Work.
 Each Topic has a list of [Findings](../../../GLOSSARY.md) at
 `<Host home>/projects/<project>/findings/<topic>.yml`, in the Host home's repository
 not in `schedules/<name>/`, whose `.yml` files are asked as Questions. It is the
-Coordinator's note: the Host does not read it, and no Schedule keeps it.
+Coordinator's note: the Host does not read it, and no Schedule keeps it. The Host can also
+keep findings itself ([`research.record`](../../../packages/research/README.md#findings-and-insights)).
+Keep a Topic's list in one place only: the files, until the program that sorts writes with
+`research.record`.
 
 A row holds an ID `<topic>/F<n>`, never used again; the finding in one sentence; its
 state and reason, with the repository passage that settles it; the smallest change;

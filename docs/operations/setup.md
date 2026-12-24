@@ -425,7 +425,7 @@ is read only below its anchor, so keep the `checks` row above them.
 1. **Prepare.** Make the directory `commandHome` names, with a package store in it, as
    the [runtime package](../../packages/runtime/README.md#work-on-this-repository-in-the-sandbox)
    says. Without the directory every Attempt fails and names `commandHome`; a boot does
-   not look for it. macOS refuses the sandbox in all three: leave it off there.
+   not look for it. [On macOS](#the-sandbox-on-macos) the rows are others.
 
 2. **The rows.** These settings carry this repository's own Works and Check, although
    [the whole suite does not pass in the Codex sandbox](../../packages/runtime/README.md#work-on-this-repository-in-the-sandbox). A patch's
@@ -493,6 +493,39 @@ What stays reachable is in the known limits of the
 [Workers](../../packages/runtime/README.md#known-limits) and of the
 [Check](../../packages/verification/README.md#what-the-containment-enforces).
 
+### The sandbox on macOS
+
+The Checks refuse the sandbox on macOS, so the three rows do not share one line: leave
+`checks` without it and write `sandbox: true` in the other two.
+
+```yaml
+- id: claude-code
+  config:
+    sandbox: true
+    root: /tmp/sw
+    allowedDomains: [registry.npmjs.org]
+    commandHome: /Users/me/system-worker
+    accounts:
+      - ref: claude-code/2
+        models: { standard: sonnet }
+- id: codex
+  config:
+    sandbox: true
+    commandHome: /Users/me/system-worker
+```
+
+`allowLocalSockets`, `allowNestedNamespaces` and an Account's `tokenRef` are refused there
+and named. Every Claude Code Account needs [a login of its own kind](#a-claude-code-account-for-the-sandbox-on-macos)
+first; a Codex Account stays as it is.
+
+- **Hidden from a Worker's command**: the Host home, the login directory of every Account
+  of both rows and `denyRead`, and from Codex `/tmp` too.
+- **Not hidden**: every process of the machine and its environment, most of the disk, and
+  perhaps the Keychain. A Check, and a row with the sandbox off, run without this
+  confinement, and a token in the environment of such a CLI can be read. So turn it on in
+  both rows, and keep tokens out of the environment of your other programs.
+- **Not yet run on a Mac with a real login**: [what was tried](../../packages/runtime/README.md#the-sandbox-on-macos).
+
 ## Add an Account
 
 A Worker runs on the operator's own Claude Code login until the Profile lists
@@ -551,6 +584,27 @@ that already runs goes on, so the share used can pass the ceiling.
 
 The [`runtime`](../../packages/runtime/README.md#accounts) package owns the fields,
 and [`work`](../../packages/work/README.md#routing) how a step finds its Worker.
+
+### A Claude Code Account for the sandbox on macOS
+
+With `sandbox: true` on macOS, a token in the environment of the CLI could be read by any
+command, so an Account has no `tokenRef`. In place of steps 1 to 3 above:
+
+1. **Sign in** into the Account's directory in the Host home. The operator runs the
+   commands over SSH (`ssh -t <host>`, from the Mac itself `ssh -t localhost`), because in a session
+   of the desktop the CLI puts the login in the Keychain
+   ([authentication](https://code.claude.com/docs/en/authentication)):
+
+   ```sh
+   mkdir -p -m 700 ~/.system/accounts/claude-code/2
+   CLAUDE_CONFIG_DIR=~/.system/accounts/claude-code/2 claude auth login
+   ls -l ~/.system/accounts/claude-code/2/.credentials.json
+   ```
+
+   The last line must show the file with mode `-rw-------`. Without it the login went to
+   the Keychain, and the Account shows `signed-out`.
+
+2. **List the Account** with its `ref` and `models`, without `tokenRef`.
 
 ### A Codex Account
 
@@ -1429,7 +1483,9 @@ before the mode.
   it left, which the update printed as `previous`, and start the Host again.
 
 Nothing converts the store for the older release: go back no further than a
-release that reads what the store holds.
+release that reads what the store holds. After `research.clean` removed texts, a release
+without that operation still runs, but it cannot make a backup: it takes a removed text
+for a missing one ([artifacts](../../packages/artifacts/README.md)).
 
 | Case | What the update does |
 | --- | --- |

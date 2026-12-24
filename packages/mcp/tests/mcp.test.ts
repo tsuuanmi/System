@@ -27,6 +27,12 @@ const handlers: Handlers = {
     'work.list': () => ({ works: [] }),
     'research.list': () => ({ results: [] }),
     'research.show': () => { throw new ApiError('refused', 'not asked here') },
+    'research.change': () => { throw new ApiError('refused', 'not asked here') },
+    'research.cleanable': () => { throw new ApiError('refused', 'not asked here') },
+    'research.clean': () => { throw new ApiError('refused', 'not asked here') },
+    'research.findings': () => { throw new ApiError('refused', 'not asked here') },
+    'research.insights': () => { throw new ApiError('refused', 'not asked here') },
+    'research.record': () => { throw new ApiError('refused', 'not asked here') },
     'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
   'worker.list': () => ({ workers: [] }),
   'account.list': () => ({ accounts: [] }),
@@ -73,6 +79,37 @@ test("an operation the Host refuses comes back as an error in the tool's result,
   assert.match(result.content[0].text, /no Work work:nope/)
 })
 
+test('an answer of a newer Host reaches the client with the fields this server does not know, and one that lacks a field or has a wrong type is an error', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-mcp-'))
+  const attempt = { id: 'a', status: 'succeeded', later: { a: 1 } }
+  const newer = {
+    id: 'work:1', status: 'succeeded', workflow: { id: 'development', version: 1 }, repository: '/repo', base: { ...base, later: 1 }, task: 'sha256:task',
+    steps: [{ id: 'implement', kind: 'worker', state: 'succeeded', attempts: [attempt] }], integration: { state: 'pending' }, acceptance: 'unverified', events: 1,
+    admittedAt: '2026-12-19T00:00:00.000Z', updatedAt: '2026-12-19T00:00:00.000Z', later: 'new',
+  }
+  const { task: _task, ...lacking } = newer
+  const answers: Record<string, unknown> = { newer, lacking, wrong: { ...newer, steps: [{ ...newer.steps[0], attempts: [{ ...attempt, status: 5 }] }] } }
+  const served = await serve(socketPath(home), async (_name, params) => answers[(params as { work: string }).work])
+  t.after(async () => { await served.close(); rmSync(home, { recursive: true, force: true }) })
+  const c = await connect(t, home)
+  const result = await c.call('work_publish', { work: 'newer' })
+  assert.equal(result.isError, undefined, JSON.stringify(result.content))
+  assert.deepEqual(result.structuredContent, newer)
+  assert.deepEqual(JSON.parse(result.content[0].text), newer)
+  for (const [work, field] of [['lacking', 'task'], ['wrong', 'steps.0.attempts.0.status']]) {
+    const reply = await c.rpc('tools/call', { name: 'work_publish', arguments: { work } })
+    assert.ok(reply.error !== undefined || reply.result.isError === true, work)
+    assert.ok((reply.error?.message ?? reply.result.content[0].text).includes(`${field}: `), JSON.stringify(reply))
+  }
+  // The client checks an answer against the schema it was given, so no object in it may be closed.
+  for (const { name, outputSchema } of (await c.rpc('tools/list')).result.tools) {
+    assert.doesNotMatch(JSON.stringify(outputSchema), /"additionalProperties":false/, name)
+    // Inside a choice between objects the server would refuse a further field as a choice that does not fit.
+    assert.doesNotMatch(JSON.stringify(outputSchema), /"(?:anyOf|oneOf)":\[[^\]]*"type":"object"/, name)
+    assert.ok(outputSchema.required?.length > 0 || name.startsWith('todo_'), `${name} still says which fields an answer has`)
+  }
+})
+
 test('with no Host running, a call says not connected and not to submit a new Work', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-mcp-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
@@ -114,7 +151,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
   const reached: unknown[] = []
   const c = await connect(t, await withHost(t, reached), ['--submit', 'laptop-1'])
   const { tools } = (await c.rpc('tools/list')).result
-  assert.deepEqual(tools.map((tool: any) => tool.name).sort(), ['artifact_read', 'host_status', 'research_list', 'research_show', 'status', 'todo_add', 'todo_change', 'todo_list', 'work_list', 'work_report', 'work_show', 'work_submit', 'work_wait', 'worker_list'])
+  assert.deepEqual(tools.map((tool: any) => tool.name).sort(), ['artifact_read', 'host_status', 'research_cleanable', 'research_findings', 'research_insights', 'research_list', 'research_show', 'status', 'todo_add', 'todo_change', 'todo_list', 'work_list', 'work_report', 'work_show', 'work_submit', 'work_wait', 'worker_list'])
   await c.call('work_submit', { task: {}, machine: 'another' })
   await c.call('work_list', {})
   assert.deepEqual(reached, [['work.submit', 'laptop-1'], ['work.list', 'laptop-1']], 'the name is the one of the command, whatever the client sends')
