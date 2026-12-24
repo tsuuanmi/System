@@ -3295,16 +3295,42 @@ test('a review pins the head of a recorded open pull request while others fetch 
     assert.match(still.reason!, /returned\/1 \(wrote the change/, name)
   }
   await works.put(takenOver.id, asRecorded)
+  await posted(free.id)
   returned()
+
+  // `work.list` names the pull request of each review, running, failed or ended, from the record alone.
+  const finish = Promise.withResolvers<void>()
+  behave.worker = request => new Promise<WorkerResult>(settle => {
+    request.signal.addEventListener('abort', () => settle({ status: 'cancelled', reason: 'the Host is stopping' }), { once: true })
+    void finish.promise.then(() => settle({ status: 'succeeded', text: 'Read.', model: 'm' }))
+  })
+  const lister = registerWorker('lister/1', ['review.finding'])
+  const running = await review({ context: 'Listed while it runs.' })
+  await until(() => seen.worker.some(r => r.work === running.work))
+  const listed = async () => {
+    const calls = github().calls.length
+    const rows = operations['work.list'].result.parse({ works: await every() }).works
+    assert.equal(github().calls.length, calls, 'listing asks the git host nothing')
+    const pullRequest = { number, url: original.publication!.url }
+    assert.deepEqual([running.work, broken.id, done.id].map(id => rows.find(row => row.id === id)).map(row => [row?.status, row?.reviews]), [['running', pullRequest], ['failed', pullRequest], ['succeeded', pullRequest]])
+    assert.deepEqual(rows.filter(row => row.workflow !== 'review' && 'reviews' in row), [])
+  }
+  await listed()
 
   // A review that succeeded and whose comment was not posted before the Host stopped is posted when it starts again.
   const record = ctx.storageDomain.get('system_work')!.table('work').get(done.id) as { events: { type: string }[] }
   const unposted = 'w-unposted-review'
   await ctx.storageDomain.get('system_work')!.table('work').put(unposted, { id: unposted, events: record.events.filter(event => event.type !== 'published') })
+  lister()
   await ctx.fiber.dispose()
-  await start(undefined, [], true)
+  await start(undefined, [], true, undefined, 'lister/2', ['review.finding'])
   assert.equal((await posted(unposted)).publication!.attempts[0]!.outcome, 'opened')
   assert.equal(mine(unposted).length, 1)
+  await listed()
+  finish.resolve()
+  await posted((await finished(running.work)).id)
+  unregister.worker()
+  unregister.worker = registerWorker()
 
   await t.test('a named branch holds the candidate, is published, repaired and read by a review', async namedTest => {
     const originalWorker = behave.worker

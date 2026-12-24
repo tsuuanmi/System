@@ -160,7 +160,7 @@ report no criteria. Records pinned before Task declarations remain readable by
 `work.list` and `work.show`; they need not run. A row of `work.list` names the Work's
 Workflow and, when it has one, its Project, and the title of its Task, read from the
 Task Artifact; for a record pinned before Task declarations that is the first line of
-its text.
+its text. The row of a `review` Work also names the pull request it was admitted to read, from the record alone.
 
 `ctx.work.wait` returns only ID, status and optional reason, listening for the
 controller's existing terminal append rather than polling the store. Its listeners

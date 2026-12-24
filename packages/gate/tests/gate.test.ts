@@ -89,7 +89,7 @@ const BASE = {
   'package.json': '{ "name": "system" }\n',
 }
 
-interface Review { worker?: string; text?: string; head?: string; url?: string; status?: WorkView['status']; admittedAt?: string }
+interface Review { worker?: string; text?: string; head?: string; url?: string; status?: WorkView['status']; admittedAt?: string; named?: false }
 type Files = Record<string, string | Buffer | undefined>
 interface Setup {
   /** Files of `dev` beside those of BASE. */
@@ -132,9 +132,12 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
 
   const works = new Map<string, WorkView>()
   const artifacts = new Map<string, string>()
-  const review = ({ worker = 'codex/1', text = CLEAN, head: read = head, url = URL, status = 'succeeded', admittedAt = '2026-12-01T00:00:00.000Z' }: Review = {}): string => {
+  /** The Works whose rows do not name the pull request, as an older Host gives them. */
+  const unnamed = new Set<string>()
+  const review = ({ worker = 'codex/1', text = CLEAN, head: read = head, url = URL, status = 'succeeded', admittedAt = '2026-12-01T00:00:00.000Z', named }: Review = {}): string => {
     const id = `w-${String(works.size + 1).padStart(16, '0')}`
     artifacts.set(`result-${id}`, text)
+    if (named === false) unnamed.add(id)
     works.set(id, {
       id, status, workflow: { id: 'review', version: 2 }, task: `task-${id}`, integration: { state: 'none' }, acceptance: 'unverified', events: 1,
       admittedAt, updatedAt: '2026-12-01T00:00:00.000Z',
@@ -150,7 +153,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
   /** When `hold` is set, `work.show` answers nothing until that many calls wait, and a moment more, so that any further call joins them. */
   const reading = { hold: 0, now: 0, most: 0, gate: Promise.withResolvers<void>() }
   const handlers = {
-    'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, workflow }) => ({ id, status, admittedAt, workflow: workflow.id })) }),
+    'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, workflow, reviews }) => ({ id, status, admittedAt, workflow: workflow.id, ...(unnamed.has(id) ? {} : { reviews: { number: reviews!.number, url: reviews!.url } }) })) }),
     'work.show': async ({ work }) => {
       shown.push(work)
       reading.most = Math.max(reading.most, ++reading.now)
@@ -550,24 +553,29 @@ describe('the command', () => {
     })
   }
 
-  test('a `review` Work admitted more than an hour before the pull request was opened is not asked for', { timeout: LIMIT }, async t => {
+  test('no time leaves a review of the pull request out, also one stamped 90 minutes before the opening', { timeout: LIMIT }, async t => {
     const here = await site(t, { reviews: [] })
-    here.review({ admittedAt: '2026-11-02T00:00:00.000Z' })
-    here.review({ admittedAt: '2026-11-30T22:59:59.999Z' })
-    const opened = [here.review({ admittedAt: '2026-11-30T23:00:00.000Z' }), here.review({ admittedAt: '2026-12-02T00:00:00.000Z' })]
+    const [early, later] = ['2026-11-30T22:30:00.000Z', '2026-12-02T00:00:00.000Z']
+    here.review({ admittedAt: early, text: line(1, 0, 'none') })
+    here.review({ admittedAt: later })
+    await answers(here, 'not-yet', /missing: .*w-0000000000000001 names 1 important/)
 
-    assert.equal((await here.run()).answer, 'merge')
-    assert.deepEqual(here.shown.toSorted(), opened)
+    here.works.clear()
+    here.review({ admittedAt: early, status: 'running' })
+    here.review({ admittedAt: early, text: line(0, 1, 'none') })
+    here.review({ admittedAt: later })
+    await answers(here, 'not-yet', /missing: .*w-0000000000000001 .*still running/, /ask: .*w-0000000000000002 names 1 test/)
   })
 
-  test('a review admitted within the hour before the opening, after it, or at an unknown time counts', { timeout: LIMIT }, async t => {
+  test('only a `review` row that names this pull request, or names none, is asked for', { timeout: LIMIT }, async t => {
     const here = await site(t, { reviews: [] })
-    here.review({ admittedAt: '2026-11-30T23:00:00.000Z', status: 'running' })
-    here.review({ admittedAt: '', text: line(1, 0, 'none') })
-    here.review({ admittedAt: 'unknown', text: line(2, 0, 'none') })
-    here.review({ admittedAt: '2026-12-02T00:00:00.000Z', text: line(0, 3, 'none') })
+    const other = 'https://github.com/example/system/pull/8'
+    here.review({ url: other })
+    here.review({ url: other, status: 'running' })
+    const asked = [here.review({ url: URL.replace('example/system', 'Example/System') }), here.review({ named: false }), here.review({ url: other, named: false })]
 
-    await answers(here, 'not-yet', /missing: .*w-0000000000000001 .*still running/, /missing: .*w-0000000000000002 names 1 important/, /missing: .*w-0000000000000003 names 2 important/, /ask: .*w-0000000000000004 names 3 test/)
+    assert.equal((await here.run()).answer, 'merge')
+    assert.deepEqual(here.shown.toSorted(), asked)
   })
 
   test('the `review` Works are asked for eight at a time', { timeout: LIMIT }, async t => {

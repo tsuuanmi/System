@@ -466,7 +466,7 @@ export const operations = {
       .strict(),
     result: z
       .object({
-        works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
+        works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), reviews: z.object({ number: count, url: z.string() }).strict().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
         /** Set when there are more Works: what to pass as `after`. */
         next: id.optional(),
       })

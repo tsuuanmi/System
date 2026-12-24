@@ -18,7 +18,7 @@ generated from this table, so the two always offer the same operations. Built on
 | `work.show` | No | One Work by its ID: status, the tier it was submitted with, what it waits for, its steps and Attempts (including each change Attempt’s criterion `report`), its Project name when pinned, the candidate or text `result`, the Check result, the integration and the events. A prose Work has no repository, base, candidate or Check Verdict; an investigate Work shows the tree it reads as `source`; each Attempt names its text Artifact as `output`, and the last step's output is the Work's `result`, with `integration.state: none`. |
 | `work.wait` | No | A wait of at most 20 seconds for a Work’s ID, status and optional reason; the command line repeats calls up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
 | `work.publish` | Yes | Tries the publication of a finished Work again, returning the Work with its publishing outcome: the draft pull request of a candidate that passed its Check, the comment of a review, or the comment of a research Work on the pull request of its round. |
-| `work.list` | No | The Works, newest first, [in pages](#lists-in-pages): of each its ID, `status`, `title` (of its Task), `workflow` (the ID of its Workflow), `project` when it has one, `repository` when it changes one, `admittedAt`, and the `reason` of one that ended with a reason. |
+| `work.list` | No | The Works, newest first, [in pages](#lists-in-pages): of each its ID, `status`, `title` (of its Task), `workflow` (the ID of its Workflow), `project` when it has one, `repository` when it changes one, `reviews` (the `number` and `url` of the pull request) when it is a `review` Work, `admittedAt`, and the `reason` of one that ended with a reason. |
 | `research.list` | No | The `research` Works, newest first, [in pages](#lists-in-pages) of 20: of each its `work` ID, `status`, `title`, `project`, `topic`, times, the Workers it was `answeredBy`, the start of its `conclusion`, whether the `evidence` was found, and how many `findings` and `citations` it has. `project`, `topic`, `status`, `since`, `until` and `text` (words of the title or the final text) narrow it. See [a research result](#a-research-result). |
 | `research.show` | No | One research result field by field: the `question`, the whole `conclusion`, each finding, and each quotation with its source and `state`. See [a research result](#a-research-result). |
 | `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, what became of the due times of each Schedule (`dueTimes`), and what each Account lost of each week at its reset (`weeks`, from the kept [quota readings](../work/README.md#quota-readings)); `since` and `until` (times) bound the period by admission, and the report is not stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
@@ -106,7 +106,9 @@ first. When there are more, the result has `next`: pass it as `after`, with any
 `next` to the end gives each Work once; a Work admitted meanwhile is newer than the
 pages still to come, so list again from the start to see it. A `title` holds at
 most the first 200 characters, and is absent only when the Task cannot be read or
-parsed. In code, `everyWork` follows the pages for a
+parsed. `reviews` is on the row of a `review` Work, whatever its `status`: the pull
+request it was admitted to read, from its record, so listing asks the git host nothing.
+In code, `everyWork` follows the pages for a
 caller that needs every Work.
 
 `research.list` pages the same way, 20 at a time without a `limit` and at most 100.
