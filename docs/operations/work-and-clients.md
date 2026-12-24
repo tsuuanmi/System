@@ -449,6 +449,8 @@ recorded as above is asked again.
 An Attempt of a change step that did not succeed can leave a kept commit when:
 
 - it ends with a valid final result but reports `blocked` or a criterion not met;
+- it reports `done` and its capture is not whole: something could not be added or is a repository of its
+  own ([what a capture takes](../../packages/runtime/README.md#what-a-capture-takes)). The kept commit has the rest;
 - it is cut off because the Worker is unavailable (such as out of quota, signed
   out or overloaded);
 - it is cut off by the time limit;
@@ -456,7 +458,7 @@ An Attempt of a change step that did not succeed can leave a kept commit when:
   nothing could be kept.
 
 Invalid results and other CLI failures keep nothing. An Attempt whose files equal the base has
-no commit. The kept commit is never the Work's candidate: no Check, branch or pull
+no commit, also when something was left out. The kept commit is never the Work's candidate: no Check, branch or pull
 request follows from it. After an unavailable Worker or a stop of the Host the step goes to another
 Worker, which starts from the kept files and finishes the work, so the Work can
 still succeed with one commit on its base. `startedFrom` on that Attempt in
@@ -469,12 +471,15 @@ Work has failed.
    its reason, report (absent when it was cut off) and optional `change.commit`. A capture failure is included
    in the reason alongside the step failure.
 2. In the approved repository, run `git show <commit>` to read that exact change.
+   When the capture was not whole, the `Left-Out` line of its message names what is missing, the first three paths at most.
    The commit is one commit on that Work's `base`, which for a repair is the
    pull request head it pinned.
 3. Write a Task that names the failed Work and what remains to be done, then run
    `system work submit --repository <repository> --task <task.yml> --ref <commit>`.
    The new Work pins the kept commit as its base, and its Worker starts with
-   those files. This submits a separate Work; it does not resume the failed one.
+   those files. What was left out is not among them, or is an earlier version: the Worker's version
+   went with the Attempt's directory. The Task then says to make it again where it is needed, readable and without a `.git` of
+   its own. This submits a separate Work; it does not resume the failed one.
    For a failed repair, submit a new repair instead, with
    `repairs: <original work id>` and no `ref`: a plain Task from the kept commit
    would open a second pull request. The new repair starts from the pull
