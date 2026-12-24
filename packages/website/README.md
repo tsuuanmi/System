@@ -30,8 +30,8 @@ Profile; this package imports no Host code.
 
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
 governs Account isolation, send-once and unavailability.
-[RES-0013](../../docs/research/RES-0013-website-workers.md) holds protocol research,
-browser observations and the qualification plan.
+[RES-0013](../../docs/research/RES-0013-website-workers.md) holds the evidence on account
+risk, ChatGPT's tokens, the live runs of these rows and an earlier browser runtime.
 
 ## The rows
 
@@ -91,13 +91,13 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].ref` | Stable `<row id>/<number>`, starting at 1. Never give a number to a different Account. |
 | `accounts[].cookiesRef` | Gemini, ChatGPT and Muse: credential name holding the signed-in browser's complete Cookie header. Required. |
 | `accounts[].command` | Muse only: the muse-cli executable, default `muse-cli` on the Host's `PATH`. |
-| `accounts[].waitSeconds` | Muse only: how long one send waits for the reply, 10 to 3600, default 900, counting the time the side chat takes to finish it; `timeoutMinutes` still bounds the Attempt. |
-| `accounts[].settleSeconds` | Muse only: how long the side chat must stay quiet, every reply finished, before its last reply is the answer; 0 to 300, default 30. |
+| `accounts[].waitSeconds` | Muse only: how long one send waits for the reply, 10 to 3600, default 900, counting the time the side chat takes to finish it; the wait for the answer also ends 15 seconds before `timeoutMinutes` does, whichever is first. |
+| `accounts[].settleSeconds` | Muse only: how long the side chat must stay quiet, every reply finished, before [its answer](#muse) is taken; 0 to 300, default 30. |
 | `accounts[].tokenRef` | DeepSeek and Kimi: credential name holding the website's token. Required. |
 | `accounts[].email` | The email you sign this Account in with. Optional; it is what [`account list`](#which-login-an-account-holds) compares and what it tells you to sign in with again. |
 | `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]` on Gemini, `[brainstorm.idea]` on the other rows. |
 | `accounts[].standby` | Capabilities the Account offers only as a stand-by: it takes such a step when no regular Worker is left for it ([routing](../work/README.md#routing)). Optional, on every row; for example `[research.synthesis]` on a second Account while the first lists it under `capabilities`. An Account naming one capability in both lists, its default `capabilities` included, is refused with the Account named. |
-| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto`, `auto`, `chat`, `k28-instant`. A mapped tier adds `tier.<tier>` to the capabilities. |
+| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto` on Gemini, ChatGPT and Muse, `chat` on DeepSeek, `k28-instant` on Kimi. A mapped tier adds `tier.<tier>` to the capabilities. |
 | `maxConcurrentAttempts` | Whole number of at least 1, default 1: how many Attempts the row's Accounts each run at once. It is the Worker's `Worker.concurrency`; a `run` that starts with that many in flight fails as already running. |
 | `accounts[].maxConcurrentAttempts` | The same for one Account; the row's value when unset. Accounts sharing a `cookiesRef` or `tokenRef` share the smallest limit. |
 | `timeoutMinutes` | Positive Attempt time limit, default 15; bounded to Node's timer range. |
@@ -174,7 +174,7 @@ including echoed website responses. A shorter value is a setting such as `1` or
 ignores values that short too. The streams carry credential-like values that the log would
 otherwise keep: ChatGPT's `resume_conversation_token` event has a `token`, Gemini's
 frames a `resumeToken`. Each value of 20 characters or more of a `token`,
-`…_token` or `…Token` field is found in every recorded string and redacted there,
+`…_token` or `…Token` field, whatever letters, digits and underscores its name begins with, is found in every recorded string and redacted there,
 however the turn ended; an answer that writes such a JSON field is redacted too. Treat the credential file and browser's login
 files as secrets.
 
@@ -255,36 +255,37 @@ any website access. The Worker builds a [website prompt](src/prompt.ts) from the
 shared [text-step content](../work/src/step-text.ts): the step and its instructions,
 Memory, Task, earlier texts and evidence, followed by a request for Markdown text.
 It includes no working directory, command rules or structured-result instructions.
-The Worker sends it as one BG3 GraphQL HTTP subscription in a new temporary
-conversation (`isTemporaryChat`, set where the website's own client sets it),
-reads the streamed snapshots, and returns the website's
-answer verbatim as `text` (apart from credential redaction). It does not parse
+The Worker sends it in a new conversation, in the way of the row's own section, and
+returns the website's answer as `text`, unchanged but for credential redaction and what
+that section names, such as citation markers written as addresses. It does not parse
 the answer as a CLI's structured final result.
 
 The Worker records the sent prompt, the requested mode separately from the
-reported mode in `log`, the reported mode as `model` (requested mode if unknown),
-and the `c_…` conversation ID in `summary` and `log`. The log retains received
+reported mode or model in `log`, the reported one as `model` (requested mode if unknown),
+and the conversation ID in `summary` and `log`. The log retains received
 stream text, including a partial answer on failure, within the Host's
-[bound on a stored log](../work/README.md#repairs-and-publication-safety): its start and its end. In both rows `usage` holds only
+[bound on a stored log](../work/README.md#repairs-and-publication-safety): its start and its end. In every row `usage` holds only
 `durationMs`, the time from the Attempt's start to its answer or failure, so
 modes can be compared by latency; the website reports no token count or cost,
 and none is guessed. There is no `quota()` operation: the only Quota reading is the
-one a [DeepSeek limit](#deepseek) names. `settle()` returns
-true because no local process outlives an Attempt.
+one a [DeepSeek limit](#deepseek) names. `settle()` of the
+four rows that use `fetch` returns true, because they start no process; that of [Muse](#muse) has something to end.
 
 Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
 Accounts are explicit, each has at most `maxConcurrentAttempts` active requests,
-one by default, and an uncertain send is never repeated. Non-website errors include the error class, message and cause code
+one by default, and within an Attempt an uncertain send is never repeated. Non-website errors include the error class, message and cause code
 when present, with credential redaction. The requests of the four rows that use `fetch` share one Undici
 [dispatcher](src/transport.ts), which accepts up to 128 KiB of response headers without a Node flag and
 ends no request for silence: a website that says nothing, before its answer or within it, is waited for until the
 Attempt time limit. The calls outside a turn have limits of their own: 20 seconds to
 [ask for an email](#which-login-an-account-holds), 10 to delete a chat.
-Cancellation aborts the in-flight HTTP request and returns `cancelled`; the
-Attempt time limit aborts it and returns `failed`. Neither repeats the turn.
+Cancellation aborts the in-flight HTTP request, or stops Muse's command, and returns `cancelled`; the
+Attempt time limit does the same and returns `failed`. Neither repeats the turn, and neither proves that the
+website stopped generating.
 A failed turn ends the Attempt, and why it failed says what happens to the step, in every row:
 
-- **`signed-out`**: missing cookies, 401/403, a redirect, a Gemini token answer that is no XSRF token (empty, beginning with `<`,
+- **`signed-out`**: a missing credential, one with a character that no header can hold (a line break, an ellipsis a terminal
+  put there; no request is made and the reason does not show it), 401/403, a redirect, a Gemini token answer that is no XSRF token (empty, beginning with `<`,
   holding a line break or longer than 512 characters) and an HTML or Cloudflare (`cf-mitigated`) challenge. A person
   must sign in again.
 - **`quota`**: HTTP 429 (but for a connection [Muse](#muse) refuses) and an error that names a usage limit. One that names
@@ -316,15 +317,15 @@ commit `51f8b9a823f64e67af7345398c587b745d1f6dc0`, under MIT, with the
 [license](LICENSE.agx) and source-line attribution in each ported file. The
 HTTP route is `chat_http_mode`, not WebChannel. Its subscription endpoint is
 on `gemini.google.com`; AGX's `DEFAULT_PA_HOST` and SAPISIDHASH authorization
-belong to its other transport and are not sent by `chat_http_mode`.
+belong to its other transport and are not sent by `chat_http_mode`. The prompt is
+one BG3 GraphQL HTTP subscription in a new temporary conversation (`isTemporaryChat`,
+set where the website's own client sets it); its streamed snapshots hold the answer
+and the `c_…` conversation ID.
 
 Gemini reports some faults as the text of its answer, such as "I seem to be encountering an error. Can I try something
 else for you?". The sentences known from AGX are in [`protocol.ts`](src/providers/gemini/protocol.ts) (`CANNED`). They are
 dropped from the start of a text. When the last text of a completed turn is nothing else, the turn has no text, also when an
 earlier frame had some. Other text beside such a sentence, or a text that quotes it, is an answer.
-
-AGX's mode table remains ported protocol data, not a list of qualified Profile
-settings. Provider wire identifiers retain their original spelling.
 
 ## ChatGPT
 
@@ -367,17 +368,6 @@ commit `a63a90cec90dea3fea3e272d22f8c5799de14e30`, under MIT, with the
 [license](LICENSE.chat2api) and source-line attribution in each ported file. The
 preimage config is a small, honest array, not chat2api's browser-fingerprint
 tables; the server checks only the hash of the base64 config, never its contents.
-
-On 2026-12-20 this Worker was run through its adapter on two operator Accounts:
-each answered in `auto`, reported model `gpt-6`, and returned a conversation ID,
-with the proof-of-work token alone. A later turn on the first Account ended its
-stream with a finished assistant message and `[DONE]`. These are single
-end-to-end runs, not continuous qualification.
-
-On 2026-12-20 a turn in `gpt-6-thinking` with `thinking_effort: extended` (the
-picker's High) was served as `gpt-6-thinking`, reported the same effort, and sent a
-`reasoning_recap` message ("Worked for a couple of seconds") before the answer.
-The recap is not part of the answer. Two such turns took 3.6 and 6.6 seconds.
 
 **Turnstile and `so` are not answered.** The sentinel also marks a Turnstile token
 and an `so` token as requested. This package never computes, solves, forges or
@@ -458,7 +448,8 @@ The turn is a Connect stream (`application/connect+json`) to
 with an optional reasoning effort after a colon (`none`, `low`, `high`, `max`):
 `k28-instant`, the default, and `k28-instant:low`, which thinks before it
 answers, were run on a free Account on 2026-12-21. An agent model (an ID that
-contains `agent`) spends the Account's monthly credits and is refused. Kimi's
+contains `agent`) spends the Account's monthly credits and is refused. A free Account
+has a limit over five hours beside them ([seen live](../../docs/research/RES-0013-website-workers.md#live-runs-of-the-rows)). Kimi's
 Deep Research is a separate assistant, not a model, and this row does not call it. The answer is the text blocks of
 the reply, without the thinking blocks; each `<REF>…</REF>` citation is written
 as the addresses of its search results in parentheses, or dropped when the
@@ -466,8 +457,10 @@ stream gave none. The turn is complete when the message reports
 `MESSAGE_STATUS_COMPLETED`. After the turn
 the Worker deletes the chat it created (`DeleteChat`), whatever the end.
 
+An error is read the same way in the stream and in the JSON body of a refused `Chat` call, such as one with HTTP 400:
 `unauthenticated` reports `signed-out`; `resource_exhausted` and a usage or rate
-limit reason report `quota`; `invalid_argument`, `out_of_range` and `unimplemented` name the request as wrong;
+limit reason report `quota`; a text that is too long reports `too-long`. A refused call that names none of these is
+told by its HTTP status. In the stream, `invalid_argument`, `out_of_range` and `unimplemented` name the request as wrong;
 another error reports `overloaded`, with its code in the reason.
 The message and envelope shapes agree with
 [kimi-chat's protocol notes](https://github.com/paceyw/kimi-chat) (MIT); no code was taken from it.
@@ -486,19 +479,22 @@ credential there as `~/.config/muse-cli/cookies.txt` (mode 600), and runs
 `muse-cli`, in a [process namespace](../runtime/README.md#the-process-namespace) that ends with the turn or the Host, with that `HOME`, `PATH`, `LANG`, the `MUSE_*` variables and the Attempt's mark `SYSTEM_ATTEMPT` only:
 `session-start` opens a side chat, `send <text> --thread <id> --wait <waitSeconds>`
 sends the step's text once ([not on a command line](#the-text-is-not-on-a-command-line)) and returns the first finished reply,
-`history --thread <id> --limit 20 --raw` is then read, every 5 seconds (or every `settleSeconds`
+`history --thread <id> --limit 20 --raw` is then [read](#when-a-read-fails), every 5 seconds (or every `settleSeconds`
 when that is shorter, at least 1), until it has stayed quiet for
 `settleSeconds` with no reply still being written, and `session-delete <id>` deletes
-that side chat whatever the end; the home is then removed. The wait for the answer ends at the
-last read from which the next pause would pass `waitSeconds` after the send, so up to one pause
-earlier than `waitSeconds`; a finished reply that is still settling is then the answer. The main chat and the
+that side chat whatever the end; the home is then [removed](#the-private-home). The wait for the answer ends at the
+last read from which the next pause would pass `waitSeconds` after the send or the last 15 seconds before the
+Attempt time limit, so up to one pause earlier; those 15 seconds are for that read. A finished reply that is still settling is then the answer. The main chat and the
 other side chats are never read or touched. The only mode is `auto`: muse.ai picks
 the model.
 
 Muse is an agent: its first reply may only announce the work ("Synthesizing the three
 investigation reports…") and the answer come in a later message, which `send` does not wait
 for. The answer is the side chat's last finished reply after the send, leaving out a message
-the agent pushes of its own (one that names itself as the message it answers). A reply still
+the agent pushes of its own (one that names itself as the message it answers). In a step that asks for no
+report, a last reply with the [form of no report](#when-an-answer-is-no-answer), such as "Tell me if you want
+more detail.", does not replace a longer answer: when an earlier finished reply has more than 300 characters, the
+last such one is the answer. A reply still
 being written when that wait ends fails the Attempt as `overloaded`, and the reason gives the time waited since the send. An assistant event without
 text is not a reply: it is never the answer, and it does not hold the turn, whether it has a status or not.
 
@@ -518,6 +514,14 @@ restart the quiet too, and once the side chat has been quiet for `settleSeconds`
 seconds, or as often as before once 30 seconds no longer fit before `waitSeconds`. A report that ends then is therefore seen up to 30 seconds later, and is taken at that read
 when no newer event restarted the quiet and no other reply is still being written.
 
+### When a read fails
+
+Once `send` has returned a reply, a read of the side chat that fails as `overloaded` (a gateway fault, a refused connection)
+or prints no JSON is made again after the next pause, and the text is not sent again. A failed read neither restarts the quiet
+nor ends the wait. When the last read before the wait ends is such a one, the Attempt fails for its reason. A read
+that fails in another way ends the Attempt at once: a refused login, the Account's limit or a refused
+request. The log of a turn that went on names how many reads failed, not each of them.
+
 A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.
 A gateway status 429 reports the Account's limit as `quota`, except the one `muse-cli` makes when the
 gateway refuses its connection ("Muse's gateway refused the WebSocket connection (HTTP 429)."): that
@@ -527,12 +531,24 @@ wait ends, no report, or a `muse-cli` command that failed, at a gateway fault (i
 run. Each hands the step to another Worker that offers it, such as a
 [stand-by](../work/README.md#routing); the text is never sent to Muse again. A request
 refused for itself is a plain failure and ends the Work: arguments the command does not take (`usage:`) and a
-gateway 4xx other than 401, 403, 408, 409 and 429. So is output that cannot be read.
+gateway 4xx other than 401, 403, 408, 409 and 429. So is output that cannot be read, of a read of the side chat
+only [when the wait ends with it](#when-a-read-fails).
 Cancelling the Attempt stops the command, or the pause between two reads. From the cancel on, all tries to
 delete the side chat together get at most 15 seconds, a running call included: the side chat may then stay, and
-the log says so. The row's `settle` ends what still carries
-the Attempt's mark, and answers `true` only when no such process is left. Muse acts on whatever apps
+the log says so. Muse acts on whatever apps
 the Account has connected, so an Account for System has none.
+
+### The private home
+
+The home of a turn is `system-muse-<hash of the Attempt's ID>-<six random characters>` in the temporary directory of the
+Host (`TMPDIR`, else `/tmp`), readable by the Host's user alone. The turn removes it at its end, the login first. What cannot be removed costs no answer and
+is named on the Host's stderr.
+
+A killed Host leaves the home, with the login. The next Host settles the Attempt: the row's `settle` ends what
+still carries the Attempt's mark, and while such a process is left it answers `false` and touches no home. Then it
+removes the homes of that Attempt, answers `true` and says on stderr what it could not remove. It waits at most 10 seconds
+for the removal, which goes on after the answer. A link, a directory of another user and the home of
+another Attempt are left alone. A home is found only while both Hosts have the same temporary directory.
 
 ### The text is not on a command line
 
@@ -581,33 +597,6 @@ form is handed on too. The form is judged in two places:
 An announcement that holds a source's address is taken as an answer.
 The other rows do not judge the form.
 
-## Seen on the live website
-
-On Gemini, on 2026-12-20 the Coordinator ran the Worker on three operator Accounts. All
-three answered and returned a conversation ID. Node's default response-header
-limit rejected the first request with `UND_ERR_HEADERS_OVERFLOW`; allowing
-128 KiB passed. The coding CLI prompt produced an answer wrapped in a JSON
-block with `status`, `text` and `reason`, prompting the website-specific prompt.
-Requested `thinking` was reported as `MODE_CATEGORY_FLASH_LITE`, and `auto` as
-`MODE_CATEGORY_FAST`. Requested `pro` did not complete within 3 minutes.
-Only `auto` was seen working across the three Accounts. Other modes, including
-Deep Research, wait until `auto` is stable and the modes pass qualification.
-
-On 2026-12-21 each new row was run once through its adapter on an operator
-Account. DeepSeek answered `chat` in 4.2 seconds and `think-search` in 11.2
-seconds with its citations as addresses, and its session was deleted. Kimi
-answered `k28-instant` in 2.3 seconds and `k28-instant:low` with search in 44
-seconds with its citations as addresses, and its chat was deleted.
-
-The Coordinator then ran one Work per row through a scratch Host. DeepSeek
-answered in `search` in 7.2 seconds. Kimi failed in 0.4 seconds as `quota`
-before any chat was made: the stream ended with `resource_exhausted`, reason
-`REASON_SERVER_OVERLOADED_FOR_FREE_USER`, and the website's paywall named a
-five-hour credit limit (`credit_5h_limit`). A free Kimi Account therefore has a
-limit over five hours, beyond its monthly credits; how much a turn spends of it
-was not measured.
-Nothing beyond these observations was measured.
-
 ## Known limits
 
 There is no reattach: a Host restart mid-answer sends the step again in a new
@@ -632,49 +621,16 @@ page with AGX's pinned fallbacks; these age with website changes. On ChatGPT,
 Turnstile and `so` are not answered, so a turn the website refuses for lack of
 them fails as `signed-out`. DeepSeek's page and Qwen's API sit behind WAF
 challenges that are not answered either; DeepSeek's API did not challenge on
-2026-12-21. A changed private protocol or expired cookies may
-stop either Worker. No scheduled live probe or automatic session renewal is
+2026-12-21. Node's HTTP and TLS fingerprint is not a browser's; its effect is
+unverified. A changed private protocol or expired cookies may stop any Worker. No scheduled live probe or automatic session renewal is
 provided by this package.
 
 ## Other research websites and clients
 
-[RES-0018](../../docs/research/RES-0018-free-research-websites.md) maps other free
-research websites, open-source clients that reuse website sessions, and OmniRoute,
-which was tried and dropped.
+[RES-0018](../../docs/research/RES-0018-free-research-websites.md) lists other free
+research websites, clients not to use, and the trial of OmniRoute, which was dropped.
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
 allows the websites of this package's rows (Gemini, ChatGPT, DeepSeek, Kimi and Muse) and no other.
-
-## Direct protocol and browser automation
-
-A browser transport is optional, not planned work. Add it later only if a
-provider's route needs a token, a challenge or a feature with no known protocol.
-
-The protocol comes first because it avoids a browser process per Account and its
-memory, startup and profile-lock costs. Structured frames carry the conversation
-ID, reported mode and failure codes; these are read directly rather than scraped.
-The HTTP lifecycle gives exact send-once and cancellation control locally, and a
-stand-in server tests those rules in CI without the site. Cancellation does not
-prove that the remote website stopped generating.
-
-The cost is a private protocol that can change without notice. Anti-abuse tokens
-may need provider-specific handling; the ChatGPT findings and conditional plan
-are in [RES-0013](../../docs/research/RES-0013-website-workers.md#chatgpt-c0--2026-12-20).
-Cookies come from a browser and can expire or rotate outside this Worker;
-a challenge cannot be solved in place. Node's HTTP and TLS fingerprint is not a
-browser's; its effect on this route is unverified.
-
-Browser automation lets the real page handle tokens, challenges and cookie
-rotation. A person can sign in or solve a challenge in the same profile, and page
-features can be reached before their protocol is known. These advantages have
-not been qualified in this package. It also needs one browser per Account;
-selectors can break with page redesigns, and completion, mode and errors must be
-read from the screen. It is slower and harder to test without the site. The
-[Attempt records of an earlier website runtime](../../docs/research/RES-0013-website-workers.md#observations-of-an-earlier-website-runtime)
-are the browser evidence; no paired speed or memory comparison with this package
-has been measured.
-
-The [ChatGPT plan](../../docs/research/RES-0013-website-workers.md#chatgpt)
-records when a hybrid would be considered and the required ADR-0006 amendment.
 
 ## Tests
 
@@ -688,14 +644,17 @@ node --test packages/host/tests/boot.test.ts
 [`deepseek.test.ts`](tests/deepseek.test.ts) and [`kimi.test.ts`](tests/kimi.test.ts) use a localhost website
 stand-in, and [`muse.test.ts`](tests/muse.test.ts) a stand-in of the muse-cli
 command, with fixed protocol inputs, without contacting
-any website. They cover config
+any website. [`contract.test.ts`](tests/contract.test.ts) runs all five rows under the cases every Worker
+passes, and mounts each from its module and looks for a Worker of each Account.
+Together they cover config
 rejection, Account registration, text-only requests, streamed readback and
 reported model, send-once, unavailable classes, redaction, cancellation and the
-Attempts at once an Account allows; `gemini.test.ts` also the sole XSRF retry, and
+Attempts at once an Account allows; `gemini.test.ts` also the config, text-only rule and limit on Attempts that
+every row takes from [`row.ts`](src/row.ts), and the sole XSRF retry, and
 `chatgpt.test.ts` that the proof-of-work the stand-in issues is genuinely solved
 and that no Turnstile or `so` token is computed; `deepseek.test.ts` that the
-hash matches SHA3-256 and solves a challenge the website issued, and both new
-tests that the chat is deleted after a turn however it ended. The Host test
+hash matches SHA3-256 and solves a challenge the website issued, and it and
+`kimi.test.ts` that the chat is deleted after a turn however it ended and that a failed delete costs no answer. The Host test
 boots the Profile in a temporary home and checks that every row mounts from its
 module. These
 tests do not qualify live website behavior.

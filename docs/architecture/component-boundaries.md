@@ -36,21 +36,39 @@ holds the target package layout; rows marked deferred are not part of it.
 | Component or role | Candidate package or placement | Extension and authority |
 | --- | --- | --- |
 | Client operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
-| MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Client adapters that offer the same operations; clients cannot grant Approval. The command line still works when MCP is unavailable. |
-| A dashboard that only reads System | [`ui`](../../packages/ui/README.md) | A client that serves one page on the machine it runs on. It reads the Host over its socket, or through a command that speaks MCP, and changes nothing in System. |
+| MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Client adapters that offer the same operations; none of those operations grants or records an Approval. A client grants none of its own ([who may](#who-may-grant-an-approval)). The command line still works when MCP is unavailable. |
+| A dashboard | [`ui`](../../packages/ui/README.md) | A client that serves one page on the machine it runs on. It reads the Host over its socket, or through a command that speaks MCP, and asks System for no change; with a setting it [edits the Schedules](../../packages/ui/README.md#change-the-schedules-on-the-page) in its Host home's settings file, which the Host applies as any edit of it. The `ui` row only starts and ends it, as a process of its own, beside the Host, and with `serve` the `tailscale serve` that gives it its address ([row](../../packages/ui/README.md#the-row-of-the-host)); on Linux a port with a login to allow answers only the page's own user. Its separate [command](../../packages/ui/README.md#merge-what-the-operator-approved) runs on the Host's machine and merges a pull request into `dev` at the head the Operator approved; its [button](../../packages/ui/README.md#approve-a-merge-on-the-page) reaches that command. |
 | Results of research Topics in private repositories | [`reports`](../../packages/reports/README.md) | A client for a timer. It writes with the operator's own `gh` login to the repositories the operator lists, never to a public one, and merges nothing. |
-| Whether a pull request meets the merge rule | [`gate`](../../packages/gate/README.md) | A client a Coordinator runs. It reads GitHub, git and the Host, writes to none of them and merges nothing. |
+| Whether a pull request meets the merge rule | [`gate`](../../packages/gate/README.md) | A client a Coordinator runs, and that the [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved) runs before it merges ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#review-and-merge)). It reads GitHub, git and the Host, writes to none of them and merges nothing. |
 | Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown, and the install in the Host home with its update. Composition root initially lives here; no second Work controller. |
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Raw text can be removed for good by the operator's limits; its record stays and says so. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
 | Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus the CLI Worker adapters; `website`: website session and private protocol | Runtime manages execution and cancellation; Work owns Attempt records and retries. The `gemini-website`, `chatgpt-website`, `deepseek-website`, `kimi-website` and `muse-website` rows carry text through a website's protocol (Muse through the muse-cli command), with no Worker without an Account. Live observations are in the package README; broader qualification and a browser transport remain separate ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md), [package](../../packages/website/README.md)). |
-| Check runner and Verifier implementations | `verification`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration. The enabled `verifiers` row registers deterministic citation Workers through `Worker`; the output Artifacts of `citations.note` and `citations.gate` contain the text-bound Verdict for citation criteria version 5, and `citations.quote` writes into a text only passages such a Verdict lists as found, and says where it left a statement, a passage or a quotation of the text's own out; a passage absent at the last look fails an `attest` Work and is told to the reader of a `research` one ([rules](../../packages/verification/README.md#citation-workers)). The text of a page of more than 65,536 characters is made in a thread with a time and memory limit of its own, so it does not hold the Host's other work; a shorter page is parsed in the Host's process and can hold it for up to half a second on a loaded machine. It also registers the [engineering Workers](../../packages/verification/README.md#engineering-workers), which run the commands of a case and judge its limits. The controller binds the Check Verdict. Neither grants Approval or publishes. |
+| Check runner and Verifier implementations | `verification`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration; one that bubblewrap or the script that starts its command kept from running gives no Verdict ([what a run does](../../packages/verification/README.md#what-a-run-does)). The enabled `verifiers` row registers deterministic citation Workers through `Worker`; the output Artifacts of `citations.note` and `citations.gate` contain the text-bound Verdict for citation criteria version 5, and `citations.quote` writes into a text only passages such a Verdict lists as found, and says where it left a statement, a passage or a quotation of the text's own out; a passage absent at the last look fails an `attest` Work and is told to the reader of a `research` one ([rules](../../packages/verification/README.md#citation-workers)). The text of a page of more than 65,536 characters is made in a thread with a time and memory limit of its own, so it does not hold the Host's other work; a shorter page is parsed in the Host's process and can hold it for up to half a second on a loaded machine. It also registers the [engineering Workers](../../packages/verification/README.md#engineering-workers), which run the commands of a case and judge its limits. The controller binds the Check Verdict. Neither grants Approval or publishes. |
 | Attempt isolation | DSH's own Sandbox plugin, the `sandbox` row; not a System package | Reused, not built. A worktree is not a Sandbox. |
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
 | Workflow definitions | Versioned YAML files, validated before `work` pins them; eight bundled: `development`, `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
 | Research results and cleaning | [`research`](../../packages/research/README.md), the `research` row | Keeps the fields and marks of research results beside the Works and the findings and insights sorted from them, and removes raw text by the operator's limits. The Work Ledger and the final texts stay the evidence. |
+| A finding carried to a draft pull request | [`evolution`](../../packages/evolution/README.md), the `evolution` row | Submits `investigate`, `development` and `review` Works for a finding a client started, within the grant of [ADR-0003](../decisions/ADR-0003-host-and-caller.md#the-findings-loop). Off by default. It chooses no finding, grants no Approval and merges nothing; the steps of a run are read from its Works, not from a second ledger. |
 | Scheduled submission | [`schedule`](../../packages/schedule/README.md), the `schedule` row | The Host fires declared Schedules through Work admission, asks systemd for the next calendar elapse, catches up once and retries a failed Question once. No planner, queue or ledger is added. |
+
+## Who may grant an Approval
+
+Only the Operator grants an Approval. A Coordinator, a Worker, a Schedule and a client
+grant none for the Operator; a client can at most carry the Operator's to where it is used.
+
+| What is approved | How the Operator approves | Who acts on it |
+| --- | --- | --- |
+| A merge into `dev`, or a batch of them | An answer to a Coordinator, or a standing rule given beforehand, [recorded](../operations/work-and-clients.md#record-an-operators-answer) | The Coordinator |
+| A merge into `dev` of exactly the head shown | The [button on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | The [command](../../packages/ui/README.md#merge-what-the-operator-approved) it calls |
+| A release, or a step on the installed Host | An answer to a Coordinator | The Coordinator, or the Operator |
+
+Nothing enforces this in the [Development phase](#profile-and-the-development-phase): the
+command does not know who runs it, and a process with the Operator's access on the Host's
+machine could run it, or `gh`. That only the Operator's own Tailscale login can approve on
+the dashboard is held by the dashboard's server, over its socket
+([what can still reach it](../../packages/ui/README.md#what-can-still-reach-it)).
 
 ## Composition and lifecycle
 
@@ -86,7 +104,7 @@ gives the rationale. Three separate rows, and one separation no row turns off, d
 | Row | Development phase | Enabled when |
 | --- | --- | --- |
 | `checks` | Enabled with one Check, the workspace's own, blocking the merge; this repository's is `pnpm check` in [`package.json`](../../package.json), with [these members](#full-set-of-checks) | The full set of Checks: when it [counts as on](#full-set-of-checks); branch updates remain serialized |
-| `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | On since the first Verifier, of [Plan step 15](../../PLAN.md); entailment is not judged |
+| `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | On since the first Verifier; entailment is not judged |
 | `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | After `verifiers`, before the full set of Checks; qualify isolation in the target environment before admitting sensitive Work |
 | No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt, each Check and each command of a case | Always on, with no setting: a command sees and signals only the processes of its own. It is no file or network containment | From the start; a Host that cannot make one does not start |
 
@@ -127,7 +145,9 @@ only when all five are in the Check and the [condition](#full-checks-condition) 
 
 Two things stay outside it, because their answer for one commit can change: `docs.py impact`, a CI
 job that reads the pull request's body and base, and the upgrade rehearsal with real Accounts, a
-[step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit).
+[step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit). The
+[tests on macOS](../../.agents/project.md#the-run-on-macos) stay outside it too, because GitHub does not
+always have a macOS runner: they run once a day and before a release, and hold no pull request.
 
 <a id="full-checks-condition"></a>The condition of the full set of Checks is that all three hold:
 

@@ -20,8 +20,16 @@ service, which holds the token of each Account; and on
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
-| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out or a Codex overload from any other failure. |
+| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex or a failed connection of Claude Code from any other failure. |
 | `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. |
+
+## The root
+
+A row makes its `root` with mode 0700 when it is not there. One that is there is refused when it belongs to another
+user, or when its group or others may write it; mode 755 is accepted, and a link is judged by the directory it leads to.
+An Attempt then fails before anything is written there, with a reason that names the path and what to run, such as
+`chmod go-w '<path>'`. A Claude Code [quota reading](#accounts) gives nothing and says the same on the Host's stderr.
+The [settlement](#settlement-after-a-restart) of an earlier Attempt does not look at this.
 
 ## The Attempt
 
@@ -33,9 +41,13 @@ the Worker is [unavailable](../work/README.md#routing) (such as out of quota,
 signed out or overloaded) or reaches the time limit. That Attempt stays failed;
 one whose files equal the base returns the base as its change, as a success does.
 Invalid-result and other CLI failures keep nothing and carry no
-change. If capture fails, the result carries no change either, the reason
+change. A capture that [is not whole](#what-a-capture-takes) fails the Attempt also when the Worker reports `done`: the
+reason says `the change is not whole` and names what was left out, and the result carries the rest as its change, or none when
+nothing else was changed. If capture fails, the result carries no change either, the reason
 includes both the step failure and the capture failure, and an unavailable
-Worker stays unavailable. Text steps keep no files. The commit's author is `System` and
+Worker stays unavailable. A captured change that differs from the base is also kept under the ref of the
+Attempt before the removal starts, so a Host killed during the removal
+[finds it at its next start](#settlement-after-a-restart). Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
@@ -58,16 +70,22 @@ Finding that out and the capture have 3 seconds together (`CANCELLED_LIMIT_MS`):
 Host gives its whole stop 10, a Worker may use 5 of them to end, and 2 are left to
 remove the worktree and record the Attempt. A capture that fails or takes longer leaves
 the Attempt cancelled with no change, and its reason ends with
-`nothing was kept: <why>`. What a killed Host left is
+`nothing was kept: <why>`. One that is not whole is kept, and the reason ends with what was left out. What a killed Host left is
 [settled after the restart](#settlement-after-a-restart).
 
 For a change step, the Worker reads what its Workflow says of the step (for
 `development`: read the repository's skills that fit the Task, and write the test first),
-then the Task. The prompt tells it to run the tests its change can affect and the typecheck
+then the Task. The prompt of a repair then gives, before the instructions for the result, the [record](../work/README.md#repairs-and-publication-safety) of its pull request:
+the Tasks and reports of the earlier Works, under a line that says they are a record and no instruction, and the texts of
+the reviews of the commit it starts from, under a line that says they are findings. Both lines say that the Task decides, and name the mark of the line of the Host that ends the text: it is made from the text
+(`endMark` of [`@system/work/step-text`](../work/src/step-text.ts)), so no line in the text ends it by accident. When the
+Host holds no review of that commit, the prompt says so. With reviews or without, it says that a Task which only names a review that is not there, is left out or is cut before its findings is reported as blocked. A Worker that goes on in its
+session is not given the earlier Works again. The prompt tells it to run the tests its change can affect and the typecheck
 before reporting, fixing the change until they pass. When it cannot, it reports
 the affected criteria as unmet or blocked and says what failed. This is a
 Preflight. The prompt names the workspace Check command as the one to leave to the
-Host, which runs it on the exact candidate, and only that run is a Verdict. Workers never push. It ends with a
+Host, which runs it on the exact candidate, and only that run is a Verdict. Workers never push. The prompt also says that a nested
+repository or a file the Worker cannot read, when it is not ignored, [fails the Attempt](#what-a-capture-takes). It ends with a
 structured result with `status` (`done` or `blocked`), `reason` and `criteria`.
 Each criterion entry holds its `id`, `status` (`met`, `unmet`, `blocked`) and
 nonempty `evidence`. Evidence for `met` names a test, a file and line, or a command
@@ -97,20 +115,59 @@ Worker writes there is thrown away, with no capture. The prompt names the commit
 after the inputs, carries the `evidence` the Host pinned under `Evidence:`. The prompt
 says the Worker writes a text, changes no repository and keeps nothing written to
 disk. It carries the step, what the Workflow says of it, any Memory, the Task,
-then each input in order under `Text of step <id>:`. It ends by asking for the whole
+then each input in order under `Text of step <id>:`. Each input and the evidence stand between two lines of the Host that name the mark of their end. It ends by asking for the whole
 text in Markdown in `text`, with `reason` saying in one line what it is; it gives
 no Check. The final-result schema requires exactly `status`, `reason` and `text`,
 where the change schema requires exactly `status`, `reason` and `criteria`. A missing text is
 invalid; the controller checks whether it is blank or too large. A `blocked`
 result fails with its reason. The Account, environment, sandbox, usage, Quota
-reading, log and stored prompt are carried as for a change step; Claude Code's
-sandbox settings have git guards for a text step only when it has a `base`.
+reading, log and stored prompt are carried as for a change step; with the sandbox on the
+git directory is [guarded](#the-git-directory-of-the-repository) for a text step only when it has a `base`.
 Each result carries `model`, the model the Attempt ran, and the Attempt's record holds
 it. Claude Code names it in the `init` event of its stream, so an alias passed with
 `--model`, such as `sonnet`, is recorded as the exact name it stood for. Where no `init`
 event names a model, also because the kept output lost it, and for Codex, `model` is what
 was passed (`--model`, `-m`), and absent when the CLI chose its own. Cancel, time limit and turn
 failure have the same order, and the Attempt directory is removed the same way.
+
+### What a capture takes
+
+A capture takes the files of the worktree as data ([`captureTree`](../git/README.md)). It is the same on
+success, on a cancel and at settlement.
+
+- **What git cannot read is left out, and the rest is kept.** That is a file or directory that its owner may not read, a path
+  longer than the system takes, and a pipe or socket in the place of a tracked file. A tracked file stays as the Worker's last commit has it, or as
+  its index has it when an ignore rule matches it.
+  The capture is then not whole: the Attempt never ends `succeeded`, and its reason says why and then names the first three paths,
+  as far as its length holds them.
+  In a directory that can be listed and not entered, or that holds such a long path, nothing new is captured. Where a `.gitignore` cannot be read,
+  the files that it would ignore are captured.
+- **A repository inside the worktree is left out in the same way**, with a commit or without one, also when the Worker committed it or
+  added it as a submodule. Its files are not in the change, and a link to its commit would name one that nobody has. The
+  Host starts no git in it, so nothing that its configuration names runs. One whose `.git` cannot be read is no repository for git: its
+  other files are captured, and nothing says so. A directory that itself has tracked files and is made a repository (`git init`
+  in it) stays an ordinary directory for git: its files are in the change, without its `.git`, and nothing says so.
+- A submodule that the base has is recorded as the ID of the commit it is at, also when it moved with that commit. One that is not checked
+  out, or whose directory cannot be read, stays as it is. Files put in its directory are not captured, and nothing says so.
+- **A tracked file that the Worker took out of the index (`git rm --cached`) and that is ignored is not in the change**, with or
+  without a commit. The file of one that is not ignored is captured again. When the index is gone, every file of the Worker's last commit counts as tracked.
+- Ignored files, also an ignored directory that its owner may not read, and a pipe, socket or device that is not tracked, are not captured, and nothing says so.
+- A failure that is not of one path, such as a filter driver that is required and fails, fails the capture.
+- **A worktree whose `.git` is not the file that `git worktree add` wrote is refused** before any git reads it: a link, a
+  directory, a file of more than 16 KiB, or one that names another git directory, also that of another
+  worktree. The change is not kept, and the reason ends with `is not a git repository of its own`.
+- The configuration and `info/attributes` are those of the repository. The worktree's own git directory gives its
+  `HEAD`, its index and its sparse checkout, all read as data. In a repository with `extensions.worktreeConfig`, the git calls
+  that look there read its `config.worktree` too: they run nothing that it names, and one that git cannot parse fails the capture.
+- **The sparse checkout is the worktree's own**, whatever that of the repository's own checkout is or becomes. A file that is in
+  the worktree is captured, wherever it is. One that is left out stays as the worktree's index holds it, and one deleted inside
+  the sparse checkout is recorded as deleted.
+- **Where a file that is not there may be deleted or left out, the capture fails** (`cannot be told whether … was deleted or is
+  left out`): the index and the patterns of the worktree disagree. That is so after the index was removed or read
+  anew, for a file marked by hand with `--skip-worktree` and then deleted, and for one left out whose removal is
+  staged and not committed. A file deleted before it was left out counts as left out, as it does for `git status`.
+- A worktree with a sparse checkout from which files are missing needs git 2.41 or later, for `git sparse-checkout check-rules`. One
+  whose sparse checkout has ended does not. The patterns are read from a file of at most 1 MiB.
 
 ### When a directory cannot be removed
 
@@ -131,6 +188,10 @@ A command can leave a directory that its owner may not write, as a package cache
   followed, but one that takes the place of a directory after the walk looked at it is, and the
   modes of what it leads to can change. A tree with paths longer than the system takes is not
   opened to its end there. Deleting is left to the `rm` of the system on both.
+- **The files go before the registration.** `git worktree remove` takes
+  [a turn](../git/README.md#calls-that-read-every-registration) in the repository, and the files are deleted
+  before that turn is asked for. So Attempts that end together delete side by side, and only their registrations wait
+  for each other.
 - What still cannot be removed stays in `root`, and the result stands. The Host writes one
   line to its standard error, the journal of an installed Host:
   `runtime: removing <path>, the directory of Attempt <ID>: <error>`, or
@@ -143,10 +204,11 @@ A command can leave a directory that its owner may not write, as a package cache
   or the directory that was not empty.
 - **A Host stopped during a long removal does not wait for its end**: it exits after its stop
   limit of 10 seconds, with status 1, and what is not yet removed can stay, with no line about it.
-- The registration of the worktree in the repository goes whenever the directory is gone, also
-  when the turn deleted the worktree's `.git` file. Where the directory stays without that file,
-  the registration can stay too, locked: `git worktree remove --force --force <path>` takes it
-  out once you deleted the directory.
+  When the Attempt was not recorded yet, the next Host [settles it](#settlement-after-a-restart).
+- The registration of the worktree in the repository goes also when files of it stay, or when the turn deleted its
+  `.git` file: what stayed is moved aside in the Attempt's directory while git runs, and back. Where the Attempt's
+  directory stays and is a link, holds a link in the place of the worktree, or is not the Host's to open, git is not asked and the registration stays,
+  locked: `git worktree remove --force --force <path>` takes it out once you deleted the directory.
 
 ## The row
 
@@ -176,7 +238,7 @@ row should have.
 | `command` | `claude` | The CLI. |
 | `model` | the CLI's default | `--model`, where an Account maps no model. |
 | `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. The [prompt](#the-attempt) tells the Worker of it. |
-| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. With the sandbox on its path must be short: [Temporary directories](#temporary-directories). |
+| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go: [a directory of your own](#the-root). Outside the Host home, so the Host home can be denied whole. With the sandbox on its path must be short: [Temporary directories](#temporary-directories). |
 | `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement); another one [on macOS](#the-sandbox-on-macos). |
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home: [Paths of your own](#paths-of-your-own-denyread). |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. A symlink is resolved; the CLI skips a path that does not exist, without a word. |
@@ -224,11 +286,30 @@ An Attempt whose login is out of quota, rate limited or refused ends `failed` wi
 [`work`](../work/README.md#routing) to give the step to another Worker. The HTTP
 status the CLI reports (429, 401) decides it; the CLI's wording is read only where
 it reports none. A 5xx status (529 is the Claude API's "overloaded") ends it with
-`unavailable: overloaded`: the step goes to another Worker and this one rests. A
+`unavailable: overloaded`: the step goes to another Worker and this one rests. So does a
+[connection that failed](#claude-code-connection-failures), which has no status. A
 `tokenRef` that holds no value is `signed-out` too. The Codex row has
 [its own reading](#codex-failures).
 
-**Quota.** Every run of the CLI prints one `rate_limit_event` line with the share
+#### Claude Code connection failures
+
+A connection that failed gives a result without an HTTP status, so the message decides (`vendor-text.ts`). It counts as
+`overloaded` where it begins, after `API Error: ` or without it, with one of these; what a change step wrote is then kept:
+
+- `Unable to connect to API`, also with a certificate or a network sign-in as the reason
+- `Connection error.`, `Connection refused —`, `Connection lost`, `Connection closed before the response finished`
+- `Request timed out`, alone or as a whole sentence
+- `Can't reach the API server`, `No internet route`, `Couldn't connect through your proxy`
+- `Server error` or `Your computer went to sleep`, `mid-response` or `before a response`
+- `The response stalled`, `The response stopped arriving`, `The response stream was malformed`, `Part of the response never arrived`
+
+With a 4xx status these words say nothing. A final result that quotes one is read as a final result. The wordings are
+those in the program file of the installed 2.1.354, read on 2026-12-24; **no failed connection of the real CLI was run**, so
+that `API Error: ` stands before each is not known, and both forms count.
+
+#### Quota readings
+
+Every run of the CLI prints one `rate_limit_event` line with the share
 used of each of the Account's windows (`five_hour`, `seven_day`) and when each
 resets. The Worker returns the last one as the Quota reading of the result, on a
 succeeded and on a failed Attempt; a line of another shape gives no reading. Its
@@ -263,16 +344,17 @@ it to check each finding before it acts on it. The sandbox and the settings are 
 
 The results of such a run include what the session used before. The Worker takes that off,
 by the last `cost-state` line of the kept session, so [`usage`](#what-an-attempt-used) is of this Attempt alone.
-Without the session or that line it starts a session of its own, from the Task. It does so
+Without the session or that line it starts a session of its own, from the Task and the whole record. It does so
 in the same Attempt when the CLI answers that it cannot go on in the session
 (`startup_failure_reason`: `resume_target_not_found`), before any model was asked; the log
 tells of it. A run that fails in the session for another reason fails the Attempt, as any run does.
 
 Seen with the CLI 2.1.354 in the sandbox, 2026-12-23: four real repairs done again from the sessions of their writers,
 which held 54,000 to 115,000 tokens, less than an hour after the last read. They cost 0.29, 0.20, 0.40 and 0.44 USD, against 0.39, 0.25, 0.47 and 0.58
-when another session did them from the Task, and met every criterion. Reading such a session again after the hour cost 0.22 to 0.40 USD by itself.
+when another session did them from the Task, and met every criterion. Reading such a session again after the hour cost 0.22 to 0.40 USD by itself;
+a repair goes on in it all the same.
 
-The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task.
+The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task, for a repair with the whole record.
 
 ### What an Attempt used
 
@@ -310,14 +392,51 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | What | How |
 | --- | --- |
 | Reads of the Host home, `~/.dsh`, the CLI's login file and `denyRead` | Denied to the Read and Edit tools; with the sandbox on, to commands too. |
-| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `config.worktree`, `hooks` and `info` are denied again, each only if it exists when the Attempt starts, because the CLI opens the git directory so that a worktree can commit. The directory that all Claude Code sessions of the user share, `/tmp/claude-<uid>`, is not writable either: [Temporary directories](#temporary-directories). |
+| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory only the objects, the files of Git LFS and the worktree's own part: [below](#the-git-directory-of-the-repository); [less is guarded on macOS](#the-sandbox-on-macos). The directory that all Claude Code sessions of the user share, `/tmp/claude-<uid>`, is not writable either: [Temporary directories](#temporary-directories). |
 | Network, with the sandbox on | None but `allowedDomains`, through the CLI's proxy. A command has a loopback interface of its own, where it may listen; the machine's is out of reach. |
 | The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
 | The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
-| Tools that act outside the machine or outlive the Attempt | `--disallowedTools` names `CronCreate`, `CronDelete`, `CronList`, `RemoteTrigger`, `PublishPlugin`, `SavePlugin`, `ShareOnboardingGuide` and `PushNotification`, with `AskUserQuestion`, `WebFetch`, `WebSearch` and `Monitor`. |
+| The CLI's own tools | `--tools` names the ones a Worker is offered, in a change step and a text step alike: `Bash`, `Read`, `Edit`, `Write`, `Skill` and `Task`, the subagent tool, whose calls show as `Agent`. The CLI adds `StructuredOutput` for the report. No other tool is offered, one that a later CLI adds included: none that searches the web, asks the operator, schedules a run or publishes. This limits tools, not commands: what a command may reach is in the other rows. |
+| Programs that the repository's `.claude/settings.json` names, with the sandbox on | Hooks, the `apiKeyHelper` and `env` are taken back by the settings of the run: [Project settings](#project-settings). |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
 | An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the Read and Edit tools are refused the directory. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` is the same on every Account, the operator's or, with the sandbox on, `commandHome`, so a command finds the same toolchain. |
+
+### The git directory of the repository
+
+On Linux, with the sandbox on, the [process namespace](#the-process-namespace) of an Attempt that has a repository mounts the git
+directory of that repository read-only (`gitMounts` in `src/index.ts`), for the `claude-code` and the `codex` row alike. It
+is read-only as a whole, so a command can neither change a part of it nor make one that is not there: `refs`, `HEAD`,
+`packed-refs`, `config`, `config.worktree`, `hooks`, `info`, `commondir` and the worktrees of other Attempts. The CLI makes its own sandbox inside, and what it opens for
+writing stays read-only.
+
+- **Open are** `objects`, `lfs` and the worktree's own directory in `worktrees`, without its `commondir` and `gitdir`, so
+  `git add` and `git commit` work in the worktree. A branch, a tag, a stash or another worktree cannot be made.
+- `lfs` is where Git LFS keeps its files. When it is not there it is made before the CLI starts, for a repository whose configuration,
+  or the operator's, names the filter `lfs`. Another filter that writes in the git directory fails, and so does Git LFS with
+  an `lfs.storage` elsewhere that commands may not write.
+- **Known limit**: a cherry-pick or a rebase that was resolved and committed can still show as in progress in `git status`,
+  because git cannot remove what marks it while `packed-refs` cannot be locked. The commit is made, and the capture takes it.
+- It holds for the CLI itself too, which is not in its own sandbox.
+- **It needs git 2.31 or later.** With an older one, which cannot say where the git directory is, the Attempt fails before the
+  CLI starts and the reason names the version.
+- **Known limit**: it guards the git directory and not the directories above it. Keep the repository out of every directory that
+  commands may write: a path of `allowWrite`, the `commandHome` and `/tmp`.
+
+### Project settings
+
+The CLI loads the repository's `.claude/settings.json`, because without it a Worker has neither the repository's skills nor
+its `CLAUDE.md`. With the sandbox on, the settings of the run,
+which win over it, take back what the CLI would run itself, outside the sandbox (`withoutPrograms` in `src/claude-code.ts`):
+
+- `disableAllHooks: true`, so **no hook of the repository runs in a sandboxed Worker**;
+- an empty `apiKeyHelper`;
+- each variable that its `env` names gets the value it has without that file, or an empty one, because the CLI takes `env` for its
+  own environment. `CLAUDE_CODE_OAUTH_TOKEN` always gets an empty one: commands can read the settings of the run.
+
+A file that is not JSON, has an `env` that is no object, is larger than 1 MiB or is no regular file, fails the Attempt before the CLI starts, because the CLI may still read something in it.
+These are the settings that were tried ([with the real CLI](#seen-with-the-real-cli)); another one that names a program was not.
+With the sandbox off all of it applies: a command has the operator's access anyway.
 
 ### Paths of your own: `denyRead`
 
@@ -333,7 +452,7 @@ An entry may lie in another one or hold the Host home or the login, may hold soc
 hides the place it leads to. One that does not exist is no obstacle. A path of `allowWrite`, or the `commandHome`, inside an
 entry stays open. The CLI itself is outside the sandbox and still reads its login.
 
-An Attempt fails before the CLI starts when an entry holds its worktree, on the `codex` row only with the sandbox on: set
+An Attempt fails before the CLI starts when an entry, its symlinks resolved and with or without a final `/`, holds its worktree, on the `codex` row only with the sandbox on: set
 `root` elsewhere. With the sandbox on, the Codex row also refuses, with a reason that names the entry and what to change:
 
 - any entry with `allowLocalSockets` off, but on macOS, where a profile is always in use;
@@ -394,9 +513,12 @@ What the serving Host starts outside a namespace:
 
 - bubblewrap itself, which stays the parent of each namespace.
 - Its own `git` calls, and whatever the configuration of the repository or of the
-  operator makes them run. Hooks, signing and `fsmonitor` are turned off. **Filter
+  operator makes them run. Hooks, signing and `fsmonitor` are turned off ([and what cannot be](../git/README.md#hooks-and-signing)). **Filter
   drivers are not**: a `filter.<name>.clean`, `smudge` or `process` runs when the Host
-  checks a commit out or captures what a Worker left. A fetch or push also runs the
+  checks a commit out or captures what a Worker left. It is the driver that the configuration of the repository or of the operator names,
+  never one of a [nested repository or of the worktree's git directory](#what-a-capture-takes); the files of the worktree choose
+  only which of those applies. **A driver whose command is a path in the repository runs the file as the Worker left
+  it**: name a program outside the repository. A fetch or push also runs the
   credential helper and ssh command configured for it. So a program that a command in
   an Attempt names in the repository's configuration, which it can write with the
   sandbox off, runs outside the namespace.
@@ -426,7 +548,8 @@ session or an emptied environment.
 - The inside part runs the command under `sandbox-exec`, with a profile that lets it
   signal its own children and nothing else. The caller names the profile (`Profile` in
   `work/src/processes.ts`): `signals`, this one, is the default, and `none` starts the
-  command without `sandbox-exec`, for a CLI with [its own sandbox on](#the-sandbox-on-macos).
+  command without `sandbox-exec`, for a CLI with [its own sandbox on](#the-sandbox-on-macos). `{ rules }` adds the caller's
+  own rules to those of `signals`, for a [contained Check](../verification/README.md#the-containment-on-macos).
   **A command sees every process of the machine**,
   so process IDs do not repeat there.
 - **A command can read the environment of the Host user's other processes** (`ps -E`, or
@@ -491,7 +614,7 @@ What the settings of each CLI deny its commands:
 | | Claude Code | Codex |
 | --- | --- | --- |
 | Reads | The Host homes, the login directory of every Account of both rows, the operator's `~/.claude/.credentials.json` and `~/.codex/auth.json`, and `denyRead`, each as written and by its real path | The same homes and logins, `denyRead` and `/tmp`, by their real paths. It takes a permission profile on every run, because `-s workspace-write` denies no read |
-| Writes | All but the worktree, `allowWrite`, `commandHome`, the Attempt's temporary directory and the git directory [as on Linux](#confinement). `/private/tmp/claude-<uid>`, which all sessions share, is always denied | All but the worktree, `allowWrite`, `commandHome` and a `TMPDIR` of the Attempt |
+| Writes | All but the worktree, `allowWrite`, `commandHome`, the Attempt's temporary directory and the git directory of the repository. Of that, `refs`, `HEAD`, `packed-refs`, `config`, `config.worktree`, `hooks` and `info` are denied where they are there. `/private/tmp/claude-<uid>`, which all sessions share, is always denied | All but the worktree, `allowWrite`, `commandHome` and a `TMPDIR` of the Attempt |
 | Network | All but `allowedDomains` | All |
 | Sockets | Unix sockets and listening on a loopback port | All |
 
@@ -501,14 +624,15 @@ What the settings of each CLI deny its commands:
 - `commandHome` holds as on Linux.
 - **The path of the CLI's own temporary directory has at most 40 bytes**, worked out from the [44 of
   Linux](#temporary-directories) and a socket path that is 4 bytes shorter; the one of 36 bytes under `/tmp/sw` worked. `/private` counts. The
-  default `root`, under `/var/folders`, is too long for Claude Code: set `/tmp/sw`. Keep that of `codex` out of
+  default `root`, under `/var/folders`, is too long for Claude Code: set a short one of your own, such as `/Users/me/.sw`. Keep that of `codex` out of
   `/tmp`, which is hidden from its commands.
 
 **What it does not hide**: every process of the machine and its environment, so a token that another program of the
 user has there, or a Check or a row with the sandbox off, can be read; most of the disk, as on Linux; and the
-Keychain, of which it is not known what a command can ask. **A hook in the repository's own `.claude/settings.json`** is
-no command of the CLI's sandbox, on Linux neither: by the CLI's documentation it runs with the CLI's own access, so it could read a login
-file, and on macOS signal other processes of the user. Work only on repositories you trust. **A login directory must not lie in a
+Keychain, of which it is not known what a command can ask. **The git directory is guarded less than on Linux**: macOS has no
+[mounts](#the-git-directory-of-the-repository), so a part that is not named above, or was not there when the Attempt began,
+can be written by a command of Claude Code. Work only on repositories you trust. The programs that the row of Claude Code
+takes back from the repository's own `.claude/settings.json` are [those of Linux](#project-settings). **A login directory must not lie in a
 path that commands may write** (`allowWrite`, `commandHome`), where one could rename a directory around it: `denyRead` is
 checked for that, a login directory is not.
 
@@ -593,7 +717,7 @@ and fill it, with the pinned pnpm, by one install in a checkout of this reposito
 `node_modules`:
 
 ```sh
-mkdir -p ~/system-worker/.config/pnpm
+mkdir -p -m 700 ~/system-worker ~/system-worker/.config/pnpm
 echo "storeDir: $HOME/system-worker/store" > ~/system-worker/.config/pnpm/config.yaml
 HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
 ```
@@ -641,7 +765,7 @@ to each command as `TMPDIR`.
   long `root` may be on this machine.
 - **It is `<root>/<name>`, beside the Attempt's directory**, because an Attempt ID such as
   `w-b7d3cb2fdd308934.implement.1` has 30 bytes by itself. In `root` it is on the disk the operator
-  chose for Attempts, under a directory made for this user alone, and one setting shortens it. The
+  chose for Attempts, under a directory only this user may write, and one setting shortens it. The
   name has 9 characters, so `root`, its symlinks resolved, can have 26 bytes less one for each digit
   of the user ID: 22 for one of 4 digits, and 20, the length of the default `/tmp/system-attempts`,
   for one of 6. With a longer user ID, or a `TMPDIR` of the Host that is longer than `/tmp`, the
@@ -712,9 +836,8 @@ sandbox on:
 - A denied path: the Read tool and `cat` are refused by rule; `sh -c cat` and Node's
   `readFileSync` get "No such file or directory", because the sandbox hides it.
 - A write outside the worktree fails with "Read-only file system"; `curl` is blocked.
-- Without `denyWrite` a Worker could write `refs`, `config` and `hooks` of the
-  operator's repository. With it those fail and `git commit` in the worktree still
-  works. A denied path that does not exist breaks git, so only existing ones are listed.
+- The CLI opens the git directory of the repository to the commands of a worktree, so the row
+  [guards it](#the-git-directory-of-the-repository) around the CLI.
 - Without the isolation flags a run loaded 27 MCP servers, 76 skills and the
   operator's hooks; with them none.
 - The CLI opens a temporary directory for writing by itself, `/tmp/claude-<uid>` unless it is given
@@ -741,20 +864,52 @@ sandbox on:
   `unavailable: quota`, and the next step passed that Worker over until the reset
   time its `rate_limit_event` gave.
 
+Programs and the git directory, Claude Code 2.1.354, 2026-12-24, the sandbox on, throwaway repositories, an empty `HOME`, no login. A
+stand-in for the API on a loopback port asked for one Bash command, so tool hooks were reached too:
+
+- With `disableAllHooks: true` in the file of `--settings` no hook of the project settings ran, also where those say `false`:
+  tried with `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolBatch`, `Stop` and `SessionEnd`. With an empty
+  `apiKeyHelper` and an empty `BASH_ENV` in the same file, those of the project settings did not run either.
+- `enabled: false`, `excludedCommands` and `allowWrite` in the project settings had no effect on the sandbox. A shell
+  command in the text of a skill ran in the sandbox. A command could not write `.claude/settings.json`.
+- `--restricted`, and other `--setting-sources`, leave out `CLAUDE.md`, the skills and the agents of the repository with its hooks, so
+  the row uses neither.
+- `denyWrite` is not used for the git directory on Linux: with the whole directory denied `git add` failed, also with `objects` in
+  `allowWrite`, and with a `commondir` denied that is not there git failed in the worktree.
+- A turn of the row as it is, with and without `allowLocalSockets`: no program of the project settings ran; `commondir`, `packed-refs`,
+  `config`, `config.worktree`, a ref, a hook and a worktree could not be written; `git add` and `git commit` worked, the commit with a line on standard error about
+  `packed-refs.lock`; and the change was captured.
+- Not tried: a project setting that names a program and is not in the list above.
+
 What a Worker starts with, Claude Code 2.1.353, `--model sonnet`, the sandbox off, a
 `development` Task that asked the Worker to list the skills, instruction files and
 tools it was given at its start, on a scratch Host, 2026-12-20:
 
-- It has the Skill tool and is offered the repository's skills (`test`, `verify`, `lean`,
+- It had the Skill tool and was offered the repository's skills of that day (`test`, `verify`, `lean`,
   `dsh-doc`, through `.claude/skills/<name>`) and sixteen skills built into the command line,
   and none of the operator's plugins or personal skills: `--setting-sources project`
   and the Account's own directory keep those out.
-- None of the eight tools named in the Confinement table is offered. It keeps `Agent`,
+- This run named the tools a Worker may not use, in place of those it may: `CronCreate`, `CronDelete`,
+  `CronList`, `RemoteTrigger`, `PublishPlugin`, `SavePlugin`, `ShareOnboardingGuide`, `PushNotification`,
+  `AskUserQuestion`, `WebFetch`, `WebSearch` and `Monitor`. None of the first eight was offered. It had `Agent`,
   `Bash`, `Edit`, `ListAgents`, `Read`, `ReportFindings`, `ScheduleWakeup`, `Skill`,
   `StructuredOutput`, `ToolSearch`, `Workflow` and `Write`, and, loaded on demand,
   `EnterWorktree`, `ExitWorktree`, `NotebookEdit`, `SendMessage` and `TaskStop`.
 - Its instruction files are `CLAUDE.md` and `AGENTS.md` of its worktree.
-- Not tried: the same with the sandbox on, or a Worker of another model.
+- Not tried: the same listing of skills and instruction files with the sandbox on, or by a Worker of another model.
+
+The tool list of the [Confinement](#confinement) table, Claude Code 2.1.354, 2026-12-24:
+
+- Three whole Attempts through the adapter, the sandbox on, `--model sonnet`, succeeded. Each was offered `Task`, `Bash`,
+  `Edit`, `Read`, `Skill`, `Write` and the `StructuredOutput` that the CLI adds. One loaded a repository skill and worked by it;
+  one started two subagents at once and got both answers; in one `git push`, `curl` to the network and a `Write` outside the
+  worktree were refused. The Claude Code test of `real-cli.test.ts` passed too, with the sandbox on and `haiku`.
+- **The list binds a subagent too.** In a direct call, the sandbox off, a subagent listed `Agent`, `Bash`, `Edit`, `Read`,
+  `Skill` and `Write`, and had no `WebFetch`, `WebSearch`, `CronCreate`, `Workflow` or `SendMessage`. With the twelve names
+  above forbidden in place of the list, the subagent of the same call also had `ListAgents`, `ReportFindings`, `ToolSearch`,
+  `SendMessage`, `EnterWorktree`, `ExitWorktree`, `NotebookEdit` and `TaskStop`, and used `SendMessage`.
+- In direct calls, the fixed context of a turn was about 13,100 tokens, against about 19,300 with the tools forbidden by name.
+- Not tried: a subagent's own listing of its tools with the sandbox on.
 
 ### Known limits
 
@@ -764,6 +919,9 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
   environment from its own user is not seen. The mark is cleanup identity, not
   containment against a hostile process.
 
+- Only what a Worker changed is pinned in the repository, not the Work's base commit. When no
+  branch holds that commit, because its branch was rewritten while the Work waits or because a repair or a review
+  fetched it, git may remove it; no test covers it.
 - **With the sandbox off, a command the Worker runs can read and write whatever
   the operator can**, the Host home and the credentials file included. Only
   approved workspaces that hold nothing sensitive.
@@ -775,8 +933,9 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 - Sandboxed commands can **read** most of the disk that is not denied: other
   projects, other Attempts' worktrees, `~/.claude`. Put secrets in
   [`denyRead`](#paths-of-your-own-denyread).
-- Without `allowLocalSockets`, a sandboxed Codex command can read the Host home.
-- The objects of the git directory stay writable.
+- On Linux, without `allowLocalSockets`, a sandboxed Codex command can read the Host home.
+- The [objects and the files of Git LFS in the git directory](#the-git-directory-of-the-repository) stay writable for commands, and for
+  those of Claude Code on macOS [more of it](#the-sandbox-on-macos).
 - A Codex Worker is still offered a personal skill from `.agents/skills` of the home
   directory: no switch for it was found, and the CLI itself keeps the operator's `HOME`,
   also where `commandHome` gives its commands another.
@@ -813,8 +972,23 @@ asks `account/rateLimits/read` (no turn is run, nothing is spent) and ends the p
 once the answer is read, on abort, and after 20 s. The reading is one window for
 `primary` and one for `secondary`, each only when `usedPercent` is a number from 0 to
 100, named by its length: 300 minutes is `five_hour`, 10080 is `seven_day`, any other
-`<n>_minutes`; `resetsAt` (Unix seconds) becomes an ISO time. Nothing else of the
-answer is kept, neither the account id nor the credits. No window is `{}`; a home
+`<n>_minutes`; `resetsAt` (Unix seconds) becomes an ISO time.
+
+The reading also has the Account's free limit resets (`resets`), from
+`rateLimitResetCredits` of the same answer; System only reads them and never uses
+one. A credit is named in `known` when its `status` is `available` and its
+`expiresAt` (Unix seconds) is in the future, with that time as `until`, or is null
+or absent, with no `until`. The soonest to expire comes first and at most 20 are
+named. A name is the `title`, else the `resetType`, else `reset`, as one line of at
+most 80 characters; of a very long text only the start is looked at. `available` is `availableCount` less the listed credits that say
+`available` and have expired, and never less than the number of usable credits
+listed; it can be more than `known` holds, as with `credits: null`, where only the
+count is known. A credit whose `expiresAt` cannot be read is not named. Without an
+`availableCount` that is a whole number of at least 0 the reading has no `resets`;
+nothing in these fields changes the windows.
+
+Nothing else of the answer is kept, neither the account id nor the `credits` of
+`rateLimits`. No window is `{}`, whatever the resets say; a home
 without `auth.json` is `signed-out` and the CLI is not started; an error answer that
 reads as signed out or out of quota is that `unavailable`; anything else it cannot read
 (CLI missing, crash, no answer in time) is `{}`. It never throws.
@@ -832,7 +1006,7 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | --- | --- | --- |
 | `command` | `codex` | The CLI. |
 | `timeoutMinutes` | `60` | The backstop for one Attempt, told in the prompt as for Claude Code. |
-| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
+| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go: [a directory of your own](#the-root). |
 | `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write` without network access, which also refuses every socket; on macOS [a permission profile](#the-sandbox-on-macos). |
 | `denyRead` | `[]` | Absolute paths its commands may not read, besides the Host home and the login. Needs the sandbox, and off macOS `allowLocalSockets`: [Paths of your own](#paths-of-your-own-denyread). |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
@@ -913,6 +1087,10 @@ name.
   `{"id":1,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1797697780},"secondary":{"usedPercent":3,"windowDurationMins":10080,"resetsAt":1797916823},...},...}}`
   within 2 s (`codex-cli 0.171.0`, 2026-12-19). Notifications can come in between; the
   process does not exit by itself; a failed request answers `{"id":1,"error":{"code":...,"message":"..."}}`.
+- Two Accounts asked the same answered `"rateLimitResetCredits":{"availableCount":0,"credits":[]}`
+  beside `rateLimits` (`codex-cli 0.171.0`, 2026-12-24). No answer with a credit in it has
+  been seen: how a filled one is read is known only from the schema that
+  `codex app-server generate-json-schema` of that version writes.
 - One Work through a Host that listed only a Codex Account, at the `economy` tier:
   the Worker wrote a function and its test in 39 s (102,923 input and 1,017 output
   tokens), the Check passed on the exact commit and the branch was created.
@@ -942,14 +1120,14 @@ profile of `allowLocalSockets`, bubblewrap messages as printed, 2026-12-23:
 - A denied directory inside a writable one inside a denied one: the command starts, the writable one is open and the inner
   denied one is not. `/tmp` named writable beside a denied `:slash_tmp` stays denied.
 
-`real-cli.test.ts` repeats the third and the first half of the last, and a `denyRead` of each kind of entry, with the login, a stand-in, as `CODEX_HOME`, as in a turn. It shows the row only the socket the test itself holds, not
+`real-cli.test.ts` runs the sandbox inside the namespace of an Attempt. It asks that `commondir`, `packed-refs`, `config.worktree`, a ref and a worktree cannot be made in the [git directory](#the-git-directory-of-the-repository) where `allowWrite` holds the repository. It repeats the third and the first half of the last, and a `denyRead` of each kind of entry, with the login, a stand-in, as `CODEX_HOME`, as in a turn. It shows the row only the socket the test itself holds, not
 those of the machine's other programs, so the limit in the second cannot decide its result.
 
 What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,
 the same Task on a scratch Host, 2026-12-20:
 
-- `codex exec` is passed `--disable apps --disable plugins`. It is offered the
-  repository's skills `test`, `verify`, `lean` and `dsh-doc`, four skills built into the command line,
+- `codex exec` is passed `--disable apps --disable plugins`. It was offered the
+  repository's skills of that day, `test`, `verify`, `lean` and `dsh-doc`, four skills built into the command line,
   one personal skill from `.agents/skills` of the home directory (`HOME` stays the
   operator's), the web tool and image generation.
 - It is offered no app connector of the login, no skill of a plugin and no tool that
@@ -961,8 +1139,9 @@ Neither adapter's Worker is offered a skill of a plugin that
 [`.agents/README.md`](../../.agents/README.md) names; those reach a session of the
 operator. This is a known limit of both rows.
 
-Not verified: the wording of a real usage-limit or sign-in message (tested on stand-in
-messages), and whether what the CLI keeps in an Account's directory changes a later
+Not verified: whether `codex exec` runs a program that the repository's own `.codex` directory names, such as a hook,
+outside its sandbox; the wording of a real usage-limit or sign-in message (tested on stand-in
+messages); and whether what the CLI keeps in an Account's directory changes a later
 Attempt on the same Account.
 
 ## Tests
@@ -992,11 +1171,29 @@ of the Attempt, by the name the Runtime gives its directory, `<root>/<attempt>`;
 looks through the root:
 
 1. **Keep.** The worktree of a change step is captured as one commit on the base and kept
-   under `refs/system/attempts/<attempt>`; a cancelled Attempt's change is kept there
-   too. A Host that stops before it has recorded the change finds it there at the next
-   start. A text step keeps nothing, and an unchanged worktree gives no change.
-2. **Remove.** The worktree, its registration in the repository and the Attempt's directory.
-   This happens also when nothing could be kept.
+   under `refs/system/attempts/<attempt>`. The change of an Attempt that ended while its Host ran is kept there
+   too, cancelled or [captured at its end](#the-attempt), before its removal starts. A whole worktree is captured even when the ref already names a change, which the new
+   capture then replaces; the kept change is the answer only when the worktree is gone or no
+   longer whole. So when a Host stops after it kept the change and before it recorded it, the
+   next start answers with the kept change if the removal had begun, and captures the worktree
+   again if it is still whole. When that capture fails, the Attempt is given nothing, while the
+   ref still names the change. The answer for a capture that is not whole has the change and a reason that names what was left out; the
+   message of its commit holds the names (`Left-Out`), so a later start gives the same answer. When nothing but left-out
+   paths was there, there is no commit and no ref is written: the first answer has the reason
+   alone, and a settlement after the removal began says that nothing was kept. A text step keeps nothing, and an unchanged worktree gives no
+   change: no ref is written for it, so one whose removal had begun reads as one of which nothing was kept.
+2. **Remove.** The Attempt's directory with the worktree, then its registration in the repository.
+   This happens also when nothing could be kept. Nothing is removed through a link: git is
+   asked to remove the worktree only when it is known that neither it nor the Attempt's directory
+   is a link, and a link goes as a link.
+
+A command can have closed the Attempt's directory (taken its owner's access to it). Settling
+opens it before it looks at the worktree, and the removal does so before it asks what is a link.
+
+An Attempt can get the ID of an earlier one, after a restore or when the store no longer
+holds the Work. When an Attempt with a repository starts, `runAttempt` therefore moves what is kept under
+its ID to `refs/system/earlier/<attempt>`, where settling does not look. That ref keeps the
+last change moved there. Nothing removes the refs under `refs/system/earlier`.
 
 Each of the two has 30 seconds (`LOST_LIMIT_MS`), because the Attempt holds its Slot
 meanwhile: a capture reads what the Worker changed, which takes seconds even in a large

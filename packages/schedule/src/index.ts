@@ -5,9 +5,12 @@ import { basename, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { LineCounter, parseDocument, visit, type Document, type YAMLError } from 'yaml'
 import { ApiError, operations, type Params, type Result } from '@system/api'
+import { questionEntries } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import { reportsRefusal, workIdOf, type WorkService } from '@system/work'
-import { machineCalendar, type Calendar } from './calendar.ts'
+import { machineCalendar, parseTimes, type Calendar } from './calendar.ts'
+
+export { parseTimes }
 
 interface Declaration {
   name: string
@@ -37,7 +40,9 @@ interface Turns {
 interface Serving { since?: number; turns: Map<string, Turns> }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function validateSchedules(raw: unknown): Declaration[] {
+/** The Schedules of the row's config, none when it is empty; it throws for one that does not fit. */
+export function validateSchedules(config: unknown): Declaration[] {
+  const raw = config ?? { schedules: [] }
   if (!isMap(raw) || Object.keys(raw).some(key => key !== 'schedules') || !Array.isArray(raw.schedules)) throw new Error('the config of the schedule row must hold only schedules, a list')
   const names = new Set<string>()
   return raw.schedules.map((value, index) => {
@@ -86,12 +91,13 @@ interface State {
   pending?: Pending
   /** Both `reasons` in one text. A release that keeps no `reasons` changes only this. */
   reason?: string
+  /** The files the last Firing refused while it asked another. It stays when a Work is admitted, which ends `reason`. */
+  refusedFiles?: string
   /** Why no Firing was admitted, until one is, and why the next time is not known, until the calendar gives one. */
   reasons?: Reasons
 }
 interface Reasons { firing?: string; calendar?: string }
 export interface ScheduleService {
-  validate(config: unknown): void
   start(): void
   stop(): Promise<void>
   tick(): Promise<void>
@@ -108,13 +114,14 @@ const GAP_LIMIT = 1000
 const GAPS_SHOWN = 100
 const LIST_SIZE = 1000
 const LIST_PAGES = 100
+/** How many refused files a reason names. */
+const REFUSED_SHOWN = 10
 const iso = (time: number) => new Date(time).toISOString()
 
 /** A parser's own message quotes the file and every client reads a reason, so a fault is told by its kind and place only. */
 const fault = (kind: string, at?: { line: number; col: number }) => `${kind}${at ? ` at line ${at.line}, column ${at.col}` : ''}`
 
-function readQuestion(path: string): unknown {
-  const contents = readFileSync(path, 'utf8')
+function parseQuestion(contents: string): unknown {
   const lines = new LineCounter()
   let document: Document.Parsed | undefined
   try {
@@ -133,7 +140,7 @@ function readQuestion(path: string): unknown {
         return visit.BREAK
       } })
     }
-    throw new Error(`${path}: ${fault(code, at)}`)
+    throw new Error(fault(code, at))
   }
 }
 
@@ -300,7 +307,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     }
     entry.unwritten = undefined
   }
-  const reasonOf = ({ unreadable, state, unwritten }: typeof entries[number]) => unreadable ?? joined(state.reason, unwritten)
+  const reasonOf = ({ unreadable, state, unwritten }: typeof entries[number]) => unreadable ?? joined(state.reason, state.refusedFiles, unwritten)
   /** Why nothing settled the due times from `since` until now, a gap for each reason. A part under a minute joins its neighbour. */
   function passed(entry: typeof entries[number], since: number, now: number): Gap[] {
     const found: Gap[] = []
@@ -370,17 +377,28 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   function refused(entry: typeof entries[number], due: string | undefined, error: unknown): void {
     if (due !== undefined) record(entry.state, { kind: 'refused', since: due, until: due, detail: message(error).slice(0, 300) }, io.now())
   }
-  /** The request of the next Question, read afresh. */
-  function question({ plan, state }: typeof entries[number]): Pick<Pending, 'file' | 'request'> {
+  /** The request of the next Question. Every file is read afresh, so that each refused one is named at each Firing. */
+  async function question({ plan, state }: typeof entries[number]): Promise<Pick<Pending, 'file' | 'request'> & { refusedFiles?: string }> {
     const directory = join(io.home, 'projects', plan.project, 'schedules', plan.name)
-    const files = readdirSync(directory).filter(file => file.endsWith('.yml')).sort()
-    if (!files.length) throw new Error(`${directory}: Question directory is empty`)
-    const file = files.find(file => state.lastQuestion === undefined || file > state.lastQuestion) ?? files[0]!
-    const path = join(directory, file)
-    const task = readQuestion(path)
-    if (!isMap(task)) throw new Error(`${path}: Question must be a YAML map`)
-    if (plan.round !== undefined && 'round' in task) throw new Error(`${path}: Question holds round beside the Schedule's round`)
-    return { file, request: {
+    type Found = { file: string; task: Record<string, unknown> }
+    let first: Found | undefined
+    let next: Found | undefined
+    const refusals: string[] = []
+    let refusedCount = 0
+    for await (const entry of questionEntries(directory, parseQuestion)) {
+      const refusal = entry.refusal ?? (plan.round !== undefined && 'round' in entry.task ? "holds round beside the Schedule's round" : undefined)
+      if (refusal !== undefined) {
+        if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${refusal}`)
+      } else if (entry.refusal === undefined) {
+        first ??= entry
+        if (state.lastQuestion === undefined || entry.file > state.lastQuestion) next ??= entry
+      }
+    }
+    if (refusedCount > REFUSED_SHOWN) refusals.push(`and ${refusedCount - REFUSED_SHOWN} more`)
+    const found = next ?? first
+    if (!found) throw new Error(refusals.join('; ') || `${directory}: Question directory is empty`)
+    const { file, task } = found
+    return { ...(refusals.length ? { refusedFiles: refusals.join('; ') } : {}), file, request: {
       workflow: plan.workflow, project: plan.project, ...(plan.tier === undefined ? {} : { tier: plan.tier }), ...(plan.reports === undefined ? {} : { reports: plan.reports }),
       task: { ...task, ...(plan.round === undefined ? {} : { round: String(plan.round) }) },
     } }
@@ -467,25 +485,32 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         const at = state.nextAt
         // One from before the Schedule was added again fires, and is in no gap.
         const due = Date.parse(at) < Date.parse(state.dueFrom!) ? undefined : at
-        // The due time is consumed also on a skipped or refused Firing. A restart never queues missed times.
-        if (!state.last || io.work.show(state.last.work)?.status !== 'running') {
-          let asked: ReturnType<typeof question>
-          try { asked = question(entry) } catch (error) {
-            refused(entry, due, error)
+        const running = state.last && io.work.show(state.last.work)?.status === 'running'
+        const asked = running ? undefined : await question(entry).catch((error: unknown) => ({ error }))
+        // The due time is not consumed: the next start finds it.
+        if (stopped) return
+        // Otherwise it is, also on a skipped or refused Firing. A restart never queues missed times.
+        if (asked) {
+          delete state.refusedFiles
+          if ('error' in asked) {
+            refused(entry, due, asked.error)
             delete state.nextAt
-            throw error
+            throw asked.error
           }
-          state.pending = { firing: state.next, retry: false, ...(due === undefined ? {} : { due }), ...(missed(at) ? { missedAt: at } : {}), ...asked }
+          const { refusedFiles, ...next } = asked
+          if (refusedFiles !== undefined) state.refusedFiles = refusedFiles
+          state.pending = { firing: state.next, retry: false, ...(due === undefined ? {} : { due }), ...(missed(at) ? { missedAt: at } : {}), ...next }
           save(entry)
           await submit(entry)
         } else {
-          if (due !== undefined) record(state, { kind: 'overrun', since: due, until: due, count: 1, work: state.last.work }, io.now())
+          const { work } = state.last!
+          if (due !== undefined) record(state, { kind: 'overrun', since: due, until: due, count: 1, work }, io.now())
           state.skipped ??= { since: at, count: 0 }
           state.skipped.count++
           if (state.skipped.count >= 2) {
             state.trouble = [...(state.trouble ?? []).filter(item => item.kind !== 'overrun'), {
-              kind: 'overrun', since: state.skipped.since, count: state.skipped.count, work: state.last.work,
-              message: `${state.skipped.count} consecutive Firings skipped while Work ${state.last.work} runs.`,
+              kind: 'overrun', since: state.skipped.since, count: state.skipped.count, work,
+              message: `${state.skipped.count} consecutive Firings skipped while Work ${work} runs.`,
             }]
           }
           delete state.nextAt
@@ -590,7 +615,6 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   // Only a time that passed before the Host served can have been missed.
   let servingSince = host.since ?? io.now()
   const service: ScheduleService = {
-    validate(config) { validateSchedules(config) },
     start() {
       retire()
       servingSince = host.since ??= io.now()
@@ -661,21 +685,6 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   return service
 }
 
-/** Read only systemd's UTC times, never the machine's local abbreviation. */
-export function parseTimes(output: string): string[] {
-  if (/Failed to parse calendar specification/.test(output)) throw new Error(output.trim())
-  // Where the zone is UTC, systemd prints no `(in UTC):` line and names the zone UTC or GMT. London in winter ends its
-  // local lines in GMT too, so an `(in UTC):` line leaves only such lines to count.
-  const label = output.includes('(in UTC):') ? String.raw`\(in UTC\):` : String.raw`Next elapse:|Iter(?:\.|ation) #\d+:`
-  const found = [...output.matchAll(new RegExp(String.raw`(?:${label})\s+\w+ (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (?:UTC|GMT)(?:\s|$)`, 'g'))]
-  if (!found.length && !/Next elapse:\s*never/.test(output)) throw new Error('systemd-analyze calendar gave no next UTC time')
-  return found.map(([, date, clock]) => {
-    const time = new Date(`${date}T${clock}Z`)
-    if (!Number.isFinite(time.getTime())) throw new Error('systemd-analyze calendar gave an invalid UTC time')
-    return time.toISOString()
-  })
-}
-
 export function parseCalendar(output: string): string {
   const [next] = parseTimes(output)
   if (next === undefined) throw new Error('calendar expression never elapses')
@@ -693,7 +702,7 @@ declare module '@deepseek-ai/cordis' {
 const host: Serving = { turns: new Map() }
 
 export function apply(ctx: Context, config: unknown): void {
-  const service = createSchedules(config ?? { schedules: [] }, {
+  const service = createSchedules(config, {
     home: hostHome(), work: ctx.work, now: Date.now, calendar: machineCalendar(process.platform, Date.now), host,
   })
   ctx.provide('schedule', service)

@@ -1,7 +1,7 @@
 /**
  * DeepSeek website Worker, against a localhost stand-in. What every website row shares (config limits,
- * concurrency, cancellation, redaction) is proven in gemini.test.ts and chatgpt.test.ts; this file proves
- * the DeepSeek protocol: the proof-of-work, the stream, the switches, the error classes and the clean-up.
+ * concurrency, cancellation, redaction) is proven in gemini.test.ts, and the wiring of each row in
+ * contract.test.ts; this file proves the DeepSeek protocol: the proof-of-work, the stream, the switches, the error classes and the clean-up.
  */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -52,15 +52,24 @@ test('a solve leaves the thread to other work and ends when the turn is stopped'
 
 const json = (res: ServerResponse, body: unknown, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
 const ok = (data: unknown) => ({ code: 0, msg: '', data: { biz_code: 0, biz_msg: '', biz_data: data } })
-const sse = (res: ServerResponse, lines: string[]) => { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); for (const line of lines) res.write(line + '\n'); res.end() }
+const sse = (res: ServerResponse, lines: string[]) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+  const text = lines.map(line => line + '\n').join('')
+  // Two parts, cut inside the frame that begins the answer, if there is one. The pause keeps them two chunks.
+  const at = Math.max(0, text.indexOf('security'))
+  res.write(text.slice(0, at))
+  setTimeout(() => res.end(text.slice(at)), 20)
+}
 const data = (frame: unknown) => `data: ${JSON.stringify(frame)}`
-// The shapes of a search turn as the website streamed it: thinking, a search, an opened page, then the answer.
+// The shapes of a search turn as the website streamed it: thinking, a search, an opened page, then the answer. Two are
+// made up: the hint that is no error, and the opened page inside a BATCH.
 const searchStream = (status = 'FINISHED') => [
   'event: ready', data({ request_message_id: 1, response_message_id: 2, model_type: 'default' }), '',
+  'event: hint', data({ type: 'info', content: 'Search is on.' }), '',
   data({ v: { response: { message_id: 2, status: 'WIP', fragments: [{ id: 2, type: 'THINK', content: 'Need' }] } } }),
   data({ p: 'response/fragments/-1/content', o: 'APPEND', v: ' to search.' }),
   data({ p: 'response', o: 'BATCH', v: [{ p: 'fragments', v: [{ id: 2, type: 'THINK', content: 'Need to search.' }, { id: 3, type: 'TOOL_SEARCH', results: [] }] }, { p: 'has_pending_fragment', v: false }] }),
-  data({ p: 'response/fragments', o: 'APPEND', v: [{ id: 4, type: 'TOOL_OPEN', result: { url: 'https://example.org/notes#1', title: 'Notes' } }] }),
+  data({ p: 'response', o: 'BATCH', v: [{ p: 'fragments', o: 'APPEND', v: [{ id: 4, type: 'TOOL_OPEN', result: { url: 'https://example.org/notes#1', title: 'Notes' } }] }] }),
   data({ p: 'response/fragments', o: 'APPEND', v: [{ id: 5, type: 'RESPONSE', content: 'It is a security' }] }),
   data({ p: 'response/fragments/-1/content', o: 'APPEND', v: ' release' }),
   data({ v: `[reference:0]. The token ${TOKEN} is never kept[reference:7].` }),
@@ -68,7 +77,7 @@ const searchStream = (status = 'FINISHED') => [
   'event: close', data({ click_behavior: 'none' }),
 ]
 
-interface Options { user?: (res: ServerResponse) => void; mode?: string; completion?: (res: ServerResponse) => void; create?: (res: ServerResponse) => void; challenge?: object }
+interface Options { user?: (res: ServerResponse) => void; mode?: string; completion?: (res: ServerResponse) => void; create?: (res: ServerResponse) => void; challenge?: object; remove?: (res: ServerResponse) => void }
 async function setup(t: TestContext, options: Options = {}) {
   const posts: Record<string, any[]> = {}
   /** The Worker has read its challenge: it searches from the next turn of the event loop. */
@@ -84,7 +93,7 @@ async function setup(t: TestContext, options: Options = {}) {
     if (req.url === '/api/v0/users/current') return options.user ? options.user(res) : json(res, ok({ id: 'u', email: 'on****ne@example.org' }))
     if (req.url === '/api/v0/chat_session/create') return options.create ? options.create(res) : json(res, ok({ chat_session: { id: SESSION } }))
     if (req.url === '/api/v0/chat/create_pow_challenge') return json(res, ok({ challenge: { ...challenge, ...options.challenge } }))
-    if (req.url === '/api/v0/chat_session/delete') return json(res, ok(null))
+    if (req.url === '/api/v0/chat_session/delete') return options.remove ? options.remove(res) : json(res, ok(null))
     if (req.url === '/api/v0/chat/completion') {
       const pow = JSON.parse(Buffer.from(String(req.headers['x-ds-pow-response']), 'base64').toString('utf8'))
       if (pow.answer !== nonce || pow.challenge !== challenge.challenge || pow.signature !== 'sig') return json(res, { code: 40301, msg: 'bad pow', data: null }, 400)
@@ -135,14 +144,25 @@ test('a turn answers with the proof-of-work, keeps only the answer, writes citat
     const body = posts['/api/v0/chat/completion']![0]!.body
     assert.deepEqual([body.thinking_enabled, body.search_enabled], switches)
   })
+  await t.test('a delete that fails costs no answer', async t => {
+    const { worker, posts } = await setup(t, { remove: res => { res.writeHead(403).end() } })
+    const result = await worker.run(request())
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(posts['/api/v0/chat_session/delete']!.length, 1)
+  })
 })
 
 test('the Account says which email its token belongs to, as the website masks it, without a chat', { timeout: 300_000 }, async t => {
   const { worker, posts } = await setup(t)
   assert.deepEqual(await worker.account!.ask!(new AbortController().signal), { email: 'on****ne@example.org' })
   assert.deepEqual(Object.keys(posts), ['/api/v0/users/current'])
-  const signedOut = await setup(t, { user: res => json(res, { code: 40003, msg: 'Invalid Token', data: null }) })
-  assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
+  for (const user of [
+    (res: ServerResponse) => json(res, { code: 40003, msg: 'Invalid Token', data: null }),
+    (res: ServerResponse) => json(res, {}, 401),
+  ]) {
+    const signedOut = await setup(t, { user })
+    assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
+  }
 })
 
 test('a usage limit that names its reset is quota with a full window ending then, read as UTC+8', { timeout: 300_000 }, async t => {

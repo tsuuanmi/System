@@ -5,38 +5,30 @@ description: Use when coordinating work through System - deciding whether to sub
 
 # Orchestration
 
+Read the skill [`system`](../../../packages/mcp/skills/system/SKILL.md) first: it holds what is common to every
+project. This skill holds what is particular to this repository.
+
 The loop of a Coordinator, from an intent to a merged pull request. Each step names
 where its rule lives. [AGENTS.md](../../../AGENTS.md) wins where this skill
 disagrees.
 
 ## 1. Take over
 
-Read the [project's notes](../../../docs/operations/coordinator-notes.md), then
-the live state, which wins over the notes: `system status` has the Host, the Works and
-the open pull requests in [one answer](../../../packages/api/README.md#the-status).
-The whole list of Works, `system work list`,
-[comes in pages](../../../packages/api/README.md#lists-in-pages). The [MCP tools](../../../packages/mcp/README.md) offer the
-same operations. **Not connected** means no Host answers: say so, and never submit a
-Work again to find out.
-
-Done when you can name each Work in flight, each pull request and what it waits for.
+As `system` says in [First, the project's notes](../../../packages/mcp/skills/system/SKILL.md#first-the-projects-notes).
+The live state wins over the notes.
+When a takeover is complete is in [Reopen and decide](../../../docs/operations/work-and-clients.md#reopen-and-decide).
 
 ## 2. Choose who does it
 
-| The work is | Goes to |
-| --- | --- |
-| A change to the code or documents of an approved repository | A `development` Work |
-| A question for sources on the web | A `research` Work; asked again and again, a [Schedule](../research/schedules.md) |
-| A question for a repository's own files | An `investigate` Work |
-| A report written elsewhere, to be checked | An `attest` Work |
-| Research results to sort into findings; its Task can go to outside websites | A `sort` Work |
-| Whether a running system keeps its written limits | An `engineering` Work |
-| Ideas or a choice between candidates | A `brainstorm` Work |
-| The pull request of a Work, to be read by a Worker that did not write it | A `review` Work |
+Which Workflow takes which work is in the instructions of the `system` MCP server and in
+[Look something up](../../../packages/mcp/skills/system/SKILL.md#look-something-up).
+Without the MCP server, for what `system` does not list: a change to an approved repository is
+a `development` Work, whether a running system keeps its written limits `engineering`, research
+results to sort `sort`, the pull request of a Work `review`.
 
 Outside a Work, every kind of work with a fitting Workflow goes to System as a Work,
 a repair too: you write the Task, prove the result and ask the operator for the approvals
-that are theirs. A Worker carrying a Task does the work itself, inside that Work.
+that are theirs.
 Work with sensitive data is not given to System in the Development phase
 ([the limit](../../../docs/decisions/ADR-0009-development-phase.md#decision)).
 What you do to carry this loop is not such work: reading the live state, a diff or a
@@ -70,28 +62,19 @@ is only read and never merged, and a parked one: a draft listed as parked under
 Taking a parked one up needs a free place.
 
 Before submitting
-a change, name the files it will write and compare them with the changes in flight:
-two that write the same file run one after the other, the second submitted after the
-first is merged. A long document that many changes touch may be shared when each
-writes another section of it.
+a change, follow [Before a Task is submitted](../../../packages/mcp/skills/intent/SKILL.md#before-a-task-is-submitted).
 
 ## 3. Write the Task and submit once
 
-A wish in the operator's own words goes through the
-[`intent`](../../../packages/mcp/skills/intent/SKILL.md) skill, which asks only what they
-alone can decide and compares the Task with their words before it is submitted.
-Follow [Write a Task](../../../docs/operations/work-and-clients.md#write-a-task) and
-[Submit once](../../../docs/operations/work-and-clients.md#submit-once). Read the
-Task as the Worker will: it has the Task, the Memory and its checkout, and a website
-Worker has only the first two. Note the Work ID in `HANDOFF.md`.
+As `system` says in [Write the Task](../../../packages/mcp/skills/system/SKILL.md#write-the-task) and
+[Submit once, then follow the ID](../../../packages/mcp/skills/system/SKILL.md#submit-once-then-follow-the-id).
+Read the Task as the Worker will: it has the Task, the Memory and its checkout, and a website
+Worker has only the first two.
 
 ## 4. Follow it
 
-Read `system work show --work <id>` and act by
-[what the record says](../../../docs/operations/work-and-clients.md#reopen-and-decide).
-A failed Work can hold a [change worth keeping](../../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
-When a Work fails, find the cause from its record first, then correct the Task or the
-cause and submit again. An Account that was unavailable or a Host that stopped is not
+Act by [what the record says](../../../docs/operations/work-and-clients.md#reopen-and-decide), and after a failure
+[find the cause first](../../../docs/operations/work-and-clients.md#after-a-failure). An Account that was unavailable or a Host that stopped is not
 a failure of the Task. After two failures of the same Task for the same cause, stop
 submitting it, record the cause in `HANDOFF.md` and tell the operator with a
 recommendation, which can be to do the work by hand.
@@ -104,12 +87,12 @@ A Worker's report and a passing Check are not acceptance.
 2. Submit a [`review`](../../../docs/operations/work-and-clients.md#ask-for-a-review)
    Work, which another Account carries, and read it.
 3. Break the code yourself only for a new test that no review says it broke, and see
-   the test go red ([`lean`](../lean/SKILL.md), [`verify`](../verify/SKILL.md)).
+   the test go red ([`lean.md`](../test/lean.md), [`verify`](../verify/SKILL.md)).
 4. For what is wrong, wait for every review of the head, then submit one repair Task
-   that names the Work and holds every finding to repair.
+   that names the Work and which findings of which review to repair: the Worker is given the review texts.
    A pull request gets at most two repairs of review findings; a join with `dev` or a
    new run of CI is not a repair. When the review after the second still names an important finding, cut
-   the change, write the Task anew or ask the operator. A repair goes to the Account
+   the change, write the Task anew or ask the operator. A repair waits for the Account
    that wrote the change where that is possible, because every Account that wrote a
    part is lost as a reviewer.
 5. Submit new `review` Works of the new head. Only when as many reviews, by as many
@@ -142,11 +125,15 @@ the operator afterwards, with the link. The conditions are:
   join: `dev` has since received no change to a package that the pull request changes
   too, nor to what all packages share (the root `package.json`, `pnpm-lock.yaml`,
   `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`, `scripts/`, `.github/`). Otherwise
-  CI runs again first: closing and reopening the pull request does that without a new
-  head. The run can still get the merge that GitHub made before `dev` moved, so read
-  [which commit it tested](../../../packages/gate/README.md#the-commit-of-dev-that-check-tested)
-  and reopen once more when it is the old one. Running a finished run again does not
-  help: it
+  (the gate says [how to read which commit of `dev` the run tested](../../../packages/gate/README.md#the-commit-of-dev-that-check-tested))
+  join the newest `dev` into its branch once it is the next to merge:
+  `gh api -X PUT repos/<owner>/<repository>/pulls/<number>/update-branch -f expected_head_sha=<head>`
+  adds a merge commit, on which CI runs and for which earlier reviews count as below.
+  Wait while a repair Work of it runs or has still to push: that push would be refused.
+  Join before asking the operator to approve a head. A conflict is
+  [cleared by hand](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev)
+  and needs a new review. Never close and reopen, rebase or force-push for a run, nor
+  push to `dev` or `main`. Running a finished run again does not help: it
   [tests the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
   the old join;
 - it has an [independent review](#5-prove-the-result) of that exact head: a `review`
@@ -179,6 +166,24 @@ waits for another. Only the first in line joins `dev` or runs CI again; the next
 starts when it is merged or taken out of the line. Pull requests that share no
 package need no order.
 
+Two to four ready pull requests may share one CI run as a group; one alone goes by the
+conditions above. A group is the exception to one at a time: its members that stand in a
+merge order are the first of that line, in its order. Each first meets every condition
+above on its own, but for two. One that touches what is always asked has the operator's
+yes and meets every other condition. And its own green run need not still cover the
+newest `dev`: that is the only `missing:` of the [gate](../../../packages/gate/README.md),
+run on each before the first merge, that the group's run replaces.
+
+The group's run tests a branch of the newest `dev` with exactly these heads squashed onto
+it, without a conflict, in the order of their merges. Its draft pull request is only for
+the run: close it, never merge it. Its body repeats every `Docs-Unchanged` waiver from the
+bodies and commit trailers of its members. A red group merges nothing: split it to find
+the cause. When the run is green, squash-merge the members one after another in that
+order: `dev` gets one commit for each and ends with the tested tree. In a group no merge waits
+for the run of `check` on `dev` of the member before, but a red one stops the rest, as
+below. When a head or, other than by these merges, `dev` has moved, stop and make the
+group's run again from the newest `dev`.
+
 After each merge, read the run of `check` on `dev`. While it still goes, merge only a
 pull request that changes other packages than the merges it has not yet proven and
 nothing that all packages share; a release waits for the last run. While it is red,
@@ -207,11 +212,8 @@ when it is given, and read there what a refusal holds.
 
 ## 7. Hand over
 
-Write the [project's notes](../../../docs/operations/coordinator-notes.md) at the
-moments they name, and each answer of the operator
-[where it is recorded](../../../docs/operations/work-and-clients.md#record-an-operators-answer).
-Tell the operator what changed for them and what needs their decision,
-each decision once, with your recommendation. A correction that was needed twice goes
-into the repository by a pull request.
+Write the notes and record each answer as `system` says, and tell the operator what
+[a handover](../../../docs/operations/work-and-clients.md#reopen-and-decide) tells.
+A correction that was needed twice goes into the repository by a pull request.
 
-Done when a new session could continue from the notes alone.
+Done when a new session could continue from [the notes](../../../docs/operations/coordinator-notes.md) alone.

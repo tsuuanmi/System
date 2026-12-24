@@ -47,7 +47,7 @@ function remoteGit(repository: string, args: string[], options: GitOptions = {})
  * FETCH_HEAD is one file of the checkout that every fetch there writes, so it may name what another process fetched.
  * An empty `--refmap` keeps the remote-tracking branches where they are.
  */
-async function fetchBranch(repository: string, remote: string, branch: string): Promise<string> {
+export async function fetchBranch(repository: string, remote: string, branch: string): Promise<string> {
   const ref = `refs/system/fetch/${randomUUID()}`
   try {
     await remoteGit(repository, ['fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', '--', remote, `refs/heads/${branch}:${ref}`])
@@ -160,6 +160,34 @@ const span = (text: string): string => {
   const tick = ticks(text, 1)
   const pad = text.includes('`') ? ' ' : ''
   return `${tick}${pad}${text}${pad}${tick}`
+}
+
+/**
+ * Whether a Markdown text may hold a heading of its own, which would look like one of the body: a line of `#`, also in a
+ * list item or a quote, or a line of `=` or `-` right under a text. A line in a fence is no heading, and neither is one
+ * four spaces in unless a list item stands above it. It does not parse Markdown: where the lines alone do not say it (a
+ * rule right under a list item or a quote, code indented in one), the answer is yes. It is asked of a `contained` text,
+ * whose fences are all whole.
+ */
+function headed(text: string): boolean {
+  let fence: string | undefined
+  let listed = false
+  let above = false
+  for (const line of text.split(/\r\n?|\n/)) {
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1]
+      if (close && close[0] === fence[0] && close.length >= fence.length) fence = undefined
+      continue
+    }
+    fence = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1]
+    if (fence) { above = false; continue }
+    listed ||= /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(line)
+    const code = !listed && /^(?: {4}| {0,3}\t)/.test(line)
+    if (!code && /^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])[ \t])*#{1,6}(?:[ \t]|$)/.test(line)) return true
+    if (!code && above && /^[ \t>]*(?:=+|-+)[ \t]*$/.test(line)) return true
+    above = (above || !code) && /[^ \t>]/.test(line)
+  }
+  return false
 }
 
 /**
@@ -344,21 +372,51 @@ async function withBody<T>(body: string, use: (file: string) => Promise<T>): Pro
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
+const OUTSIDE = '[path outside repository]'
+
 /** A path under the machine's home or temporary directory becomes `[path outside repository]`; every other path is left as written. */
 export function machinePaths(text: string): string {
   for (const machine of [homedir(), tmpdir()]) {
     if (machine.length <= 1) continue
     const escaped = machine.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    text = text.replace(new RegExp(`(?<![\\w.~-])${escaped}(?![\\w.-])[^\\s"'\`<>)\\]},;|*]*`, 'g'), '[path outside repository]')
+    text = text.replace(new RegExp(`(?<![\\w.~-])${escaped}(?![\\w.-])[^\\s"'\`<>)\\]},;|*]*`, 'g'), OUTSIDE)
   }
   return text
 }
 
-/** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path becomes `[path outside repository]`. */
+/**
+ * Each absolute path with what stands before it, as `plain` or `before`, and each stretch that holds none, with neither. A
+ * slash after a letter, a digit or one of `.~-)]}@` goes on a path, so it begins none. One after `<` may end a tag, and
+ * `2>/dev/null` stays readable.
+ */
+const PATHS = new RegExp([
+  /(?<plain>^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/,
+  // An address with `//`, up to a path given in it as a value, and the braces of `packages/work{,/tests}`.
+  /\/\/(?:(?![=:]\/(?!\/))[^\s"'`<>|()\[\]])*|\{,[^\s{}"'`(=:\[]*\}/,
+  new RegExp(`(?<before>${[
+    /[,;|{&“‘«„—–]/,
+    // An element, told by its closing tag from a name to fill in, as in `releases/<commit>/x`. Its attributes can hold paths of their own, so the tag is only looked at.
+    /(?<=<(?<tag>[A-Za-z]\w*)(?:\s[^<>]*)?>)(?=\/[^<>]*<\/\k<tag>\s*>)/,
+    // Emphasis, but not a glob: `**/dir/**` shows itself in its first name, any other by an opening backtick right before it.
+    /(?<![\w/.)\]}\\*~-])(?!\*{1,2}\/(?:[^\s/*]+\/\*|(?<=(?:^|[\s(\[])`+\*+\/)))(?:[*_]|~~)+/,
+    // The path is the word without the marks and the punctuation at its end.
+  ].map(({ source }) => source).join('|')})\\/(?![/*])[^\\s"'\`<>)\\],}|]*[^\\s"'\`<>)\\],}|*_~.:;!?]`),
+].map(({ source }) => source).join('|'), 'gm')
+
+/** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path (`PATHS`) becomes `[path outside repository]`. */
 export function repositoryPaths(text: string, prompts: string[], repository?: string): string {
   const roots = [repository, ...prompts.map(prompt => /^Your working directory is (\/.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
   for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
-  return machinePaths(text).replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
+  text = machinePaths(text)
+  const shown: string[] = []
+  let from = 0
+  for (const { 0: found, index, groups } of text.matchAll(PATHS)) {
+    const before = groups!.plain ?? groups!.before
+    if (before === undefined) continue
+    shown.push(text.slice(from, index + before.length))
+    from = index + found.length
+  }
+  return [...shown, text.slice(from)].join(OUTSIDE)
 }
 
 /** Each line of the Memory a Work was given, as it stands verbatim in a Worker's text, becomes `[line of the Memory]`. A line counts when, trimmed and without a leading list marker, it has at least 20 characters. A paraphrase is not caught. */
@@ -372,7 +430,7 @@ export function withoutMemory(text: string, memory?: string): string {
 /**
  * Task and evidence only: what a reader needs first at the top, the rest folded under Details, and no part with nothing in
  * it. Prompts supply the working-directory mapping, never their Memory. A Task field is rendered unless it could reach past
- * its place or `fieldsFenced` asks for all of them as written; a Worker's statement is never rendered.
+ * its place, may hold a heading or `fieldsFenced` asks for all of them as written; a Worker's statement is never rendered.
  */
 export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], fieldsFenced = false, memory?: string): string {
   const statement = (text: string): string => fenced(wrapped(repositoryPaths(withoutMemory(text, memory), prompts, admitted.repository)))
@@ -381,7 +439,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   const field = ([name, { kind }]: (typeof fields)[number]): string => {
     const value = task[name]!
     const text = kind === 'list' ? (value as string[]).map(entry => `- ${entry}`).join('\n') : String(value)
-    return `**${name}**\n\n${asWritten(text) ? fenced(text) : text}`
+    return `### ${name[0]!.toUpperCase()}${name.slice(1)}\n\n${asWritten(text) || headed(text) ? fenced(text) : text}`
   }
   const first = fields.filter(([name]) => name === 'goal' || (name === 'title' && admitted.repair))
   const others = fields.filter(([name, { kind }]) => name !== 'goal' && name !== 'title' && kind !== 'criteria')
@@ -438,7 +496,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   return [
     `System Host: Work ${view.id}`,
     ...(fieldsFenced ? [fieldsShownAsWritten] : []),
-    ...section('What changes', [...first.map(field), ...summaries.flatMap(({ by, text }) => [`**Worker's summary**: the Worker's own statement, not a Verdict.${said(by, summaries)}`, text])]),
+    ...section('What changes', [...first.map(field), ...summaries.flatMap(({ by, text }) => ["### Worker's summary", `The Worker's own statement, not a Verdict.${said(by, summaries)}`, text])]),
     ...section('Acceptance criteria', criteria.length ? [table] : []),
     ...section('Check', check ? [`**${check.name}** — ${check.verdict} on commit \`${check.subject}\` in ${(check.durationMs / 60_000).toFixed(1)} min`] : []),
     ...section('Details', [

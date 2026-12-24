@@ -6,7 +6,8 @@ import { z } from 'zod'
 import { everyWork, type Input, type OperationName, type Result } from '@system/api'
 import { git, GitError, toplevel } from '@system/git'
 import { Repository } from '@system/reports/github'
-import { asks, evidenceOf, isRead, outdating, size, type Change, type Evidence } from './rule.ts'
+import { changesOf, type Run } from './changes.ts'
+import { asks, evidenceOf, outdating, size, type Evidence } from './rule.ts'
 
 export interface Io {
   /** A directory of the checkout whose `origin` is the repository on GitHub. */
@@ -21,6 +22,8 @@ const STATUS = { merge: 0, 'not-yet': 3, ask: 4 } as const
 const BASE = 'dev'
 /** More lines than this, outside tests and documents, need reviews of two Accounts. */
 const LARGE = 200
+/** How many Works are asked for at once. The Host may read GitHub for each. */
+const AT_ONCE = 8
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
 const pullRequest = z.object({ number: z.number().int(), state: z.enum(['open', 'closed']), html_url: z.string(), head: z.object({ sha }), base: z.object({ ref: z.string() }) })
@@ -94,26 +97,36 @@ async function open(repository: Repository, number: number): Promise<string[]> {
 
 interface Review { work: string; head: string; running: boolean; account?: string; evidence?: Evidence }
 
-/** The `review` Works of one pull request that succeeded or still run. The line of one that read none of `heads` is not read. */
+/**
+ * The `review` Works of one pull request that succeeded or still run. The line of one that read none of `heads` is not read.
+ * A Work whose row names another pull request is not asked for; one whose row names none, as an older Host gives it, is.
+ */
 async function reviewsOf(call: Io['call'], url: string, heads: string[]): Promise<Review[]> {
   const found: Review[] = []
-  for (const { id, workflow } of await everyWork(params => call('work.list', params))) {
+  const ours = (reviews: { url: string }) => reviews.url.toLowerCase() === url.toLowerCase()
+  const asked: string[] = []
+  for (const { id, workflow, reviews } of await everyWork(params => call('work.list', params))) {
     if (workflow === undefined) throw new Error(`the Host does not say the Workflow of ${id}, so its reviews are not known`)
-    if (workflow !== 'review') continue
-    const work = await call('work.show', { work: id })
-    if (!['succeeded', 'running'].includes(work.status) || work.reviews?.url.toLowerCase() !== url.toLowerCase()) continue
-    const review: Review = { work: id, head: work.reviews.head, running: work.status === 'running' }
-    found.push(review)
-    if (review.running || !heads.includes(review.head)) continue
-    if (work.result === undefined) throw new Error(`the review Work ${id} has no result`)
-    let text = ''
-    for (let offset: number | undefined = 0; offset !== undefined;) {
-      const part: Result<'artifact.read'> = await call('artifact.read', { artifact: work.result, offset })
-      text += part.text
-      offset = part.next
+    if (workflow !== 'review' || (reviews && !ours(reviews))) continue
+    asked.push(id)
+  }
+  for (let at = 0; at < asked.length; at += AT_ONCE) {
+    for (const work of await Promise.all(asked.slice(at, at + AT_ONCE).map(id => call('work.show', { work: id })))) {
+      const { id } = work
+      if (!['succeeded', 'running'].includes(work.status) || !work.reviews || !ours(work.reviews)) continue
+      const review: Review = { work: id, head: work.reviews.head, running: work.status === 'running' }
+      found.push(review)
+      if (review.running || !heads.includes(review.head)) continue
+      if (work.result === undefined) throw new Error(`the review Work ${id} has no result`)
+      let text = ''
+      for (let offset: number | undefined = 0; offset !== undefined;) {
+        const part: Result<'artifact.read'> = await call('artifact.read', { artifact: work.result, offset })
+        text += part.text
+        offset = part.next
+      }
+      review.account = work.steps.flatMap(step => step.attempts).findLast(attempt => attempt.status === 'succeeded')?.worker
+      review.evidence = evidenceOf(text)
     }
-    review.account = work.steps.flatMap(step => step.attempts).findLast(attempt => attempt.status === 'succeeded')?.worker
-    review.evidence = evidenceOf(text)
   }
   return found
 }
@@ -125,6 +138,18 @@ async function yes(run: Promise<string>): Promise<string | undefined> {
   } catch (error) {
     if (error instanceof GitError && error.exitCode === 1) return undefined
     throw error
+  }
+}
+
+/** The tree of git's own merge of two commits, or `undefined` when they conflict: then git ends with status 1 and prints a tree all the same. */
+async function mergeOf(run: Run, one: string, other: string): Promise<string | undefined> {
+  try {
+    return (await run('merge-tree', '--write-tree', one, other)).split('\n')[0]
+  } catch (error) {
+    if (error instanceof GitError && error.exitCode === 1 && /^[0-9a-f]{40}/.test(error.stdout)) return undefined
+    // A git without the option takes it for the first of three trees.
+    const old = error instanceof GitError && error.stderr.includes('unknown rev --write-tree')
+    throw new Error(`whether ${one} and ${other} conflict cannot be told${old ? ', which needs git 2.38 or later' : ''}: ${(error as Error).message}`)
   }
 }
 
@@ -142,8 +167,6 @@ async function fetched<T>(checkout: string, commits: string[], read: (git: (...a
     rmSync(scratch, { recursive: true, force: true })
   }
 }
-
-type Run = (...args: string[]) => Promise<string>
 
 /**
  * Whether the run of `check` still covers the join of the head with `dev`, by the rule of step 6 of the `orchestration`
@@ -178,23 +201,10 @@ async function sameWork(run: Run, head: string, dev: string): Promise<string[]> 
   for (let commit = head; ;) {
     const [, first, second, ...more] = (await run('rev-list', '--parents', '-n', '1', commit)).trim().split(' ')
     if (!first || !second || more.length || (await yes(run('merge-base', '--is-ancestor', second, dev))) === undefined) return found
-    const merged = await yes(run('merge-tree', '--write-tree', first, second))
-    if (merged?.split('\n')[0] !== (await run('rev-parse', `${commit}^{tree}`)).trim()) return found
+    if (await mergeOf(run, first, second) !== (await run('rev-parse', `${commit}^{tree}`)).trim()) return found
     found.push(first)
     commit = first
   }
-}
-
-async function changesOf(run: Run, from: string, to: string): Promise<Change[]> {
-  const text = async (commit: string, path: string) => (await run('ls-tree', commit, '--', `:(literal)${path}`)) ? run('cat-file', 'blob', `${commit}:${path}`) : undefined
-  const changes: Change[] = []
-  // One file at a time: a large change must not start a `git` for each of its files at once.
-  for (const entry of (await run('diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--numstat', '-z', from, to)).split('\0').filter(Boolean)) {
-    const [added, deleted, ...rest] = entry.split('\t')
-    const path = rest.join('\t')
-    changes.push({ path, ...(added === '-' ? {} : { added: Number(added), deleted: Number(deleted) }), ...(isRead(path) ? { before: await text(from, path), after: await text(to, path) } : {}) })
-  }
-  return changes
 }
 
 interface Answer { head: string; met: string[]; missing: string[]; ask: string[] }
@@ -211,9 +221,9 @@ async function judge(number: number, { directory, call }: Io): Promise<Answer> {
   if (!dev) throw new Error(`${name} has no branch ${BASE}`)
 
   const { red, check } = await checked(repository, head)
-  const { join, heads, changes } = await fetched(checkout, [head, dev], async run => {
+  const { join, heads, changes, conflicts } = await fetched(checkout, [head, dev], async run => {
     const changes = await changesOf(run, (await run('merge-base', dev, head)).trim(), head)
-    return { changes, heads: await sameWork(run, head, dev), join: await joinOf(repository, run, head, dev, check, changes.map(({ path }) => path)) }
+    return { changes, conflicts: await mergeOf(run, dev, head) === undefined, heads: await sameWork(run, head, dev), join: await joinOf(repository, run, head, dev, check, changes.map(({ path }) => path)) }
   })
 
   const met: string[] = []
@@ -223,6 +233,7 @@ async function judge(number: number, { directory, call }: Io): Promise<Answer> {
   if (pull.state !== 'open') missing.push('the pull request is closed')
   if (pull.base.ref !== BASE) ask.push(`the pull request goes into ${pull.base.ref}, not ${BASE}`)
   need(red, 'the check `check` and every other check that ran succeeded on the head')
+  if (conflicts) missing.push(`the head conflicts with the newest ${BASE}, ${dev}`)
   if ('met' in join) met.push(join.met)
   else missing.push(join.missing)
   need(await open(repository, number), 'no conversation is open')

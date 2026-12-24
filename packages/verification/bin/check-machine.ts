@@ -28,8 +28,8 @@ import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import { git, resolve } from '@system/git'
 import { ATTEMPT_ENV, probeNamespace, settleAttempt } from '@system/work/processes'
-import { checkRunner, probeContainment } from '../src/checks.ts'
-import { BUNDLE_REF, PROTOCOL, requestSchema, type Request, type Start } from '../src/protocol.ts'
+import { checkRunner, LINUX, parseConfig } from '../src/checks.ts'
+import { BUNDLE_REF, LEFT, PROTOCOL, requestSchema, type Request, type Start } from '../src/protocol.ts'
 import { removeScratch } from '../src/scratch.ts'
 
 /** By its real path, as git names a worktree. */
@@ -93,10 +93,10 @@ async function hello({ repository, sandbox }: Extract<Request, { request: 'hello
   await sweep()
   const kept = repositoryPath(repository)
   let version = ''
-  const unable = await git('/', ['--version']).then((out) => {
+  const unable = await git('/', ['--version']).then((out): Promise<unknown> => {
     version = out.trim()
     if (process.platform !== 'linux') throw new Error(`it runs on ${process.platform}, not on Linux`)
-    return sandbox ? probeContainment(sandbox) : probeNamespace()
+    return sandbox ? LINUX.contain(sandbox, { readable: [], writable: [], cwd: '/' }, {}, {}) : probeNamespace()
   }).then(() => undefined, message)
   const has = existsSync(kept) ? (await git(kept, ['for-each-ref', '--sort=-creatordate', '--count=64', '--format=%(objectname)', 'refs/checks/'])).split('\n').filter(Boolean) : []
   return { protocol: PROTOCOL, git: version, node: process.version, platform: `${process.platform}-${process.arch}`, ...(unable === undefined ? {} : { unable }), has }
@@ -167,7 +167,12 @@ async function stop(attempt: string) {
   }
   // A start still under way may have left a runner behind since. A later one finds no request, and ends by itself.
   await end()
+  const scratch = join(temporary(attempt), `system-check-${mark(attempt)}`)
   const left = list(ATTEMPTS).filter((name) => name.startsWith(`${attempt}~`)).map((name) => join(ATTEMPTS, name))
+  /** The runner has no stderr that anybody reads, so what cannot be deleted is told in the answer. */
+  const remove = (repository?: string) => removeScratch('check', mark(attempt), repository).catch((error: unknown) => {
+    throw new Error(`${LEFT}${scratch}: ${message(error)}`)
+  })
   // The scratch directory is looked for where the runner made it. Without that one no checkout was made.
   process.env.TMPDIR = temporary(attempt)
   if (existsSync(temporary(attempt))) {
@@ -175,12 +180,12 @@ async function stop(attempt: string) {
       const asked = askedIn(dir)
       const repository = asked && repositoryPath(asked.repository)
       if (!repository || !existsSync(repository)) {
-        await removeScratch('check', mark(attempt))
+        await remove()
         continue
       }
-      await removeScratch('check', mark(attempt), repository)
+      await remove(repository)
       // Another stop at the same time ends the git of this one. What it leaves is known only by the directories here.
-      const own = `worktree ${join(temporary(attempt), `system-check-${mark(attempt)}`, 'work')}`
+      const own = `worktree ${join(scratch, 'work')}`
       if ((await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').includes(own)) throw new Error(`the checkout of Attempt ${attempt} is still registered`)
     }
     rmSync(temporary(attempt), { recursive: true, force: true })
@@ -213,7 +218,7 @@ async function run(attempt: string): Promise<void> {
     const repository = await receive(name, commit, join(dir, 'bundle'), { [ATTEMPT_ENV]: mark(attempt) })
     const tree = (await resolve(repository, commit, 'tree'))!
     await ctx.plugin(LocalSubprocess)
-    const runner = checkRunner({ env, ...(sandbox && { ...sandbox, sandbox: true }) }, { subprocess: ctx.get('subprocess')! })
+    const runner = checkRunner(parseConfig({ env, ...(sandbox && { ...sandbox, sandbox: true }) }), { subprocess: ctx.get('subprocess')! })
     outcome = { result: await runner.run({ work: attempt, attempt: mark(attempt), subject: { repository, commit, tree }, check, signal: ending.signal }) }
   } catch (error) {
     outcome = { refused: `the Check could not be run: ${message(error)}` }

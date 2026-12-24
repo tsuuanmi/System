@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -51,7 +51,9 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
       { id: 'checks', name: '@system/verification/checks', state: 'mounted' },
       { id: 'verifiers', name: '@system/verification', state: 'mounted' },
       { id: 'schedule', name: '@system/schedule', state: 'mounted' },
+      { id: 'evolution', name: '@system/evolution', state: 'mounted' },
       { id: 'machines', name: '@system/host/machines', state: 'mounted' },
+      { id: 'ui', name: '@system/ui/row', state: 'mounted' },
     ],
   }
   for (const boot of ['first', 'second']) {
@@ -62,6 +64,34 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
   assert.ok(existsSync(join(home, 'state.sqlite')), 'the store is created in the Host home')
   const lockFiles = defaultPlatform === 'darwin' ? ['host.lock'] : []
   assert.deepEqual(readdirSync(home).filter((name) => !name.startsWith('state.sqlite')).sort(), lockFiles, 'a boot writes nothing but the store')
+})
+
+test('a Host home that is open to others is closed and said once, a private one gives no line, and one of another user is refused', (t) => {
+  const real = realpathSync(scratch(t))
+  const link = join(scratch(t), 'link')
+  symlinkSync(real, link)
+  for (const mode of [0o755, 0o775, 0o710]) {
+    chmodSync(real, mode)
+    const run = host(['check'], { SYSTEM_HOME: link })
+    assert.equal(run.status, 0, run.stderr)
+    assert.equal(statSync(real).mode & 0o777, 0o700)
+    assert.equal(run.stderr, `host: the Host home ${real} had mode ${mode.toString(8)}, open to other users, and now has 700\n`)
+  }
+  assert.equal(host(['check'], { SYSTEM_HOME: link }).stderr, '')
+  // A test cannot make a directory of another user; this one is root's.
+  if (process.getuid?.() === 0) return
+  for (const command of ['check', 'serve', 'update']) {
+    const refused = host([command], { SYSTEM_HOME: '/usr' })
+    assert.deepEqual([refused.status, refused.stdout], [1, ''])
+    assert.match(refused.stderr, /^host: the Host home \/usr belongs to another user: set SYSTEM_HOME to a directory of your own\n$/)
+  }
+})
+
+test('a start of the Host copies no native library into the temporary directory', (t) => {
+  const tmp = scratch(t)
+  const run = host(['check'], { SYSTEM_HOME: scratch(t), TMPDIR: tmp })
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(readdirSync(tmp), [])
 })
 
 test('the Host home is ~/.system, never the DSH home of the environment', (t) => {
@@ -184,7 +214,7 @@ function overrides(home: string, text: string): string {
   return file
 }
 
-test('a row that cannot mount makes the Host not ready: check names the row and exits 1', (t) => {
+test('a row that cannot mount makes the Host not ready: check names the row and exits 1, and serve does not serve', (t) => {
   const home = scratch(t)
   // The row waits for a service that no row provides, so it never mounts.
   overrides(home, "- insert:\n    - id: waiting\n      name: '@deepseek-ai/dsh-attachment-local'\n      inject: [serviceNobodyProvides]\n")
@@ -193,6 +223,9 @@ test('a row that cannot mount makes the Host not ready: check names the row and 
   const report = JSON.parse(run.stdout) as { ready: boolean; rows: { id: string; state: string }[] }
   assert.equal(report.ready, false)
   assert.deepEqual(report.rows.filter((row) => row.state === 'not mounted').map((row) => row.id), ['waiting'])
+  const served = host(['serve'], { SYSTEM_HOME: home })
+  assert.deepEqual([served.status, served.stdout], [1, ''], served.stderr)
+  assert.match(served.stderr, /not ready, so it does not serve: .*"waiting"/)
 })
 
 test("the operator's overrides in the Host home are applied and left as written", (t) => {

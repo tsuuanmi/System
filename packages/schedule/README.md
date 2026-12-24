@@ -3,9 +3,10 @@
 The `schedule` row fires the Schedules in the Host's settings through the Work
 service's admission. It depends on `work` and provides `ctx.schedule`; the Profile
 default is `schedules: []`. The Host starts it after the other rows have mounted
-and stops it before stopping Work. Its `validate(config)` method checks settings
-with the same validation used when mounting the row, before the Host stops it
-for an edit. It adds no client operation, Work event,
+and stops it before stopping Work. The package exports `validateSchedules(config)`,
+the validation that mounting the row uses: the Host calls it on an edit before it
+stops the row, and on a row that waits for a restart. An empty config
+(`config: null`) is a row without Schedules. The row adds no client operation, Work event,
 Workflow, planner, queue or ledger
 ([ADR-0003](../../docs/decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection)).
 
@@ -18,13 +19,20 @@ are 1 to 40 lowercase letters or digits with single hyphens; `round` is a positi
 whole number, and `reports` is the number of reports each Work of a `research` Schedule asks for, with the
 limits of [`work.submit`](../work/README.md#investigate-and-research). Project names and Workflows must fit the Host's admission.
 
-The Questions are the `.yml` Task files in
-`<Host home>/projects/<project>/schedules/<name>/`. At each Firing they are listed
-in filename order: ask the first name after the last admitted Question, wrapping
-after the last. Files are read afresh, so changing or adding one needs no restart.
-The Task must be a YAML map. A Schedule's `round` is written into its Task as digits;
-a file that holds `round` beside the Schedule's is refused for that Firing.
-Without a Schedule round, the Task's own round passes through.
+The Questions are in `<Host home>/projects/<project>/schedules/<name>/`.
+**An entry of that directory is a Question when its name ends in `.yml` and it is a file, or a link to one, that holds
+a YAML map with a `title` that is text and not blank.** The rest of the name does not matter: a plain name and one that
+starts with a dot count. Any other `.yml` entry, a directory among them, is refused with its reason; an entry
+without that ending is ignored. The rule is one function, [`questionEntries`](../api/src/questions.ts), which the
+[`reports`](../reports/README.md#questions) command uses too. What else the Task needs is its Workflow's, checked at admission.
+
+At each Firing all the files are read afresh, in filename order, so changing or adding one needs no restart. The Schedule
+asks the first Question after the last admitted one, wrapping after the last, and passes over a refused
+entry. The `reason` names each refused entry by its path and why, at most ten and then the number of the others, until a
+later Firing reads the directory again. When no Question is left, the due time admits nothing and is recorded as `refused`.
+
+A Schedule's `round` is written into its Task as digits; this Schedule also refuses
+a file that holds `round` beside its own. Without a Schedule round, the Task's own round passes through.
 A Question or state file that does not parse is refused by its path, the kind of the fault and, where the
 parser names a place, its line and column. The parser's own message quotes the file, and every client reads the reason.
 
@@ -79,7 +87,8 @@ filename), `last` (the Work, firing, filename, full request and retry flag),
 `pending` while admission has no receipt, and `reason` for calendar, Question or
 admission errors. `reasons` holds its two parts: `firing`, why no Firing was admitted, and
 `calendar`, why the next time is not known. When a release that keeps no `reasons` changed `reason`,
-the text is read as the calendar's if there is no `nextAt`, and as the Firing's otherwise. The file also holds `trouble`, `skipped` (the first skipped due time
+the text is read as the calendar's if there is no `nextAt`, and as the Firing's otherwise. `refusedFiles` is what the
+last Firing refused while it asked another Question; clients read it as part of `reason`. The file also holds `trouble`, `skipped` (the first skipped due time
 and consecutive count) and `settledFiring` (the last Firing whose final outcome
 was counted). A missed Firing still pending holds its due time as `missedAt`, so an
 uncertain receipt cannot lose that evidence, and every first request holds its due time as `due`,
@@ -353,8 +362,7 @@ mount namespace of its own, and skips that where the system allows no such names
 
 `tests/faults.test.ts` runs the faults command whole, stops it with each signal, and
 runs the exercise on Hosts made wrong as they load: they lose running Works, leave a
-Worker running, repeat a step, ask a Question again, never end a Work or are never
-ready.
+Worker running, ask a Question again, never end a Work or are never ready.
 `tests/measure.test.ts` checks the case, the absent-Host output, `growth` on a home with
 known files and on a file system that records no time of creation, each skipped where the
 machine has no such file system, and `unreported` against a stand-in for the Host's answer. The real Host

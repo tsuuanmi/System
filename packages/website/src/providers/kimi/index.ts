@@ -35,6 +35,23 @@ function hosts(token: string): { site: string; auth: string } {
   return { site: `https://www.${domain}`, auth: `https://auth.${domain}` }
 }
 
+/** The error Kimi names in the JSON body of a refused call, its fields empty when the body names none. */
+function namedError(raw: string): { code: string; message: string } {
+  let error: any
+  try { error = JSON.parse(raw) } catch {}
+  return { code: String(error?.code ?? ''), message: String(error?.message ?? '') }
+}
+
+/** The state of the Account that an error names, if any. */
+function accountError({ code, message }: { code: string; message: string }): WebsiteError | undefined {
+  const unavailable = unavailableFor(code, message)
+  return unavailable && (unavailable === 'quota' ? outOfQuota() : signedOut())
+}
+
+/** What an error on the turn says of its text or of the Account, if anything. */
+const turnError = (error: { code: string; message: string }): WebsiteError | undefined =>
+  saysTooLong(`${error.code} ${error.message}`) ? tooLong() : accountError(error)
+
 async function kimiTurn(o: { http: typeof fetch; credential: string; mode: string; text: string; signal: AbortSignal }, kept: Kept): Promise<void> {
   const { site, auth } = hosts(o.credential)
   const headers = (extra: Record<string, string>) => ({
@@ -46,13 +63,8 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
       headers: headers({ 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }) })
     await guardAccount(response)
     const raw = await response.text()
-    if (response.status !== 200) {
-      let error: any
-      try { error = JSON.parse(raw) } catch {}
-      const unavailable = unavailableFor(String(error?.code ?? ''), String(error?.message ?? ''))
-      if (unavailable) throw unavailable === 'quota' ? outOfQuota() : signedOut()
-      throw new WebsiteError(`the website returned HTTP ${response.status}`, serverFault(response.status))
-    }
+    if (response.status !== 200)
+      throw accountError(namedError(raw)) ?? new WebsiteError(`the website returned HTTP ${response.status}`, serverFault(response.status))
     if (raw.trimStart().startsWith('<')) throw signedOut()
     try { return JSON.parse(raw) } catch { throw noAnswer('the website returned HTTP 200 without JSON') }
   }
@@ -83,20 +95,19 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
       const raw = await response.text()
       kept.raw += raw
       if (response.status === 200) throw raw.trimStart().startsWith('<') ? signedOut() : noAnswer('the website returned no answer stream')
-      throw new WebsiteError(`the website refused the turn with HTTP ${response.status}`, serverFault(response.status))
+      throw turnError(namedError(raw)) ?? new WebsiteError(`the website refused the turn with HTTP ${response.status}`, serverFault(response.status))
     }
-    if (!response.body) throw noAnswer('the website returned no answer stream')
     const stream = new KimiStream(answer)
     const decoder = new TextDecoder()
-    for await (const chunk of response.body) {
+    // A 200 has a body.
+    for await (const chunk of response.body!) {
       kept.raw += decoder.decode(chunk, { stream: true })
       stream.push(chunk)
       Object.assign(kept, { conversation: answer.chatId, model: answer.model, text: answerText(answer) })
     }
     for (const error of answer.errors) {
-      if (saysTooLong(`${error.code} ${error.message}`)) throw tooLong()
-      const unavailable = unavailableFor(error.code, error.message)
-      if (unavailable) throw unavailable === 'quota' ? outOfQuota() : signedOut()
+      const named = turnError(error)
+      if (named) throw named
     }
     if (answer.errors.length) {
       const reason = `the website reported an error on the turn: ${answer.errors.map(e => e.code).join(', ')}`

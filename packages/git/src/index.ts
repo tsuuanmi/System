@@ -4,14 +4,26 @@
  * Callers also use git() for explicit remote fetches and plain pushes.
  */
 import { execFile } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { lstat, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve as resolvePath } from 'node:path'
+import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
-/** Never run repository hooks or sign; never prompt. */
-const SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'core.fsmonitor=false']
+/** What can make a call sign. An annotated tag asks `tag.forceSignAnnotated` only where `tag.gpgSign` is not set. */
+const SIGNING = ['commit.gpgSign', 'tag.gpgSign', 'push.gpgSign']
+/**
+ * The events git has a hook for. `core.hooksPath` stops the files in the hooks directory, and `hook.<event>.enabled` those that a
+ * configuration names (`hook.<name>.event`), whatever their names (README, "Hooks and signing").
+ */
+const EVENTS = [
+  'applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-commit', 'pre-merge-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit',
+  'pre-rebase', 'post-rewrite', 'post-checkout', 'post-merge', 'pre-push', 'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update',
+  'push-to-checkout', 'reference-transaction', 'pre-auto-gc', 'post-index-change',
+]
+/** Never run repository hooks or sign. */
+const SAFE = ['core.hooksPath=/dev/null', 'core.fsmonitor=false', ...SIGNING.map((name) => `${name}=false`), ...EVENTS.map((event) => `hook.${event}.enabled=false`)].flatMap((setting) => ['-c', setting])
 /** The commit identity of the product: every commit System makes is by System, whoever asked for it. */
 export const IDENTITY = {
   GIT_AUTHOR_NAME: 'System',
@@ -21,9 +33,9 @@ export const IDENTITY = {
 }
 /**
  * A read never takes the optional index lock (it must not race the user's own git), never fetches a missing object lazily
- * from a promisor remote, and never downloads LFS content.
+ * from a promisor remote, and never downloads LFS content. A commit is read as it is, not as `refs/replace` has it.
  */
-const HARDEN = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_LFS_SKIP_SMUDGE: '1' }
+const HARDEN = { GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_LFS_SKIP_SMUDGE: '1', GIT_NO_REPLACE_OBJECTS: '1' }
 
 const SHA = /^[0-9a-f]{40}$/
 
@@ -33,6 +45,12 @@ export interface GitTree {
   commit: string
   tree: string
   parent?: string
+}
+
+/** What a capture gives. */
+export interface Captured extends GitTree {
+  /** The paths that are not in the commit though the worktree has them, a few by name and in one line. Absent, the capture is whole. */
+  leftOut?: string
 }
 
 /** What a call may ask beyond its arguments. */
@@ -84,10 +102,16 @@ function failure(error: unknown, args: string[], dir: string, timeoutMs: number 
       : e.killed && timeoutMs !== undefined
         ? `it took longer than ${timeoutMs / 1000} s`
         : (stderr || e.message).trim()
-  return new GitError(`git ${args[0]} in ${dir} failed: ${said}`, e.code, (e.stdout ?? '').toString(), stderr)
+  const command = args.find((arg, at) => arg !== '-c' && args[at - 1] !== '-c')
+  return new GitError(`git ${command} in ${dir} failed: ${said}`, e.code, (e.stdout ?? '').toString(), stderr)
 }
 
 export async function git(dir: string, args: string[], env: Record<string, string> = {}, options: GitOptions = {}): Promise<string> {
+  return (await ran(dir, args, env, options)).stdout
+}
+
+/** `git`, with what it said on its standard error: some of what it passes over is told only there. */
+async function ran(dir: string, args: string[], env: Record<string, string>, options: GitOptions): Promise<{ stdout: string; stderr: string }> {
   // Git silently ignores -C '' and would operate on the caller's checkout instead.
   if (dir === '') throw new GitError(`git ${args[0]} failed: empty working directory`, undefined, '', '')
   const { timeoutMs, input, signal } = options
@@ -102,7 +126,7 @@ export async function git(dir: string, args: string[], env: Record<string, strin
     // Always send EOF, including when no input was supplied. Git's exit, not a late EPIPE, is the call's result.
     call.child.stdin?.on('error', () => {})
     call.child.stdin?.end(input)
-    return (await call).stdout
+    return await call
   } catch (error) {
     throw failure(error, args, dir, timeoutMs)
   }
@@ -139,13 +163,44 @@ export async function pin(repository: string, commit: string, env: Record<string
   await git(repository, ['update-ref', `refs/system/artifacts/${commit}`, commit], env)
 }
 
+/** A backstop for the removal of a worktree that was not finished. */
+const REMOVAL_MS = 30_000
+
 /**
  * Check `commit` out, detached, into a new worktree at `path`, locked (`git worktree lock`): a `git worktree prune` run
  * where `path` cannot be seen would otherwise drop its registration, and the capture would fail with "not a git
  * repository". git never prunes a locked worktree.
+ *
+ * Only the registration has a turn; the files come after it, however long that takes. When the registration passes
+ * `timeoutMs`, or the files fail to come, are aborted or pass it, the worktree is removed with its registration, in at most
+ * `timeoutMs` and `REMOVAL_MS`: what a removal that hangs leaves is the caller's to settle. A process that ends in between
+ * leaves a registered worktree without its files, which `removeWorktree` removes. An abort is heard before the registration
+ * and during the checkout. It ends git and no filter that git started: that is the caller's to end.
  */
-export async function addWorktree(repository: string, path: string, commit: string, env: Record<string, string> = {}): Promise<void> {
-  await git(repository, ['worktree', 'add', '--detach', '--quiet', '--lock', path, commit], env)
+export async function addWorktree(repository: string, path: string, commit: string, env: Record<string, string> = {}, options: Pick<GitOptions, 'signal' | 'timeoutMs'> = {}): Promise<void> {
+  const { signal, timeoutMs } = options
+  const worktree = resolvePath(repository, path)
+  let made = false
+  try {
+    await inTurn(repository, env, async () => {
+      // Not killed halfway by an abort: a registration without its directory's name is one that git does not find again.
+      signal?.throwIfAborted()
+      const taken = existsSync(join(worktree, '.git'))
+      try {
+        await git(repository, ['worktree', 'add', '--detach', '--quiet', '--lock', '--no-checkout', path, commit], env, { timeoutMs })
+        made = true
+      } catch (error) {
+        // Without an exit status git was killed, and may have made it. One that refused has made nothing, and what is there is another's.
+        made = !taken && error instanceof GitError && !error.exitCode
+        throw error
+      }
+    })
+    // What `git worktree add` itself runs for the files. Named, so that git looks for no repository around a worktree that is gone.
+    await git(worktree, ['reset', '--hard', '--quiet', '--no-recurse-submodules'], { ...env, GIT_DIR: join(worktree, '.git'), GIT_WORK_TREE: worktree }, { signal, timeoutMs })
+  } catch (error) {
+    if (made) await removeWorktree(repository, worktree, env, Math.min(timeoutMs ?? REMOVAL_MS, REMOVAL_MS))
+    throw error
+  }
 }
 
 /** The longest a call waits for those before it in its repository: they take milliseconds, unless git has many files to delete or hangs. */
@@ -156,8 +211,8 @@ const WHERE_MS = 2_000
 const turns = new Map<string, Promise<void>>()
 
 /**
- * Do `run`, which has git read or remove registrations of worktrees, after the calls of this process that came before it
- * in the same repository. `git worktree remove` and `git worktree list` read every registration, and fail with "failed to
+ * Do `run`, which has git read, add or remove registrations of worktrees, after the calls of this process that came before it
+ * in the same repository. `git worktree add`, `remove` and `list` read every registration, and fail with "failed to
  * read .../commondir" when another one goes meanwhile. After `TURN_MS` it no longer waits, so one that hangs does not
  * hold the others. Not inside another turn of the same repository: it would wait for itself.
  */
@@ -189,35 +244,277 @@ export async function hasWorktree(repository: string, path: string, env: Record<
 
 /**
  * Remove the worktree at `path` and its registration, locked or not, its directory present or not (`--force` twice). It
- * never runs a repository-wide `git worktree prune`. Cleanup is best-effort. Never unlink the path after git returns: it
- * may no longer be our worktree.
+ * never runs a repository-wide `git worktree prune`. Cleanup is best-effort, and git is ended after `timeoutMs`. Never
+ * unlink the path after git returns: it may no longer be our worktree.
  */
-export async function removeWorktree(repository: string, path: string, env: Record<string, string> = {}): Promise<void> {
-  await inTurn(repository, env, () => git(repository, ['worktree', 'remove', '--force', '--force', path], env)).catch(() => undefined)
+export async function removeWorktree(repository: string, path: string, env: Record<string, string> = {}, timeoutMs?: number): Promise<void> {
+  await inTurn(repository, env, () => git(repository, ['worktree', 'remove', '--force', '--force', path], env, { timeoutMs })).catch(() => undefined)
+}
+
+/** Longer than any path git writes into such a file; a Worker can leave one of any size. */
+const POINTER_BYTES = 16 * 1024
+
+/** The text of a file that a Worker can have written. Never a link, a pipe or a file of more than `bytes`. */
+function plain(file: string, bytes: number): string {
+  const held = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const found = fstatSync(held)
+    if (!found.isFile() || found.size > bytes) throw new Error(`not a file of at most ${bytes} bytes`)
+    return readFileSync(held, 'utf8')
+  } finally {
+    closeSync(held)
+  }
+}
+
+/** The path that a file of one line names, taken from the directory of the file. */
+function pointer(file: string, prefix = ''): string {
+  const text = plain(file, POINTER_BYTES)
+  if (!text.startsWith(prefix)) throw new Error(`no ${prefix}`)
+  return resolvePath(dirname(file), text.slice(prefix.length).replace(/\r?\n$/, ''))
+}
+
+/** More than the patterns of a sparse checkout take. */
+const SPARSE_BYTES = 1024 * 1024
+
+/** The patterns of the sparse checkout of a worktree, from the file in its git directory; undefined when there is none. */
+function ofSparseCheckout(file: string): string | undefined {
+  try {
+    return plain(file, SPARSE_BYTES)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw new Error(`the sparse checkout of the worktree cannot be read from ${file}: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+  }
+}
+
+/**
+ * The git directory that `git worktree add` made for `worktree` in `common`, the common git directory of the repository. Files
+ * are read here and no git is run: the `.git` file of a worktree is a Worker's to write, and git goes where it leads. It must
+ * name a directory of `common/worktrees` that names this worktree back; anything else throws.
+ */
+export function worktreeGitDirectory(common: string, worktree: string): string {
+  try {
+    if (!lstatSync(worktree).isDirectory()) throw new Error('not a directory')
+    const own = pointer(join(worktree, '.git'), 'gitdir: ')
+    const known = join(realpathSync(common), 'worktrees', basename(own))
+    if (!lstatSync(known).isDirectory() || realpathSync(own) !== known) throw new Error('not a worktree of the repository')
+    const back = pointer(join(known, 'gitdir'))
+    if (basename(back) !== '.git' || realpathSync(dirname(back)) !== realpathSync(worktree)) throw new Error('the git directory of another worktree')
+    return known
+  } catch (error) {
+    throw new Error(`${worktree} is not a git repository of its own`, { cause: error })
+  }
+}
+
+/** The mode of a link to a commit, as a submodule is recorded. */
+const GITLINK = '160000'
+/** One path in each line, as git reads them. */
+const lines = (paths: string[]) => paths.map((path) => `${path}\n`).join('')
+/** The path of a line of `ls-files --stage` or `diff-tree`, as git quotes it. */
+const pathOf = (line: string) => line.slice(line.indexOf('\t') + 1)
+
+const ESCAPES: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' }
+/** A path as git writes it, to be read. */
+const readable = (path: string) => unquoted(path).toString()
+/** The bytes of a path as git writes it with `core.quotePath`: a name need not be UTF-8. */
+function unquoted(path: string): Buffer {
+  if (!path.startsWith('"')) return Buffer.from(path)
+  return Buffer.from(path.slice(1, -1).replace(/\\([0-7]{3}|.)/g, (_, code: string) => (code.length === 3 ? String.fromCharCode(parseInt(code, 8)) : (ESCAPES[code] ?? code))), 'latin1')
+}
+
+/** The file or directory in `worktree` that git names `path`. */
+const at = (worktree: string, path: string) => Buffer.concat([Buffer.from(`${worktree}/`), unquoted(path)])
+
+/** Whether `path` is a directory in `worktree`, a resolved path, and no symlink leads to it. */
+async function isDirectoryIn(worktree: string, path: string): Promise<boolean> {
+  const full = at(worktree, path)
+  try {
+    return (await lstat(full)).isDirectory() && (await realpath(full, 'buffer')).equals(full)
+  } catch {
+    return false
+  }
+}
+
+/** The paths of the directories git could not open and of the tracked files it could not look at, from what it said. It says no more, and ends well. */
+const unseen = (stderr: string) => [...stderr.matchAll(/^(?:warning: could not open directory|error: cannot lstat) '(.*)$/gm)].map(([, rest]) => rest!.replace(/': [^']*$/, ''))
+
+/**
+ * The directories, as git writes them, of those of `paths` that cannot be looked at: one may be listed and not entered, or its
+ * path with the name of a file is longer than a call takes. Git ends at the first new file in one.
+ */
+async function notEntered(worktree: string, paths: string[]): Promise<string[]> {
+  const closed = new Set<string>()
+  for (const path of paths) {
+    const directory = path.slice(0, path.lastIndexOf('/') + 1) + (path.startsWith('"') ? '"' : '')
+    if (!path.includes('/') || closed.has(directory)) continue
+    await lstat(at(worktree, path)).catch(() => closed.add(directory))
+  }
+  return [...closed]
+}
+
+const NAMES = 3
+const NAME_CHARS = 200
+const ODD = /[\p{C}\p{Zl}\p{Zp}]/gu
+/** A few of the names in one line. One that a line cannot hold, or that looks quoted, is quoted. */
+function named(names: Set<string>): string {
+  const few = [...names].slice(0, NAMES).map((name) => {
+    const cut = name.length <= NAME_CHARS ? name : `${name.slice(0, NAME_CHARS)}…`
+    return cut.search(ODD) < 0 && !cut.startsWith('"') ? cut : JSON.stringify(cut).replace(ODD, (odd) => `\\u{${odd.codePointAt(0)!.toString(16)}}`)
+  }).join(', ')
+  return names.size > NAMES ? `${few} and ${names.size - NAMES} more` : few
+}
+
+/** The line of the message of a capture that is not whole: who finds only its commit reads it there. */
+const LEFT_OUT = 'Left-Out: '
+/** What the capture that made the commit left out, if it is one that is not whole. */
+export async function leftOutOf(repository: string, commit: string): Promise<string | undefined> {
+  const line = (await git(repository, ['cat-file', 'commit', commit])).split('\n').findLast((line) => line.startsWith(LEFT_OUT))
+  return line?.slice(LEFT_OUT.length)
 }
 
 /**
  * Capture everything in the worktree, tracked or not (ignored files excepted), as one commit on `base`; an unchanged
- * worktree is `base` itself. Commits the Worker made are flattened into it. The commit is made with a private index, so
+ * worktree is `base` itself. Commits the Worker made are flattened into it. What git cannot add is left out, as is a nested
+ * repository, and `leftOut` names it, also when nothing else changed. The commit is made with a private index, so
  * the worktree's own index is neither trusted nor changed. An aborted `signal` kills the git call that runs and fails the capture.
+ *
+ * What a Worker left is data. The calls that read and write content take the configuration from the repository alone, and not
+ * from the worktree's own git directory; those that look there, for its HEAD and its index, run nothing a configuration names.
+ * A submodule of the base is recorded as the ID of its commit: `git add` asks each one that the index holds for its state, in
+ * a git that follows the configuration it finds there, so those are kept from it. Any other nested repository would be an ID
+ * of a commit that nobody has.
+ *
+ * No sparse checkout is in force here. A file that is in the worktree is captured wherever it is; of one that is not there, the
+ * worktree's own index and patterns say whether it was left out, and keeps what that index holds, or was deleted. Where they
+ * disagree the capture fails.
  */
-export async function captureTree(repository: string, worktree: string, base: string, message: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<GitTree> {
+export async function captureTree(repository: string, worktree: string, base: string, message: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<Captured> {
+  // Few calls, because a stopped Attempt has little time for its capture. The path comes first and may hold any character.
+  const [, directory, baseTree] = /^(.*)\n(\w+)\n$/s.exec(await git(repository, ['rev-parse', '--git-common-dir', `${base}^{tree}`], env, { signal })) ?? []
+  if (directory === undefined) throw new Error(`git does not say where the git directory of ${repository} is`)
+  const common = realpathSync(resolvePath(repository, directory))
+  const own = worktreeGitDirectory(common, worktree)
+  const top = realpathSync(worktree)
   const scratch = mkdtempSync(join(tmpdir(), 'system-index-'))
   try {
-    const index = { ...env, GIT_INDEX_FILE: join(scratch, 'index') }
-    const inside = (args: string[]) => git(worktree, args, index, { signal })
+    const index = { GIT_INDEX_FILE: join(scratch, 'index') }
+    const places = { ...env, GIT_COMMON_DIR: common, GIT_WORK_TREE: top }
+    // A split index would leave its shared part in the git directory of the repository.
+    const heard = (args: string[], more: Record<string, string>, input?: string) => ran(top, ['-c', 'core.quotePath=true', '-c', 'core.splitIndex=false', '-c', 'core.sparseCheckout=false', ...args], { ...places, ...more }, { input, signal })
+    const call = async (args: string[], more: Record<string, string>, input?: string) => (await heard(args, more, input)).stdout
+    const scratched = { GIT_DIR: common, ...index }
+    const inside = (args: string[], input?: string) => call(args, scratched, input)
+    /** Those of `paths` that the patterns leave out, read by git as the file of a git directory that holds nothing else. */
+    const outside = async (patterns: string, paths: string[]) => {
+      const alone = join(scratch, 'patterns')
+      mkdirSync(join(alone, 'info'), { recursive: true })
+      writeFileSync(join(alone, 'HEAD'), `${base}\n`)
+      writeFileSync(join(alone, 'info', 'sparse-checkout'), patterns)
+      // So begins a list of directories, which git looks up; any other patterns it tries one by one, for each path.
+      const cone = patterns.startsWith('/*\n!/*/\n')
+      const kept = new Set((await call(['-c', 'core.sparseCheckout=true', '-c', `core.sparseCheckoutCone=${cone}`, 'sparse-checkout', 'check-rules'], { GIT_DIR: alone, ...index }, `${paths.join('\n')}\n`)).split('\n'))
+      return new Set(paths.filter((path) => !kept.has(path)))
+    }
+    /** Whether the worktree has its sparse checkout on, as git itself finds it: its own setting, or else that of the repository, with the files they include. */
+    const inForce = async () => {
+      try {
+        // Not by `call`, which sets it off.
+        return (await git(top, ['config', '--type=bool', '--get', 'core.sparseCheckout'], { ...places, GIT_DIR: own }, { signal })) === 'true\n'
+      } catch (error) {
+        if (error instanceof GitError && error.exitCode === 1) return false
+        throw error
+      }
+    }
     // Seed tracked paths from the attempt's commits: a later ignore rule must not hide a newly committed file.
-    await inside(['read-tree', 'HEAD'])
+    await call(['read-tree', 'HEAD'], { GIT_DIR: own, ...index })
+    const listIgnored = ['ls-files', '--stage', '--cached', '--ignored', '--exclude-standard']
+    const committed = (await inside(listIgnored)).split('\n').filter(Boolean).map(pathOf)
     // Tracked files that an ignore rule now matches stay tracked. Pass git's quoted paths through to the scratch
     // index; add --all then captures the working copies, not the staged bytes.
-    const ignored = await git(worktree, ['-c', 'core.quotePath=true', 'ls-files', '--stage', '--cached', '--ignored', '--exclude-standard'], env, { signal })
-    if (ignored) await git(worktree, ['update-index', '--index-info'], index, { input: ignored, signal })
-    await inside(['add', '--all', '--', '.'])
-    const tree = (await inside(['write-tree'])).trim()
-    const baseTree = (await git(repository, ['rev-parse', `${base}^{tree}`], env, { signal })).trim()
-    if (tree === baseTree) return { repository, commit: base, tree, parent: base }
-    const commit = (await inside(['commit-tree', tree, '-p', base, '-m', message])).trim()
-    return { repository, commit, tree, parent: base }
+    const ignored = await call(listIgnored, { GIT_DIR: own })
+    if (ignored) await inside(['update-index', '--index-info'], ignored)
+    // Those that the Worker took out of its index stay out. An index that is not there says nothing.
+    const tracked = new Set(ignored.split('\n').filter(Boolean).map(pathOf))
+    let taken = committed.filter((path) => !tracked.has(path))
+    if (taken.length > 0) {
+      // Its own configuration can say otherwise what is ignored, so the whole index is asked.
+      const held = existsSync(join(own, 'index')) ? new Set((await call(['ls-files'], { GIT_DIR: own })).split('\n')) : undefined
+      taken = held === undefined ? [] : taken.filter((path) => !held.has(path))
+    }
+    // What the worktree's own index marks as left out of the worktree, by path.
+    const readMarked = async () => new Map((await call(['ls-files', '-t', '--stage'], { GIT_DIR: own })).split('\n').flatMap((line) => (line.startsWith('S ') ? [[pathOf(line), line.slice(2)]] : [])))
+    const patterns = ofSparseCheckout(join(own, 'info', 'sparse-checkout'))
+    let marked = patterns === undefined ? undefined : await readMarked()
+    // A file can be staged and then left out: only the index holds it.
+    if (marked?.size) await inside(['update-index', '--index-info'], `${[...marked.values()].join('\n')}\n`)
+    const add = ['add', '--all', '--ignore-errors']
+    const nested: string[] = []
+    const missing: string[] = []
+    const listed = await heard(['ls-files', '-t', '--stage', '--deleted'], scratched)
+    for (const line of listed.stdout.split('\n')) {
+      if (line.startsWith('R ')) missing.push(pathOf(line))
+      else if (line.startsWith('H 160000 ') && (await isDirectoryIn(top, pathOf(line)))) nested.push(pathOf(line))
+    }
+    if (missing.length > 0) {
+      marked ??= await readMarked()
+      const hidden = missing.filter((path) => marked!.has(path))
+      // Patterns that are not in force stay behind when a sparse checkout ends: they leave out nothing that the index does not mark.
+      const on = patterns !== undefined && hidden.length < missing.length && (await inForce())
+      const out = patterns !== undefined && (on || hidden.length > 0) ? await outside(patterns, missing) : new Set<string>()
+      const left = hidden.filter((path) => out.has(path))
+      const unsure = missing.filter((path) => (marked!.has(path) ? !out.has(path) : on && out.has(path)))
+      if (unsure.length > 0) throw new Error(`cannot be told whether ${unsure[0]} was deleted or is left out by the sparse checkout of ${worktree}${unsure.length > 1 ? `, nor ${unsure.length - 1} more` : ''}: its index and its patterns disagree`)
+      if (left.length > 0) {
+        await inside(['update-index', '--skip-worktree', '--stdin'], `${left.join('\n')}\n`)
+        // Without it git refuses a worktree of which everything is left out.
+        add.push('--sparse')
+      }
+    }
+    const out = new Set(taken)
+    const kept = nested.filter((path) => !out.has(path))
+    // This reads the commit of each, and leaves one that has none, or is not checked out, as it is.
+    if (kept.length > 0) await inside(['update-index', '--stdin'], lines(kept))
+    if (taken.length > 0) await inside(['update-index', '--force-remove', '--stdin'], lines(taken))
+    /** Adds all but the directories in `closed`, and gives the names of what git could not add. */
+    const addAll = async (closed: string[]): Promise<string[]> => {
+      // The quotes of a path go around the whole pattern.
+      const except = [...kept, ...closed].map((path) => (path.startsWith('"') ? `":(exclude,literal)${path.slice(1)}` : `:(exclude,literal)${path}`))
+      try {
+        return [...closed.map(readable), ...unseen((await heard([...add, '--pathspec-from-file=-'], scratched, lines(['.', ...except]))).stderr)]
+      } catch (error) {
+        if (!(error instanceof GitError)) throw error
+        const rest = async (...args: string[]) => (await inside(['ls-files', ...args])).split('\n').filter(Boolean)
+        // With 1 it added the others, and the index tells which it did not. With another status it stopped before them.
+        if (error.exitCode === 1) {
+          const left = [...(await rest('--others', '--exclude-standard')), ...(await rest('--modified'))]
+          if (left.length === 0) throw error
+          return [...[...closed, ...left].map(readable), ...unseen(error.stderr)]
+        }
+        // Once: what is left out is still listed.
+        const more = closed.length > 0 ? [] : await notEntered(top, await rest('--others', '--exclude-standard'))
+        if (more.length === 0) throw error
+        return addAll(more)
+      }
+    }
+    const left = new Set([...(await addAll([])), ...unseen(listed.stderr)])
+    let tree = (await inside(['write-tree'])).trim()
+    if (tree !== baseTree) {
+      // A link at a commit that the base has too, as of a submodule that moved, is none to a commit that nobody has. `.gitmodules` cannot hide one.
+      const links = (await inside(['diff-tree', '-r', '--ignore-submodules=none', baseTree!, tree])).split('\n').flatMap((line) => {
+        const [before, after, from, to] = line.slice(1).split('\t')[0]!.split(' ')
+        return before === GITLINK || after === GITLINK ? [{ before, after, from, to, path: pathOf(line) }] : []
+      })
+      const known = new Set(links.filter(({ before }) => before === GITLINK).map(({ from }) => from))
+      const fresh = links.filter(({ before, after, to }) => after === GITLINK && before !== GITLINK && !known.has(to)).map(({ path }) => path)
+      if (fresh.length > 0) {
+        await inside(['update-index', '--force-remove', '--stdin'], lines(fresh))
+        tree = (await inside(['write-tree'])).trim()
+        for (const path of fresh) left.add(readable(path))
+      }
+    }
+    const leftOut = left.size > 0 ? { leftOut: named(left) } : {}
+    if (tree === baseTree) return { repository, commit: base, tree, parent: base, ...leftOut }
+    const commit = (await inside(['commit-tree', tree, '-p', base, '-m', message, ...(leftOut.leftOut === undefined ? [] : ['-m', `${LEFT_OUT}${leftOut.leftOut}`])])).trim()
+    return { repository, commit, tree, parent: base, ...leftOut }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

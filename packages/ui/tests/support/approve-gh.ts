@@ -1,0 +1,71 @@
+/**
+ * Stands in for the `gh` of `approve.ts`, from a state file: the calls the command makes and no other, so an argument it
+ * should not pass is refused. `mode` says what goes wrong.
+ */
+import { spawn } from 'node:child_process'
+import { appendFileSync, readFileSync } from 'node:fs'
+import { readState, updateState } from '../../../work/tests/fixtures/ghstate.ts'
+
+const file = process.env.GH_STATE!
+const args = process.argv.slice(2)
+const state = readState(file)
+appendFileSync(`${file}.calls`, `${JSON.stringify(args)}\n`)
+
+const fail = (why: string): never => { process.stderr.write(`${why}\n`); process.exit(1) }
+const answer = (value: unknown): never => { process.stdout.write(JSON.stringify(value)); process.exit(0) }
+const is = (...expected: (string | RegExp)[]) => args.length === expected.length && expected.every((one, at) => typeof one === 'string' ? args[at] === one : one.test(args[at]!))
+const { pull, repository } = state
+const number = String(pull.number)
+
+const step = is('pr', 'view', number, '--repo', repository, '--json', 'number,title,url,state,isDraft,baseRefName,headRefOid') ? 'view'
+  : is('api', '--method', 'GET', `repos/${repository}/commits/heads/dev/check-runs?check_name=check&filter=all&per_page=100`) ? 'checks'
+  : is('pr', 'ready', number, '--repo', repository) ? 'ready'
+  : is('pr', 'merge', number, '--repo', repository, '--squash', '--match-head-commit', /^[0-9a-f]{40}$/) ? 'merge'
+  : is('pr', 'comment', number, '--repo', repository, '--body-file', '-') ? 'comment'
+  : is('api', '--method', 'GET', new RegExp(`^repos/${repository}/issues/${number}/comments\\?per_page=100&since=[0-9TZ:.-]+$`)) ? 'comments'
+  : fail(`unexpected gh ${args.join(' ')}`)
+
+if (process.env.GH_PROMPT_DISABLED !== '1') fail('gh would ask a question')
+if (state.hang === step) {
+  // It leaves a process of its own, which holds its pipes.
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { stdio: 'inherit' })
+  appendFileSync(`${file}.pids`, `${process.pid}\n${child.pid}\n`)
+  await new Promise(done => setTimeout(done, 600_000))
+}
+if (state.fail === step) fail(state.error ?? `could not ${step}`)
+// It is ended by a signal from outside, with nothing said.
+if (state.dies === step) process.kill(process.pid, 'SIGKILL')
+
+if (step === 'view') {
+  if ((state.fail === 'view-after-merge' || state.unread) && pull.state === 'MERGED') {
+    appendFileSync(`${file}.unread`, `${Date.now()}\n`)
+    updateState(file, now => { if (now.unread) now.unread-- })
+    fail('could not reach github.com')
+  }
+  answer(pull)
+}
+if (step === 'checks') {
+  // What someone else did while the runs were read.
+  updateState(file, now => { Object.assign(now.pull, now.onChecks) })
+  answer({ total_count: state.checks.length, check_runs: state.checks })
+}
+if (step === 'comments') answer(state.comments.map((body: string) => ({ body })))
+if (step === 'ready') {
+  updateState(file, now => { now.pull.isDraft = false; Object.assign(now.pull, now.onReady) })
+}
+if (step === 'merge') {
+  // What someone else did just before the call arrived.
+  updateState(file, now => { Object.assign(now.pull, now.onMerge) })
+  updateState(file, now => {
+    if (now.pull.state !== 'OPEN') fail('Pull request is not mergeable: it is closed')
+    if (now.pull.isDraft) fail('Pull request is still a draft')
+    if (now.pull.headRefOid !== args.at(-1)) fail('Head branch was modified. Review and try the merge again.')
+    if (!now.queued) now.pull.state = 'MERGED'
+  })
+}
+if (step === 'comment') {
+  const body = readFileSync(0, 'utf8')
+  updateState(file, now => { now.comments.push(body) })
+}
+// The change was made, and the reply is lost.
+if (state.lost === step) fail('the answer was lost')

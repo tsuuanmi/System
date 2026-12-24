@@ -17,9 +17,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { absolute, answers, BUNDLE_REF, PROTOCOL, refusal, type Request } from './protocol.ts'
+import type { ChecksConfig } from './checks.ts'
+import { absolute, answers, BUNDLE_REF, LEFT, PROTOCOL, refusal, type Request } from './protocol.ts'
 
-const machineSchema = z
+export const machineSchema = z
   .object({
     /** What the record of a Check calls the machine. */
     name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'must be letters, digits, ".", "_" and "-"'),
@@ -36,26 +37,6 @@ const machineSchema = z
   })
   .strict()
 export type Machine = z.infer<typeof machineSchema>
-
-/** The settings of the row that hold on every machine. Its paths are of the Host's machine and are not among them. */
-export interface Everywhere {
-  env: Record<string, string>
-  /** Undefined with the sandbox off. */
-  sandbox: { network: boolean } | undefined
-}
-
-/** Take `machines` off the config of the row. A mistake is an Error that names the field. */
-export function splitMachines(raw: unknown): { machines: Machine[]; own: unknown; everywhere: Everywhere } {
-  const none: Everywhere = { env: {}, sandbox: undefined }
-  if (typeof raw !== 'object' || raw === null || !('machines' in raw)) return { machines: [], own: raw, everywhere: none }
-  const { machines: listed, ...own } = raw as { machines: unknown; sandbox?: boolean; network?: boolean; env?: Record<string, string> }
-  if (listed === undefined) return { machines: [], own, everywhere: none }
-  const parsed = z.array(machineSchema).safeParse(listed)
-  if (!parsed.success) throw new Error(`checks: ${parsed.error.issues.map((issue) => `${['machines', ...issue.path].join('.')}: ${issue.message}`).join('; ')}`)
-  const machines = parsed.data
-  if (new Set(machines.map((one) => one.name)).size !== machines.length) throw new Error('checks: machines must have distinct names')
-  return { machines, own, everywhere: { env: own.env ?? {}, sandbox: own.sandbox ? { network: own.network ?? true } : undefined } }
-}
 
 export const CLOCKS = {
   /** One call, from the connection to the answer. A start gets the time of its bundle on top. */
@@ -87,6 +68,9 @@ class Returned extends Error {
     this.printed = result ? { returnedStdout: result.stdout, returnedStderr: result.stderr } : {}
   }
 }
+
+/** The machine keeps files of the Attempt that it cannot delete. The message names them. */
+class Left extends Error {}
 
 const OPTIONS = {
   BatchMode: 'yes',
@@ -142,6 +126,7 @@ function call<Name extends Request['request']>(machine: Machine, request: Extrac
       const refused = refusal.safeParse(answer)
       // A program of an earlier protocol may know no field that the sandbox adds, and then it does not say which protocol it speaks.
       if (refused.success && request.request === 'hello' && refused.data.refused.startsWith('the request is not valid')) return fail(new Returned(`it does not take the hello of protocol ${PROTOCOL}: ${refused.data.refused.slice(0, 500)}`))
+      if (refused.success && request.request === 'stop' && refused.data.refused.startsWith(LEFT)) return fail(new Left(refused.data.refused.slice(0, 1000)))
       if (refused.success) return fail(new Returned(`it refused ${request.request}: ${refused.data.refused.slice(0, 500)}`))
       const spoken = (answer as { protocol?: unknown } | null)?.protocol
       if (request.request === 'hello' && spoken !== PROTOCOL) return fail(new Returned(`it speaks protocol ${String(spoken).slice(0, 20)}, and this Host ${PROTOCOL}`))
@@ -178,19 +163,38 @@ async function bundle(repository: string, commit: string, has: string[]): Promis
   }
 }
 
-/** The runner `local` with `machines` before it: a Check goes to the first machine with a free place, else it runs here. */
-export function withMachines(local: Checker, machines: readonly Machine[], { env, sandbox: contained }: Everywhere, given: Partial<typeof CLOCKS> = {}): Checker {
+/**
+ * The runner `local` with the `machines` of the row before it: a Check goes to the first machine with a free place, else it
+ * runs here. The other settings taken hold on every machine; the paths of the row are of the Host's machine and are not among them.
+ */
+export function withMachines(local: Checker, { machines = [], env = {}, sandbox: contained, network = true }: ChecksConfig, given: Partial<typeof CLOCKS> = {}): Checker {
   const clocks = { ...CLOCKS, ...given }
   const used = new Map(machines.map((machine) => [machine, 0]))
   const pauses = function* () {
     for (let pause = clocks.askMs; ; pause = Math.min(pause * 2, clocks.askMostMs)) yield pause
   }
 
+  /** The machines and Attempts whose files left there were told: a stop is asked again, and refused again. */
+  const told = new Set<string>()
+  /** Ask the machine once to stop and remove the Attempt. Files it cannot delete are reported on the first refusal. */
+  async function stop(machine: Machine, attempt: string): Promise<void> {
+    try {
+      await call(machine, { request: 'stop', attempt }, { timeoutMs: clocks.callMs })
+    } catch (error) {
+      const which = `${machine.name}: Attempt ${attempt}`
+      if (error instanceof Left && !told.has(which)) {
+        told.add(which)
+        process.stderr.write(`checks: ${which}: ${error.message}\n`)
+      }
+      throw error
+    }
+  }
+
   /** Ask the machine to stop and remove the Attempt until it has, or until the Check has ended there by its own limit. */
   async function clear(machine: Machine, attempt: string, endsAt: number): Promise<void> {
     for (const pause of pauses()) {
       try {
-        await call(machine, { request: 'stop', attempt }, { timeoutMs: clocks.callMs })
+        await stop(machine, attempt)
         return
       } catch {
         // Silence or a refusal: the Check may still run there.
@@ -204,7 +208,7 @@ export function withMachines(local: Checker, machines: readonly Machine[], { env
   async function onMachine(machine: Machine, request: CheckRequest, sent: () => void): Promise<CheckResult> {
     const { attempt, subject, check, signal } = request
     const options = { signal, attempt }
-    const sandbox = contained && { sandbox: { ...contained, readable: machine.readable ?? [] } }
+    const sandbox = contained && { sandbox: { network, readable: machine.readable ?? [] } }
     let started = false
     let parting = false
     used.set(machine, used.get(machine)! + 1)
@@ -315,7 +319,7 @@ export function withMachines(local: Checker, machines: readonly Machine[], { env
      */
     async settle(attempt, repository) {
       if (!(await local.settle!(attempt, repository))) return false
-      await Promise.allSettled(machines.map((machine) => call(machine, { request: 'stop', attempt }, { timeoutMs: clocks.callMs })))
+      await Promise.allSettled(machines.map((machine) => stop(machine, attempt)))
       return true
     },
   }

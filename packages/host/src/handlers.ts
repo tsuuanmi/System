@@ -4,11 +4,12 @@ import { ApiError, type Handlers, type Result } from '@system/api'
 import { hostHome } from '@system/api/socket'
 import type {} from '@system/artifacts'
 import type {} from '@system/work'
+import type {} from '@system/evolution'
 import type {} from '@system/research'
 import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
 import { acquireLock, LockHeld } from './lock.ts'
-import { itemState, status } from './status.ts'
+import { itemState, status, todoList } from './status.ts'
 import { addItem, changeItem, type Edited } from './todo-edit.ts'
 
 /** `root` is the directory the Host's code runs from: a checkout, or a release of the install. */
@@ -20,10 +21,16 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     if (!service) throw new ApiError('refused', 'the row research is not mounted; see host.status')
     return service
   }
+  const evolution = () => {
+    const service = ctx.get('evolution')
+    if (!service) throw new ApiError('refused', 'the row evolution is not mounted; see host.status')
+    return service
+  }
   const stated = async (project: string, { item, ...edited }: Edited) => ({ ...edited, item: { ...item, ...(await itemState(work.facts(), project, item)) } })
   return {
     status: ({ hours }) => status({ home: hostHome(), root, readiness: readiness(loader()), sandbox: sandboxes(loader()), settings: settings(), schedules: ctx.get('schedule')?.status() ?? [], work }, hours),
     'host.status': () => ({ ...readiness(loader()), root, pid: process.pid, works: work.counts(), schedules: ctx.get('schedule')?.status() ?? [], settings: settings(), ...work.capacity() }),
+    'todo.list': (params) => todoList({ home: hostHome(), root, work }, params),
     'todo.add': (params) => stated(params.project, addItem(hostHome(), params)),
     'todo.change': (params) => stated(params.project, changeItem(hostHome(), params)),
     'work.submit': (params) => work.submit(params),
@@ -54,6 +61,8 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
         await lock.release()
       }
     },
+    'evolution.start': (params) => evolution().begin(params),
+    'evolution.list': (params) => evolution().list(params),
     'work.report': async (params) => {
       const [report, dueTimes] = await Promise.all([work.report(params), ctx.get('schedule')?.history(params)])
       return { ...report, ...(dueTimes === undefined ? {} : { dueTimes }) }

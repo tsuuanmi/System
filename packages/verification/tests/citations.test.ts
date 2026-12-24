@@ -78,7 +78,7 @@ Source: https://source.test/end!`), [
 })
 
 test('only public IPv4 and IPv6 addresses are eligible for a connection', async t => {
-  const denied = ['0.0.0.0', '0.2.3.4', '10.2.3.4', '127.0.0.1', '169.254.1.2', '172.16.0.1', '172.31.255.255', '192.168.0.1', '100.64.0.1', '100.127.255.255', '224.0.0.1', '255.255.255.255', '::', '::1', 'fe80::1', 'fc00::1', 'fdff::1', '::ffff:127.0.0.1', '::ffff:192.168.1.1', '2001:db8::1', 'not an address']
+  const denied = ['0.0.0.0', '0.2.3.4', '10.2.3.4', '127.0.0.1', '169.254.1.2', '172.16.0.1', '172.31.255.255', '192.168.0.1', '100.64.0.1', '100.127.255.255', '192.0.0.1', '192.0.2.1', '198.18.0.1', '198.51.100.1', '203.0.113.1', '224.0.0.1', '255.255.255.255', '::', '::1', 'fe80::1', 'fc00::1', 'fdff::1', '::ffff:127.0.0.1', '::ffff:192.168.1.1', '2001::1', '2001:db8::1', '2002::1', '3fff::1', 'not an address']
   assert.deepEqual(denied.filter(isPublicAddress), [])
   for (const address of ['1.1.1.1', '8.8.8.8', '100.128.0.1', '172.32.0.1', '2606:4700:4700::1111', '2001:4860:4860::8888']) assert.ok(isPublicAddress(address), address)
   const signal = new AbortController().signal
@@ -180,7 +180,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
       res.end(`<body><ul>${'<li>Item<br>'.repeat(20_000)}</ul>${'<p>Word<img src="x">'.repeat(20_000)}<!-- ${tags} --><script>"${tags}"</script><p>End.`); return
     }
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
-    if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.end('words'); return }
+    if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.write('words'); return } // Its body never ends.
     if (req.url!.startsWith('/redirect/')) {
       res.writeHead(302, { location: `/redirect/${Number(req.url!.split('/').at(-1)) + 1}` }); res.end(); return
     }
@@ -194,7 +194,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   const base = `http://page.test:${port}`
   const signal = new AbortController().signal
   const resolved: string[] = []
-  const resolve: ResolveAddress = async hostname => { resolved.push(hostname); if (hostname !== 'page.test') return publicAddress(hostname, signal); return '127.0.0.1' }
+  const resolve: ResolveAddress = async hostname => { resolved.push(hostname); if (hostname !== 'page.test') return publicAddress(hostname); return '127.0.0.1' }
   const opened = []
   for (const [path] of browserPages) {
     const started = performance.now()
@@ -273,6 +273,12 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   await arrived
   abort.abort()
   assert.deepEqual(await pending, { reason: 'cancelled' })
+  // The time limit would close the connection too: here it never comes.
+  limits.mockImplementation(() => new AbortController().signal)
+  assert.deepEqual(await openPage(`${base}/binary`, signal, resolve), { reason: 'not text' })
+  const connections = () => new Promise<number>((done, fail) => server.getConnections((error, count) => error ? fail(error) : done(count)))
+  for (let i = 0; i < 200 && await connections(); i++) await sleep(100)
+  assert.equal(await connections(), 0, 'no connection stays open, also of a body that was not read to its end')
 })
 
 function workerRequest(text: string): WorkerRequest {

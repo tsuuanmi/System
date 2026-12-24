@@ -3,7 +3,7 @@
 // process of the unit: the pid in `host.pid` while that process is alive, else 0. `restart` stops that process and starts
 // the release `current` names, or the one in the file `start-root` when the home holds it. `daemon-reload` does nothing,
 // and `enable --now` starts the release `current` names unless the unit's process is alive. While the file `no-bus` is in
-// the home, `show` fails as it does when the user manager cannot be reached.
+// the home, `show` fails as it does when the user manager cannot be reached; while `no-restart` is, `restart` does nothing and fails.
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -26,6 +26,7 @@ if (call === '--user show system-host --property MainPID --value') {
   process.exit(0)
 }
 if (call === '--user daemon-reload') process.exit(0)
+if (call === '--user restart system-host' && existsSync(`${home}/no-restart`)) process.exit(1)
 const pid = recorded()
 if (call === '--user enable --now system-host' && pid > 0 && alive(pid)) process.exit(0)
 if (call !== '--user restart system-host' && call !== '--user enable --now system-host') process.exit(2)

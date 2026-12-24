@@ -18,10 +18,24 @@ of what became of it, the findings and insights of each Project, and removes raw
   their marks, both by Work ID, for the findings and for the insights, and one that holds
   a write of marks, findings and insights while it is under way.
   `results` holds the fields of a Work that has ended, written the first time they are
-  asked for; the final text stays the evidence. When the reader changes, raise `READER`
-  and each text is read again. `handled` holds the marks, which nothing else has.
+  asked for; the final text stays the evidence. Beside them stands
+  the number of the reader that wrote them, one for each form of the opening. When a form
+  is read differently, raise its number in `readerOf`, and those texts are read again.
+  `handled` holds the marks, which nothing else has: a text that is read again keeps its mark.
+- **What cannot be read or kept.** A Work with a Task or a final text that cannot be read
+  gives what its record says and a `note` with the reason. Nothing of it is kept, so each
+  read tries again. A search for words lists a result whose final text cannot be read,
+  with a `note`, as nothing tells whether it has them. When the store cannot take the
+  fields of a result, the Host writes that to stderr and answers; the next read tries again.
+- **A verdict or a proposal that is not there.** A line that says more than its form allows
+  gives no `outcome`, no `points` and no `evidence: found`: words after `found` can take it
+  back. A result that succeeded without a finding that could be read has a `note` that says so,
+  also when its Workflow asks for no section `Findings`, as `brainstorm` does not.
+  [The fields](../api/README.md#a-research-result) say what each is read from.
 - **What is a result.** Each `research` Work, and each `brainstorm` Work that a Schedule
   asked for. A brainstorm asked for by hand is not listed and cannot be marked.
+  A [replay](../work/README.md) is not listed and is never overdue, as nobody waits for its
+  answer; `research.show` reads it by its Work ID.
 - **Handled.** A result is handled once its findings are in the list of the Topic, a
   change to a repository came of it, or it was dropped. `research.change` records which.
   One that succeeded and has no mark after `overdueDays` is overdue, and
@@ -43,7 +57,9 @@ or a program of its own does, and writes what came of it with `research.record`.
   and an insight must name findings that are kept. `handled` marks the
   results the entries were sorted from in the same write. A call is written whole or not
   at all: one that a stop or the disk broke off is finished at the next start or write, and
-  its error says that it was accepted and must not be sent again. An ID that the same call
+  its error says that it was accepted and must not be sent again. As long as it cannot be
+  finished, each further `research.record` and `research.change` is `refused`: it was not
+  accepted and changed nothing. An ID that the same call
   gave to an entry without one is refused.
 - **Order.** Insights are listed by `rank`, which the writer gives, and then by number.
 - **Fields.** The schemas `researchFinding` and `researchInsight` in
@@ -83,6 +99,8 @@ These are the defaults. An edit of them applies when the Host starts again.
 
 Everything else is kept: Tasks, final results, reviews, the reports of code Attempts, the
 output of Checks, and every record. A result that was never marked keeps its reports.
+That holds for a replay too, which no list of results names: its website reports are never
+removed unless it is marked by its Work ID with `research.change`.
 
 - A Work that runs or is being published lets nothing go, and neither does one whose
   pull request is open or cannot be read, a repair included; `waiting` counts the latter.

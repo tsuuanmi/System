@@ -1,8 +1,13 @@
 // A fake release of the Host: `check` and `serve` behave as the files `fail-check`, `unmounted-check`, `fail-serve` and
-// `hang-serve` (it lives and never listens) in the release say. While the file `silent` in the home holds a number above 0,
+// `hang-serve` (it lives and never listens) in the release say. `check` also refuses settings that hold
+// `refused-setting`. With `hang-check`, `check` goes on until it is ended or a second after its parent is gone, writing its
+// pid and that of a `sleep` it leaves, which shares its output, to `check.pid` in the home and making the home again when it
+// is missing.
+// While the file `not-ready` is in the home, `serve` answers that it is not ready. While the file `silent` in the home holds a number above 0,
 // `serve` leaves that many asks unanswered for longer than a client waits, and counts them down. With `FAKE_HOST_SRC`
 // naming the real `src/` of this package, as the test of `install.sh` sets it, `update` and `unit` are the real ones, run
 // from this code; while the home holds the file `no-unit`, `unit` fails.
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -15,10 +20,24 @@ if (command === 'check') {
     process.stderr.write('fake check: this release does not boot\n')
     process.exit(1)
   }
+  const settings = join(home, 'cordis.patch.yml')
+  if (existsSync(settings) && readFileSync(settings, 'utf8').includes('refused-setting')) {
+    process.stderr.write('fake check: this release refuses the settings\n')
+    process.exit(1)
+  }
   if (existsSync(join(root, 'unmounted-check'))) {
     const rows = [{ id: 'row-down', name: 'private-name', state: 'not mounted' }, { id: 'row-up', name: 'private-name', state: 'mounted' }]
     console.log(JSON.stringify({ ready: false, rows, settings: 'private-setting' }))
     process.exit(1)
+  }
+  if (existsSync(join(root, 'hang-check'))) {
+    const parent = process.ppid
+    const left = spawn('sleep', ['30'], { stdio: 'inherit' })
+    for (let orphaned = 0; orphaned < 50; orphaned += process.ppid === parent ? 0 : 1) {
+      mkdirSync(home, { recursive: true })
+      writeFileSync(join(home, 'check.pid'), `${process.pid} ${left.pid}`)
+      await new Promise((done) => setTimeout(done, 20))
+    }
   }
   console.log(JSON.stringify({ ready: true, rows: [] }))
 } else if (command === 'serve') {
@@ -36,7 +55,7 @@ if (command === 'check') {
       writeFileSync(join(home, 'silent'), String(silent - 1))
       await new Promise((done) => setTimeout(done, 5000))
     }
-    return { ready: true, ...(existsSync(join(home, 'legacy')) ? {} : { root, pid: process.pid }), rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: running(), running: running() } }
+    return { ready: !existsSync(join(home, 'not-ready')), ...(existsSync(join(home, 'legacy')) ? {} : { root, pid: process.pid }), rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: running(), running: running() } }
   })
   process.on('SIGTERM', () => void served.close().then(() => process.exit(0)))
   setInterval(() => {}, 1000)

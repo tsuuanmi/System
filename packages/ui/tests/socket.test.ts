@@ -21,13 +21,13 @@ function closed(t: TestContext): string {
 }
 
 /** A stand-in Host of a temporary home; `reads` counts the reads of System that reach it. */
-async function host(t: TestContext) {
+async function host(t: TestContext, workers = workerList()) {
   const home = closed(t)
   let reads = 0
   const handlers = {
     status: () => (reads++, status()),
     'host.status': () => hostStatus(),
-    'worker.list': () => workerList(),
+    'worker.list': () => workers,
     'research.list': () => researchList(),
     'work.list': () => workList(),
     'work.show': ({ work }: { work: string }) => workShow(work, []),
@@ -48,8 +48,8 @@ const over = (path: string, url: string, headers: OutgoingHttpHeaders = {}, meth
   })
 
 /** The command, started with `args`; it runs when its line is printed. */
-async function command(t: TestContext, home: string, args: string[]) {
-  const child = spawn(process.execPath, [UI, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] })
+async function command(t: TestContext, home: string, args: string[], env: Record<string, string> = {}) {
+  const child = spawn(process.execPath, [UI, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
   t.after(() => void child.kill())
   let errors = ''
@@ -98,6 +98,8 @@ test('--socket needs --allow, and over a socket a request without a login header
   await onSocket(t, home, path)
   // What `tailscale serve` sends for a tagged device or a visitor of Funnel: `Host: localhost` and no login.
   for (const url of ['/', '/view.json']) assert.equal((await over(path, url, { Host: 'localhost', 'X-Forwarded-Host': PAGE })).status, 403, url)
+  // The name in `Host` is checked on a port alone: a socket has no address that a website's name could resolve to.
+  assert.equal((await over(path, '/', { Host: 'machine.example.com', 'Tailscale-User-Login': LOGIN })).status, 200)
 })
 
 test('--socket replaces the socket of a page that ended, and leaves a live page and any other file alone', { timeout: 90_000 }, async (t) => {
@@ -133,8 +135,8 @@ const NAMES = {
 }
 
 /** A page on a socket that may write, with its names file; `write` sends one write, `token` is what this start gives. */
-async function writable(t: TestContext, { absent = false } = {}) {
-  const stand = await host(t)
+async function writable(t: TestContext, { absent = false, workers = workerList() } = {}) {
+  const stand = await host(t, workers)
   const dir = closed(t)
   const path = join(dir, 'ui.sock')
   const names = join(dir, 'names.json')
@@ -187,7 +189,38 @@ test('a label is written only with the allowed login, the Origin of the page and
   assert.deepEqual(await page.write(body), { status: 200, label: 'New' })
 })
 
-test('without --socket, --allow and --names together no request writes, and the view gives no token', { timeout: 90_000 }, async (t) => {
+test('on Linux a port with --allow saves a label by the rules of the socket', { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 90_000 }, async (t) => {
+  const { home } = await host(t)
+  const names = join(closed(t), 'names.json')
+  writeFileSync(names, JSON.stringify(NAMES))
+  const before = readFileSync(names, 'utf8')
+  // The login comes in the environment here, as the row of the Profile gives it.
+  const { line } = await command(t, home, ['--port', '0', '--names', names], { SYSTEM_UI_ALLOW: LOGIN })
+  const at = `http://127.0.0.1:${/:(\d+)\/$/.exec(line)![1]}`
+  // `fetch` sends a Host of its own, `127.0.0.1`.
+  const { write: token } = await (await fetch(`${at}/view.json`, { headers: READER })).json() as { write: string }
+  assert.match(token, /^[0-9a-f]{64}$/)
+  const write = async (sent: object, headers: Record<string, string>) => (await fetch(`${at}/label`, { method: 'POST', headers, body: JSON.stringify(sent) })).status
+
+  const good = { token, ref: 'codex/1', label: 'New' }
+  const without = (name: keyof typeof WRITER) => Object.fromEntries(Object.entries(WRITER).filter(([key]) => key !== name))
+  const refused: [string, object, Record<string, string>][] = [
+    ['no login', good, without('Tailscale-User-Login')],
+    ['another login', good, { ...WRITER, 'Tailscale-User-Login': 'b@example.com' }],
+    ['no Origin', good, without('Origin')],
+    ['the Origin of the port itself', good, { ...WRITER, Origin: at }],
+    ['no token', { ref: 'codex/1', label: 'New' }, WRITER],
+    ['a wrong token', { ...good, token: 'f'.repeat(64) }, WRITER],
+  ]
+  for (const [what, sent, headers] of refused) {
+    assert.equal(await write(sent, headers), 403, what)
+    assert.equal(readFileSync(names, 'utf8'), before, what)
+  }
+  assert.equal(await write(good, WRITER), 200)
+  assert.equal(JSON.parse(readFileSync(names, 'utf8'))['codex/1'].label, 'New')
+})
+
+test('without --allow, --names and a socket or a port of Linux no request writes, and the view gives no token', { timeout: 90_000 }, async (t) => {
   const { home } = await host(t)
   const dir = closed(t)
   const names = join(dir, 'names.json')
@@ -195,12 +228,12 @@ test('without --socket, --allow and --names together no request writes, and the 
   const before = readFileSync(names, 'utf8')
   const body = JSON.stringify({ ref: 'codex/1', label: 'New' })
 
-  const { line } = await command(t, home, ['--port', '0', '--allow', LOGIN, '--names', names])
-  const port = /:(\d+)\/$/.exec(line)![1]
-  const onPort = (url: string, method: string, headers: Record<string, string>) => fetch(`http://127.0.0.1:${port}${url}`, { method, headers, ...(method === 'POST' ? { body } : {}) })
-  // `fetch` sends a Host of its own, which --allow does not check.
-  assert.equal((await (await onPort('/view.json', 'GET', READER)).json() as { write?: string }).write, undefined)
-  assert.equal((await onPort('/label', 'POST', { ...WRITER, Origin: `https://127.0.0.1:${port}` })).status, 405)
+  if (process.platform !== 'linux') {
+    const { line } = await command(t, home, ['--port', '0', '--allow', LOGIN, '--names', names])
+    const at = `http://127.0.0.1:${/:(\d+)\/$/.exec(line)![1]}`
+    assert.equal((await (await fetch(`${at}/view.json`, { headers: READER })).json() as { write?: string }).write, undefined)
+    assert.equal((await fetch(`${at}/label`, { method: 'POST', headers: WRITER, body })).status, 405)
+  }
 
   const path = join(dir, 'ui.sock')
   await onSocket(t, home, path)
@@ -306,4 +339,15 @@ test('a refused names file that is repaired by hand shows its labels with its em
     ['claude-code/1', 'night@example.com', [{ name: 'Full reset', until: '2026-12-25T07:59:00.000Z' }]],
     ['codex/1', 'day@example.com', undefined],
   ])
+})
+
+test('after a label was saved, an Account keeps the free resets of its reading beside those of the names file', { timeout: 90_000 }, async (t) => {
+  const workers = workerList()
+  const resets = { available: 0, known: [] }
+  workers.workers[0]!.quota!.resets = resets
+  const page = await writable(t, { workers })
+  await page.write({ token: page.token, ref: 'claude-code/1', label: 'New' })
+  const { accounts, labels } = await page.view()
+  assert.equal(labels['claude-code/1'], 'New')
+  assert.deepEqual(accounts[0].freeResets, resets)
 })

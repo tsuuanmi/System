@@ -52,7 +52,10 @@ file and has the same author as this one. The text is the plugin's, so that a la
 revision can be compared with it. Deleted here: the paragraph of `test` for a
 repository without a profile, with its offer of `/craft:setup`, and the section
 "Scientific and numeric code" of `standard.md`. Changed here: in `test`, "Read
-`.agents/project.md` when the repository has one:" is "Read `.agents/project.md`:".
+`.agents/project.md` when the repository has one:" is "Read `.agents/project.md`:";
+the `description` of `test` also names the occasions of
+[`lean.md`](skills/test/lean.md), and one paragraph of `skills/test/SKILL.md` points
+to that file, which is this repository's own.
 
 ## Which skill when
 
@@ -65,9 +68,9 @@ repository without a profile, with its offer of `/craft:setup`, and the section
 | Adding an Account or signing one in again; an Account that shows `signed-out` | No skill: [Sign in an Account](../docs/operations/sign-in-an-account.md) |
 | Writing, moving or deleting a document or a skill; a change that moves a documented fact | [`docs`](skills/docs/SKILL.md) |
 | Code that changes behaviour or fixes a bug | [`test`](skills/test/SKILL.md) |
-| Adding or changing a test; before calling a change done | [`lean`](skills/lean/SKILL.md): which tests are needed, and what to delete |
+| Adding or changing a test; before calling a change done | [`test`](skills/test/SKILL.md), with [Lean](skills/test/lean.md): which tests are needed, and what to delete |
 | About to claim done, passing, merged or booted; trusting a subagent's report | [`verify`](skills/verify/SKILL.md) |
-| A fact about DSH, Cordis, a plugin's shape or a Profile row | [`dsh-doc`](skills/dsh-doc/SKILL.md) |
+| A fact about DSH, Cordis, a plugin's shape or a Profile row | No skill: [DSH and Cordis](../docs/architecture/dsh-and-cordis.md) |
 | Reaching another machine of the operator, for Checks or a Host there; taking it away | No skill: [Add another machine](../docs/operations/add-a-machine.md) |
 | Something is broken, failing or slow | `mattpocock-skills:diagnosing-bugs`, then [`test`](skills/test/SKILL.md) |
 | A question to answer from sources: another project, a tool, this repository; a research record | [`research`](skills/research/SKILL.md) |

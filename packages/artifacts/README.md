@@ -16,7 +16,9 @@ content-addressed already, and one record per Artifact goes to the storage domai
 
 - **Identity.** An ID is the hash of the kind and the content. Storing equal content
   again adds an occurrence (which Work and Attempt produced it) to the same record
-  instead of making a second Artifact.
+  instead of making a second Artifact. Puts of one ID look for the record and write it
+  one after another, so two first puts at once keep both occurrences; a put of another
+  ID does not wait for them to end.
 - **Reading.** `readText` returns a part of the text and `next`, the offset of the
   following part, when there is more. A part never cuts a UTF-8 character,
   and holds at least one, even where that is longer than `maxBytes`.
@@ -35,6 +37,13 @@ content-addressed already, and one record per Artifact goes to the storage domai
 
 The Work Controller stores a Work's Task, the prompt and log of each Attempt and
 the output of the Check as Artifacts; a Coordinator reads them with `artifact.read`.
+
+## Known limits
+
+Read in the source, not measured:
+
+- `readText` reads the whole text for each part, because the attachment store verifies the whole.
+- Storing a text again looks through every occurrence of it and rewrites the record.
 
 ## Tests
 

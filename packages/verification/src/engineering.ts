@@ -4,15 +4,14 @@
  * limits of the case and puts the table before the report.
  */
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, git, type GitTree } from '@system/git'
+import { git, type GitTree } from '@system/git'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { ATTEMPT_ENV, exitStatus, inNamespace, probeNamespace, settleAttempt } from '@system/work/processes'
+import { ATTEMPT_ENV, exitStatus, inNamespace, probeNamespace } from '@system/work/processes'
 import { mkdirSync } from 'node:fs'
 import { join, sep } from 'node:path'
-import { setTimeout as delay } from 'node:timers/promises'
 import { parse } from 'yaml'
 import { z } from 'zod'
-import { makeScratch, removeScratch, settleScratch } from './scratch.ts'
+import { checkOut, discardScratch, endProcesses, gitEnv, makeScratch, settleScratch } from './scratch.ts'
 
 const line = z.string().regex(/^[^\r\n]*\S[^\r\n]*$/, 'expected one line of text')
 const caseSchema = z.object({
@@ -32,7 +31,7 @@ const TIMES = z.object({ since: z.iso.datetime({ offset: true, error: 'expected 
 /** The time limit of a command: a backstop for one that hangs, not a budget. */
 const COMMAND_MS = 30 * 60_000
 const GRACE_MS = 5_000
-/** How long the processes of a command may take to be gone once they are killed. */
+/** How long the subprocess service may take to end what is left of a command. */
 const GONE_MS = 30_000
 const STDOUT_BYTES = 64 * 1024
 /** How much of the end of each stream the report's Worker reads. */
@@ -45,9 +44,6 @@ const at = (path: readonly PropertyKey[]) => path.map(part => (typeof part === '
 const issues = (error: z.ZodError) => error.issues.flatMap(issue => issue.code === 'unrecognized_keys'
   ? issue.keys.map(key => `${at([...issue.path, key])}: unknown field`)
   : [`${at(issue.path)}: ${issue.message}`]).join('; ')
-
-/** The environment of the git calls of an Attempt: its mark, and no replacement refs, which would change what the pinned commit holds. */
-const gitEnv = (attempt: string) => ({ [ATTEMPT_ENV]: attempt, GIT_NO_REPLACE_OBJECTS: '1' })
 
 /**
  * The file and the ID of the case a Task names: by its ID, for a file of `cases/`, or by the path of the file from the
@@ -148,9 +144,7 @@ function environment(step: 'measure' | 'faults', scratch: string, since: string,
 
 /** End a command and what it started: by the Attempt's mark, also outside its process group, then in what the subprocess service follows. */
 async function end(handle: SubprocessHandle, attempt: string): Promise<boolean> {
-  let settled = await settleAttempt(attempt)
-  // On a busy machine its own time can pass before it has killed anything, so false is asked again, as the Work Controller does.
-  for (const until = Date.now() + GONE_MS; !settled && Date.now() < until; settled = await settleAttempt(attempt)) await delay(100)
+  const settled = await endProcesses(attempt)
   const gone = (ms: number) => handle.waitForExit(AbortSignal.timeout(ms)).catch(() => false)
   if (await gone(GRACE_MS)) return settled
   handle.terminate()
@@ -163,7 +157,7 @@ async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 
   const worktree = join(scratch, 'work')
   try {
     for (const name of ['home', 'tmp']) mkdirSync(join(scratch, name))
-    await addWorktree(base.repository, worktree, base.commit, gitEnv(request.attempt))
+    await checkOut(base.repository, worktree, base.commit, request.attempt, request.signal)
     // Without it bubblewrap itself would fail as the command, and its exit status would be read as the command's.
     await probeNamespace({ [ATTEMPT_ENV]: request.attempt })
     request.signal.throwIfAborted()
@@ -194,7 +188,7 @@ async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 
       ...measurements(found.limits, stdout, failure), stdout: stdout.slice(-TAIL_CHARS), stderr: stderr.slice(-TAIL_CHARS),
     }, undefined, 2) }
   } finally {
-    await removeScratch('case', request.attempt, base.repository)
+    await discardScratch('case', request.attempt, base.repository)
   }
 }
 

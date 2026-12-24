@@ -5,8 +5,9 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Input, OperationName } from '@system/api'
 import { request, socketPath } from '@system/api/socket'
+import { ApiError } from '@system/api'
 import { readNames } from './names.ts'
-import { view, type Answer, type View } from './view.ts'
+import { detail, view, type Answer, type View, type Work } from './view.ts'
 
 /** The route to the Host for one read. */
 export interface Session {
@@ -16,14 +17,24 @@ export interface Session {
 
 /** The most running Works a read shows one by one. */
 const SHOWN = 20
+/** The most pages one list is followed for. */
+const PAGES = 100
+/** The most pages of `work.list` a read follows back to the start of the period: 6,000 Works. */
+const BACK = 30
 /** A read that takes longer fails. */
 const READ_MS = 60_000
 
 /** Over the socket in the Host home. */
-export const hostSession = (home: string): Session => ({
-  ask: async (name, params) => request(socketPath(home), name, params, READ_MS),
-  close: async () => {},
-})
+export function hostSession(home: string): Session {
+  let closed = false
+  return {
+    async ask(name, params) {
+      if (closed) throw new Error('the read is over')
+      return request(socketPath(home), name, params, READ_MS)
+    },
+    close: async () => void (closed = true),
+  }
+}
 
 /** Close a transport and wait until its process is gone: the library does not wait after it has killed one. */
 async function ended(pid: number | null, close: () => Promise<void>) {
@@ -64,8 +75,16 @@ export function commandSession([command, ...args]: [string, ...string[]]): Sessi
     async ask(name, params) {
       if (closed) throw new Error('the read is over')
       const client = await (connected ??= connect())
-      const answer = await client.callTool({ name: name.replaceAll('.', '_'), arguments: params as Record<string, unknown> }, { timeout: READ_MS })
-      if (answer.isError) throw new Error(answer.content.map((part) => (part.type === 'text' ? part.text : '')).join(' ').replace(/\s+/g, ' ').trim())
+      const tool = name.replaceAll('.', '_')
+      const answer = await client.callTool({ name: tool, arguments: params as Record<string, unknown> }, { timeout: READ_MS }).catch((error: Error) => {
+        // What an MCP server answers for a tool it does not have, the whole text.
+        throw error.message === `Tool ${tool} not found` ? new ApiError('unknown_operation', error.message) : error
+      })
+      if (answer.isError) {
+        const text = answer.content.map((part) => (part.type === 'text' ? part.text : '')).join(' ').replace(/\s+/g, ' ').trim()
+        // A server newer than its Host passes on what the Host says of an operation it does not have.
+        throw text.startsWith(`unknown_operation: unknown operation ${name}`) ? new ApiError('unknown_operation', text) : new Error(text)
+      }
       return answer.structuredContent
     },
     async close() {
@@ -75,33 +94,127 @@ export function commandSession([command, ...args]: [string, ...string[]]): Sessi
   }
 }
 
-async function answers(session: Session, namesFile: string | undefined): Promise<View> {
-  const answer = async <N extends OperationName>(name: N, params: Input<N>): Promise<Answer<N>> => {
-    try {
-      return { result: (await session.ask(name, params)) as never }
-    } catch (error) {
-      return { failed: (error as Error).message }
-    }
+const asker = (session: Session) => async <N extends OperationName>(name: N, params: Input<N>): Promise<Answer<N>> => {
+  try {
+    return { result: (await session.ask(name, params)) as never }
+  } catch (error) {
+    const missing = error instanceof ApiError && error.code === 'unknown_operation'
+    return { failed: (error as Error).message, ...(missing ? { missing } : {}) }
   }
-  const status = await answer('status', {})
-  // Nothing else is asked of a Host that cannot be read.
-  if ('failed' in status) throw new Error(status.failed)
-  const [host, workers, research, works] = await Promise.all([answer('host.status', {}), answer('worker.list', {}), answer('research.list', {}), answer('work.list', { limit: 200 })])
-  const shown = await Promise.all(status.result.running.items.slice(0, SHOWN).map(async ({ id }): Promise<[string, Answer<'work.show'>]> => [id, await answer('work.show', { work: id })]))
-  const names = namesFile === undefined ? undefined : await readNames(namesFile)
-  return view({ status, host, workers, research, works, shown, ...(names ? { names } : {}) })
 }
 
 /**
- * Read once, within `ms`, with the names file when one is given; the route is closed afterwards, also when the read
- * fails.
+ * The first page of `work.list` joined with the further ones, until one ends before `since`. A further page that fails,
+ * or is not in within `ms` with those before it, ends them: the Works so far are given, with why.
  */
-export async function read(session: Session, ms = READ_MS, namesFile?: string): Promise<View> {
+async function back(answer: ReturnType<typeof asker>, first: Answer<'work.list'>, since: string, ms: number): Promise<{ works: Answer<'work.list'>; short?: string }> {
+  if ('failed' in first) return { works: first }
+  const works = [...first.result.works]
+  let { next } = first.result
+  let last = first.result.works.at(-1)
+  let short: string | undefined
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<Answer<'work.list'>>((resolve) => (timer = setTimeout(() => resolve({ failed: `they were not in within ${Math.round(ms) / 1000} s` }), ms)))
+  // A page with no Work says nothing of how far back it is, and ends them too.
+  for (let page = 1; page < BACK && next !== undefined && last && last.admittedAt >= since; page++) {
+    const more = await Promise.race([answer('work.list', { after: next, limit: 200 }), late])
+    if ('failed' in more) {
+      short = more.failed
+      break
+    }
+    works.push(...more.result.works)
+    ;({ next } = more.result)
+    last = more.result.works.at(-1)
+  }
+  clearTimeout(timer)
+  return { works: { result: { works, ...(next === undefined ? {} : { next }) } }, ...(short === undefined ? {} : { short }) }
+}
+
+/** Every item of the list of a Project: the pages of `todo.list` joined. A page that fails fails the whole. */
+async function whole(answer: ReturnType<typeof asker>, project: string, over: () => boolean): Promise<Answer<'todo.list'>> {
+  const items: NonNullable<Extract<Answer<'todo.list'>, { result: unknown }>['result']['items']> = []
+  let after: string | undefined
+  let doneEarlier = 0
+  for (let page = 0; page < PAGES && !over(); page++) {
+    const next = await answer('todo.list', { project, limit: 200, after })
+    if ('failed' in next || !next.result.items) return next
+    items.push(...next.result.items)
+    doneEarlier += next.result.doneEarlier ?? 0
+    after = next.result.next
+    if (after === undefined) return { result: { project, items, doneEarlier } }
+  }
+  return { failed: `it has over ${PAGES} pages` }
+}
+
+/** The lists of these Projects, asked at once. One that is not in within `ms`, all its pages, is a failed one. */
+async function listsOf(answer: ReturnType<typeof asker>, projects: string[], ms: number) {
+  let over = false
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<Answer<'todo.list'>>((resolve) => (timer = setTimeout(() => {
+    over = true
+    resolve({ failed: `it was not in within ${Math.round(ms) / 1000} s` })
+  }, ms)))
+  try {
+    return await Promise.all(projects.map(async (project): Promise<[string, Answer<'todo.list'>]> => [project, await Promise.race([whole(answer, project, () => over), late])]))
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function answers(session: Session, namesFile: string | undefined, ms: number): Promise<View> {
+  const began = performance.now()
+  const answer = asker(session)
+  const status = await answer('status', {})
+  // Nothing else is asked of a Host that cannot be read.
+  if ('failed' in status) throw new Error(status.failed)
+  /** How long the lists, and the further pages of `work.list`, have from now. */
+  const spare = () => Math.max(0, Math.min(ms / 3, ms * 0.9 - (performance.now() - began)))
+  // The lists have a third of the read, and end before it does also after a slow `status`.
+  const listed = status.result.todo.items.filter((one) => one.list).map((one) => one.project)
+  const listing = listsOf(answer, listed, spare())
+  const paging = answer('work.list', { limit: 200 }).then((first) => back(answer, first, status.result.ended.since, spare()))
+  // Beside the pages, which may take all they have.
+  const showing = Promise.all(status.result.running.items.slice(0, SHOWN).map(async ({ id }): Promise<[string, Answer<'work.show'>]> => [id, await answer('work.show', { work: id })]))
+  const [host, workers, research, { works, short }, shown] = await Promise.all([answer('host.status', {}), answer('worker.list', {}), answer('research.list', {}), paging, showing])
+  const lists = await listing
+  const names = namesFile === undefined ? undefined : await readNames(namesFile)
+  return view({ status, host, workers, research, works, shown, lists, ...(short === undefined ? {} : { worksShort: short }), ...(names ? { names } : {}) })
+}
+
+/** What `reading` gives, within `ms`; the route is closed afterwards, also when it fails. */
+async function within<T>(session: Session, ms: number, reading: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   try {
-    return await Promise.race([answers(session, namesFile), new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`the read took over ${ms / 1000} s`)), ms)))])
+    return await Promise.race([reading, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`the read took over ${ms / 1000} s`)), ms)))])
   } finally {
     clearTimeout(timer)
     await session.close()
   }
+}
+
+/** Read once, within `ms`, with the names file when one is given. */
+export const read = (session: Session, ms = READ_MS, namesFile?: string): Promise<View> => within(session, ms, answers(session, namesFile, ms))
+
+/**
+ * `work.show` of each of these Works, within `ms`. A title that is not known yet is looked for in the pages of
+ * `work.list` after `next`. `unconfirmed` are the Attempts that the read of the view did not know to be stopped.
+ */
+export function readWorks(session: Session, works: { id: string; title?: string | undefined }[], next: string | undefined, ms = READ_MS, unconfirmed?: string[]): Promise<(Work | { id: string; failed: string; missing?: true })[]> {
+  const answer = asker(session)
+  const titles = new Map(works.map(({ id, title }) => [id, title]))
+  const untitled = async () => {
+    /** Those not found yet: a Work the list names without a title has none, and is not looked for further. */
+    const missing = new Set(works.flatMap(({ id, title }) => (title === undefined ? [id] : [])))
+    let after = next
+    for (let page = 0; page < PAGES && after !== undefined && missing.size > 0; page++) {
+      const older = await answer('work.list', { after, limit: 200 })
+      if ('failed' in older) return
+      for (const { id, title } of older.result.works) if (missing.delete(id)) titles.set(id, title)
+      after = older.result.next
+    }
+  }
+  return within(session, ms, Promise.all([untitled(), ...works.map(({ id }) => answer('work.show', { work: id }))]).then(([, ...shown]) => shown.map((one, n) => {
+    const { id } = works[n]!
+    return 'failed' in one! ? { id, ...one } : detail(one!.result, titles.get(id), unconfirmed)
+  })))
 }

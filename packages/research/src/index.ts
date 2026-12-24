@@ -25,8 +25,6 @@ const configSchema = z.object({
   delete: z.boolean().default(false),
 }).strict()
 
-/** Raised when `readResult` reads a text differently, so that what an earlier reader kept is read again. */
-const READER = 1
 const { handled } = operations['research.show'].result.shape
 /** The fields are what `reader` wrote, and are not checked against the form of today: another reader reads the text again. */
 const kept = z.object({ reader: z.number().int(), fields: z.record(z.string(), z.unknown()) }).strict() as unknown as z.ZodType<{ reader: number; fields: Fields }>
@@ -101,6 +99,10 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     for (const id of write.handled) await marks.put(id, { at: write.at, to: 'findings' })
     await pending.delete('record')
   }
+  /** Before a write of its own: the refusal says that it is the earlier one that failed. */
+  const finishEarlier = () => finish().catch((error: unknown) => {
+    throw new ApiError('refused', `this request was not accepted and changed nothing: an earlier write is unfinished and has to end first; send this one again once the store can write: ${error instanceof Error ? error.message : String(error)}`)
+  })
   // The results can still be read; the next write tries again.
   await finish().catch((error: unknown) => {
     process.stderr.write(`research: a write that broke off could not be finished: ${error instanceof Error ? error.message : String(error)}\n`)
@@ -112,8 +114,8 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     }
   }
   const store: Store = {
-    fields: (id) => { const kept = results.get(id); return kept?.reader === READER ? kept.fields : undefined },
-    keep: (fields) => results.put(fields.work, { reader: READER, fields }),
+    fields: (id, reader) => { const kept = results.get(id); return kept?.reader === reader ? kept.fields : undefined },
+    keep: (fields, reader) => results.put(fields.work, { reader, fields }),
     handled: (id) => marks.get(id),
     overdueMs: config.overdueDays * 86_400_000,
   }
@@ -123,7 +125,7 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     show: (id) => showResearch(work.facts().works, artifacts, store, id),
     change: ({ works: ids, handled: to, note }) => inTurn(async () => {
       // A mark that an earlier write still owes would replace this one later.
-      await finish()
+      await finishEarlier()
       // All are looked at before one is marked.
       ended(ids)
       const at = new Date().toISOString()
@@ -133,7 +135,7 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     findings: (params) => listFindings(findings, params),
     insights: (params) => listInsights(insights, params),
     record: (params) => inTurn(async () => {
-      await finish()
+      await finishEarlier()
       ended(params.entries.handled ?? [])
       const { write, changed } = planned(findings, insights, params)
       await pending.put('record', write)

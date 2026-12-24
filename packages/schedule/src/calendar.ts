@@ -16,6 +16,21 @@ export const systemdCalendar: Calendar = async (at, list) => {
   }
 }
 
+/** Read only systemd's UTC times, never the machine's local abbreviation. */
+export function parseTimes(output: string): string[] {
+  if (/Failed to parse calendar specification/.test(output)) throw new Error(output.trim())
+  // Where the zone is UTC, systemd prints no `(in UTC):` line and names the zone UTC or GMT. London in winter ends its
+  // local lines in GMT too, so an `(in UTC):` line leaves only such lines to count.
+  const label = output.includes('(in UTC):') ? String.raw`\(in UTC\):` : String.raw`Next elapse:|Iter(?:\.|ation) #\d+:`
+  const found = [...output.matchAll(new RegExp(String.raw`(?:${label})\s+\w+ (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (?:UTC|GMT)(?:\s|$)`, 'g'))]
+  if (!found.length && !/Next elapse:\s*never/.test(output)) throw new Error('systemd-analyze calendar gave no next UTC time')
+  return found.map(([, date, clock]) => {
+    const time = new Date(`${date}T${clock}Z`)
+    if (!Number.isFinite(time.getTime())) throw new Error('systemd-analyze calendar gave an invalid UTC time')
+    return time.toISOString()
+  })
+}
+
 /** The calculation for a machine without systemd, answering as `systemd-analyze calendar` does. */
 export function localCalendar(now: () => number): Calendar {
   return async (at, list) => {
