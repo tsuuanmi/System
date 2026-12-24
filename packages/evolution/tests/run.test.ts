@@ -8,7 +8,7 @@ const run: Run = { id: 'e-1', finding: 'loops/F3', project: 'repo', task: { titl
 const go = { verdict: 'go', reason: 'a Work failed', passage: 'a.ts:3', files: ['./packages/a/src/a.ts', 'packages/a/tests/a.test.ts'], task: { title: 'Mend a', goal: 'Mend it.', context: 'It breaks.', constraints: ['Keep b.'], acceptance: [{ id: 'mended', requirement: 'It holds.' }, { id: 'reproduced', requirement: 'Its own words.' }] } }
 const block = (value: unknown) => `Findings\n\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n`
 const checked = (value: unknown, provider = 'codex'): Step => ({ work: 'w-check', status: 'succeeded', provider, text: block(value) })
-const made = (candidate: string, ...outcomes: string[]): Step => ({ work: `w-${candidate}`, status: 'succeeded', base: 'base', candidate, published: (outcomes.length ? outcomes : ['opened']).map((outcome) => ({ outcome, reason: 'no answer' })) })
+const made = (candidate: string, ...outcomes: string[]): Step => ({ work: `w-${candidate}`, status: 'succeeded', candidate, published: (outcomes.length ? outcomes : ['opened']).map((outcome) => ({ outcome, reason: 'no answer' })) })
 const read = (head: string, evidence: string): Step => ({ work: `w-of-${head}`, status: 'succeeded', head, text: `Findings here.\n\nMerge evidence: ${evidence}` })
 const clean = 'important=0; tests-weakened=0; always-asked=none'
 const important = 'important=2; tests-weakened=0; always-asked=none'
@@ -17,6 +17,9 @@ const running: Step = { work: 'w-now', status: 'running' }
 const check = { 'check-1': checked(go) }
 const change = { ...check, 'change-1': made('c1') }
 const repaired = { ...change, 'review-1': read('c1', important), 'repair-1': made('r1', 'found') }
+
+/** As the redaction does it, a path becomes a marker that is longer. */
+const redacted = (_work: string, text: string) => text.replaceAll('/a ', '[path outside repository] ')
 
 const cases: [name: string, works: Record<string, Step>, expected: string | RegExp][] = [
   ['a new run asks its check', {}, 'submit check-1'],
@@ -29,6 +32,7 @@ const cases: [name: string, works: Record<string, Step>, expected: string | RegE
   ['a go without a reason is unreadable', { 'check-1': checked({ ...go, reason: '' }) }, /^stop .*cannot be read: [^]*reason/],
   ['a go without a passage is unreadable', { 'check-1': checked({ ...go, passage: ' \n' }) }, /^stop .*cannot be read: [^]*passage/],
   ['an answer that is too long is not read', { 'check-1': checked({ ...go, passage: 'x'.repeat(30_000) }) }, /^stop the answer of the check w-check cannot be read: it has 30\d{3} characters, and at most 30000 are read$/],
+  ['an answer whose redaction makes the Task of the change too long stops the run before the change', { 'check-1': checked({ ...go, passage: '/a '.repeat(1_800) }) }, /^stop the Task of the change that the check w-check wrote has 4\d{4} characters once it is fit to publish, and at most 40000 are submitted$/],
   ['a file outside the repository is unreadable', { 'check-1': checked({ ...go, files: ['a/../../b.ts'] }) }, /^stop .*cannot be read: [^]*not a path in the repository/],
   ['a Task that does not fit development is unreadable', { 'check-1': checked({ ...go, task: { ...go.task, title: 'two\nlines' } }) }, /^stop .*does not fit development: title: not one line/],
   ['a go by the provider that proposed the finding is asked again', { 'check-1': checked(go, 'claude-code') }, 'submit check-2'],
@@ -58,7 +62,7 @@ const cases: [name: string, works: Record<string, Step>, expected: string | RegE
 test('the next move of a run follows from its Works', async (t) => {
   for (const [name, works, expected] of cases) {
     await t.test(name, () => {
-      const move = next(run, (step) => works[step], (_work, text) => text, 'claude-code')
+      const move = next(run, (step) => works[step], redacted, 'claude-code')
       const told = move.kind === 'submit' ? `submit ${move.step}` : move.kind === 'publish' ? `publish ${move.work}` : move.kind === 'stop' ? `stop ${move.reason}` : move.kind
       if (typeof expected === 'string') assert.equal(told, expected)
       else assert.match(told, expected)
@@ -68,7 +72,7 @@ test('the next move of a run follows from its Works', async (t) => {
 
 test('each Task says where it comes from and what holds it', () => {
   const requestOf = (works: Record<string, Step>) => {
-    const move = next(run, (step) => works[step], (_work, text) => text)
+    const move = next(run, (step) => works[step], redacted)
     assert.equal(move.kind, 'submit')
     return move as Extract<typeof move, { kind: 'submit' }>
   }
@@ -88,17 +92,20 @@ test('each Task says where it comes from and what holds it', () => {
   const repair = requestOf({ ...change, 'review-1': read('c1', important) }).request
   assert.deepEqual([repair.tier, repair.task.repairs], ['frontier', 'w-c1'])
   assert.match(String(repair.task.context), /Findings here\./)
-  assert.doesNotMatch(String(repair.task.context), /is cut/)
-  // The git host takes 65536 characters, and what the Worker says of the repair comes on top of its Task.
-  const long = { ...read('c1', important), text: `First finding.\n${'x'.repeat(65_000)}\n\nMerge evidence: ${important}` }
-  for (const passage of ['a.ts:3', 'y'.repeat(28_000)]) {
+  assert.doesNotMatch(JSON.stringify(repair.task), /left out/)
+  // The git host takes 65536 characters, and what the Worker says of the repair comes on top of its Task. The longest passage here is one that the redaction makes longer.
+  const last = `Important: a.ts:9 loses the lock.\n\nMerge evidence: ${important}`
+  const long = { ...read('c1', important), text: `First words.\n${'😀'.repeat(32_500)}\n${last}${'\n'.repeat(30_000)}` }
+  for (const passage of ['a.ts:3', 'y'.repeat(28_000), '/a '.repeat(1_450)]) {
     const { task } = requestOf({ ...change, 'check-1': checked({ ...go, passage }), 'review-1': long }).request
-    assert.match(String(task.context), /The review is cut here, because it is too long for a comment: Work w-of-c1 holds the whole\.\n\nFirst finding\.\nx{10000}/)
+    assert.match(String(task.goal), /the review w-of-c1 that the context shows\. [^]*its middle is left out/)
+    assert.match(String(task.context), /\n\nFirst words\.\n😀{2000,}\n\n\[\d{5} characters of the middle are left out here, [^\]]*Work w-of-c1 holds the whole\.\]\n\n😀{2000,}\n/u)
+    assert.ok(String(task.context).endsWith(last))
     const { length } = JSON.stringify(task)
     assert.ok(length > 45_000 && length <= 50_100, `${length} characters`)
   }
   const again = requestOf(repaired)
-  assert.deepEqual([again.request.task.reviews, again.made], ['w-c1', { from: 'base', to: 'r1' }], 'what is judged is the whole change')
+  assert.deepEqual([again.request.task.reviews, again.made], ['w-c1', 'r1'], 'what is judged is the whole change')
   assert.match(String(again.request.task.context), /The last reviewed head is c1\.[^]*Findings here\./)
 })
 
