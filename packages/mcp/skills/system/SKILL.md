@@ -104,6 +104,10 @@ To ask with a `research` or `investigate` Work, in order:
 5. Submit a second Work only for a gap you can name.
 6. Record the Work ID, the question and the conclusion in the project's notes, or in its research documents when the
    conclusion lasts.
+7. Mark the result of a `research` Work (an `investigate` one takes no mark) with `research_change`, in a session
+   that has it, once it was used or set aside, within two days;
+   `research_list` with `handled: overdue` names those that wait longer. Never call `research_clean` with `delete`
+   unless the operator asked for it.
 
 A citation check reports each quotation as one of these:
 

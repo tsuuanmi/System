@@ -1490,6 +1490,13 @@ with a release that names neither.
 Nothing converts the store for the older release: go back no further than a
 release that reads what the store holds, or go back with a backup.
 
+After `research.clean` removed texts, a release without that operation still runs, but it
+cannot make a backup: it takes a removed text for a missing one
+([artifacts](../../packages/artifacts/README.md)). Every backup made before stays good, the
+one before the update too, and a restore of one made before the cleaning brings the texts
+back. While that release serves, and for the backup before the next update, make it from
+a checkout of the newer release: `pnpm --silent host backup --to <directory>`.
+
 ### Go back with a backup
 
 Only when the older release, `<commit>` below, does not come up because it cannot read the
