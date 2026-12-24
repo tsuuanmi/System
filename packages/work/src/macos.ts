@@ -191,7 +191,7 @@ const prefix = (attempt: string) => {
 }
 export const recordPath = (records: string, attempt: string, label: string) => join(records, `${prefix(attempt)}${label}.json`)
 
-function recorded(records: string, attempt: string): { path: string; job: Job }[] {
+export function recorded(records: string, attempt: string): { path: string; job: Job }[] {
   const reading = <T>(read: () => T, absent: T): T => {
     try { return read() }
     catch (error) {

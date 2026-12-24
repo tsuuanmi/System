@@ -29,7 +29,7 @@ import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import { git, resolve } from '@system/git'
 import { ATTEMPT_ENV, probeNamespace, settleAttempt } from '@system/work/processes'
 import { checkRunner, probeContainment } from '../src/checks.ts'
-import { BUNDLE_REF, PROTOCOL, requestSchema, type Request, type Start } from '../src/protocol.ts'
+import { BUNDLE_REF, LEFT, PROTOCOL, requestSchema, type Request, type Start } from '../src/protocol.ts'
 import { removeScratch } from '../src/scratch.ts'
 
 /** By its real path, as git names a worktree. */
@@ -167,7 +167,12 @@ async function stop(attempt: string) {
   }
   // A start still under way may have left a runner behind since. A later one finds no request, and ends by itself.
   await end()
+  const scratch = join(temporary(attempt), `system-check-${mark(attempt)}`)
   const left = list(ATTEMPTS).filter((name) => name.startsWith(`${attempt}~`)).map((name) => join(ATTEMPTS, name))
+  /** The runner has no stderr that anybody reads, so what cannot be deleted is told in the answer. */
+  const remove = (repository?: string) => removeScratch('check', mark(attempt), repository).catch((error: unknown) => {
+    throw new Error(`${LEFT}${scratch}: ${message(error)}`)
+  })
   // The scratch directory is looked for where the runner made it. Without that one no checkout was made.
   process.env.TMPDIR = temporary(attempt)
   if (existsSync(temporary(attempt))) {
@@ -175,12 +180,12 @@ async function stop(attempt: string) {
       const asked = askedIn(dir)
       const repository = asked && repositoryPath(asked.repository)
       if (!repository || !existsSync(repository)) {
-        await removeScratch('check', mark(attempt))
+        await remove()
         continue
       }
-      await removeScratch('check', mark(attempt), repository)
+      await remove(repository)
       // Another stop at the same time ends the git of this one. What it leaves is known only by the directories here.
-      const own = `worktree ${join(temporary(attempt), `system-check-${mark(attempt)}`, 'work')}`
+      const own = `worktree ${join(scratch, 'work')}`
       if ((await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').includes(own)) throw new Error(`the checkout of Attempt ${attempt} is still registered`)
     }
     rmSync(temporary(attempt), { recursive: true, force: true })

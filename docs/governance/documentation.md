@@ -14,7 +14,7 @@ related: [governance/documentation-architecture]
 
 # Documentation Profile
 
-System adopts the [portable standard](documentation-architecture.md) with a Level 1
+System adopts the [documentation rules](documentation-architecture.md) with a Level 1
 target. The active areas and ADR/RES ID prefixes are listed above. Source roots
 stay empty during the Development phase: a package keeps one README at its root,
 which the checker does not require in each of its directories. `covers` binds
@@ -26,24 +26,41 @@ changes to the checker to this profile.
 | Instructions for a task | In a how-to: prerequisites, steps, expected result and recovery. |
 | A lasting architectural choice | In an ADR: context, alternatives, decision and consequences. |
 | An investigation | In research: question, sources or method, findings and limits. |
-| An option awaiting a decision | In a proposal: problem, options, trade-offs and acceptance criteria. |
+| An option awaiting a decision | In a decision record with the status `proposed`: problem, options, trade-offs and acceptance criteria. |
 
 Register a new area and its ID prefix with its first real document. Use typed links
 to refer to the owning document rather than copying its content. When retiring a
-document, move surviving facts to their canonical home and record the old full text
-in the [retirement ledger](retired.md).
+document, move surviving facts to their canonical home. One that had an ID gets a row
+with its old full text in the [retirement ledger](retired.md).
+
+## Check a change
+
+Run from the repository root with Python 3.8 or later and Git. Set `BASE_REF` to
+the pull request's base (for example, `BASE_REF=origin/dev`).
+
+```sh
+python3 scripts/docs.py check
+python3 scripts/docs.py sync --check
+python3 scripts/docs.py trace docs/requirements/purpose.md   # a document you changed
+python3 scripts/docs.py impact "$BASE_REF"
+```
+
+`pnpm check` runs the first and the second too; `impact` it leaves to you and to CI.
+The link check covers inline paths in `docs/`, `README.md` and `AGENTS.md`: review
+heading anchors, and links in other Markdown files, separately.
 
 ## Decisions by functional area
 
 A decision record covers one functional area, not one change: the boundaries of
 the control plane, Work and evidence, the Host and its Coordinators, authority and
-isolation, integration and release, Worker runtimes, repository policy, the MCP
+isolation, integration and release, Worker runtimes, the MCP
 surface, the Development phase, the Task and its pull request. Building System teaches things that change
 a decision. When that happens, amend the record of its area in place:
 
 1. Change the text so that it states the current decision.
 2. Set `date` to the day of the amendment.
-3. Add one line to its `## Changes` list: the date, what changed and why.
+3. Add one line to its `## Changes` list: the date, what changed and why. An edit
+   that changes no decision gets no line.
 
 Open a new record only for an area no record covers. Git keeps the earlier text,
 so a record is never copied into a successor to change one paragraph.

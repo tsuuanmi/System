@@ -8,7 +8,7 @@
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 
-export const PROTOCOL = 2
+export const PROTOCOL = 3
 /** The ref a bundle carries its commit under. */
 export const BUNDLE_REF = 'refs/system/check'
 /** The end of each output stream that a Check keeps, in bytes, so never more characters. */
@@ -77,3 +77,5 @@ export const answers = {
 }
 /** What the program answers instead when it will not or cannot do what was asked, and `fetch` when the Check could not be run. */
 export const refusal = z.object({ refused: z.string() })
+/** How a refused stop begins when files of the Attempt cannot be deleted; the directory they stay in and the error follow. */
+export const LEFT = 'files cannot be deleted there and stay in '

@@ -33,11 +33,14 @@ restore, and an older release needs proven read/write compatibility.
 moment, opened and checked before it gets its name
 ([what it does](../../packages/host/README.md#backup); [run it every
 day](setup.md#back-up-every-day)). A copy on the same disk does not survive the
-loss of that disk: `--to <directory>` names another one.
+loss of that disk: `--to <directory>` names another one, a directory of yours in
+which nobody else may write.
 
-The copy holds **no login**: neither `.credentials.yaml` nor `accounts/`. It
-does not hold the repositories either, so a branch the Host never pushed lives
-only in its repository.
+The copy holds **no login**: neither `.credentials.yaml` nor `accounts/`
+([what counts as a login, and what is not
+recognised](../../packages/host/README.md#backup)). It does not hold the
+repositories either, so a branch the Host never pushed lives only in its
+repository.
 
 To restore one:
 
@@ -60,7 +63,7 @@ To restore one:
      [ -f "$backup/backup.json" ] && [ -f "$backup/state.sqlite" ] || { echo "no backup in $backup; nothing was moved" >&2; exit 1; }
      old=~/.system-replaced/$(date -u +%Y-%m-%dT%H-%M-%SZ)
      cd ~/.system && mkdir -p -m 700 ~/.system-replaced && mkdir -m 700 "$old" &&
-     for f in state.sqlite state.sqlite-wal state.sqlite-shm attachments cordis.patch.yml projects schedules; do
+     for f in state.sqlite state.sqlite-wal state.sqlite-shm attachments cordis.patch.yml projects reports.yml schedules; do
        if [ -e "$f" ] || [ -L "$f" ]; then
          mv "$f" "$old"/ || exit 1
        fi
@@ -69,6 +72,11 @@ To restore one:
      rm ~/.system/backup.json
    )
    ```
+
+   A backup without `reports.yml`, such as one an earlier release made, puts none
+   back, so the block leaves the home without the one it set aside: to keep those
+   settings, copy `reports.yml` from the new directory in `~/.system-replaced/`
+   back into `~/.system/`.
 
 3. **Sign in again**, for every Account the settings list and whose login is not
    in the home any more: each Claude Code token (`claude setup-token`) and each
@@ -121,7 +129,7 @@ Schedules.
    the last backup with `system backup` and bring it to `~/.system-backups/` on
    the new machine.
 6. **Bring by hand** what [a backup does not hold](../../packages/host/README.md#backup):
-   `reports.yml`, your units and timers, and anything else you put in the home.
+   your units and timers, and anything else you put in the home.
    Copy the repositories to the **same paths**: Works and the settings name
    absolute paths. The settings also name Accounts' commands (`command`, such as
    a Muse Account's `muse-cli`) and may open directories to Checks (`readable`,
@@ -320,11 +328,14 @@ new release reads the records the Host already has. The Check shows part of it: 
 opens [a small store the previous release wrote](#remake-the-store-of-the-previous-release).
 Open a copy of the Host's own records, on a home where nothing can run:
 
-1. Make an empty directory `<copy-home>` and copy the store while the Host serves,
-   with SQLite's own backup (Node 24):
+1. Make an empty directory that only you can read and copy the store into it while the
+   Host serves, with SQLite's own backup (Node 24). The last line it prints is the
+   directory, `<copy-home>` below:
 
    ```sh
-   node -e 'const { DatabaseSync, backup } = require("node:sqlite"); const [from, to] = process.argv.slice(1); const store = new DatabaseSync(from, { readOnly: true }); backup(store, to).then(() => store.close())' ~/.system/state.sqlite <copy-home>/state.sqlite
+   copy=$(mktemp -d) &&
+   node -e 'const { DatabaseSync, backup } = require("node:sqlite"); const [from, to] = process.argv.slice(1); const store = new DatabaseSync(from, { readOnly: true }); backup(store, to).then(() => store.close())' ~/.system/state.sqlite "$copy/state.sqlite" &&
+   echo "$copy"
    ```
 
 2. Write `cordis.patch.yml` in `<copy-home>` with `disabled: true` for the row of

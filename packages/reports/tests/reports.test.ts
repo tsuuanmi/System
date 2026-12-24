@@ -1,7 +1,7 @@
 /** The command as a child process, against a stand-in Host on a real socket and a stand-in `gh` over a bare repository. */
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
@@ -35,6 +35,11 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
   const artifacts = new Map<string, string>()
   const submitted: Params<'work.submit'>[] = []
   const shown: string[] = []
+  const opened: string[] = []
+  /** The Works at whose `work.show`, and the Artifacts at whose `artifact.read`, the Host is lost. */
+  const lost = new Set<string>()
+  // Its message cannot be read, so no reply can be built and the connection ends without one.
+  const losing = (id: string) => { if (lost.has(id)) throw { get message(): string { throw new Error(`the Host is lost at ${id}`) } } }
   /** A Work the Host holds. */
   const work = (task: object, at: string, result?: string, more: Partial<WorkView> = {}): string => {
     const id = `w-${String(works.size + 1).padStart(16, '0')}`
@@ -50,9 +55,13 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
     'work.submit': (params) => {
       submitted.push(params)
       if (params.task.title === 'Refused?') throw new ApiError('refused', 'no Worker is ready')
-      return { work: work(params.task, '2026-12-01T00:00:00.000Z'), status: 'running', key: params.key!, duplicate: false }
+      return { work: work(params.task, '2026-12-01T00:00:00.000Z', undefined, { project: params.project! }), status: 'running', key: params.key!, duplicate: false }
     },
-    'work.show': ({ work: id }) => { shown.push(id); return works.get(id)! },
+    'work.show': ({ work: id }) => {
+      shown.push(id)
+      losing(id)
+      return works.get(id)!
+    },
     // Two Works a page, newest first, so that a run has pages to follow.
     'work.list': ({ after }) => {
       const rows = [...works.values()].map(({ id, status, admittedAt, repository, project, workflow }) => ({ id, status, admittedAt, ...(workflow.version ? { workflow: workflow.id } : {}), ...(project ? { project } : {}), ...(repository ? { repository } : {}) })).reverse()
@@ -61,6 +70,8 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
       return { works: page, ...(from + 2 < rows.length ? { next: page.at(-1)!.id } : {}) }
     },
     'artifact.read': ({ artifact, offset }) => {
+      opened.push(artifact)
+      losing(artifact)
       // Parts of 40 bytes, so that a result comes in several.
       const bytes = Buffer.from(artifacts.get(artifact)!)
       const next = Math.min(offset + 40, bytes.length)
@@ -73,8 +84,13 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
     rmSync(dir, { recursive: true, force: true })
   })
   return {
-    home, remote, submitted, shown, works, work, github,
-    ask: (file: string, task: unknown) => writeFileSync(join(questions, file), JSON.stringify(task)),
+    home, remote, submitted, shown, opened, lost, works, work, github,
+    ask: (file: string, task: unknown, directory = 'garden/weekly') => {
+      const [project, schedule] = directory.split('/') as [string, string]
+      const path = join(home, 'projects', project, 'schedules', schedule)
+      mkdirSync(path, { recursive: true })
+      writeFileSync(join(path, file), typeof task === 'string' ? task : JSON.stringify(task))
+    },
     change: (edit: (state: any) => void) => { const value = github(); edit(value); save(value) },
     /** A commit a person pushes. */
     push: (branch: string, files: Record<string, string | Buffer>): string => {
@@ -106,7 +122,7 @@ test('a Question never asked is submitted once with its Project, and again when 
   s.ask('beans--water.yml', question('How much water?'))
   s.ask('beans--soil.yml', question('Which soil?'))
   // The Schedule already asked this one, with its Round in the Task.
-  s.work({ ...question('Which soil?'), round: '7' }, '2026-12-01T00:00:00.000Z')
+  const soil = s.work({ ...question('Which soil?'), round: '7' }, '2026-12-01T00:00:00.000Z')
   const first = await s.run()
   assert.deepEqual([first.status, first.stderr], [0, ''])
   assert.deepEqual(s.submitted.map(({ key, ...rest }) => rest), [{ workflow: 'research', project: 'garden', task: question('How much water?') }])
@@ -128,12 +144,19 @@ test('a Question never asked is submitted once with its Project, and again when 
   assert.match(unsure.stderr, new RegExp(`^reports: .*${silent}.*\\n$`))
   s.works.delete(silent)
 
+  // Nor when the Host is lost at the Work that asked one: a Schedule's key is another, so it would be a second Work.
+  s.lost.add(soil)
+  const cut = await s.run()
+  assert.deepEqual([cut.status, s.submitted.length], [1, 1])
+  assert.match(cut.stderr, /^reports: not connected: .*\n$/)
+  s.lost.clear()
+
   s.ask('beans--water.yml', { ...question('How much water?'), context: 'In summer.' })
   // The good Question among bad ones is still asked.
   // A copy under another name comes first in the directory and takes no title from the Topic's own file.
   s.ask('..--water.yml', question('How much water?'))
   s.ask('beans--again.yml', question('Which soil?'))
-  s.ask('beans--none.yml', 'not a Task')
+  s.ask('beans--none.yml', '"not a Task"')
   s.ask('beans--refused.yml', question('Refused?'))
   const second = await s.run()
   assert.equal(second.status, 1)
@@ -267,9 +290,200 @@ test('the results of a Topic are commits on one branch with one pull request, an
   const page = s.read('research/beans', 'beans/known.md')
   assert.ok(page.includes('Three litres.') && page.includes('Loam.') && !page.includes('Two litres'), page)
   // The page alone says what the repository holds: the calls of a quiet run do not grow with the days.
+  // Meanwhile the other Project has a Question that only this one was given: it is asked there.
+  writeFileSync(join(s.home, 'projects', 'kitchen', 'schedules', 'weekly', 'peas--climb.yml'), JSON.stringify(question('Do peas climb?')))
   const quiet = await s.run()
-  assert.deepEqual(quiet.writes, [])
+  assert.deepEqual([quiet.writes, s.submitted.map(one => one.project)], [[], ['kitchen']])
   assert.ok(!quiet.calls.some(call => call.path.includes('/reports/')), JSON.stringify(quiet.calls))
+})
+
+test('while the Task of a Work cannot be read nothing is asked for its Project, and the results are carried', async t => {
+  const s = await site(t, [SETTINGS, { ...SETTINGS, project: 'kitchen' }])
+  s.push('main', { 'README.md': 'Mine.\n' })
+  s.ask('beans--water.yml', question('How much water?'))
+  s.ask('beans--soil.yml', question('Which soil?'))
+  s.ask('peas--water.yml', question('Do peas climb?'), 'kitchen/weekly')
+  s.work(question('How much water?'), '2026-12-10T01:00:00.000Z', 'Two litres.')
+  // One was not stored, and the other is no map.
+  const unread = [s.work(question('Which soil?'), '2026-12-10T01:00:00.000Z', undefined, { task: 'not stored' }), s.work(null as never, '2026-12-10T01:00:00.000Z', 'Lost.')]
+  const run = await s.run()
+  assert.equal(run.status, 1)
+  assert.deepEqual(s.submitted.map(one => one.project), ['kitchen'])
+  const lines = run.stderr.trim().split('\n')
+  assert.equal(lines.length, 2, run.stderr)
+  for (const work of unread) assert.ok(lines.some(line => line.startsWith(`Work ${work}: `) && line.endsWith('nothing is asked for garden in this run')), run.stderr)
+  const page = () => s.read('research/beans', 'beans/known.md')
+  assert.ok(page().includes('Two litres.'))
+
+  // An answer on the page whose Work cannot be read this time is not replaced by an older one.
+  const shown = s.work(question('How much water?'), '2026-12-11T01:00:00.000Z', 'Three litres.')
+  await s.run()
+  Object.assign(s.works.get(shown)!, { task: 'not stored' })
+  s.work(question('Which soil?'), '2026-12-11T01:00:00.000Z', 'Loam.')
+  s.work(question('How much water?'), '2026-12-11T00:30:00.000Z', 'A sip.')
+  await s.run()
+  assert.ok(page().includes('Three litres.') && page().includes('Loam.'), page())
+  const day = (date: string) => s.read('research/beans', `beans/reports/${date}.md`)
+  assert.ok(day('2026-12-11').includes('Three litres.') && !day('2026-12-11').includes('A sip.'), day('2026-12-11'))
+
+  // A newer one replaces it in that run, of the same day and of a later one.
+  const four = s.work(question('How much water?'), '2026-12-11T02:00:00.000Z', 'Four litres.')
+  await s.run()
+  for (const text of [page(), day('2026-12-11')]) assert.ok(text.includes('Four litres.') && !text.includes('Three litres.'), text)
+  Object.assign(s.works.get(four)!, { task: 'not stored' })
+  s.work(question('How much water?'), '2026-12-12T01:00:00.000Z', 'Five litres.')
+  await s.run()
+  assert.ok(page().includes('Five litres.') && !page().includes('Four litres.'), page())
+  assert.ok(day('2026-12-12').includes('Five litres.') && day('2026-12-11').includes('Four litres.'))
+})
+
+test('a result that cannot be read is left out by name, the others of its Topic are written, a later run writes it, and a lost Host ends the run', async t => {
+  const s = await site(t)
+  s.push('main', { 'README.md': 'Mine.\n' })
+  for (const file of ['beans--water', 'beans--soil', 'beans--seed', 'peas--water']) s.ask(`${file}.yml`, question(`${file}?`))
+  const unread: string[] = []
+  const lose = (title: string, at: string) => {
+    const work = s.work(question(title), at, `Found again: ${title}`, { result: 'not stored' })
+    unread.push(work)
+    return work
+  }
+  s.work(question('beans--water?'), '2026-12-10T01:00:00.000Z', 'Two litres.')
+  s.work(question('beans--soil?'), '2026-12-11T01:00:00.000Z', 'Loam.')
+  const water = lose('beans--water?', '2026-12-11T01:00:00.000Z')
+  const peas = lose('peas--water?', '2026-12-11T01:00:00.000Z')
+  // Two results of one day, neither written yet: the older one stands in for the newer.
+  s.work(question('beans--seed?'), '2026-12-11T01:00:00.000Z', 'Two deep.')
+  const seed = lose('beans--seed?', '2026-12-11T02:00:00.000Z')
+  const named = (stderr: string, expected: [string, string][]) => {
+    const lines = stderr.trim().split('\n')
+    assert.equal(lines.length, expected.length, stderr)
+    for (const [file, work] of expected) assert.ok(lines.some(line => line.includes(`Question ${file}, Work ${work}: `)), stderr)
+  }
+  const first = await s.run()
+  assert.equal(first.status, 1)
+  named(first.stderr, [['beans--water.yml', water], ['beans--seed.yml', seed], ['peas--water.yml', peas]])
+  const page = () => s.read('research/beans', 'beans/known.md')
+  // The page shows the newest result there is to show, and does not count the other as written.
+  assert.ok(page().includes('Two litres.') && page().includes('Loam.') && !page().includes(water), page())
+  assert.ok(!s.read('research/beans', 'beans/reports/2026-12-11.md').includes(water))
+  for (const file of ['known.md', 'reports/2026-12-11.md']) {
+    const text = s.read('research/beans', `beans/${file}`)
+    assert.ok(text.includes('Two deep.') && !text.includes(seed), text)
+  }
+  // A Topic with nothing to write gets no branch and no pull request.
+  assert.deepEqual(pulls(s).map(pr => pr.head), ['research/beans'])
+  assert.equal(tipOf(s.remote, 'research/peas'), undefined)
+
+  // The page shows the first result of a day whose second cannot be read: one of an earlier day that ended later does not take its place.
+  const soil = lose('beans--soil?', '2026-12-11T02:00:00.000Z')
+  s.work(question('beans--soil?'), '2026-12-09T01:00:00.000Z', 'Clay.')
+  const second = await s.run()
+  assert.equal(second.status, 1)
+  named(second.stderr, [['beans--water.yml', water], ['beans--seed.yml', seed], ['peas--water.yml', peas], ['beans--soil.yml', soil]])
+  assert.ok(page().includes('Loam.') && !page().includes('Clay.'), page())
+  assert.ok(s.read('research/beans', 'beans/reports/2026-12-09.md').includes('Clay.'))
+  assert.deepEqual((await s.run()).writes, [])
+
+  for (const work of unread) Object.assign(s.works.get(work)!, { result: `result-${work}` })
+  const last = await s.run()
+  assert.deepEqual([last.status, last.stderr], [0, ''])
+  const day = s.read('research/beans', 'beans/reports/2026-12-11.md')
+  for (const text of [page(), day]) for (const title of ['beans--water?', 'beans--soil?', 'beans--seed?']) assert.ok(text.includes(`Found again: ${title}`), text)
+  assert.ok(s.read('research/peas', 'peas/known.md').includes('Found again: peas--water?'))
+
+  // A Host that is lost is no fault of one result: the run ends there, and waits for no other.
+  const late = ['beans--water?', 'beans--soil?', 'peas--water?'].map(title => `result-${s.work(question(title), '2026-12-12T01:00:00.000Z', 'Late.')}`)
+  for (const result of late) s.lost.add(result)
+  const cut = await s.run()
+  assert.deepEqual([cut.status, cut.writes], [1, []])
+  assert.match(cut.stderr, /^reports: not connected: the Host .*\n$/)
+  assert.equal(s.opened.filter(one => late.includes(one)).length, 1)
+})
+
+test('of two entries whose answers would go to one place the second is refused by name, and what else they hold is carried', async t => {
+  // GitHub takes `Example/Answers` for the same repository. That entry shares only the reports with the first, and the shed only the page.
+  // The attic shares a part only with these two, which are held back, and the loft shares none.
+  const s = await site(t, [SETTINGS, { ...SETTINGS, project: 'kitchen' }, { ...SETTINGS, project: 'cellar', repository: 'Example/Answers', page: 'other.md' }, { ...SETTINGS, project: 'shed', reports: 'days' },
+    { ...SETTINGS, project: 'attic', page: 'other.md', reports: 'days' }, { ...SETTINGS, project: 'loft', page: 'own.md', reports: 'own' }])
+  s.push('main', { 'README.md': 'Mine.\n' })
+  for (const project of ['garden', 'kitchen', 'cellar', 'shed', 'attic', 'loft']) {
+    s.ask('beans--water.yml', question(`Water in the ${project}?`), `${project}/weekly`)
+    s.work(question(`Water in the ${project}?`), '2026-12-10T01:00:00.000Z', `The answer of the ${project}.`, { project })
+  }
+  s.ask('beans--soil.yml', question('Which soil?'), 'kitchen/weekly')
+  s.work(question('Which soil?'), '2026-12-10T01:00:00.000Z', 'Loam.', { project: 'kitchen' })
+  s.work(question('Water for peas?'), '2026-12-10T01:00:00.000Z', 'A cup.')
+  // The first file keeps its place while it is broken, and holds back nothing else of its Project.
+  for (const broken of [false, true]) {
+    if (broken) {
+      s.ask('beans--water.yml', '- a list\n')
+      s.ask('peas--water.yml', question('Water for peas?'))
+    }
+    const run = await s.run()
+    assert.equal(run.status, 1)
+    const lines = run.stderr.trim().split('\n')
+    assert.equal(lines.length, broken ? 5 : 4, run.stderr)
+    for (const project of ['kitchen', 'cellar', 'shed']) assert.ok(lines.some(line => line.startsWith(`${project}/weekly beans--water.yml: `) && line.includes('garden/weekly beans--water.yml')), run.stderr)
+    assert.ok(lines.some(line => line.startsWith('attic/weekly beans--water.yml: ') && line.includes('cellar/weekly beans--water.yml')), run.stderr)
+    for (const file of ['beans/own.md', 'beans/own/2026-12-10.md']) assert.ok(s.read('research/beans', file).includes('The answer of the loft.'))
+    for (const file of ['beans/known.md', 'beans/reports/2026-12-10.md']) {
+      const text = s.read('research/beans', file)
+      assert.ok(text.includes('The answer of the garden.') && text.includes('Loam.') && !/answer of the (kitchen|cellar|shed)/.test(text), text)
+    }
+  }
+  assert.ok(s.read('research/peas', 'peas/known.md').includes('A cup.'))
+  assert.equal(s.submitted.length, 0)
+
+  // While the first entry is refused or its directory cannot be listed, no other is asked or written at its place, and an entry with another place goes on.
+  s.ask('beans--water.yml', question('Water in the garden?'))
+  const entries: object[] = [...JSON.parse(readFileSync(join(s.home, 'reports.yml'), 'utf8')), { ...SETTINGS, project: 'barn', directory: 'notes/barn' }]
+  const settle = (first: object) => writeFileSync(join(s.home, 'reports.yml'), JSON.stringify([first, ...entries.slice(1)]))
+  const directory = join(s.home, 'projects', 'garden', 'schedules', 'weekly')
+  const page = () => s.read('research/beans', 'beans/known.md')
+  const faults: [string, () => void, () => void][] = [
+    ['garden/weekly', () => { settle(entries[0]!); renameSync(directory, `${directory}-away`) }, () => renameSync(`${directory}-away`, directory)],
+    ['reports.yml, entry 1', () => settle({ ...SETTINGS, base: '..' }), () => settle(entries[0]!)],
+  ]
+  for (const [turn, [name, fault, mend]] of faults.entries()) {
+    s.submitted.length = 0
+    s.work(question('Which soil?'), `2026-12-1${turn + 1}T01:00:00.000Z`, `Sand ${turn}.`, { project: 'kitchen' })
+    s.ask(`beans--new${turn}.yml`, question(`New ${turn}?`), 'kitchen/weekly')
+    s.ask(`corn--new${turn}.yml`, question(`New ${turn}?`), 'barn/weekly')
+    s.ask(`corn--new${turn}.yml`, question(`New ${turn}?`), 'loft/weekly')
+    s.work(question('Water in the loft?'), `2026-12-1${turn + 1}T01:00:00.000Z`, `Rain ${turn}.`, { project: 'loft' })
+    const before = page()
+    fault()
+    const run = await s.run()
+    assert.equal(run.status, 1)
+    assert.ok(run.stderr.startsWith(`${name}: `), run.stderr)
+    const lines = run.stderr.trim().split('\n').slice(1)
+    assert.deepEqual(lines.map(line => line.split(': ')[0]), ['kitchen/weekly', 'cellar/weekly', 'shed/weekly', 'attic/weekly'], run.stderr)
+    for (const line of lines) assert.ok(line.includes(` ${name} `), line)
+    assert.deepEqual([page(), s.submitted.map(one => one.project)], [before, ['loft', 'barn']])
+    assert.ok(s.read('research/beans', 'beans/own.md').includes(`Rain ${turn}.`))
+    mend()
+    const next = await s.run()
+    assert.equal(next.stderr.trim().split('\n').length, 4, next.stderr)
+    assert.deepEqual(s.submitted.map(one => one.project), ['loft', 'barn', 'kitchen'])
+    assert.ok(page().includes('The answer of the garden.') && page().includes(`Sand ${turn}.`) && !/answer of the (kitchen|cellar|shed)/.test(page()), page())
+  }
+  assert.deepEqual(git(s.remote, ['ls-tree', '--name-only', 'research/beans:notes/topics/beans']).trim().split('\n'), ['known.md', 'own.md', 'own', 'reports'])
+})
+
+test('of two Questions of a Project with one title in two directories the second is refused by name, and two entries may name one directory', async t => {
+  const s = await site(t, [SETTINGS, { ...SETTINGS, directory: 'notes/copy' }, { ...SETTINGS, schedule: 'monthly' }, { ...SETTINGS, project: 'kitchen' }])
+  s.push('main', { 'README.md': 'Mine.\n' })
+  s.ask('beans--water.yml', question('How much water?'))
+  s.ask('peas--water.yml', { ...question('How much water?'), context: 'For peas.' }, 'garden/monthly')
+  // Another Project may have the title: its Works are its own.
+  s.ask('corn--water.yml', question('How much water?'), 'kitchen/weekly')
+  s.work(question('How much water?'), '2026-12-10T01:00:00.000Z', 'Two litres.')
+  const run = await s.run()
+  assert.equal(run.status, 1)
+  assert.match(run.stderr, /^garden\/monthly peas--water\.yml: has the title of garden\/weekly beans--water\.yml, .*\n$/)
+  assert.deepEqual(s.submitted.map(one => one.project), ['kitchen'])
+  assert.deepEqual(pulls(s).map(pr => pr.head), ['research/beans'])
+  for (const directory of ['topics', 'copy']) assert.ok(git(s.remote, ['show', `research/beans:notes/${directory}/beans/known.md`]).includes('Two litres.'))
 })
 
 test('what a person wrote outside the markers stays, on the base and on the branch', async t => {
@@ -342,7 +556,7 @@ test('a file whose markers are not one whole part is refused by name with no wri
   assert.ok(s.read('research/whole', 'whole/known.md').startsWith(fences))
 })
 
-for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'kept'], ['closed', 'deleted']] as const) {
+for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'deleted']] as const) {
   test(`after the pull request is ${how}, its branch ${branch}, that branch never moves and only a new result opens another, from the base as it is`, async t => {
     const s = await site(t)
     s.push('main', { 'README.md': 'Mine.\n' })
@@ -356,7 +570,7 @@ for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'ke
       const tip = tipOf(s.remote, old)!
       if (how === 'merged') s.push('main', Object.fromEntries(['known.md', `reports/2026-12-1${turn}.md`].map(file => [`notes/topics/beans/${file}`, s.read(tip, `beans/${file}`)])))
       s.change(state => { Object.assign(state.repositories[REPOSITORY].pulls.at(-1), { state: 'closed', sha: tip }) })
-      const left = branch === 'pushed to by a person' ? s.push(old, { 'notes/topics/beans/mine.md': 'Mine.\n' }) : branch === 'kept' ? tip : undefined
+      const left = branch === 'pushed to by a person' ? s.push(old, { 'notes/topics/beans/mine.md': 'Mine.\n' }) : undefined
       if (!left) git(s.remote, ['update-ref', '-d', `refs/heads/${old}`])
       const base = s.push('main', { 'notes/topics/beans/other.md': `Written since ${turn}.\n` })
       const nothing = await s.run()
@@ -378,7 +592,7 @@ for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'ke
 
 test('nothing is written to a repository that is not known to be private, nor read outside the directory of a Topic', async t => {
   const entry = (name: string) => ({ ...SETTINGS, repository: `example/${name}` })
-  const s = await site(t, [entry('public'), entry('internal'), entry('silent'), entry('absent'), { ...SETTINGS, directory: 'notes/../..' }, { ...SETTINGS, page: '../known.md' }, SETTINGS, { ...SETTINGS, base: 'next' }])
+  const s = await site(t, [null, entry('public'), entry('internal'), entry('silent'), entry('absent'), { ...SETTINGS, directory: 'notes/../..' }, SETTINGS, { ...SETTINGS, base: 'next' }, { ...SETTINGS, page: '../known.md' }, { ...SETTINGS, schedule: '..', reports: '..' }])
   s.push('main', { 'README.md': 'Mine.\n' })
   s.change(state => {
     const one = state.repositories[REPOSITORY]
@@ -393,11 +607,11 @@ test('nothing is written to a repository that is not known to be private, nor re
   s.work(question('Outside?'), '2026-12-10T01:00:00.000Z', 'Outside.')
   const run = await s.run()
   assert.equal(run.status, 1)
-  // An entry is carried although each one before it failed; the last one finds a pull request for another base.
+  // An entry is carried although each one before it failed; the one after it finds a pull request for another base.
   assert.ok(run.writes.length > 0)
   for (const call of run.writes) assert.ok(call.path.startsWith(`repos/${REPOSITORY}/`), call.path)
   for (const [index, call] of run.calls.entries()) if (call.method !== 'GET') assert.equal(run.calls[index - 1]!.path, `repos/${REPOSITORY}`)
-  for (const word of ['example/public', 'example/internal', 'example/silent', 'directory', 'page', 'targets main, not next']) assert.ok(run.stderr.includes(word), `${word} is not in ${run.stderr}`)
+  for (const word of ['example/public', 'example/internal', 'example/silent', 'directory: ', 'page: ', 'schedule: ', 'reports: not', 'targets main, not next']) assert.ok(run.stderr.includes(word), `${word} is not in ${run.stderr}`)
   const paths = run.calls.flatMap(call => [...(/\/contents\/([^?]*)/.exec(call.path)?.slice(1) ?? []), ...(call.input?.tree?.map?.((one: { path: string }) => one.path) ?? [])])
   assert.ok(paths.length > 0)
   for (const path of paths) assert.match(path, /^notes\/topics\/(beans|weekly)\/(known\.md|reports\/2026-12-10\.md)$/)

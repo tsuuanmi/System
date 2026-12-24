@@ -48,10 +48,19 @@ carry many Topics. The command does not need the Schedule to exist.
   the same Work. A change to the Task asks again; a change to a comment in the file does
   not. A Schedule's `round` is not counted as a change. Asking again later, or after a
   failure, is the Schedule's.
+- **Nothing asked on a guess.** While the Task of one `research` Work of a Project cannot be
+  read, that Work may have asked any Question, so a run submits nothing for the Project. It
+  names the Work and says so, and still carries the results of the other Works. This lasts
+  until the Task can be read.
 - **Whose result.** A succeeded `research` Work of the Project belongs to the Question
-  whose `title` its Task has. Two files with one title are ambiguous: the command
-  refuses the second, counting names that give a Topic first, while a Schedule asks both.
-  A replay is no result.
+  whose `title` its Task has. Two files of a Project with one title are ambiguous, in one
+  directory or in those of two entries: the command names the second, does not ask it and
+  carries nothing for it, while a Schedule asks both. The order is that of the entries, and in
+  a directory names that give a Topic come first. A file that cannot be read holds no title and
+  holds back no other Question. So while the first of two files with one title is broken, or its
+  directory cannot be listed, the second is asked and carried: this is accepted.
+  Two entries may name one directory, to carry its results to two places. A link to a directory
+  counts as another directory, so its files have the titles of the first. A replay is no result.
 
 ## What it writes
 
@@ -68,6 +77,24 @@ any spaces, as one of the markers below gets a backslash before its `<`, so
 `<!-- /system:results 1 -->` is written `\<!-- /system:results 1 -->` and ends nothing.
 A result's day is the day its Work was admitted, in the time zone of the machine that runs
 the command. A running or failed Work writes nothing.
+
+**A result that cannot be read** is left out alone: the run names its Work and its Question's
+file, writes the other results of the Topic, and does not list the Work as written, so a later
+run writes it once it can be read. Until then the day's report shows the newest result of that
+day that can be read, and the page the newest of all. A Topic with nothing else to write gets no
+commit and no pull request. A shown result stays only against an older one, also while its Task
+cannot be read.
+A Host that is not connected or does not answer is no fault of one result: the run ends there
+with one line that says so.
+
+**Two entries, one place.** Entries may share a Topic's files, each Question with its own part.
+A Question whose file name gives the same Topic and Question as one of an earlier entry, in
+the same repository and `directory` and with the same `page` or `reports`, would overwrite that
+one's answers. It is named, not asked and not carried, whatever the `base`. A file
+keeps its place also while refused or held back. While an entry is refused, or its directory
+cannot be listed, a later entry with the same repository, `directory` and the same `page` or
+`reports` is neither asked nor carried, and holds its place too. One line names it and the cause.
+A refused entry whose fields do not give these holds back nothing.
 
 **The markers.** The command owns what is between these two lines and nothing else:
 
@@ -166,6 +193,10 @@ Host asks GitHub about each of those that has a pull request, such as a round. I
 the pull requests of each repository, 100 a call. With many of either, run the timer less
 often. It follows every page of `work.list`. A Host whose `work.list` names no Workflow is
 refused, because what was asked is then not known.
+
+**Known limit: credentials.** The command does not look for credentials in what it carries. A
+token or password in a result goes into the private repository as the Host stored it, and stays
+in its history.
 
 ## Tests
 

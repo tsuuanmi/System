@@ -4,21 +4,26 @@
  * `bin/system`. An update switches `current` to a release only when that release boots, and switches back when the Host
  * does not come up on it. It changes code only: the store, the attachments and the Accounts are never touched.
  */
-import { spawn } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { ApiError } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
 import { addWorktree, git, removeWorktree, resolve } from '@system/git'
-import { acquireLock } from './lock.ts'
+import { acquireLock, LockHeld } from './lock.ts'
 import { serviceFor, type Known, type Service } from './service.ts'
 
 /** The update failed and `current` names what it named before; the message says why. */
 export class UpdateFailed extends Error {}
 
 const TRIAL_FILES = [['cordis.patch.yml', 0o644], ['.credentials.yaml', 0o600]] as const
+const TRIAL = 'system-trial-'
+/** The names `mkdtemp` makes from `TRIAL`. */
+const TRIAL_NAME = /^system-trial-[A-Za-z0-9]{6}$/
+/** The signals that end an update. */
+const ENDS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 const VERIFY_LIMIT_MS = 60_000
 /** A Host of the home that leaves this many asks in a row unanswered is silent: the update fails instead of going on without it. */
 const SILENT_ASKS = 3
@@ -36,7 +41,7 @@ export function unitLauncher(home: string, root: string, own: string): string {
   return inRelease(home, root) ? join(home, 'current', 'packages', 'host', 'bin', 'host.ts') : own
 }
 
-const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
+export const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 
 /** The text of `bin/system`: it runs the bin of the release `current` names.
  * Contract between releases: updaters of earlier and later releases call this export with (home, node).
@@ -110,10 +115,11 @@ function exec(command: string, args: string[], options: { cwd?: string; env?: No
   })
 }
 
-/** Run a command and return the start of its standard output (at most about REPORT_LIMIT characters). */
-function capture(command: string, args: string[], env?: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; stderr: string; missing: boolean }> {
+/** Run a command and return the start of its standard output (at most about REPORT_LIMIT characters). `started` is given its process. */
+function capture(command: string, args: string[], env?: NodeJS.ProcessEnv, started?: (child: ChildProcess) => void): Promise<{ code: number | null; stdout: string; stderr: string; missing: boolean }> {
   return new Promise((done) => {
     const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    started?.(child)
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk: Buffer) => {
@@ -175,22 +181,90 @@ async function holds(source: string, release: string, commit: string): Promise<b
   }
 }
 
-async function trial(home: string, release: string): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), 'system-trial-'))
+/** The lock `name` of the directory of a trial; undefined when another process holds it or the directory is gone. */
+async function hold(dir: string, name: 'Host' | 'Host update') {
   try {
+    return await acquireLock(dir, name)
+  } catch (error) {
+    if (error instanceof LockHeld || !existsSync(dir)) return undefined
+    throw error
+  }
+}
+
+/**
+ * Remove the trials that killed updates of this user left in the temporary directory. One in use is locked: by the update
+ * that made it, whichever home that is of, and by the Host that boots in it, which is all that an update of an older
+ * release locks.
+ */
+async function removeOldTrials(): Promise<void> {
+  for (const name of readdirSync(tmpdir())) {
+    if (!TRIAL_NAME.test(name)) continue
+    const dir = join(tmpdir(), name)
+    const locks = []
+    try {
+      const stat = lstatSync(dir)
+      if (!stat.isDirectory() || stat.uid !== process.getuid?.()) continue
+      for (const name of ['Host update', 'Host'] as const) {
+        const lock = await hold(dir, name)
+        // The boot of a trial in use takes `Host` itself: it is not asked for once `Host update` was refused.
+        if (!lock) break
+        locks.push(lock)
+      }
+      if (locks.length === 2) rmSync(dir, { recursive: true, force: true })
+    } catch (error) {
+      say(`could not remove ${dir}, which an earlier update left: ${(error as Error).message}`)
+    } finally {
+      for (const lock of locks) await lock.release()
+    }
+  }
+}
+
+/** One whole turn of the event loop, after which a signal that came during a synchronous call has been told. */
+const turn = () => new Promise((done) => setImmediate(() => setImmediate(done)))
+
+/** Boot `release` once on a copy of the settings. A signal that ends the update ends the boot and removes the copy first. */
+async function trial(home: string, release: string): Promise<void> {
+  let ended: NodeJS.Signals | undefined
+  let child: ChildProcess | undefined
+  const end = (signal: NodeJS.Signals) => {
+    ended = signal
+    // The boot could make its home again after the removal. What it started may hold its output open: that is not waited for.
+    child?.kill('SIGKILL')
+    child?.stdout?.destroy()
+    child?.stderr?.destroy()
+  }
+  for (const signal of ENDS) process.on(signal, end)
+  const make = () => mkdtempSync(join(tmpdir(), TRIAL))
+  let dir = make()
+  let lock: Awaited<ReturnType<typeof hold>>
+  try {
+    // Before it is locked, another update may take the new directory for one that was left, and remove it.
+    while (!(lock = await hold(dir, 'Host update')) || !existsSync(dir)) {
+      await lock?.release()
+      dir = make()
+    }
+    await turn()
+    if (ended) return
     for (const [name, mode] of TRIAL_FILES) {
       if (!existsSync(join(home, name))) continue
       copyFileSync(join(home, name), join(dir, name))
       chmodSync(join(dir, name), mode)
     }
     const { DSH_HOME: _inherited, ...inherited } = process.env
-    const run = await capture(process.execPath, [join(release, 'packages', 'host', 'bin', 'host.ts'), 'check'], { ...inherited, SYSTEM_HOME: dir })
+    const run = await capture(process.execPath, [join(release, 'packages', 'host', 'bin', 'host.ts'), 'check'], { ...inherited, SYSTEM_HOME: dir }, (started) => (child = started))
     if (run.code !== 0) {
       const rows = unmounted(run.stdout)
       throw new UpdateFailed(`the release does not boot (exit ${run.code}): ${run.stderr.trim()}${rows.length > 0 ? `${run.stderr.trim() ? '; ' : ''}rows not mounted: ${rows.join(', ')}` : ''}`)
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
+    await lock?.release()
+    await turn()
+    for (const signal of ENDS) process.off(signal, end)
+    if (ended) {
+      process.kill(process.pid, ended)
+      await new Promise(() => {})
+    }
   }
 }
 
@@ -231,7 +305,7 @@ async function restart(service: Service, home: string, root: string, wait: Sleep
 interface NotUp {
   service: Service
   commit: string
-  /** The directory of the release `current` names again; undefined when there is none to go back to. */
+  /** The directory of the release `current` names again, `commit` itself when it named that before; undefined when it named none. */
   to: string | undefined
   /** Did the Host come up on `commit`, and then on `to`; `back` is undefined without one. */
   came: Known
@@ -248,6 +322,7 @@ export function notUp({ service, commit, to, came, back, status }: NotUp): strin
   const root = status?.root ?? 'a release it does not name'
   const answers = back === true ? 'answers on it' : status ? `answers${status.ready ? '' : ', not ready,'} on ${root === to ? 'it' : root}` : 'does not answer on it'
   const now = `current names ${on} and the Host ${answers}`
+  if (!lost && on === commit) return `the Host did not come up on ${commit}; ${now}`
   return lost ? `the Host could not be confirmed on ${commit}; ${now}; ${lost}` : `the Host did not come up on ${commit}; the update is back on ${on}, and ${now}`
 }
 
@@ -280,6 +355,7 @@ export async function update({ home, root, to, platform = process.platform, slee
   })
   const lock = await acquireLock(home, 'Host update')
   try {
+    await removeOldTrials()
     return await run(service, wait, home, root, to)
   } finally {
     await lock.release()
@@ -298,7 +374,8 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
   await git(source, ['fetch', '--quiet', '--prune', 'origin'], ssh)
 
   const rev = to ?? 'origin/main'
-  const commit = rev.startsWith('-') ? undefined : await resolve(source, rev)
+  // The branches of the clone itself stay where they were when it was made: only those of the origin follow it.
+  const commit = rev.startsWith('-') ? undefined : (await resolve(source, `refs/remotes/origin/${rev}`)) ?? (await resolve(source, rev))
   if (!commit) throw new UpdateFailed(`${rev} names no commit in ${source}`)
 
   const release = join(home, 'releases', commit)
@@ -355,11 +432,12 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
       const came = await restart(service, home, realRelease, wait)
       if (came !== true) {
         if (previous) point(home, previous)
-        else rmSync(link, { force: true })
-        const to = previous ? realpathSync(join(home, 'releases', previous)) : undefined
-        const back = to === undefined ? undefined : await restart(service, home, to, wait)
-        // A service that can lose its answers is not the one to say what serves now: the Host is.
-        const said = service.lost && back !== true ? await askAgain(home, 3000).catch(() => undefined) : undefined
+        else if (before === null) rmSync(link, { force: true })
+        // With no other release to go back to, `current` still names this one, whose restart was just tried.
+        const to = previous ? realpathSync(join(home, 'releases', previous)) : before === null ? undefined : realRelease
+        const back = previous && to !== undefined ? await restart(service, home, to, wait) : undefined
+        // A service that can lose its answers is not the one to say what serves now, nor is a failed restart: the Host is.
+        const said = (service.lost || to === realRelease) && back !== true ? await askAgain(home, 3000).catch(() => undefined) : undefined
         throw new UpdateFailed(notUp({ service, commit, to, came, back, status: said === 'silent' ? undefined : said }))
       }
       restarted = true

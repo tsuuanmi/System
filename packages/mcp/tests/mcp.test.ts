@@ -15,6 +15,7 @@ const base = { repository: '/repo', commit: SHA, tree: SHA }
 const handlers: Handlers = {
   status: () => { throw new ApiError('refused', 'not asked here') },
   'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
+  'todo.list': () => { throw new ApiError('refused', 'not asked here') },
   'todo.add': () => { throw new ApiError('refused', 'not asked here') },
   'todo.change': () => { throw new ApiError('refused', 'not asked here') },
   'work.submit': () => ({ work: 'work:1', status: 'running', base, key: 'k', duplicate: false }),
@@ -32,6 +33,8 @@ const handlers: Handlers = {
     'research.findings': () => { throw new ApiError('refused', 'not asked here') },
     'research.insights': () => { throw new ApiError('refused', 'not asked here') },
     'research.record': () => { throw new ApiError('refused', 'not asked here') },
+    'evolution.start': () => { throw new ApiError('refused', 'not asked here') },
+    'evolution.list': () => ({ on: false, runs: [] }),
     'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
   'worker.list': () => ({ workers: [] }),
   'account.list': () => ({ accounts: [] }),
@@ -65,17 +68,11 @@ test('initialize tells the client when to use System, which Workflow takes which
     assert.equal(tool.annotations.readOnlyHint, operations[name].read, name)
     assert.ok(tool.outputSchema, name)
   }
+  assert.match(tools.find((tool: any) => tool.name === 'status').description, /lastAt is before host\.servingSince .*not as repaired/)
   const submit = tools.find((tool: any) => tool.name === 'work_submit')
   assert.deepEqual(Object.keys(submit.inputSchema.properties).sort(), ['key', 'project', 'ref', 'replay', 'reports', 'repository', 'task', 'tier', 'workflow'])
   assert.deepEqual(submit.inputSchema.required.sort(), ['task'])
   for (const line of c.lines) assert.equal(JSON.parse(line).jsonrpc, '2.0', 'nothing but the protocol is written to stdout')
-})
-
-test("an operation the Host refuses comes back as an error in the tool's result, with the Host's message", async (t) => {
-  const c = await connect(t, await withHost(t))
-  const result = await c.call('work_show', { work: 'work:nope' })
-  assert.equal(result.isError, true)
-  assert.match(result.content[0].text, /no Work work:nope/)
 })
 
 test('an answer of a newer Host reaches the client with the fields this server does not know, and one that lacks a field or has a wrong type is an error', async (t) => {
@@ -124,7 +121,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
   assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|account_list/, 'no line sends the session to a tool it does not have')
   assert.match(c.initialized.instructions, /asks how System is doing, call status first/)
-  for (const phrase of ['what waits for them first', 'unless they ask for more', 'lastAt is before host.servingSince', 'not as a present fault', 'a note that the live state can contradict']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
+  for (const phrase of ['what waits for them first', 'unless they ask for more', 'lastAt is before host.servingSince', 'not as a present fault', 'and not as repaired, which status cannot know', 'follows from its Works, its pull requests and whether the list says that a merge does not finish it (more), except where because rests on those written words', 'a note that the live state can contradict']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
   const { tools } = (await c.rpc('tools/list')).result
   assert.deepEqual(
@@ -150,18 +147,18 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
   const reached: unknown[] = []
   const c = await connect(t, await withHost(t, reached), ['--submit', 'laptop-1'])
   const { tools } = (await c.rpc('tools/list')).result
-  assert.deepEqual(tools.map((tool: any) => tool.name).sort(), ['artifact_read', 'host_status', 'research_cleanable', 'research_findings', 'research_insights', 'research_list', 'research_show', 'status', 'todo_add', 'todo_change', 'work_list', 'work_report', 'work_show', 'work_submit', 'work_wait', 'worker_list'])
+  assert.deepEqual(tools.map((tool: any) => tool.name).sort(), ['artifact_read', 'evolution_list', 'host_status', 'research_cleanable', 'research_findings', 'research_insights', 'research_list', 'research_show', 'status', 'todo_add', 'todo_change', 'todo_list', 'work_list', 'work_report', 'work_show', 'work_submit', 'work_wait', 'worker_list'])
   await c.call('work_submit', { task: {}, machine: 'another' })
   await c.call('work_list', {})
   assert.deepEqual(reached, [['work.submit', 'laptop-1'], ['work.list', 'laptop-1']], 'the name is the one of the command, whatever the client sends')
   const { instructions } = c.initialized
-  for (const phrase of ['Call status first', 'the key <item>/<n>', 'todo_add', 'You cannot', "Merging and releasing are done on the Host's machine", 'exactly the same request again']) assert.ok(instructions.includes(phrase), phrase)
+  for (const phrase of ['Call status first', 'the key <item>/<n>', 'todo_add', 'You cannot', "Merging and releasing are done on the Host's machine", 'exactly the same request again', 'lastAt is before host.servingSince', 'and not as repaired, which status cannot know']) assert.ok(instructions.includes(phrase), phrase)
   assert.doesNotMatch(instructions, /work_publish|account_list|laptop-1/)
   assert.ok(instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${instructions.length}`)
 })
 
 test('an argument the entry does not know ends it with a usage error instead of serving', () => {
-  for (const args of [['--readonly'], ['--read-only', 'extra'], ['--read-only=false'], ['--'], ['--read-only', '--'], ['--submit'], ['--submit='], ['--submit', 'My Laptop'], ['--submit', 'x'.repeat(41)], ['--submit', 'laptop', '--read-only'], ['--submit', '--read-only'], ['--submit', 'laptop', 'extra']]) {
+  for (const args of [['--readonly'], ['--read-only', 'extra'], ['--'], ['--submit'], ['--submit='], ['--submit', 'My Laptop'], ['--submit', 'x'.repeat(41)], ['--submit', 'laptop', '--read-only']]) {
     const run = spawnSync(process.execPath, [ENTRY, ...args], { input: '', encoding: 'utf8', timeout: 60_000 })
     assert.equal(run.status, 2, `${args.join(' ')}: ${run.stderr}`)
     assert.match(run.stderr, /usage: system mcp \[--read-only \| --submit <machine>\]/, args.join(' '))

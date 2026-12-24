@@ -354,7 +354,7 @@ test('a denyRead that the sandbox cannot hide fails the Attempt before the CLI s
   t.after(() => (process.env.PATH = path))
   const own = scratch(t, undefined, '/var/tmp')
   const at = (name: string) => join(own, name)
-  for (const directory of ['root', 'store', 'house', 'bin']) mkdirSync(at(directory))
+  for (const directory of ['root', 'store', 'house', 'bin']) mkdirSync(at(directory), { mode: 0o700 })
   symlinkSync(at('store'), at('alias'))
   symlinkSync(at('other'), join(at('store'), 'link'))
   // As an installer leaves it: a link on the PATH to the program, which is in a directory that the entry holds.
@@ -416,8 +416,52 @@ test('quota reads the two windows of the Account, named by their length, and end
 
   plan(home, { result: { rateLimits: { primary: { usedPercent: 101, windowDurationMins: 300 }, secondary: { usedPercent: 40, windowDurationMins: 60, resetsAt: -1 } } } })
   assert.deepEqual((await worker.quota!(new AbortController().signal)).quota!.windows, { '60_minutes': { percentUsed: 40 } })
-  plan(home, { result: { rateLimits: {} } })
+  plan(home, { result: { rateLimits: {}, rateLimitResetCredits: { availableCount: 1, credits: null } } })
   assert.deepEqual(await worker.quota!(new AbortController().signal), {})
+})
+
+test('quota gives the free resets that can still be used, and no answer about them costs the two windows', BOUND, async (t) => {
+  const { worker, home } = await setup(t)
+  const now = Math.floor(Date.now() / 1000)
+  const rateLimits = { primary: { usedPercent: 1, windowDurationMins: 300 }, secondary: { usedPercent: 2, windowDurationMins: 10080 } }
+  const windows = { five_hour: { percentUsed: 1 }, seven_day: { percentUsed: 2 } }
+  const read = async (rateLimitResetCredits?: unknown) => {
+    plan(home, { result: { rateLimits, rateLimitResetCredits } })
+    const { quota } = await worker.quota!(new AbortController().signal)
+    assert.deepEqual(quota!.windows, windows)
+    return quota!.resets
+  }
+  const credit = (over: Record<string, unknown>) => ({ id: 'secret-id', grantedAt: now - 60, status: 'available', resetType: 'codexRateLimits', title: 'Full reset', description: 'not kept', ...over })
+  const iso = (seconds: number) => new Date(seconds * 1000).toISOString()
+
+  // The soonest to expire is first and one that does not expire last; one spent or expired is not a reset to use, and the
+  // count of the vendor loses the expired one that it still says is available.
+  const credits = [
+    credit({ title: null, expiresAt: null }),
+    credit({ title: ' Weekly\n\u001b reset ', expiresAt: now + 7200 }),
+    credit({ status: 'redeemed', expiresAt: now + 3600 }),
+    credit({ expiresAt: now - 1 }),
+    credit({ expiresAt: now + 3600 }),
+  ]
+  assert.deepEqual(await read({ availableCount: 4, credits }), {
+    available: 3,
+    known: [{ name: 'Full reset', until: iso(now + 3600) }, { name: 'Weekly reset', until: iso(now + 7200) }, { name: 'codexRateLimits' }],
+  })
+  // Only the count is known.
+  assert.deepEqual(await read({ availableCount: 2, credits: null }), { available: 2, known: [] })
+  assert.deepEqual(await read({ availableCount: 0, credits: [] }), { available: 0, known: [] })
+  // No field, and fields that are not what the schema says.
+  for (const none of [undefined, null, 'nonsense', {}, { availableCount: -1, credits: [] }, { availableCount: '1' }, { availableCount: 1.5 }]) assert.equal(await read(none), undefined, JSON.stringify(none))
+  for (const credits of ['nonsense', {}, 7]) assert.deepEqual(await read({ availableCount: 1, credits }), { available: 1, known: [] })
+  // A credit whose end cannot be read is not named, and the count does not lose it as an expired one.
+  assert.deepEqual(await read({ availableCount: 3, credits: [null, 7, {}, credit({ expiresAt: 'soon' }), credit({ expiresAt: 1e300 }), credit({ title: 5, resetType: '  ', expiresAt: undefined })] }), { available: 3, known: [{ name: 'reset' }] })
+  // A long title is cut to one short line, between characters; of very many credits the 20 that expire first are named.
+  const long = await read({ availableCount: 1, credits: [credit({ title: '🎁'.repeat(100_000) })] })
+  assert.equal(long!.known[0]!.name, `${'🎁'.repeat(79)}…`)
+  const many = await read({ availableCount: 30, credits: Array.from({ length: 30 }, (_, at) => credit({ expiresAt: now + 3600 * (30 - at) })) })
+  assert.deepEqual([many!.available, many!.known.length, many!.known[0]!.until, many!.known[19]!.until], [30, 20, iso(now + 3600), iso(now + 20 * 3600)])
+  // A list longer than the count of the vendor still counts what it names.
+  assert.equal((await read({ availableCount: 0, credits: [credit({})] }))!.available, 1)
 })
 
 test('quota: signed out, an error answer, and what cannot be read', BOUND, async (t) => {

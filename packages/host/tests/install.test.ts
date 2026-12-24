@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -29,7 +29,9 @@ function machine(t: TestContext, { node = true, at = '' } = {}) {
   const origin = join(dir, 'origin')
   const bin = join(dir, 'bin')
   const calls = join(dir, 'calls.log')
-  for (const path of [user, origin, bin]) mkdirSync(path)
+  // An update removes old trials from the temporary directory, so each test has its own.
+  const tmp = join(dir, 'tmp')
+  for (const path of [user, origin, bin, tmp]) mkdirSync(path)
   git(origin, 'init', '--quiet', '--initial-branch=main')
   const first = commit(origin)
   writeFileSync(join(user, '.gitconfig'), `[url "file://${origin}"]\n\tinsteadOf = https://github.com/tsuuanmi/System.git\n`)
@@ -52,6 +54,7 @@ function machine(t: TestContext, { node = true, at = '' } = {}) {
   const src = resolve(import.meta.dirname, '..', 'src')
   const env: Record<string, string> = {
     HOME: user,
+    TMPDIR: tmp,
     PATH: `${bin}:${fixtures}:/usr/bin:/bin`,
     FAKE_SOCKET_MODULE: resolve(src, '..', '..', 'api', 'src', 'socket.ts'),
     FAKE_HOST_SRC: src,
@@ -128,8 +131,13 @@ test('one command installs a serving Host; run again it downloads, updates and r
   const m = machine(t)
   // Says so if the unit file is there at the moment linger is asked for.
   m.standIn('loginctl', `case "$*" in *show-user*) echo yes ;; *enable-linger*) [ ! -e '${unitFile(m)}' ] || echo 'unit before linger' >&2 ;; esac`)
-  const run = await install(m)
+  // The directory of the units is there and open to the group, and so would be what the script makes.
+  const units = join(m.user, '.config', 'systemd', 'user')
+  mkdirSync(units, { recursive: true })
+  chmodSync(units, 0o775)
+  const run = await install(m, [], `umask 002\n${script}`)
   assert.equal(run.status, 0, run.stderr)
+  for (const path of [units, unitFile(m)]) assert.equal(statSync(path).mode & 0o022, 0, `${path} is not writable by the group`)
   assert.doesNotMatch(run.stderr, /unit before linger/)
   assert.equal(current(m), `releases/${m.first}`)
   const unit = readFileSync(unitFile(m), 'utf8')
@@ -200,7 +208,7 @@ test('a run after one that ended between the release and the unit finishes witho
   const served = await install(m)
   assert.equal(served.status, 1, served.stderr)
   assert.match(served.stderr, /has served before[^]*bin\/system unit > /)
-  for (const command of [/mkdir -p .*\.config\/systemd\/user\n/, /systemctl --user daemon-reload\n/, /systemctl --user enable --now system-host\n/, /#install-the-host/, moved]) assert.match(served.stderr, command)
+  for (const command of [/mkdir -p .*\.config\/systemd\/user\n/, /chmod go-w .*\.config\/systemd\/user .*system-host\.service\n/, /systemctl --user daemon-reload\n/, /systemctl --user enable --now system-host\n/, /#install-the-host/, moved]) assert.match(served.stderr, command)
   assert.equal(existsSync(unitFile(m)), false)
   assert.doesNotMatch(m.called().slice(before), starts)
 

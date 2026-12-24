@@ -64,6 +64,17 @@
   config:
     schedules: []
 
+# Off: a finding is carried through its check, change, review and repairs only once the operator sets `on: true` (ADR-0003).
+- id: evolution
+  name: '@system/evolution'
+  config:
+    on: false
+
 # No machine listed, no machine: a session on another device submits Works only under a name of this list.
 - id: machines
   name: '@system/host/machines'
+
+# The dashboard, a process beside the Host. Without `port`, `allow` and `serve` it starts nothing.
+- id: ui
+  name: '@system/ui/row'
+  config: {}

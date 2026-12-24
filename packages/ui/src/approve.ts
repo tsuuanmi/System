@@ -15,6 +15,10 @@ const BASE = 'dev'
 const CHECK = 'check'
 /** The longest request, without the end of its line. */
 const LINE = 1024
+/** How often the pull request is read after the merge call, until one read answers. */
+const READS = 3
+/** The milliseconds between two of those reads. */
+const PAUSE = 1000
 /** The most a program may print. */
 const OUTPUT = 4 * 1024 * 1024
 /** What `gh` says when GitHub refused a merge. A failure that says none of this can have reached GitHub and still go through. */
@@ -56,10 +60,19 @@ function end(group: number): void {
 
 interface Ran { status: number | null; out: string; err: string }
 
+/** A program that did not start: nothing of what it was to do was done. */
+class NotStarted extends Error {}
+
 /** Run one program. It has ended, and its group has been killed, when this settles. */
 function run(step: string, file: string, args: string[], { cwd, input, seconds }: { cwd: string; input?: string; seconds: number }): Promise<Ran> {
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, { cwd, detached: true, stdio: 'pipe', env: { ...process.env, GH_PROMPT_DISABLED: '1' } })
+    const unstarted = (error: Error) => new NotStarted(`${step} could not start: ${error.message}`)
+    // With no file descriptor to spare the child has no pipes and never closes: its error is all there is.
+    if (!child.stdout) {
+      child.on('error', error => reject(unstarted(error)))
+      return
+    }
     const group = child.pid
     const out: Buffer[] = []
     const err: Buffer[] = []
@@ -85,7 +98,7 @@ function run(step: string, file: string, args: string[], { cwd, input, seconds }
     // A program that exits before it reads closes the pipe: its exit status is the answer.
     child.stdin.on('error', () => {})
     child.stdin.end(input)
-    child.on('error', error => { stopped = new Error(`${step} could not start: ${error.message}`) })
+    child.on('error', error => { stopped = unstarted(error) })
     child.on('exit', () => {
       if (group) end(group)
       drain = setTimeout(close, 1000)
@@ -223,9 +236,10 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
     if (pull.state !== 'MERGED') return undefined
     progress.merged = true
     const sent = readied ? 'only `gh pr ready` was sent' : 'nothing was sent'
-    return pull.headRefOid === head
-      ? { ok: true, number, head, url: pull.url, merged: true, reason: `it was merged already; ${sent}. Look on the pull request for the comment that records the approval` }
-      : no(`it was merged already, at the head ${pull.headRefOid}, not ${head}; ${sent}`, { merged: true })
+    const elsewhere = pull.baseRefName === BASE ? '' : `, into ${pull.baseRefName}, not ${BASE}`
+    if (pull.headRefOid !== head) return no(`it was merged already${elsewhere}, at the head ${pull.headRefOid}, not ${head}; ${sent}`, { merged: true })
+    if (elsewhere) return no(`it was merged already${elsewhere}; ${sent}`, { merged: true })
+    return { ok: true, number, head, url: pull.url, merged: true, reason: `it was merged already; ${sent}. Look on the pull request for the comment that records the approval` }
   }
   const wrong = (pull: Pull): string | undefined => {
     if (pull.state !== 'OPEN') return 'the pull request is closed'
@@ -278,6 +292,7 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
       try {
         await gh('gh pr ready', ['pr', 'ready', ...of])
       } catch (error) {
+        readied = !(error instanceof NotStarted)
         // The reply may be lost after the change was made. A read that fails leaves the first failure.
         const after = await view().catch(() => undefined)
         if (!after || after.isDraft) throw error
@@ -328,15 +343,26 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
     try {
       await gh('gh pr merge', ['pr', 'merge', ...of, '--squash', '--match-head-commit', head])
     } catch (error) {
+      // Nothing was sent, so this is a step before the merge that failed.
+      if (error instanceof NotStarted) return await stopped(error.message)
       failure = (error as Error).message
     }
-    let after: Pull | undefined
-    try {
-      after = await view()
-    } catch (error) {
-      if (failure) return no(`${failure}; and whether it was merged cannot be read: ${(error as Error).message}`, { merged: 'unknown' })
+    let after: Pull
+    for (let reads = 1; ; reads++) {
+      try {
+        after = await view()
+        break
+      } catch (error) {
+        if (reads < READS) {
+          await new Promise(resolve => setTimeout(resolve, PAUSE))
+          continue
+        }
+        const unread = (error as Error).message
+        const what = failure ? `${failure}; and whether it was merged cannot be read` : 'the merge was sent and could not be read back'
+        return no(`${what}, so no comment records the approval: ${unread}; look at ${first.url}`, { merged: 'unknown' })
+      }
     }
-    if (after && (after.state !== 'MERGED' || after.headRefOid !== head)) {
+    if (after.state !== 'MERGED' || after.headRefOid !== head) {
       // What GitHub did not clearly refuse can still go through.
       const merged = after.state === 'MERGED' || (after.state === 'OPEN' && !(failure && REFUSED.test(failure)) ? 'unknown' : false)
       const pending = merged === 'unknown' ? '; it is still open, and may still be merged' : ''
@@ -344,7 +370,7 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
       return no(`${failure ?? 'gh pr merge ended without a failure'}; GitHub, read after it, does not say that this head was merged${moved}${pending}`, { merged })
     }
     progress.merged = true
-    const elsewhere = after && after.baseRefName !== BASE ? `it was merged into ${after.baseRefName}, not ${BASE}` : undefined
+    const elsewhere = after.baseRefName !== BASE ? `it was merged into ${after.baseRefName}, not ${BASE}` : undefined
 
     const at = new Date()
     const body = `**Dashboard (approve command)**\n\nApproved on the dashboard at ${at.toISOString().slice(0, 19).replace('T', ' ')} UTC for head \`${head}\`.\n`

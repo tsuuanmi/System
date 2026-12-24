@@ -1,0 +1,19 @@
+{
+  "name": "@system/evolution",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/dsh-storage-domain": "catalog:",
+    "@system/api": "workspace:*",
+    "@system/artifacts": "workspace:*",
+    "@system/gate": "workspace:*",
+    "@system/git": "workspace:*",
+    "@system/work": "workspace:*",
+    "zod": "catalog:"
+  }
+}

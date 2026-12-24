@@ -26,7 +26,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis, its quotations and a last citation note; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `sort`: research results in the Task merged into findings, with no repository; `engineering`: the limits of a running system, measured, explained and judged. |
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
 | `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
-| `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, or none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), whose login is then a file and in no environment. What that sandbox hides, that a command still sees every process and its environment, and that it was not yet run on a Mac with a real login, is said there. |
+| `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, adds rules to it for a [contained Check](../verification/README.md#the-containment-on-macos), or takes none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), whose login is then a file and in no environment. What that sandbox hides, that a command still sees every process and its environment, and that it was not yet run on a Mac with a real login, is said there. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
 | `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares (the step, the Project's Memory, the Task, earlier texts and evidence), exported as `@system/work/step-text`. It imports nothing at run time. |
 
@@ -46,7 +46,7 @@ The operator sets them in `cordis.patch.yml` in the Host home:
         check:
           name: check
           run: corepack pnpm install --frozen-lockfile && node --run check
-          timeoutSeconds: 600   # the default
+          timeoutSeconds: 600   # the default; at most 2147463
         name: System        # optional: the Project's name
 ```
 
@@ -160,7 +160,7 @@ report no criteria. Records pinned before Task declarations remain readable by
 `work.list` and `work.show`; they need not run. A row of `work.list` names the Work's
 Workflow and, when it has one, its Project, and the title of its Task, read from the
 Task Artifact; for a record pinned before Task declarations that is the first line of
-its text.
+its text. The row of a `review` Work also names the pull request it was admitted to read, from the record alone.
 
 `ctx.work.wait` returns only ID, status and optional reason, listening for the
 controller's existing terminal append rather than polling the store. Its listeners
@@ -349,17 +349,22 @@ sections, each left out with its heading when it has nothing in it:
 | Check | One line: its name, Verdict, commit and minutes |
 | Details | Folded, each under a line that says what is inside: the other fields of the Task, the Worker's evidence for each criterion, and the record of the Work |
 
+The sections are headings of level 2. Each field of the Task shown under What changes or Details, and
+`Worker's summary`, is a heading of level 3, a field by its name with a capital first letter (`### Goal`).
 Where more than one Attempt says something, its step and ID stand beside it. The fields
 of the Task follow the Workflow's declared order, with paragraphs and list bullets
 preserved. The Task must be fit to publish. A field is posted as submitted; one that could
 reach past its place when rendered (a fence left open, an HTML tag or comment outside
-code, or a form where the Host cannot tell) is posted in a fenced block. A requirement
-stands on one line of its cell with its pipes escaped, in a code span where a field would
-be fenced. Worker statements are fenced as inert text, with a fence
+code, or a form where the Host cannot tell) is posted in a fenced block. So is one that holds a heading of its own, which would
+look like a section or a field of the body: a line of `#`, also in a list item or a quote, or a text underlined with
+`=` or `-`. A `#` line inside a fence of the field is code and changes nothing; a rule right under a list item or a
+quote counts as an underline, because the Host does not parse Markdown. A requirement
+stands on one line of its cell with its pipes escaped, in a code span where it could reach past its cell;
+a `#` there makes no heading. Worker statements are fenced as inert text, with a fence
 longer than any backtick run in the statement: markup, mentions and issue
 references cannot act on GitHub. GitHub wraps no code block, so their lines are broken at spaces to at
 most 100 characters; a longer word stays whole. Only their paths are mapped from Attempt and
-repository directories to repository paths; other absolute paths are redacted.
+repository directories to repository paths; [other absolute paths](#paths-in-published-text) are redacted.
 Before the Host opens a pull request or posts a repair comment it asks the git host
 how the text renders (`gh api markdown`, as for a review below), only when it is about to
 post: a pull request or a comment already there asks nothing. If the rendering holds a
@@ -397,6 +402,25 @@ Verdict. An investigate or engineering Work pins the tree in `source` in its adm
 and shows it in `work show`. It receives the workspace's Project Memory, integrates
 nothing and publishes nothing. A replay is admitted as for other text Workflows.
 A failed step ends the Work with its reason, except the first failure of a `citations.quote` step ([Routing](#routing)).
+
+### Paths in published text
+
+In a Worker's statement, a review and the title of a pull request, an absolute path that is not in the repository
+becomes `[path outside repository]` when its first slash stands at the start of a line or after:
+
+- a space, a quote, a backtick, `(`, `[`, `{`, `=`, `:`, `,`, `;`, `|`, `&`, an opening typographic quote or a dash (`–`, `—`);
+- an opening HTML tag, when the closing tag of the same name comes before any other tag;
+- marks of bold, italic or struck text (`*`, `_`, `~~`), unless they begin a glob or follow a letter, a digit or one of ``. ~ - ) ] } \ /``; the marks and the punctuation at the end of the word stay.
+
+After any other character, such as a letter, `.`, `~`, `-`, `)`, `]`, `}`, `<` or `>`, what follows stays, as in
+`src/a.ts`, `~/x`, `packages/{work,host}/src` and `2>/dev/null`. So do a tag such as `</details>`, an address with `//` up to a path
+after `=` or `:` in it (so `file:///srv/x` stays) and a brace that starts empty as in `packages/work{,/tests}`.
+
+A glob stays anywhere when its first name shows it, as in `**/*.ts`, `**/dir/**`, `*/src/**` and `src/**/x/**`. One that begins with `*/` or `**/`, such as `**/tests/a.ts`, stays only right after
+backticks that have the start of a line, white space, `(` or `[` before them; any other, such as a second one in a code span or one in a fenced block, is replaced as a path. Whether those backticks open or close a code span is not read.
+
+A path under the home or the temporary directory is replaced also after most of these characters. Only that last
+rule holds for the comment of a [research Work](#investigate-and-research) on its round's pull request.
 
 ### Slots, ownership and restart
 
@@ -620,17 +644,17 @@ The two proposals can run at once, and `synthesis` follows them.
 Research has two kinds: `research` asks sources outside the project, and
 `investigate` asks the project's own sources at a pinned commit.
 
-[`investigate.yml`](workflows/investigate.yml), version 3, runs one `report` step with
+[`investigate.yml`](workflows/investigate.yml), version 4, runs one `report` step with
 capability `investigate.report`, `produces: text` and `repository: read`. Its Task
 requires `title` (line), `goal`, `decides` and `evidence` (text), with optional
 `context` (text) and `constraints` (list). It answers from files opened in its checkout,
-citing repository paths and lines with verbatim passages. It opens with what supports
-`decides`, follows with an `Evidence:` line (`found`, `partly found` or `not found`),
-and closes with `Findings`: proposals tied to passages, or that no change is suggested.
+citing repository paths and lines with verbatim passages. It is asked for the
+[opening](#the-opening-of-a-result) below, and closes with `Findings`: proposals tied to
+passages, or that no change is suggested.
 It says what it did not find, answers nothing from memory and changes nothing that lasts.
 No citation Verifier checks its file quotations.
 
-[`research.yml`](workflows/research.yml), version 10, declares the same Task and an
+[`research.yml`](workflows/research.yml), version 11, declares the same Task and an
 optional `round`. Its pool `reports` (at least two reports, preferably of different providers) has two steps
 for each lane, and three steps follow:
 
@@ -669,7 +693,8 @@ sources unchecked and adds no claim that no report sources. It never writes the 
 or a `Source:` line: `quotations` replaces each label by the passage as its report wrote it and its
 address, leaves out what rests on no found passage, a quotation the synthesis wrote itself included, and says so in its place
 ([which lines go](../verification/README.md#citation-workers)), and fails a synthesis that keeps no passage while the
-checks found some, which asks the synthesis [once more](#routing). Synthesis opens with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
+checks found some, which asks the synthesis [once more](#routing). The instructions do not tell it that
+two reports citing one page rest on one source. Synthesis is asked for the [opening](#the-opening-of-a-result) below, and ends with `Findings`.
 The last step looks at every page again. A passage that is then absent, or whose page does not open, was found
 earlier in the Work: the block names it, or the address, for the reader, and the Work succeeds. The result is the text with
 that block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
@@ -708,6 +733,20 @@ Memory `[line of the Memory]`; other words that begin with a slash stay. The com
 runs first, and a result too long for a comment follows a note placed before it that names the result Artifact, and is cut at a line end. A pull request that is not open gives `failed` ("the round's pull request is not open"); `work.show` shows the
 outcome and `work.publish` tries a failed one again. A failed Work posts nothing, and the Work is in none of the
 pull-request figures of `work.report`.
+
+#### The opening of a result
+
+`research` from version 11 and `investigate` from version 4 ask for the same opening:
+
+1. The first line: `Decision: change needed`, `Decision: no change needed` or `Decision: cannot tell`. It says whether
+   what `decides` names has to change, or that what was found does not tell. The three are equally good answers.
+2. What supports that, in at most three sentences.
+3. One line, `Evidence: <n> of <m> found`, which counts the points that `evidence` asks for. Where some were not found,
+   `; missing: ` and the name of each follow, with `;` between two.
+
+The first and the last have an empty line after them and no emphasis. A result that does not follow the form does not
+fail the Work. A Work keeps the instructions of the version it was admitted with. For `research`, the Host reads the
+lines as [fields](../api/README.md#a-research-result); the opening of an `investigate` is read by no program.
 
 ### `engineering`
 
@@ -785,10 +824,10 @@ its reason names each Worker, a writer as `(wrote the change under review)`.
 comment on the pull request, as `publish` does: first
 `Reviewer: <Worker>, model <model>; review Work <id>; head <sha>`, then the text as
 the Worker wrote it, its paths mapped as in a pull request body (a path under the
-Attempt's working directory becomes the path in the repository, any other absolute
-path becomes `[path outside repository]`, and so does a path under the home or the
+Attempt's working directory becomes the path in the repository, and
+[any other absolute path](#paths-in-published-text) becomes `[path outside repository]`, as does a path under the home or the
 temporary directory wherever it stands; a line of the Memory quoted verbatim becomes
-`[line of the Memory]`, a paraphrase is not caught), with each mention of a user outside a code block put in a code
+`[line of the Memory]`, a paraphrase is not caught; `ctx.work.redaction` gives this mapping of a Work to another row), with each mention of a user outside a code block put in a code
 span, so it notifies nobody. That rewriting is exact only for the usual case, so
 before posting the Host asks the git host to render the comment (`gh api markdown`,
 mode `gfm`, the repository as context, the text as JSON on standard input). If the
@@ -959,12 +998,14 @@ an unnamed rest after `quota`: an Account that rests after an overloaded answer 
 ### Quota readings
 
 The Host keeps every reading routing learns, from the result of an Attempt and from asking an Account, in the storage
-domain `system_quota`: the Account's ref, `observedAt`, the windows with their resets, and the Attempt that gave it
+domain `system_quota`: the Account's ref, `observedAt`, the windows with their reset times, the free limit resets
+(`resets`) when the reading has them, and the Attempt that gave it
 when one did. It keeps also one that changes nothing of what routing knows. A
 reading is stored once, by ref and `observedAt`, and kept for 90 days from `observedAt`. Older ones are dropped at the
 first reading kept after the Host starts, and after that at the first one kept a day or more after the last drop, so
 one can stay past the 90 days until then. A field of a stored reading that this release does not know is ignored and
-does not stop the domain from opening. No Attempt waits for this, and a reading that cannot be kept, or a domain that cannot be opened, is
+does not stop the domain from opening; a reading without `resets` is read as one that says nothing of them. A
+release that keeps readings and does not know `resets` ignores it in the same way. No Attempt waits for this, and a reading that cannot be kept, or a domain that cannot be opened, is
 said on the Host's stderr and fails nothing. The Work record holds no reading, so a release without the domain opens
 the same home and leaves the domain alone. Routing does not read the kept readings.
 [The report](../../docs/operations/work-and-clients.md#read-the-report) says what they tell of each week.

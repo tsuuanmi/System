@@ -54,6 +54,32 @@ test('equal text of one kind is one Artifact with an occurrence per producer; an
   assert.equal(artifacts.get(first.id)!.createdAt, first.createdAt, 'a later occurrence does not change when the Artifact was created')
 })
 
+test('first puts of one text at once keep every producer, also after one that fails, and hold up no other text', async () => {
+  const { saveFile } = ctx.attachments
+  const texts = ['at once', 'at once', 'at once', 'beside it']
+  const allSaved = Promise.withResolvers<void>()
+  let saves = 0
+  // Every put has stored its bytes before the first one looks for its record; they go on in the order they were asked for.
+  ctx.attachments.saveFile = async (input) => {
+    const myTurn = allSaved.promise.then(() => {})
+    const ref = await saveFile.call(ctx.attachments, input)
+    if (++saves === texts.length) allSaved.resolve()
+    await myTurn
+    return ref
+  }
+  const written: string[] = []
+  const stop = ctx.on('domain/changed', ({ domain, key }) => { if (domain === 'system_artifacts') written.push(key) })
+  // The storage cannot write a bigint, so the first put fails in its turn.
+  const works = [1n as unknown as string, 'w-1', 'w-2', 'w-3']
+  const [failed, first, second, beside] = await Promise.allSettled(texts.map((text, index) => artifacts.putText({ kind: 'worker-log', text, work: works[index]! })))
+    .finally(() => { ctx.attachments.saveFile = saveFile; stop() })
+  assert.equal(failed!.status, 'rejected')
+  assert.ok(first!.status === 'fulfilled' && second!.status === 'fulfilled' && beside!.status === 'fulfilled')
+  assert.deepEqual(artifacts.get(first!.value.id)!.occurrences.map(({ work }) => work), ['w-1', 'w-2'])
+  assert.equal(second!.value.createdAt, first!.value.createdAt)
+  assert.deepEqual(written, [beside!.value.id, first!.value.id, second!.value.id], 'another text does not wait for the puts of this one')
+})
+
 test('a long Artifact is read in parts that never cut a character, each naming the offset of the next', async () => {
   const text = 'aé€😀'.repeat(50) + 'end'
   const stored = await artifacts.putText({ kind: 'worker-log', text })
@@ -101,15 +127,20 @@ test('a removed Artifact keeps its record and says why it cannot be read, its by
   const shared = await artifacts.putText({ kind: 'worker-log', text: 'shared text', work: 'w-1' })
   const twin = await artifacts.putText({ kind: 'worker-output', text: 'shared text', work: 'w-1' })
   const full = files()
-  // A put that starts beside the removal keeps its bytes, whichever comes first.
+  // A put asked for together with the removal keeps its bytes.
   const [gone, beside] = await Promise.all([remove(log, shared, { ...log, id: 'sha256:unknown' }), artifacts.putText({ kind: 'worker-prompt', text: 'raw log' })])
   assert.deepEqual(gone, { removed: [log.id, shared.id], failed: new Map() })
   assert.equal((await artifacts.readText(beside.id))?.text, 'raw log')
   assert.deepEqual((await remove(beside)).removed, [beside.id])
-  const old = await artifacts.putText({ kind: 'worker-log', text: 'met halfway' })
-  const [halfway] = await Promise.all([artifacts.putText({ kind: 'worker-output', text: 'met halfway' }), remove(old)])
-  assert.equal((await artifacts.readText(halfway.id))?.text, 'met halfway')
-  await remove(halfway)
+  // One that starts while texts are being deleted waits for the end. The many texts before its own give it time to store its bytes too early.
+  const many = await Promise.all(Array.from({ length: 20 }, (_, index) => artifacts.putText({ kind: 'worker-log', text: `text ${index}` })))
+  const { fileHostPath } = ctx.attachments
+  let during: Promise<ArtifactRecord> | undefined
+  ctx.attachments.fileHostPath = (ref) => { during ??= artifacts.putText({ kind: 'worker-output', text: 'text 19' }); return fileHostPath.call(ctx.attachments, ref) }
+  assert.equal((await remove(...many).finally(() => { ctx.attachments.fileHostPath = fileHostPath })).removed.length, 20)
+  const late = await during!
+  assert.equal((await artifacts.readText(late.id))?.text, 'text 19')
+  await remove(late)
   assert.equal(files(), full - (full - before) / 2, 'both files of the one text that nothing holds any more are gone')
   assert.deepEqual(artifacts.get(log.id), log)
   assert.equal((await artifacts.readText(twin.id))?.text, 'shared text')
@@ -144,7 +175,7 @@ test('a removal that fails is named again and ended by the next one, and an Arti
   await saved.promise
   ctx.attachments.saveFile = saveFile
   const removal = remove(again)
-  setTimeout(record.resolve, 50)
+  record.resolve()
   await putting
   assert.deepEqual((await removal).removed, [])
   assert.equal((await artifacts.readText(again.id))?.text, 'again')

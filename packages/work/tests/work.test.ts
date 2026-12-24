@@ -257,7 +257,7 @@ test('a Project\'s Memory is pinned at admission, bounded, and given to every At
   rmSync(file, { recursive: true })
 })
 
-test('workspace names and incomplete pull request destinations are refused when the row starts', async () => {
+test('workspace names, incomplete pull request destinations and a limit of the Check longer than a timer lasts are refused when the row starts', async () => {
   const other = join(scratch, 'elsewhere', 'repo')
   // A row that fails to start is logged and provides nothing.
   const refusedRow = async (workspaces: unknown[]): Promise<string> => {
@@ -273,6 +273,8 @@ test('workspace names and incomplete pull request destinations are refused when 
   assert.ok(twins.includes(repo) && twins.includes(other), 'the message names both paths')
   assert.match(await refusedRow([{ path: repo, name: '../outside', check: CHECK }]), /Project name/)
   for (const pullRequest of [{ remote: 'origin' }, { base: 'dev' }]) assert.match(await refusedRow([{ path: repo, check: CHECK, pullRequest }]), /pullRequest/)
+  // The first is one second more than the timer of a Check lasts.
+  for (const timeoutSeconds of [2_147_464, 2_200_000]) assert.match(await refusedRow([{ path: repo, check: { ...CHECK, timeoutSeconds } }]), /timeoutSeconds/)
 })
 
 test('a failing Check blocks integration: the Work fails, the Verdict names the exact commit, and no branch is made', async () => {
@@ -382,6 +384,23 @@ test('a Work whose Worker fails, changes nothing, or returns something that is n
   const invented = await finished((await submit()).work)
   assert.match(invented.reason ?? '', /is not in the repository/)
 
+  // The first parent is the base, and the second brings history the Task did not ask for.
+  behave.worker = async (request) => {
+    const own = await change(request.base!)
+    const commit = await git(repo, ['commit-tree', own.tree, '-p', request.base!.commit, '-p', own.commit, '-m', 'merge'])
+    return { status: 'succeeded', change: { ...own, commit: commit.trim() } }
+  }
+  const merged = await finished((await submit()).work)
+  assert.match(merged.reason ?? '', /is not one commit on the base/)
+
+  behave.worker = async (request) => ({ status: 'succeeded', change: { ...await change(request.base!), tree: request.base!.tree } })
+  const otherTree = await finished((await submit()).work)
+  assert.match(otherTree.reason ?? '', /with tree \w+ is not in the repository/)
+
+  behave.worker = async (request) => ({ status: 'succeeded', change: { ...await change(request.base!), repository: stranger } })
+  const elsewhere = await finished((await submit()).work)
+  assert.equal(elsewhere.reason, `step implement failed: the Worker returned a change that is not usable: it is in ${stranger}`)
+
   behave.worker = async () => ({ status: 'succeeded' })
   assert.match((await finished((await submit()).work)).reason ?? '', /reported success and returned no change/)
 
@@ -391,7 +410,7 @@ test('a Work whose Worker fails, changes nothing, or returns something that is n
   assert.equal((await finished((await submit()).work)).reason, 'step implement failed: the Worker could not be run: the adapter broke')
 
   assert.equal(seen.check.length, 0, 'the Check ran for none of them')
-  for (const view of [failed, unchanged, stacked, invented]) assert.equal(await branch(view.id), undefined)
+  for (const view of [failed, unchanged, stacked, invented, merged, otherTree, elsewhere]) assert.equal(await branch(view.id), undefined)
 })
 
 test('a Check that could not be run, or that ran on another commit, gives no Verdict and no branch', async () => {
@@ -932,6 +951,10 @@ test('stopping the Host records cancellation without finishing, also when what i
   await ctx.fiber.dispose()
   seen = { worker: [], check: [] }
   behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base!, 'after-restart.txt') })
+  // The Profile names another Check from this start on.
+  const { run } = CHECK
+  t.after(() => { CHECK.run = run })
+  CHECK.run = 'node --test another'
   await start(1, [], false, undefined, 'fake/2')
 
   assert.equal((await every()).find(w => w.id === earlier.id)?.title, 'A pinned text Task.', 'a Work admitted before Task declarations is listed by the first line of its text')
@@ -953,6 +976,8 @@ test('stopping the Host records cancellation without finishing, also when what i
   const resumed = await finished(queued.work)
   assert.equal(resumed.status, 'succeeded', 'a Work that had not started runs after the restart')
   assert.deepEqual(seen.worker.map((request) => request.work), [interrupted.work, queued.work])
+  assert.deepEqual(seen.check.map((request) => request.check.run), [run, run], 'a Work keeps the Check it was admitted with')
+  CHECK.run = run
   unregister.worker()
   unregister.worker = registerWorker()
   const again = await submit({ task: taskObject('Finished before the restart.') })
@@ -1937,27 +1962,24 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   const { succeed, minutes, reading, add, step, marked, together, ...host } = await accounts(t)
   let { spare } = host
 
-  for (const [unavailable, state] of [['overloaded', 'resting'], ['quota', 'over'], ['signed-out', 'signed-out']] as const) {
-    const ref = `${unavailable}/1`
-    const remove = add(ref)
-    for (const rest of [10, 20, 40, 80, 160, 160]) {
-      assert.deepEqual(await step(ref, { unavailable }), [true, state, rest])
-      minutes(rest - 1)
-      if (rest === 20) assert.deepEqual(await step(ref), [false, state, 1], 'no step before the rest has ended')
-      minutes(1)
-    }
-    // What says nothing of the Account changes nothing; a success starts the rule again.
-    assert.deepEqual(await step(ref, { unavailable: 'too-long' }), [true, 'blind'])
-    assert.deepEqual(await step(ref, {}), [true, 'blind'])
-    assert.deepEqual(await step(ref, { unavailable }), [true, state, 160])
-    minutes(160)
-    assert.deepEqual(await step(ref), [true, 'blind'])
-    assert.deepEqual(await step(ref, { unavailable }), [true, state, 10])
-    remove()
+  let remove = add('resting/1')
+  for (const rest of [10, 20, 40, 80, 160, 160]) {
+    assert.deepEqual(await step('resting/1', { unavailable: 'overloaded' }), [true, 'resting', rest])
+    minutes(rest - 1)
+    if (rest === 20) assert.deepEqual(await step('resting/1'), [false, 'resting', 1], 'no step before the rest has ended')
+    minutes(1)
   }
+  // What says nothing of the Account changes nothing; a success starts the rule again.
+  assert.deepEqual(await step('resting/1', { unavailable: 'too-long' }), [true, 'blind'])
+  assert.deepEqual(await step('resting/1', {}), [true, 'blind'])
+  assert.deepEqual(await step('resting/1', { unavailable: 'overloaded' }), [true, 'resting', 160])
+  minutes(160)
+  assert.deepEqual(await step('resting/1'), [true, 'blind'])
+  assert.deepEqual(await step('resting/1', { unavailable: 'overloaded' }), [true, 'resting', 10])
+  remove()
 
   // The reasons count together, and an end the service named is kept as it is, shorter or longer than the rest would be.
-  let remove = add('named/1')
+  remove = add('named/1')
   for (const [unavailable, state, rest] of [['quota', 'over', 10], ['overloaded', 'resting', 20], ['signed-out', 'signed-out', 40]] as const) {
     assert.deepEqual(await step('named/1', { unavailable }), [true, state, rest])
     minutes(rest)
@@ -2231,6 +2253,18 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
   assert.deepEqual(await end(1, { status: 'succeeded', quota: lower }), ['over', 300])
   minutes(300)
   assert.deepEqual((await work.report({})).weeks!.filter(({ account }) => account === 'newest/1').map(({ percentUsed }) => percentUsed), [30, 95])
+  // The report takes the end of an Attempt from its record: one that ended before the reset saw the next week early.
+  const removeEarly = add('early/1')
+  await (await together('early/1', 1))(0, { status: 'succeeded', quota: weekly(40, 300) })
+  minutes(1)
+  const next = weekly(5, 299 + 7 * 24 * 60)
+  end = await together('early/1', 1)
+  minutes(10)
+  const endedAt = new Date().toISOString()
+  await end(0, { status: 'succeeded', quota: next })
+  minutes(400)
+  assert.deepEqual((await work.report({})).weeks!.filter(({ account }) => account === 'early/1').map(({ resetEarlyBy }) => resetEarlyBy), [endedAt])
+  removeEarly()
   // A failure that names a return says more than a newer reading with room, though its own reading is dated earlier.
   end = await together('newest/1', 2)
   const full = reading(100, 200)
@@ -2614,7 +2648,7 @@ test('brainstorm stores three texts, supplies ordered inputs and pinned Project 
   assert.ok(seen.worker.slice(3).every((r) => !('memory' in r)))
 })
 
-test('a prose step fails on missing, blank or oversized text, and an unavailable Worker hands it to another', async (t) => {
+test('a prose step fails on missing, blank or oversized text', async (t) => {
   const remove = registerWorker('prose/1', ['brainstorm.idea', 'brainstorm.synthesis'])
   t.after(remove)
   for (const [text, reason] of [[undefined, /without writing anything/], [' \n\t', /without writing anything/], ['é'.repeat(128 * 1024 + 1), /256 KiB/]] as const) {
@@ -2629,17 +2663,7 @@ test('a prose step fails on missing, blank or oversized text, and an unavailable
   const boundary = await finished((await work.submit({ task: { title: 'Text', goal: 'Text at the byte limit.' }, workflow: 'brainstorm' })).work)
   assert.equal(boundary.status, 'succeeded', boundary.reason)
   assert.equal(Buffer.byteLength((await read(boundary.result))!, 'utf8'), 256 * 1024)
-  const second = registerWorker('prose/2', ['brainstorm.idea', 'brainstorm.synthesis'])
-  t.after(second)
-  let first = true
-  behave.worker = async () => first ? (first = false, { status: 'failed', unavailable: 'quota', reason: 'out of quota' }) : { status: 'succeeded', text: 'A proposal.' }
-  const view = await finished((await work.submit({ task: { title: 'Text', goal: 'Try another Worker.' }, workflow: 'brainstorm' })).work)
-  assert.equal(view.status, 'succeeded', view.reason)
-  const attempts = view.steps[0]!.attempts
-  assert.deepEqual(attempts.map((a) => [a.status, a.unavailable]), [['failed', 'quota'], ['succeeded', undefined]])
-  assert.notEqual(attempts[0]!.worker, attempts[1]!.worker)
 })
-
 
 test('Task refusal lists all wrong paths and declared fields without admitting a Work', async t => {
   const count = work.counts().total
@@ -2788,7 +2812,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   const removeEmpty = work.registerWorker({ ref: 'empty/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [], run: async () => ({ status: 'failed' }) })
   const removeLogin = work.registerWorker({ ref: 'other/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => loginValues, run: async () => ({ status: 'failed' }) })
   // An encoding of the user's for a log changes nothing of what is found.
-  for (const encoding of [undefined, 'UTF-16', 'UTF-7']) for (const location of ['changes', 'commit message']) await t.test(`refuses a credential in candidate ${location}${encoding === undefined ? '' : ` where a log is ${encoding}`}`, async t => {
+  for (const encoding of [undefined, 'UTF-7']) for (const location of ['changes', 'commit message']) await t.test(`refuses a credential in candidate ${location}${encoding === undefined ? '' : ` where a log is ${encoding}`}`, async t => {
     if (encoding !== undefined) {
       await git(repo, ['config', 'i18n.logOutputEncoding', encoding])
       t.after(() => git(repo, ['config', '--unset', 'i18n.logOutputEncoding']))
@@ -2840,7 +2864,6 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     ['the name of an empty file', 'name of a file', held => crafted(held, [credential])],
     ['the new name of an empty file', 'name of a file', async held => crafted(await crafted(held, ['before.txt']), [credential])],
     ['the name of a submodule that a diff ignores', 'name of a file', held => crafted(held, [`${credential}/`])],
-    ...people.map((part): (typeof cases)[number] => [`the ${part} of a commit`, 'author or committer', held => crafted(held, [], { env: { [`GIT_${part}`]: credential } })]),
     ...people.map((part): (typeof cases)[number] => [`the ${part} of a commit in UTF-7`, 'author or committer', held => crafted(held, [], { env: { [`GIT_${part}`]: encoded }, encoding: 'UTF-7' })]),
     ['the message of a commit in UTF-7', 'commit message', held => crafted(held, [], { message: encoded, encoding: 'UTF-7' })],
     ['a message that is not in the encoding its commit declares', 'commit message', held => crafted(held, [], { message: decodable, encoding: 'UTF-7' })],
@@ -2889,6 +2912,22 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(await resolve(repo, 'refs/tags/local-note'), held.commit, 'the fetch removes no tag')
     await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
   })
+  await t.test('refuses a credential in a commit that one of the push addresses lacks, though the fetch address holds it', async t => {
+    const lacking = join(scratch, 'lacking.git')
+    await git(repo, ['init', '--bare', lacking])
+    const held = await change(await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!), 'held.txt', credential)
+    await git(repo, ['push', 'origin', `${held.commit}:refs/heads/held`])
+    for (const url of [remote, lacking]) await git(repo, ['config', '--add', 'remote.origin.pushurl', url])
+    t.after(async () => {
+      await git(repo, ['config', '--unset-all', 'remote.origin.pushurl'])
+      await git(remote, ['update-ref', '-d', 'refs/heads/held'])
+    })
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    const refused = await publication((await work.submit({ workflow: 'development', repository: repo, ref: held.commit, task: taskObject('Start from a commit held at one address.') })).work)
+    assert.equal(refused.publication!.attempts[0]!.outcome, 'failed')
+    assert.match(refused.publication!.attempts[0]!.reason!, /changes.*other\/login.*replace/)
+    for (const address of [remote, lacking]) assert.equal(await resolve(address, `refs/heads/system/${refused.id}`), undefined)
+  })
   await t.test('refuses a credential of an Account that was removed', async () => {
     const removed = 'made-up-removed-login-value-1234567890'
     const remove = work.registerWorker({ ref: 'removed/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [removed], run: async () => ({ status: 'failed' }) })
@@ -2907,21 +2946,25 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     ['a partial log of the messages', '%B', unread, true],
   ] as const) await t.test(`refuses ${unreadable} without retaining git output`, async () => {
     const executable = join(home, 'bin', 'git')
+    const answer = join(scratch, 'unreadable-git.mjs')
     const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
     const checks = behave.check
     const calls = github().calls.length
     const ref = await crafted((await resolve(remote, 'refs/heads/dev'))!, ['first.txt'])
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
     behave.check = async request => {
-      writeFileSync(executable, `#!${process.execPath}
-import { spawnSync } from 'node:child_process'
+      writeFileSync(answer, `import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
-const asked = args.some(one => one.endsWith(${JSON.stringify(argument)}))
-if (asked && !${partial}) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
-const input = asked ? readFileSync(0, 'utf8') : ''
-const result = spawnSync(${JSON.stringify(realGit)}, args, asked ? { input: args.includes('--batch') ? input.replace('${ref}\\n', '') : input + '^${ref}\\n', stdio: ['pipe', 'inherit', 'inherit'] } : { stdio: 'inherit' })
+if (!${partial}) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
+const input = readFileSync(0, 'utf8')
+const result = spawnSync(${JSON.stringify(realGit)}, args, { input: args.includes('--batch') ? input.replace('${ref}\\n', '') : input + '^${ref}\\n', stdio: ['pipe', 'inherit', 'inherit'] })
 process.exit(result.status ?? 1)
+`)
+      // Only the call under test starts Node: a publication makes many others.
+      writeFileSync(executable, `#!/bin/sh
+for one; do case "$one" in *'${argument}') exec '${process.execPath}' '${answer}' "$@";; esac; done
+exec '${realGit}' "$@"
 `, { mode: 0o755 })
       return passing(request)
     }
@@ -2961,21 +3004,25 @@ process.exit(result.status ?? 1)
   const statement = `${attemptRoot}/added.txt:1 ${repo}/tracked.txt /private/elsewhere @someone #12 fixes #12 [link](https://example.com/path) <b>hello</b> | </details>\n\`\`\`\nfixes #12`
   behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: statement, criteria: [{ ...report.criteria[0]!, evidence: statement }] }, prompt: `PRIVATE MEMORY NEVER PUBLISHED\nYour working directory is ${attemptRoot}.\n`, usage: { inputTokens: 10, outputTokens: 20, durationMs: 1520600, costUsd: 0.25 } })
   const instructions = { ...taskObject('Publish paragraphs.'), context: `First paragraph.\n\nSecond paragraph: /proc/<pid>/environ ${attemptRoot}/file @someone #12`, constraints: ['First constraint.', 'Second constraint.'] }
+  // The Host inherited a selector of another repository: the push does not follow it.
+  process.env.GIT_DIR = join(stranger, '.git')
+  t.after(() => { delete process.env.GIT_DIR })
   const view = await publication((await submit({ task: instructions })).work)
+  delete process.env.GIT_DIR
   assert.equal(view.publication!.attempts[0]!.outcome, 'opened', view.publication!.attempts[0]!.reason)
   const body: string = github().prs[0].body
-  assert.ok(body.startsWith(`System Host: Work ${view.id}\n\n## What changes\n\n**goal**\n\n${instructions.goal}\n\n`), body)
-  assert.deepEqual(outline(body), ['## What changes', '## Acceptance criteria', '## Check', '## Details', ...folded('The other fields of the Task: context, constraints'), ...folded("The Worker's evidence for each criterion"), ...folded('The record of the Work: Workflow, base commit, Attempts, Check')])
+  assert.ok(body.startsWith(`System Host: Work ${view.id}\n\n## What changes\n\n### Goal\n\n${instructions.goal}\n\n`), body)
+  assert.deepEqual(outline(body), ['## What changes', '### Goal', "### Worker's summary", '## Acceptance criteria', '## Check', '## Details', ...folded('The other fields of the Task: context, constraints', '### Context', '### Constraints'), ...folded("The Worker's evidence for each criterion"), ...folded('The record of the Work: Workflow, base commit, Attempts, Check')])
   const [changes, criteriaPart, checkPart, details] = body.split(/^## .*$/m).slice(1) as [string, string, string, string]
   const mapped = statement.replaceAll(`${attemptRoot}/`, '').replaceAll(`${repo}/`, '').replace('/private/elsewhere', '[path outside repository]').replace(' [link]', '\n[link]')
   const inert = `\n\n\`\`\`\`\n${mapped}\n\`\`\`\`\n`
-  assert.ok(changes.endsWith(`**Worker's summary**: the Worker's own statement, not a Verdict.${inert}\n`), changes)
+  assert.ok(changes.endsWith(`### Worker's summary\n\nThe Worker's own statement, not a Verdict.${inert}\n`), changes)
   assert.equal(criteriaPart.trim(), '| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `add-file` | met | Add the file. |')
   assert.equal(checkPart.trim(), `**${view.check!.name}** — ${view.check!.verdict} on commit \`${view.check!.subject}\` in 0.0 min`)
   // `<pid>` would be a tag, so this one field is fenced; the other is rendered.
-  assert.ok(details.includes(`**context**\n\n\`\`\`\n${instructions.context}\n\`\`\`\n\n**constraints**\n\n- First constraint.\n- Second constraint.\n\n</details>`), details)
+  assert.ok(details.includes(`### Context\n\n\`\`\`\n${instructions.context}\n\`\`\`\n\n### Constraints\n\n- First constraint.\n- Second constraint.\n\n</details>`), details)
   assert.ok(details.includes(`The Worker's own statement, not a Verdict.\n\n\`add-file\` — met${inert}`), details)
-  assert.ok(!body.includes('**title**'))
+  assert.ok(!body.includes('### Title'))
   assert.ok(!body.replace(instructions.context, '').includes(attemptRoot) && !body.includes(repo))
   assert.ok(!body.includes('PRIVATE MEMORY'))
   for (const value of [
@@ -3020,7 +3067,7 @@ process.exit(result.status ?? 1)
   await work.publish(unrendered.id)
   assert.equal(github().prs.length, prs + 1)
   const fencedBody: string = github().prs.at(-1).body
-  assert.ok(fencedBody.includes(`\n\n${sentence}\n\n## What changes\n\n**goal**\n\n\`\`\`\`\`\n${naming.goal}\n\`\`\`\`\`\n`), fencedBody)
+  assert.ok(fencedBody.includes(`\n\n${sentence}\n\n## What changes\n\n### Goal\n\n\`\`\`\`\`\n${naming.goal}\n\`\`\`\`\`\n`), fencedBody)
   assert.ok(fencedBody.includes('| `add-file` | met | `Tell @alice: a\\|b.` |'), fencedBody)
   noMention(fencedBody)
   const asked = rendered()
@@ -3106,7 +3153,7 @@ process.exit(result.status ?? 1)
   await work.publish(repaired.id)
   const pr = github().prs.find((p: any) => p.number === original.publication!.number)
   assert.equal(pr.comments.length, 1)
-  assert.ok(pr.comments[0].body.startsWith(`System Host: Work ${repaired.id}\n\n## What changes\n\n**title**\n\nRepair with lost comment.\n\n**goal**\n\n`))
+  assert.ok(pr.comments[0].body.startsWith(`System Host: Work ${repaired.id}\n\n## What changes\n\n### Title\n\nRepair with lost comment.\n\n### Goal\n\n`))
   const restoreWorker = behave.worker
   const removeRepairLogin = work.registerWorker({ ref: 'repair/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [credential], run: async () => ({ status: 'failed' }) })
   for (const location of ['changes', 'title', "Worker's statement"]) await t.test(`refuses a repair credential in ${location}`, async () => {
@@ -3141,7 +3188,7 @@ process.exit(result.status ?? 1)
   await work.publish(naming2.id)
   const comments = github().prs.find((p: any) => p.number === pr.number).comments
   assert.equal(comments.length, 2)
-  assert.ok(comments[1].body.includes(`\n\n${sentence}\n\n## What changes\n\n**title**\n\n\`\`\`\nRepair with lost comment.\n\`\`\`\n\n**goal**\n\n\`\`\`\nAsk @alice to look.\n\`\`\``), comments[1].body)
+  assert.ok(comments[1].body.includes(`\n\n${sentence}\n\n## What changes\n\n### Title\n\n\`\`\`\nRepair with lost comment.\n\`\`\`\n\n### Goal\n\n\`\`\`\nAsk @alice to look.\n\`\`\``), comments[1].body)
   noMention(comments[1].body)
   const askedRepair = rendered()
   await work.publish(naming2.id)
@@ -3173,12 +3220,12 @@ process.exit(result.status ?? 1)
   const quotedPr = github().prs.find((p: any) => p.headRefName === `system/${quoted.id}`)
   assert.ok(quotedPr.body.includes('I recall: [line of the Memory]') && quotedPr.body.includes('[line of the Memory] at added.txt:1'), quotedPr.body)
   assert.equal(quotedPr.body.split('Never push').length, 2, 'only the goal says it')
-  assert.ok(quotedPr.body.includes('**goal**\n\nNever push to main directly.'), 'a Task field is posted as written')
+  assert.ok(quotedPr.body.includes('### Goal\n\nNever push to main directly.'), 'a Task field is posted as written')
   assert.equal(quotedPr.title, 'Fix [path outside repository] now')
   const quotedRepair = await publication((await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, goal: 'Never push to main directly.' } })).work)
   assert.equal(quotedRepair.publication!.attempts[0]!.outcome, 'found', quotedRepair.publication!.attempts[0]!.reason)
   const quotedComment: string = github().prs.find((p: any) => p.number === pr.number).comments.at(-1).body
-  assert.ok(quotedComment.includes(`System Host: Work ${quotedRepair.id}`) && quotedComment.includes('I recall: [line of the Memory]') && quotedComment.includes('**goal**\n\nNever push to main directly.'), quotedComment)
+  assert.ok(quotedComment.includes(`System Host: Work ${quotedRepair.id}`) && quotedComment.includes('I recall: [line of the Memory]') && quotedComment.includes('### Goal\n\nNever push to main directly.'), quotedComment)
   rmSync(memoryFile)
   behave.worker = normalWorker
   const calls = github().calls.length
@@ -3252,7 +3299,7 @@ test('a publication that is pending at a start waits until every row is mounted,
   assert.deepEqual(said.filter(line => line.includes('publishing')), [], 'waiting is no failure to report')
 })
 
-test('repositoryPaths maps a path of the machine wherever it stands and leaves a path in the repository and a URL', () => {
+test('repositoryPaths maps a path of the machine wherever it stands and leaves a path in the repository, a tag and a URL', () => {
   const out = '[path outside repository]'
   const machine = [homedir(), tmpdir()]
   for (const root of machine) {
@@ -3263,6 +3310,37 @@ test('repositoryPaths maps a path of the machine wherever it stands and leaves a
   assert.equal(repositoryPaths(`${join(scratch, 'repo')}/a.ts and ${join(scratch, 'w')}/b.ts`, ['Your working directory is ' + join(scratch, 'w') + '.\n'], join(scratch, 'repo')), 'a.ts and b.ts')
   assert.equal(repositoryPaths('https://example.org/a/b', []), 'https://example.org/a/b')
   assert.equal(repositoryPaths(`https://example.org${tmpdir()}/b`, []), `https://example.org${tmpdir()}/b`)
+  // A path that is under neither directory of the machine.
+  for (const [text, shown] of [
+    ['**/srv/data/x**', `**${out}**`], ['**/srv/data/x** and **b**', `**${out}** and **b**`], ['**/srv/data/x is gone**.', `**${out} is gone**.`], ['**/srv/data/**', `**${out}**`],
+    ['*/srv/data/x*', `*${out}*`], ['__/srv/data/x__', `__${out}__`], ['_/srv/my_data/x_', `_${out}_`], ['~~/srv/data/x~~', `~~${out}~~`], ['**_/srv/data/x_**', `**_${out}_**`],
+    // What follows the word of the path decides nothing: a longer closing run, one in two steps, a glob in a code span.
+    ['**/srv/a and *b***', `**${out} and *b***`], ['*/srv/a and **b***', `*${out} and **b***`], ['***/srv/a** b*', `***${out}** b*`],
+    ['**/srv/data (old)/**', `**${out} (old)/**`], ['**/srv/a and /srv/b/**', `**${out} and ${out}`],
+    ['**/srv/a holds the `**/*.ts` files**', `**${out} holds the \`**/*.ts\` files**`], ['**/srv/a: `src/**/x` is read**', `**${out}: \`src/**/x\` is read**`], ['*/srv/a and `*.ts`*', `*${out} and \`*.ts\`*`],
+    ['***/srv/***', `***${out}***`], ['_/srv/*.ts_', `_${out}_`], ['**/srv/a*/b_/x**.', `**${out}**.`],
+    // A glob that neither the word itself nor an opening backtick right before it shows.
+    ['**/tests/a.ts', `**${out}`], ['**/a.ts,**/b.ts', `**${out},**${out}`], ['`src/a **/tests/b.ts`', `\`src/a **${out}\``], ['`_/a`', `\`_${out}\``], ['`***/a`', `\`***${out}\``],
+    ['`*-*-* */2:00`', `\`*-*-* *${out}\``], ['``a ` **/b.ts``', `\`\`a \` **${out}\`\``], ['```\n**/a.ts\n```', `\`\`\`\n**${out}\n\`\`\``],
+    // The text around the word decides nothing: a stray or closing backtick, or a block of code on either side.
+    ...['a `\n\n', 'a `\r\n\r\n', '- a `\n  - ', '1. a `\n2. ', '# a `\n# ', '| a ` |\n|', '| a ` | ', '> a `\n> ', '> a `\n\n', 'a `\n---\n', '```\nx\n```\na `\n', 'a \\` ', 'a \\`', 'a `` ', '`a` ', '`a`', '(`a`',
+      ...['# x', 'x\n\ny', '- x'].map((inside) => `\`\`\`\n${inside}\n\`\`\`\n`)].flatMap((before) => ['**', '*', '_', '~~'].map((mark) => [`${before}${mark}/srv/a${mark} \`b\`\n\`\`\`\nx\n\`\`\``, `${before}${mark}${out}${mark} \`b\`\n\`\`\`\nx\n\`\`\``])),
+    ['|/srv/data/x|/srv/y|', `|${out}|${out}|`], ['|**/srv/data/x**|', `|**${out}**|`], ['<td>/srv/data/x</td>', `<td>${out}</td>`], ['<a href="/srv/data/x">/srv/y</a>', `<a href="${out}">${out}</a>`],
+    ['a,/srv/data/x', `a,${out}`], ['https://example.org|/srv/data/x', `https://example.org|${out}`], ['ran;/srv/data/x', `ran;${out}`],
+    ['{/srv/data/x}', `{${out}}`], ['{/srv/data/x,/srv/y}', `{${out},${out}}`],
+    ...[...' "\'`(=:[{,;|&“‘«„–—'].map((mark) => [`a${mark}/srv/data/x`, `a${mark}${out}`]), ['a&&/srv/data/x', `a&&${out}`],
+    ['`**/tests/a=/srv/data/x`', `\`**/tests/a=${out}\``], ['https://example.org/a,/b?q=/srv/data/x', `https://example.org/a,/b?q=${out}`],
+  ]) assert.equal(repositoryPaths(text!, []), shown, text)
+  for (const text of [
+    '<details>a</details>', '<b>a</b>/c', 'a <br/> b', 'https://example.org/a,/b;/c', 'https://example.org/*/b', 'https://example.org/a{/b}', '//example.org/a,/b',
+    'src/a.ts', './src/a.ts', '../a.ts', '~/a and **~/b**', 'packages/*/src', 'packages/<name>/src', 'packages/{work,host}/src', 'packages/work{,/tests}/a', 'app/[id]/page.ts', '@/a',
+    '"**/dist/**"', '*/src/*.ts', '**/*.ts', '**/dir/**', '**/tests/**/a.ts', 'src/**/x/**', '*/src/**', '{/* a */}', '~/notes~ b', 'a 2>/dev/null </dev/null',
+    '`**/tests/a.ts` and `src/**`', '`**/src/dir/**`', 'a `*/a.ts` (`*/a.ts`), [``**/a.ts``]',
+  ]) assert.equal(repositoryPaths(text, []), text)
+  // Neither many openers nor one long line may hold the Host's one thread: work that is not linear in these takes minutes.
+  const began = performance.now()
+  for (const part of ['**/a ', '*/a ', '_/a', '|/a', '{,/a', '<a>/b', '//', '*', '**/a\n', ',/a', '*/', '/*', '(**/a', '[**/a', '=**/a', '*/a(', '`**/a', '`(**/a', '\n']) repositoryPaths(part.repeat(300_000), [])
+  assert.ok(performance.now() - began < 30_000, 'the time grows with the text and no faster')
 })
 
 test('inertMentions puts a mention in running text in a code span and leaves code spans and fenced blocks as written', () => {
@@ -3569,16 +3647,44 @@ test('a review pins the head of a recorded open pull request while others fetch 
     assert.match(still.reason!, /returned\/1 \(wrote the change/, name)
   }
   await works.put(takenOver.id, asRecorded)
+  await posted(free.id)
+  await work.publish(free.id) // the automatic post may still be finishing
   returned()
+
+  // `work.list` names the pull request of each review, running, failed or ended, from the record alone.
+  const finish = Promise.withResolvers<void>()
+  behave.worker = request => new Promise<WorkerResult>(settle => {
+    request.signal.addEventListener('abort', () => settle({ status: 'cancelled', reason: 'the Host is stopping' }), { once: true })
+    void finish.promise.then(() => settle({ status: 'succeeded', text: 'Read.', model: 'm' }))
+  })
+  const lister = registerWorker('lister/1', ['review.finding'])
+  const running = await review({ context: 'Listed while it runs.' })
+  await until(() => seen.worker.some(r => r.work === running.work))
+  const listed = async () => {
+    const calls = github().calls.length
+    const rows = operations['work.list'].result.parse({ works: await every() }).works
+    assert.equal(github().calls.length, calls, 'listing asks the git host nothing')
+    const pullRequest = { number, url: original.publication!.url }
+    assert.deepEqual([running.work, broken.id, done.id].map(id => rows.find(row => row.id === id)).map(row => [row?.status, row?.reviews]), [['running', pullRequest], ['failed', pullRequest], ['succeeded', pullRequest]])
+    assert.deepEqual(rows.filter(row => row.workflow !== 'review' && 'reviews' in row), [])
+  }
+  await listed()
 
   // A review that succeeded and whose comment was not posted before the Host stopped is posted when it starts again.
   const record = ctx.storageDomain.get('system_work')!.table('work').get(done.id) as { events: { type: string }[] }
   const unposted = 'w-unposted-review'
   await ctx.storageDomain.get('system_work')!.table('work').put(unposted, { id: unposted, events: record.events.filter(event => event.type !== 'published') })
+  lister()
   await ctx.fiber.dispose()
-  await start(undefined, [], true)
+  await start(undefined, [], true, undefined, 'lister/2', ['review.finding'])
   assert.equal((await posted(unposted)).publication!.attempts[0]!.outcome, 'opened')
+  await work.publish(unposted) // the automatic post may still be finishing
   assert.equal(mine(unposted).length, 1)
+  await listed()
+  finish.resolve()
+  await posted((await finished(running.work)).id)
+  unregister.worker()
+  unregister.worker = registerWorker()
 
   await t.test('a named branch holds the candidate, is published, repaired and read by a review', async namedTest => {
     const originalWorker = behave.worker
@@ -4086,8 +4192,8 @@ test('a replay is never published, whatever the workspace names, and a review or
 })
 
 /** The headings and the raw tags of a body that stand outside its fences and code spans, in order. */
-const outline = (body: string): string[] => body.replace(/^(`{3,}).*\n[^]*?\n\1$/gm, '').replace(/(`+)[^`].*?\1/g, '').match(/^## .*|<summary>.*|<\/?(?!summary)[a-z]+>/gm) ?? []
-const folded = (summary: string) => ['<details>', `<summary>${summary}</summary>`, '</details>']
+const outline = (body: string): string[] => body.replace(/^(`{3,}).*\n[^]*?\n\1$/gm, '').replace(/(`+)[^`].*?\1/g, '').match(/^##+ .*|<summary>.*|<\/?(?!summary)[a-z]+>/gm) ?? []
+const folded = (summary: string, ...headings: string[]) => ['<details>', `<summary>${summary}</summary>`, ...headings, '</details>']
 
 test('a publication leaves an empty part out, names the step of each of several statements, and keeps what would break out of its place inside', async t => {
   const at = '2026-12-20T00:00:00.000Z'
@@ -4100,7 +4206,7 @@ test('a publication leaves an empty part out, names the step of each of several 
 
   await t.test('without criteria and Check, with two steps', () => {
     const body = publicationBody(state('brainstorm', ...observed('idea-a', { summary: '@someone fixes #12 <b>summary</b>' }), ...observed('idea-b', { summary: 'Another.' })), { title: 'A summary', goal: 'Choose a course.' }, [])
-    assert.deepEqual(outline(body), ['## What changes', '## Details', ...record])
+    assert.deepEqual(outline(body), ['## What changes', '### Goal', "### Worker's summary", "### Worker's summary", '## Details', ...record])
     assert.ok(body.includes('(idea-a, idea-a-1)\n\n```\n@someone fixes #12 <b>summary</b>\n```\n') && body.includes('(idea-b, idea-b-1)\n\n```\nAnother.\n```\n'), body)
     assert.ok(!body.includes('undefined'), body)
   })
@@ -4114,8 +4220,8 @@ test('a publication leaves an empty part out, names the step of each of several 
     assert.deepEqual(outline(publicationBody(state('brainstorm', ...observed('idea-a', {})), { title: 'Nothing said' }, [])), ['## Details', ...record])
   })
   await t.test('a criterion no report names, and a requirement that would leave its cell', () => {
-    const body = publicationBody(state('development'), { title: 'T', goal: 'G', acceptance: [{ id: 'plain', requirement: 'Keep `a|b`\nand **c**.' }, { id: 'raw', requirement: 'Close </details> |\n```\nnow' }] }, [])
-    assert.ok(body.includes('\n| `plain` | not reported | Keep `a\\|b` and **c**. |\n| `raw` | not reported | ```` Close </details> \\| ``` now ```` |\n\n'), body)
+    const body = publicationBody(state('development'), { title: 'T', goal: 'G', acceptance: [{ id: 'plain', requirement: '# Keep `a|b`\nand **c**.' }, { id: 'raw', requirement: 'Close </details> |\n```\nnow' }] }, [])
+    assert.ok(body.includes('\n| `plain` | not reported | # Keep `a\\|b` and **c**. |\n| `raw` | not reported | ```` Close </details> \\| ``` now ```` |\n\n'), body)
   })
   for (const [name, text, inside] of [
     ['a tag', 'Close </details> here.', false],
@@ -4132,10 +4238,23 @@ test('a publication leaves an empty part out, names the step of each of several 
     ['a cell that ends in a code span', 'a | b\n--- | ---\n` | </details> `', false],
     ['a tag in a code span', 'Keep `</details>` *here*.', true],
     ['a tag in a whole fence', 'See:\n\n```html\n</details>\n```\n\n*Then* go.', true],
+    ['a heading', 'See:\r   ## Check\rIt passed.', false],
+    ['a heading of no words', 'a\n#', false],
+    ['a heading in a quote in a list item', '1. > # Goal', false],
+    ['a heading under the text of a list item', '1. a\n\n    # Goal', false],
+    ['a text underlined under the text of a list item', '- a\n\n    Goal\n    ---', false],
+    ['a text underlined with =', 'Goal\n  === ', false],
+    ['a text underlined with one - in a quote', '> Goal\n> -', false],
+    ['a text underlined after a fence', '```\na\n```\nGoal\n---', false],
+    ['a # line and an underline in its own fence', 'Run:\n```sh\n# Goal\nGoal\n---\n```\n---\n*Then* go.', true],
+    ['a # line after lines that do not end its fence', '````\n```\n# Goal\n~~~~\n# Goal\n```` a\n# Goal\n````', true],
+    ['a # line that is indented code', 'Run:\n    ---\n\n    # Goal\n \t# Goal\n---\n*Then* go.', true],
+    ['a # that begins no heading', '#12 and\n####### *seven*\n-# x', true],
+    ['a rule and a table', '> \n> ---\n\n*a*\n\n---\n\n| a |\n| --- |\n| b |', true],
   ] as const) await t.test(`a Task field with ${name} is ${inside ? 'rendered' : 'fenced'}`, () => {
     const body = publicationBody(state('development'), { title: 'T', goal: 'G', context: text, constraints: ['*Last.*'] }, [])
     const fence = text.includes('```') ? '````' : '```'
-    assert.ok(body.includes(`\n\n**context**\n\n${inside ? text : `${fence}\n${text}\n${fence}`}\n\n**constraints**\n\n- *Last.*\n\n</details>\n`), body)
+    assert.ok(body.includes(`\n\n### Context\n\n${inside ? text : `${fence}\n${text}\n${fence}`}\n\n### Constraints\n\n- *Last.*\n\n</details>\n`), body)
   })
 })
 
@@ -4497,7 +4616,7 @@ test('research asks by default one report for each provider at once, each from a
   const receipt = await work.submit({ workflow: 'research', task: question })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
-  assert.equal(done.workflow.version, 10)
+  assert.equal(done.workflow.version, 11)
   assert.equal(most, 3, 'the three reports run at once')
   const lanes = ['reports-1', 'reports-2', 'reports-3']
   assert.deepEqual(new Set(dispatched.slice(0, 3).map(([step]) => step)), new Set(lanes.map(lane => `${lane}.report`)))

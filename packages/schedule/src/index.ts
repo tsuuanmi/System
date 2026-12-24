@@ -8,7 +8,9 @@ import { ApiError, operations, type Params, type Result } from '@system/api'
 import { questionEntries } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import { reportsRefusal, workIdOf, type WorkService } from '@system/work'
-import { machineCalendar, type Calendar } from './calendar.ts'
+import { machineCalendar, parseTimes, type Calendar } from './calendar.ts'
+
+export { parseTimes }
 
 interface Declaration {
   name: string
@@ -38,7 +40,9 @@ interface Turns {
 interface Serving { since?: number; turns: Map<string, Turns> }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function validateSchedules(raw: unknown): Declaration[] {
+/** The Schedules of the row's config, none when it is empty; it throws for one that does not fit. */
+export function validateSchedules(config: unknown): Declaration[] {
+  const raw = config ?? { schedules: [] }
   if (!isMap(raw) || Object.keys(raw).some(key => key !== 'schedules') || !Array.isArray(raw.schedules)) throw new Error('the config of the schedule row must hold only schedules, a list')
   const names = new Set<string>()
   return raw.schedules.map((value, index) => {
@@ -94,7 +98,6 @@ interface State {
 }
 interface Reasons { firing?: string; calendar?: string }
 export interface ScheduleService {
-  validate(config: unknown): void
   start(): void
   stop(): Promise<void>
   tick(): Promise<void>
@@ -612,7 +615,6 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   // Only a time that passed before the Host served can have been missed.
   let servingSince = host.since ?? io.now()
   const service: ScheduleService = {
-    validate(config) { validateSchedules(config) },
     start() {
       retire()
       servingSince = host.since ??= io.now()
@@ -683,21 +685,6 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   return service
 }
 
-/** Read only systemd's UTC times, never the machine's local abbreviation. */
-export function parseTimes(output: string): string[] {
-  if (/Failed to parse calendar specification/.test(output)) throw new Error(output.trim())
-  // Where the zone is UTC, systemd prints no `(in UTC):` line and names the zone UTC or GMT. London in winter ends its
-  // local lines in GMT too, so an `(in UTC):` line leaves only such lines to count.
-  const label = output.includes('(in UTC):') ? String.raw`\(in UTC\):` : String.raw`Next elapse:|Iter(?:\.|ation) #\d+:`
-  const found = [...output.matchAll(new RegExp(String.raw`(?:${label})\s+\w+ (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (?:UTC|GMT)(?:\s|$)`, 'g'))]
-  if (!found.length && !/Next elapse:\s*never/.test(output)) throw new Error('systemd-analyze calendar gave no next UTC time')
-  return found.map(([, date, clock]) => {
-    const time = new Date(`${date}T${clock}Z`)
-    if (!Number.isFinite(time.getTime())) throw new Error('systemd-analyze calendar gave an invalid UTC time')
-    return time.toISOString()
-  })
-}
-
 export function parseCalendar(output: string): string {
   const [next] = parseTimes(output)
   if (next === undefined) throw new Error('calendar expression never elapses')
@@ -715,7 +702,7 @@ declare module '@deepseek-ai/cordis' {
 const host: Serving = { turns: new Map() }
 
 export function apply(ctx: Context, config: unknown): void {
-  const service = createSchedules(config ?? { schedules: [] }, {
+  const service = createSchedules(config, {
     home: hostHome(), work: ctx.work, now: Date.now, calendar: machineCalendar(process.platform, Date.now), host,
   })
   ctx.provide('schedule', service)

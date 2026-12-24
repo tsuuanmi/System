@@ -1,6 +1,6 @@
 /**
  * The five website Workers under the cases every Worker passes: the HTTP rows on a localhost website that says only
- * what each protocol needs for one turn, Muse on its stand-in command. The protocols themselves are proven beside this.
+ * what each protocol needs for one turn, Muse on its stand-in command; and the wiring of each row, mounted from its module. The protocols themselves are proven beside this.
  */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { Context } from '@deepseek-ai/cordis'
 import type { Worker, WorkerRequest } from '@system/work'
 import { Agent } from 'undici'
 import { coversProfile, workerContract, type Answer, type Subject } from '../../work/tests/support/worker-contract.ts'
@@ -192,6 +193,22 @@ const rows: Record<string, (t: TestContext, answer: Answer) => Promise<Subject>>
 for (const [row, make] of Object.entries(rows)) workerContract(row, { produces: ['text'], make })
 
 for (const [row, site] of [...Object.entries(websites), ['muse-website', { workers: museWorkers, account: { ref: 'muse-website/1', cookiesRef: 'COOKIES', command: '/nonexistent' }, credential: 'hatch_sess=contract-muse-session-0123456789' }]] as [string, Pick<Website, 'workers' | 'account' | 'credential'>][]) {
+  test(`${row}: mounting the row registers a Worker for each Account, and unmounting it removes them`, async () => {
+    const { apply } = await import(`@system/website/${row.replace('-website', '')}`) as { apply(ctx: Context, config: unknown): void }
+    const ctx = new Context()
+    const registered: string[] = []
+    try {
+      ctx.provide('credentials', { async resolve() { return undefined } })
+      ctx.provide('work', { registerWorker(worker: Worker) {
+        registered.push(worker.ref)
+        return () => { registered.splice(registered.indexOf(worker.ref), 1) }
+      } })
+      apply(ctx, { accounts: [site.account, { ...site.account, ref: `${row}/2` }] })
+      assert.deepEqual(registered, [`${row}/1`, `${row}/2`])
+    } finally { await ctx.fiber.dispose() }
+    assert.deepEqual(registered, [])
+  })
+
   test(`${row}: a stored credential with a character that no header can hold is signed-out, without a request or the value`, async () => {
     for (const [odd, unavailable] of [['…', 'signed-out'], ['\n', 'signed-out'], ['\0', 'signed-out'], ['\x7f', 'signed-out'], ['é\t', 'overloaded']] as const) {
       let requests = 0

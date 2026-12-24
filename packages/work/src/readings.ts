@@ -10,7 +10,9 @@ import { z } from 'zod'
 
 /** A field a later release added is left out here, not refused: one record that is refused closes the whole store. */
 const storedWindows = z.record(z.string(), quota.shape.windows.valueType.strip())
-const readingSchema = z.object({ ref: z.string(), observedAt: z.string(), windows: storedWindows, attempt: z.string().optional() })
+const { available, known } = quota.shape.resets.unwrap().shape
+const storedResets = z.object({ available, known: z.array(known.element.strip()) })
+const readingSchema = z.object({ ref: z.string(), observedAt: z.string(), windows: storedWindows, resets: storedResets.optional(), attempt: z.string().optional() })
 export type Reading = z.infer<typeof readingSchema>
 
 const domainSpec = defineDomain({ name: 'system_quota', version: 1, tables: { readings: domainTable<string, Reading>(readingSchema) } })
@@ -45,11 +47,11 @@ export async function openReadings(storage: DomainFacility): Promise<Readings> {
   let queue: Promise<unknown> = Promise.resolve()
   let droppedAt = -Infinity
   return {
-    keep(ref, { observedAt, windows }, attempt) {
+    keep(ref, { observedAt, windows, resets }, attempt) {
       queue = queue.then(async () => {
         const oldest = Date.now() - KEPT_MS
         const key = hashDomain('system.quota/v1', [ref, observedAt])
-        if (Date.parse(observedAt) >= oldest && !table.get(key)) await table.put(key, { ref, observedAt, windows, ...(attempt === undefined ? {} : { attempt }) })
+        if (Date.parse(observedAt) >= oldest && !table.get(key)) await table.put(key, { ref, observedAt, windows, ...(resets === undefined ? {} : { resets }), ...(attempt === undefined ? {} : { attempt }) })
         if (Date.now() - droppedAt < DROP_EVERY_MS) return
         await table.deleteMany([...table.entries()].filter(([, reading]) => !(Date.parse(reading.observedAt) >= oldest)).map(([old]) => old))
         droppedAt = Date.now()
@@ -69,11 +71,17 @@ export type Week = NonNullable<Result<'work.report'>['weeks']>[number]
 const SAME_WEEK_MS = 3600_000
 /** A last reading older than this at the reset does not tell what was used by then. */
 const TELLING_MS = 6 * 3600_000
+/** The length of the window `seven_day`. */
+const WEEK_MS = 7 * 24 * 3600_000
+/** A question to an Account ends within this. */
+const ASKING_MS = 2 * 60_000
 
 export interface WeeksInput {
   readings: Reading[] | string
   /** The Accounts of the registered Workers, and whether each can be asked its quota. */
   accounts: { ref: string; asks: boolean }[]
+  /** When an Attempt ended, if a Work record says so. */
+  endOf: (attempt: string) => string | undefined
   from: number
   to: number
   now: number
@@ -81,38 +89,57 @@ export interface WeeksInput {
 
 interface Announced { resetsAt: string; percentUsed: number; observedAt: string }
 
+/**
+ * When a reading was taken, as far as it can be told. A provider that gives no time dates it at the latest at the time it
+ * was taken, which can be hours early. A reading dated before the week it names could begin was taken once that week ran,
+ * and before its Attempt or question ended.
+ */
+function takenAt({ observedAt, attempt }: Reading, reset: number, endOf: WeeksInput['endOf']): number {
+  const dated = Date.parse(observedAt)
+  const begins = reset - WEEK_MS
+  if (dated >= begins) return dated
+  const end = attempt === undefined ? dated + ASKING_MS : Date.parse(endOf(attempt) ?? '')
+  // The announced reset moves, so the week surely runs only this long after its beginning.
+  const running = begins + SAME_WEEK_MS
+  return Number.isNaN(end) ? running : Math.max(dated, Math.min(running, end))
+}
+
 /** The weeks of one Account in the order they ran, from its readings: a week still running has no `ended`. */
-function weeksOfOne(readings: Reading[]): { last: Announced; early?: string }[] {
-  const weeks: { last: Announced; early?: string }[] = []
-  for (const { observedAt, windows } of readings.toSorted((a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt))) {
-    const window = windows.seven_day
+function weeksOfOne(readings: Reading[], endOf: WeeksInput['endOf']): { last: Announced; early?: string }[] {
+  const weeks: { last: Announced; taken: number; early?: string }[] = []
+  const announced = readings.flatMap((reading) => {
+    const { observedAt, windows: { seven_day: window } } = reading
     const reset = Date.parse(window?.resetsAt ?? '')
     // A reading that still names a reset already passed is of a service that lags behind: it says nothing of that week's end.
-    if (!window?.resetsAt || !(Date.parse(observedAt) < reset)) continue
-    const last = { resetsAt: window.resetsAt, percentUsed: window.percentUsed, observedAt }
+    if (!window?.resetsAt || !(Date.parse(observedAt) < reset)) return []
+    return [{ last: { resetsAt: window.resetsAt, percentUsed: window.percentUsed, observedAt }, reset, taken: takenAt(reading, reset, endOf) }]
+  })
+  // Readings can count from the same time: the week that ends first ran first, and the date decides the rest.
+  for (const { last, reset, taken } of announced.sort((a, b) => a.taken - b.taken || a.reset - b.reset || Date.parse(a.last.observedAt) - Date.parse(b.last.observedAt))) {
     const week = weeks.at(-1)
     if (week && Math.abs(reset - Date.parse(week.last.resetsAt)) <= SAME_WEEK_MS) {
-      week.last = last
+      // The use of a week only grows, so of two readings that count from the same time the more used is the later.
+      if (taken > week.taken || last.percentUsed >= week.last.percentUsed) Object.assign(week, { last, taken })
       continue
     }
     // Nothing used and a later reset before the old one passed: a week that starts at its first use has not started.
-    if (week && week.last.percentUsed === 0 && reset > Date.parse(week.last.resetsAt) && Date.parse(observedAt) < Date.parse(week.last.resetsAt)) {
-      week.last = last
+    if (week && week.last.percentUsed === 0 && reset > Date.parse(week.last.resetsAt) && taken < Date.parse(week.last.resetsAt)) {
+      Object.assign(week, { last, taken })
       continue
     }
-    if (week && Date.parse(observedAt) < Date.parse(week.last.resetsAt)) week.early = observedAt
-    weeks.push({ last })
+    if (week && taken < Date.parse(week.last.resetsAt)) week.early = new Date(taken).toISOString()
+    weeks.push({ last, taken })
   }
   return weeks
 }
 
 /** For each Account, each week that ended from `from` to before `to`, and an Account of which no week is known. */
-export function weeksOf({ readings, accounts, from, to, now }: WeeksInput): Week[] {
+export function weeksOf({ readings, accounts, endOf, from, to, now }: WeeksInput): Week[] {
   const kept = typeof readings === 'string' ? [] : readings
   const asks = new Map(accounts.map((account) => [account.ref, account.asks]))
   return [...new Set([...asks.keys(), ...kept.map((reading) => reading.ref)])].sort().flatMap((account): Week[] => {
     const own = kept.filter((reading) => reading.ref === account)
-    const weeks = weeksOfOne(own)
+    const weeks = weeksOfOne(own, endOf)
     if (weeks.length === 0) {
       const unknown = typeof readings === 'string' ? readings
         : own.length > 0 ? 'no kept reading names the reset of a week'
