@@ -236,13 +236,24 @@ row are alike:
 | The config of the `ui` row | Live. The page, and with `serve` its command, are ended and started with the new config. |
 | The config of the `machines` row | At the next call of a machine, which reads the file itself. |
 | The config of any other row, such as `work` (Slots, Checks, workspaces) | At the next restart. |
-| A row added or removed, its plugin, or whether it is disabled, for every row | At the next restart. |
+| A row added or removed, its plugin, or whether it or a group around it is disabled, for every row | At the next restart. |
 
 `host.status.settings.pendingRestart` names the rows with edits waiting for a restart.
 
 Each live row is validated by its own rules, then replaced through DSH's
 `reconcileProfilePatches` with every other row left as it is. A row that refuses its
 edit goes on with the config it has, and the other rows of the same file still apply.
+A `schedule`, `machines`, `ui` or Worker row that waits for a restart, such as one the edit
+enables, is held to the same rules at once: the restart would fail on a config that
+does not fit. The config of any other row is first read at the restart. A row that is
+disabled in the file, itself or by a group around it, is neither checked nor applied,
+because a start does not load it. Two things to know of the check:
+
+- For `claude-code` and `codex` it makes the login directory of each Account that the
+  row lists, as a start does, also when the edit is taken back before the restart.
+- It uses the services that run now. A row that needs one which only the restart brings,
+  such as `credentials` enabled in the same edit, can be refused although the restart takes it.
+
 `settings.reason` names each refused row and the fault until the file is fixed, and each
 patch that reaches no row, such as one for a row that does not exist. A file
 that cannot be read or does not parse changes nothing, and the reason goes once it

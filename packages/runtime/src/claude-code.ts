@@ -608,7 +608,8 @@ async function turnOf(
   const named = [...hostPaths(), ...(account ? [account.configDir] : []), ...config.denyRead]
   // Seatbelt compares the path a file really has.
   const denied = [...new Set(onMac ? [...named, ...loginPaths()].flatMap((path) => [path, resolved(path)]) : named)]
-  const inside = denied.find((p) => worktree === p || worktree.startsWith(`${p}/`))
+  // The worktree is named by its real path; an entry may be a symlink or end in a slash.
+  const inside = denied.find((path) => within(worktree, resolved(path)))
   if (inside !== undefined) return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }
   const shared = sharedDirectory(onMac)
   if (config.sandbox && worktree.startsWith(`${shared}/`)) return { failure: `the attempt root ${config.root} is inside ${shared}, which a sandboxed command may not write: set root elsewhere`, prompt: text }
