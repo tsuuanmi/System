@@ -17,8 +17,10 @@ const CHECK = 'check'
 const LINE = 1024
 /** The most a program may print. */
 const OUTPUT = 4 * 1024 * 1024
+/** What `gh` says when GitHub refused a merge. A failure that says none of this can have reached GitHub and still go through. */
+const REFUSED = /(Head|Base) branch was modified|is not mergeable|is still a draft|base branch policy prohibits/i
 /** The seconds each step may take, when `--limit` names no other. */
-const SECONDS = { input: 30, git: 30, gh: 60, gate: 300, lock: 600 }
+export const SECONDS = { input: 30, git: 30, gh: 60, gate: 600, lock: 900 }
 const SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const
 
 export type Request = { do: 'read'; number: number } | { do: 'merge'; number: number; head: string }
@@ -39,7 +41,7 @@ export interface Reply {
 
 interface Setup { checkout: string; gate: string; limit?: number }
 
-/** What is known so far, for a stop halfway. */
+/** What is known so far, for a stop halfway: the state of the pull request is unknown until it is seen merged. */
 interface Progress { step: string; merged: boolean | 'unknown' }
 
 /** The process groups that run now. Each program leads a group of its own, so what it starts in that group ends with it. */
@@ -62,12 +64,12 @@ function run(step: string, file: string, args: string[], { cwd, input, seconds }
     const out: Buffer[] = []
     const err: Buffer[] = []
     let size = 0
-    let stopped: string | undefined
+    let stopped: Error | undefined
     let drain: NodeJS.Timeout | undefined
     // A process that left the group may hold a pipe open: the pipes are closed, so it holds nothing up.
     const close = () => { child.stdout.destroy(); child.stderr.destroy() }
     const stop = (why: string) => {
-      stopped ??= why
+      stopped ??= new Error(why)
       if (group) end(group)
       close()
     }
@@ -83,7 +85,7 @@ function run(step: string, file: string, args: string[], { cwd, input, seconds }
     // A program that exits before it reads closes the pipe: its exit status is the answer.
     child.stdin.on('error', () => {})
     child.stdin.end(input)
-    child.on('error', error => { stopped = `${step} could not start: ${error.message}` })
+    child.on('error', error => { stopped = new Error(`${step} could not start: ${error.message}`) })
     child.on('exit', () => {
       if (group) end(group)
       drain = setTimeout(close, 1000)
@@ -92,7 +94,7 @@ function run(step: string, file: string, args: string[], { cwd, input, seconds }
       clearTimeout(timer)
       clearTimeout(drain)
       if (group) groups.delete(group)
-      if (stopped) reject(new Error(stopped))
+      if (stopped) reject(stopped)
       else resolve({ status, out: Buffer.concat(out).toString(), err: Buffer.concat(err).toString() })
     })
   })
@@ -150,9 +152,10 @@ function lineOf(stream: Readable, seconds: number): Promise<string> {
 
 /**
  * The lock of the merges of one repository: an abstract Unix socket, which the kernel releases when its process ends, however
- * it ends. Only Linux has one.
+ * it ends. Only Linux has one. An abstract socket is seen within one network namespace, and any user there can take its name.
+ * Nothing is given when it was not free in time.
  */
-async function lock(repository: string, seconds: number): Promise<Server> {
+async function lock(repository: string, seconds: number): Promise<Server | undefined> {
   if (process.platform !== 'linux') throw new Error(`merging needs Linux; this is ${process.platform}`)
   const path = `\0system-approve:${createHash('sha256').update(repository.toLowerCase()).digest('hex')}`
   for (const deadline = Date.now() + seconds * 1000; ;) {
@@ -162,7 +165,7 @@ async function lock(repository: string, seconds: number): Promise<Server> {
       server.listen({ path }, () => resolve(true))
     })
     if (held) return server
-    if (Date.now() > deadline) throw new Error(`another merge is still running after ${seconds} s`)
+    if (Date.now() > deadline) return undefined
     await new Promise(resolve => setTimeout(resolve, 100))
   }
 }
@@ -206,45 +209,72 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
   }
 
   const { head } = request
-  progress.step = 'waiting for another merge'
-  const held = await lock(repository, limit('lock'))
-  try {
-    const first = await view()
-    const about = { number, head, url: first.url }
-    const no = (reason: string, more: Partial<Reply> = {}): Reply => ({ ok: false, ...about, merged: false, reason, ...more })
-    const wrong = (pull: Pull): string | undefined => {
-      if (pull.state !== 'OPEN') return 'the pull request is closed'
-      if (pull.baseRefName !== BASE) return `the pull request goes into ${pull.baseRefName}, not ${BASE}`
-      if (pull.headRefOid !== head) return `the head is ${pull.headRefOid}, not ${head}`
-      return undefined
+  let url: string | undefined
+  const no = (reason: string, more: Partial<Reply> = {}): Reply => ({ ok: false, number, head, ...(url === undefined ? {} : { url }), merged: false, reason, ...more })
+  const look = async (): Promise<Pull> => {
+    const pull = await view()
+    url = pull.url
+    return pull
+  }
+  /** Whether `gh pr ready` was sent, also when it failed. */
+  let readied = false
+  /** The answer for a pull request that is merged already, when nothing more is to be sent. */
+  const already = (pull: Pull): Reply | undefined => {
+    if (pull.state !== 'MERGED') return undefined
+    progress.merged = true
+    const sent = readied ? 'only `gh pr ready` was sent' : 'nothing was sent'
+    return pull.headRefOid === head
+      ? { ok: true, number, head, url: pull.url, merged: true, reason: `it was merged already; ${sent}. Look on the pull request for the comment that records the approval` }
+      : no(`it was merged already, at the head ${pull.headRefOid}, not ${head}; ${sent}`, { merged: true })
+  }
+  const wrong = (pull: Pull): string | undefined => {
+    if (pull.state !== 'OPEN') return 'the pull request is closed'
+    if (pull.baseRefName !== BASE) return `the pull request goes into ${pull.baseRefName}, not ${BASE}`
+    if (pull.headRefOid !== head) return `the head is ${pull.headRefOid}, not ${head}`
+    return undefined
+  }
+
+  /** The answer when a step before the merge failed or refused: what the pull request is now, read once more. */
+  const stopped = async (reason: string): Promise<Reply> => {
+    let pull: Pull
+    try {
+      pull = await look()
+    } catch (error) {
+      return no(`${reason}; and whether it was merged cannot be read: ${(error as Error).message}`, { merged: 'unknown' })
     }
-    if (first.state === 'MERGED') {
-      progress.merged = true
-      return first.headRefOid === head
-        ? { ok: true, ...about, merged: true, reason: 'it was merged already; nothing was sent. Look on the pull request for the comment that records the approval' }
-        : no(`it was merged already, at the head ${first.headRefOid}, not ${head}; nothing was sent`, { merged: true })
-    }
-    const early = wrong(first)
-    if (early) return no(early)
+    return already(pull) ?? no(reason)
+  }
+
+  /** Everything before the merge call: an answer when it is not to be made, else the first read of the pull request. */
+  const prepare = async (): Promise<{ reply: Reply } | { first: Pull }> => {
+    const first = await look()
+    const early = already(first)
+    if (early) return { reply: early }
+    const refusal = wrong(first)
+    if (refusal) return { reply: no(refusal) }
 
     const judged = await gate()
     const verdict = { answer: judged.answer, reasons: judged.reasons }
-    if (judged.answer === 'not-yet') return no('the gate answers not-yet', verdict)
-    if (judged.head !== head) return no(`the gate judged the head ${judged.head}, not ${head}`, verdict)
-
-    // Read again: the gate takes a while.
-    const now = await view()
+    // Read again before the answer of the gate is told: it takes a while, and someone else may have merged.
+    const now = await look()
+    const meanwhile = already(now)
+    if (meanwhile) return { reply: meanwhile }
+    if (judged.answer === 'not-yet') return { reply: no('the gate answers not-yet', verdict) }
+    if (judged.head !== head) return { reply: no(`the gate judged the head ${judged.head}, not ${head}`, verdict) }
     const late = wrong(now)
-    if (late) return no(late)
-    const runs = JSON.parse(await gh(`the read of \`${CHECK}\` on ${BASE}`, ['api', '--method', 'GET', `repos/${repository}/commits/heads/${BASE}/check-runs?check_name=${CHECK}&per_page=100`])) as
-      { check_runs: { id: number; name: string; status: string; conclusion: string | null }[] }
-    // A newer run has a higher ID.
-    const newest = runs.check_runs.filter(one => one.name === CHECK).sort((a, b) => b.id - a.id)[0]
-    if (!newest) return no(`\`${CHECK}\` has not run on the newest ${BASE}`)
-    if (newest.status !== 'completed') return no(`\`${CHECK}\` on ${BASE} is ${newest.status}`)
-    if (newest.conclusion !== 'success') return no(`\`${CHECK}\` on ${BASE} ended ${newest.conclusion}`)
+    if (late) return { reply: no(late) }
+    const runs = JSON.parse(await gh(`the read of \`${CHECK}\` on ${BASE}`, ['api', '--method', 'GET', `repos/${repository}/commits/heads/${BASE}/check-runs?check_name=${CHECK}&filter=all&per_page=100`])) as
+      { check_runs: { id: number; name: string; status: string; conclusion: string | null; check_suite: { id: number } }[] }
+    // The commit can have a suite for each event. A newer run has a higher ID.
+    const newest = new Map(runs.check_runs.filter(one => one.name === CHECK).sort((a, b) => a.id - b.id).map(one => [one.check_suite.id, one]))
+    if (!newest.size) return { reply: await stopped(`\`${CHECK}\` has not run on the newest ${BASE}`) }
+    for (const { status, conclusion } of newest.values()) {
+      if (status !== 'completed') return { reply: await stopped(`\`${CHECK}\` on ${BASE} is ${status}`) }
+      if (conclusion !== 'success') return { reply: await stopped(`\`${CHECK}\` on ${BASE} ended ${conclusion}`) }
+    }
 
     if (now.isDraft) {
+      readied = true
       try {
         await gh('gh pr ready', ['pr', 'ready', ...of])
       } catch (error) {
@@ -254,7 +284,46 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
       }
     }
 
-    progress.merged = 'unknown'
+    // The last look, right before the merge: the base has no condition in the call.
+    const last = await look()
+    const since = already(last)
+    if (since) return { reply: since }
+    const changed = wrong(last)
+    if (changed) return { reply: no(changed) }
+    return { first }
+  }
+
+  progress.step = 'waiting for the lock of the merges'
+  let held: Server | undefined
+  try {
+    held = await lock(repository, limit('lock'))
+  } catch (error) {
+    return stopped((error as Error).message)
+  }
+  // While another holds the lock, it may be merging this pull request.
+  if (!held) {
+    const busy = `the lock of the merges of this repository was not free after ${limit('lock')} s, and nothing was sent`
+    let pull: Pull
+    try {
+      pull = await look()
+    } catch (error) {
+      return no(`${busy}; whether the pull request was merged cannot be read: ${(error as Error).message}`, { merged: 'unknown' })
+    }
+    const done = already(pull)
+    if (done) return done
+    if (pull.state !== 'OPEN') return no(`${busy}; the pull request is closed`)
+    return no(`${busy}; it is open, and whoever holds the lock may still merge it`, { merged: 'unknown' })
+  }
+  try {
+    let ready: Awaited<ReturnType<typeof prepare>>
+    try {
+      ready = await prepare()
+    } catch (error) {
+      return await stopped((error as Error).message)
+    }
+    if ('reply' in ready) return ready.reply
+    const { first } = ready
+
     let failure: string | undefined
     try {
       await gh('gh pr merge', ['pr', 'merge', ...of, '--squash', '--match-head-commit', head])
@@ -268,11 +337,14 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
       if (failure) return no(`${failure}; and whether it was merged cannot be read: ${(error as Error).message}`, { merged: 'unknown' })
     }
     if (after && (after.state !== 'MERGED' || after.headRefOid !== head)) {
-      progress.merged = after.state === 'MERGED'
+      // What GitHub did not clearly refuse can still go through.
+      const merged = after.state === 'MERGED' || (after.state === 'OPEN' && !(failure && REFUSED.test(failure)) ? 'unknown' : false)
+      const pending = merged === 'unknown' ? '; it is still open, and may still be merged' : ''
       const moved = after.headRefOid === head ? '' : `; the head is now ${after.headRefOid}`
-      return no(`${failure ?? 'gh pr merge ended without a failure'}; GitHub, read after it, does not say that this head was merged${moved}`, { merged: progress.merged })
+      return no(`${failure ?? 'gh pr merge ended without a failure'}; GitHub, read after it, does not say that this head was merged${moved}${pending}`, { merged })
     }
     progress.merged = true
+    const elsewhere = after && after.baseRefName !== BASE ? `it was merged into ${after.baseRefName}, not ${BASE}` : undefined
 
     const at = new Date()
     const body = `**Dashboard (approve command)**\n\nApproved on the dashboard at ${at.toISOString().slice(0, 19).replace('T', ' ')} UTC for head \`${head}\`.\n`
@@ -284,9 +356,12 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
       const posted = await gh('the read of the comments', ['api', '--method', 'GET', `repos/${repository}/issues/${number}/comments?per_page=100&since=${since}`])
         .then(text => (JSON.parse(text) as { body: string }[]).some(one => one.body.replace(/\r\n/g, '\n').trim() === body.trim()))
         .catch(() => false)
-      if (!posted) return { ok: true, ...about, merged: true, commented: false, reason: `merged, but the comment that records the approval failed: ${(error as Error).message}` }
+      if (!posted) {
+        const failed = `merged, but the comment that records the approval failed: ${(error as Error).message}`
+        return { ok: !elsewhere, number, head, url: first.url, merged: true, commented: false, reason: elsewhere ? `${elsewhere}; ${failed}` : failed }
+      }
     }
-    return { ok: true, ...about, merged: true, commented: true }
+    return { ok: !elsewhere, number, head, url: first.url, merged: true, commented: true, ...(elsewhere ? { reason: elsewhere } : {}) }
   } finally {
     held.close()
   }
@@ -294,7 +369,7 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
 
 /** One request from `input`, one line of answer on standard output. The exit status is 0 when `ok`. */
 export async function approve(args: string[], input: Readable): Promise<number> {
-  const progress: Progress = { step: 'reading the request', merged: false }
+  const progress: Progress = { step: 'reading the request', merged: 'unknown' }
   // Written at once, so that an exit cannot cut it. A reader that went away is no reason to stop halfway.
   const tell = (reply: Reply) => {
     try {
@@ -325,7 +400,8 @@ export async function approve(args: string[], input: Readable): Promise<number> 
     tell(reply)
     return reply.ok ? 0 : 1
   } catch (error) {
-    tell({ ok: false, ...(verb === 'read' ? {} : { merged: progress.merged }), reason: (error as Error).message })
+    // A request that was refused named no pull request.
+    tell({ ok: false, ...(verb === 'read' ? {} : { merged: verb ? progress.merged : false }), reason: (error as Error).message })
     return 1
   }
 }

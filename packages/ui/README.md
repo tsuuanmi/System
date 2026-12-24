@@ -415,8 +415,9 @@ such a key to the dashboard alone. It does not know who asks.
 | `{"do":"merge","number":7,"head":"<40 hex>"}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), after a merge of this run `commented`, and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons` |
 
 `ok` is `false`, with a `reason`, when the request was not carried out; the exit status is
-then 1, and otherwise 0. An answer to something that failed or was stopped holds only
-`ok`, `reason` and, but for `read`, `merged`. A request with another field or `do`, a number that is no positive
+then 1, and otherwise 0. An answer to something that failed or was stopped holds `ok`,
+`reason` and, but for `read`, `merged`; a failed answer can also hold `number`, `head` and
+`url`. A request with another field or `do`, a number that is no positive
 whole number, a head that is not 40 lowercase hexadecimal digits, a second line or a line
 over 1 KiB is refused before anything is asked.
 
@@ -428,33 +429,53 @@ It merges when all of this holds, and otherwise merges nothing:
 - its head on GitHub is the head named;
 - the gate, run now, answers `merge` or `ask` about that head. `ask` is what the operator
   answers by approving; `not-yet` is never merged;
-- after the gate, the pull request is read again, and the newest run of `check` on the
-  commit `dev` is then at has succeeded. So while `dev` is red or its run still goes,
+- after the gate, the pull request is read again, and `check` has succeeded on the commit
+  `dev` is then at: in each check suite of that commit, such as one of a push and one of a
+  pull request, its newest run. So while `dev` is red or its run still goes,
   nothing is merged here, also not the repair: a Coordinator
-  [merges that](../../.agents/skills/orchestration/SKILL.md#6-merge).
+  [merges that](../../.agents/skills/orchestration/SKILL.md#6-merge);
+- right before the merge, after a draft was marked ready, the pull request is still open,
+  goes into `dev` and has that head.
 
 It then marks a draft ready, squash-merges with the head as a condition of the call
 (`gh pr merge --squash --match-head-commit`), so a head that moved meanwhile is not merged,
 and writes the comment that
 [records the answer](../../docs/operations/work-and-clients.md#record-an-operators-answer).
-A merge that fails leaves the pull request ready, not a draft again.
+A merge that fails, or that the last read refuses, leaves the pull request ready, not a draft
+again.
 
 ### After something goes wrong
 
-- When `ready`, the merge or the comment fails or gets no reply, it reads GitHub and tells
-  what is there. It sends none of them twice. `merged` is `unknown` when the merge call
-  failed or was stopped and GitHub was not read after it.
-- A pull request that is merged already is told as merged, and nothing is sent, also when
-  its comment is missing.
+- When a step before the merge fails, such as the gate, a read or `ready`, it reads the pull
+  request once more and tells what is there: `merged` is `unknown` when it cannot be read.
+- After the merge call, and when `ready` or the comment fails or gets no reply, it reads
+  GitHub and tells what is there. It sends none of them twice. With the pull request still
+  open after the merge call, `merged` is `false` only when what `gh` says shows clearly that
+  GitHub refused: the head or base was modified, the pull request is not mergeable or still
+  a draft, or the base branch policy prohibits the merge. Any other end, also a success, a
+  lost connection, a 5xx or a time limit, is `unknown`: GitHub can still merge it. It is
+  `unknown` too when the merge call failed and GitHub cannot be read after it.
+- A pull request that is merged already is told as merged, also when its comment is missing.
+  So is one that someone else merged while the gate ran, whether the gate then answered,
+  failed or hit its time limit. Nothing more is sent, and the reason says when
+  `ready` was sent before. A merge that the read after the merge call shows in another base
+  than `dev` is told with `ok` false and `merged` true.
 - A merge whose comment failed is told as merged, with that said and `commented` false.
 - Two merges of one repository by this command on one machine never run at once: the
-  second waits for the first and then reads the state it left, and gives up after 10 minutes
-  of waiting. A merge by hand is not held back, so `dev` can move between the read of its
-  `check` and the merge. The lock needs Linux: elsewhere the command does not merge.
+  second waits for the first and then reads the state it left, and gives up after 15 minutes
+  of waiting. It then sends nothing and reads the pull request once: `merged` is `true` when
+  it is merged, `false` when it is closed, and `unknown` when it is open or cannot be read.
+  A merge by hand is not held back, so `dev` can move
+  between the read of its `check` and the merge.
+- The lock is an abstract Unix socket. It needs Linux: elsewhere the command does not merge.
+  It holds within one network namespace, so commands in different ones do not wait for each
+  other. Another user of the machine can take its name and so stop every merge; that only
+  denies.
 - Each step has a time limit: 30 seconds for the request and for `git`, 60 for each call of
-  `gh`, 5 minutes for the gate. The answer names the step that did not end.
+  `gh`, 10 minutes for the gate. The answer names the step that did not end.
 - Each program it starts is ended with its process group, also when the command gets
-  SIGTERM, SIGINT or SIGHUP. A process that left that group, such as a connection that
+  SIGTERM, SIGINT or SIGHUP. A signal leaves no time to read, so `merged` is then `unknown`
+  unless the pull request was already seen merged. A process that left that group, such as a connection that
   `ssh` keeps open for later use, is not ended. When the command is killed with SIGKILL it
   ends nothing: a step that runs goes on, so read the pull request before asking again.
 

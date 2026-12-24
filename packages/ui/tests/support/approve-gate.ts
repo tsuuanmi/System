@@ -11,6 +11,7 @@ const left = () => {
   appendFileSync(`${file}.pids`, `${child.pid}\n`)
   child.unref()
 }
+if (gate.merges) updateState(file, now => { now.pull.state = 'MERGED' })
 if (gate.hang) {
   appendFileSync(`${file}.pids`, `${process.pid}\n`)
   left()

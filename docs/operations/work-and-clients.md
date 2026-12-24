@@ -277,7 +277,8 @@ Coordinator, for its subject alone.
 ## Record an operator's answer
 
 A Coordinator writes an operator's answer down when it is given, with the time (date,
-time and zone) and the operator's words as they were said.
+time and zone) and the operator's words as they were said. A merge approved on the
+dashboard is recorded by the command instead, without the operator's words.
 
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
