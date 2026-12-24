@@ -8,7 +8,7 @@
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 
-export const PROTOCOL = 2
+export const PROTOCOL = 3
 /** The ref a bundle carries its commit under. */
 export const BUNDLE_REF = 'refs/system/check'
 /** The end of each output stream that a Check keeps, in bytes, so never more characters. */

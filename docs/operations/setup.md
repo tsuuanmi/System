@@ -171,7 +171,7 @@ to that home before starting.
    | `check` | Yes | The repository's one Check. |
    | `check.name` | Yes | Nonempty name recorded with the Check Verdict. |
    | `check.run` | Yes | Nonempty shell command run on the exact candidate. Choose the repository's own Check; the example is System's. |
-   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out; default 600. |
+   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out, at most 2147463 (some 24 days); default 600. The `work` row refuses a longer one and names the field. |
 
    Publishing needs the Host's environment to let `git` fetch and push branches,
    and a signed-in `gh` on its `PATH` to list, view and create draft pull requests
@@ -271,12 +271,12 @@ and [Add an Account](#add-an-account).
      }
      trap clean EXIT
      trap 'exit 130' HUP INT TERM
-     GIT_LFS_SKIP_SMUDGE=1 git -C "$repo" -c core.hooksPath=/dev/null worktree add --detach --quiet "$scratch/work" "$ref" || exit 125
+     GIT_NO_REPLACE_OBJECTS=1 GIT_LFS_SKIP_SMUDGE=1 git -C "$repo" -c core.hooksPath=/dev/null worktree add --detach --quiet "$scratch/work" "$ref" || exit 125
 
      status=0
      cd "$scratch/work" || exit 125
      # `timeout` leads a process group: what the Check leaves in it is killed.
-     timeout -s INT -k 10 "$limit" env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME="$name" \
+     timeout -s INT -k 10 "$limit" env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME="$name" GIT_NO_REPLACE_OBJECTS=1 \
        /bin/sh -c "$run" </dev/null & group=$!
      wait "$group" || status=$?
      kill -s KILL -- "-$group" 2>/dev/null

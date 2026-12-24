@@ -21,6 +21,7 @@ import { addWorktree, git } from '@system/git'
 import type { Check, CheckRequest } from '@system/work'
 import { checkRunner } from '../src/checks.ts'
 import { ContainmentError, toolchainRoots } from '../src/contain.ts'
+import { settleScratch } from '../src/scratch.ts'
 import { bootTree, makeRepo, makeRepoIn, type Tree } from './support/index.ts'
 
 const tmp = mkdtempSync(join('/var/tmp', 'system-verification-tmp-'))
@@ -94,14 +95,15 @@ async function assertCleaned(repository: string, when: string, others: string[] 
   assert.equal((await worktrees(repository)).length, 1, when)
 }
 
-test("a Check runs on the exact commit, not on the repository's working tree, and returns its exit status and the end of its output", { skip: onlyLinux }, async (t) => {
+test("a Check runs on the exact commit, not on the repository's working tree or a replacement of the commit, and returns its exit status and the end of its output", { skip: onlyLinux }, async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'first\n' }, { 'a.txt': 'second\n' })
   writeFileSync(join(repository, 'a.txt'), 'dirty working tree\n')
   const subject = trees[0]!
   // Files a Check leaves read-only, as a package store does, must not keep the scratch directory.
-  const passing = 'cat a.txt; echo err >&2; mkdir -p "$HOME/store" && echo x > "$HOME/store/f" && chmod 444 "$HOME/store/f" && chmod 555 "$HOME/store"'
+  await git(repository, ['update-ref', `refs/replace/${subject.commit}`, trees[1]!.commit])
+  const passing = 'cat a.txt; git show HEAD:a.txt; echo err >&2; mkdir -p "$HOME/store" && echo x > "$HOME/store/f" && chmod 444 "$HOME/store/f" && chmod 555 "$HOME/store"'
   const passed = await runner().run(request(subject, check(passing)))
-  assert.deepEqual({ ...passed, durationMs: 0 }, { name: 'unit', run: passing, commit: subject.commit, exitCode: 0, signal: null, timedOut: false, durationMs: 0, stdout: 'first\n', stderr: 'err\n' })
+  assert.deepEqual({ ...passed, durationMs: 0 }, { name: 'unit', run: passing, commit: subject.commit, exitCode: 0, signal: null, timedOut: false, durationMs: 0, stdout: 'first\nfirst\n', stderr: 'err\n' })
   await assertCleaned(repository, 'after a pass')
 
   const failed = await runner().run(request(subject, check('echo start >&2; i=0; while [ $i -lt 10000 ]; do echo err; i=$((i+1)); done >&2; echo finish >&2; exit 3')))
@@ -113,6 +115,9 @@ test("a Check runs on the exact commit, not on the repository's working tree, an
 
 test('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  // Longer than a timer of Node lasts: the settings refuse it, and a stored Work may have it.
+  const long = await runner({ sandbox: false }).run(request(trees[0]!, check('sleep 0.5', 2_200_000)))
+  assert.deepEqual([long.timedOut, long.exitCode], [false, 0])
   // With the sandbox, and without it as the row leaves it; then the macOS script.
   for (const { platform, sandbox } of RUNS) {
     if (platform === 'darwin') asOnMac(t)
@@ -187,24 +192,80 @@ test('settling one Attempt ends its Check, whose run then removes its scratch di
   await assertCleaned(repository, 'after both ended')
 })
 
-test('a file of the checkout that cannot be deleted is reported, and the registration of the checkout is gone', async (t) => {
+test('a Check keeps its pass or its fail when a file of the checkout cannot be deleted: the file is reported, and the registration of the checkout is gone', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   // Only another user's file resists the Host's own `chmod`, and a test cannot make one: here that `chmod` does nothing.
   const bin = mkdtempSync(join(tmp, 'bin-'))
   writeFileSync(join(bin, 'chmod'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   const path = process.env.PATH
   process.env.PATH = `${bin}:${path}`
-  const attempt = `a-${RUN}.2`
-  const scratch = join(tmp, `system-check-${attempt}`)
+  t.after(() => { process.env.PATH = path })
+  let reported = ''
+  t.mock.method(process.stderr, 'write', (text: string) => { reported += text; return true })
+  for (const status of [0, 3]) {
+    const attempt = `a-${RUN}.2${status}`
+    const scratch = join(tmp, `system-check-${attempt}`)
+    t.after(() => {
+      execFileSync('chmod', ['-R', 'u+rwX', scratch])
+      rmSync(scratch, { recursive: true, force: true })
+    })
+    reported = ''
+    // Without its file `.git` the checkout is damaged, whatever the deletion takes first.
+    const command = check(`rm .git && mkdir held && touch held/file && /bin/chmod 555 held; echo said; exit ${status}`)
+    const { exitCode, stdout } = await checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, command, undefined, attempt))
+    assert.deepEqual([exitCode, stdout], [status, 'said\n'])
+    assert.ok(reported.startsWith(`verification: removing ${scratch}: EACCES`) && reported.includes(join(scratch, 'work', 'held')), reported)
+    assert.equal((await worktrees(repository)).length, 1)
+  }
+})
+
+test('while a slow `chmod` runs at the end of a Check the process goes on, and one that never ends is stopped at the limit', async (t) => {
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const bin = mkdtempSync(join(tmp, 'bin-'))
+  const [begun, go, late] = ['begun', 'go', 'late'].map((name) => join(bin, name)) as [string, string, string]
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  let timer: NodeJS.Timeout | undefined
   t.after(() => {
     process.env.PATH = path
-    execFileSync('chmod', ['-R', 'u+rwX', scratch])
-    rmSync(scratch, { recursive: true, force: true })
+    clearInterval(timer)
+    endedAll(nap(4))
   })
-  // Without its file `.git` the checkout is damaged, whatever the deletion takes first.
-  const command = check('rm .git && mkdir held && touch held/file && /bin/chmod 555 held')
-  await assert.rejects(checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, command, undefined, attempt)), (error: Error) => error.message.includes('EACCES') && error.message.includes(join(scratch, 'work', 'held')))
-  assert.equal((await worktrees(repository)).length, 1)
+  // It waits 20 s for a timer of this process.
+  writeFileSync(join(bin, 'chmod'), `#!/bin/sh\ntouch '${begun}'\nfor i in $(seq 400); do [ -e '${go}' ] && exit; sleep 0.05; done\ntouch '${late}'\n`, { mode: 0o755 })
+  timer = setInterval(() => existsSync(begun) && writeFileSync(go, ''), 20)
+  assert.equal((await checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, check('true')))).exitCode, 0)
+  assert.deepEqual([existsSync(begun), existsSync(late)], [true, false])
+
+  writeFileSync(join(bin, 'chmod'), `#!/bin/sh\nexec ${nap(4)}\n`, { mode: 0o755 })
+  const attempt = `a-${RUN}.14`
+  mkdirSync(join(tmp, `system-check-${attempt}`))
+  assert.equal(await settleScratch('check', attempt, undefined, 500), true)
+  assert.deepEqual(scratches(), [])
+  while (running(nap(4))) await delay(20, undefined, { signal: t.signal })
+})
+
+test('an abort during a checkout that hangs in a filter, or the limit of the checkout, ends the run and leaves no process, no scratch directory and no registration', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  // Its number is of this run alone, as that of a `nap`, but it ends.
+  const hang = `sleep 100.${RUN}`
+  t.after(() => void endedAll(hang))
+  writeFileSync(join(repository, '.git', 'info', 'attributes'), 'a.txt filter=hang\n')
+  await git(repository, ['config', 'filter.hang.smudge', `${hang}; cat`])
+  const controller = new AbortController()
+  const pending = checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, check('true'), controller.signal))
+  const aborted = assert.rejects(pending, { name: 'AbortError' })
+  while (!running(hang)) await delay(20, undefined, { signal: t.signal })
+  const since = Date.now()
+  controller.abort()
+  await aborted
+  assert.ok(Date.now() - since < 60_000, `the run ended ${Date.now() - since} ms after the abort`)
+  assert.equal(running(hang), 0)
+  await assertCleaned(repository, 'after an abort')
+
+  await assert.rejects(checkRunner({}, { subprocess: tree.subprocess, checkoutMs: 3_000 }).run(request(trees[0]!, check('true'))), /took longer than 3 s/)
+  assert.equal(running(hang), 0)
+  await assertCleaned(repository, 'after the limit')
 })
 
 test('Attempt IDs too long for a file name have scratch directories of their own, the longest that fits keeps its name, and nothing of either is left', async (t) => {
@@ -666,7 +727,7 @@ test('the command sees none of the Host environment: its own HOME inside the scr
   const lines = result.stdout.trim().split('\n')
   const env = Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
   assert.ok(!result.stdout.includes('canary'))
-  const allowed = new Set(['PATH', 'HOME', 'LANG', 'CI', 'SYSTEM_CHECK_NAME', 'SYSTEM_ATTEMPT', 'EXTRA', 'CWD', 'PWD', 'SHLVL', '_', 'OLDPWD'])
+  const allowed = new Set(['PATH', 'HOME', 'LANG', 'CI', 'SYSTEM_CHECK_NAME', 'SYSTEM_ATTEMPT', 'GIT_NO_REPLACE_OBJECTS', 'EXTRA', 'CWD', 'PWD', 'SHLVL', '_', 'OLDPWD'])
   assert.deepEqual(Object.keys(env).filter((k) => !allowed.has(k)), [])
   assert.deepEqual([env.PATH, env.CI, env.SYSTEM_CHECK_NAME, env.EXTRA], [process.env.PATH, '1', 'unit', 'yes'])
   const scratch = dirname(env.CWD!)
@@ -861,7 +922,7 @@ test('when the containment, or with the sandbox off the process namespace, canno
   await assert.rejects(runner({ bwrap: fake }).run(request(trees[0]!, check(`touch ${marker}`))), /trial run .*no user namespaces/)
   // What a policy binds may go between the trial and the run: bubblewrap then ends with a status a Check could give.
   const late = join(tmp, 'late-bwrap')
-  writeFileSync(late, '#!/bin/sh\nfor last; do :; done\n[ "$last" = /bin/true ] && exec bwrap "$@"\necho "source path is gone" >&2\nexit 1\n', { mode: 0o755 })
+  writeFileSync(late, `#!/bin/sh\nfor last; do :; done\n[ "$last" = /bin/true ] && PATH="${process.env.PATH}" exec bwrap "$@"\necho "source path is gone" >&2\nexit 1\n`, { mode: 0o755 })
   await assert.rejects(runner({ bwrap: late }).run(request(trees[0]!, check(`touch ${marker}`))), /containment is not available: .*source path is gone/)
   assert.ok(!existsSync(marker))
   // With the sandbox off, as the row leaves it, the Check still needs its process namespace: a bubblewrap that fails is no Verdict.
@@ -872,6 +933,13 @@ test('when the containment, or with the sandbox off the process namespace, canno
   process.env.PATH = `${bin}:${path}`
   try {
     await assert.rejects(uncontained.run(request(trees[0]!, check(`touch ${marker}`))), /no process namespace can be made: .*no user namespaces/)
+    // One that passes its trial and fails at the run, and a script that cannot make its fifo, end with a status a Check could give.
+    rmSync(join(bin, 'bwrap'))
+    symlinkSync(late, join(bin, 'bwrap'))
+    await assert.rejects(uncontained.run(request(trees[0]!, check(`touch ${marker}`))), /source path is gone.*the Check was not run/)
+    rmSync(join(bin, 'bwrap'))
+    writeFileSync(join(bin, 'mkfifo'), '#!/bin/sh\necho "no fifo here" >&2\nexit 1\n', { mode: 0o755 })
+    await assert.rejects(uncontained.run(request(trees[0]!, check(`touch ${marker}`))), /no fifo here.*the Check was not run/)
   } finally {
     process.env.PATH = path
   }
@@ -890,6 +958,7 @@ test('a mistake in the config of the checks row is refused with the name of the 
     [{ bwrap: '' }, /bwrap must be a non-empty string/],
     [{ env: { A: 1 } }, /env.A must be a string/],
     [{ env: { HOME: '/elsewhere' } }, /env.HOME cannot be set/],
+    [{ env: { GIT_NO_REPLACE_OBJECTS: '' } }, /env.GIT_NO_REPLACE_OBJECTS cannot be set/],
     [{ nonsense: 1 }, /unknown field nonsense/],
   ]
   for (const [config, message] of bad) assert.throws(() => checkRunner(config, { subprocess: tree.subprocess }), message)
@@ -954,11 +1023,18 @@ function guideCheck(t: TestContext) {
   return { dir, repo, git: inRepo, run, start, onlyHere, assertNothingLeft }
 }
 
-test('the block of the setup guide runs a red Check on the base commit as the Host would see it and leaves the checkout as it was', { skip: onlyLinux }, async (t) => {
+test('the block of the setup guide runs a red Check on the base commit, not on a replacement of it, as the Host would see it and leaves the checkout as it was', { skip: onlyLinux }, async (t) => {
   const { repo, git: inRepo, run } = guideCheck(t)
   // A checkout filter sees what the checkout of the block is given, as the one of git-lfs does.
   writeFileSync(join(repo, '.git', 'info', 'attributes'), 'file filter=probe\n')
   inRepo('config', 'filter.probe.smudge', 'cat >/dev/null; echo "skip-lfs=$GIT_LFS_SKIP_SMUDGE"')
+  const base = inRepo('rev-parse', 'HEAD').trim()
+  writeFileSync(join(repo, 'extra'), 'of the replacement\n')
+  inRepo('add', 'extra')
+  inRepo('commit', '--quiet', '-m', 'second')
+  const replacement = inRepo('rev-parse', 'HEAD').trim()
+  inRepo('reset', '--hard', '--quiet', base)
+  inRepo('update-ref', `refs/replace/${base}`, replacement)
   writeFileSync(join(repo, 'file'), 'changed, not committed\n')
   writeFileSync(join(repo, 'untracked'), 'not committed\n')
   const state = () => [inRepo('rev-parse', 'HEAD'), inRepo('symbolic-ref', 'HEAD'), inRepo('status', '--porcelain'), inRepo('worktree', 'list', '--porcelain')]
@@ -966,11 +1042,11 @@ test('the block of the setup guide runs a red Check on the base commit as the Ho
 
   // Quotes of both kinds and a dollar sign: what stands in single quotes is not expanded, and the rest sees the clean environment.
   const quotes = `printf '%s\\n' 'kept $CALLER_SECRET' "it's \\"\${CALLER_SECRET-unset}\\""`
-  const red = run({ name: 'unit tests', run: 'echo "secret=${CALLER_SECRET-unset} ci=$CI name=$SYSTEM_CHECK_NAME file=$(cat file)"; test -e untracked || echo untracked=absent; command -v only-here || echo tool=absent; touch left-behind; echo broken >&2\n' + quotes + '\nexit 7' })
+  const red = run({ name: 'unit tests', run: 'echo "secret=${CALLER_SECRET-unset} ci=$CI name=$SYSTEM_CHECK_NAME file=$(cat file)"; test -e untracked || echo untracked=absent; test -e extra || echo extra=absent; git cat-file -e HEAD:extra 2>/dev/null || echo extra=unseen; command -v only-here || echo tool=absent; touch left-behind; echo broken >&2\n' + quotes + '\nexit 7' })
 
   assert.equal(red.status, 7, red.stderr)
   assert.match(red.stderr, /^broken$/m)
-  assert.equal(red.stdout, 'secret=unset ci=1 name=unit tests file=skip-lfs=1\nuntracked=absent\ntool=absent\nkept $CALLER_SECRET\nit\'s "unset"\n')
+  assert.equal(red.stdout, 'secret=unset ci=1 name=unit tests file=skip-lfs=1\nuntracked=absent\nextra=absent\nextra=unseen\ntool=absent\nkept $CALLER_SECRET\nit\'s "unset"\n')
   assert.deepEqual(state(), before)
 
   // No command is no Check. The ref does not exist, so a worktree made first would be what is reported.

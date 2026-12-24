@@ -28,7 +28,7 @@ no implementation was copied. The package has no install script.
 | `src/remote.ts` | [Checks on other machines](#checks-on-other-machines): the `machines` of the row, the calls over `ssh`, and the way back to the Host's own machine. |
 | `src/protocol.ts` | The requests and answers of those calls, and their version. |
 | `bin/check-machine.ts` | The program that runs on the other machine. |
-| `src/scratch.ts` | The scratch directory of an Attempt of a Check or a case: its name, its removal and its settlement. |
+| `src/scratch.ts` | The scratch directory of an Attempt of a Check or a case: its name, the checkout in it, its removal and its settlement. |
 | `src/index.ts` | The `verifiers` row, registering the citation and engineering Workers through `Worker`. |
 | `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
 | `src/page-text.ts` | The thread that turns the HTML of one long page into text. |
@@ -281,7 +281,8 @@ fails, the step fails with `no process namespace can be made`, the command does 
 the only other variables. A command has 30 minutes. When it ends, runs out of time, its Attempt is cancelled or the subprocess service fails to wait for it, every process that carries the mark is ended
 before the step answers ([settlement](#settlement-after-a-restart)), and so is what is left in the range the subprocess
 service follows. Then the checkout and its scratch directory, `system-case-<attempt>` under the system temp directory,
-are removed. After a Host was killed, the next one [removes them](#settlement-after-a-restart). Nothing contains the command: that `measure` only reads, and that `faults` leaves the serving Host alone, is for the review of the case to establish.
+are removed; what cannot be removed is reported on stderr and changes no result. A checkout that is still
+going on at a cancel, or after 30 minutes, is ended like [that of a Check](#what-a-run-does). After a Host was killed, the next one [removes them](#settlement-after-a-restart). Nothing contains the command: that `measure` only reads, and that `faults` leaves the serving Host alone, is for the review of the case to establish.
 
 The last line of a command's stdout is one JSON object that maps a limit ID to
 `{"value": <number>, "source": "<where it was read>"}` or to `{"unknown": "<why it was not measured>"}`. The output of
@@ -309,7 +310,7 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 | Field | Meaning |
 | --- | --- |
 | `sandbox` | Default `false`. `true` runs the Check under bubblewrap's containment; the fields below `env` take effect only then. |
-| `env` | Extra variables for the Check. It may not set `HOME`, `PATH` or `CI`. |
+| `env` | Extra variables for the Check. It may not set `HOME`, `PATH`, `CI`, `GIT_NO_REPLACE_OBJECTS` or `SYSTEM_ATTEMPT`. |
 | `readable` | Absolute paths bound read-only after the hiding. A path that is a Unix socket opens that socket; a socket in a directory named here stays closed. |
 | `writable` | Absolute paths bound read-write, for example a package cache, with every socket in them. |
 | `network` | Default `true`. `false` gives the Check a network namespace with only `lo`. |
@@ -320,20 +321,25 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 ## What a run does
 
 1. Makes a scratch directory (`system-check-<attempt>` under the system temp directory, mode 0700), and a linked worktree of the
-   subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit.
+   subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit. Replacement refs
+   (`git replace`) of the repository are not followed, because `rev-parse` does not show them: neither here nor by git in
+   the command, as long as that keeps the variable `GIT_NO_REPLACE_OBJECTS`. An abort, or a checkout that takes longer than
+   30 minutes, ends git and every process it started that carries the Attempt's mark, such as a filter.
 2. With `sandbox: true`: builds the policy, and runs `/bin/true` under the same arguments. If `bwrap` is missing or that fails, the run rejects
-   and the command never runs unconfined. It rejects too when the containment fails at the run itself, after a trial that
-   worked: the script of step 3 makes a file in the scratch directory just before the command, and without it there is no
-   Verdict. With `sandbox: false` the same trial is made of the process namespace alone, so a bubblewrap that fails gives no Verdict.
+   and the command never runs unconfined. With `sandbox: false` the same trial is made of the process namespace alone.
+   With both, the run rejects too when bubblewrap fails at the run itself, after a trial that worked, or when the script of
+   step 3 cannot make its fifo: just before the command that script writes into a file that the runner holds open, and when nothing is in it there
+   is no Verdict, and the reason says `the Check was not run`. A command that deletes its scratch directory keeps its result.
 3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, in a small script that also waits for every
    process holding the output, through a fifo in the scratch directory, inside the containment when the sandbox is on, and else in a
    [process namespace](../runtime/README.md#the-process-namespace) of its own: the Check cannot see or signal a process of
    an Attempt, of another Check or of the Host, and none of them but the Host can reach it. That is no file or network
    containment. The commands of a case (`measure`, `faults`) run in one too; `measure` still reads the serving Host over its socket. The environment is nothing of the Host's, then
-   `PATH` (the Host's), `HOME` (`<scratch>/home` with the sandbox on, the operator's otherwise), `LANG`, `CI=1`, `SYSTEM_CHECK_NAME` and the config `env`.
+   `PATH` (the Host's), `HOME` (`<scratch>/home` with the sandbox on, the operator's otherwise), `LANG`, `CI=1`, `SYSTEM_CHECK_NAME`, `GIT_NO_REPLACE_OBJECTS=1`, the Attempt's mark and the config `env`.
    On Linux the command starts only when `timeout` waits for it, which its state in `/proc` says: a signal that the command
    sends to its own group before that would end `timeout` and not the command. Where that state cannot be read, the command starts at once.
-4. Keeps the last 16 KiB of each stream. `timedOut` is true when the backstop (limit + 20 s) fired or the status is 124.
+4. Keeps the last 16 KiB of each stream. `timedOut` is true when the backstop (limit + 20 s, at most the 24.8 days that a
+   timer of Node lasts) fired or the status is 124.
    A command that ignores the interrupt is killed after 10 s with status 137 and is not `timedOut`
    ([on macOS](#the-limit-on-macos) it is).
    A command ended by its own signal gives the exit status 128 and the signal's number, and no `signal`, as a shell does:
@@ -341,10 +347,12 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    status by itself reads the same. `signal` is set only when the signal reached bubblewrap itself.
 5. Removes the worktree (and its registration) and the scratch directory, also after a failure or an abort.
    The registration goes too when the command deleted or replaced the scratch directory; that changes no result, and
-   [what is in its place](#settlement-after-a-restart) is left and reported on stderr.
+   [what is in its place](#settlement-after-a-restart) is left and reported on stderr. A file that cannot be deleted, such as
+   one that a container wrote as another user, changes no result either: stderr names it, and it
+   [stays in the scratch directory](#settlement-after-a-restart).
    After a Host was killed, the next one [removes them](#settlement-after-a-restart). With the sandbox off a run puts
    nothing of its own in the operator's `HOME`, however it ends. An abort of
-   `request.signal` stops the command and rejects with the signal's reason. A checkout that fails or a containment that
+   `request.signal` stops the checkout or the command and rejects with the signal's reason. A checkout that fails or a containment that
    cannot be established rejects too: that is no result.
 
 ### The limit on macOS
@@ -407,7 +415,7 @@ and never more than `checks` of them run on the Host's own machine.
    With the sandbox on, ask with it, and with the machine's `readable`; leave `sandbox` out otherwise:
 
    ```sh
-   echo '{"request":"hello","protocol":2,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
+   echo '{"request":"hello","protocol":3,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
      ssh -o BatchMode=yes -o StrictHostKeyChecking=yes checks@builder.example \
      /home/checks/node/bin/node /home/checks/System/packages/verification/bin/check-machine.ts
    ```
@@ -690,9 +698,11 @@ deleted, the registration is removed all the same, and they stay in the scratch 
 
 A command can write in its scratch directory, so no file there says where the Host runs git: `repository` is the one the
 Work records, passed by the Work Controller. Without it the directory is removed and no git runs. Removals in one repository
-[take turns](../git/README.md#calls-that-read-every-registration). In its turn git has 30 seconds to
+[take turns](../git/README.md#calls-that-read-every-registration). Before it deletes the files the removal gives
+their owner write access with `chmod -R`, in a process of its own, so that the Host goes on meanwhile. After 5 minutes that is ended, and
+the removal goes on with what is still closed to it. In its turn git has 30 seconds to
 remove the registration; when it fails or takes longer, that is reported and the rest is removed. The registration goes
-also when the scratch directory is gone. Anything in its place but a directory of the Host's own user, such as a link, is
+also when the scratch directory is gone, or goes while the removal waits for its turn, and when the Host was killed between the registration and the files. Anything in its place but a directory of the Host's own user, such as a link, is
 left as it is and reported. It is renamed to `system-left-<random>` while git runs, because git would delete a checkout
 behind a link; when it cannot be renamed, no git runs and the registration stays. When it cannot be renamed back, the report
 names the path it stays at. A name that goes, or is taken by something else, while git runs changes no result either.

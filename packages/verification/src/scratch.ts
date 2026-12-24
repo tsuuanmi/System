@@ -3,14 +3,15 @@
  * the Attempt, so that a later Host finds and removes what a killed one left. A command can write there, so nothing in it
  * says where the Host runs git: the caller names the repository.
  */
-import { git, GitError, inTurn } from '@system/git'
+import { addWorktree, git, GitError, inTurn } from '@system/git'
 import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
-import { execFileSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, rmdirSync, type Stats } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 /** What the directory is for; its name begins with it. */
 type Kind = 'case' | 'check'
@@ -31,8 +32,39 @@ export function makeScratch(kind: Kind, attempt: string): string {
   return scratch
 }
 
+/** The time limit of a checkout: a backstop for a filter or a file system that hangs, not a budget. */
+export const CHECKOUT_MS = 30 * 60_000
 /** A backstop for git in a repository that does not answer. */
 const GIT_MS = 30_000
+/** A backstop for `chmod`, which takes a second or two for 100,000 files. */
+const CHMOD_MS = 5 * 60_000
+/** How long the processes of an Attempt may take to be gone once they are killed. */
+const GONE_MS = 30_000
+
+/** The environment of the git calls of an Attempt: its mark, and no replacement refs, which would change what the pinned commit holds. */
+export const gitEnv = (attempt: string) => ({ [ATTEMPT_ENV]: attempt, GIT_NO_REPLACE_OBJECTS: '1' })
+
+/** End every process that carries the mark of the Attempt, but this one. */
+export async function endProcesses(attempt: string): Promise<boolean> {
+  let settled = await settleAttempt(attempt)
+  // On a busy machine its own time can pass before it has killed anything, so false is asked again, as the Work Controller does.
+  for (const until = Date.now() + GONE_MS; !settled && Date.now() < until; settled = await settleAttempt(attempt)) await delay(100)
+  return settled
+}
+
+/**
+ * Check `commit` out at `worktree`, in the scratch directory of the Attempt. An abort and `limitMs` end git, and here also
+ * what it started, such as a filter; an abort rejects with the reason of `signal`.
+ */
+export async function checkOut(repository: string, worktree: string, commit: string, attempt: string, signal: AbortSignal, limitMs = CHECKOUT_MS): Promise<void> {
+  try {
+    await addWorktree(repository, worktree, commit, gitEnv(attempt), { signal, timeoutMs: limitMs })
+  } catch (error) {
+    await endProcesses(attempt)
+    signal.throwIfAborted()
+    throw error
+  }
+}
 
 const report = (scratch: string, error: unknown) => void process.stderr.write(`verification: removing ${scratch}: ${error instanceof Error ? error.message : String(error)}\n`)
 
@@ -66,6 +98,26 @@ function look(scratch: string): { found?: Stats; fd?: number } {
   }
 }
 
+/**
+ * Give the user access to all of an open directory, `fd`, or of `directory` where none is held open, in a process beside
+ * the Host's thread. It never fails: the removal reports what is left.
+ */
+const openUp = (directory: string, fd: number | undefined, attempt: string, limitMs: number) => new Promise<void>((done) => {
+  // The command gets the open directory as its own 3.
+  const child = spawn('chmod', ['-R', 'u+rwX', fd === undefined ? directory : `${OPEN_DIRECTORIES}/3`], { stdio: ['ignore', 'ignore', 'ignore', fd ?? 'ignore'], env: { PATH: process.env.PATH, [ATTEMPT_ENV]: attempt } })
+  const timer = setTimeout(() => {
+    // Not waited for: on storage that does not answer not even KILL ends it at once.
+    child.kill('SIGKILL')
+    child.unref()
+    done()
+  }, limitMs)
+  const end = () => {
+    clearTimeout(timer)
+    done()
+  }
+  child.on('error', end).on('exit', end)
+})
+
 const reportOther = (scratch: string) => report(scratch, 'it is not the directory the Host made and is left as it is')
 
 /** Leave what a command put in the place of the directory as it is, report it, and remove the registration. */
@@ -92,27 +144,25 @@ async function leave(scratch: string, attempt: string, repository: string | unde
  * `repository` no git runs. The directory is held open and reached through `/proc/self/fd`, so what takes its name
  * meanwhile is neither changed nor emptied in its place; without `/proc/self/fd` the name has to do. What a command put in
  * the place of the directory is left as it is and reported; a name that is gone is no error. Files that cannot be deleted
- * are an error, after the registration is gone.
+ * are an error, after the registration is gone. `limitMs` takes the place of the limits of git and `chmod`.
  */
-export async function removeScratch(kind: Kind, attempt: string, repository?: string, limitMs = GIT_MS): Promise<void> {
+export async function removeScratch(kind: Kind, attempt: string, repository?: string, limitMs?: number): Promise<void> {
   const scratch = scratchOf(kind, attempt)
+  const gitMs = limitMs ?? GIT_MS
   const { found, fd } = look(scratch)
   const inside = fd === undefined ? scratch : `${OPEN_DIRECTORIES}/${fd}`
   /** Other removals in the repository are waited for before the last look at the name, not between that look and git. */
   const turn = <T>(run: () => Promise<T>) => repository ? inTurn(repository, { [ATTEMPT_ENV]: attempt }, run) : run()
   try {
-    if (!found) {
-      // Looked at again in the turn: something may have taken the name meanwhile, and git deletes behind a link.
-      if (repository) await turn(() => lstatSync(scratch, { throwIfNoEntry: false }) ? leave(scratch, attempt, repository, limitMs) : unregister(repository, scratch, attempt, limitMs))
-      return
+    if (!found?.isDirectory() || found.uid !== process.getuid?.()) {
+      // Looked at again in the turn: something may have taken the name meanwhile, and git deletes behind a link, or what had it may be gone.
+      return await turn(async () => {
+        if (lstatSync(scratch, { throwIfNoEntry: false })) await leave(scratch, attempt, repository, gitMs)
+        else if (repository) await unregister(repository, scratch, attempt, gitMs)
+      })
     }
-    if (!found.isDirectory() || found.uid !== process.getuid?.()) return await turn(() => leave(scratch, attempt, repository, limitMs))
-    try {
-      // A package store is read-only, and what is in it could not be removed. The command gets the open directory as its own 3.
-      execFileSync('chmod', ['-R', 'u+rwX', fd === undefined ? scratch : `${OPEN_DIRECTORIES}/3`], { stdio: ['ignore', 'ignore', 'ignore', fd ?? 'ignore'], env: { PATH: process.env.PATH, [ATTEMPT_ENV]: attempt } })
-    } catch {
-      // Nothing to do; the removal reports what is left.
-    }
+    // A package store is read-only, and what is in it could not be removed.
+    await openUp(scratch, fd, attempt, limitMs ?? CHMOD_MS)
     const worktree = join(inside, 'work')
     // The files first: git does not remove a registration whose checkout is there and damaged.
     let failure: unknown
@@ -134,8 +184,8 @@ export async function removeScratch(kind: Kind, attempt: string, repository?: st
     }
     const before = await turn(async () => {
       const now = inPlace()
-      if (now === false) await leave(scratch, attempt, repository, limitMs)
-      else if (repository) await unregister(repository, scratch, attempt, limitMs)
+      if (now === false) await leave(scratch, attempt, repository, gitMs)
+      else if (repository) await unregister(repository, scratch, attempt, gitMs)
       return now
     })
     if (failure) throw failure
@@ -159,12 +209,16 @@ export async function removeScratch(kind: Kind, attempt: string, repository?: st
   }
 }
 
+/** `removeScratch` for a caller that has its result: what cannot be removed is reported and changes nothing. */
+export const discardScratch = (kind: Kind, attempt: string, repository?: string, limitMs?: number): Promise<void> =>
+  removeScratch(kind, attempt, repository, limitMs).catch(error => report(scratchOf(kind, attempt), error))
+
 /**
  * End what an earlier Host left of an Attempt of a Work on `repository`. What cannot be removed is reported and does not
  * keep the Attempt.
  */
 export async function settleScratch(kind: Kind, attempt: string, repository?: string, limitMs?: number): Promise<boolean> {
   if (!(await settleAttempt(attempt))) return false
-  await removeScratch(kind, attempt, repository, limitMs).catch(error => report(scratchOf(kind, attempt), error))
+  await discardScratch(kind, attempt, repository, limitMs)
   return true
 }
