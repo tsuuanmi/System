@@ -62,10 +62,10 @@ test('an Artifact of several Works goes only when each of them lets it go', () =
   assert.deepEqual(chosen([artifact('used', 'worker-log', ['w-1', 'good'], ['runs', 'good'])], 9999), [])
 })
 
-/** The row on tables in memory, with a stand-in `gh` that lists pull request 1 as open and 2 as merged. */
+/** The row on tables in memory, with a stand-in `gh` that gives pull request 1 as open and 2 as merged, and names no other: as the real one, it then exits 1. */
 async function row(t: test.TestContext, all: Work[], records: ArtifactRecord[], config: object, before?: object, during = async () => {}) {
   const dir = mkdtempSync(join(tmpdir(), 'system-research-'))
-  writeFileSync(join(dir, 'gh'), `#!/bin/sh\necho '[{"number":1,"state":"OPEN","mergedAt":null},{"number":2,"state":"MERGED","mergedAt":"${ENDED}"}]'\n`, { mode: 0o755 })
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh\necho '{"data":{"repository":{"p1":{"state":"OPEN","mergedAt":null,"mergeCommit":null},"p2":{"state":"MERGED","mergedAt":"${ENDED}","mergeCommit":null},"p3":null}}}'\nexit 1\n`, { mode: 0o755 })
   const path = process.env.PATH
   process.env.PATH = `${dir}:${path}`
   t.after(() => { process.env.PATH = path; rmSync(dir, { recursive: true }) })

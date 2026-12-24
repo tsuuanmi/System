@@ -123,6 +123,16 @@ const durationsOf = (works: ReportWork[]) => timesFromAdmission(works, work => w
 
 /** The providers of the Workers with which the Host does a step itself: they use no Account's quota. */
 const HOST_PROVIDERS = new Set(['citations', 'engineering'])
+const byHost = (worker: string | undefined) => worker !== undefined && HOST_PROVIDERS.has(providerOf(worker))
+
+/** One entry for each Workflow of these Works, by ID: how many there are and what their Worker Attempts used. */
+function workflowsOf(views: WorkView[]): Report['workflows'] {
+  const byWorkflow = Map.groupBy(views, view => view.workflow.id)
+  return [...byWorkflow.keys()].sort().map(workflow => {
+    const works = byWorkflow.get(workflow)!
+    return { workflow, works: works.length, ...spentOn(works.flatMap(workerAttempts).filter(attempt => !byHost(attempt.worker))) }
+  })
+}
 
 function projectWorks(works: ReportWork[]) {
   const running = works.filter(work => work.status === 'running')
@@ -135,7 +145,7 @@ function projectsOf(views: ReportWork[]): Report['projects'] {
   const byProject = Map.groupBy(views, view => view.project)
   return [...byProject.keys()].sort().map(project => {
     const works = byProject.get(project)!
-    const attempts = works.flatMap(workerAttempts).filter(attempt => attempt.worker !== undefined && !HOST_PROVIDERS.has(providerOf(attempt.worker)))
+    const attempts = works.flatMap(workerAttempts).filter(attempt => attempt.worker !== undefined && !byHost(attempt.worker))
     const providers = [...new Set(attempts.map(attempt => providerOf(attempt.worker!)))].sort()
     return {
       project: project ?? null,
@@ -270,6 +280,7 @@ export function report(input: ReportInput): Report {
     workers: workersOf(views),
     schedules: schedulesOf(input),
     scheduleDuration: durationsOf(input.views.filter(work => scheduleKey(work))),
+    workflows: workflowsOf(views),
     projects: projectsOf(views),
     replays,
   }
