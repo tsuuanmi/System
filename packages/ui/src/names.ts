@@ -34,7 +34,8 @@ export async function readNames(path: string): Promise<Names> {
   }
 }
 
-function textOf(path: string): string {
+/** The text of a file of at most 1 MiB of UTF-8. A pipe does not hold it up. */
+export function textOf(path: string): string {
   let file: number
   try {
     // Without O_NONBLOCK, opening a pipe waits for a writer.
@@ -156,10 +157,10 @@ function namesIn(text: string): Map<string, Named> {
 }
 
 /** How many string literals a JSON text holds. */
-const literalsIn = (json: string) => json.match(/"[^"\\]*(?:\\.[^"\\]*)*"/g)?.length ?? 0
+export const literalsIn = (json: string) => json.match(/"[^"\\]*(?:\\.[^"\\]*)*"/g)?.length ?? 0
 
 /** How many strings, keys among them, a parsed JSON value holds; without recursion, which a deep one would end. */
-function stringsIn(value: unknown): number {
+export function stringsIn(value: unknown): number {
   const left = [value]
   let count = 0
   while (left.length) {

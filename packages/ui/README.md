@@ -5,10 +5,10 @@ shows what waits for the operator, the running Works and their Workers, the whol
 of each Project with [what was done for each task](#the-dialog-of-a-task), the research
 Schedules, the Accounts with how much of each limit is used, and failures. It only reads
 System: neither the page nor its server can change anything
-there. The one thing it can write is the label of an Account in the operator's own
-[names file](#save-a-label-on-the-page). The package also holds a command that
-[merges what the operator approved](#merge-what-the-operator-approved), which the page
-does not call.
+there. It can do two things, each only when set up for it: write the label of an Account in
+the operator's own [names file](#save-a-label-on-the-page), and
+[merge a pull request the operator approves](#approve-a-merge-on-the-page), through a
+command that [the package also holds](#merge-what-the-operator-approved).
 
 ## The row of the Host
 
@@ -79,7 +79,7 @@ By hand, without the row, it runs from a checkout or an [install](../../docs/ope
 whose dependencies are installed, on Node 24.
 
 ```sh
-node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [-- <command> ...]
+node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--approve <file>] [-- <command> ...]
 ```
 
 It prints its address, `ui: http://127.0.0.1:<port>/`, and listens on `127.0.0.1` alone.
@@ -262,6 +262,104 @@ file is laid out anew, indented by two spaces. A file that is not there is made.
 path is a link, the file it names is replaced and the link stays. A save that is stopped
 halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
 
+## Approve a merge on the page
+
+With `--socket`, `--allow` and `--approve` together, "Review" stands on each open pull
+request of one repository: in the list on Health, and on an asked item of Home that names
+one, by its address, as `owner/name#41`, or as `#41` under the rule of
+[a task's reason](#what-it-shows). Without `--approve` the page has no such button and
+every such request is refused. `--approve` without `--socket` and `--allow`, or with a
+file that is not right, stops the start with the reason.
+
+The file is the operator's, is read once at the start, and holds nothing but these two:
+
+```json
+{"repository": "owner/name", "command": ["ssh", "-T", "-o", "BatchMode=yes", "system-approve"]}
+```
+
+`command` is a program and its arguments, started without a shell. It gets one line of JSON
+on its input and answers one on its output, as
+[`bin/approve.ts`](#merge-what-the-operator-approved) does, which it is to reach.
+`repository` says where the buttons stand; which repository is merged in is decided by the
+checkout that `approve.ts` is set up with, so name the same one. A read whose answer gives
+an address other than `https://github.com/<repository>/pull/<number>`, the cases of the name
+aside, is a read that failed, and its head cannot be merged.
+
+### Set it up with a bound SSH key
+
+1. On the dashboard's machine, make a key for this alone, not the one that reads the Host:
+   `ssh-keygen -t ed25519 -N '' -f ~/.ssh/system-approve`.
+2. On the Host's machine, give its public key the
+   [forced command](#merge-what-the-operator-approved) in `authorized_keys`.
+3. On the dashboard's machine, name it in the SSH configuration, then connect once by hand
+   so that the key of the Host's machine is known:
+
+   ```text
+   Host system-approve
+     HostName <the Host's machine>
+     User <the Host's user>
+     IdentityFile ~/.ssh/system-approve
+     IdentitiesOnly yes
+   ```
+
+4. Write the file above, with mode 0600, and start the page with `--approve <file>`.
+
+On the Host's machine itself the command can name `node`, `approve.ts` and the checkout
+with no SSH.
+
+### What the dialog does
+
+"Review" asks the command to read the pull request, and shows its title, a link to it, the
+head (12 digits, linked to the commit), the gate's answer in words (`merge`: "Everything is
+there"; `ask`: "Yours to decide"; `not-yet`: "Evidence is missing") and the reasons, the
+missing ones first. Under `merge` and `ask` stands "Approve and merge", which merges that
+commit into `dev`; `approve.ts` reads CI and the reviews again right before.
+
+A read takes seconds to minutes and a merge can take over ten, so neither waits on a
+request of the browser: the server starts it, keeps its state in memory, and the open
+dialog asks for it every 3 seconds while it goes on. Closing the page or losing the
+connection stops nothing, and "Review" again shows where it is. One merge runs at a time,
+and two presses for it, also from two devices, start one. The server passes a merge on only
+for a number and head that a read since its start answered with `merge` or `ask` within the
+last 30 minutes, and never sends one again by itself. A read may take 11 minutes and a merge
+35; the command is then ended with its process group (SIGTERM, and 2 seconds later
+SIGKILL), as when the server gets SIGTERM, SIGINT or SIGHUP, or ends on an error of its
+listening socket. A command that cannot be started, also for want of file descriptors, is
+told as one that did not start. Over SSH that ends `ssh`
+here, not what already runs on the Host's machine.
+
+The dialog then names the commit and the time its merge ended, and says what the command
+answered: merged; merged but the record failed; not
+merged and why; or, when no answer came or it does not know, that the outcome is not known,
+with a link to look. When the pull request is merged and the command did not carry out the
+request, as when it was stopped after its merge or the merge was of another head, the dialog
+says that it is merged, gives the reason and says to look at it on GitHub, where the comment
+that records the approval may be missing. Only a refusal of the server says that a press
+started nothing: after any other failure of one, the dialog says that this is not known and
+asks for the state, with no button until it has it. A refusal in plain text, with status
+403, 404 or 405, as of a server that was started again without `--approve`, ends the asking:
+the dialog says that the dashboard cannot approve now, and, where it was watching a merge or
+had an unanswered press of one, that the outcome is not known. An end of a merge is kept
+until the server stops or the pull request is read again. Opening the dialog on an end that
+is over 30 minutes old starts a new read. After a server that was started again with
+`--approve`, the state is gone: a dialog
+that was watching a merge says that the outcome is not known. After a merge ends, the page
+reads System again when the dialog shows it.
+
+### What can still reach it
+
+A press needs what a [save of a label](#save-a-label-on-the-page) needs: the allowed login
+over the socket, the page's own `Origin` and the token of this start. Past the page:
+
+- Every process of the dashboard's user and of root can read the key and run the command,
+  which merges with no login, no token and no 30 minutes; it can also send any header to
+  the socket, or change the file of `--approve` before the next start.
+- Whoever holds a device signed in to the allowed Tailscale login, or controls that account
+  or the tailnet's administration.
+- On the Host's machine, whoever can run `approve.ts` or `gh` as that user.
+
+The forced command with `restrict` keeps the key from running anything else there.
+
 ## Hide emails
 
 The switch "Hide emails" in Accounts makes every email on every page read "hidden", for a
@@ -412,6 +510,8 @@ shows that part, and the address bar is not part of the page.
   not say that nothing waits, open pull requests on Health, and tasks and task lists on
   Tasks and Project pages, in place of "No task here." where no task is left to show.
 
+- In the dialog of a pull request "Hide emails" hides the emails too.
+
 ### The whole list
 
 Tasks, Home and the Project pages hold every item that `todo.list` gives for each Project
@@ -509,8 +609,11 @@ older Host lacks leaves its part empty and is named on the Health view.
   reading has no window used up also reads "Kept in reserve".
 - A Schedule whose last Work is not among the newest 200 shows its
   name alone.
-- There is no sign-in of its own, and no action on System: nothing is approved, submitted
-  or changed there.
+- The page has no sign-in of its own, and no action on System: nothing is submitted or
+  changed there. A merge it starts is made on GitHub, by
+  [`approve.ts`](#merge-what-the-operator-approved).
+- What the server knows of reads and merges is lost when it stops. A server that is killed
+  with SIGKILL ends no command.
 
 ## Tests
 
@@ -524,13 +627,14 @@ of a port, `tests/row.test.ts` the row's page and the command of `serve`, with a
 [`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a real Host with the row. `tests/server.test.ts` runs the command and the server against a stand-in
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
-No test uses a browser.
+`tests/approve-button.test.ts` holds what the server starts for an approval, with a
+stand-in for the command of `--approve`. No test uses a browser.
 
 ## Merge what the operator approved
 
 `bin/approve.ts` reads the evidence of one pull request into `dev` again and merges only
-the head it is given. **The dashboard has no button for it yet**: neither the page nor its
-server calls it.
+the head it is given. The page's [button](#approve-a-merge-on-the-page) reaches it through
+the command of `--approve`.
 
 It runs on the Host's machine, from a checkout or an install, and needs what the
 [gate](../gate/README.md#run-it) needs: a serving Host in `SYSTEM_HOME` (default
@@ -616,7 +720,8 @@ again.
   So is one that someone else merged while the gate ran, whether the gate then answered,
   failed or hit its time limit. Nothing more is sent, and the reason says when
   `ready` was sent before. A merge that the read after the merge call shows in another base
-  than `dev` is told with `ok` false and `merged` true.
+  than `dev`, or one made already into another base, is told with `ok` false, `merged` true
+  and the name of that branch.
 - A merge whose comment failed is told as merged, with that said and `commented` false.
 - Two merges of one repository by this command on one machine never run at once: the
   second waits for the first and then reads the state it left, and gives up after 15 minutes
