@@ -14,6 +14,7 @@ import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/wo
 import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
 import { workerReport, type WorkerReport } from '@system/api'
 import { z } from 'zod'
+import type { TimeLimit } from './prompt.ts'
 
 /** Claude Code does not support the draft declaration emitted by zod. */
 function cliSchema(schema: z.ZodType): string {
@@ -57,6 +58,8 @@ export interface TurnContext {
   dir: string
   /** Aborted on a cancel and on the time limit; the turn must then stop what it started. */
   signal: AbortSignal
+  /** The time limit, for the prompt; undefined when the Attempt has none. */
+  limit: TimeLimit | undefined
 }
 
 /** What the adapter found. A `failure` is the one-line reason the turn failed; without one the turn is taken as done. */
@@ -332,13 +335,16 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
     let failure: string | undefined
     if (!stopper.signal.aborted) {
-      if (o.timeoutMs !== undefined)
+      let limit: TimeLimit | undefined
+      if (o.timeoutMs !== undefined) {
+        limit = { length: describe(o.timeoutMs), stopsAt: Date.now() + o.timeoutMs }
         timer = setTimeout(() => {
           timedOut = true
           forward()
         }, o.timeoutMs)
+      }
       try {
-        outcome = await o.turn({ request, worktree, dir, signal: stopper.signal })
+        outcome = await o.turn({ request, worktree, dir, signal: stopper.signal, limit })
         failure = outcome.failure
       } catch (error) {
         failure = `the Worker could not be run: ${message(error)}`
@@ -386,6 +392,12 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
 
 /** The `sandbox` of a Worker row. macOS refuses a sandbox-exec inside another one, and there every command is in one (`work/src/macos.ts`). */
 export const sandboxSetting = z.boolean().default(false).refine((on) => !on || process.platform !== 'darwin', "on macOS a command already runs under sandbox-exec, which refuses the CLI's own sandbox inside it: leave it false")
+
+/** Refuse an Account's own quota ceiling outside 1 to 100. The schema would name the Account only by its place in the list. */
+export function checkCeilings(row: string, accounts: readonly { ref: string; quotaCeilingPercent?: number | undefined }[]): void {
+  const wrong = accounts.find(({ quotaCeilingPercent: percent }) => percent !== undefined && (percent < 1 || percent > 100))
+  if (wrong) throw new Error(`the config of the ${row} row: the Account ${wrong.ref} has the quotaCeilingPercent ${wrong.quotaCeilingPercent}, which is not from 1 to 100`)
+}
 
 /** The Host home, which the launcher sets for every row. */
 export const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')

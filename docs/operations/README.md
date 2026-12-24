@@ -5,8 +5,8 @@ related: [governance/documentation]
 # Operations
 
 Operator checklists for running, observing and recovering System. Apart from the
-setup guide, the guide to another machine and the project notes, these describe
-the intended operating contract, not a shipped install.
+setup guide, the guide to another machine, the analysis Check and the project notes,
+these describe the intended operating contract, not a shipped install.
 Publish provider commands, service units and release-specific troubleshooting only
 when they are supported and tested.
 
@@ -18,6 +18,8 @@ when they are supported and tested.
   follow evidence and hand off safely.
 - [Keep a project's notes](coordinator-notes.md): what a Coordinator of any product reads
   first and writes as the work moves, and how to begin in a project.
+- [Run an analysis again as a Check](check-an-analysis.md): a project's Work passes only
+  when the Host's own run of its analysis gives the recorded outputs.
 - [Choose an execution environment](execution-and-portability.md): place Work on
   eligible Workers, connect Machines and prove transport and storage readiness.
 - [Recover Work or change a release](recovery-and-releases.md): reconcile

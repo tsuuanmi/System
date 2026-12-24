@@ -32,6 +32,7 @@ test('rankByHeadroom puts a week about to reset first, then orders by the worse 
     { name: 'a week that resets later than 48 hours gives no preference', candidates: [a('a', 1, reading({ seven_day: [50, inHours(49)] })), a('b', 2, reading({ seven_day: [10, nextWeek] }))], order: ['b', 'a'] },
     { name: 'a week with no reset time gives no preference', candidates: [a('a', 1, reading({ seven_day: [50] })), a('b', 2, reading({ seven_day: [10, nextWeek] }))], order: ['b', 'a'] },
     { name: 'a week about to reset lifts no window over the ceiling', candidates: [a('a', 1, reading({ seven_day: [80, inHours(1)] })), a('b', 2, reading({ five_hour: [90, later], seven_day: [10, inHours(1)] })), a('c', 3, reading({ seven_day: [70, nextWeek] }))], order: ['c'], states: { a: 'over', b: 'over' } },
+    { name: 'headroom is the distance to the own ceiling of an Account', candidates: [{ ...a('a', 1, reading({ five_hour: [40, later], seven_day: [5, nextWeek] })), ceiling: 50 }, a('b', 2, reading({ five_hour: [60, later], seven_day: [5, nextWeek] }))], order: ['b', 'a'] },
   ]
   for (const c of cases) {
     const ranking = rankByHeadroom(c.candidates, 80, NOW)

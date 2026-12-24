@@ -70,7 +70,7 @@ with the head it reads, its Worker and its text. A comment on the pull request i
   `not-yet` also when the Coordinator finds it older than the change, and the Coordinator
   decides there, by step 6. With more than 200 lines added or deleted outside tests
   (`packages/*/tests/` and `*.test.ts`) and documents (`*.md`), two such reviews by Workers
-  of two providers.
+  of two Accounts.
 
 A review of an earlier commit counts as one of the head when every later commit is a merge
 of `dev` whose tree is exactly what `git merge-tree` gives for its two parents. A merge
@@ -137,6 +137,10 @@ or between comments counts with the declaration before it.
 
 - Whether the operator gave a standing yes, or refused this pull request. Without a
   recorded yes every merge is asked, whatever the answer here.
+- Whether an `investigate` Work counts as a review of a pull request that no Work owns. It
+  reads only `review` Works, so it answers `not-yet` there also when step 6 is met.
+- Whether `HANDOFF.md` notes a correction of the operator. It reads no notes, so it can
+  answer `merge` for a head that step 6 holds.
 - Whether a release or a step on the installed Host goes with the merge. Those are always
   asked.
 - Logins, permissions, the merge rule or the Check in a file or part that the table does not
