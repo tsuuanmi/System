@@ -1,7 +1,7 @@
 /** Asks each Question never asked, and carries the results of research Topics into private repositories. A client of the Host. */
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { join, posix } from 'node:path'
+import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { parse } from 'yaml'
 import { z } from 'zod'
@@ -121,12 +121,8 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   /** Bring what the repository lacks of one Topic's answers onto the Topic's branch, and see that a pull request is open for it. */
   const carry = async (entry: Entry, repository: Repository, pulls: PullRequest[], topic: string, answers: Answer[]): Promise<void> => {
     const directory = `${entry.directory}/${topic}/`
-    const inside = (path: string): string => {
-      if (posix.normalize(path) !== path || !path.startsWith(directory)) throw new Error(`${path} is not inside ${directory}`)
-      return path
-    }
-    const pagePath = inside(`${directory}${entry.page}`)
-    const dayPath = (day: string) => inside(`${directory}${entry.reports}/${day}.md`)
+    const pagePath = `${directory}${entry.page}`
+    const dayPath = (day: string) => `${directory}${entry.reports}/${day}.md`
     const files = new Map<string, Promise<string | undefined>>()
     const file = (commit: string, path: string) => {
       const key = `${commit}:${path}`
