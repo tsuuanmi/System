@@ -492,6 +492,11 @@ taken out of `cordis.patch.yml`, with its number kept.
    used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
    its `standard` model.
 
+To keep a part of an Account for your own use, give it its own `quotaCeilingPercent`:
+with 50, System gives it no new step once a reading shows half of any window used, while the
+others go on to the ceiling of the `work` row. What you use shows at the next reading, and an Attempt
+that already runs goes on, so the share used can pass the ceiling.
+
 The [`runtime`](../../packages/runtime/README.md#accounts) package owns the fields,
 and [`work`](../../packages/work/README.md#routing) how a step finds its Worker.
 

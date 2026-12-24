@@ -212,6 +212,10 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.throws(() => codexWorkers({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
   assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
   assert.throws(() => codexWorkers({ accounts: [{ ...standing, standby: [] }] }, { subprocess }), /standby/)
+  const capped = codexWorkers({ accounts: [{ ...account, quotaCeilingPercent: 50 }, { ref: 'codex/2', home }] }, { subprocess })
+  assert.deepEqual(capped.map(worker => worker.quotaCeilingPercent), [50, undefined])
+  for (const quotaCeilingPercent of [0.9, 100.1]) assert.throws(() => codexWorkers({ accounts: [{ ref: 'codex/2', home }, { ...account, quotaCeilingPercent }] }, { subprocess }), /codex row: the Account codex\/1 .*quotaCeilingPercent/)
+  for (const quotaCeilingPercent of [1, 100]) assert.equal(codexWorkers({ accounts: [{ ...account, quotaCeilingPercent }] }, { subprocess })[0]!.quotaCeilingPercent, quotaCeilingPercent)
   const real = process.platform
   t.mock.property(process, 'platform', 'darwin')
   assert.throws(() => codexWorkers({ sandbox: true }, { subprocess }), /on macOS a command already runs under sandbox-exec[^]*sandbox/)

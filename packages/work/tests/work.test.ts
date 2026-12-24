@@ -1985,6 +1985,31 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   assert.deepEqual([await step('asked/1'), asked], [[false, 'signed-out', 129], 0], 'a question cannot renew a login')
   remove()
 
+  // The own ceiling of an Account decides when it is over, how soon it is asked again, which window its rest lasts to and
+  // what the reason and the list say; another Account keeps the ceiling of the row.
+  asked = 0
+  answer = { quota: reading(50, 300) }
+  remove = add('own/1', { quotaCeilingPercent: 50, quota: async () => (asked++, answer) })
+  const other = add('other/1', { quota: async () => ({ quota: reading(60, 300) }) })
+  const ceilings = () => Object.fromEntries(work.workers().map((worker) => [worker.ref, worker.quotaCeilingPercent]))
+  assert.deepEqual(ceilings(), { 'spare/1': undefined, 'own/1': 50, 'other/1': 80 }, 'one that can be asked shows its ceiling before it is, one that cannot shows none')
+  assert.deepEqual([await step('other/1'), marked('own/1')], [[true, 'headroom'], ['over', 300]])
+  minutes(29)
+  assert.deepEqual([await step('other/1'), asked], [[true, 'headroom'], 1], 'one over its own ceiling is asked again after thirty minutes, not ten')
+  other()
+  answer = { quota: reading(40, 300) }
+  minutes(1)
+  assert.deepEqual([await step('own/1', { unavailable: 'quota', quota: reading(60, 300) }), asked], [[true, 'over', 300], 2])
+  spare()
+  assert.match((await finished((await submit()).work)).reason!, /: own\/1 \(over the 50% ceiling until [^)]+\)$/)
+  spare = registerWorker('spare/1', ['other'], ['develop.implement'])
+  remove()
+  // The result of an Attempt gives the reading of a Worker that cannot be asked.
+  remove = add('told/1')
+  await step('told/1', { unavailable: 'quota', quota: reading(90, 30) })
+  assert.deepEqual(ceilings(), { 'spare/1': undefined, 'told/1': 80 })
+  remove()
+
   // Another login ends a signed-out mark at the next routing, also one stored while the refused Attempt ran, and also
   // while the step is held up by a busy Account.
   let login = ['the first login of the Account']
