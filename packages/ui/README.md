@@ -5,7 +5,9 @@ shows what waits for the operator, the running Works and their Workers, the work
 each Project, the research Schedules, the Accounts with how much of each limit is used,
 and failures. It only reads System: neither the page nor its server can change anything
 there. The one thing it can write is the label of an Account in the operator's own
-[names file](#save-a-label-on-the-page).
+[names file](#save-a-label-on-the-page). The package also holds a command that
+[merges what the operator approved](#merge-what-the-operator-approved), which the page
+does not call.
 
 ## The row of the Host
 
@@ -376,3 +378,108 @@ of a port, `tests/row.test.ts` the row's page and the command of `serve`, with a
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
 No test uses a browser.
+
+## Merge what the operator approved
+
+`bin/approve.ts` reads the evidence of one pull request into `dev` again and merges only
+the head it is given. **The dashboard has no button for it yet**: neither the page nor its
+server calls it.
+
+It runs on the Host's machine, from a checkout or an install, and needs what the
+[gate](../gate/README.md#run-it) needs: a serving Host in `SYSTEM_HOME` (default
+`~/.system`), `git`, and `gh` on the `PATH`, signed in to an account that may here also
+merge and comment. Set it up with a checkout of the repository, whose `origin` on
+`github.com` names the repository it acts on:
+
+```sh
+node ~/.system/current/packages/ui/bin/approve.ts <checkout>
+```
+
+`--gate <file>` names another gate than the one beside it, and `--limit <seconds>` gives
+every step that one time limit; both are part of the setup, as the checkout is.
+
+It reads one line from standard input, to its end, and writes one JSON line. It takes
+nothing of a request from its arguments or from `SSH_ORIGINAL_COMMAND`, so an SSH key can
+be bound to it with a
+[forced command](https://man.openbsd.org/sshd#command=%22command%22) in `authorized_keys`,
+which gives the whole path of `node` and a `PATH` that holds `git` and `gh`:
+
+```text
+command="PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /home/you/.system/current/packages/ui/bin/approve.ts /home/you/System",restrict ssh-ed25519 <key>
+```
+
+**Whoever can run it can merge**, and its comment says "approved on the dashboard": give
+such a key to the dashboard alone. It does not know who asks.
+
+| Request | Answer, beside `ok` |
+| --- | --- |
+| `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, and the gate's `answer` and `reasons` |
+| `{"do":"merge","number":7,"head":"<40 hex>"}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), after a merge of this run `commented`, and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons` |
+
+`ok` is `false`, with a `reason`, when the request was not carried out; the exit status is
+then 1, and otherwise 0. An answer to something that failed or was stopped holds `ok`,
+`reason` and, but for `read`, `merged`; a failed answer can also hold `number`, `head` and
+`url`. A request with another field or `do`, a number that is no positive
+whole number, a head that is not 40 lowercase hexadecimal digits, a second line or a line
+over 1 KiB is refused before anything is asked.
+
+### What a merge needs
+
+It merges when all of this holds, and otherwise merges nothing:
+
+- the pull request is open and goes into `dev`;
+- its head on GitHub is the head named;
+- the gate, run now, answers `merge` or `ask` about that head. `ask` is what the operator
+  answers by approving; `not-yet` is never merged;
+- after the gate, the pull request is read again, and `check` has succeeded on the commit
+  `dev` is then at: in each check suite of that commit, such as one of a push and one of a
+  pull request, its newest run. So while `dev` is red or its run still goes,
+  nothing is merged here, also not the repair: a Coordinator
+  [merges that](../../.agents/skills/orchestration/SKILL.md#6-merge);
+- right before the merge, after a draft was marked ready, the pull request is still open,
+  goes into `dev` and has that head.
+
+It then marks a draft ready, squash-merges with the head as a condition of the call
+(`gh pr merge --squash --match-head-commit`), so a head that moved meanwhile is not merged,
+and writes the comment that
+[records the answer](../../docs/operations/work-and-clients.md#record-an-operators-answer).
+A merge that fails, or that the last read refuses, leaves the pull request ready, not a draft
+again.
+
+### After something goes wrong
+
+- When a step before the merge fails, such as the gate, a read or `ready`, it reads the pull
+  request once more and tells what is there: `merged` is `unknown` when it cannot be read.
+- After the merge call, and when `ready` or the comment fails or gets no reply, it reads
+  GitHub and tells what is there. It sends none of them twice. With the pull request still
+  open after the merge call, `merged` is `false` only when what `gh` says shows clearly that
+  GitHub refused: the head or base was modified, the pull request is not mergeable or still
+  a draft, or the base branch policy prohibits the merge. Any other end, also a success, a
+  lost connection, a 5xx or a time limit, is `unknown`: GitHub can still merge it. It is
+  `unknown` too when the merge call failed and GitHub cannot be read after it.
+- A pull request that is merged already is told as merged, also when its comment is missing.
+  So is one that someone else merged while the gate ran, whether the gate then answered,
+  failed or hit its time limit. Nothing more is sent, and the reason says when
+  `ready` was sent before. A merge that the read after the merge call shows in another base
+  than `dev` is told with `ok` false and `merged` true.
+- A merge whose comment failed is told as merged, with that said and `commented` false.
+- Two merges of one repository by this command on one machine never run at once: the
+  second waits for the first and then reads the state it left, and gives up after 15 minutes
+  of waiting. It then sends nothing and reads the pull request once: `merged` is `true` when
+  it is merged, `false` when it is closed, and `unknown` when it is open or cannot be read.
+  A merge by hand is not held back, so `dev` can move
+  between the read of its `check` and the merge.
+- The lock is an abstract Unix socket. It needs Linux: elsewhere the command does not merge.
+  It holds within one network namespace, so commands in different ones do not wait for each
+  other. Another user of the machine can take its name and so stop every merge; that only
+  denies.
+- Each step has a time limit: 30 seconds for the request and for `git`, 60 for each call of
+  `gh`, 10 minutes for the gate. The answer names the step that did not end.
+- Each program it starts is ended with its process group, also when the command gets
+  SIGTERM, SIGINT or SIGHUP. A signal leaves no time to read, so `merged` is then `unknown`
+  unless the pull request was already seen merged. A process that left that group, such as a connection that
+  `ssh` keeps open for later use, is not ended. When the command is killed with SIGKILL it
+  ends nothing: a step that runs goes on, so read the pull request before asking again.
+
+`tests/approve.test.ts` runs the command with a stand-in `gh` and a stand-in gate, on a
+`PATH` that holds that `gh` and `git` alone. No test calls GitHub.
