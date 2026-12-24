@@ -52,8 +52,8 @@ async function until<T>(what: () => T | undefined | false): Promise<T> {
 }
 const alive = (pid: number) => {
   try {
-    // A process that ended and was not collected still takes a signal.
-    return !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, 'utf8'))
+    // On Linux a process that ended and was not collected still takes a signal.
+    return process.platform === 'linux' ? !/^\d+ \(.*\) Z/s.test(readFileSync(`/proc/${pid}/stat`, 'utf8')) : process.kill(pid, 0)
   } catch {
     return false
   }
@@ -303,7 +303,10 @@ test('each answer of the command, and each way to have none, is kept as what is 
   assert.deepEqual(await read({ out: line({ ok: false, reason: 'gh failed' }), status: 1 }), { failed: 'gh failed' })
   assert.deepEqual(await read({ out: 'hello' }), { failed: 'the command\'s answer is not the one JSON line that was expected' })
   assert.deepEqual(await read({ err: 'Permission\ndenied\n', status: 255 }), { failed: 'the command ended without an answer (status 255): Permission denied' })
-  assert.deepEqual(await read(readAnswer('merge', 7)), { failed: 'the command\'s answer is not one to this read' })
+  // Another number, and a head that is no whole commit.
+  for (const part of [readAnswer('merge', 7), { out: readAnswer('merge').out.replace(HEAD, HEAD.slice(1)) }]) {
+    assert.deepEqual(await read(part), { failed: 'the command\'s answer is not one to this read' })
+  }
 
   const told = { ok: false, number: 41, head: HEAD, merged: false, reason: 'the gate answers not-yet', answer: 'not-yet', reasons: ['missing: x'] }
   assert.deepEqual(await merge({ out: line(told), status: 1 }), { ok: false, merged: false, reason: told.reason, answer: 'not-yet', reasons: told.reasons })

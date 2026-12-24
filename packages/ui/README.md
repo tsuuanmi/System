@@ -319,15 +319,15 @@ commit into `dev`; `approve.ts` reads CI and the reviews again right before.
 A read takes seconds to minutes and a merge can take over ten, so neither waits on a
 request of the browser: the server starts it, keeps its state in memory, and the open
 dialog asks for it every 3 seconds while it goes on. Closing the page or losing the
-connection stops nothing, and "Review" again shows where it is. One merge runs at a time,
-and two presses for it, also from two devices, start one. The server passes a merge on only
-for a number and head that a read since its start answered with `merge` or `ask` within the
-last 30 minutes, and never sends one again by itself. A read may take 11 minutes and a merge
-35; the command is then ended with its process group (SIGTERM, and 2 seconds later
-SIGKILL), as when the server gets SIGTERM, SIGINT or SIGHUP, or ends on an error of its
-listening socket. A command that cannot be started, also for want of file descriptors, is
-told as one that did not start. Over SSH that ends `ssh`
-here, not what already runs on the Host's machine.
+connection stops nothing, and "Review" again shows where it is while the pull request is in
+the list. One merge runs at a time, and two presses for it, also from two devices, start one.
+The server passes a merge on only for a number and head that a read since its start
+answered with `merge` or `ask` within the last 30 minutes, and never sends one again by
+itself. A read may take 11 minutes and a merge 35; the command is then ended with its
+process group (SIGTERM, and 2 seconds later SIGKILL), as when the server gets SIGTERM,
+SIGINT or SIGHUP, or ends on an error of its listening socket. A command that cannot be
+started, also for want of file descriptors, is told as one that did not start. Over SSH
+that ends `ssh` here, not what already runs on the Host's machine.
 
 The dialog then names the commit and the time its merge ended, and says what the command
 answered: merged; merged but the record failed; not

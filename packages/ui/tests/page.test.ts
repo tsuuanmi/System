@@ -1608,6 +1608,21 @@ test('a read that failed, a press that was refused and a dashboard that forgot a
   await refused.open()
   assert.match(text(await refused.press({ merge: HEAD })), /Nothing was started: another merge is under way, of pull request <i>#7<\/i>\./)
 
+  // An answer to an earlier question that comes after a press is dropped: it is not what the press began.
+  for (const [button, began, shows] of [
+    [{ merge: HEAD }, is({ merge: { head: HEAD, url: PULL } }), /Merging into dev/], [{ reread: '1' }, is({ reading: true }), /Reading the pull request/],
+  ] as const) {
+    let late!: (answer: ReturnType<typeof is>) => void
+    const again = await approving([is({ read: read() }), { status: 409, body: { refused: 'busy' } }, { status: 500, body: {} }, new Promise((resolve) => (late = resolve)), began])
+    await again.open()
+    await again.press({ merge: HEAD })
+    await again.next()
+    assert.match(text(await again.press(button)), shows)
+    late(is({}))
+    await again.at.settle()
+    assert.match(text(again.at.byId('appr').innerHTML), shows)
+  }
+
   // A proxy may fail after the server took the press: only a refusal of the server says that nothing was started.
   const proxied = await approving([is({ read: read() }), { status: 502, body: {} }, is({ read: read(), merge: { head: HEAD, url: PULL } })])
   await proxied.open()
