@@ -1047,7 +1047,10 @@ test('status tells in one answer, alike through both routes, what runs and waits
   /** The answer without its two clocks. */
   const still = (one: Result<'status'>) => ({ ...one, at: '', ended: { ...one.ended, since: '' } })
   assert.deepEqual(still(JSON.parse(command.stdout)), still(status))
-  assert.deepEqual(status.host, { ready: true, release: realpathSync(resolve(import.meta.dirname, '..', '..', '..')), slots: 2, unconfirmed: { items: [], omitted: 0 }, notMounted: { items: [], omitted: 0 }, sandbox: { 'claude-code': 'off', codex: 'off', checks: 'off' }, settings: { pendingRestart: { items: [], omitted: 0 } } })
+  const { servingSince, ...host } = status.host
+  // The start of the Host's own process, which is after this one's and before the answer.
+  assert.ok(Date.parse(servingSince!) > performance.timeOrigin && servingSince! < status.at, `the Host serves since ${servingSince}`)
+  assert.deepEqual(host, { ready: true, release: realpathSync(resolve(import.meta.dirname, '..', '..', '..')), slots: 2, unconfirmed: { items: [], omitted: 0 }, notMounted: { items: [], omitted: 0 }, sandbox: { 'claude-code': 'off', codex: 'off', checks: 'off' }, settings: { pendingRestart: { items: [], omitted: 0 } } })
 
   assert.deepEqual(status.running.items.map(({ id, title, workflow, project, waiting }) => ({ id, title, workflow, project, waiting })), [
     { id: running, title: 'Stay at work.', workflow: 'development', project: 'repo', waiting: 'the Worker claude-code/1 on step implement' },
@@ -1696,6 +1699,9 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
 
   // An Account whose credential is as new as the Account takes the next step.
   tokens('TOKEN_ONE', 'TOKEN_TWO')
+  // Asked for its quota, the second Account reports 60 percent used.
+  mkdirSync(join(home, 'accounts', 'claude-code', '2'), { recursive: true })
+  writeFileSync(join(home, 'accounts', 'claude-code', '2', 'fake-plan.json'), JSON.stringify({ mode: 'noop', rate: { status: 'allowed', resetsAt: 4_102_444_800, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.6, resetsAt: 4_102_444_800, status: 'allowed' } } } }))
   const unset = { ref: 'claude-code/3', tokenRef: 'TOKEN_NONE' }
   save([one, two, unset])
   await until(lists('claude-code/1', 'claude-code/2', 'claude-code/3'), 'the new Accounts are not listed')
@@ -1710,6 +1716,14 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   save([one, { ...two, models: { economy: 'haiku' } }, unset])
   await until(async () => (await account(two.ref)).capabilities.includes('tier.economy'), 'the changed Account is not listed')
   assert.equal((await account(unset.ref)).state, 'signed-out')
+
+  // A ceiling the edit gives an Account holds for the reading the Host has of it, and one taken away no more.
+  const capped = async () => { const { state, quotaCeilingPercent } = await account(two.ref); return `${state} at ${quotaCeilingPercent}` }
+  assert.equal(await capped(), 'headroom at 80')
+  for (const [quotaCeilingPercent, shown] of [[50, 'over at 50'], [undefined, 'headroom at 80']] as const) {
+    save([one, { ...two, quotaCeilingPercent }, unset])
+    await until(async () => await capped() === shown, `the Account is not ${shown}`)
+  }
 
   // The Account of the running Attempt leaves, and comes back as full as it was.
   save([two])

@@ -102,8 +102,8 @@ async function endedOf(works: readonly Work[], since: number): Promise<Status['e
     return { succeeded: of('succeeded'), failed: of('failed'), notPublished: of('not-published') }
   }
   /** `variants` has what each Work of the group says alike, and a name where they differ. */
-  const groups = new Map<string, { class: Status['ended']['failures']['items'][number]['class']; reason: string; variants: string[]; ids: string[] }>()
-  for (const { work: { view }, status, reason: said } of ended) {
+  const groups = new Map<string, { class: Status['ended']['failures']['items'][number]['class']; reason: string; variants: string[]; ids: string[]; lastAt: string }>()
+  for (const { work: { view }, at, status, reason: said } of ended) {
     if (status === 'succeeded') continue
     const kind = status === 'failed' ? failureClass(view) : status
     const reason = sameReason(said ?? 'no reason was recorded')
@@ -113,7 +113,8 @@ async function endedOf(works: readonly Work[], since: number): Promise<Status['e
     if (group) {
       group.ids.push(view.id)
       group.variants = variants.map(({ text, name }, n) => (group.variants[n] === text ? text : name))
-    } else groups.set(key, { class: kind, reason, variants: variants.map(({ text }) => text), ids: [view.id] })
+      // `ended` is newest first, so the Work that opens a group gives its time.
+    } else groups.set(key, { class: kind, reason, variants: variants.map(({ text }) => text), ids: [view.id], lastAt: at })
   }
   const reasonOf = ({ reason, variants }: { reason: string; variants: string[] }) => {
     let n = 0
@@ -124,7 +125,7 @@ async function endedOf(works: readonly Work[], since: number): Promise<Status['e
     since: new Date(since).toISOString(),
     submitted: counted(submitted),
     schedules: counted(ended.filter(({ work }) => scheduled(work))),
-    failures: cut([...groups.values()].sort((a, b) => b.ids.length - a.ids.length).map((group) => ({ class: group.class, reason: reasonOf(group), count: group.ids.length, works: cut(group.ids, MOST.works) })), MOST.failures),
+    failures: cut([...groups.values()].sort((a, b) => b.ids.length - a.ids.length).map((group) => ({ class: group.class, reason: reasonOf(group), count: group.ids.length, lastAt: group.lastAt, works: cut(group.ids, MOST.works) })), MOST.failures),
     latest: {
       ...latest,
       items: await Promise.all(latest.items.map(async ({ work, endedAt, status, reason }) => ({
@@ -418,6 +419,8 @@ export async function status(sources: Sources, hours: number): Promise<Status> {
     host: {
       ready: sources.readiness.ready,
       release: inRelease(realpathSync(home), root) ? basename(root) : root,
+      // The start of this process, which runs the code of one release for as long as it lives.
+      servingSince: new Date(performance.timeOrigin).toISOString(),
       slots,
       unconfirmed: cut(unconfirmed, MOST.names),
       notMounted: cut(sources.readiness.rows.filter((row) => row.state === 'not mounted').map((row) => row.id), MOST.names),
@@ -443,7 +446,7 @@ export async function status(sources: Sources, hours: number): Promise<Status> {
     },
     todo,
   }
-  // A list that gets an item takes under 10 bytes more than its items.
-  fill(BYTES - Buffer.byteLength(JSON.stringify(answer, null, 2)) - 10 * MOST.lists)
+  // A list that gets an item takes 10 bytes more than its items, and the answer stays under BYTES, not at it.
+  fill(BYTES - 1 - Buffer.byteLength(JSON.stringify(answer, null, 2)) - 10 * MOST.lists)
   return answer
 }
