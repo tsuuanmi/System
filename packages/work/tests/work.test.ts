@@ -805,6 +805,7 @@ test('a pass of the lane over waiting Works reads no unchanged record again, and
     }
     await open()
     registerWorker()
+    work.rowsMounted()
     const done = await finished((await submit()).work)
     const table = ctx.storageDomain.get('system_work')!.table('work')
     const { events } = table.get(done.id) as import('../src/record.ts').WorkRecord
@@ -816,6 +817,7 @@ test('a pass of the lane over waiting Works reads no unchanged record again, and
     seen.worker = []
     behave.worker = ({ signal }) => new Promise(stopped => signal.addEventListener('abort', () => stopped({ status: 'cancelled' }), { once: true }))
     for (let n = 1; n <= 20; n++) registerWorker(`fake/${n}`)
+    work.rowsMounted()
     await until(() => seen.worker.length === 20)
     const idle = async () => { for (let n = 0; n < 5; n++) await new Promise<void>(turn => setImmediate(turn)) }
     await idle()
@@ -1052,7 +1054,8 @@ test('stopping the Host records cancellation without finishing, also when what i
         writeFileSync(pid, String(command.pid))
       })
     }, end: terminate, left: ['cancelled', undefined], attempts: [1, 2] },
-    { name: 'an Account runs out of quota', step: 0, begin: () => { behave.worker = quota.run }, end: quota.end, left: ['failed', 'quota'], attempts: [2, 1] },
+    // Under a name of its own: the tests after this one set the clock back, and fake/1 would still be out of quota there.
+    { name: 'an Account runs out of quota', step: 0, begin: () => { unregister.worker(); unregister.worker = registerWorker('spent/1'); behave.worker = quota.run }, end: quota.end, left: ['failed', 'quota'], attempts: [2, 1] },
     { name: 'a Check passes', step: 1, begin: () => { behave.check = (request) => verdict.run().then(() => passing(request)) }, end: verdict.end, left: ['succeeded', undefined], attempts: [1, 1] },
   ]
   for (const { name, step, begin, end, left, attempts } of cases) {
@@ -1288,6 +1291,9 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   assert.deepEqual([told, work.show('orphan-text')!.steps[0]!.attempts[0]!.change], [{ work: 'orphan-text', step: 'idea-a', produces: 'text' }, undefined])
   await ctx.fiber.dispose()
   await start()
+  // Both text Works end here: left open, they would take the brainstorm Workers of the tests after this one.
+  t.after(registerWorker('independent', ['brainstorm.idea', 'brainstorm.synthesis']))
+  await Promise.all([finished('orphan-text'), finished(prose.work)])
 })
 
 test('a step goes to the Account with the most headroom, then the Worker used least recently, passes over one that is out of quota, and fails when none is left', { timeout: 300_000 }, async (t) => {

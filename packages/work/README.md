@@ -186,7 +186,7 @@ outside the wait. See [waiting through a client](../../docs/operations/work-and-
    with the failure. This Preflight is not the Host's Verdict: the whole Check is the next step. Its change is accepted only as exactly one commit on the base, present in
    the repository. An unchanged worktree is a failed step.
 3. **Check step.** The Check runs on that exact commit and the result must name it.
-   A failure or a time-out is a `fail` Verdict.
+   A failure or a time-out is a `fail` Verdict, except [while the Host stops](#slots-ownership-and-restart).
 4. **Integration.** Only after a `pass` on that exact commit: the branch
    is created at the candidate using the [branch rule](#branch-names). A branch is never moved, and
    branch creation is local. A failed Check leaves `integration: blocked` and no branch.
