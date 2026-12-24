@@ -373,13 +373,21 @@ becomes `[path outside repository]` when its first slash stands at the start of 
 
 - a space, a quote, a backtick, `(`, `[`, `{`, `=`, `:`, `,`, `;`, `|`, `&`, an opening typographic quote or a dash (`–`, `—`);
 - an opening HTML tag, when the closing tag of the same name comes before any other tag;
-- the opening mark of bold, italic or struck text (`*`, `_`, `~~`) that a later mark closes.
+- the opening mark of bold, italic or struck text (`*`, `_`, `~~`) that a later run of the same mark closes. The run may be
+  longer than the opening one, when it also closes what was opened in between, and may close three marks in part.
 
 After any other character, such as a letter, `.`, `~`, `-`, `)`, `]`, `}`, `<` or `>`, what follows stays, as in
 `src/a.ts`, `~/x`, `packages/{work,host}/src` and `2>/dev/null`. So do a tag such as `</details>`, an address with `//` up to a path
 after `=` or `:` in it (so `file:///srv/x` stays), a brace that starts empty as in `packages/work{,/tests}`, and a glob
-such as `**/tests/a.ts`. A bare `**/dist/**` reads as bold and is replaced; in a code span or quotes it is a glob and
-stays. A path under the home or the temporary directory is replaced also after most of these characters. Only that last
+such as `**/tests/a.ts`, `**/*.ts` or `src/**/x/**`. Where a text can be read as bold or as globs, it is bold and the path is
+replaced, as in `**/tests/a.ts, src/**` without a code span. These forms read as globs and stay, also when a path was meant:
+
+- `**/dir/**`, with one name between the marks; in a code span or quotes also with several, as long as it has no space;
+- a mark whose next run of the same length opens another text, as in `**/tests/a.ts and **bold**`, or stands inside a
+  glob, as in `**/tests/**/a.ts`;
+- `**` with only single `*` after it, as in `**/test*`, and `*` with only a longer run right after a slash, as in `*/src/**`.
+
+A path under the home or the temporary directory is replaced also after most of these characters. Only that last
 rule holds for the comment of a [research Work](#investigate-and-research) on its round's pull request.
 
 ### Slots, ownership and restart

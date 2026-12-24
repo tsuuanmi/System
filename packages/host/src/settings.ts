@@ -13,20 +13,22 @@ import { machinesConfig } from './machines.ts'
 
 export type Patches = NonNullable<ReturnType<typeof loadOptionalPatches>>
 type Settings = NonNullable<Result<'host.status'>['settings']>
-interface Row { id: string; config?: unknown; group?: boolean; [key: string]: unknown }
+interface FileRow { id: string; config?: unknown; group?: boolean; [key: string]: unknown }
+/** `within` holds the `disabled` of each group around the row that has one: a start loads no row of a disabled group. */
+interface Row extends FileRow { within: unknown[] }
 
 /** The rows the Profile and these patches make, by id, with `!!js` expressions left unevaluated. `warn` is told of each patch that reaches no row; without it stderr is. */
 export function composition(profile: string, patches: Patches, warn?: (line: string) => void): Map<string, Row> {
   const yaml = renderConfigDump('host', profile, [{ label: 'settings', patches }], warn)
-  const rows = parse(yaml, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => ({ __jsExpr: value }) }] }) as Row[]
+  const rows = parse(yaml, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => ({ __jsExpr: value }) }] }) as FileRow[]
   const result = new Map<string, Row>()
-  function visit(rows: Row[]) {
+  function visit(rows: FileRow[], within: unknown[]) {
     for (const row of rows) {
-      result.set(row.id, row.group ? { ...row, config: undefined } : row)
-      if (row.group && Array.isArray(row.config)) visit(row.config)
+      result.set(row.id, { ...row, within, ...(row.group && { config: undefined }) })
+      if (row.group && Array.isArray(row.config)) visit(row.config, row.disabled ? [...within, row.disabled] : within)
     }
   }
-  visit(rows)
+  visit(rows, [])
   return result
 }
 
@@ -77,8 +79,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
   let inspected = false
   let stopped = false
   let running: Promise<void> | undefined
-  /** A disabled `schedule` row mounts no service, so an edit of its config has nothing to apply to. */
-  const scheduled = ctx.get('schedule') !== undefined
+  /** Whether a start loads the row. An edit of the config of one it does not load has nothing to apply to, and nothing that could fail. */
+  const loads = (row: Row) => ![row.disabled, ...row.within].some((disabled) => interpolate(ctx, disabled))
 
   /** Give a row its new config through DSH, and its config before that back when DSH cannot. */
   async function reconcileRow(id: string, config: unknown) {
@@ -97,7 +99,11 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     }
   }
 
-  /** Throws for a config that the plugin of the row refuses. Nothing runs with it yet. */
+  /**
+   * Throws for a config that the plugin of the row refuses. No Worker or Schedule runs with it yet, but for `claude-code`
+   * and `codex` the login directory of each Account it lists is made: `rowWorkers` has no check without that. The services
+   * it sees are those that run now, not one that only the restart brings.
+   */
   async function check(row: Row) {
     const config = interpolate(ctx, row.config)
     if (row.name === '@system/host/machines') machinesConfig(config)
@@ -147,12 +153,12 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       for (const [id, row] of desired) {
         if (!appliesLive(row)) continue
         const pending = pendingRestart.includes(id)
-        if (!pending && id === 'schedule' && !scheduled) continue
         if (!pending && !unknown.has(id) && isDeepStrictEqual(applied.has(id) ? applied.get(id) : initial.get(id)!.config, row.config)) continue
         try {
+          if (!loads(row)) continue
           if (!pending) await apply(row)
-          // The restart would fail on it, unless the row is disabled then.
-          else if (!interpolate(ctx, row.disabled)) await check(row)
+          // The restart would fail on it.
+          else await check(row)
         } catch (error) {
           refused.push(`${id} settings refused: ${message(error)}`)
         }

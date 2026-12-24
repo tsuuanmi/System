@@ -1418,6 +1418,9 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
   assert.equal((await call(socketPath(home), 'work.show', { work: receipt.work })).status, 'running')
   save([{ ...plan, at: { __jsExpr: "'daily'" } }])
   await until(s => s.schedules[0]?.nextAt === '2998-01-01T00:00:00.000Z', 'DSH expressions retain their meaning when applied live')
+  // A row with an empty config is a row without Schedules, as at a start.
+  writeFileSync(path, JSON.stringify([...patches, { id: 'schedule', config: null }]))
+  assert.deepEqual((await until(s => s.schedules.length === 0 || s.settings?.reason !== undefined, 'an empty config applies live')).settings, { pendingRestart: [] })
   save([{ ...plan, name: 'newcomer', at: 'weekly' }])
   await until(s => s.schedules.length === 1 && s.schedules[0]?.name === 'newcomer' && s.schedules[0]?.nextAt === '2999-01-01T00:00:00.000Z', 'add and remove Schedules live')
   assert.ok(existsSync(join(home, 'schedules', 'nightly.json')), 'removed Schedule state remains')
@@ -1437,11 +1440,17 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
   assert.deepEqual(restarted.settings, { pendingRestart: [] })
 })
 
-test('a Host whose schedule row is disabled serves without Schedules, takes an edit of that row without a reason, names each row that an edit enables with a config that does not fit, and stops on SIGTERM', { timeout: 300_000 }, async t => {
+test('a Host whose schedule row is disabled serves without Schedules, takes an edit of that row without a reason, names each row that an edit enables with a config that does not fit and none that a start would not load, and stops on SIGTERM', { timeout: 300_000 }, async t => {
   const { home } = site(t)
   const path = join(home, 'cordis.patch.yml')
   const patches = JSON.parse(readFileSync(path, 'utf8'))
-  const off = ['schedule', 'machines', 'kimi-website'].map((id) => ({ id, disabled: true }))
+  const inGroup = (id: string, config?: object) => ({ id, name: '@system/website/kimi', ...(config && { config }) })
+  // Two groups that are off at the start: an edit leaves the first off and turns the second on.
+  const groups = (on: boolean, config?: object) => [{ insert: [
+    { id: 'stays-off', name: 'cordis:group', group: true, disabled: true, config: [{ id: 'within', name: 'cordis:group', group: true, disabled: { __jsExpr: 'false' }, config: [inGroup('still-off', config)] }] },
+    { id: 'turned-on', name: 'cordis:group', group: true, disabled: !on, config: [inGroup('comes-on', config)] },
+  ] }]
+  const off = [...groups(false), ...['schedule', 'machines', 'kimi-website'].map((id) => ({ id, disabled: true }))]
   writeFileSync(path, JSON.stringify([...patches, ...off]))
   const child = await serve(t, home)
   const status = () => {
@@ -1467,13 +1476,17 @@ test('a Host whose schedule row is disabled serves without Schedules, takes an e
   const edited = await waitFor(({ pendingRestart }) => pendingRestart.includes('work'))
   assert.deepEqual(edited.settings, { pendingRestart: ['work'] })
   assert.deepEqual(edited.schedules, [])
-  // The restart would fail on each of these rows; the last one is only disabled, and a disabled row reads no config.
+  // A start takes a schedule row with an empty config for one without Schedules, so no reason; the other wait shows the edit was read.
+  writeFileSync(path, JSON.stringify([...patches, ...groups(false), { id: 'schedule', disabled: false, config: null }, { id: 'machines', disabled: false }]))
+  assert.deepEqual((await waitFor(({ pendingRestart }) => pendingRestart.includes('schedule'))).settings, { pendingRestart: ['kimi-website', 'schedule', 'machines'] })
+  // The restart would fail on each of these rows; the others are disabled, themselves or by a group around them, and such a row reads no config.
   const wrong = [{ id: 'schedule', config: { schedules: [{ ...schedules[0], at: 7 }] } }, { id: 'machines', config: { works: 0 } }, { id: 'kimi-website', config: { notASetting: true } }]
-  writeFileSync(path, JSON.stringify([...patches, ...wrong.map((row) => ({ ...row, disabled: false })), { id: 'gemini-website', disabled: true, config: { notASetting: true } }]))
+  const added = { id: 'added-off', name: 'cordis:group', group: true, disabled: true, config: [inGroup('added', { notASetting: true })] }
+  writeFileSync(path, JSON.stringify([...patches, ...groups(true, { notASetting: true }), { insert: [added] }, ...wrong.map((row) => ({ ...row, disabled: false })), { id: 'gemini-website', disabled: true, config: { notASetting: true } }]))
   const refused = (await waitFor(({ reason }) => reason !== undefined)).settings!
-  assert.deepEqual(refused.pendingRestart.toSorted(), ['gemini-website', 'kimi-website', 'machines', 'schedule'])
-  for (const fault of [/schedule settings refused: Schedule watch: at is required/, /machines settings refused: [^;]*works/, /kimi-website settings refused: [^;]*notASetting/]) assert.match(refused.reason ?? 'no reason', fault)
-  assert.doesNotMatch(refused.reason!, /gemini-website/)
+  assert.deepEqual(refused.pendingRestart.toSorted(), ['added', 'added-off', 'comes-on', 'gemini-website', 'kimi-website', 'machines', 'schedule', 'turned-on'])
+  for (const fault of [/schedule settings refused: Schedule watch: at is required/, /machines settings refused: [^;]*works/, /kimi-website settings refused: [^;]*notASetting/, /comes-on settings refused: [^;]*notASetting/]) assert.match(refused.reason ?? 'no reason', fault)
+  assert.doesNotMatch(refused.reason!, /gemini-website settings|still-off|added/)
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)
 })

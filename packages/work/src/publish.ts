@@ -403,23 +403,47 @@ const PATHS = new RegExp([
 ].map(({ source }) => source).join('|'), 'gm')
 
 // Where the emphasis ends that `marks` opens right before the slash at `start`; undefined when they open none, as in the glob
-// `**/tests/a.ts`. The next run of the same length decides, so each stretch of a text is read once for each length.
+// `**/tests/a.ts`. A later run closes it that has as many marks left once those opened in between are closed; any run closes a
+// part of three marks, which no glob has. The next run of the same length always decides, so each stretch of a text is read
+// once for each length. In doubt it is emphasis: a glob that is replaced costs less than a path that is not.
 function emphasisEnd(text: string, start: number, marks: string): number | undefined {
   const mark = marks.at(-1)!
   let length = 1
   while (length < 4 && marks.at(-1 - length) === mark) length++
   if (length > 3 || (mark === '~' && length !== 2)) return undefined
-  const run = new RegExp(`(?<!\\${mark})\\${mark}{${length}}(?!\\${mark}${mark === '_' ? '|\\w' : ''})`, 'g')
-  run.lastIndex = start
-  const end = run.exec(text)?.index
-  // A run that opens emphasis or begins a quoted glob closes nothing.
-  if (end === undefined || /\s/.test(text[end - 1]!) || (/["'`]/.test(text[end - 1]!) && /[\w/*-]/.test(text[end + length] ?? ''))) return undefined
-  const inside = text.slice(start, end)
-  const slash = inside.endsWith('/')
-  if ((slash || length === 1) && /^\.?[\w/]/.test(text.slice(end + length, end + length + 2))) return undefined
-  // `**/dist/**` alone is bold to a reader; in quotes, or with a space in it, it is a glob.
-  if (slash && (/\s/.test(inside) || /["'`]/.test(text[start - marks.length - 1] ?? ''))) return undefined
-  return end
+  const runs = new RegExp(`\\${mark}+`, 'g')
+  runs.lastIndex = start
+  let opened = 0
+  for (let run; (run = runs.exec(text)) !== null;) {
+    const end = run.index
+    const size = run[0].length
+    const previous = text[end - 1]!
+    const next = text.slice(end + size, end + size + 2)
+    // A run that opens emphasis or begins a quoted glob closes nothing.
+    const opens = /\s/.test(previous) || (/["'`]/.test(previous) && /^[\w/*-]/.test(next))
+    const slash = previous === '/'
+    const inWord = mark === '_' && /^\w/.test(next)
+    const inGlob = /^\.?[\w/]/.test(next)
+    if (size === length) {
+      if (inWord) continue
+      if (opens || ((slash || length === 1) && inGlob)) return undefined
+      if (slash) {
+        const inside = text.slice(start, end)
+        // `**/dir/**` is a glob, and so is a quoted text that has no space or ends before this run.
+        if (marks.endsWith('**') && /^\/[^\s/]+\/$/.test(inside)) return undefined
+        const quote = /["'`]/.exec(text[start - marks.length - 1] ?? '')?.[0]
+        if (quote !== undefined && (!/\s/.test(inside) || inside.includes(quote))) return undefined
+      }
+      return end
+    }
+    if (opens || /[([{]/.test(previous)) {
+      if (/^\S/.test(next)) opened += size
+    } else if (!inGlob && !(slash && opened === 0 && length < 3)) {
+      if (size - opened >= (length === 3 ? 1 : length)) return end
+      opened = Math.max(0, opened - size)
+    }
+  }
+  return undefined
 }
 
 /** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path (`PATHS`) becomes `[path outside repository]`. */

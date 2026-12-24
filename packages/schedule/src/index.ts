@@ -38,8 +38,9 @@ interface Turns {
 interface Serving { since?: number; turns: Map<string, Turns> }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** The Schedules of the row's config; it throws for one that does not fit. */
-export function validateSchedules(raw: unknown): Declaration[] {
+/** The Schedules of the row's config, none when it is empty; it throws for one that does not fit. */
+export function validateSchedules(config: unknown): Declaration[] {
+  const raw = config ?? { schedules: [] }
   if (!isMap(raw) || Object.keys(raw).some(key => key !== 'schedules') || !Array.isArray(raw.schedules)) throw new Error('the config of the schedule row must hold only schedules, a list')
   const names = new Set<string>()
   return raw.schedules.map((value, index) => {
@@ -714,7 +715,7 @@ declare module '@deepseek-ai/cordis' {
 const host: Serving = { turns: new Map() }
 
 export function apply(ctx: Context, config: unknown): void {
-  const service = createSchedules(config ?? { schedules: [] }, {
+  const service = createSchedules(config, {
     home: hostHome(), work: ctx.work, now: Date.now, calendar: machineCalendar(process.platform, Date.now), host,
   })
   ctx.provide('schedule', service)
