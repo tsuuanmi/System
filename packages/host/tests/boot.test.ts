@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -65,7 +65,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
 })
 
 test('a Host home that is open to others is closed and said once, a private one gives no line, and one of another user is refused', (t) => {
-  const real = scratch(t)
+  const real = realpathSync(scratch(t))
   const link = join(scratch(t), 'link')
   symlinkSync(real, link)
   for (const mode of [0o755, 0o775, 0o710]) {
