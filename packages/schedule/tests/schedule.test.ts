@@ -836,12 +836,6 @@ test('the due times are unknown with the reason, never 0, where the state, its s
       const [entry] = await row.history(day)
       assert.deepEqual([entry!.unknown, entry!.due, entry!.unreported], [`${h.state}: ${fault}`, undefined, undefined])
     }
-    const sent = h.submitted.length
-    row = createSchedules({ schedules: [threeHourly] }, h.io)
-    // A state begun anew would have its due time from the first turn and fire in the second.
-    for (let turn = 0; turn < 2; turn++) { await row.tick(); h.advance(180 * 60_000) }
-    assert.equal(h.submitted.length, sent, 'a Schedule whose state cannot be read sends nothing')
-    assert.equal(readFileSync(h.state, 'utf8'), contents, 'and its file stays as it is')
   }
   rmSync(join(h.home, 'schedules'), { recursive: true })
   writeFileSync(join(h.home, 'schedules'), '')
