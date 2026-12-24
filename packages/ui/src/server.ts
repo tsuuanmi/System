@@ -243,11 +243,11 @@ export function createUi(options: Options): Server {
   async function press(request: IncomingMessage, approve: Approvals): Promise<[number, object]> {
     const found = await written(request)
     if (Array.isArray(found)) return found
-    const { do: verb, number, head } = found.body
+    const { do: verb, number, head, shown } = found.body
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) return [400, { refused: '`number` is a positive whole number' }]
     if (verb === 'read') return [200, approve.read(number)]
-    if (verb !== 'merge' || typeof head !== 'string') return [400, { refused: '`do` is `read`, or `merge` with a `head`' }]
-    const state = approve.merge(number, head)
+    if (verb !== 'merge' || typeof head !== 'string' || typeof shown !== 'string') return [400, { refused: '`do` is `read`, or `merge` with a `head` and what was `shown`' }]
+    const state = approve.merge(number, head, shown)
     return typeof state === 'string' ? [409, { refused: state }] : [200, state]
   }
   /** One save of a label: the status and the answer. */

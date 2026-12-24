@@ -13,8 +13,8 @@ import type { Readable } from 'node:stream'
 const USAGE = 'usage: approve [--gate <file>] [--limit <seconds>] <checkout>'
 const BASE = 'dev'
 const CHECK = 'check'
-/** The longest request, without the end of its line. */
-const LINE = 1024
+/** The longest request, without the end of its line: a merge brings the reasons that were shown, and a read is at most 1 MiB. */
+const LINE = 2 * 1024 * 1024
 /** How often the pull request is read after the merge call, until one read answers. */
 const READS = 3
 /** The milliseconds between two of those reads. */
@@ -27,7 +27,8 @@ const REFUSED = /(Head|Base) branch was modified|is not mergeable|is still a dra
 export const SECONDS = { input: 30, git: 30, gh: 60, gate: 600, lock: 900 }
 const SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const
 
-export type Request = { do: 'read'; number: number } | { do: 'merge'; number: number; head: string }
+/** For `merge`, `answer` and `reasons` are what the operator was shown of the gate. */
+export type Request = { do: 'read'; number: number } | { do: 'merge'; number: number; head: string; answer: 'merge' | 'ask'; reasons: string[] }
 
 export interface Reply {
   ok: boolean
@@ -37,6 +38,8 @@ export interface Reply {
   url?: string
   answer?: string
   reasons?: string[]
+  /** For `merge`: the gate now gives what was not shown, so nothing was sent; `answer` and `reasons` are what is to be shown. */
+  unshown?: true
   /** For `merge`: whether the pull request was merged, `unknown` when GitHub could not be asked. */
   merged?: boolean | 'unknown'
   commented?: boolean
@@ -127,14 +130,16 @@ function requestOf(line: string): Request {
     throw new Error('the line is not JSON')
   }
   if (typeof found !== 'object' || found === null || Array.isArray(found)) throw new Error('the line is not an object')
-  const { do: verb, number, head } = found as Record<string, unknown>
+  const { do: verb, number, head, answer, reasons } = found as Record<string, unknown>
   if (verb !== 'read' && verb !== 'merge') throw new Error('`do` is `read` or `merge`')
-  const fields = verb === 'read' ? ['do', 'number'] : ['do', 'number', 'head']
+  const fields = verb === 'read' ? ['do', 'number'] : ['do', 'number', 'head', 'answer', 'reasons']
   if (Object.keys(found).some(key => !fields.includes(key))) throw new Error(`the request of \`${verb}\` has a field it does not know`)
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) throw new Error('`number` is a positive whole number')
   if (verb === 'read') return { do: verb, number }
   if (typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head)) throw new Error('`head` is 40 lowercase hexadecimal digits')
-  return { do: verb, number, head }
+  if (answer !== 'merge' && answer !== 'ask') throw new Error('`answer` is `merge` or `ask`, as it was shown')
+  if (!Array.isArray(reasons) || !reasons.every(one => typeof one === 'string')) throw new Error('`reasons` is a list of texts, as they were shown')
+  return { do: verb, number, head, answer, reasons }
 }
 
 /** The one line of a stream. No more is read than a line may hold. */
@@ -148,7 +153,7 @@ function lineOf(stream: Readable, seconds: number): Promise<string> {
       if (error) return reject(error)
       const text = Buffer.concat(chunks).toString().replace(/\n$/, '')
       if (text.includes('\n')) return reject(new Error('there is a second line'))
-      if (Buffer.byteLength(text) > LINE) return reject(new Error('the line is over 1 KiB'))
+      if (Buffer.byteLength(text) > LINE) return reject(new Error('the line is over 2 MiB'))
       resolve(text)
     }
     const timer = setTimeout(() => done(new Error(`reading the request did not answer within ${seconds} s`)), seconds * 1000)
@@ -156,7 +161,7 @@ function lineOf(stream: Readable, seconds: number): Promise<string> {
       chunks.push(chunk)
       size += chunk.length
       // One byte more than a line: its end.
-      if (size > LINE + 1) done(new Error('the line is over 1 KiB'))
+      if (size > LINE + 1) done(new Error('the line is over 2 MiB'))
     })
     stream.on('end', () => done())
     stream.on('error', done)
@@ -277,6 +282,13 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
     if (judged.head !== head) return { reply: no(`the gate judged the head ${judged.head}, not ${head}`, verdict) }
     const late = wrong(now)
     if (late) return { reply: no(late) }
+    // Under `merge` the gate says what holds, and there is nothing to decide. Under `ask` each reason is one.
+    if (judged.answer === 'ask') {
+      const added = judged.reasons.filter(one => !request.reasons.includes(one))
+      const unshown = (reason: string) => ({ reply: no(reason, { ...verdict, unshown: true }) })
+      if (added.length) return unshown(`the gate now answers ask with what was not shown: ${added.join('; ')}`)
+      if (request.answer !== 'ask') return unshown('the gate now answers ask, where merge was shown')
+    }
     const runs = JSON.parse(await gh(`the read of \`${CHECK}\` on ${BASE}`, ['api', '--method', 'GET', `repos/${repository}/commits/heads/${BASE}/check-runs?check_name=${CHECK}&filter=all&per_page=100`])) as
       { check_runs: { id: number; name: string; status: string; conclusion: string | null; check_suite: { id: number } }[] }
     // The commit can have a suite for each event. A newer run has a higher ID.

@@ -22,9 +22,11 @@ const LIMIT = 2 * 60_000
 const LINUX = { concurrency: true, skip: process.platform !== 'linux' && 'merging needs Linux' }
 const URL = 'https://github.com/example/system/pull/7'
 const HEAD = 'a'.repeat(40)
+const LINE = 2 * 1024 * 1024
 const OTHER = 'b'.repeat(40)
 const READ = { do: 'read', number: 7 }
-const MERGE = { do: 'merge', number: 7, head: HEAD }
+/** What the operator was shown is what the stand-in gate answers unless a test says otherwise. */
+const MERGE = { do: 'merge', number: 7, head: HEAD, answer: 'ask', reasons: ['ask: the operator decides'] }
 const passed = (id = 1, suite = 1) => ({ id, name: 'check', status: 'completed', conclusion: 'success', check_suite: { id: suite } })
 
 interface State {
@@ -300,6 +302,27 @@ describe('merge', LINUX, () => {
   test('`not-yet` merges nothing and tells why', async t => {
     const got = await refused(site(t, state => { state.gate = { answer: 'not-yet', reasons: ['missing: a review'] } }), /the gate answers not-yet/)
     assert.deepEqual([got.reply.answer, got.reply.reasons], ['not-yet', ['missing: a review']])
+  })
+
+  test('`ask` at the press, where `merge` was shown, merges nothing and names the new reasons', async t => {
+    const here = site(t, state => { state.gate = { answer: 'ask', reasons: ['ask: a test was removed', 'ask: a dependency changes'] } })
+    const got = await refused(here, /^the gate now answers ask with what was not shown: ask: a test was removed; ask: a dependency changes$/, { ...MERGE, answer: 'merge', reasons: ['met: all of it'] })
+    assert.deepEqual([got.reply.answer, got.reply.reasons, got.reply.unshown], ['ask', ['ask: a test was removed', 'ask: a dependency changes'], true])
+    // Also where the reasons read the same: it was not shown as one to decide.
+    await refused(site(t), /^the gate now answers ask, where merge was shown$/, { ...MERGE, answer: 'merge' })
+  })
+
+  test('a reason that was not shown merges nothing; the same in another order, or fewer, merge, and so does `merge`', async t => {
+    const shown = { ...MERGE, reasons: ['ask: one', 'ask: two'] }
+    const more = site(t, state => { state.gate.reasons = ['ask: two', 'ask: three', 'ask: one'] })
+    const got = await refused(more, /^the gate now answers ask with what was not shown: ask: three$/, shown)
+    assert.deepEqual([got.reply.reasons, got.reply.unshown], [['ask: two', 'ask: three', 'ask: one'], true])
+    // Under `merge` the gate gives what holds, which names the newest dev and changes as it moves: nothing to decide.
+    const cases: [string, string[]][] = [['ask', ['ask: two', 'ask: one']], ['ask', ['ask: two']], ['merge', ['met: something new']]]
+    for (const [answer, reasons] of cases) {
+      const here = site(t, state => { state.gate = { answer, reasons } })
+      assert.equal((await here.run(shown)).reply.merged, true, `${answer} ${reasons}`)
+    }
   })
 
   test('a gate that fails merges nothing', async t => {
@@ -617,15 +640,17 @@ describe('closed to anything else', { concurrency: true }, () => {
     ['no `do`', '{"number":7}', /`do` is `read` or `merge`/],
     ...['"7"', '0', '-1', '1.5', '1e400', '9007199254740993', 'null', '"--admin"', '[7]'].map((number): [string, string, RegExp] => [`the number ${number}`, `{"do":"read","number":${number}}`, /`number` is/]),
     ...[undefined, 'A'.repeat(40), 'a'.repeat(39), 'a'.repeat(41), '--admin', `${HEAD}\n--admin`, `$(touch x)`, [HEAD]].map((head): [string, string, RegExp] => [`the head ${JSON.stringify(head)}`, merge({ head }), /`head` is/]),
+    ...[undefined, 'not-yet', 'yes', ['ask']].map((answer): [string, string, RegExp] => [`the shown answer ${JSON.stringify(answer)}`, merge({ answer }), /`answer` is/]),
+    ...[undefined, null, 'ask: the operator decides', [1], {}].map((reasons): [string, string, RegExp] => [`the shown reasons ${JSON.stringify(reasons)}`, merge({ reasons }), /`reasons` is/]),
     ['text that is not JSON', 'merge 7', /not JSON/],
     ['a list', '[]', /not an object/],
     ['`null`', 'null', /not an object/],
     ['no line', '', /not JSON/],
     ['a second line', `${merge({})}\n${merge({})}\n`, /a second line/],
     ['an empty second line', `${merge({})}\n\n`, /a second line/],
-    ['a line of 1025 bytes', `${merge({}).padEnd(1025)}\n`, /over 1 KiB/],
-    ['1025 bytes with no end of line', merge({}).padEnd(1025), /over 1 KiB/],
-    ['a very long input', 'x'.repeat(20_000_000), /over 1 KiB/],
+    ['a line one byte too long', `${merge({}).padEnd(LINE + 1)}\n`, /over 2 MiB/],
+    ['a byte too many with no end of line', merge({}).padEnd(LINE + 1), /over 2 MiB/],
+    ['a very long input', 'x'.repeat(20_000_000), /over 2 MiB/],
   ]
   for (const [name, input, reason] of cases) {
     test(`${name} is refused before anything is asked`, async t => {
@@ -637,16 +662,16 @@ describe('closed to anything else', { concurrency: true }, () => {
     })
   }
 
-  test('a line over 1 KiB is refused without waiting for its end', async t => {
+  test('a line over 2 MiB is refused without waiting for its end', async t => {
     const here = site(t)
     const child = spawn(process.execPath, [ENTRY, '--gate', GATE, here.checkout], { env: { PATH: join(here.dir, 'bin') }, timeout: 20_000 })
     let out = ''
     child.stdout.on('data', chunk => { out += chunk })
     child.stdin.on('error', () => {})
-    child.stdin.write('x'.repeat(2000))
+    child.stdin.write('x'.repeat(LINE + 2))
     const status = await new Promise(resolve => child.on('close', resolve))
     assert.equal(status, 1, out)
-    assert.match(JSON.parse(out).reason, /over 1 KiB/)
+    assert.match(JSON.parse(out).reason, /over 2 MiB/)
   })
 
   test('a line of 1024 bytes is taken', async t => {

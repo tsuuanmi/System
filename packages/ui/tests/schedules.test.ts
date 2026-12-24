@@ -76,6 +76,24 @@ test('a change of at and reports rewrites those values alone, in every form of a
     .replace('at: daily }', 'at: "hourly" }'))
 })
 
+test('a paused Schedule tells the time the Host stored for it, only where the Host would fire it then', async (t) => {
+  const { home, schedules } = site(t)
+  const state = (text: string) => writeFileSync(join(home, 'schedules', 'often.json'), text)
+  const due = () => (schedules.view().aside[0] as { due?: string }).due
+  mkdirSync(join(home, 'schedules'))
+  state(JSON.stringify({ next: 1, at: '*:0/15', nextAt: '2026-01-15T07:45:00.000Z' }))
+  schedules.setAside('often', 'paused')
+  assert.equal(due(), '2026-01-15T07:45:00.000Z')
+  // Under another expression the Host asks the calendar anew.
+  for (const text of [JSON.stringify({ next: 1, at: 'daily', nextAt: '2026-01-15T07:45:00.000Z' }), JSON.stringify({ next: 1, at: '*:0/15' }), JSON.stringify({ next: 1, at: '*:0/15', nextAt: 'soon' }), 'null', '{']) {
+    state(text)
+    assert.equal(due(), undefined, text)
+    assert.equal(schedules.view().failed, undefined)
+  }
+  rmSync(join(home, 'schedules', 'often.json'))
+  assert.equal(due(), undefined)
+})
+
 test('a change is refused when the entry is no longer as the dialog showed it', async (t) => {
   const { schedules, text } = site(t)
   await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/30', reports: 4 }), /changed in the settings since the page read what this dialog shows/)

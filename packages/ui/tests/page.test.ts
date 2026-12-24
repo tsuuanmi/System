@@ -1546,8 +1546,31 @@ async function approving(replies: ({ status?: number; body: object } | 'lost' | 
   return { at, sent, open, press, next }
 }
 
-const read = (answer = 'ask', more: object = {}) => ({ title: 'A <img src=x onerror="a()"> receipt', head: HEAD, url: PULL, answer, reasons: ['met: <b>one</b>', 'ask: a test file', 'missing: a review'], ...more })
+const read = (answer = 'ask', more: object = {}) => ({ shown: 'as-read', title: 'A <img src=x onerror="a()"> receipt', head: HEAD, url: PULL, answer, reasons: ['met: <b>one</b>', 'ask: a test file', 'missing: a review'], ...more })
 const is = (state: object) => ({ body: { number: 41, ...state } })
+
+test('after a merge stopped for what was not shown, the dialog shows what the gate gives now, and a press on that merges', async () => {
+  const before = read('merge', { reasons: ['met: all'], shown: 'first' })
+  const after = read('ask', { reasons: ['ask: a test was removed'], shown: 'second' })
+  const stopped = { head: HEAD, url: PULL, ok: false, merged: false, unshown: true, reason: 'the gate now answers ask with what was not shown: ask: a test was removed', answer: 'ask', reasons: ['ask: a test was removed'], ended: '2026-01-15T09:00:00Z' }
+  const { sent, open, press, next, at } = await approving([is({ read: before }), is({ read: before, merge: { head: HEAD, url: PULL } }), is({ read: after, merge: stopped }), is({ read: after, merge: { head: HEAD, url: PULL } })])
+  await open()
+  await press({ merge: HEAD })
+  assert.deepEqual(sent.at(-1), { token: 'made-up', do: 'merge', number: 41, head: HEAD, shown: 'first' })
+  const html = await next()
+  assert.match(text(html), /Yours to decide ask: a test was removed .*Approve and merge .*Not merged\. the gate now answers ask with what was not shown/)
+  assert.equal(text(html).match(/ask: a test was removed/g)!.length, 2)
+  assert.match(html, new RegExp(`<button data-merge="${HEAD}">Approve and merge</button>`))
+  await press({ merge: HEAD })
+  assert.deepEqual(sent.at(-1), { token: 'made-up', do: 'merge', number: 41, head: HEAD, shown: 'second' })
+  assert.match(text(at.byId('appr').innerHTML), /Merging into dev/)
+})
+
+test('after any other refusal of a merge the dialog has no button to merge', async () => {
+  const stopped = { head: HEAD, url: PULL, ok: false, merged: false, reason: '`check` on dev is in_progress', ended: '2026-01-15T09:00:00Z' }
+  const { open } = await approving([is({ read: read(), merge: stopped })])
+  assert.doesNotMatch(await open(), /data-merge/)
+})
 
 test('Review stands on each open pull request of the repository, on Health and on the asked items of Home that link one', async () => {
   const shown = made((answer) => {
@@ -1590,7 +1613,7 @@ test('the dialog of a pull request shows where it is, asks on while it goes, and
   assert.match(await open(), /data-merge/)
   assert.equal(sent.length, 1)
   let html = await press({ merge: HEAD })
-  assert.deepEqual(sent.at(-1), { token: 'made-up', do: 'merge', number: 41, head: HEAD })
+  assert.deepEqual(sent.at(-1), { token: 'made-up', do: 'merge', number: 41, head: HEAD, shown: 'as-read' })
   assert.ok(!html.includes('data-merge') && !html.includes('data-reread'), html)
   assert.match(text(html), /Merging into dev.*Closing this stops nothing/)
   at.press({ close: '1' })
@@ -1769,7 +1792,7 @@ test('of a pull request that was merged already into another branch, the page sa
   execFileSync(join(bin, 'git'), ['init', '--quiet', checkout], { env })
   execFileSync(join(bin, 'git'), ['-C', checkout, 'remote', 'add', 'origin', `https://github.com/${repository}.git`], { env })
   writeFileSync(file, JSON.stringify({ repository, pull: { number: 41, title: 'A change', url: PULL, state: 'MERGED', isDraft: false, baseRefName: 'release', headRefOid: HEAD } }))
-  const { stdout } = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'bin', 'approve.ts'), checkout], { env, input: `${JSON.stringify({ do: 'merge', number: 41, head: HEAD })}\n`, encoding: 'utf8', timeout: 60_000 })
+  const { stdout } = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'bin', 'approve.ts'), checkout], { env, input: `${JSON.stringify({ do: 'merge', number: 41, head: HEAD, answer: 'merge', reasons: [] })}\n`, encoding: 'utf8', timeout: 60_000 })
   const { ok, merged, reason } = JSON.parse(stdout) as { ok: boolean; merged: boolean; reason: string }
   const { open } = await approving([is({ merge: { head: HEAD, url: PULL, ok, merged, reason } })])
   const said = text(await open())
@@ -2822,6 +2845,24 @@ test('a Schedule with only troubles is counted on Home, and one kept aside is no
   const view = scheduled()
   view.schedules = [{ name: 'gone', nextAt: AT, reason: 'calendar', troubles: [] }] as never
   assert.doesNotMatch(text((await page(view))()), /reports? a problem/)
+})
+
+test('a Schedule whose only red line is that the last question failed is counted on Home, and one kept aside is not', async () => {
+  const view = scheduled()
+  view.schedules = [{ name: 'often', nextAt: AT, troubles: [], last: 'failed' }, { name: 'five', nextAt: AT, troubles: [], last: 'succeeded' }, { name: 'gone', nextAt: AT, troubles: [], last: 'failed' }] as never
+  const at = await page(view)
+  assert.match(at(), /<a href="#research">1 Schedule reports a problem<\/a>/)
+  assert.equal(at('#research').match(/class="bad">The last question failed</g)?.length, 1)
+})
+
+test('before a paused Schedule is taken up, the page says that it asks at once when its stored time has passed, and else when', async () => {
+  const paused = (name: string, due?: string) => ({ id: name, name, project: 'shop', workflow: 'research', at: 'hourly', as: 'paused', since: AT, ...(due ? { due } : {}) })
+  const aside = [paused('passed', '2026-01-15T08:00:00Z'), paused('now', AT), paused('coming', '2026-01-15T10:00:00Z'), paused('unknown'), { ...paused('gone', '2026-01-15T08:00:00Z'), as: 'deleted' }]
+  const html = (await page(scheduled({ aside })))('#project-shop')
+  const row = (name: string) => text(html.split('<div class="li">').find((part) => part.startsWith(`<div>${name}<br>`))!.split('</button>')[0]!)
+  for (const name of ['passed', 'now']) assert.match(row(name), /Taken up again, it asks a Question at once, unless its last Work still runs\. Take up again$/)
+  assert.match(row('coming'), /Taken up again, it asks next at 10:00\. Take up again$/)
+  for (const name of ['unknown', 'gone']) assert.doesNotMatch(row(name), /Taken up again/)
 })
 
 test('the reason and troubles of a Schedule say times as the page does, a Work ID as "a Work" and a firing as a run', async () => {

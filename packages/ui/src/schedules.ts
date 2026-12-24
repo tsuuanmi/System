@@ -315,6 +315,22 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
     write(asideFile, 'ui/schedules-aside.yml', `${JSON.stringify({ aside: kept }, null, 2)}\n`, before, 0o600, () => step('aside'))
   }
 
+  /**
+   * The time the Host stored as the next of a paused Schedule. It fires at once when that has passed as the Schedule is
+   * taken up, and the Host keeps the time only under the same `at`. None where the Host would not fire by it, or it cannot
+   * be read.
+   */
+  function dueOf({ name, at }: Record<string, unknown>): string | undefined {
+    if (typeof name !== 'string' || !/^[a-z0-9-]+$/.test(name)) return
+    try {
+      const state = JSON.parse(read(join(home, 'schedules', `${name}.json`), 'the state of the Schedule')?.bytes.toString() ?? 'null') as { at?: unknown; nextAt?: unknown } | null
+      if (state?.at === at && typeof state?.nextAt === 'string' && !Number.isNaN(Date.parse(state.nextAt))) return state.nextAt
+    } catch {
+      // Not known.
+    }
+    return
+  }
+
   /** The settings as they are now. */
   function open() {
     const before = read(file, 'the settings file')
@@ -421,7 +437,11 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
         return isSeq(top) && top.items.some(isRow) ? { text, settings: settingsIn(text) } : undefined
       })
       const inSettings = held(opened?.settings.entries ?? [])
-      const aside = tried(() => readAside().kept.filter((kept) => !inSettings(kept)).flatMap((kept) => tried(() => [{ ...fieldsOf(entryOf(kept)), id: kept.id, as: kept.as, since: kept.since }]) ?? [])) ?? []
+      const aside = tried(() => readAside().kept.filter((kept) => !inSettings(kept)).flatMap((kept) => tried(() => {
+        const entry = entryOf(kept)
+        const due = kept.as === 'paused' ? dueOf(entry) : undefined
+        return [{ ...fieldsOf(entry), id: kept.id, as: kept.as, since: kept.since, ...(due === undefined ? {} : { due }) }]
+      }) ?? [])) ?? []
       const entries = (opened?.settings.entries ?? []).filter((entry) => typeof entry?.name === 'string').map(fieldsOf)
       return { entries, aside, ...(failed === undefined ? {} : { failed }) }
     },

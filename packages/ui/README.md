@@ -178,8 +178,9 @@ give it twice, and so can the reads that follow at once: a connection without ex
 looked up again after a pause that grows, up to ten times more, for about a second in all. One that
 waits holds up no other.
 
-What can still reach the page: every process of your own user and every process of root. Each can
-send any header. Those of your user include the Workers of the Host while their sandbox is off, and
+What can still reach the page: every process of your own user. Each can send any header. A process
+of another user is closed, one of root too, also a `tailscaled` run as root, unless the page itself
+runs as that user; root can still run a process as yours. Those of your user include the Workers of the Host while their sandbox is off, and
 its Checks: also a Check with `sandbox: true` keeps the machine's network, and passes this guard,
 unless it has [`network: false`](../verification/README.md#checks-config).
 `tailscaled` run as your user is one of them, so whatever it passes on to the port reaches the page.
@@ -306,7 +307,9 @@ of hours that begins again each day and runs more than once in it). Where no suc
 a line or follows a full stop begins with a capital letter. The dialog of a Schedule has:
 
 - **Pause** takes its entry out of the [settings](../schedule/README.md#settings-and-questions) and
-  keeps it. It stands in the list as "Paused", with "Take up again".
+  keeps it. It stands in the list as "Paused", with "Take up again". Where the Host stored a next time under the `at` it
+  still has, the row says before the press what that does: a time that has passed, "it asks a Question at once, unless its
+  last Work still runs", else when it asks next. Without such a time the row says neither.
 - **Change** sets `at`, by a picked cadence (every 15 or 30 minutes, every 1, 2, 3, 6 or 12 hours,
   daily at a time) or a typed expression, and for a `research` Schedule `reports`; an empty
   "Reports" takes the field out. A picked cadence keeps the minutes at which the Schedule runs today
@@ -492,14 +495,22 @@ there"; `ask`: "Yours to decide"; `not-yet`: "Evidence is missing") and the reas
 missing ones first. Under `merge` and `ask` stands "Approve and merge", which merges that
 commit into `dev`; `approve.ts` reads CI and the reviews again right before.
 
+When the gate then gives [what the dialog did not show](#what-a-merge-needs), nothing is
+merged: the dialog says "Not merged" with the new reasons, shows the gate's answer and
+reasons as they are now, and has "Approve and merge" again, for a press on those.
+
 A read takes seconds to minutes and a merge can take over ten, so neither waits on a
 request of the browser: the server starts it, keeps its state in memory, and the open
 dialog asks for it every 3 seconds while it goes on. Closing the page or losing the
 connection stops nothing, and "Review" again shows where it is while the pull request is in
 the list. One merge runs at a time, and two presses for it, also from two devices, start one.
 The server passes a merge on only for a number and head that a read since its start
-answered with `merge` or `ask` within the last 30 minutes, and never sends one again by
-itself. A read may take 11 minutes and a merge 35; the command is then ended with its
+answered with `merge` or `ask` within the last 30 minutes, and only from a page that showed
+that answer with those reasons: a page that shows an older read, such as one that another
+device has read again since, is refused and then shows the newer one. The server sends the
+command the answer and reasons it read, never text of the page, and never sends a merge
+again by itself. A merge that was stopped for what was not shown counts as a read of the
+new answer and reasons. A read may take 11 minutes and a merge 35; the command is then ended with its
 process group (SIGTERM, and 2 seconds later SIGKILL), as when the server gets SIGTERM,
 SIGINT or SIGHUP, or ends on an error of its listening socket. A command that cannot be
 started, also for want of file descriptors, is told as one that did not start. Over SSH
@@ -548,8 +559,9 @@ merges, or edits the Schedules. So the row approves and edits only with
 
 Past the page:
 
-- Every process of the dashboard's user and of root can send any header to the socket or the
-  port, take the token from `/view.json`, and so read and approve. With a port, as the row has,
+- Every process of the dashboard's user can send any header to the socket or the port, take
+  the token from `/view.json`, and so read and approve. So can root, to the socket, and to a
+  port through a process it runs as that user. With a port, as the row has,
   those include the Workers of the Host while their sandbox is off, and its Checks, also a
   sandboxed one without [`network: false`](../verification/README.md#checks-config): code under
   review can then approve a merge, its own among them, that the gate answers `merge` or `ask`.
@@ -667,7 +679,7 @@ shows that part, and the address bar is not part of the page.
 - A running Work shows its step in the words of the dialog of a task, and how long ago the Work,
   not the step, began. A Project page does not name itself again on its running Works and answers.
 - Home says how many results were not published in the period and how many Schedules that are
-  not kept aside report a reason or a trouble, each with a line that leads there. Research shows
+  not kept aside report a reason, a trouble or a failed last question, each with a line that leads there. Research shows
   them under the Schedule. In both, and in the reason of a Work, an ISO time is said as every time
   of the page is; in those of a Schedule a Work ID reads "a Work" and a "Firing" a run.
 - "Most common reasons" holds only reasons that came at least twice, each with "a commit", "a Work",
@@ -980,14 +992,15 @@ such a key to the dashboard alone. It does not know who asks.
 | Request | Answer, beside `ok` |
 | --- | --- |
 | `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, and the gate's `answer` and `reasons` |
-| `{"do":"merge","number":7,"head":"<40 hex>"}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), after a merge of this run `commented`, and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons` |
+| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"]}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), after a merge of this run `commented`, and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons`, and `unshown: true` when it stopped for what was not shown |
 
 `ok` is `false`, with a `reason`, when the request was not carried out; the exit status is
 then 1, and otherwise 0. An answer to something that failed or was stopped holds `ok`,
 `reason` and, but for `read`, `merged`; a failed answer can also hold `number`, `head` and
 `url`. A request with another field or `do`, a number that is no positive
 whole number, a head that is not 40 lowercase hexadecimal digits, a second line or a line
-over 1 KiB is refused before anything is asked.
+over 2 MiB is refused before anything is asked. So is a `merge` without `answer`, `merge` or
+`ask`, and `reasons`, a list of texts: what the operator was shown of the gate.
 
 ### What a merge needs
 
@@ -997,6 +1010,10 @@ It merges when all of this holds, and otherwise merges nothing:
 - its head on GitHub is the head named;
 - the gate, run now, answers `merge` or `ask` about that head. `ask` is what the operator
   answers by approving; `not-yet` is never merged;
+- where the gate answers `ask`, the request's `answer` is `ask` too and its `reasons` hold each
+  one the gate gives, in any order; so a `merge` that became `ask`, or a reason added by a
+  review that ended meanwhile, stops it, and fewer reasons do not. The reasons of `merge` say
+  what holds, such as which `dev` was tested, and are not compared;
 - after the gate, the pull request is read again, and `check` has succeeded on the commit
   `dev` is then at: in each check suite of that commit, such as one of a push and one of a
   pull request, its newest run. So while `dev` is red or its run still goes,

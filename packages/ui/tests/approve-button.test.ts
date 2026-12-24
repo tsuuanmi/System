@@ -1,6 +1,7 @@
 /** The server side of the dashboard's approve button: who may press it, and what it starts, with a stand-in command. */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http'
 import type { Socket } from 'node:net'
@@ -24,6 +25,8 @@ const HEAD = 'a'.repeat(40)
 const OTHER = 'b'.repeat(40)
 const URL_41 = 'https://github.com/example/shop/pull/41'
 
+/** What a page gives back of a read of `readAnswer`. */
+const shownAs = (answer: string) => createHash('sha256').update(JSON.stringify([answer, ['met: all']])).digest('hex')
 const line = (value: object) => `${JSON.stringify(value)}\n`
 const readAnswer = (answer: string, number = 41) => ({ out: line({ ok: true, number, title: 'A receipt', head: HEAD, url: `https://github.com/example/shop/pull/${number}`, answer, reasons: ['met: all'] }) })
 const MERGED = { out: line({ ok: true, number: 41, head: HEAD, url: URL_41, merged: true, commented: true }) }
@@ -119,7 +122,8 @@ test('a read or a merge is started only with the allowed login, the Origin of th
     ['a type that a form can send', body, { ...WRITER, 'content-type': 'text/plain' }],
     ['a number as text', { ...body, number: '41' }, WRITER],
     ['no verb that is known', { ...body, do: 'close' }, WRITER],
-    ['a merge without a head', { do: 'merge', number: 41 }, WRITER],
+    ['a merge without a head', { do: 'merge', number: 41, shown: shownAs('merge') }, WRITER],
+    ['a merge without what was shown', { do: 'merge', number: 41, head: HEAD }, WRITER],
   ]
   for (const [what, sent, headers] of refused) {
     const { status } = await page.press(sent, headers)
@@ -161,9 +165,9 @@ test('on a port of Linux with a login to allow, a read and then a merge go throu
   assert.deepEqual(stand.asked(), [])
   assert.equal((await page.press({ token, do: 'read', number: 41 })).status, 200)
   await until(async () => (await page.state()).read)
-  assert.equal((await page.press({ token, do: 'merge', number: 41, head: HEAD })).status, 200)
+  assert.equal((await page.press({ token, do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') })).status, 200)
   await until(async () => (await page.state()).merge?.merged)
-  assert.deepEqual(stand.asked(), [{ do: 'read', number: 41 }, { do: 'merge', number: 41, head: HEAD }])
+  assert.deepEqual(stand.asked(), [{ do: 'read', number: 41 }, { do: 'merge', number: 41, head: HEAD, answer: 'merge', reasons: ['met: all'] }])
 
   const other = await onPort(t, stand, {}, process.getuid!() + 1)
   await assert.rejects(other.press({ token, do: 'read', number: 41 }))
@@ -205,7 +209,8 @@ test('without --approve or a login to allow there is no token and every request 
 test('a merge is passed on only for a head that a read of the last 30 minutes gave as one to approve', { timeout: 60_000 }, async (t) => {
   let now = 1_000_000
   const page = await served(t, { now: () => now })
-  const merge = (number: number, head: string) => page.press({ do: 'merge', number, head })
+  let answer = 'merge'
+  const merge = (number: number, head: string) => page.press({ do: 'merge', number, head, shown: shownAs(answer) })
   const merges = () => page.asked().filter((one) => one.do === 'merge')
   const refused = async (number: number, head: string) => {
     assert.deepEqual(await merge(number, head), { status: 409, body: { refused: 'no read of the last 30 minutes showed this head as one to approve: read it again' } })
@@ -232,13 +237,51 @@ test('a merge is passed on only for a head that a read of the last 30 minutes ga
 
   page.says({ read: readAnswer('ask'), merge: MERGED })
   await page.read()
+  answer = 'ask'
   now += 30 * 60_000
   assert.equal((await merge(41, HEAD)).status, 200)
   assert.equal((await page.ended('merge')).merge!.merged, true)
-  assert.deepEqual(merges(), [{ do: 'merge', number: 41, head: HEAD }])
+  assert.deepEqual(merges(), [{ do: 'merge', number: 41, head: HEAD, answer: 'ask', reasons: ['met: all'] }])
   // Pressed again after its end: the end is shown, and nothing is sent.
   assert.equal((await merge(41, HEAD)).body.merge.merged, true)
   assert.equal(merges().length, 1)
+})
+
+test('a merge sends what the server read for the pressed page; after a refusal for what was not shown, only what is shown now can merge', { timeout: 60_000 }, async (t) => {
+  const page = await served(t)
+  const press = (shown?: unknown) => page.press({ do: 'merge', number: 41, head: HEAD, shown })
+  const answered = (answer: string, reasons: string[]) => ({ out: line({ ok: true, number: 41, title: 'A receipt', head: HEAD, url: URL_41, answer, reasons }) })
+  const moved = { status: 409, body: { refused: 'another read of this pull request gave another answer: look at what is shown now' } }
+  page.says({ read: answered('ask', ['ask: one']), merge: MERGED })
+  const first = (await page.read()).shown!
+  for (const shown of [undefined, 1, ['ask: one']]) assert.equal((await press(shown)).status, 400, String(shown))
+  // Another device read it again, and this page still shows the read before.
+  page.says({ read: answered('ask', ['ask: one', 'ask: two']), merge: MERGED })
+  const second = (await page.read()).shown!
+  assert.notEqual(second, first)
+  assert.deepEqual(await press(first), moved)
+  assert.ok(page.asked().every((one) => one.do === 'read'))
+
+  const refusal = { ok: false, number: 41, head: HEAD, merged: false, unshown: true, reason: 'not shown', answer: 'ask', reasons: ['ask: two', 'ask: three'] }
+  page.says({ merge: { out: line(refusal), status: 1 } })
+  assert.equal((await press(second)).status, 200)
+  const ended = await page.ended('merge')
+  assert.deepEqual(page.asked().at(-1), { do: 'merge', number: 41, head: HEAD, answer: 'ask', reasons: ['ask: one', 'ask: two'] })
+  assert.deepEqual([ended.merge!.merged, ended.merge!.unshown, ended.read!.answer, ended.read!.reasons, ended.read!.title], [false, true, 'ask', ['ask: two', 'ask: three'], 'A receipt'])
+  assert.deepEqual(await press(second), moved)
+  page.says({ merge: MERGED })
+  assert.equal((await press(ended.read!.shown)).status, 200)
+  assert.equal((await page.ended('merge')).merge!.merged, true)
+  assert.deepEqual(page.asked().at(-1), { do: 'merge', number: 41, head: HEAD, answer: 'ask', reasons: ['ask: two', 'ask: three'] })
+
+  // A refusal for another reason grants nothing, whatever answer it holds.
+  page.says({ read: answered('ask', ['ask: one']), merge: { out: line({ ...refusal, unshown: undefined }), status: 1 } })
+  await page.read()
+  const shown = (await page.state()).read!.shown
+  await press(shown)
+  await page.ended('merge')
+  assert.equal((await press(shown)).body.merge.merged, false)
+  assert.equal(page.asked().filter((one) => one.do === 'merge').length, 3)
 })
 
 test('an approval on an old view, while System is read again, rests on the read of the command alone', { timeout: 60_000 }, async (t) => {
@@ -261,7 +304,7 @@ test('an approval on an old view, while System is read again, rests on the read 
   const old = (await over(path, '/view.json', READER)).body
   assert.equal(old.reading, true)
   assert.ok(old.pulls.length > 0)
-  const merge = () => page.press({ do: 'merge', number: 41, head: HEAD })
+  const merge = () => page.press({ do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') })
   assert.equal((await merge()).status, 409)
   // The command reads another head than the one pressed: refused.
   stand.says({ read: { out: line({ ok: true, number: 41, title: 'A receipt', head: OTHER, url: URL_41, answer: 'merge', reasons: [] }) }, merge: MERGED })
@@ -276,7 +319,7 @@ test('a read of a pull request of another repository than the file names is a re
   for (const url of ['https://github.com/example/other/pull/41', 'https://github.com/example/shop-old/pull/41', 'https://example.com/example/shop/pull/41']) {
     answers(url)
     assert.deepEqual(await page.read(), { failed: `the command read ${url}, which is not pull request #41 of example/shop` })
-    assert.equal((await page.press({ do: 'merge', number: 41, head: HEAD })).status, 409)
+    assert.equal((await page.press({ do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') })).status, 409)
   }
   assert.ok(page.asked().every((one) => one.do === 'read'))
   // GitHub does not tell the cases of a name apart.
@@ -289,7 +332,7 @@ test('the end of a merge is kept with its time, and said to be old after 30 minu
   const page = await served(t, { now: () => now })
   await page.read()
   now += 60_000
-  await page.press({ do: 'merge', number: 41, head: HEAD })
+  await page.press({ do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') })
   const { merge } = await page.ended('merge')
   assert.equal(merge!.ended, new Date(now).toISOString())
   now += 30 * 60_000
@@ -333,22 +376,22 @@ test('two presses start one merge and both show its end; one merge at a time; it
   page.says({ read: readAnswer('merge'), merge: { ...MERGED, after: gate } })
   await page.read()
 
-  const body = JSON.stringify({ token: page.token, do: 'merge', number: 41, head: HEAD })
+  const body = JSON.stringify({ token: page.token, do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') })
   // The browser goes away as soon as it has sent the press.
   const lost = httpRequest({ socketPath: page.path, path: '/approve', method: 'POST', headers: WRITER, agent: false })
   lost.on('error', () => {})
   lost.end(body, () => setTimeout(() => lost.destroy(), 50))
   await until(() => page.asked().some((one) => one.do === 'merge'))
-  const [first, second] = await Promise.all([page.press({ do: 'merge', number: 41, head: HEAD }), other.press({ do: 'merge', number: 41, head: HEAD })])
+  const [first, second] = await Promise.all([page.press({ do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') }), other.press({ do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') })])
   for (const { status, body } of [first, second]) assert.deepEqual([status, body.merge], [200, { head: HEAD, url: URL_41 }])
-  assert.deepEqual(await page.press({ do: 'merge', number: 42, head: HEAD }), { status: 409, body: { refused: 'another merge is under way, of pull request #41' } })
+  assert.deepEqual(await page.press({ do: 'merge', number: 42, head: HEAD, shown: shownAs('merge') }), { status: 409, body: { refused: 'another merge is under way, of pull request #41' } })
   // A read of the pull request that is being merged does not take its place.
   assert.equal((await page.press({ do: 'read', number: 41 })).body.merge.head, HEAD)
 
   writeFileSync(gate, '')
   for (const one of [page, other]) assert.equal((await one.ended('merge')).merge!.merged, true)
   assert.equal(page.asked().filter((one) => one.do === 'merge').length, 1)
-  assert.equal((await page.press({ do: 'merge', number: 42, head: HEAD })).status, 200)
+  assert.equal((await page.press({ do: 'merge', number: 42, head: HEAD, shown: shownAs('merge') })).status, 200)
 })
 
 test('a read that is under way is not started twice', { timeout: 60_000 }, async (t) => {
@@ -373,7 +416,7 @@ test('each answer of the command, and each way to have none, is kept as what is 
     stand.says({ read: readAnswer('merge'), merge: part })
     one.read(41)
     await until(() => one.state(41).read)
-    one.merge(41, HEAD)
+    one.merge(41, HEAD, shownAs('merge'))
     const { head: _, url: __, ended: ___, ...end } = await until(() => (one.state(41).merge?.merged === undefined ? undefined : one.state(41).merge))
     return end
   }
@@ -406,7 +449,7 @@ test('each answer of the command, and each way to have none, is kept as what is 
   going.read(41)
   await until(() => going.state(41).read)
   rmSync(program)
-  going.merge(41, HEAD)
+  going.merge(41, HEAD, shownAs('merge'))
   const end = await until(() => (going.state(41).merge?.merged === undefined ? undefined : going.state(41).merge))
   assert.equal(end.merged, false)
   assert.match(end.reason!, /^the command could not start: .*ENOENT/)
@@ -443,7 +486,7 @@ test('at its time limit, 11 minutes for a read and 35 for a merge, the command a
   stand.says({ read: readAnswer('merge'), merge: { hang: true, deaf: true } })
   approve.read(41)
   await until(() => approve.state(41).read)
-  await limit(35, () => approve.merge(41, HEAD), () => approve.state(41).merge?.merged)
+  await limit(35, () => approve.merge(41, HEAD, shownAs('merge')), () => approve.state(41).merge?.merged)
   assert.deepEqual([approve.state(41).merge!.merged, approve.state(41).merge!.reason], ['unknown', 'the command did not answer within 35 min'])
 })
 
@@ -461,7 +504,7 @@ test('what the command leaves in its group is ended, one that left holds up no a
   }
   await approve.stop()
   assert.deepEqual(approve.read(42), { number: 42 })
-  assert.equal(approve.merge(41, HEAD), 'the dashboard is stopping')
+  assert.equal(approve.merge(41, HEAD, shownAs('merge')), 'the dashboard is stopping')
   assert.equal(stand.asked().length, 2)
 })
 

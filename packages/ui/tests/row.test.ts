@@ -429,7 +429,7 @@ async function approver(port: number) {
   const at = `http://127.0.0.1:${port}`
   const { approve } = (await (await fetch(`${at}/view.json`, { headers: PAGE })).json()) as { approve?: { repository: string; token: string } }
   const press = (body: object) => fetch(`${at}/approve`, { method: 'POST', headers: PAGE, body: JSON.stringify({ token: approve?.token, ...body }) })
-  const state = async () => (await (await fetch(`${at}/approve?number=41`, { headers: PAGE })).json()) as { read?: { failed?: string; answer?: string }; merge?: { merged?: unknown } }
+  const state = async () => (await (await fetch(`${at}/approve?number=41`, { headers: PAGE })).json()) as { read?: { failed?: string; answer?: string; shown?: string }; merge?: { merged?: unknown } }
   const ended = async <T>(what: string, ready: (now: Awaited<ReturnType<typeof state>>) => T) => {
     for (const end = Date.now() + 20_000; Date.now() < end; await sleep(20)) {
       const found = ready(await state())
@@ -464,9 +464,9 @@ test('a row with approve runs a page whose read and merge reach approve.ts with 
   assert.deepEqual(given.map((one) => JSON.parse(one)), [{ repository: 'example/shop', command: [process.execPath, APPROVE, command.checkout] }])
   await page.press({ do: 'read', number: 41 })
   await page.ended('read', (now) => now.read)
-  await page.press({ do: 'merge', number: 41, head: HEAD })
+  await page.press({ do: 'merge', number: 41, head: HEAD, shown: (await page.ended('read', (now) => now.read)).shown })
   await page.ended('merge', (now) => now.merge?.merged)
-  assert.deepEqual(command.asked(), [{ do: 'read', number: 41 }, { do: 'merge', number: 41, head: HEAD }])
+  assert.deepEqual((command.asked() as { do: string; number: number; head?: string }[]).map((one) => [one.do, one.number, one.head]), [['read', 41, undefined], ['merge', 41, HEAD]])
   for (const env of command.envs()) assert.deepEqual(env, { HOME: process.env.HOME, PATH: process.env.PATH, SYSTEM_HOME: home })
   await dispose()
 
@@ -502,7 +502,7 @@ async function hanging(t: TestContext, port: number, command: ReturnType<typeof 
   const page = await approver(port)
   await page.press({ do: 'read', number: 41 })
   await page.ended('read', (now) => now.read)
-  await page.press({ do: 'merge', number: 41, head: HEAD })
+  await page.press({ do: 'merge', number: 41, head: HEAD, shown: (await page.ended('read', (now) => now.read)).shown })
   const pids = await until('the command and its process run', () => (command.pids().length === 2 ? command.pids() : undefined))
   t.after(() => pids.filter(lives).forEach((one) => process.kill(one, 'SIGKILL')))
   return pids
