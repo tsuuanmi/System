@@ -120,7 +120,9 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   async function submit(run: Run, seen: Seen, move: Extract<Move, { kind: 'submit' }>, open: () => Promise<OpenPull[]>, own: number | undefined, path: string, base: { remote: string; base: string }): Promise<void> {
     const { expected, made } = move
     if (expected || made) {
-      const changes = made ? await changesOf((...args) => git(path, args), made.from, made.to) : expected!.map(unchanged)
+      // From where the branch left the base branch as it is now: what a join brought in is no change of the run.
+      const from = made && (await git(path, ['merge-base', made, await fetchBranch(path, base.remote, base.base)])).trim()
+      const changes = made ? await changesOf((...args) => git(path, args), from!, made) : expected!.map(unchanged)
       const paths = changes.map((change) => change.path)
       // What ends the run comes first: it must not wait for a pull request only to be stopped after it.
       const limit = forbidden(paths) ?? (await asksOf(changes)).join('; ')
@@ -151,11 +153,11 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     const move = seen.move = await moveOf(run, steps)
     // Only a change of a step ends this.
     if (move.kind === 'wait') return pause(run, seen, move.reason, Infinity)
-    if (move.kind === 'stop') return end(run, 'stopped', move.reason)
     const change = changeOf(steps)
     const asked = change?.publication?.number === undefined ? undefined : (await work.inspect(change.id))!.publication!
     if (asked?.state === 'merged' || asked?.state === 'closed') return end(run, asked.state, `the pull request ${asked.url} is ${asked.state}`)
     if (asked?.state === 'unknown') return pause(run, seen, `the git host does not say whether the pull request ${asked.url} is open: ${asked.reason}`)
+    if (move.kind === 'stop') return end(run, 'stopped', move.reason)
     if (move.kind === 'ready') return pause(run, seen)
     const project = work.facts().projects.find((one) => one.name === run.project)
     if (!project?.pullRequest) return pause(run, seen, `the Project ${run.project} is no workspace with a pull request destination`)

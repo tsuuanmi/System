@@ -23,7 +23,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 const TEST = "import assert from 'node:assert/strict'\nimport { test } from 'node:test'\ntest('kept', () => assert.ok(true))\n"
-/** Accounts 1 and 2 write; account 3 checks and reviews. In the plan of a change `$SITE` is the site's directory, because a path of the machine does not stay in a Task. A review and a repair do what the files `review` and `repair` say, one line for each in turn. */
+/** Accounts 1 and 2 write; account 3 checks and reviews. In the plan of a change `$SITE` is the site's directory, because a path of the machine does not stay in a Task. A review and a repair do what the files `review` and `repair` say, one line for each in turn; a review waits while the file `hold` is there. */
 function site(t: TestContext) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-evolution-')))
   // A Host that still serves would write its home again.
@@ -62,6 +62,7 @@ if (kind) {
   const plans = readFileSync(${JSON.stringify(dir)} + '/' + kind, 'utf8').split('\\n')
   prompt = plans[existsSync(log) ? readFileSync(log, 'utf8').length : 0] + '\\n' + prompt
   appendFileSync(log, '.')
+  while (kind === 'review' && existsSync(${JSON.stringify(dir)} + '/hold')) await new Promise((wake) => setTimeout(wake, 50))
 }
 const child = spawn(process.execPath, [${JSON.stringify(fakeClaude)}, ...process.argv.slice(2)], { stdio: ['pipe', 'inherit', 'inherit'] })
 child.stdin.end(prompt)
@@ -134,7 +135,7 @@ async function onlyStepsOf({ home }: Site, ...runs: RunView[]) {
   assert.deepEqual((await everyWork((params) => call(socketPath(home), 'work.list', params))).map(({ id }) => id).sort(), steps.sort())
 }
 
-test('a run whose change is large goes through check, change, review, repair and review to ready with no client asking, publishes no line of the Memory and no path of the machine that a Worker quoted, waits for the operator without polling, stands still while the row is off, and ends when its pull request is merged', { timeout: 300_000 }, async (t) => {
+test('a run whose change is large goes through check, change, review, repair and review to ready with no client asking, publishes no line of the Memory and no path of the machine that a Worker quoted, is not stopped by what a join of dev brought into its branch or by what dev got after that join, waits for the operator without polling, stands still while the row is off, and ends when its pull request is merged', { timeout: 300_000 }, async (t) => {
   const here = site(t)
   // As JSON writes them, the quotes are escaped and the path stands right behind an escaped line break.
   const remembered = 'The operator "Quill" keeps the spare machine in the cellar.'
@@ -144,20 +145,44 @@ test('a run whose change is large goes through check, change, review, repair and
   writeFileSync(join(here.home, 'projects', 'repo', 'memory.md'), `# Memory\n\n- ${remembered}\n`)
   here.plans('review', says('important=1; tests-weakened=0; always-asked=none', quoted), says('important=0; tests-weakened=0; always-asked=none'))
   here.plans('repair', writes({ 'b.ts': 'export const b = 1\n' }, { criteria: [...reproduced, { id: 'findings-closed', status: 'met', evidence: 'b.ts:1' }] }))
+  const hold = join(here.dir, 'hold')
+  writeFileSync(hold, '')
+  const dev = git(here.repo, 'ls-remote', 'origin', 'refs/heads/dev').split(/\s/)[0]
   let host = await serve(here.home)
   const task = asks(['a.ts'], writes({ 'a.ts': 'export {}\n'.repeat(2_000) }, { criteria: [...reproduced, { id: 'mended', status: 'met', evidence: 'a.ts:1' }] }), { reason: quoted, passage: quoted }, {
     title: `Mend it: ${remembered} ${path}`, context: quoted, constraints: [quoted], acceptance: [{ id: 'reproduced', requirement: 'x' }, { id: 'mended', requirement: quoted }],
   })
   const run = await start(here, 'loops/F1', task)
   assert.deepEqual(await call(socketPath(here.home), 'evolution.start', { project: 'repo', finding: 'loops/F1', task }), { run, duplicate: true })
+  const published = () => readState(join(here.home, 'github.json')).prs[0]
+  for (const end = Date.now() + 120_000; !existsSync(join(here.dir, 'review.log')); await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'the review began')
+  // While the review runs, dev gets a file that a run may not write, and a person joins dev into the branch.
+  const person = join(here.dir, 'person')
+  git(here.dir, 'clone', '--quiet', '--branch', 'dev', join(here.dir, 'remote.git'), person)
+  mkdirSync(join(person, 'packages/evolution'), { recursive: true })
+  writeFileSync(join(person, 'packages/evolution/limit.ts'), 'export {}\n')
+  git(person, 'add', '--all')
+  git(person, 'commit', '--quiet', '-m', 'dev moves')
+  git(person, 'push', '--quiet', 'origin', 'dev')
+  const { headRefName } = published()
+  git(person, 'checkout', '--quiet', headRefName)
+  git(person, 'merge', '--quiet', '--no-edit', 'dev')
+  git(person, 'push', '--quiet', 'origin', headRefName)
+  // Then dev moves on with another such file, which nobody joins.
+  git(person, 'checkout', '--quiet', 'dev')
+  mkdirSync(join(person, 'docs/decisions'), { recursive: true })
+  writeFileSync(join(person, 'docs/decisions/later.md'), 'Later.\n')
+  git(person, 'add', '--all')
+  git(person, 'commit', '--quiet', '-m', 'dev moves on')
+  git(person, 'push', '--quiet', 'origin', 'dev')
+  rmSync(hold)
   const ready = await until(here.home, run, (view) => view.state === 'ready' || ended(view))
   assert.equal(ready.state, 'ready', ready.reason)
   assert.deepEqual(ready.steps.map(({ step, status }) => [step, status]), ['check-1', 'change-1', 'review-1', 'repair-1', 'review-2'].map((step) => [step, 'succeeded']))
   assert.equal(ready.pullRequest, 'https://github.com/test/project/pull/1')
   await onlyStepsOf(here, ready)
   const change = await call(socketPath(here.home), 'work.show', { work: ready.steps[1]!.work })
-  assert.deepEqual([change.tier, change.base?.commit], ['frontier', git(here.repo, 'ls-remote', 'origin', 'refs/heads/dev').split(/\s/)[0]])
-  const published = () => readState(join(here.home, 'github.json')).prs[0]
+  assert.deepEqual([change.tier, change.base?.commit], ['frontier', dev])
   // The last review is posted after its Work has ended.
   for (const end = Date.now() + 30_000; published().comments.length < 3; await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'two reviews and a repair are posted')
   const { title, body, comments } = published()
