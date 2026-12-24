@@ -1,5 +1,5 @@
 // A fake release of the Host: `check` and `serve` behave as the files `fail-check`, `unmounted-check`, `fail-serve` and
-// `hang-serve` (it lives and never listens) in the release say. While the file `silent` in the home holds a number above 0,
+// `hang-serve` (it lives and never listens) in the release say. `check` also refuses settings that hold `refused-setting`. While the file `silent` in the home holds a number above 0,
 // `serve` leaves that many asks unanswered for longer than a client waits, and counts them down. With `FAKE_HOST_SRC`
 // naming the real `src/` of this package, as the test of `install.sh` sets it, `update` and `unit` are the real ones, run
 // from this code; while the home holds the file `no-unit`, `unit` fails.
@@ -13,6 +13,11 @@ const command = process.argv[2]
 if (command === 'check') {
   if (existsSync(join(root, 'fail-check'))) {
     process.stderr.write('fake check: this release does not boot\n')
+    process.exit(1)
+  }
+  const settings = join(home, 'cordis.patch.yml')
+  if (existsSync(settings) && readFileSync(settings, 'utf8').includes('refused-setting')) {
+    process.stderr.write('fake check: this release refuses the settings\n')
     process.exit(1)
   }
   if (existsSync(join(root, 'unmounted-check'))) {

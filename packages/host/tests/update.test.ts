@@ -26,10 +26,13 @@ function site(t: TestContext) {
   const origin = join(dir, 'origin')
   mkdirSync(home, { mode: 0o700 })
   mkdirSync(origin)
+  // A temporary directory of its own shows what an update leaves in it.
+  const temporary = join(dir, 'tmp')
+  mkdirSync(temporary)
   git(origin, 'init', '--quiet', '--initial-branch=main')
   const first = commit(origin)
   git(dir, 'clone', '--quiet', origin, join(home, 'source'))
-  const env = { ...process.env, SYSTEM_HOME: home, PATH: `${join(fixtures, 'bin')}:${process.env.PATH}`, FAKE_SOCKET_MODULE: resolve(import.meta.dirname, '..', '..', 'api', 'src', 'socket.ts') }
+  const env = { ...process.env, SYSTEM_HOME: home, TMPDIR: temporary, PATH: `${join(fixtures, 'bin')}:${process.env.PATH}`, FAKE_SOCKET_MODULE: resolve(import.meta.dirname, '..', '..', 'api', 'src', 'socket.ts') }
   t.after(() => {
     try {
       process.kill(Number(readFileSync(join(home, 'host.pid'), 'utf8')), 'SIGKILL')
@@ -198,7 +201,7 @@ test('an update that cannot ask systemd which process the unit runs fails before
   assert.deepEqual(JSON.parse(again.stdout), { release: second, previous: s.first, restarted: true }, again.stderr)
 })
 
-test('a release that does not boot is not switched to, and one that boots but does not serve is switched back from', { timeout: 300_000, skip: systemd }, async (t) => {
+test('a release that does not boot is not switched to, nor one whose install fails or that refuses the settings, and one that boots but does not serve is switched back from', { timeout: 300_000, skip: systemd }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const started = spawn(process.execPath, [join(s.home, 'current', 'packages', 'host', 'bin', 'host.ts'), 'serve'], { env: s.env, detached: true, stdio: 'ignore' })
@@ -213,6 +216,22 @@ test('a release that does not boot is not switched to, and one that boots but do
   assert.match(trial.stderr, /does not boot/)
   assert.equal(current(s.home), `releases/${s.first}`)
   assert.equal(pid(s.home), before, 'the Host was not restarted')
+  assert.deepEqual(readdirSync(s.env.TMPDIR), [], 'neither the trial that passed nor the one that failed leaves its directory')
+
+  commit(s.origin, 'fail-install')
+  const uninstalled = await update(s).done
+  assert.equal(uninstalled.status, 1, uninstalled.stderr)
+  assert.match(uninstalled.stderr, /the install in .* failed \(exit 1\)/)
+  assert.equal(current(s.home), `releases/${s.first}`)
+
+  // The release boots, but not with the settings of this home.
+  writeFileSync(join(s.home, 'cordis.patch.yml'), '# refused-setting\n')
+  commit(s.origin)
+  const unfit = await update(s).done
+  assert.equal(unfit.status, 1, unfit.stderr)
+  assert.match(unfit.stderr, /does not boot.*refuses the settings/)
+  assert.equal(current(s.home), `releases/${s.first}`)
+  rmSync(join(s.home, 'cordis.patch.yml'))
 
   commit(s.origin, 'unmounted-check')
   const rows = await update(s).done
