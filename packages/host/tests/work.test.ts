@@ -606,6 +606,19 @@ test('a scratch Host adds the installed home to what its Workers may not read, f
   assert.deepEqual(await given({ allowLocalSockets: true }), [hidden, denyRead], 'the sandbox is off')
 })
 
+/** That a prompt holds each sentence that sets the form of the opening, which both kinds of research ask for. */
+function asksForm(prompt: string) {
+  const words = prompt.replace(/\s+/g, ' ')
+  for (const sentence of [
+    "The report's first line, with an empty line after it, is `Decision: change needed`, `Decision: no change needed` or `Decision: cannot tell`: whether what `decides` names has to change, or that what was found does not tell.",
+    'All three are equally good answers.',
+    'support for that decision, in at most three sentences.',
+    'Then one line of its own, however long, with an empty line after it, counts the points that `evidence` asks for: `Evidence: <n> of <m> found`.',
+    'Where some were not found, the same line goes on with `; missing: ` and names each of them, with `;` between two.',
+    'Write both lines without emphasis, backticks or a full stop at the end.',
+  ]) assert.ok(words.includes(sentence), sentence)
+}
+
 test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 300_000 }, async (t) => {
   const { home, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis', 'findings.sort'] }])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
@@ -733,7 +746,8 @@ test('brainstorm and research Works store their final texts and supply the earli
     for (const text of [prompt, lane]) {
       assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))
     }
-    assert.match(prompt, /Open it with[^]*`decides`[^]*Evidence:[^]*found[^]*partly found[^]*not found[^]*Findings/)
+    asksForm(prompt)
+    assert.match(prompt, /a last section headed `Findings`/)
     const shown = JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout)
     assert.deepEqual([shown.title, shown.question.decides, shown.answeredBy, shown.result], [asked.title, asked.decides, [first, second], done.result])
     const { results } = JSON.parse(system(home, 'research', 'list', '--text', 'left out').stdout)
@@ -790,6 +804,7 @@ test('investigate reads the pinned repository and Project Memory, returns text a
   const seen = JSON.parse(readFileSync(out, 'utf8'))
   assert.equal(seen.git, true)
   assert.match(seen.prompt, /The Project Memory for this question/)
+  asksForm(seen.prompt)
   assert.ok(seen.prompt.includes(`git checkout of commit ${pinned}`))
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)

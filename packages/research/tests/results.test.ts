@@ -89,18 +89,19 @@ It is cheap.
 Citation check (citations, version 5) of step quotations, sha256 ab: fail
 - found: [quotations:2] "Words on the page."
 - not found: [quotations:3] "Words nobody has."`],
+  ['counted', 'Decision: no change needed\n\nThe age is shown already.\n\nEvidence: 1 of 3 found; missing: the cost in `ms`; a measurement\n\n## Findings\n\nThe answer suggests no change.'],
   ['words', 'Find it, in plain words.'],
   ['task', JSON.stringify({ title: 'Which number first?', goal: 'Find it.', decides: 'The status line.', evidence: 'A document.' })],
 ])
 const artifacts = { readText: async (id: string) => (texts.has(id) ? { id, kind: 'text', bytes: 0, offset: 0, text: texts.get(id)!, more: false } : undefined) }
 
 /** A Work with the parts that are read; `at` is a minute of one hour. */
-function work(id: string, at: number, { key = id, workflow = 'research', status = 'succeeded', project = 'garden', result = 'full' }: { key?: string; workflow?: string; status?: string; project?: string; result?: string } = {}): Work {
+function work(id: string, at: number, { key = id, workflow = 'research', status = 'succeeded', project = 'garden', result = 'full', version = 10 }: { key?: string; workflow?: string; status?: string; project?: string; result?: string; version?: number } = {}): Work {
   const time = `2026-12-01T10:${String(at).padStart(2, '0')}:00.000Z`
   const attempts = (worker: string) => [{ id: 'a', status: 'failed', worker: 'web/9' }, { id: 'b', status: 'succeeded', worker }]
   return {
     view: {
-      id, status, project, workflow: { id: workflow, version: 10 }, task: 'task', admittedAt: time, ...(status === 'succeeded' ? { result } : { reason: 'no Worker is left' }),
+      id, status, project, workflow: { id: workflow, version }, task: 'task', admittedAt: time, ...(status === 'succeeded' ? { result } : { reason: 'no Worker is left' }),
       steps: [{ id: 'reports-1.report', attempts: attempts('web/1') }, { id: 'reports-2.report', attempts: attempts('web/2') }, { id: 'synthesis', attempts: attempts('web/3') }],
     },
     events: [
@@ -159,7 +160,7 @@ test('research.show gives each field of a result, and each passage with its sour
   assert.deepEqual([question, conclusion, evidence, missing], [{}, 'Take it.', 'partly found', '`cost` is missing.'], 'an old Task is plain text')
   assert.deepEqual(findings, ['Do the first.', 'Do the second It is cheap.'], 'no introduction, no notice of the Host, nothing of the next section')
   assert.deepEqual(citations.map(({ quote, state }) => [quote, state]), [['Words on the page.', 'found'], ['Words nobody has.', 'not found']])
-  const section = (text: string) => readResult(`Yes.\n\n## Findings\n\n${text}`).findings
+  const section = (text: string) => readResult(`Yes.\n\n## Findings\n\n${text}`, false).findings
   assert.deepEqual(section('Do A, as the page says:\n\n> Words.\n\nSource: https://example.org/\n\nLeft out: a passage, as no citation check lists it as found ([r:9]).\n\nDo B.'), ['Do A, as the page says:', 'Do B.'], 'a claim that leads into its quotation is no introduction')
   assert.deepEqual(section('- Do A.\n\nLeft out: a quotation no citation check found.\n\n- Do B.'), ['Do A.', 'Do B.'])
   assert.deepEqual(section('Do A.\n\nDo B.\n\n### Large\n\n1. Do C.\n2. Do D.\n\n### Do E\n\nIt is cheap.'), ['Do A.', 'Do B.', 'Do C.', 'Do D.', 'Do E It is cheap.'], 'a heading over a list is no finding')
@@ -169,11 +170,76 @@ test('research.show gives each field of a result, and each passage with its sour
   assert.deepEqual(section('Raise it, as the title says:'), ['Raise it, as the title says:'])
   assert.deepEqual(section('It suggests:\n\n- Left out: a statement, as it rests on a quotation no citation check found.\n\n### Large\n\n#### Do B\n\nIt is short.\n\n- It is safe.'), ['Do B It is short.', 'It is safe.'], 'a heading without words of its own is no finding')
   for (const line of ['Evidence: _not found_', 'Evidence: **not found**', '`Evidence:` `not found`', '**Evidence**: Not found —', '**Evidence:** **not found**.']) {
-    const read = readResult(`Use A.\n\n${line}`)
+    const read = readResult(`Use A.\n\n${line}`, false)
     assert.deepEqual([read.conclusion, read.evidence, read.missing], ['Use A.', 'not found', undefined], line)
   }
   await assert.rejects(showResearch(works, artifacts, store, 'w-3'), /refused|not research/)
   await assert.rejects(showResearch(works, artifacts, store, 'w-9'), /holds no Work w-9/)
+})
+
+test('a result of research from version 11 on gives its outcome and points, one before gives its label, and one of another Workflow neither', async () => {
+  const points = { found: 1, asked: 3, missing: ['the cost in `ms`', 'a measurement'] }
+  const all = [
+    work('new', 3, { result: 'counted', version: 11 }), work('old', 2, { result: 'counted' }),
+    work('ideas', 1, { result: 'counted', version: 11, workflow: 'brainstorm', key: 'schedule/ideas/1' }), work('label', 0),
+  ]
+  const own = keeping()
+  const { results } = operations['research.list'].result.parse(await listResearch(all, artifacts, own, operations['research.list'].params.parse({})))
+  assert.deepEqual(results.map(({ outcome, points, evidence }) => [outcome, points, evidence]), [['no change needed', points, undefined], [undefined, undefined, undefined], [undefined, undefined, undefined], [undefined, undefined, 'partly found']])
+  const { outcome, points: shown, conclusion, evidence, missing } = operations['research.show'].result.parse(await showResearch(all, artifacts, own, 'new'))
+  assert.deepEqual([outcome, shown, conclusion, evidence, missing], ['no change needed', points, 'The age is shown already.', undefined, undefined])
+  texts.set('whole', 'Decision: change needed\n\nUse A.\n\nEvidence: 1 of 1 found')
+  assert.deepEqual((await listResearch([work('w-7', 7, { result: 'whole', version: 11 })], artifacts, own, operations['research.list'].params.parse({}))).results[0]!.points, { found: 1, asked: 1, missing: [] })
+  texts.set('long', `Decision: cannot tell\n\nUse A.\n\nEvidence: 0 of 3 found; missing: ${'x'.repeat(300)}; ${'y'.repeat(300)}; z`)
+  const long = [work('w-6', 6, { result: 'long', version: 11 })]
+  assert.deepEqual((await listResearch(long, artifacts, own, operations['research.list'].params.parse({}))).results[0]!.points, { found: 0, asked: 3, missing: ['x'.repeat(300), `${'y'.repeat(98)}…`] }, 'the names together are cut as a conclusion is')
+  assert.equal((await showResearch(long, artifacts, own, 'w-6')).points!.missing[1]!.length, 300)
+})
+
+test('only the first line and the one summary line of the opening, each whole and in the plain form, give an outcome and points', () => {
+  const read = (text: string) => { const { outcome, points, conclusion } = readResult(text, true); return { outcome, points, conclusion } }
+  const good = 'Evidence: 2 of 2 found'
+  const whole = { found: 2, asked: 2, missing: [] }
+  for (const outcome of ['change needed', 'no change needed', 'cannot tell']) {
+    for (const text of [`Decision: ${outcome}\n\n# Evidence: which?\n\nUse A.\n\n${good}`, `# Title\n\nDecision: ${outcome}\n\nUse A.\n\n${good}\n\nMore.`]) assert.deepEqual(read(text), { outcome, points: whole, conclusion: 'Use A.' }, text)
+  }
+  // A line that gives nothing stays in the conclusion, where a reader sees it.
+  for (const line of ['Decision: maybe', '**Decision: change needed**', 'So Decision: change needed', 'Decision: no change needed unless it is slow', 'Decision: no change needed\nunless it is slow']) {
+    assert.deepEqual(read(`${line}\n\nUse A.\n\n${good}`), { outcome: undefined, points: whole, conclusion: `${line}\n\nUse A.` }, line)
+  }
+  assert.equal(read('Use A.\n\nDecision: change needed').outcome, undefined, 'only the first line says it')
+
+  assert.deepEqual(read(`Use A. Evidence: one report.\n\n${good}`).points, whole, 'the words inside a line are no summary')
+
+  const refused = (opening: string, why = opening) => assert.deepEqual(read(`Decision: cannot tell\n\n${opening}`), { outcome: 'cannot tell', points: undefined, conclusion: opening.split('\n\n## ')[0]! }, why)
+  for (const line of [
+    'Evidence: partly found, no cost', '- Evidence: 2 of 2 found', 'Evidence: 2 of 2 found, mostly', '**Evidence: 1 of 2 found; missing: the cost**', `Evidence: ${'9'.repeat(400)} of ${'9'.repeat(400)} found`,
+    'Evidence: 0 of 0 found', 'Evidence: 3 of 2 found', 'Evidence: 1 of 3 found; missing: the cost', 'Evidence: 1 of 3 found; missing: the cost;',
+    'Evidence: 1 of 2 found; missing: the cost of a\nlong wait', 'Evidence: 2 of 2 found\nby one report',
+  ]) refused(`Use A.\n\n${line}`)
+  refused(good, 'a count before the support')
+  refused(`Use A.\n\nEvidence: 1 of 2 found\n\n## Details\n\nIt fits.\n\n${good}`, 'a later section')
+  refused(`Use A.\n\n## Details\n\nIt fits.\n\n${good}`, 'a later section alone')
+  for (const other of ['Evidence: 1 of 2 found', '**Evidence:** none', '_EVIDENCE_: none', '- Evidence: none']) {
+    refused(`Use A.\n\n${other}\n\n${good}`)
+    refused(`Use A.\n\n${good}\n\n${other}`)
+  }
+})
+
+test('a missing point is named as it was written, and a line with a mark of emphasis gives no points', () => {
+  const missing = (...names: string[]) => readResult(`Decision: cannot tell\n\nUse A.\n\nEvidence: 0 of ${names.length} found; missing: ${names.join('; ')}`, true).points?.missing
+  for (const names of [['src/**', '**/*.ts'], ['a/*/b', 'src/*'], ['*.ts', '2 * 3'], ['waiting_age', 'the cost in `ms`.']]) assert.deepEqual(missing(...names), names)
+  for (const names of [
+    ['**the cost**'], ['**the cost', 'the age**'], ['the *cost* of it'], ['the cost**'], ['**/etc/passwd**'],
+    ['**/etc/**'], ['see */etc/* too'], ['*/etc/*.'], ['**/etc', '/usr/**'],
+    ['_the cost_'], ['the cost_'], ['_the cost'], ['`the cost', 'the age`'],
+  ]) assert.equal(missing(...names), undefined, names.join('; '))
+  const started = performance.now()
+  for (const part of ['*', '/*', '*/', ' *', '_', '`', ' ', ';', 'a;', 'Evidence:']) {
+    for (const start of ['Decision: ', 'Evidence: ', 'Evidence: 1 of 2 found; missing: ']) readResult(`Use A.\n\n${start}${part.repeat(200_000)}x`, true)
+    readResult(`${part.repeat(200_000)}x`, true)
+  }
+  assert.ok(performance.now() - started < 5_000, 'a very long line is read in linear time')
 })
 
 test('research.list gives the research Works alone, newest first, by every filter and in pages', async () => {

@@ -580,17 +580,17 @@ The two proposals can run at once, and `synthesis` follows them.
 Research has two kinds: `research` asks sources outside the project, and
 `investigate` asks the project's own sources at a pinned commit.
 
-[`investigate.yml`](workflows/investigate.yml), version 3, runs one `report` step with
+[`investigate.yml`](workflows/investigate.yml), version 4, runs one `report` step with
 capability `investigate.report`, `produces: text` and `repository: read`. Its Task
 requires `title` (line), `goal`, `decides` and `evidence` (text), with optional
 `context` (text) and `constraints` (list). It answers from files opened in its checkout,
-citing repository paths and lines with verbatim passages. It opens with what supports
-`decides`, follows with an `Evidence:` line (`found`, `partly found` or `not found`),
-and closes with `Findings`: proposals tied to passages, or that no change is suggested.
+citing repository paths and lines with verbatim passages. It is asked for the
+[opening](#the-opening-of-a-result) below, and closes with `Findings`: proposals tied to
+passages, or that no change is suggested.
 It says what it did not find, answers nothing from memory and changes nothing that lasts.
 No citation Verifier checks its file quotations.
 
-[`research.yml`](workflows/research.yml), version 10, declares the same Task and an
+[`research.yml`](workflows/research.yml), version 11, declares the same Task and an
 optional `round`. Its pool `reports` (at least two reports, preferably of different providers) has two steps
 for each lane, and three steps follow:
 
@@ -629,7 +629,7 @@ sources unchecked and adds no claim that no report sources. It never writes the 
 or a `Source:` line: `quotations` replaces each label by the passage as its report wrote it and its
 address, leaves out what rests on no found passage, a quotation the synthesis wrote itself included, and says so in its place
 ([which lines go](../verification/README.md#citation-workers)), and fails a synthesis that keeps no passage while the
-checks found some, which asks the synthesis [once more](#routing). Synthesis opens with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
+checks found some, which asks the synthesis [once more](#routing). Synthesis is asked for the [opening](#the-opening-of-a-result) below, and ends with `Findings`.
 The last step looks at every page again. A passage that is then absent, or whose page does not open, was found
 earlier in the Work: the block names it, or the address, for the reader, and the Work succeeds. The result is the text with
 that block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
@@ -668,6 +668,20 @@ Memory `[line of the Memory]`; other words that begin with a slash stay. The com
 runs first, and a result too long for a comment follows a note placed before it that names the result Artifact, and is cut at a line end. A pull request that is not open gives `failed` ("the round's pull request is not open"); `work.show` shows the
 outcome and `work.publish` tries a failed one again. A failed Work posts nothing, and the Work is in none of the
 pull-request figures of `work.report`.
+
+#### The opening of a result
+
+`research` from version 11 and `investigate` from version 4 ask for the same opening:
+
+1. The first line: `Decision: change needed`, `Decision: no change needed` or `Decision: cannot tell`. It says whether
+   what `decides` names has to change, or that what was found does not tell. The three are equally good answers.
+2. What supports that, in at most three sentences.
+3. One line, `Evidence: <n> of <m> found`, which counts the points that `evidence` asks for. Where some were not found,
+   `; missing: ` and the name of each follow, with `;` between two.
+
+The first and the last have an empty line after them and no emphasis. A result that does not follow the form does not
+fail the Work. A Work keeps the instructions of the version it was admitted with. For `research`, the Host reads the
+lines as [fields](../api/README.md#a-research-result); the opening of an `investigate` is read by no program.
 
 ### `engineering`
 
