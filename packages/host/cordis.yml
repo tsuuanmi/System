@@ -35,6 +35,9 @@
   name: '@system/work'
   config:
     workspaces: []
+# The stored results of research, and what cleaning may remove. Nothing is removed until the operator sets `delete: true`.
+- id: research
+  name: '@system/research'
 - id: claude-code
   name: '@system/runtime/claude-code'
 # No Account listed, no Worker: it never uses the operator's own Codex login.

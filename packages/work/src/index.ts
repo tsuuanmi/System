@@ -31,6 +31,7 @@ import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria
 
 export { countingWindows } from './headroom.ts'
 export { destinationRepository, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
+export { pullRequestStates as recordedPullRequestStates } from './pull-requests.ts'
 export { failureClass } from './report.ts'
 export { reportsRefusal } from './workflows.ts'
 export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
