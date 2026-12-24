@@ -59,6 +59,75 @@ test('a pull request the git host could not give is listed with the reason and i
   assert.deepEqual(report({ views: [], pullRequests: none }).timeToMerge, { count: 0 })
 })
 
+test('a long list of unknown pull requests is cut, its last entry says how many are left out, and the reply fits the unchanged contract', () => {
+  const views = Array.from({ length: 6000 }, (_, n) => opened(`w-${String(n).padStart(16, '0')}`, n + 1))
+  const unknownFor = (reason: string, works = views) => {
+    const result = report({ views: works, pullRequests: new Map(works.map((one) => [one.id, { state: 'unknown', reason }])) })
+    // The contract has no field for the cut: a client that refuses every field it does not know reads the reply.
+    operations['work.report'].result.parse(result)
+    assert.ok(Buffer.byteLength(JSON.stringify(result, null, 2)) < 256 * 1024)
+    const { recorded, open, merged, closed, unknown } = result.pullRequests
+    const omitted = recorded - open - merged - closed - unknown.length
+    return { unknown, omitted }
+  }
+  const reason = 'the git host did not name pull request 1 of o/r among the 1000 newest'
+  const { unknown, omitted } = unknownFor(reason)
+  assert.ok(unknown.length > 200 && omitted > 0, `${unknown.length} entries are shown`)
+  assert.deepEqual(unknown.map(({ work }) => work), views.slice(0, unknown.length).map(({ id }) => id))
+  assert.ok(unknown.slice(0, -1).every((one) => one.reason === reason))
+  assert.equal(unknown.at(-1)!.reason, `${reason}; ${omitted} more pull requests of unknown state are left out of this list`)
+
+  // What `gh` wrote is the reason of each pull request of its repository, however long it is; three bytes a letter.
+  const long = unknownFor('ệ'.repeat(100_000))
+  assert.ok(long.unknown.length > 50)
+  assert.match(long.unknown.at(-1)!.reason, new RegExp(`^ệ+…; ${long.omitted} more pull requests`))
+  const one = unknownFor('ệ'.repeat(100_000), views.slice(0, 1))
+  assert.match(one.unknown[0]!.reason, /^ệ+…$/, 'nothing is left out, and nothing says so')
+  assert.equal(unknownFor('😀'.repeat(50_000), views.slice(0, 1)).unknown[0]!.reason, `${'😀'.repeat(149)}…`, 'no character is cut in its middle')
+
+  // Two entries of 32 KiB each, most of it in letters of three bytes, are the longest list that is whole.
+  const two = views.slice(0, 2)
+  const besides = Buffer.byteLength(JSON.stringify(unknownFor('', two).unknown[0]))
+  const fits = 'ệ'.repeat(10_000) + 'x'.repeat(32 * 1024 - 30_000 - besides)
+  assert.deepEqual(unknownFor(fits, two).unknown.map((entry) => entry.reason), [fits, fits], 'a list with room for all is given whole')
+  assert.ok(unknownFor(`${fits}x`, two).unknown.every((entry) => entry.reason.length === 300), 'a list with a byte too much is cut')
+})
+
+test('the work of a report grows with the Works and not with their square', () => {
+  /** How often the report reads a field of a Work, over a store in which every kind of group grows. */
+  const readsOver = (size: number) => {
+    let reads = 0
+    const views = Array.from({ length: size }, (_, n) => {
+      const id = `w-${n}`
+      const kind = n % 10
+      const one = kind < 4 ? { ...view(id, { status: 'failed' }), key: `schedule/${kind < 2 ? 'daily' : `one-${n}`}/${n}` }
+        : kind < 6 ? opened(id, n)
+        : kind < 8 ? view(id, { repairs: `w-${n - 2}` })
+        : kind === 8 ? view(id, { replay: `label-${n}` })
+        : view(id, { project: `project-${n}` })
+      return new Proxy(one, { get: (target, field) => { reads++; return Reflect.get(target, field) } })
+    })
+    report({ views, pullRequests: none })
+    return reads
+  }
+  const [small, large] = [readsOver(1000), readsOver(4000)]
+  assert.ok(large < 5 * small, `four times the Works took ${large / small} times the reads`)
+
+  /** The processor time over failures of which each has a reason of its own, the least of three. */
+  const timeOver = (size: number) => {
+    const views = Array.from({ length: size }, (_, n) => view(`w-${n}`, { status: 'failed', reason: `reason ${n}`, steps: [worker({}, 'failed')] }))
+    return Math.min(...[1, 2, 3].map(() => {
+      const start = process.cpuUsage()
+      report({ views, pullRequests: none })
+      const { user, system } = process.cpuUsage(start)
+      return user + system
+    }))
+  }
+  timeOver(2000)
+  const [few, many] = [timeOver(2000), timeOver(32_000)]
+  assert.ok(many < 64 * few, `sixteen times the failures took ${many / few} times the time`)
+})
+
 test('a Host with no recorded pull request gives no repairs per pull request, and the result fits the contract', () => {
   for (const views of [[], [view('D', { steps: [worker()], integration: { state: 'none' } })]]) {
     const result = report({ views, pullRequests: none })
