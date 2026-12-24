@@ -300,8 +300,10 @@ halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
 With the setting `schedules: true` of [the row](#the-row-of-the-host), which needs `serve`, or `--schedules` with
 `--socket` and `--allow` by hand, Research shows each
 Schedule's cadence (`every 15 minutes`, `every 6 hours`, `daily at 08:00`, in the time zone of the
-Host), and the `at` as it is written where such words would not be true, as for `*:0/45`, which runs
-once an hour. The dialog of a Schedule has:
+Host; also `every hour from 00:20 to 08:20` for a range of hours, and `every 5 hours from 00:00` for a step
+of hours that begins again each day and runs more than once in it). Where no such words would be true, as for
+`*:0/45`, which runs once an hour, the `at` stands as it is written behind "expression". A cadence that begins
+a line or follows a full stop begins with a capital letter. The dialog of a Schedule has:
 
 - **Pause** takes its entry out of the [settings](../schedule/README.md#settings-and-questions) and
   keeps it. It stands in the list as "Paused", with "Take up again".
@@ -314,7 +316,7 @@ once an hour. The dialog of a Schedule has:
   shows: then nothing is written. A `reports` that is no plain number, such as `"4"`, is shown as an
   empty field, and a change of it in the file is not seen: a number typed there replaces it, and with
   the field left empty nothing is written.
-- **Delete** asks once more, takes the entry out and keeps it. Deleted ones are folded at the end
+- **Delete** asks once more, saying that the entry is kept aside, takes it out and keeps it. Deleted ones are folded at the end
   of their Project's list, with "Put back".
 
 The page [adds a Question and rests one](#ask-and-rest-questions-on-the-page), and with a Question a new
@@ -383,7 +385,7 @@ workspaces that the row `work` of the settings file lists: without one it lists 
 Schedule. A new Schedule cannot take the name of an entry that is paused or deleted, nor of one in the settings,
 unless that is this very entry and its directory holds this brief.
 
-A refused press says why, in the middle of the dialog, or in Research when the dialog was closed; for a field it names the form's words and puts the focus there.
+A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
 What was typed for a Project stays in the page, also after "Close" or Escape, until its Question is added or the page
 is loaded again. Without an answer (none came, a status of 500 or more, or one that cannot be read) the page says
 that it is not known whether the press was done.
@@ -402,7 +404,8 @@ file, which the same brief then finds. A write of the entry that is refused take
 the directories it made where they are empty.
 
 The page then says when the Schedule fires next and how many Questions stand before the new one, counted from the one
-the Schedule asked last, as its state file in `<Host home>/schedules/` has it. A file over 1 MiB and a link out of
+the Schedule asked last, as its state file in `<Host home>/schedules/` has it. A new Schedule whose directory
+already holds Questions asks those too, and the answer says how many are there. A file over 1 MiB and a link out of
 `schedules/` are counted as Questions without being read.
 
 **Rest and wake.** The dialog lists the Questions by title in the order they are asked, a `.yml` entry that is none
@@ -591,8 +594,10 @@ shows that part, and the address bar is not part of the page.
   says that the Accounts are not known.
 - Each window of a reading that has not reset is a row under "Usage limits": its name
   ("5-hour limit", "Weekly limit" or the Provider's own), when it resets, a bar and the
-  percent used. A `blind` Account's row says when it was read. A `headroom` or `blind`
-  Account without such a window reads "Gives no number".
+  percent used. A `blind` Account's row says, behind when it resets, when it was read, and its
+  dialog then says "Quota read at" that time in place of "Quota not known". A `headroom` or `blind`
+  Account whose windows have all reset reads "Reset since the last reading", and one without any
+  window "Gives no number".
 - Where `worker.list` gives an Account a ceiling under 100 (the percent used at which
   System gives it no new Work), each of its meters has a mark there and the words "System
   stops at N%". Without one, as from an older Host, or at 100 there is neither.
@@ -659,16 +664,22 @@ shows that part, and the address bar is not part of the page.
 - The reason of a task whose state rests on words of the list (waiting, doing or done) is
   marked "Written by hand"; of a list that `todo.list` did not give, only waiting and done
   are. One whose state is not known reads "Could not be checked:" and why.
-- Home says how many results were not published in the period and how many Schedules
-  report a reason, each with a line that leads there. Research shows that reason under the
-  Schedule.
+- A running Work shows its step in the words of the dialog of a task, and how long ago the Work,
+  not the step, began. A Project page does not name itself again on its running Works and answers.
+- Home says how many results were not published in the period and how many Schedules that are
+  not kept aside report a reason or a trouble, each with a line that leads there. Research shows
+  them under the Schedule. In both, and in the reason of a Work, an ISO time is said as every time
+  of the page is; in those of a Schedule a Work ID reads "a Work" and a "Firing" a run.
+- "Most common reasons" holds only reasons that came at least twice, each with "a commit", "a Work",
+  "a time", "a number" or "some Workers" where its Works differ, cut at a word after 160 characters.
+- A line of Health that begins with an operation that failed names it in the page's words.
 - The reason of a failure that the answers do not hold reads "The reason was not read."
 - Health lists the failed Works of the period and those whose result was not published: those
   of `work.list` that began in it, and those `status` names, save that a Work named only in a
   group of reasons and held by no page is counted as not listed, not listed. Each row has the
   title (that of `work.list` where a page holds the Work: `status` may cut its own), the
   Project, the reason, when it began (when it ended, where no page of the list holds it) and
-  what became of the same work later: "succeeded later", "running again" or nothing. The same
+  what became of it later: whether it is settled (see below), "running again" or nothing. The same
   work is a Work with the same Project, Workflow and title, and later is one admitted after it;
   a Work without a title is the same as none. Several failed Works of the same work are one row
   that says how often, and its unpublished Works are another. Of a Work that no page holds,
@@ -676,9 +687,19 @@ shows that part, and the address bar is not part of the page.
   unpublished does not count; while `status` counts unpublished Works that the list does not
   have, no success does, since it may be one of them. One whose last publication attempt failed
   before the period is in no count of `status`, and counts as a success.
-- Rows without a later success come first, under "Not succeeded since"; those of which that
-  is not known stand under "Not known whether succeeded since", and the others under
-  "Succeeded later". Where `work.list` was not read, there are no such headings. Health shows
+- A failed Work is settled when a later success of the same work is known, when a later repair of
+  the same Work succeeded, or when an item of the work list that names it is done. A row is settled
+  when all its Works are, and says which: "succeeded later", "repaired later" or "its task is done".
+  The page takes what a Work repairs from the lists of `todo.list` (and from `work.list` where that
+  tells it), and a repair counts under the same rule of unpublished Works as a success. It cannot
+  see: a task that went on in a Work that neither repairs the failed one nor has its title (a second
+  try under another key) while its item is not done; a repair that no work list names; an item that
+  does not name the Work; an item done over 7 days ago, which `todo.list` leaves out; and any of
+  this of a Project whose list was not read.
+- Failed rows that are not settled come first, under "Not succeeded since"; those of which that
+  is not known stand under "Not known whether succeeded since". Unpublished rows that are not
+  settled stand under "Succeeded, not published", and settled rows under "Settled since". Where
+  `work.list` was not read, there are no such headings. Health shows
   20 rows and a button for the rest, and says how many failed and unpublished Works of the
   counts of `status` it does not list, such as one that began before the period and that
   `status` does not name. A failed Work that ran when `status` was read, or began after, is
@@ -686,8 +707,10 @@ shows that part, and the address bar is not part of the page.
   those that failed before its page was read may stand for one that is not listed.
 - A press on a row opens a [dialog](#the-dialog-of-a-task) with its Works, read then, the pressed one
   unfolded. A pull request that a Work published to is a link.
+- A row cuts a reason after 300 characters and its dialog after 600.
 - Home's line of failed Works leads to Health and says how many of them have not succeeded
-  since, never more than the count of `status`: "at least" so many where some are not listed,
+  since, without the settled ones ("all settled since" when none is left and some were settled
+  by a repair or a done task), never more than the count of `status`: "at least" so many where some are not listed,
   it is not known of some or `status` leaves running Works out, and nothing where that leaves
   it open.
 - What could not be read is said to be not known, not to be none: the schedules when

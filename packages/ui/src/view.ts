@@ -183,7 +183,7 @@ export function view(answers: Answers) {
   // A label stands for an Account only: another key of the names file, such as a branch name, rewrites no text.
   const refs = new Set([...accounts.map(({ ref }) => ref), ...signedOutSince.keys(), ...status.operator.signedOut.items.map(({ account }) => account), ...running.flatMap((one) => one.workers)])
 
-  const failures = failuresOf(status, works, 'result' in answers.works)
+  const failures = failuresOf(status, works, 'result' in answers.works, [...lists.values()].flatMap(({ items }) => items))
 
   return {
     at: status.at,
@@ -211,7 +211,8 @@ export function view(answers: Answers) {
       succeeded: submitted.succeeded + scheduled.succeeded,
       failed: submitted.failed + scheduled.failed,
       notPublished: submitted.notPublished + scheduled.notPublished,
-      reasons: status.ended.failures.items.map(({ reason, count }) => ({ reason, count })),
+      // Only those that came twice: a single one repeats the row of its Work.
+      reasons: status.ended.failures.items.flatMap(({ reason, count }) => (count > 1 ? [{ reason: atWord(inWords(reason), 160), count }] : [])),
       latest: status.ended.latest.items.flatMap(({ id, title, project, status: how, endedAt, reason }) => (how === 'succeeded' ? [] : [{ id, title, project, at: endedAt, status: how, reason: reason ?? reasonOf(id) }])),
     },
     tasks,
@@ -276,9 +277,10 @@ type Failure = { id: string; status: 'failed' | 'not-published'; title?: string 
  * of `work.list` with the same Project, Workflow and title are one row, newest first, the failed ones apart from the
  * unpublished; a Work without a title, or that no page holds, is a row of its own. A row says what became of the newest of
  * them: a Work of the same three that was admitted after it succeeded, or runs. Of a success it is not known whether it was
- * published while `status` counts unpublished Works that are not here.
+ * published while `status` counts unpublished Works that are not here. A Work is also settled when a later repair of the
+ * same Work succeeded, or an item of the work list that names it is done; a row is settled when all its Works are.
  */
-function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answered: boolean) {
+function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answered: boolean, items: ListItem[]) {
   const { since, submitted, schedules, failures, latest } = status.ended
   const found = new Map<string, Failure>()
   const of = (id: string, status: Failure['status'], reason?: string): Failure => {
@@ -317,7 +319,25 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
     if (!((newest.succeeded.get(key) ?? '') > one.at!)) return false
     return left.notPublished ? undefined : true
   }
+  const done = new Set(items.flatMap((item) => (item.state === 'done' ? (item.works ?? []).map(({ id }) => id) : [])))
+  /** The Work each repair repairs, as the work lists tell, and `work.list` where it does. */
+  const repairs = new Map([...listed.values(), ...items.flatMap((item) => item.works ?? [])].flatMap((work) => {
+    const of = (work as { repairs?: string }).repairs
+    return of === undefined ? [] : [[work.id, of] as const]
+  }))
+  /** When the newest repair of each Work that succeeded, and was published, was admitted. */
+  const repaired = new Map<string, string>()
+  for (const [id, of] of repairs) {
+    const work = listed.get(id)
+    if (work?.status === 'succeeded' && !found.has(id) && work.admittedAt > (repaired.get(of) ?? '')) repaired.set(of, work.admittedAt)
+  }
+  const settledAs = (key: string, one: Failure) => {
+    if (succeededAfter(key, one)) return 'succeeded' as const
+    if (!left.notPublished && one.at !== undefined && (repaired.get(repairs.get(one.id) ?? one.id) ?? '') > one.at) return 'repaired' as const
+    return done.has(one.id) ? 'done' as const : undefined
+  }
   const groups = new Map<string, { key: string; group: Failure[] }>()
+  let settled = 0
   let open = 0
   let unsure = 0
   for (const one of found.values()) {
@@ -326,28 +346,42 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
     if (row) row.group.push(one)
     else groups.set(`${one.status} ${key}`, { key, group: [one] })
     if (one.status !== 'failed' || afterStatus(one)) continue
-    const succeeded = succeededAfter(key, one)
-    if (succeeded === undefined) unsure++
-    else if (!succeeded) open++
+    const how = settledAs(key, one)
+    if (how !== undefined) {
+      if (how !== 'succeeded') settled++
+    } else if (succeededAfter(key, one) === undefined) unsure++
+    else open++
   }
   const time = (one: Failure) => one.at ?? one.endedAt ?? ''
   const rows = [...groups.values()].map(({ key, group }) => {
     group.sort((a, b) => time(b).localeCompare(time(a)))
     const first = group[0]!
     const after = (map: Map<string, string>) => (map.get(key) ?? '') > (first.at ?? '')
-    const succeeded = succeededAfter(key, first)
-    const later = succeeded ? 'succeeded' as const : after(newest.running) ? 'running' as const : undefined
+    const pending = group.find((one) => settledAs(key, one) === undefined)
+    const later = pending === undefined ? settledAs(key, first) : after(newest.running) ? 'running' as const : undefined
     return {
       sorted: time(first),
-      unsure: succeeded === undefined || undefined,
+      unsure: (pending !== undefined && succeededAfter(key, pending) === undefined) || undefined,
       id: first.id, status: first.status, title: short(first.title, 300), project: first.project, at: first.at, endedAt: first.endedAt, reason: short(first.reason, 300), later,
+      /** The reason as the dialog has room for it, where the row cuts it. */
+      full: (first.reason?.length ?? 0) > 300 ? short(first.reason) : undefined,
       works: group.map(({ id, status, workflow, title, at }) => ({ id, status: status === 'failed' ? status : 'succeeded' as const, workflow, title: short(title, 300), at })),
     }
-  }).sort((a, b) => Number(a.later === 'succeeded') - Number(b.later === 'succeeded') || b.sorted.localeCompare(a.sorted))
+  }).sort((a, b) => Number(isSettled(a.later)) - Number(isSettled(b.later)) || b.sorted.localeCompare(a.sorted))
   // Without `work.list`, what came later is not known. Where `status` leaves running Works out, one of them may be among
   // those counted here: never more than its count, and one of those it counts may be missing here.
-  return { rows: rows.map(({ sorted: _, ...row }) => row), left, open: answered ? Math.min(open, failed) : undefined, unsure: unsure + status.running.omitted }
+  return { rows: rows.map(({ sorted: _, ...row }) => row), left, open: answered ? Math.min(open, failed) : undefined, unsure: unsure + status.running.omitted, settled }
 }
+
+const isSettled = (later: string | undefined) => later !== undefined && later !== 'running'
+
+/** A reason of a group as words: the Host puts a name in angle brackets where its Works differ. */
+const inWords = (reason: string) => reason
+  .replace(/(?:\bcommit )?<commit>/g, 'a commit')
+  .replace(/(?:\bWork )?<work>/g, 'a Work')
+  .replaceAll('<time>', 'a time')
+  .replaceAll('<number>', 'a number')
+  .replaceAll('<Workers>', 'some Workers')
 
 /**
  * Whether a part of a reason is what the Host says of the merged pull requests of an item, whole or cut at its end:
@@ -370,6 +404,11 @@ function isMergedList(part: string, merged: ListItem['pulls']): boolean {
 /** The text, cut to `most` characters and "…". */
 const cut = (text: string, most: number) => (text.length <= most ? text : `${text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')}…`)
 const short = (text: string | undefined, most = 600) => (text === undefined ? undefined : cut(text, most))
+/** The text, cut at the last word that ends within `most` characters. */
+const atWord = (text: string, most: number) => {
+  const end = text.slice(0, most + 1).lastIndexOf(' ')
+  return cut(text, text.length > most && end > 0 ? end : most)
+}
 
 /** The most Attempts of a step and criteria of a report that a dialog holds; the newest Attempts stay. */
 const ATTEMPTS = 20

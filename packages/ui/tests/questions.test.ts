@@ -638,3 +638,12 @@ test('a work row that names no workspaces, and no work row, admit no new Schedul
     assert.deepEqual(tree(home), before)
   }
 })
+
+test('a new Schedule whose directory already holds Questions is answered with how many are there', linux, async (t) => {
+  const { dir, press } = await site(t)
+  mkdirSync(dir('retries'), { recursive: true })
+  writeFileSync(join(dir('retries'), 'a-older.yml'), 'title: a\n')
+  writeFileSync(join(dir('retries'), 'z-later.yml'), 'title: z\n')
+  writeFileSync(join(dir('retries'), 'broken.yml'), '- no map\n')
+  assert.deepEqual((await press(fresh())).body, { name: 'retries', at: '2026-01-19T00:00:00.000Z', before: 1, there: 2 })
+})

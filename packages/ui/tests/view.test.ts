@@ -111,7 +111,7 @@ test('the page gets the Host, the ended Works, the asked, the results and the op
   assert.deepEqual(all.signedOut, [{ account: 'gemini-website/2', since: '2026-01-15T03:00:00.000Z' }])
   assert.deepEqual(all.ended, {
     since: '2026-01-14T09:00:00.000Z', succeeded: 37, failed: 2, notPublished: 1,
-    reasons: [{ reason: 'the Check failed on <commit>', count: 2 }],
+    reasons: [{ reason: 'the Check failed on a commit', count: 2 }],
     latest: [{ id: FAILED, title: 'The import skips empty lines', project: 'shop', at: '2026-01-15T06:00:00.000Z', status: 'failed', reason: 'the Check "check" failed on 1a2b3c4' }],
   })
   assert.deepEqual(all.results, [{ id: 'w-0000000000000005', title: 'How do shops round tax?', project: 'shop', at: '2026-01-15T05:00:00.000Z', status: 'succeeded', evidence: 'found', conclusion: 'Once, on the total.' }])
