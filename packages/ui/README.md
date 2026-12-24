@@ -67,7 +67,10 @@ whole internet.
 Any process on the machine can send that header to a port. A Unix socket that only you
 can open closes this: `tailscale serve` removes the identity headers a client sent and
 puts its own ([Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)), so
-the header that arrives through it is the login that Tailscale proved.
+the header that arrives through it is the login that Tailscale proved. It sends no login
+for a tagged device or a visitor of Funnel, and to a socket it always sends
+`Host: localhost`, so `--socket` needs `--allow`: without it the page does not start and
+says why. A request without the login header gets 403.
 
 ```sh
 mkdir -p -m 700 ~/.system-ui && chmod 700 ~/.system-ui
@@ -116,9 +119,10 @@ than the ref of its own entry, and one that two entries have. An `until` on a da
 calendar does not have, such as 30 February, or at hour 24 is a wrong field too.
 
 The file is read again with every read of System, so an edit shows after the next one
-without a restart; where the page can write, an edited label shows the next time the page
-asks for the view. The dashboard writes nothing of it but [a label](#save-a-label-on-the-page). When it is missing, cannot be opened,
-is not a file, is over 1 MiB, is not JSON or has a wrong field or one that is not listed
+without a restart; where the page can write, an edited label, email or reset shows the
+next time the page asks for the view, also after a file that was refused is repaired. The dashboard writes nothing of it but [a label](#save-a-label-on-the-page). When it is missing, cannot be opened,
+is not a file, is over 1 MiB, is not UTF-8, is not JSON, has a key that stands twice in one
+object or has a wrong field or one that is not listed
 above, the whole file is left out: the page shows refs, and Accounts says in one line why,
 without repeating anything the file holds. An entry is named by its number in the file.
 
@@ -132,6 +136,10 @@ shared machine.
 With `--socket`, `--allow` and `--names` together, the dialog of an Account (its button
 "Manage") has the field "Label" with Save, and an empty one removes the label. Without all
 three the page has no field and every write is refused.
+
+Saves are sent one at a time, in the order they were asked for, and each that fails is
+said in the dialog while it is open. What is typed while a save is under way stays in the
+field.
 
 A write is a `POST /label` of JSON `{"token", "ref", "label"}` that carries all of:
 

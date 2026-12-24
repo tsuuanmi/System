@@ -60,7 +60,10 @@ async function command(t: TestContext, home: string, args: string[]) {
   })
   return { line, kill: async () => { child.kill('SIGKILL'); await exited } }
 }
-const onSocket = (t: TestContext, home: string, path: string, args: string[] = []) => command(t, home, ['--socket', path, ...args])
+const LOGIN = 'a@example.com'
+const onSocket = (t: TestContext, home: string, path: string, args: string[] = ['--allow', LOGIN]) => command(t, home, ['--socket', path, ...args])
+/** The status of the page as the allowed login asks for it. */
+const asked = async (path: string) => (await over(path, '/', { Host: 'localhost', 'Tailscale-User-Login': LOGIN })).status
 
 test('--socket serves in a directory of the user that is closed to others, and nowhere else', { timeout: 90_000 }, async (t) => {
   const { home } = await host(t)
@@ -77,13 +80,24 @@ test('--socket serves in a directory of the user that is closed to others, and n
   await assert.rejects(onSocket(t, home, join(dir, 'none', 'ui.sock')), /ui ended with 1: ui: there is no directory/)
   // A socket address holds about 100 bytes, and a longer one would be cut to another path.
   await assert.rejects(onSocket(t, home, join(dir, 'x'.repeat(120))), /ui ended with 1: ui: .* is too long for a Unix socket/)
-  await assert.rejects(onSocket(t, home, path, ['--port', '0']), /ui ended with 2: ui: give --socket or --port, not both/)
+  await assert.rejects(onSocket(t, home, path, ['--allow', LOGIN, '--port', '0']), /ui ended with 2: ui: give --socket or --port, not both/)
   await assert.rejects(onSocket(t, home, ''), /ui ended with 2: ui: --socket needs a path/)
 
   const page = await onSocket(t, home, path)
   assert.equal(page.line, `ui: unix:${path}`)
   assert.equal(statSync(path).mode & 0o777, 0o600)
-  assert.equal((await over(path, '/', { Host: 'localhost' })).status, 200)
+  assert.equal(await asked(path), 200)
+})
+
+test('--socket needs --allow, and over a socket a request without a login header is refused', { timeout: 90_000 }, async (t) => {
+  const { home } = await host(t)
+  const path = join(closed(t), 'ui.sock')
+  await assert.rejects(onSocket(t, home, path, []), /ui ended with 2: ui: --socket needs --allow: .*no login/)
+  assert.equal(existsSync(path), false)
+
+  await onSocket(t, home, path)
+  // What `tailscale serve` sends for a tagged device or a visitor of Funnel: `Host: localhost` and no login.
+  for (const url of ['/', '/view.json']) assert.equal((await over(path, url, { Host: 'localhost', 'X-Forwarded-Host': PAGE })).status, 403, url)
 })
 
 test('--socket replaces the socket of a page that ended, and leaves a live page and any other file alone', { timeout: 90_000 }, async (t) => {
@@ -92,12 +106,12 @@ test('--socket replaces the socket of a page that ended, and leaves a live page 
   const path = join(dir, 'ui.sock')
   const first = await onSocket(t, home, path)
   await assert.rejects(onSocket(t, home, path), /ui ended with 1: ui: a page already listens on/)
-  assert.equal((await over(path, '/', { Host: 'localhost' })).status, 200)
+  assert.equal(await asked(path), 200)
 
   await first.kill()
   assert.equal(lstatSync(path).isSocket(), true, 'the ended page left its socket')
   await onSocket(t, home, path)
-  assert.equal((await over(path, '/', { Host: 'localhost' })).status, 200)
+  assert.equal(await asked(path), 200)
 
   const file = join(dir, 'notes')
   writeFileSync(file, 'keep')
@@ -108,7 +122,6 @@ test('--socket replaces the socket of a page that ended, and leaves a live page 
   assert.equal(lstatSync(join(dir, 'link')).isSymbolicLink(), true)
 })
 
-const LOGIN = 'a@example.com'
 const PAGE = 'machine.example.ts.net'
 // Over a socket `tailscale serve` sends `Host: localhost`, and the name that was asked for in `X-Forwarded-Host`.
 const READER = { 'Tailscale-User-Login': LOGIN, Host: 'localhost', 'X-Forwarded-Host': PAGE }
@@ -189,18 +202,17 @@ test('without --socket, --allow and --names together no request writes, and the 
   assert.equal((await (await onPort('/view.json', 'GET', READER)).json() as { write?: string }).write, undefined)
   assert.equal((await onPort('/label', 'POST', { ...WRITER, Origin: `https://127.0.0.1:${port}` })).status, 405)
 
-  const without: [string[], OutgoingHttpHeaders, OutgoingHttpHeaders][] = [
-    [['--allow', LOGIN], READER, WRITER],
-    [['--names', names], { Host: 'localhost' }, { Host: 'localhost', Origin: 'https://localhost', 'content-type': 'application/json' }],
-  ]
-  for (const [n, [args, reader, writer]] of without.entries()) {
-    const path = join(dir, `${n}.sock`)
-    await onSocket(t, home, path, args)
-    const view = await over(path, '/view.json', reader)
-    assert.equal(view.status, 200)
-    assert.equal(JSON.parse(view.body).write, undefined, args[0])
-    assert.equal((await over(path, '/label', writer, 'POST', body)).status, 405, args[0])
-  }
+  const path = join(dir, 'ui.sock')
+  await onSocket(t, home, path)
+  const view = await over(path, '/view.json', READER)
+  assert.equal(view.status, 200)
+  assert.equal(JSON.parse(view.body).write, undefined, 'without --names')
+  assert.equal((await over(path, '/label', WRITER, 'POST', body)).status, 405, 'without --names')
+
+  const open = await command(t, home, ['--port', '0', '--names', names])
+  const at = `http://127.0.0.1:${/:(\d+)\/$/.exec(open.line)![1]}`
+  assert.equal((await (await fetch(`${at}/view.json`)).json() as { write?: string }).write, undefined, 'without --allow')
+  assert.equal((await fetch(`${at}/label`, { method: 'POST', headers: { Origin: at, 'content-type': 'application/json' }, body })).status, 405, 'without --allow')
   assert.equal(readFileSync(names, 'utf8'), before)
 })
 
@@ -277,4 +289,21 @@ test('a label that breaks a rule of the file, a ref that is no Account and a ref
   writeFileSync(page.names, broken)
   assert.deepEqual(await page.write({ token: page.token, ref: 'codex/1', label: 'New' }), { status: 422, refused: 'the names file is refused: it is not JSON' })
   assert.equal(page.file(), broken)
+})
+
+test('a refused names file that is repaired by hand shows its labels with its emails and resets, and the line goes', { timeout: 90_000 }, async (t) => {
+  const page = await writable(t, { absent: true })
+  writeFileSync(page.names, '{')
+  // The view is read while the file is refused.
+  await page.write({ token: page.token, ref: 'codex/1', label: 'x' })
+  const refused = JSON.parse((await over(page.path, '/view.json?refresh', READER)).body)
+  assert.equal(refused.namesFailed, 'there is no such file')
+  writeFileSync(page.names, JSON.stringify(NAMES))
+  const repaired = await page.view()
+  assert.deepEqual(repaired.labels, { 'claude-code/1': 'Night work', 'codex/1': 'Spare' })
+  assert.equal(repaired.namesFailed, undefined)
+  assert.deepEqual(repaired.accounts.slice(0, 2).map(({ ref, email, resets }: any) => [ref, email, resets]), [
+    ['claude-code/1', 'night@example.com', [{ name: 'Full reset', until: '2026-12-25T07:59:00.000Z' }]],
+    ['codex/1', 'day@example.com', undefined],
+  ])
 })

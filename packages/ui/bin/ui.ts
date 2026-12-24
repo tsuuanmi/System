@@ -23,6 +23,8 @@ function options(argv: string[]): { port: number; socket?: string; allow?: strin
     if (socket === '') throw new Error('--socket needs a path')
     if (!/^\d+$/.test(port) || Number(port) > 65535) throw new Error('a port is a number from 0 to 65535')
     if (allow === '') throw new Error('--allow needs a login')
+    // Over a socket `tailscale serve` sends `Host: localhost`, and no login for a tagged device or a visitor of Funnel.
+    if (socket !== undefined && allow === undefined) throw new Error('--socket needs --allow: over it, a request with no login cannot be told from one of this machine')
     if (names === '') throw new Error('--names needs a file')
     const command = end < 0 ? undefined : argv.slice(end + 1)
     if (command && !command[0]) throw new Error('give a command after --')

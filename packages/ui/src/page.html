@@ -36,7 +36,7 @@ input{font:400 16px system-ui,sans-serif;color:var(--ink);background:var(--card)
 <dialog id="dlg" aria-labelledby="dh"></dialog>
 <script>{
 const $=i=>document.getElementById(i),e=t=>String(t??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),link=u=>/^https:\/\//.test(u||'')?u:'';
-let D,R,asking=0,reading=false,opened=0,hide=false;
+let D,R,asking=0,reading=false,hide=false,shownAcc,edits=0,saving=Promise.resolve();
 // What was read is R; what is shown is D, which with "Hide emails" on holds no email.
 try{hide=localStorage.getItem('hide-emails')==='1'}catch{}
 // An address by its form, also one that was cut off with "…". A match begins where a word does, so a long line is read once.
@@ -131,18 +131,23 @@ if(x0){const b=document.querySelector('.board');if(b)b.scrollLeft=x0}
 const back=f&&(f[0]==='#'?document:$(side?'nav':'view')).querySelector(f);if(back){if(f==='h1')back.tabIndex=-1;back.focus({preventScroll:true})}};
 // Only the answer to the latest request is drawn.
 const load=async refresh=>{const mine=++asking;reading=true;$('sync').textContent='Reading…';let next;try{const a=await fetch('view.json'+(refresh?'?refresh':''),{cache:'no-store'});if(!a.ok)throw Error('the dashboard answered '+a.status);next=await a.json()}catch(x){next={...R,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;R=next;D=veil(R);reading=false;draw()};
-// Save the label in the field of the dialog. The fetch keeps its default mode: in another, the browser may send no Origin.
-const save=async r=>{const mine=opened,label=$('label').value,here=()=>mine===opened&&$('dlg').open;let why;
+// Save the label in the field of the dialog. Saves are sent one at a time, in the order they were asked for.
+const save=r=>{const label=$('label').value,at=edits;saving=saving.then(()=>send(r,label,at))};
+// The dialog is not drawn again: what was typed since this save was asked for stays.
+const saved=(r,label,at)=>{const a=D.accounts.find(x=>x.ref===r),who=a&&ids(a),f=$('label');$('dh').textContent=called(r);$('who').textContent=who||'';$('who').hidden=!who;
+if(!f)return;$('said').textContent='';if(f.dataset.typed>at)return;f.value=label;if(hide&&holds(label))$('fld').innerHTML=field(r)};
+// The fetch keeps its default mode: in another, the browser may send no Origin.
+const send=async(r,label,at)=>{const here=()=>shownAcc===r&&$('dlg').open;let why;
 try{const a=await fetch('label',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:R.write,ref:r,label})}),said=await a.json().catch(()=>({}));
-if(a.ok){const kept=Object.entries(R.labels).filter(([k])=>k!==r);R={...R,labels:Object.fromEntries(said.label?[...kept,[r,said.label]]:kept)};D=veil(R);draw();load();if(here())act.acc(r);return}
+if(a.ok){const kept=Object.entries(R.labels).filter(([k])=>k!==r);R={...R,labels:Object.fromEntries(said.label?[...kept,[r,said.label]]:kept)};D=veil(R);draw();load();if(here())saved(r,said.label??'',at);return}
 why=said.refused||'the dashboard answered '+a.status;if(a.status===403)load()}catch{why='the dashboard did not answer'}
-if(here())$('said').textContent=`Not saved: ${why}.`};
+if(here()&&$('said'))$('said').textContent=`Not saved: ${why}.`};
 // With emails hidden, a label that holds one has no field: what it shows is not what would be saved.
 const field=r=>{const l=own(R.labels,r)??'';return !D.write?'':hide&&holds(l)?'<p class="d">The label holds an email. Turn Hide emails off to change it.</p>':`<p class="row gap"><label for="label">Label</label> <input id="label" data-ref="${e(r)}" autocomplete="off" value="${e(l)}"><button data-save="${e(r)}">Save</button></p><p id="said" class="bad" role="alert"></p>`};
 const old=()=>!D?.at||clock()-new Date(D.at)>=3e5;
-const show=h=>{opened++;$('dlg').innerHTML=h+'<p class="end2"><button data-close="1">Close</button></p>';const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();t.focus()};
+const show=h=>{shownAcc=undefined;$('dlg').innerHTML=h+'<p class="end2"><button data-close="1">Close</button></p>';const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();t.focus()};
 const act={now:()=>load(true),save,hide:()=>{hide=!hide;try{localStorage.setItem('hide-emails',hide?'1':'')}catch{}D=veil(R);draw()},mode:v=>{S.mode=v;draw()},close:()=>$('dlg').close(),col:v=>$('col-'+v).scrollIntoView({inline:'start',block:'nearest'}),
-acc:r=>{const a=D.accounts.find(x=>x.ref===r),who=ids(a);show(`<h2>${e(called(r))}</h2>${who?`<p class="d">${e(who)}</p>`:''}${field(r)}<p class="${a.state==='signed-out'?'bad':'d'}">${e(state(a))}</p><h2>Running</h2>${busy(r).map(work).join('')+left()||none('Nothing is running.')}`)},
+acc:r=>{const a=D.accounts.find(x=>x.ref===r),who=ids(a);show(`<h2>${e(called(r))}</h2><p class="d" id="who"${who?'':' hidden'}>${e(who)}</p><div id="fld">${field(r)}</div><p class="${a.state==='signed-out'?'bad':'d'}">${e(state(a))}</p><h2>Running</h2>${busy(r).map(work).join('')+left()||none('Nothing is running.')}`);shownAcc=r},
 sch:k=>{const s=D.schedules.find(x=>x.name===k);show(`<h2>${e(s.title||s.name)}</h2><p class="d">${e(s.name)}. ${s.nextAt?'Next at '+till(s.nextAt):'Next time not known'}${s.reason?': '+e(s.reason):''}</p>${s.troubles.map(x=>`<p class="bad">${e(x)}</p>`).join('')}`)},
 fail:v=>{const b=D.ended.latest.find(x=>x.id===v);show(`<h2>${e(b.title||b.id)}</h2><p class="d">${e(b.project||'No project')}, ${e(b.id)}, ${ago(b.at)} ago</p><h2>Why</h2><p class="wrap">${e(b.reason||'No reason was given.')}</p>`)}};
 const menu=o=>{$('nav').classList.toggle('open',o);$('menu').setAttribute('aria-expanded',o);$('view').inert=o;if(o)$('nav').querySelector('a').focus()};
@@ -150,6 +155,7 @@ addEventListener('click',v=>{if(v.target.closest('#menu'))return menu(!$('nav').
 addEventListener('keydown',v=>{if(v.key==='Enter'&&v.target.id==='label'&&!v.isComposing)return save(v.target.dataset.ref);if(v.key==='Escape'&&$('nav').classList.contains('open')){menu(false);$('menu').focus()}});
 addEventListener('toggle',v=>{const g=v.target.dataset?.group;if(g)S.open[g]=v.target.open},true);
 addEventListener('hashchange',()=>{menu(false);if($('dlg').open)$('dlg').close();draw();scrollTo(0,0);const h=$('view').querySelector('h1');if(h){h.tabIndex=-1;h.focus({preventScroll:true})}});
+addEventListener('input',v=>{if(v.target.id==='label')v.target.dataset.typed=++edits});
 addEventListener('change',v=>{const i=v.target.id;if(i==='when'||i==='project'){S[i]=v.target.value;draw()}});
 draw();load();
 setInterval(()=>{if(document.visibilityState==='visible')load()},3e5);

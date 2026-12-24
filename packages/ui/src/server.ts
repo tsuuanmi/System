@@ -1,7 +1,7 @@
 /**
  * The server of the dashboard: the page and the view it shows. It has no route that changes System, and keeps the last
  * good view in memory. Its one write is the label of an Account in the operator's names file, which it takes only on a
- * Unix socket, with a login to allow and that file.
+ * Unix socket, with a login to allow and that file. The command starts no socket without a login to allow.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -52,8 +52,9 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
 }
 
 /**
- * The view with the labels that the names file holds now, so that a saved one shows before the next read of System.
- * A file that cannot be taken leaves the view as it was read.
+ * The view with what the names file holds now of its Accounts, so that a saved label shows before the next read of
+ * System, with its email and resets also when the file was refused at that read. A file that cannot be taken leaves the
+ * view as it was read.
  */
 async function relabelled(view: Partial<View>, path: string): Promise<Partial<View>> {
   const { accounts, labels } = view
@@ -64,7 +65,8 @@ async function relabelled(view: Partial<View>, path: string): Promise<Partial<Vi
     const label = names.result.get(ref)?.label
     return label === undefined ? [] : [[ref, label]]
   })
-  return { ...view, labels: Object.fromEntries([...Object.entries(labels ?? {}).filter(([ref]) => !refs.has(ref)), ...now]), namesFailed: undefined }
+  const named = accounts.map((account) => ({ ...account, email: names.result.get(account.ref)?.email, resets: names.result.get(account.ref)?.resets }))
+  return { ...view, accounts: named, labels: Object.fromEntries([...Object.entries(labels ?? {}).filter(([ref]) => !refs.has(ref)), ...now]), namesFailed: undefined }
 }
 
 /** The body of a request, or none when it is too long or did not arrive whole. */
@@ -89,8 +91,9 @@ function policyOf(page: string): string {
 }
 
 /**
- * Whether a request is answered. With a login, `tailscale serve` must have named it. Without one, the request must name
- * this machine, so that a website whose name resolves here reads nothing, and must not come through `tailscale serve`.
+ * Whether a request is answered. With a login, `tailscale serve` must have named it. Without one, which is on a port
+ * alone, the request must name this machine, so that a website whose name resolves here reads nothing, and must not carry
+ * a login.
  */
 function allowed({ headers }: IncomingMessage, allow: string | undefined): boolean {
   const login = headers['tailscale-user-login']

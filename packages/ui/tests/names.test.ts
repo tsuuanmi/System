@@ -1,11 +1,11 @@
 /** What is taken from the operator's names file, and what is refused. */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { readNames } from '../src/names.ts'
+import { readNames, writeLabel } from '../src/names.ts'
 
 function directory(t: TestContext): string {
   const dir = mkdtempSync(join(tmpdir(), 'system-ui-names-'))
@@ -72,4 +72,37 @@ test('what is not a file of at most 1 MiB is not read', async (t) => {
   for (const [path, failed] of [[dir, 'it is not a file'], [at('dangling'), 'there is no such file'], [at('large'), 'it is over 1 MiB']] as const) {
     assert.deepEqual(await readNames(path), { failed }, path)
   }
+})
+
+/** The file is refused for `failed`, and a save says so and leaves its bytes. */
+async function kept(path: string, bytes: Buffer, failed: string) {
+  writeFileSync(path, bytes)
+  assert.deepEqual(await readNames(path), { failed }, String(bytes))
+  assert.throws(() => writeLabel(path, 'codex/1', 'New'), { message: `the names file is refused: ${failed}` }, String(bytes))
+  assert.deepEqual(readFileSync(path), bytes)
+}
+
+test('a file that is not UTF-8 or has a key that stands twice is refused, and a save leaves its bytes', async (t) => {
+  const path = join(directory(t), 'names.json')
+  // 0xE9 is "é" in Latin-1.
+  await kept(path, Buffer.from('{"codex/1": {"email": "ren\xe9@example.com"}}', 'latin1'), 'it is not UTF-8')
+  for (const text of [
+    '{"codex/1": {"email": "a@example.com"}, "codex/1": {}}',
+    '{"codex/1": {"email": "a@example.com", "email": "b@example.com"}}',
+    '{"codex/1": {"resets": [{"name": "a", "name": "b"}]}}',
+    // The same key, written another way.
+    '{"codex/1": {}, "codex\\u002f1": {}}',
+  ]) await kept(path, Buffer.from(text), 'a key stands twice in it')
+  // Quotes and colons inside a text are no key.
+  writeFileSync(path, JSON.stringify({ 'codex/1': { email: 'a "b": "c" \\' } }))
+  assert.ok('result' in await readNames(path))
+})
+
+test('a save that would make the file over 1 MiB is refused and writes nothing', (t) => {
+  const path = join(directory(t), 'names.json')
+  const text = (length: number) => JSON.stringify({ 'codex/1': { email: 'x'.repeat(length) } })
+  const before = text(1024 * 1024 - text(0).length)
+  writeFileSync(path, before)
+  assert.throws(() => writeLabel(path, 'codex/1', 'New'), { message: 'the file would be over 1 MiB' })
+  assert.equal(readFileSync(path, 'utf8'), before)
 })

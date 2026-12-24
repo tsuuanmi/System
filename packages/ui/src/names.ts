@@ -47,7 +47,13 @@ function textOf(path: string): string {
     const stat = fstatSync(file)
     must(stat.isFile(), 'it is not a file')
     must(stat.size <= MOST_BYTES, 'it is over 1 MiB')
-    return readFileSync(file, 'utf8')
+    const bytes = readFileSync(file)
+    try {
+      // Read leniently, a wrong byte would be written back as U+FFFD by the next save. A BOM stays, and is not JSON.
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    } catch {
+      throw new Error('it is not UTF-8')
+    }
   } finally {
     closeSync(file)
   }
@@ -132,6 +138,8 @@ function namesIn(text: string): Map<string, Named> {
     // The parser's own message quotes the file.
     throw new Error('it is not JSON')
   }
+  // `JSON.parse` keeps the last of two alike keys, and a save would then drop the first.
+  must(literalsIn(text) === stringsIn(file), 'a key stands twice in it')
   must(isObject(file), 'it is not an object')
   const labels = new Set<string>()
   return new Map(Object.entries(file).map(([ref, entry], n) => {
@@ -145,6 +153,26 @@ function namesIn(text: string): Map<string, Named> {
     }
     return [ref, named]
   }))
+}
+
+/** How many string literals a JSON text holds. */
+const literalsIn = (json: string) => json.match(/"[^"\\]*(?:\\.[^"\\]*)*"/g)?.length ?? 0
+
+/** How many strings, keys among them, a parsed JSON value holds; without recursion, which a deep one would end. */
+function stringsIn(value: unknown): number {
+  const left = [value]
+  let count = 0
+  while (left.length) {
+    const one = left.pop()
+    if (typeof one === 'string') count++
+    else if (typeof one === 'object' && one !== null) {
+      for (const inner of Object.values(one)) {
+        if (!Array.isArray(one)) count++
+        left.push(inner)
+      }
+    }
+  }
+  return count
 }
 
 function namedIn(entry: unknown, at: string): Named {
