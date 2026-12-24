@@ -15,11 +15,11 @@ safe to repeat just because no response arrived.
 
 | Situation | First action |
 |---|---|
-| Client disconnected | Reconnect to the same authority and follow the same Work ID from the last observed cursor. |
+| Client disconnected | Reconnect and read the same Work: `system work show --work <id>`. |
 | Host unavailable or stalled | Distinguish endpoint failure from slow Work, record the release and environment, and inspect redacted diagnostics before restarting. |
 | Attempt interrupted by a Host stop | Follow the same Work ID. An Attempt or Check that fails once the Host was told to stop is recorded cancelled, not failed, unless its Account was unavailable. The next Host that serves goes on with the Work; `host check`, or a start that ends not ready, changes nothing of it. That Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources. A lost or cancelled Attempt of a change step keeps the files it had written as `change` ([read it](work-and-clients.md#read-a-failed-workers-change)), and its worktree and directory are removed; a text step keeps nothing. The capture has 3 seconds when the Host stops, and 30 after a killed Host, with 30 more for the removal ([why](../../packages/runtime/README.md#settlement-after-a-restart)). When nothing could be kept, the Attempt's reason says why and the step goes on all the same. A lost or cancelled Attempt reopens its step once, using another Worker, which starts from the latest change an earlier Attempt of the step kept or else from the Work's base, or repeating the Check on the same candidate. A second such interruption of that step fails the Work. Inspect its reason rather than submitting the Task again for the first interruption. |
 | External effect outcome unknown | Reconcile with the receiving system and recorded effect identity before retrying. No duplicate publish, merge or notification. |
-| Check inconclusive or Gate held | Compare the exact candidate and base, inspect the recorded reason and evidence, and leave approval to the authorized operator. Do not count a skipped or unavailable check as pass. |
+| A Check gave no Verdict | Read the reason in `system work show --work <id>`. Do not count a skipped or unavailable Check as a pass. |
 
 Use a consistent snapshot of Work state, Artifact metadata and bytes, policy
 and referenced repository state. Restore to an isolated environment first.
@@ -166,8 +166,8 @@ As of 2026-12-23:
   busy and started again, a backup and its restore there, with ended Works and
   Artifacts unchanged. Development Works running in the backup failed,
   their branch having been made after it: hence step 4.
-- **Not tried:** moving a store in real use between machines, signing in again on
-  the new machine, and the Host starting by itself after a reboot.
+- **Not tried:** moving a store in real use between machines, and signing in again on
+  the new machine.
 - **Not tried: moving to a Mac.** A Host on macOS is not supported yet;
   [what has been tried there](add-a-machine.md#what-has-been-tried).
 
@@ -272,13 +272,8 @@ Steps, with `<...>` for what differs between machines:
 
 ### Remake the store of the previous release
 
-`packages/host/tests/fixtures/previous-release` holds a store with invented records and
-what the release that wrote it answers on it. A test of
-[`work.test.ts`](../../packages/host/tests/work.test.ts) boots a Host of the checkout on a
-copy, compares both and lets the unfinished Work go on.
-[`store.test.ts`](../../packages/host/tests/store.test.ts) reads the record's schema and fails,
-naming what is missing, unless the store holds every type of event, every optional field of
-each, and every outcome of `published`, or lists it as newer than the store.
+`packages/host/tests/fixtures/previous-release` holds a store that a release wrote, which
+[tests of the host package](../../packages/host/README.md#what-is-here) open and hold to every kind of record.
 
 **When:** after each `system update` that stays, in the next pull request to `dev`, so
 that the test opens the records of the release the next one replaces.
@@ -292,10 +287,9 @@ that the test opens the records of the release the next one replaces.
    node packages/host/tests/fixtures/previous-release/make.ts <commit>
    ```
 
-   It takes a few minutes. It runs that commit in a worktree and a home of its own, with
-   the stand-in Workers and the stand-in `gh` of that commit and a bare repository in place
-   of the git host, and touches no installed Host. The release writes every record itself;
-   none is built by hand.
+   It takes a few minutes and touches no installed Host
+   ([what it runs and writes](../../packages/host/tests/fixtures/previous-release/make.ts)).
+   The release writes every record itself; none is built by hand.
 3. Run both tests: `node --test packages/host/tests/store.test.ts packages/host/tests/work.test.ts`.
 4. Commit all it wrote.
 
@@ -362,10 +356,7 @@ This reads the records. It does not read the attachments, and it does not show t
 the release before can read what the new one writes.
 
 On a machine, `system update` carries out the switch of step 3 for the Host's own
-code: it boots the new release on a copy of the operator's settings before the
-switch, verifies the Host on it afterwards and goes back to the previous release
-when that fails ([Update and go back](setup.md#update-and-go-back)). It is not the
-rehearsal of step 2: it switches code and proves nothing about records written by
-a newer release.
+code ([Update and go back](setup.md#update-and-go-back)). It is not the rehearsal of
+step 2: it switches code and proves nothing about records written by a newer release.
 
 For Coordinator handoff, see [Use System through a client](work-and-clients.md).
