@@ -49,8 +49,8 @@ target environment before sensitive Work.
 
 ## Schedule as a Coordinator
 
-For writing briefs, choosing cadence and retiring Questions, use the
-[`schedule-questions` skill](../../.agents/skills/schedule-questions/SKILL.md).
+For writing briefs, choosing cadence and retiring Questions, use
+[Schedules and Questions](../../.agents/skills/research/schedules.md) of the `research` skill.
 Commit settings and Question changes as described in
 [Keep the Host home under version control](setup.md#keep-the-host-home-under-version-control).
 
@@ -88,7 +88,8 @@ running; `host.status.settings.reason` names the refusal until the file is fixed
 
 **Write Questions.** Put `.yml` Task files of that Workflow in
 `<Host home>/projects/System/schedules/system-dependencies/`. Names determine
-order. Names of the form `<topic>--<question>.yml` let one Schedule carry many Topics
+order, and [the rule of a Question file](../../packages/schedule/README.md#settings-and-questions)
+says which entries count. Names of the form `<topic>--<question>.yml` let one Schedule carry many Topics
 whose results go to files ([reports](../../packages/reports/README.md)). At each Firing the Host rereads the files and asks the first name after the
 last admitted Question, starting again after the last. New or changed files need
 no restart. A Schedule's `round` is written into each Task: its Question files
@@ -123,7 +124,8 @@ to start over use a new name, since old firing keys still find their Works.
 
 **Read status.** `system host status` gives `schedules`: each name, `nextAt` when
 known, `last` with the Work ID, its current status and whether it was a retry, and
-a reason when there is one. A reason never stops the Host serving or the other
+a reason when there is one. The reason of a refused Question or admission stands until a Firing is admitted, also
+after the file is corrected. A reason never stops the Host serving or the other
 Schedules firing. A Firing is not evidence that its Work finished.
 
 Test for the optional `trouble` list to find missed Firings, overruns and repeated
@@ -134,7 +136,7 @@ applies only to overruns and failing Questions.
 | Kind | Meaning and when it ends | What to do |
 | --- | --- | --- |
 | `overrun` | At least two consecutive due times were skipped while the last Work ran. `since` is the first skipped time; `count` is the number skipped. One skip alone is not trouble. It clears on the next admitted Firing. | Inspect `work` with `system work show --work <id>`; reduce the Question's scope or widen the cadence in settings. |
-| `missed` | A Firing's due time passed before the Schedules started serving, as during Host downtime, and it was made more than one minute late. A delay while they serve, as behind an uncertain admission, is not missed. `since` is its due time; the count of missed times is not given here. It clears when the next on-time Firing is admitted, not on a retry. | Check service logs and Host availability; keep the Host serving at due times. |
+| `missed` | A Firing's due time passed before the Host started serving, as during Host downtime, and it was made more than one minute late. A delay while it serves, as behind an uncertain admission or across an edit of the settings, is not missed. `since` is its due time; the count of missed times is not given here. It clears when the next on-time Firing is admitted, not on a retry. | Check service logs and Host availability; keep the Host serving at due times. |
 | `failing` | A Question's Work and retry failed, or its retry was refused. `count` counts consecutive Questions ending so; `since` is when the streak was first observed. A running retry adds no failure, and neither a successful retry nor a failure in a Project the Schedule no longer names is counted. It clears when a Question's Work succeeds, including its retry. | Inspect `work` and any `reason`; correct the Question or its Project, Workflow or Worker setup. |
 
 Trouble clears, so it does not tell how a past period went. The state file also
@@ -153,9 +155,10 @@ are in the package's README.
 | `systemd-analyze` cannot run | Install systemd's analysis tool and make it reachable on the Host's PATH. Calendar lookup is tried again. |
 | The Question directory is missing | Create the named Project's `schedules/<name>/` directory and add its Questions. |
 | The Question directory is empty | Add `.yml` Task files; other extensions are ignored. |
-| A Question is not a YAML map, or holds `round` beside the Schedule's | Correct the named file; remove its `round` when the Schedule supplies one. |
+| A `.yml` entry is refused: not a file, not a YAML map, without a title, or with `round` beside the Schedule's | Correct or move the named entry; remove its `round` when the Schedule supplies one. The Schedule's other Questions are asked meanwhile, and the reason stays until a later Firing finds the entry repaired. |
 | Admission is refused | Correct the Task, Project, Workflow or Worker availability named in the reason. The position stays, and the next Firing reads the file again. A refused retry is not asked again. |
 | An admission has no certain receipt | Keep the state file: the pinned request is sent again under its original key. After the Schedule's `project` changes it is not: a Work already admitted is kept, otherwise the request is dropped. |
+| The state file cannot be written | Repair what the reason names, such as the space or the permissions of `<Host home>/schedules/`. Nothing is submitted until then, and writing is tried again every second. |
 
 See the [module boundaries](../architecture/component-boundaries.md) and
 [recovery runbook](recovery-and-releases.md).

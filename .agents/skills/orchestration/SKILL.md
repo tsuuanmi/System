@@ -26,7 +26,7 @@ Done when you can name each Work in flight, each pull request and what it waits 
 | The work is | Goes to |
 | --- | --- |
 | A change to the code or documents of an approved repository | A `development` Work |
-| A question for sources on the web | A `research` Work; asked again and again, a [Schedule](../schedule-questions/SKILL.md) |
+| A question for sources on the web | A `research` Work; asked again and again, a [Schedule](../research/schedules.md) |
 | A question for a repository's own files | An `investigate` Work |
 | A report written elsewhere, to be checked | An `attest` Work |
 | Research results to sort into findings; its Task can go to outside websites | A `sort` Work |

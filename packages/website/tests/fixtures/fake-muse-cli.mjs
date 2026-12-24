@@ -10,14 +10,17 @@
 // preamble (the first reply only announces the work; the answer comes as a later message) and unfinished (it never comes).
 // says: the first reply is `text` of behave.json, and the texts of its list `later` come as later messages, one at each read of the history from the third;
 // { "writing": text } in that list is the next message at that read, still being written.
-import { appendFileSync, readdirSync, readFileSync, statSync } from 'node:fs'
+// `unread` there is a list with one entry for each read of the history from the first, the last for all that follow: 503 (the
+// gateway answers so), connection (none is made), text (no JSON is printed), 401, 429 and 400 (as above), or ok.
+// `locked` there makes a directory in the home that its owner may not write, with a file in it.
+import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 // The Python script started as muse-cli gives its own command line and its arguments on stdin, so no command line
 // here holds the text.
 const [sender, command, ...rest] = JSON.parse(readFileSync(0, 'utf8'))
 const directory = dirname(process.argv[1])
 const log = join(directory, 'calls.jsonl')
-const { mode, remove, text, later: messages = [] } = JSON.parse(readFileSync(join(directory, 'behave.json'), 'utf8'))
+const { mode, remove, unread, locked, text, later: messages = [] } = JSON.parse(readFileSync(join(directory, 'behave.json'), 'utf8'))
 const cookies = `${process.env.HOME}/.config/muse-cli/cookies.txt`
 let cookie = null
 try { cookie = { text: readFileSync(cookies, 'utf8'), mode: (statSync(cookies).mode & 0o777).toString(8) } } catch {}
@@ -38,8 +41,17 @@ if (command === 'session-delete') { console.log(JSON.stringify({ ok: true })); p
 const assistant = (seq, text, status = 'completed') => ({ seq, event_name: 'message.assistant', payload: { role: 'assistant', message_id: `m-${seq}`, display_text: text, ...(status ? { status } : {}) } })
 const reply = mode === 'says' ? text : `One idea from Muse; cookie ${cookie?.text.trim()} stays out.`
 const preamble = 'Synthesizing the three reports on https://example.org…'
+if (command === 'send' && locked) {
+  const directory = join(process.env.HOME, '.cache')
+  mkdirSync(directory)
+  writeFileSync(join(directory, 'kept'), '')
+  chmodSync(directory, 0o500)
+}
 if (command === 'history') {
   const reads = readFileSync(log, 'utf8').split('\n').filter(line => line.includes('"history"')).length
+  const failure = unread?.[Math.min(reads, unread.length) - 1] ?? 'ok'
+  if (failure === 'text') { console.log('Traceback'); process.exit(0) }
+  if (failure !== 'ok') { process.stderr.write(failure === 'connection' ? 'gateway error: [Errno 111] Connection refused\n' : `gateway error: gateway status=${failure} payload='{}'\n`); process.exit(3) }
   const later = messages.slice(0, Math.max(0, reads - 2))
   const user = { seq: 8, event_name: 'message.user', payload: { role: 'user', content: 'the step' } }
   const events = mode === 'preamble' ? [user, assistant(9, preamble), reads < 2 ? assistant(10, 'One idea, half', null) : assistant(10, reply)]

@@ -68,11 +68,13 @@ export interface ChatAnswer {
   errors: string[]
   /** The author of the message the stream is extending; only an assistant's text is the answer. */
   role: string
+  /** Whether that message has text parts; a thinking message has none, so a string that extends it is not the answer. */
+  hasText: boolean
   /** The address of each citation reference the stream named, by its `ref_id`. */
   sources: Record<string, string>
 }
 export function emptyChatAnswer(): ChatAnswer {
-  return { text: '', model: '', conversationId: '', finished: false, earlierFinished: false, messageId: undefined, errors: [], role: '', sources: {} }
+  return { text: '', model: '', conversationId: '', finished: false, earlierFinished: false, messageId: undefined, errors: [], role: '', hasText: false, sources: {} }
 }
 
 /** Collect every `{ ref_id, url }` pair a frame holds, wherever the website nests it. */
@@ -115,9 +117,17 @@ function finishes(operation: unknown): boolean {
     || (p === '/message/metadata' && (v as Record<string, unknown> | null | undefined)?.is_complete === true)
 }
 
+/** The words of an error the website reports: a string itself, or what the fields of an object that describe it say. */
+function errorText(error: unknown, depth = 0): string {
+  if (typeof error !== 'object' || error === null) return String(error)
+  if (depth === 4) return ''
+  const { message, code, type, detail, error: inner } = error as Record<string, unknown>
+  return [message, code, type, detail, inner].filter(value => value !== undefined && value !== null).map(value => errorText(value, depth + 1)).join('. ')
+}
+
 /**
  * Fold one parsed event frame into the answer. The stream delivers either whole
- * assistant messages or deltas: a string appended to the first content part, or an
+ * assistant messages or deltas against the last of them: a string appended to the first content part, or an
  * array of JSON-patch operations against it.
  */
 function fold(frame: unknown, answer: ChatAnswer): void {
@@ -131,13 +141,14 @@ function fold(frame: unknown, answer: ChatAnswer): void {
     const content = message.content as Record<string, unknown> | undefined
     const parts = content?.parts
     answer.role = typeof authorRole === 'string' ? authorRole : ''
+    answer.hasText = Array.isArray(parts) && (parts.length === 0 || parts.some(p => typeof p === 'string'))
     if (authorRole === 'assistant') {
       const metadata = message.metadata as Record<string, unknown> | undefined
       // A message sent again under its ID is the same message, not one more.
       const again = message.id !== undefined && message.id === answer.messageId
       answer.messageId = message.id
-      if (Array.isArray(parts)) {
-        answer.text = parts.filter(p => typeof p === 'string').join('')
+      if (answer.hasText) {
+        answer.text = (parts as unknown[]).filter(p => typeof p === 'string').join('')
         const slug = metadata?.model_slug
         if (typeof slug === 'string' && slug) answer.model = slug
         answer.earlierFinished = true
@@ -151,12 +162,13 @@ function fold(frame: unknown, answer: ChatAnswer): void {
   const op = f.o
   const value = f.v
   collectSources(f, answer.sources)
-  if (f.error) answer.errors.push(String(f.error))
+  if (f.error) answer.errors.push(errorText(f.error))
   if (f.type === 'moderation' && f.blocked === true) answer.errors.push('moderation blocked the turn')
   if (answer.role !== 'assistant') return
   for (const entry of Array.isArray(value) ? value : [f]) {
     if (finishes(entry)) answer.finished = true
   }
+  if (!answer.hasText) return
   if ((path === '/message/content/parts/0' || (path === '' && op === 'append') || (path === undefined && typeof value === 'string')) && typeof value === 'string') {
     answer.text += value
   }
@@ -205,10 +217,16 @@ export function unavailableForChatStatus(status: number): 'signed-out' | 'quota'
   return undefined
 }
 
-/** Whether a stream or body error names a usage limit rather than a sign-in fault. */
+/**
+ * The words that name a used-up limit, written as a sentence or as a code (`usage_limit_reached`). "usage" alone names
+ * none: a refusal may speak of the usage policies.
+ */
+const LIMIT = /usage[\s_-]?(?:limit|cap|quota|exceeded)|rate[\s_-]?limit|too[\s_-]many|quota|limit[\s_-](?:reached|exceeded)|exceeded [^.]{0,80}limit|(?:reached|hit) (?:your|our) (?:\w+ ){0,3}limit/
+
+/** Whether a stream or body error names a usage limit or a sign-in fault. */
 export function unavailableForChatError(message: string): 'signed-out' | 'quota' | undefined {
   const lower = message.toLowerCase()
-  if (/usage|rate limit|too many|quota|limit (?:reached|exceeded)|exceeded [^.]*limit/.test(lower)) return 'quota'
+  if (LIMIT.test(lower)) return 'quota'
   if (/token_expired|token_invalidated|unauthorized|not signed|deactivated|forbidden/.test(lower)) return 'signed-out'
   return undefined
 }

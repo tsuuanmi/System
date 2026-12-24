@@ -12,10 +12,18 @@ const KILL_WAIT_MS = 1_000
 /** Scans after the wait for KILL that may still find a process not seen before. */
 const LATE_SCANS = 5
 
+/**
+ * The `sandbox-exec` profile of a command's launchd job on macOS: `signals`, the default, lets it signal only what it starts.
+ * `none` starts it without `sandbox-exec`, which refuses another sandbox inside it: for a CLI that holds its commands in one.
+ */
+export type Profile = 'signals' | 'none'
+/** A text is an option of bubblewrap. `profile` means nothing on Linux, whose namespace holds the signals. */
+export type NamespaceOption = string | { profile: Profile }
+
 /** What differs between Linux, below, and macOS, in `macos.ts`. */
 export interface Platform {
   /** `argv` so that what it starts ends with it. */
-  argv(argv: readonly string[], options: readonly '--die-with-parent'[]): string[]
+  argv(argv: readonly string[], options: readonly NamespaceOption[]): string[]
   /** The command of the trial run, what is said when it fails, and what the Host adds to that. */
   trial: string
   failure: string
@@ -33,7 +41,7 @@ export interface Platform {
 const FIRST = '"$@"; exit $?'
 
 const linux: Platform = {
-  argv: (argv, options) => ['bwrap', '--dev-bind', '/', '/', '--unshare-pid', '--as-pid-1', '--proc', '/proc', ...options, '--', '/bin/sh', '-c', FIRST, 'system-command', ...argv],
+  argv: (argv, options) => ['bwrap', '--dev-bind', '/', '/', '--unshare-pid', '--as-pid-1', '--proc', '/proc', ...options.filter(option => typeof option === 'string'), '--', '/bin/sh', '-c', FIRST, 'system-command', ...argv],
   trial: '/bin/true',
   failure: 'no process namespace can be made: a trial run of bubblewrap failed',
   remedy: 'Attempts and Checks run in one of their own, so the Host does not start: install bubblewrap and allow unprivileged user namespaces (docs/operations/setup.md)',
@@ -47,14 +55,15 @@ export const namespaceRemedy = here.remedy
 /**
  * `argv` in a process namespace of its own, made by bubblewrap: it sees and signals only the processes it starts. Files,
  * network and environment stay as they are. The machine sees every process of it, with its mark. On macOS it is a
- * launchd job (`macos.ts`): it sees every process and signals only those it starts.
+ * launchd job (`macos.ts`): it sees every process and, unless its caller chose the profile `none`, signals only those it starts.
  *
  * bubblewrap stays outside as the parent. A signal to the process group or the systemd scope ends that parent at once
  * and gives the command its grace, so on an abort the end of the group is the end of the command. A caller that signals
  * only the process it started passes `--die-with-parent`, and the command has no grace. It starts the result itself, with
- * no process between: on macOS the parent is the process that called this.
+ * no process between: on macOS the parent is the process that called this. Any other option is one of bubblewrap, such as a
+ * mount, and is for Linux only.
  */
-export const inNamespace = (argv: readonly string[], ...options: '--die-with-parent'[]): string[] => here.argv(argv, options)
+export const inNamespace = (argv: readonly string[], ...options: NamespaceOption[]): string[] => here.argv(argv, options)
 
 /** Rejects, saying why, where this machine cannot make such a namespace: a command that does nothing is run in one. */
 export async function probeNamespace(env: Record<string, string> = {}, platform: Platform = here): Promise<void> {

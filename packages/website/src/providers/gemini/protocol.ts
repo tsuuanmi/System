@@ -145,6 +145,7 @@ export function extension(session: Session, mode: 'auto', timezone = Intl.DateTi
 }
 
 const TERMINAL = new Set(['COMPLETED', 'FAILED', 'STOPPED', 'HANDED_OFF', 'REQUIRES_CLIENT_ACTION'])
+/** Gemini's own error sentences, at the start of a text. */
 const CANNED = /^\s*(?:I['’]m having a hard time fulfilling your request\.\s*Can I help you with something else instead\?|I seem to be encountering an error\.\s*Can I try something else for you\?|I encountered an error doing what you asked\.\s*Could you try again\?(?:\s*I['’]ll need your permission to turn on the Workspace app\.)?|I['’]ll need your permission to turn on the Workspace app\.)\s*/i
 const skipKeys = new Set(['__typename', 'id', 'sourceItemId', 'conversationId', 'requestId', 'responseId', 'clientTurnId', 'draftId', 'resumeToken', 'language', 'mimeType', 'url', 'uri', 'href'])
 function astText(node: any, parts: string[], topLevel = false): void {
@@ -195,7 +196,11 @@ export function summarize(items: Record<string, any>[], answer: Answer): void {
     while (CANNED.test(cleaned)) cleaned = cleaned.replace(CANNED, '')
     if (cleaned !== text) {
       if (cleaned.trim()) text = cleaned.trimStart()
-      else if (resp.finalResponse !== true && !TERMINAL.has(gen.phase)) text = ''
+      else {
+        // Only an error sentence: no text. In the last frame it also says that the text before it came to nothing.
+        text = ''
+        if (resp.finalResponse === true || TERMINAL.has(gen.phase)) answer.text = ''
+      }
     }
     if (text && (text.length >= answer.text.length || TERMINAL.has(gen.phase))) answer.text = text
   }

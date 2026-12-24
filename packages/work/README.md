@@ -26,7 +26,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis, its quotations and a last citation note; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `sort`: research results in the Task merged into findings, with no repository; `engineering`: the limits of a running system, measured, explained and judged. |
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
 | `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
-| `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. |
+| `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, or none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), whose login is then a file and in no environment. What that sandbox hides, that a command still sees every process and its environment, and that it was not yet run on a Mac with a real login, is said there. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
 | `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares (the step, the Project's Memory, the Task, earlier texts and evidence), exported as `@system/work/step-text`. It imports nothing at run time. |
 
@@ -839,8 +839,22 @@ Routing keeps what it last learned of each Worker: from every Attempt's result
 and from asking the Worker (`quota` on the Worker port). Before a step is routed,
 each capable Worker that can be asked and whose knowledge is stale is asked, all at
 once. Knowledge is fresh for 10 minutes; that of an `over` Worker for 30 minutes, or
-until its window resets if that is sooner, because a provider can give quota back
-before the reset it announced; a Worker never asked is stale. A `resting` Worker is not asked before its rest ends. An answer under the
+until its window resets or its rest ends if that is sooner, because a provider can give quota back
+before the reset it announced; a Worker of which nothing is known is stale.
+
+The reading that routes is the newest by `observedAt`, whichever Attempt or answer brought it last; one that names no
+time is as old as the start of its Attempt or question, and one that names a later time than now is of now. An older
+one is kept in the [history](#quota-readings) and changes nothing else. A failure sets this order aside where
+[How long an Account rests](#how-long-an-account-rests) says so: a return that a `quota` failure names is kept against a
+reading taken before the failure, and the reading of a refused login is dropped.
+
+The age of what is known counts from the latest of three times: when that reading was taken, when the Worker last
+answered a question, also with an old reading or none (an `overloaded` answer rests it instead), and its last `quota`
+failure. So a Worker whose Attempts bring no reading is asked again however busy it is, as long as its login has room
+for the step, and one whose answers name an old time is not asked at every step. An Attempt that brings neither a
+reading nor a `quota` or `signed-out` failure leaves what is known, and its age, as it is.
+
+A `resting` Worker is not asked before its rest ends. An answer under the
 ceiling makes an `over` Worker `headroom` at once; one still over, out of quota or
 missing keeps it `over` for the next 30 minutes. A signed-out Worker is not asked
 before its rest ends. A Worker that cannot say gives no reading and stays blind.
@@ -900,7 +914,7 @@ overloaded answer are read back, from the Attempts in the records, by the Worker
 once after a restart, because its login may be new.
 The records do not say whether a failure after `quota` had a named end, so after a restart it rests nobody, and an overloaded
 answer of an Attempt that ran beside it rests the Account.
-`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading, the ceiling in force (`quotaCeilingPercent`) of a Worker that has a reading or can be asked for one and, when `over`, `resting` or `signed-out`, `until` if the end is known.
+`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the newest reading, the ceiling in force (`quotaCeilingPercent`) of a Worker that has a reading or can be asked for one and, when `over`, `resting` or `signed-out`, `until` if the end is known.
 `account.list` says which login each website Account holds; routing does not use it.
 
 ### How long an Account rests
@@ -910,7 +924,7 @@ the Account 10 minutes, and each further failure in a row twice as long as the o
 minutes. The reasons count together. A success starts the rule again at 10 minutes.
 
 - **A named end is kept.** A `quota` failure is `over` until the reset its reading gives, when a window at the ceiling has
-  a reset in the future; when its own reading names none, the last one that does counts. It is one failure of the row. A window whose reset has
+  a reset in the future; when its own reading names none, or the known one that does is newer, the known one counts. It is one failure of the row. A window whose reset has
   passed, or that gives none, names no end.
 - **Attempts that ran at once fail once.** An Attempt that began before the last failure was seen adds nothing to the
   row. It starts a rest of the same length when the last one has ended, and otherwise leaves its end as it is.
