@@ -1,0 +1,319 @@
+/**
+ * The dashboard's Questions: the files of `<home>/projects/<project>/schedules/<name>/`, which it lists, adds to, rests
+ * and wakes. Nothing outside that directory is written, and a file of it is never written over: a new name is made with
+ * a link, which fails where the name is taken. The Project and name come from an entry of the settings, and a file name
+ * of the page is taken only when the directory lists it.
+ */
+import { randomBytes } from 'node:crypto'
+import { closeSync, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { join, sep } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import { validateSchedules } from '@system/schedule/declaration'
+import { taskErrors } from '@system/work/task'
+import { workflows } from '@system/work/workflows'
+import { isScalar, parse, stringify, visit } from 'yaml'
+import { codeOf, MOST_FILE, parsed, read, refused, Refused, shown, type Schedules } from './schedules.ts'
+
+/** The most files of one directory the page is given; the rest are counted. */
+const MOST_LISTED = 200
+/** The most characters of a field of a new Question. */
+const MOST_FIELD = 20_000
+const MOST_TITLE = 300
+const MOST_SLUG = 60
+
+type Read = { title: string } | { why: string }
+export type Listed = { file: string } & Read
+export interface Listing { questions: Listed[]; resting: Listed[]; more?: number; restingMore?: number }
+
+const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The names that end in `.yml`, in the order the Host asks them; none without a directory. */
+const ymls = (directory: string | undefined) => (directory === undefined ? [] : readdirSync(directory).filter((file) => file.endsWith('.yml')).sort())
+
+/**
+ * A directory below one that is checked, made when `create` is given. It is no link: only the directory of a Schedule
+ * may be one, to a place below `within`.
+ */
+function below(parent: string, part: string, create: boolean, within?: string): string | undefined {
+  const path = join(parent, part)
+  const what = `the directory ${part}`
+  let found = lstatSync(path, { throwIfNoEntry: false })
+  if (!found) {
+    if (!create) return undefined
+    mkdirSync(path, { mode: 0o700 })
+    found = lstatSync(path)
+  }
+  if (found.isDirectory()) return path
+  // One to nothing is said as any other that leads nowhere it may.
+  if (found.isSymbolicLink() && within !== undefined && existsSync(path)) {
+    const real = realpathSync(path)
+    if (real.startsWith(within + sep) && lstatSync(real).isDirectory()) return real
+  }
+  throw refused(`${what} is a link to another place, or no directory`)
+}
+
+/** Whether a map of the document holds a key twice, which the Host refuses. */
+function keyTwice(document: ReturnType<typeof parsed>['document']): boolean {
+  let twice = false
+  visit(document, {
+    Map(_, map) {
+      const keys = map.items.flatMap(({ key }) => (isScalar(key) ? [key.value] : []))
+      if (new Set(keys).size === keys.length) return
+      twice = true
+      return visit.BREAK
+    },
+  })
+  return twice
+}
+
+/**
+ * What a `.yml` entry is, by the rule of the Host (`questionEntries` of `@system/api/questions`), which reads whatever it
+ * is given; the page reads no file over 1 MiB and follows no link out of `within`.
+ */
+async function question(within: string, path: string, round: boolean): Promise<Read> {
+  try {
+    if (lstatSync(path).isSymbolicLink() && !(await realpath(path)).startsWith(within + sep)) return { why: 'is a link out of the Schedules of this Project, which the page does not read' }
+    // Asked before it is opened: reading a pipe would wait for a writer.
+    const found = await stat(path)
+    if (!found.isFile()) return { why: 'is not a file' }
+    if (found.size > MOST_FILE) return { why: 'is over 1 MiB' }
+    // The parser's own check of keys takes time with the square of their number.
+    const { document, value: task } = parsed(await readFile(path, 'utf8'), '', false)
+    if (keyTwice(document)) return { why: 'is not YAML that can be read: DUPLICATE_KEY' }
+    if (!isMap(task)) return { why: 'is not a YAML map' }
+    if (typeof task.title !== 'string' || !task.title.trim()) return { why: 'has no title that is text' }
+    if (round && 'round' in task) return { why: "holds round beside the Schedule's round" }
+    return { title: task.title }
+  } catch (error) {
+    return { why: error instanceof Refused ? error.message.trim() : `could not be read (${codeOf(error)})` }
+  }
+}
+
+/** The fields of a new Question as a Task of `research`, checked as the Host checks it at admission. */
+function brief(given: Record<string, unknown>): Record<string, unknown> {
+  const task: Record<string, unknown> = {}
+  for (const key of ['title', 'goal', 'decides', 'evidence', 'context', 'constraints']) {
+    let value = given[key]
+    if (typeof value === 'string') {
+      const most = key === 'title' ? MOST_TITLE : MOST_FIELD
+      if (value.length > most) throw refused(`${key}: at most ${most} characters`)
+      value = value.replace(/\r\n?/g, '\n').trim()
+    }
+    // What may be left out is left out when it is empty.
+    if ((key === 'context' || key === 'constraints') && (value === undefined || value === '')) continue
+    task[key] = key === 'constraints' && typeof value === 'string' ? value.split('\n').map((line) => line.trim()).filter(Boolean) : value
+  }
+  const errors = taskErrors(task, workflows.research!.task)
+  if (errors.length) throw refused(errors.join('; '))
+  return task
+}
+
+/** The text of a Question file, which reads back as the Task. */
+function written(task: Record<string, unknown>): string {
+  const text = stringify(task, { lineWidth: 0 })
+  return isDeepStrictEqual(parse(text), task) ? text : `${JSON.stringify(task, null, 2)}\n`
+}
+
+/**
+ * The start of a new file name: nothing, or where files are numbered `NN-`, the number after the highest. One that needs
+ * a digit more would sort before the others, so it takes a `z` in front, which sorts after every digit.
+ */
+function numberAfter(files: string[]): string {
+  let top: { z: string; digits: string } | undefined
+  for (const file of files) {
+    const [, z, digits] = /^(z*)(\d+)-/.exec(file) ?? []
+    if (digits !== undefined && (!top || z!.length - top.z.length > 0 || (z === top.z && Number(digits) > Number(top.digits)))) top = { z: z!, digits }
+  }
+  if (!top) return ''
+  const next = String(Number(top.digits) + 1).padStart(Math.max(2, top.digits.length), '0')
+  return `${top.z}${next.length > Math.max(2, top.digits.length) ? 'z' : ''}${next}-`
+}
+
+const slugOf = (title: string) => title.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-/, '').slice(0, MOST_SLUG).replace(/-$/, '') || 'question'
+
+export function createQuestions(schedules: Schedules) {
+  const { home, step } = schedules
+
+  /** The directory of the Schedule of an entry, and the one of the Schedules of its Project, which holds it. */
+  function folder(entry: Record<string, unknown>, create: boolean): { within: string; directory: string | undefined } {
+    // The two names become parts of a path, so they are what the Host takes for them.
+    try {
+      validateSchedules({ schedules: [{ name: entry.name, project: entry.project, workflow: 'research', at: 'daily' }] })
+    } catch (error) {
+      throw refused((error as Error).message)
+    }
+    let path: string | undefined = realpathSync(home)
+    for (const part of ['projects', entry.project as string, 'schedules']) path &&= below(path, part, create)
+    return path === undefined ? { within: '', directory: undefined } : { within: path, directory: below(path, entry.name as string, create, path) }
+  }
+
+  /** The files of a directory, at most `MOST_LISTED` of them, and how many more there are. */
+  async function listed(within: string, directory: string | undefined, round: boolean): Promise<[Listed[], number]> {
+    const files = ymls(directory)
+    const found: Listed[] = []
+    for (const file of files.slice(0, MOST_LISTED)) {
+      const one = await question(within, join(directory!, file), round)
+      found.push({ file, ...('title' in one ? { title: shown(one.title)! } : one) })
+    }
+    return [found, files.length - found.length]
+  }
+
+  /** Put a whole new file into the directory, under the first free name for its title, and give that name. */
+  function add(directory: string, resting: string | undefined, title: string, text: string): string {
+    const active = ymls(directory)
+    const taken = [...active, ...ymls(resting)]
+    const neighbour = [...active.map((file) => join(directory, file)), ...ymls(resting).map((file) => join(resting!, file))]
+      .map((path) => lstatSync(path)).find((found) => found.isFile())
+    const stem = numberAfter(taken) + slugOf(title)
+    // Not a name that ends in .yml: a Firing may read the directory at any moment.
+    const temporary = join(directory, `.${randomBytes(6).toString('hex')}.tmp`)
+    try {
+      const fd = openSync(temporary, 'wx', 0o600)
+      try {
+        writeFileSync(fd, text)
+        fchmodSync(fd, neighbour ? neighbour.mode & 0o777 : 0o600)
+        fsyncSync(fd)
+      } finally {
+        closeSync(fd)
+      }
+      step('question')
+      for (let n = 1; ; n++) {
+        const file = `${stem}${n > 1 ? `-${n}` : ''}.yml`
+        if (taken.includes(file)) continue
+        try {
+          linkSync(temporary, join(directory, file))
+        } catch (error) {
+          if (codeOf(error) === 'EEXIST') continue
+          throw error
+        }
+        const synced = openSync(directory, 'r')
+        try {
+          fsyncSync(synced)
+        } finally {
+          closeSync(synced)
+        }
+        return file
+      }
+    } finally {
+      rmSync(temporary, { force: true })
+    }
+  }
+
+  /** How many Questions the Host asks before `file`: it asks the first name after the one it asked last, and again from the first. */
+  async function standing(name: string, within: string, directory: string, file: string, round: boolean): Promise<number> {
+    let last: unknown
+    try {
+      last = (JSON.parse(read(join(home, 'schedules', `${name}.json`), 'the state of the Schedule')?.bytes.toString() ?? '{}') as { lastQuestion?: unknown }).lastQuestion
+    } catch {
+      // Counted from the first.
+    }
+    const after = typeof last === 'string' ? last : ''
+    let before = 0
+    for (const other of ymls(directory)) {
+      const stands = file > after ? other > after && other < file : other > after || other < file
+      if (other !== file && stands && 'title' in await question(within, join(directory, other), round)) before++
+    }
+    return before
+  }
+
+  async function list(name: unknown): Promise<Listing> {
+    const entry = schedules.entry(name)
+    const { within, directory } = folder(entry, false)
+    const round = entry.round !== undefined
+    const [questions, more] = await listed(within, directory, round)
+    const [resting, restingMore] = await listed(within, directory && below(directory, 'retired', false), round)
+    return { questions, resting, ...(more ? { more } : {}), ...(restingMore ? { restingMore } : {}) }
+  }
+
+  async function move(name: unknown, file: unknown, to: 'rest' | 'wake'): Promise<void> {
+    const entry = schedules.entry(name)
+    const { within, directory } = folder(entry, false)
+    const retired = directory && below(directory, 'retired', false)
+    const from = to === 'rest' ? directory : retired
+    if (typeof file !== 'string' || !ymls(from).includes(file)) throw refused('there is no such file here: open the Schedule again')
+    const source = join(from!, file)
+    const found = lstatSync(source)
+    if (!found.isFile()) throw refused('this entry is a link or no file: move it by hand')
+    if (to === 'rest') {
+      let another = false
+      for (const other of ymls(directory)) {
+        if (other !== file && 'title' in await question(within, join(directory!, other), entry.round !== undefined)) {
+          another = true
+          break
+        }
+      }
+      if (!another) throw refused('the last Question of a Schedule cannot rest: pause the Schedule instead')
+    }
+    const target = join(to === 'rest' ? below(directory!, 'retired', true)! : directory!, file)
+    try {
+      linkSync(source, target)
+    } catch (error) {
+      // The same file under both names is a move that was stopped halfway.
+      const other = lstatSync(target, { throwIfNoEntry: false })
+      if (other?.ino !== found.ino || other.dev !== found.dev) throw codeOf(error) === 'EEXIST' ? refused('there is a file of this name where it would go: rename one of the two by hand') : error
+    }
+    step('moved')
+    unlinkSync(source)
+  }
+
+  /** One after the other, so that two rests never both take the other's Question for the one that stays. */
+  let moving: Promise<unknown> = Promise.resolve()
+
+  return {
+    list,
+
+    move(name: unknown, file: unknown, to: 'rest' | 'wake'): Promise<void> {
+      const moved = moving.then(() => move(name, file, to))
+      moving = moved.catch(() => {})
+      return moved
+    },
+
+    /**
+     * Add a Question to the Schedule `schedule`, or with `added` to a new one; `projects` are those the page lists
+     * beside the ones of the settings. Answers the next time of the Schedule and how many Questions stand before the new.
+     */
+    async ask({ project, schedule, added, ...fields }: Record<string, unknown>, projects: string[]): Promise<{ name: string; at?: string; before: number }> {
+      const task = brief(fields)
+      const text = written(task)
+      let entry: Record<string, unknown>
+      let times: string[] = []
+      let save: (() => void) | undefined
+      if (added === undefined) {
+        entry = schedules.entry(schedule)
+        if (entry.project !== project) throw refused('project: this Schedule is of another Project')
+        if (entry.workflow !== 'research') throw refused('only a research Schedule takes such a Question')
+      } else {
+        const { name, at } = added as { name?: unknown; at?: unknown }
+        entry = { name, project, workflow: 'research', at }
+        const { entries, aside } = schedules.view()
+        if (typeof project !== 'string' || ![...projects, ...[...entries, ...aside].map((one) => one.project)].includes(project)) throw refused('project: the page lists no Project of this name')
+        try {
+          validateSchedules({ schedules: [entry] })
+        } catch (error) {
+          throw refused((error as Error).message)
+        }
+        times = await schedules.check(at).catch((error: Error) => {
+          throw refused(`at: ${error.message}`)
+        })
+        // Read and made after the last wait, and written after the Question.
+        save = schedules.adding(entry as { name: string; project: string; workflow: string; at: string })
+      }
+      const { within, directory } = folder(entry, true)
+      const resting = below(directory!, 'retired', false)
+      // For a new Schedule, a press that was stopped before the settings may have left this very file.
+      const same = (path: string) => {
+        const found = lstatSync(path)
+        // Its size first: a file of another size is not read.
+        return found.isFile() && found.size === Buffer.byteLength(text) && readFileSync(path, 'utf8') === text
+      }
+      const left = save && ymls(directory).find((file) => same(join(directory!, file)))
+      const file = left ?? add(directory!, resting, task.title as string, text)
+      save?.()
+      if (!save) times = await schedules.check(entry.at).catch(() => [])
+      const before = await standing(entry.name as string, within, directory!, file, entry.round !== undefined)
+      return { name: entry.name as string, ...(times[0] === undefined ? {} : { at: times[0] }), before }
+    },
+  }
+}
+export type Questions = ReturnType<typeof createQuestions>

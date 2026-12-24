@@ -8,7 +8,7 @@ System and asks it for no change. It can do three things, each only when set up 
 the label of an Account in the operator's own [names file](#save-a-label-on-the-page),
 [merge a pull request the operator approves](#approve-a-merge-on-the-page), through a
 command that [the package also holds](#merge-what-the-operator-approved), and
-[edit the Schedules](#change-the-schedules-on-the-page) in the settings file of its Host home,
+[edit the Schedules](#change-the-schedules-on-the-page) in the settings file of its Host home and [their Questions](#ask-and-rest-questions-on-the-page),
 which the running Host applies.
 
 ## The row of the Host
@@ -22,7 +22,7 @@ release beside the Host, so a new release brings its new page. The
 | `port` | The port of 127.0.0.1, from 1 to 65535; one below the first that your user can take is refused. With `serve` it may be left out, and the system then gives a free one at each start, so that nobody can wait on it. |
 | `allow` | The one Tailscale login that is answered. |
 | `names` | The [names file](#names-of-accounts), a path from the Host home; default `ui/names.json`. A path that begins with `~` is refused: no shell reads it. |
-| `schedules` | `true` lets the page [change, pause and delete the Schedules](#change-the-schedules-on-the-page); default `false`. It needs `allow` and `serve`, [with which the address goes when the page goes](#what-can-still-reach-it). |
+| `schedules` | `true` lets the page [change, pause and delete the Schedules](#change-the-schedules-on-the-page) and [add and rest their Questions](#ask-and-rest-questions-on-the-page); default `false`. It needs `allow` and `serve`, [with which the address goes when the page goes](#what-can-still-reach-it). |
 | `serve` | Has the row give the page its address, with [`tailscale serve`](#the-address-of-the-row). |
 | `serve.https` | The port of the address, such as 8443. |
 | `serve.command` | `tailscale` and its options, as a list; default `[tailscale]`. |
@@ -315,7 +315,8 @@ once an hour. The dialog of a Schedule has:
 - **Delete** asks once more, takes the entry out and keeps it. Deleted ones are folded at the end
   of their Project's list, with "Put back".
 
-The page adds no Schedule and no Question, and changes no other field. A Schedule that is taken up
+The page [adds a Question and rests one](#ask-and-rest-questions-on-the-page), and with a Question a new
+Schedule. It changes no other field and the text of no Question that is there. A Schedule that is taken up
 again or put back has the Host's [rules of one added again](../schedule/README.md#time-and-state):
 when its stored due time has passed, it fires once at once. A Work that runs when its Schedule is
 paused goes on. The Question files and the state file in `<Host home>/schedules/` are not touched.
@@ -327,7 +328,7 @@ paused goes on. The Question files and the state file in `<Host home>/schedules/
 page over a port shows the cadences and has no button. Without the setting every such request is
 refused.
 
-**The files.** Only the entry asked for is changed in `<Host home>/cordis.patch.yml`; every other
+**The files.** Only the entry asked for is changed or added in `<Host home>/cordis.patch.yml`; every other
 byte stays, comments and order included. The new file replaces the old one in one step with its
 mode, and a link stays a link. Nothing is written, and the page says why without quoting the file,
 when the file does not hold one row `schedule` with a list of `schedules`, when it changed since it
@@ -359,6 +360,44 @@ A view that is given while System is still being read says nothing of the write.
 refused the settings, Research shows the Host's reason. "Not done" and its reason go with the next
 press of a button. On a touch screen or a narrow window the buttons and fields of the dialog are at
 least 44 px high.
+
+## Ask and rest Questions on the page
+
+With the same setting, login and checks as [a change of a Schedule](#change-the-schedules-on-the-page), Research has
+one button "Ask a question" for each Project, and the dialog of a Schedule lists its
+[Questions](../schedule/README.md#settings-and-questions).
+
+**Ask.** The form takes the fields of a [`research` Task](../../docs/operations/work-and-clients.md#ask-for-research):
+the question in one line, what to look at, what the answer decides, what counts as evidence, what the reader has to
+know and limits, one a line. The first three are to be filled in; the others start with a text of the
+[rules for a Question](../../.agents/skills/research/schedules.md#write-a-research-question). The text goes to outside
+websites, so nothing private belongs in it. A title holds at most 300 characters and each other field 20,000. It is
+asked in one of the Project's `research` Schedules of the settings, or in a new one, with a name and a cadence.
+
+Before anything is written, the brief is checked with the schema of the Workflow `research` that the Host uses at
+admission; a new Schedule with the Host's check of its entry, its `at` as "Change" does, and its Project against the
+workspaces where the row `work` of the settings file lists them. A refusal names the field, and the form keeps what
+was typed. A new Schedule cannot take the name of an entry that is there, paused or deleted.
+
+The Question is a new file, with mode 0600 or that of a neighbour, written under a name that does not end in `.yml`
+and then given its own, so that a Firing reads it whole or not at all. The name is the title in lower-case letters,
+digits and hyphens (`question` when it has none), with `-2`, `-3` where it is taken, also by a resting file. Where
+files of the directory are numbered `NN-`, it gets the number after the highest; after `99-` the names go on as
+`z100-`, which sorts behind every number. No file is written over another. A new Schedule gets its Question first and
+then its entry, at the end of the list, so a stop between the two leaves no Schedule without a Question; asking the
+same again then writes no second file.
+
+The page then says when the Schedule fires next and how many Questions stand before the new one, counted from the one
+the Schedule asked last, as its state file in `<Host home>/schedules/` has it.
+
+**Rest and wake.** The dialog lists the Questions by title in the order they are asked, a `.yml` entry that is none
+with why, and the resting ones folded away; at most 200 of each, with the number of the rest. "Rest" moves a file into
+`retired/` and "Wake" moves it back. Neither overwrites a file. The last Question of a Schedule does not rest: pause
+the Schedule instead. A file that is a link is moved by hand.
+
+The page reads no file over 1 MiB. For a Question it writes nothing outside
+`<Host home>/projects/<project>/schedules/` but the entry of a new Schedule. A directory on the way there that is a link is refused; the directory of one Schedule, or a
+file, may be a link only to a place below that `schedules/`.
 
 ## Approve a merge on the page
 
