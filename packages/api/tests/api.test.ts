@@ -373,7 +373,7 @@ test('a disconnected caller and a stop each release the handler in flight, and t
   lost.write(JSON.stringify({ id: 1, method: 'large' }) + '\n')
   await once(lost, 'data')
   lost.destroy()
-  // The failed write is an error of that socket. Unheard, it would end the process, which here fails the test.
+  // The lost connection is an error of that socket. Unheard, it would end the process, which here fails the test.
   assert.equal(await request(socketPath(home), 'small', {}), 'answered')
 
   const held = await waiting()
