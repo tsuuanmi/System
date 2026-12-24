@@ -180,7 +180,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
       res.end(`<body><ul>${'<li>Item<br>'.repeat(20_000)}</ul>${'<p>Word<img src="x">'.repeat(20_000)}<!-- ${tags} --><script>"${tags}"</script><p>End.`); return
     }
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
-    if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.end('words'); return }
+    if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.write('words'); return } // Its body never ends.
     if (req.url!.startsWith('/redirect/')) {
       res.writeHead(302, { location: `/redirect/${Number(req.url!.split('/').at(-1)) + 1}` }); res.end(); return
     }
@@ -273,6 +273,12 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   await arrived
   abort.abort()
   assert.deepEqual(await pending, { reason: 'cancelled' })
+  // The time limit would close the connection too: here it never comes.
+  limits.mockImplementation(() => new AbortController().signal)
+  assert.deepEqual(await openPage(`${base}/binary`, signal, resolve), { reason: 'not text' })
+  const connections = () => new Promise<number>((done, fail) => server.getConnections((error, count) => error ? fail(error) : done(count)))
+  for (let i = 0; i < 200 && await connections(); i++) await sleep(100)
+  assert.equal(await connections(), 0, 'no connection stays open, also of a body that was not read to its end')
 })
 
 function workerRequest(text: string): WorkerRequest {
