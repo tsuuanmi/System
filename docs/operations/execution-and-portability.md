@@ -88,7 +88,8 @@ running; `host.status.settings.reason` names the refusal until the file is fixed
 
 **Write Questions.** Put `.yml` Task files of that Workflow in
 `<Host home>/projects/System/schedules/system-dependencies/`. Names determine
-order. Names of the form `<topic>--<question>.yml` let one Schedule carry many Topics
+order, and [the rule of a Question file](../../packages/schedule/README.md#settings-and-questions)
+says which entries count. Names of the form `<topic>--<question>.yml` let one Schedule carry many Topics
 whose results go to files ([reports](../../packages/reports/README.md)). At each Firing the Host rereads the files and asks the first name after the
 last admitted Question, starting again after the last. New or changed files need
 no restart. A Schedule's `round` is written into each Task: its Question files
@@ -153,7 +154,7 @@ are in the package's README.
 | `systemd-analyze` cannot run | Install systemd's analysis tool and make it reachable on the Host's PATH. Calendar lookup is tried again. |
 | The Question directory is missing | Create the named Project's `schedules/<name>/` directory and add its Questions. |
 | The Question directory is empty | Add `.yml` Task files; other extensions are ignored. |
-| A Question is not a YAML map, or holds `round` beside the Schedule's | Correct the named file; remove its `round` when the Schedule supplies one. |
+| A `.yml` entry is refused: not a file, not a YAML map, without a title, or with `round` beside the Schedule's | Correct or move the named entry; remove its `round` when the Schedule supplies one. The Schedule's other Questions are asked meanwhile, and the reason stays until a later Firing finds the entry repaired. |
 | Admission is refused | Correct the Task, Project, Workflow or Worker availability named in the reason. The position stays, and the next Firing reads the file again. A refused retry is not asked again. |
 | An admission has no certain receipt | Keep the state file: the pinned request is sent again under its original key. After the Schedule's `project` changes it is not: a Work already admitted is kept, otherwise the request is dropped. |
 
