@@ -120,9 +120,9 @@ No file in common: they may run in parallel. A file in common: join the two into
 they are one whole; otherwise submit the second after the first is merged or closed, or no longer counts, and say in the
 `waiting` field of its item in `TODO.yml` what it waits for.
 
-A Task never waits under this rule for the change it repairs or goes on with, a pull request or a branch, nor for
-one that cannot be merged before this Task's change is. Neither does a fix for an integration branch whose Check
-fails, for a Host that stops or loses Works, or for a security fault.
+A Task that repairs or goes on with a change, a pull request or a branch, never waits under this rule, and no Task
+waits for one that cannot be merged before this Task's change is. A fix for an integration branch whose Check fails,
+for a Host that stops or loses Works, or for a security fault never waits either.
 
 When a shared file is found after both were submitted, both Works go on. The one merged second is checked together with
 the first before its merge.
