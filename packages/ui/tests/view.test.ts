@@ -46,6 +46,22 @@ test('a task has the Workers of the running Works its because names, and its pul
   ])
 })
 
+test('a number alone is a link only when status lists one repository and left none out, and a cut number or item#41 names no pull request', () => {
+  const because = '#41 and example/shop#41 are open'
+  const pullsOf = (text: string, change: (answer: any) => void = () => {}) => made({}, (answer) => {
+    answer.todo.items[0].list.items = [{ id: 'a', title: 'A', when: 'now', state: 'in progress', because: text }]
+    change(answer)
+  }).tasks[0].pulls
+  const url = 'https://example.com/shop/pull/41'
+  const named = { ref: 'example/shop#41', number: 41, url }
+  assert.deepEqual(pullsOf(because), [{ ref: '#41', number: 41, url }, named])
+  assert.deepEqual(pullsOf(because, (answer) => { answer.pullRequests.items.push({ repository: 'example/garden', open: { items: [], omitted: 0 } }) }), [{ ref: '#41', number: 41 }, named])
+  assert.deepEqual(pullsOf(because, (answer) => { answer.pullRequests.omitted = 1 }), [{ ref: '#41', number: 41 }, named])
+  assert.deepEqual(pullsOf(`${RUNNING} waits for #4…`), [])
+  assert.deepEqual(pullsOf('the merge of #41…'), [])
+  assert.deepEqual(pullsOf('item#41 is to do'), [])
+})
+
 test('a running Work with a running Attempt has its step and Workers, and only one without has what it waits for', () => {
   const { running, runningLeft } = made({
     shown: [
@@ -54,11 +70,13 @@ test('a running Work with a running Attempt has its step and Workers, and only o
     ],
   }, (answer) => {
     // status says what a Work waits for also while its Attempt runs.
-    answer.running = { items: [{ ...answer.running.items[0], waiting: 'the Worker muse-website/1 on step report-1' }, { id: SECOND, workflow: 'development', admittedAt: AT, waiting: 'a free Slot' }], omitted: 3 }
+    answer.running = { items: [{ ...answer.running.items[0], waiting: 'the Worker muse-website/1 on step report-1' }, { id: SECOND, workflow: 'development', admittedAt: AT, waiting: 'a free Slot' }, { id: FAILED, workflow: 'development', admittedAt: AT, waiting: 'the Worker codex/1 on step implement' }], omitted: 3 }
   })
   assert.deepEqual(running, [
     { id: RUNNING, title: 'The export command writes CSV', project: 'shop', since: '2026-01-15T08:41:00.000Z', step: 'report-1', workers: ['muse-website/1', 'chatgpt-website/1'] },
     { id: SECOND, since: AT, workers: [], waiting: 'a free Slot' },
+    // Not read one by one: what it "waits for" is the Worker that runs it.
+    { id: FAILED, since: AT, step: 'implement', workers: ['codex/1'] },
   ])
   assert.equal(runningLeft, 3)
 })
@@ -127,12 +145,12 @@ test('an asked text gives what stands before its list and each item apart, and h
 })
 
 test('a text that says only that nothing is asked is not asked, and its Project stays', () => {
-  const texts = ['- Nothing.', 'Nothing.', 'None.', 'Nothing. But may the old command go?', '- Nothing.\n- Raise the limit?']
+  const texts = ['- Nothing.', 'Nothing.', 'None.', 'Nothing. But may the old command go?', '- Nothing.\n- Raise the limit?', '', ' \n\t ', '- ']
   const { asked, projects } = made({}, (answer) => {
     answer.operator.asked.items = texts.map((text, n) => ({ project: `p${n}`, text, omitted: 0 }))
   })
   assert.deepEqual(asked.map((one: any) => one.project), ['p3', 'p4'])
-  assert.deepEqual(projects, ['shop', 'p0', 'p1', 'p2', 'p3', 'p4'])
+  assert.deepEqual(projects, ['shop', 'p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'])
 })
 
 test('a failed status means System could not be read', () => {

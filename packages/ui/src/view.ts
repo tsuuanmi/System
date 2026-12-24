@@ -46,12 +46,15 @@ export function view(answers: Answers) {
   if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
   const pulls = status.pullRequests.items.flatMap((one) => (one.open?.items ?? []).map((pull) => ({ repository: one.repository, ...pull })))
 
+  // `status` does not say which repository a Project has, so a number alone is sure only when there is just one.
+  const sole = status.pullRequests.items.length === 1 && !status.pullRequests.omitted
+
   /** The pull requests a `because` names: `#41`, or `owner/name#41` for one of another repository than the Project's. */
   const pullsIn = (because: string) => {
-    const named = new Map([...because.matchAll(/([\w.-]+\/[\w.-]+)?#(\d+)/g)].map(([text, repository, number]) => [text, { repository, number: Number(number) }]))
+    // Not `item#41`, and not a number that `status` cut, which ends with "…". The page splits a `because` by the same rule.
+    const named = new Map([...because.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)?#(\d+)(?![\d…])/g)].map(([text, repository, number]) => [text, { repository, number: Number(number) }]))
     return [...named].map(([ref, { repository, number }]) => {
-      const open = pulls.filter((pull) => pull.number === number && (repository === undefined || pull.repository === repository))
-      // A number alone that two repositories have open names neither for sure.
+      const open = pulls.filter((pull) => pull.number === number && (repository === undefined ? sole : pull.repository === repository))
       return { ref, number, ...(open.length === 1 ? { url: open[0]!.url } : {}) }
     })
   }
@@ -81,8 +84,14 @@ export function view(answers: Answers) {
         text !== undefined && !omitted && NOTHING.test(text) ? [] : [{ project, ...askedIn(text), omitted: omitted || undefined, changedAt, unknown }]),
       ...(asked.unknown === undefined ? [] : [{ project: 'All projects', unknown: asked.unknown }]),
     ],
+    askedLeft: asked.omitted,
     signedOut: status.operator.signedOut.items,
-    running: status.running.items.map(({ id, title, project, admittedAt, waiting }) => ({ id, title, project, since: admittedAt, step: shown.get(id)?.step, workers: shown.get(id)?.workers ?? [], waiting: shown.get(id)?.busy ? undefined : waiting })),
+    running: status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
+      const read = shown.get(id)
+      // A Work that was not read one by one may "wait" for the Worker that runs it: then that is its step and Worker.
+      const [, worker, step] = (!read && /^the Worker (?:(\S+) )?on step (\S+)$/.exec(waiting ?? '')) || []
+      return { id, title, project, since: admittedAt, step: read?.step ?? step, workers: read?.workers ?? (worker ? [worker] : []), waiting: read?.busy || step ? undefined : waiting }
+    }),
     runningLeft: status.running.omitted,
     ended: {
       since: status.ended.since,
@@ -109,14 +118,21 @@ export function view(answers: Answers) {
     }),
     results: research.map(({ work, title, project, admittedAt, status, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, evidence, conclusion })),
     pulls: pulls.map(({ repository: _, ...pull }) => pull),
+    /** What `status` left out of the open pull requests and of the Projects' task lists. */
+    pullsLeft: {
+      count: status.pullRequests.items.reduce((sum, one) => sum + (one.open?.omitted ?? 0), 0),
+      atLeast: status.pullRequests.omitted > 0 || status.pullRequests.items.some((one) => one.open?.atLeast),
+      repositories: status.pullRequests.omitted,
+    },
+    listsLeft: status.todo.omitted,
     unknown,
   }
 }
 
 export type View = ReturnType<typeof view>
 
-/** A text that says only that nothing is asked. */
-const NOTHING = /^\s*(?:- )?(?:nothing|none)\.?\s*$/i
+/** A text that says only that nothing is asked, or says nothing. */
+const NOTHING = /^\s*(?:(?:- )?(?:nothing|none)\.?|-)?\s*$/i
 
 /**
  * An asked text as the items of its list, each with the lines that belong to it, and what stands before the first. A

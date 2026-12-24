@@ -61,15 +61,26 @@ whole internet.
 
 ## What it shows
 
+- Home shows the quota first. An Account with a weekly reading (`seven_day`, not reset,
+  state not `blind`) is a row with the percent left, a bar, when the week resets and what is
+  left of 5 hours. One that System does not use now is in the warning colour and gives its
+  state and until when. The other Accounts of a group share one row that counts them: ready,
+  out, resting, to sign in.
+- An `over` Account with no window used up is stopped by System's ceiling and reads "Kept in
+  reserve". Every window is given as the percent left.
+- A sign-in that `status` lists is shown also when `worker.list` failed.
 - A running Work whose Attempt runs shows its step and Workers. What `status` says it
   waits for is shown only while none of its Attempts runs.
-- In the reason of a task, the number of a pull request that `status` lists as open is
-  its link.
+- In the reason of a task, `owner/name#41` is a link when `status` lists that pull request
+  of that repository as open. `#41` alone is one only when `status` lists exactly one
+  repository and left none out. `item#41` and a number cut off with "…" name none.
 - An asked text is one row for each item of its list (the lines that start with `- `,
   with the lines that belong to them), with what stands before the first item smaller and
   dim. A text without a list is one row. A cut text says how much is missing.
-- A text that says only `Nothing.` or `None.`, with or without `- `, counts as nothing
-  asked.
+- A text that is empty, or says only `Nothing.` or `None.`, with or without `- `, counts as
+  nothing asked.
+- What `status` left out is counted: the notes of Projects on Home, where the page then does
+  not say that nothing waits, open pull requests on Health and task lists on Tasks.
 
 ## What it reads
 
@@ -100,15 +111,21 @@ older Host lacks leaves its part empty and is named on the Health view.
   knew the login.
 - The view holds what `status` and the other operations hold, such as titles, notes and
   reasons of failures.
-- The lists are cut as `status` cuts them, so the page says how many tasks and running
-  Works it does not show. A Schedule whose last Work is not among the newest 200 shows its
+- The lists are cut as `status` cuts them, so the page says how many tasks, running
+  Works, open pull requests, task lists and notes of Projects it does not show. Where
+  `status` gives a lower bound, it says "at least".
+- Of more than 20 running Works, those beyond the 20 show the step and Worker that `status`
+  says they wait for, and no other Worker of the same step.
+- A reading says nothing about why an Account is `over`: one refused for quota whose last
+  reading has no window used up also reads "Kept in reserve".
+- A Schedule whose last Work is not among the newest 200 shows its
   name alone.
 - There is no sign-in of its own, and no action: nothing is approved, submitted or changed.
 
 ## Tests
 
 `tests/view.test.ts` holds the rules of the view on made-up answers that fit the schemas of
-`@system/api`. `tests/server.test.ts` runs the command and the server against a stand-in
+`@system/api`. `tests/page.test.ts` runs the script of the page against a stand-in DOM. `tests/server.test.ts` runs the command and the server against a stand-in
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
 No test uses a browser.
