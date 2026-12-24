@@ -23,6 +23,14 @@ service, which holds the token of each Account; and on
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out or a Codex overload from any other failure. |
 | `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. |
 
+## The root
+
+A row makes its `root` with mode 0700 when it is not there. One that is there is refused when it belongs to another
+user, or when its group or others may write it; mode 755 is accepted, and a link is judged by the directory it leads to.
+An Attempt then fails before anything is written there, with a reason that names the path and what to run, such as
+`chmod go-w '<path>'`. A Claude Code [quota reading](#accounts) gives nothing and says the same on the Host's stderr.
+The [settlement](#settlement-after-a-restart) of an earlier Attempt does not look at this.
+
 ## The Attempt
 
 The result is, in this order: **cancelled** (the request's signal), **failed by the
@@ -202,7 +210,7 @@ row should have.
 | `command` | `claude` | The CLI. |
 | `model` | the CLI's default | `--model`, where an Account maps no model. |
 | `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. The [prompt](#the-attempt) tells the Worker of it. |
-| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. With the sandbox on its path must be short: [Temporary directories](#temporary-directories). |
+| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go: [a directory of your own](#the-root). Outside the Host home, so the Host home can be denied whole. With the sandbox on its path must be short: [Temporary directories](#temporary-directories). |
 | `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement); another one [on macOS](#the-sandbox-on-macos). |
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home: [Paths of your own](#paths-of-your-own-denyread). |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. A symlink is resolved; the CLI skips a path that does not exist, without a word. |
@@ -470,7 +478,8 @@ session or an emptied environment.
 - The inside part runs the command under `sandbox-exec`, with a profile that lets it
   signal its own children and nothing else. The caller names the profile (`Profile` in
   `work/src/processes.ts`): `signals`, this one, is the default, and `none` starts the
-  command without `sandbox-exec`, for a CLI with [its own sandbox on](#the-sandbox-on-macos).
+  command without `sandbox-exec`, for a CLI with [its own sandbox on](#the-sandbox-on-macos). `{ rules }` adds the caller's
+  own rules to those of `signals`, for a [contained Check](../verification/README.md#the-containment-on-macos).
   **A command sees every process of the machine**,
   so process IDs do not repeat there.
 - **A command can read the environment of the Host user's other processes** (`ps -E`, or
@@ -545,7 +554,7 @@ What the settings of each CLI deny its commands:
 - `commandHome` holds as on Linux.
 - **The path of the CLI's own temporary directory has at most 40 bytes**, worked out from the [44 of
   Linux](#temporary-directories) and a socket path that is 4 bytes shorter; the one of 36 bytes under `/tmp/sw` worked. `/private` counts. The
-  default `root`, under `/var/folders`, is too long for Claude Code: set `/tmp/sw`. Keep that of `codex` out of
+  default `root`, under `/var/folders`, is too long for Claude Code: set a short one of your own, such as `/Users/me/.sw`. Keep that of `codex` out of
   `/tmp`, which is hidden from its commands.
 
 **What it does not hide**: every process of the machine and its environment, so a token that another program of the
@@ -638,7 +647,7 @@ and fill it, with the pinned pnpm, by one install in a checkout of this reposito
 `node_modules`:
 
 ```sh
-mkdir -p ~/system-worker/.config/pnpm
+mkdir -p -m 700 ~/system-worker ~/system-worker/.config/pnpm
 echo "storeDir: $HOME/system-worker/store" > ~/system-worker/.config/pnpm/config.yaml
 HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
 ```
@@ -686,7 +695,7 @@ to each command as `TMPDIR`.
   long `root` may be on this machine.
 - **It is `<root>/<name>`, beside the Attempt's directory**, because an Attempt ID such as
   `w-b7d3cb2fdd308934.implement.1` has 30 bytes by itself. In `root` it is on the disk the operator
-  chose for Attempts, under a directory made for this user alone, and one setting shortens it. The
+  chose for Attempts, under a directory only this user may write, and one setting shortens it. The
   name has 9 characters, so `root`, its symlinks resolved, can have 26 bytes less one for each digit
   of the user ID: 22 for one of 4 digits, and 20, the length of the default `/tmp/system-attempts`,
   for one of 6. With a longer user ID, or a `TMPDIR` of the Host that is longer than `/tmp`, the
@@ -836,7 +845,7 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 - Sandboxed commands can **read** most of the disk that is not denied: other
   projects, other Attempts' worktrees, `~/.claude`. Put secrets in
   [`denyRead`](#paths-of-your-own-denyread).
-- Without `allowLocalSockets`, a sandboxed Codex command can read the Host home.
+- On Linux, without `allowLocalSockets`, a sandboxed Codex command can read the Host home.
 - The [objects and the files of Git LFS in the git directory](#the-git-directory-of-the-repository) stay writable for commands, and for
   those of Claude Code on macOS [more of it](#the-sandbox-on-macos).
 - A Codex Worker is still offered a personal skill from `.agents/skills` of the home
@@ -909,7 +918,7 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | --- | --- | --- |
 | `command` | `codex` | The CLI. |
 | `timeoutMinutes` | `60` | The backstop for one Attempt, told in the prompt as for Claude Code. |
-| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
+| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go: [a directory of your own](#the-root). |
 | `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write` without network access, which also refuses every socket; on macOS [a permission profile](#the-sandbox-on-macos). |
 | `denyRead` | `[]` | Absolute paths its commands may not read, besides the Host home and the login. Needs the sandbox, and off macOS `allowLocalSockets`: [Paths of your own](#paths-of-your-own-denyread). |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
@@ -1075,10 +1084,25 @@ looks through the root:
 
 1. **Keep.** The worktree of a change step is captured as one commit on the base and kept
    under `refs/system/attempts/<attempt>`; a cancelled Attempt's change is kept there
-   too. A Host that stops before it has recorded the change finds it there at the next
-   start. A text step keeps nothing, and an unchanged worktree gives no change.
+   too. A whole worktree is captured even when the ref already names a change, which the new
+   capture then replaces; the kept change is the answer only when the worktree is gone or no
+   longer whole. So when a Host stops after it kept the change and before it recorded it, the
+   next start answers with the kept change if the removal had begun, and captures the worktree
+   again if it is still whole. When that capture fails, the Attempt is given nothing, while the
+   ref still names the change. A text step keeps nothing, and an unchanged worktree gives no
+   change.
 2. **Remove.** The worktree, its registration in the repository and the Attempt's directory.
-   This happens also when nothing could be kept.
+   This happens also when nothing could be kept. Nothing is removed through a link: git is
+   asked to remove the worktree only when it is known that neither it nor the Attempt's directory
+   is a link, and a link goes as a link.
+
+A command can have closed the Attempt's directory (taken its owner's access to it). Settling
+opens it before it looks at the worktree, and the removal does so before it asks what is a link.
+
+An Attempt can get the ID of an earlier one, after a restore or when the store no longer
+holds the Work. When an Attempt with a repository starts, `runAttempt` therefore moves what is kept under
+its ID to `refs/system/earlier/<attempt>`, where settling does not look. That ref keeps the
+last change moved there. Nothing removes the refs under `refs/system/earlier`.
 
 Each of the two has 30 seconds (`LOST_LIMIT_MS`), because the Attempt holds its Slot
 meanwhile: a capture reads what the Worker changed, which takes seconds even in a large

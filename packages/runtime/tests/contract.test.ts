@@ -1,6 +1,6 @@
 /** The Claude Code and Codex Workers under the cases every Worker passes, on the stand-in CLIs. */
 import { randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
@@ -99,11 +99,12 @@ test('a Worker whose root cannot be made gives a failed result with a reason, no
   }
 })
 
-test('a root that is a symbolic link gives the Attempt its real path', async t => {
+test('a root that is a symbolic link to one of mode 755 gives the Attempt its real path', async t => {
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   for (const [row, { workers, config }] of Object.entries(rows)) await t.test(row, async t => {
     const dir = scratch(t)
     mkdirSync(join(dir, 'real'))
+    chmodSync(join(dir, 'real'), 0o755)
     symlinkSync(join(dir, 'real'), join(dir, 'link'))
     const out = join(dir, 'seen.json')
     const [worker] = workers(await config(t, 'succeeds', join(dir, 'link')), { subprocess })
@@ -113,6 +114,33 @@ test('a root that is a symbolic link gives the Attempt its real path', async t =
     const files = (JSON.parse(readFileSync(out, 'utf8')).argv as string[]).filter(arg => arg.startsWith(`${dir}/`))
     assert.ok(files.length > 0 && files.every(file => file.startsWith(join(dir, 'real', 'a-1/'))), files.join())
   })
+})
+
+test("a root that others may write, or that is another user's, fails the Attempt with the path and what to run, and nothing is written or removed there", async t => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  for (const [row, { workers, config }] of Object.entries(rows)) {
+    const run = async (t: TestContext, root: string) => {
+      const [worker] = workers(await config(t, 'succeeds', root), { subprocess })
+      const result = await worker!.run(await makeRequest(makeRepo(t), { attempt: 'a-1', instructions: 'Change the README.\nFAKE {"mode":"edit"}' }))
+      assert.equal(result.status, 'failed')
+      return result.reason!
+    }
+    for (const mode of [0o775, 0o757]) await t.test(`${row} ${mode.toString(8)}`, async t => {
+      const dir = scratch(t)
+      const real = join(dir, "it's open")
+      // What is there under the name of the Attempt is not System's.
+      mkdirSync(join(real, 'a-1'), { recursive: true })
+      chmodSync(real, mode)
+      symlinkSync(real, join(dir, 'link'))
+      const reason = await run(t, join(dir, 'link'))
+      assert.ok(reason.includes(`the attempt root ${real} `) && reason.includes(`chmod go-w '${dir}/it'\\''s open'`), reason)
+      assert.deepEqual(readdirSync(real, { recursive: true }), ['a-1'])
+    })
+    // A test cannot make a directory of another user; this one is root's, closed to writing.
+    await t.test(`${row} of another user`, { skip: process.getuid?.() === 0 && 'root owns it' }, async t => {
+      assert.match(await run(t, '/usr'), /the attempt root \/usr belongs to another user: .*mkdir -m 700/)
+    })
+  }
 })
 
 /** A row refuses `sandbox: true` on macOS. */

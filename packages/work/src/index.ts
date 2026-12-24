@@ -39,6 +39,9 @@ export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Reg
 export const name = 'work'
 export const inject = ['storageDomain', 'artifacts']
 
+/** Some 24 days: with the 20 s that the Check runner adds to the limit, still under the longest timer. */
+const MAX_CHECK_SECONDS = 2_147_463
+
 const configSchema = z
   .object({
     slots: z.number().int().min(1).default(1),
@@ -52,7 +55,8 @@ const configSchema = z
             /** The Project's name: the directory of its Memory under `projects/` in the Host home. Without one, the last segment of `path`. */
             name: projectNameSchema.optional(),
             pullRequest: pullRequestDestination.optional(),
-            check: checkSchema.extend({ timeoutSeconds: checkSchema.shape.timeoutSeconds.default(600) }),
+            // A timer of Node lasts 2^31-1 ms, and ends at once when it is asked for more. Not in `checkSchema`: a stored record stays readable.
+            check: checkSchema.extend({ timeoutSeconds: checkSchema.shape.timeoutSeconds.max(MAX_CHECK_SECONDS).default(600) }),
           })
           .strict(),
       )
@@ -1538,7 +1542,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const works = await Promise.all(page.map(async (work) => {
         const { view } = work
         const title = await titleOf(work)
-        return { id: view.id, status: view.status, ...(title === undefined ? {} : { title }), workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.repository === undefined ? {} : { repository: view.repository }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }
+        return { id: view.id, status: view.status, ...(title === undefined ? {} : { title }), workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.repository === undefined ? {} : { repository: view.repository }), ...(view.reviews === undefined ? {} : { reviews: { number: view.reviews.number, url: view.reviews.url } }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }
       }))
       return { works, ...(from + limit < all.length ? { next: page.at(-1)!.view.id } : {}) }
     },

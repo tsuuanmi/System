@@ -6,6 +6,7 @@ import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { text } from 'node:stream/consumers'
 import { test } from 'node:test'
 import { settleAttempt } from '../src/processes.ts'
 
@@ -42,6 +43,18 @@ test('settling ends marked processes with TERM then KILL, leaves an unmarked pro
   assert.equal(unreadable.exitCode, null, 'and is left alone')
   assert.equal(unreadable.signalCode, null)
   assert.equal(await settleAttempt('w-none.implement.1'), true, 'an Attempt without a process is confirmed beside it')
+})
+
+test('a process that settles its own Attempt ends the others of it and goes on', { timeout: 120_000 }, async () => {
+  const mark = `test-${process.pid}-own`
+  const code = `
+    import { spawn } from 'node:child_process'
+    import { once } from 'node:events'
+    import { settleAttempt } from ${JSON.stringify(new URL('../src/processes.ts', import.meta.url).href)}
+    const other = once(spawn('sleep', ['60']), 'exit')
+    console.log(await settleAttempt(${JSON.stringify(mark)}), (await other)[1])`
+  const own = spawn(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, SYSTEM_ATTEMPT: mark }, stdio: ['ignore', 'pipe', 'inherit'] })
+  assert.equal(await text(own.stdout), 'true SIGTERM\n')
 })
 
 test('however long a scan takes, settling sends TERM, then KILL, and looks again before it answers, and it always answers', { timeout: 300_000, skip: process.platform === 'darwin' && 'the scan it slows down is of /proc, on Linux' }, async t => {

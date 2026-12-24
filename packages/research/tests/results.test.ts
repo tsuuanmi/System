@@ -185,6 +185,7 @@ test('research.show gives each field of a result, and each passage with its sour
   assert.deepEqual(readResult('Yes.\n\n### Findings of one report\n\n- No proposal.\n\n## Findings on the queue\n\n- Do A.\n\n### Findings\n\n- Do B.', false).findings, ['Do A.', 'Do B.'], 'also when a deeper one stands above it')
   assert.deepEqual(readResult('# Findings\n\n- Do A.\n\n## Findings\n\n- Do B.', false).findings, ['Do A.', 'Do B.'])
   for (const title of ['# Findings on the queue', '# Findings: which number first?']) assert.deepEqual(readResult(`${title}\n\nYes.\n\n## Findings\n\n- Do A.`, false).findings, ['Do A.'], 'the title is no section')
+  assert.deepEqual(readResult('Yes.\n\n## Findings from the reports\n\n- No proposal.\n\n## Findings\n\n- Do A.\n\n## Findings left out\n\n- No proposal.', false).findings, ['Do A.'], 'of one level, the heading with no further words is the section')
   assert.deepEqual(readResult('# Findings of the day\n\n- Do A.\n\n## Findings left out\n\n- Do B.', false).findings, ['Do A.', 'Do B.'], 'unless no other heading says it')
   assert.equal(readResult('Yes:\n\n```\n# a comment\nEvidence: found\n```\n\nSo it is.\n\n## Why', false).conclusion, 'Yes:\n\n```\n# a comment\nEvidence: found\n```\n\nSo it is.', 'nor does a fence end the conclusion')
   await assert.rejects(showResearch(works, artifacts, store, 'w-3'), /refused|not research/)

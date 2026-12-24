@@ -44,7 +44,19 @@ heading as it is in the [template](#templates), also when nothing is asked, and 
 what matters most first. Without it `status` says that the notes do not tell.
 
 Whoever asks the operator writes the line under that heading, in the turn of the
-question. Whoever receives the answer records it
+question, as one item of a list:
+
+```markdown
+- 2026-12-24 07:30 UTC: <question?> Recommend: <answer>.
+```
+
+The time is when it was asked, in UTC. The question ends with `?` and is worded so
+that the operator can answer it without the notes; `Recommend:` and the answer may
+be left out. Further detail goes below, after an empty line and indented. The
+[dashboard](../../packages/ui/README.md#what-it-shows) shows such an item as a
+question, and an item in another form by its first sentence.
+
+Whoever receives the answer records it
 [where it belongs](work-and-clients.md#record-an-operators-answer) and removes the
 line, in the same turn; an answer that belongs in `HANDOFF.md` goes under
 `## Answered`. When the last line goes, write "- Nothing." there.
@@ -69,7 +81,8 @@ The rules for all the notes:
 ## The list of the work
 
 `TODO.yml` says what the work is, and [`status`](../../packages/api/README.md#the-status)
-says how each item stands: its state follows from its Works and pull requests, so
+and [`todo.list`](../../packages/api/README.md#the-whole-work-list), which gives the whole
+list of a Project with what is behind each item, say how each item stands: its state follows from its Works and pull requests, so
 nobody writes one. The Host reads the file at each call, keeps no copy, and writes
 it only when a Coordinator [asks for a change](#change-the-list).
 
@@ -102,8 +115,8 @@ same change.
 | State | When |
 | --- | --- |
 | done | None of its Works runs and none of its pull requests is open, and `done` is set. Or, without `more`, none of its Works runs, it has pull requests, all are merged, and its last Work did not fail or stay unpublished after the last merge. |
-| waiting | `waiting` is set. |
-| in progress | One of its Works runs, one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
+| waiting | `waiting` is set and none of its Works runs. An open pull request does not end it, since it may wait for the operator. |
+| in progress | One of its Works runs, also when `waiting` is set: `because` then ends with what the list says it waits for, and the parts before it are cut to [keep room for it](../../packages/api/README.md#the-status). Or one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
 | to do | Everything else. |
 
 `status` names the last Work when it failed or its result was not published, except
@@ -209,7 +222,7 @@ Repository: <its `origin` URL without any login, else the first path of `git wor
 - <branch or pull request at its head commit, or Work ID>: <what it waits for>
 
 ## Asked of the operator
-- <date, time, zone>: <the question>
+- <YYYY-MM-DD HH:MM> UTC: <question?> Recommend: <answer>.
 
 ## Answered
 - <date, time, zone>: <the question> - <their words>

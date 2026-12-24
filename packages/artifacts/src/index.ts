@@ -142,20 +142,33 @@ export async function apply(ctx: Context): Promise<void> {
   let removing: Promise<unknown> = Promise.resolve()
   let waiting = 0
 
+  /**
+   * The last put asked for of each ID. The storage shows a write only once it is done, so a put looks for its record
+   * after the puts of the same ID before it; one that failed holds up none.
+   */
+  const turns = new Map<string, Promise<unknown>>()
+  const inTurn = <T>(id: string, run: () => Promise<T>): Promise<T> => {
+    const turn = (turns.get(id) ?? Promise.resolve()).then(run, run)
+    turns.set(id, turn)
+    return turn.finally(() => { if (turns.get(id) === turn) turns.delete(id) })
+  }
+
   const store = async ({ kind, text, work, attempt }: PutText): Promise<ArtifactRecord> => {
     const saved = await attachments.saveFile({ data: Buffer.from(text, 'utf8'), name: BLOB_NAME })
     const content = saved.attachmentId as string
     const id = hashDomain(ID_DOMAIN, { kind, content })
     const at = new Date().toISOString()
     const seen = { ...(work === undefined ? {} : { work }), ...(attempt === undefined ? {} : { attempt }), at }
-    if (removed.get(id)) await removed.delete(id)
-    if (!table.get(id)) {
-      await table.put(id, { id, kind, content, bytes: saved.bytes, occurrences: [seen], createdAt: at })
-      return table.get(id)!
-    }
-    return table.update(id, (current) =>
-      current.occurrences.some((known) => known.work === work && known.attempt === attempt) ? current : { ...current, occurrences: [...current.occurrences, seen] },
-    )
+    return inTurn(id, async () => {
+      if (removed.get(id)) await removed.delete(id)
+      if (!table.get(id)) {
+        await table.put(id, { id, kind, content, bytes: saved.bytes, occurrences: [seen], createdAt: at })
+        return table.get(id)!
+      }
+      return table.update(id, (current) =>
+        current.occurrences.some((known) => known.work === work && known.attempt === attempt) ? current : { ...current, occurrences: [...current.occurrences, seen] },
+      )
+    })
   }
 
   const take = async (chosen: Parameters<Artifacts['remove']>[0]): ReturnType<Artifacts['remove']> => {

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -18,6 +19,7 @@ function handlers(seen: unknown[]): Handlers {
   return {
     status: () => { throw new ApiError('refused', 'not asked here') },
     'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
+    'todo.list': () => { throw new ApiError('refused', 'not asked here') },
     'todo.add': () => { throw new ApiError('refused', 'not asked here') },
     'todo.change': () => { throw new ApiError('refused', 'not asked here') },
     'work.submit': (params) => {
@@ -148,18 +150,24 @@ test('what the command line cannot send exits 2, names what is valid, and never 
     ['title: t\ngoal: The report of\n  PR #252 is wrong\n', 'goal', 3],
     // The next line does not parse; the cut is what the writer has to repair.
     ['title: t\ngoal: The report of PR #252\n  is wrong\ncontext: c\n', 'goal', 2],
-    ['title: t\ngoal: #252 is wrong\n', 'goal', 2],
     ['constraints:\n  - one\n  - keep PR #252\n', 'constraints[1]', 3],
     ['constraints: [one, # the first\n  two]\n', 'constraints[0]', 1],
     ['acceptance:\n  - id: a\n    requirement: As in\t#252\n', 'acceptance[0].requirement', 3],
   ]
-  await Promise.all(cuts.map(async ([text, field, line], index) => {
+  // Quoted, these would become a text, so the advice is to move the comment.
+  const moved: typeof cuts = [
+    ['title: t\ngoal: #252 is wrong\n', 'goal', 2],
+    ['title: t\nknown: !!str # none yet\n', 'known', 2],
+    ['title: t\nknown: 5 # five\n', 'known', 2],
+    ['title: t\nknown: true # yes\n', 'known', 2],
+  ]
+  await Promise.all([...cuts, ...moved].map(async ([text, field, line], index) => {
     const file = join(home, `cut-${index}.yml`)
     writeFileSync(file, text)
     // The first goes through standard input, the others through a file.
     const cut = await system(home, ['work.submit', '--task', index === 0 ? '-' : file], text)
     assert.deepEqual([cut.status, cut.stdout], [2, ''], text)
-    assert.ok(cut.stderr.includes(`: ${field} on line ${line} `) && /Quote.*\|/.test(cut.stderr), cut.stderr)
+    assert.ok(cut.stderr.includes(`: ${field} on line ${line} `) && (index < cuts.length ? /Quote the value.*\|/ : /Move the comment to a line of its own/).test(cut.stderr), cut.stderr)
   }))
   for (const [args, named] of [
     [['todo.change', '--project', 'p', '--id', 'x', '--pulls', '12', '--pulls', '15'], '--pulls'],
@@ -190,15 +198,34 @@ test('with no Host running it exits 3 and says not connected', async (t) => {
   assert.match(outcome.stderr, /^not connected/)
 })
 
-/** `system work wait` in this process, with `answer` as the Host: a late answer takes 30 s on a real socket. */
+test('a wait ends near its limit when the Host takes the connection and never answers', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-cli-'))
+  const silent = createServer((socket) => void socket.resume())
+  await new Promise<void>((resolve) => silent.listen(socketPath(home), resolve))
+  t.after(() => {
+    silent.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+  const started = performance.now()
+  const outcome = await system(home, ['work', 'wait', '--work', 'work:1', '--limit', '1'])
+  const seconds = (performance.now() - started) / 1000
+  assert.deepEqual([outcome.status, outcome.stdout], [1, ''])
+  assert.match(outcome.stderr, /^not_answering: the Host did not answer work\.wait within [23](\.\d+)? s;/)
+  // The start of the process is in it, and the machine may be busy.
+  assert.ok(seconds < 15, `ended after ${seconds} s`)
+})
+
+/** `system work wait` in this process, with `answer` as the Host: a late answer takes up to 30 s on a real socket. */
 async function waiting(limit: string, answer: (call: number) => string | ApiError) {
   const limits: number[] = []
+  const timeouts: (number | undefined)[] = []
   let stdout = ''
   let stderr = ''
   const started = performance.now()
   const status = await run(['work', 'wait', '--work', 'work:1', '--limit', limit], {
-    async call(_name, params) {
+    async call(_name, params, timeoutMs) {
       limits.push((params as { limit: number }).limit)
+      timeouts.push(timeoutMs)
       await new Promise((resolve) => setTimeout(resolve, 50))
       const next = answer(limits.length)
       if (next instanceof ApiError) throw next
@@ -208,7 +235,7 @@ async function waiting(limit: string, answer: (call: number) => string | ApiErro
     stderr: (text) => (stderr += text),
     readStdin: async () => '',
   })
-  return { status, stdout, stderr, limits, seconds: (performance.now() - started) / 1000 }
+  return { status, stdout, stderr, limits, timeouts, seconds: (performance.now() - started) / 1000 }
 }
 
 const late = new ApiError('not_answering', 'the Host did not answer')
@@ -217,12 +244,16 @@ test('a wait asks again after a late answer, each time for what is left of its l
   const done = await waiting('3600', (call) => (call === 4 ? 'succeeded' : call === 2 ? 'running' : late))
   assert.deepEqual([done.status, done.stderr, JSON.parse(done.stdout || 'null')], [0, '', { id: 'work:1', status: 'succeeded' }])
   assert.equal(done.limits.length, 4)
+  assert.deepEqual(done.timeouts, Array(4).fill(30_000), 'no call waits longer than any other call of a client')
   // Each call took 50 ms, so what is left shrinks from call to call.
   for (let call = 1; call < done.limits.length; call++) assert.ok(done.limits[call]! < done.limits[call - 1]! - 0.04, done.limits.join(' '))
 
   const silent = await waiting('1', () => late)
   assert.deepEqual([silent.status, silent.stdout, silent.stderr], [1, '', 'not_answering: the Host did not answer\n'])
   assert.ok(silent.limits.length > 1 && silent.seconds >= 1, `${silent.limits.length} calls in ${silent.seconds} s`)
+
+  // The Host answers `running` when the limit it was given passes, so each call has a margin after that.
+  silent.timeouts.forEach((timeout, call) => assert.ok(Math.abs(timeout! - silent.limits[call]! * 1000 - 2000) <= 1, `${timeout} ms for ${silent.limits[call]} s`))
 
   const answeredOnce = await waiting('1', (call) => (call === 1 ? 'running' : late))
   assert.deepEqual([answeredOnce.status, JSON.parse(answeredOnce.stdout || 'null')], [5, { id: 'work:1', status: 'running' }])

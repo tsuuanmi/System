@@ -12,6 +12,7 @@
  * base64 config, never its contents.
  */
 import { createHash, randomUUID } from 'node:crypto'
+import { outOfQuota, signedOut, type WebsiteError } from '../../errors.ts'
 
 /** The opaque preimage for the proof-of-work. The two mutated slots are index 3 and 9. */
 export function proofConfig(userAgent: string): (string | number)[] {
@@ -24,36 +25,26 @@ export function proofConfig(userAgent: string): (string | number)[] {
 
 /**
  * Search for a base64(JSON config) whose SHA3-512, prefixed by the seed, has a hex
- * prefix at most `difficulty`. Returns the base64 string, or undefined if the bound
- * is reached. The hex-prefix comparison is the form a live turn accepted on
- * 2026-12-20 (see the package README). `maxTries` bounds the work.
+ * prefix at most `difficulty`. Returns the base64 string, or throws after 500,000 tries.
+ * The hex-prefix comparison is the form a live turn accepted on 2026-12-20 (see the
+ * package README).
  */
-export function solveProof(seed: string, difficulty: string, config: (string | number)[], maxTries = 500_000): string | undefined {
-  for (let i = 0; i < maxTries; i++) {
+function solveProof(seed: string, difficulty: string, config: (string | number)[]): string {
+  for (let i = 0; i < 500_000; i++) {
     config[3] = i
     config[9] = i >> 1
     const encoded = Buffer.from(JSON.stringify(config)).toString('base64')
     const hash = createHash('sha3-512').update(seed + encoded).digest('hex')
     if (hash.slice(0, difficulty.length) <= difficulty) return encoded
   }
-  return undefined
+  throw new Error('could not compute the proof-of-work within the bound')
 }
-
-export class ProofError extends Error {}
 
 /** The token sent with the chat-requirements request, as the web client sends it. */
-export function requirementsToken(config: (string | number)[]): string {
-  const answer = solveProof(String(Math.random()), '0fffff', config)
-  if (answer === undefined) throw new ProofError('could not compute the requirements proof-of-work within the bound')
-  return 'gAAAAAC' + answer
-}
+export const requirementsToken = (config: (string | number)[]): string => 'gAAAAAC' + solveProof(String(Math.random()), '0fffff', config)
 
 /** The proof-of-work answer token for a turn's seed and difficulty. */
-export function answerToken(seed: string, difficulty: string, config: (string | number)[]): string {
-  const answer = solveProof(seed, difficulty, config)
-  if (answer === undefined) throw new ProofError('could not compute the turn proof-of-work within the bound')
-  return 'gAAAAAB' + answer
-}
+export const answerToken = (seed: string, difficulty: string, config: (string | number)[]): string => 'gAAAAAB' + solveProof(seed, difficulty, config)
 
 export interface ChatAnswer {
   text: string
@@ -179,10 +170,13 @@ function fold(frame: unknown, answer: ChatAnswer): void {
   }
 }
 
-/** A streaming parser for the `text/event-stream` turn response. */
+/** Splits the `text/event-stream` turn response into frames, whatever chunks it arrives in, and folds each into the answer. */
 export class ChatGPTStream {
   private buffer = ''
   done = false
+  private readonly answer: ChatAnswer
+  constructor(answer: ChatAnswer) { this.answer = answer }
+
   push(chunk: string): void {
     this.buffer += chunk
     let index: number
@@ -192,29 +186,18 @@ export class ChatGPTStream {
       this.event(block)
     }
   }
-  end(answer: ChatAnswer): void {
+  end(): void {
     if (this.buffer.trim()) this.event(this.buffer)
     this.buffer = ''
-    for (const frame of this.frames) fold(frame, answer)
   }
-  private frames: unknown[] = []
   private event(block: string): void {
     const data = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('')
     if (!data) return
     if (data === '[DONE]') { this.done = true; return }
-    try { this.frames.push(JSON.parse(data)) } catch { /* a keep-alive or comment line */ }
+    let frame: unknown
+    try { frame = JSON.parse(data) } catch { return /* a keep-alive or comment line */ }
+    fold(frame, this.answer)
   }
-  fold(answer: ChatAnswer): void {
-    for (const frame of this.frames) fold(frame, answer)
-    this.frames = []
-  }
-}
-
-/** Which HTTP status means the Account cannot be used, and how. */
-export function unavailableForChatStatus(status: number): 'signed-out' | 'quota' | undefined {
-  if (status === 401 || status === 403) return 'signed-out'
-  if (status === 429) return 'quota'
-  return undefined
 }
 
 /**
@@ -223,10 +206,10 @@ export function unavailableForChatStatus(status: number): 'signed-out' | 'quota'
  */
 const LIMIT = /usage[\s_-]?(?:limit|cap|quota|exceeded)|rate[\s_-]?limit|too[\s_-]many|quota|limit[\s_-](?:reached|exceeded)|exceeded [^.]{0,80}limit|(?:reached|hit) (?:your|our) (?:\w+ ){0,3}limit/
 
-/** Whether a stream or body error names a usage limit or a sign-in fault. */
-export function unavailableForChatError(message: string): 'signed-out' | 'quota' | undefined {
+/** What a stream or body error says of the Account, if anything: a usage limit or a sign-in fault. */
+export function accountError(message: string): WebsiteError | undefined {
   const lower = message.toLowerCase()
-  if (LIMIT.test(lower)) return 'quota'
-  if (/token_expired|token_invalidated|unauthorized|not signed|deactivated|forbidden/.test(lower)) return 'signed-out'
+  if (LIMIT.test(lower)) return outOfQuota()
+  if (/token_expired|token_invalidated|unauthorized|not signed|deactivated|forbidden/.test(lower)) return signedOut()
   return undefined
 }

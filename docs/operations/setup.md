@@ -173,7 +173,7 @@ to that home before starting.
    | `check` | Yes | The repository's one Check. |
    | `check.name` | Yes | Nonempty name recorded with the Check Verdict. |
    | `check.run` | Yes | Nonempty shell command run on the exact candidate. Choose the repository's own Check; the example is System's. |
-   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out; default 600. |
+   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out, at most 2147463 (some 24 days); default 600. The `work` row refuses a longer one and names the field. |
 
    Publishing needs the Host's environment to let `git` fetch and push branches,
    and a signed-in `gh` on its `PATH` to list, view and create draft pull requests
@@ -274,12 +274,12 @@ and [Add an Account](#add-an-account).
      }
      trap clean EXIT
      trap 'exit 130' HUP INT TERM
-     GIT_LFS_SKIP_SMUDGE=1 git -C "$repo" -c core.hooksPath=/dev/null worktree add --detach --quiet "$scratch/work" "$ref" || exit 125
+     GIT_NO_REPLACE_OBJECTS=1 GIT_LFS_SKIP_SMUDGE=1 git -C "$repo" -c core.hooksPath=/dev/null worktree add --detach --quiet "$scratch/work" "$ref" || exit 125
 
      status=0
      cd "$scratch/work" || exit 125
      # `timeout` leads a process group: what the Check leaves in it is killed.
-     timeout -s INT -k 10 "$limit" env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME="$name" \
+     timeout -s INT -k 10 "$limit" env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME="$name" GIT_NO_REPLACE_OBJECTS=1 \
        /bin/sh -c "$run" </dev/null & group=$!
      wait "$group" || status=$?
      kill -s KILL -- "-$group" 2>/dev/null
@@ -428,6 +428,18 @@ is read only below its anchor, so keep the `checks` row above them.
    says. Without the directory every Attempt fails and names `commandHome`; a boot does
    not look for it. [On macOS](#the-sandbox-on-macos) the rows are others.
 
+   Make the `root` of both rows too, a directory of your own:
+
+   ```sh
+   mkdir -m 700 ~/.sw
+   printf %s "$(realpath ~/.sw)" | wc -c    # its length in bytes
+   ```
+
+   Claude Code [needs a short one](../../packages/runtime/README.md#temporary-directories): at most
+   26 bytes less one for each digit of your user ID (`id -u`), so 22 for an ID of four digits. When
+   your home is too long for that, make one elsewhere:
+   `sudo install -d -m 700 -o "$USER" /srv/sw`.
+
 2. **The rows.** These settings carry this repository's own Works and Check, although
    [the whole suite does not pass in the Codex sandbox](../../packages/runtime/README.md#work-on-this-repository-in-the-sandbox). A patch's
    `config` replaces the whole row config, so keep the `accounts` and the other fields
@@ -441,7 +453,7 @@ is read only below its anchor, so keep the `checks` row above them.
    - id: claude-code
      config:
        sandbox: *sandbox
-       root: /tmp/sw
+       root: /home/me/.sw
        allowLocalSockets: true
        allowNestedNamespaces: true
        allowWrite: [/var/tmp]
@@ -450,19 +462,21 @@ is read only below its anchor, so keep the `checks` row above them.
    - id: codex
      config:
        sandbox: *sandbox
-       root: /var/tmp/sw
+       root: /home/me/.sw
        allowLocalSockets: true
        allowWrite: [/var/tmp, /tmp/pnpm-store-operation-locks-<uid>]
        commandHome: /home/me/system-worker
    ```
 
-   Put your user ID (`id -u`) for `<uid>`: pnpm keeps its lock in that directory. Make it
-   when it is not there, as after `/tmp` was emptied: the row does not.
+   Put your user ID (`id -u`) for `<uid>`: pnpm keeps its lock in that directory, and makes it
+   with mode 700. When it is not there, as after `/tmp` was emptied, run an install outside the
+   sandbox, in a checkout: `env -u XDG_RUNTIME_DIR corepack pnpm install --frozen-lockfile`.
    `readable` is for a `git` installed in the home; leave it out for one in `/usr`.
-   The `root` of `claude-code` [must be short](../../packages/runtime/README.md#temporary-directories).
-   That of `codex` is outside `/tmp`, which is hidden from its commands: a store under
-   a root there cannot sync its parent directory. `allowWrite` opens `/var/tmp` to both
-   CLIs, so a command of either can write the directories of Codex Attempts there.
+   Keep the `root` of `codex` out of `/tmp`, which is hidden from its commands: a store under
+   a root there cannot sync its parent directory. Keep both out of the paths of `allowWrite`, which
+   a command of any Attempt can write. A command can read the directories of other Attempts under
+   a root in your home, as it can most of the disk. These rows with this `root` have not been run
+   with the real CLIs.
    The fields are in the tables of the
    [`claude-code`](../../packages/runtime/README.md#the-row),
    [`codex`](../../packages/runtime/README.md#the-codex-row) and
@@ -496,14 +510,16 @@ What stays reachable is in the known limits of the
 
 ### The sandbox on macOS
 
-The Checks refuse the sandbox on macOS, so the three rows do not share one line: leave
-`checks` without it and write `sandbox: true` in the other two.
+The fields of the rows differ there. The `checks` row takes `sandbox: true` too, for a Check that itself makes
+no sandbox and no launchd job: this repository's own does, so leave the row without it here. What the
+containment of a Check refuses there, and what was tried on a Mac, is in
+[its README](../../packages/verification/README.md#the-containment-on-macos).
 
 ```yaml
 - id: claude-code
   config:
     sandbox: true
-    root: /tmp/sw
+    root: /Users/me/.sw
     allowedDomains: [registry.npmjs.org]
     commandHome: /Users/me/system-worker
     accounts:
@@ -517,12 +533,13 @@ The Checks refuse the sandbox on macOS, so the three rows do not share one line:
 
 `allowLocalSockets`, `allowNestedNamespaces` and an Account's `tokenRef` are refused there
 and named. Every Claude Code Account needs [a login of its own kind](#a-claude-code-account-for-the-sandbox-on-macos)
-first; a Codex Account stays as it is.
+first; a Codex Account stays as it is. A Claude Code row without Accounts is `signed-out` there unless your own login is in
+`~/.claude/.credentials.json`.
 
 - **Hidden from a Worker's command**: the Host home, the login directory of every Account
-  of both rows and `denyRead`, and from Codex `/tmp` too.
+  of both rows, your own `~/.claude/.credentials.json` and `~/.codex/auth.json`, and `denyRead`, and from Codex `/tmp` too.
 - **Not hidden**: every process of the machine and its environment, most of the disk, and
-  perhaps the Keychain. A Check, and a row with the sandbox off, run without this
+  perhaps the Keychain. A Check or a row with the sandbox off runs without this
   confinement, and a token in the environment of such a CLI can be read. So turn it on in
   both rows, and keep tokens out of the environment of your other programs.
 - **Not yet run on a Mac with a real login**: [what was tried](../../packages/runtime/README.md#the-sandbox-on-macos).
@@ -597,7 +614,7 @@ command, so an Account has no `tokenRef`. In place of steps 1 to 3 above:
    ([authentication](https://code.claude.com/docs/en/authentication)):
 
    ```sh
-   mkdir -p -m 700 ~/.system/accounts/claude-code/2
+   mkdir -p -m 700 ~/.system ~/.system/accounts/claude-code/2
    CLAUDE_CONFIG_DIR=~/.system/accounts/claude-code/2 claude auth login
    ls -l ~/.system/accounts/claude-code/2/.credentials.json
    ```
@@ -621,7 +638,7 @@ uses your own `~/.codex`.
    example through `ssh -t <host>`:
 
    ```sh
-   mkdir -p -m 700 ~/.system/accounts/codex/1
+   mkdir -p -m 700 ~/.system ~/.system/accounts/codex/1
    CODEX_HOME=~/.system/accounts/codex/1 codex login --device-auth
    ```
 
@@ -789,7 +806,7 @@ A Project's Memory is one file in the Host home, under the name chosen in
 [Add a Project](#add-a-project) (`System` in this example):
 
 ```sh
-mkdir -p ~/.system/projects/System
+mkdir -p -m 700 ~/.system ~/.system/projects/System
 $EDITOR ~/.system/projects/System/memory.md
 ```
 
@@ -912,6 +929,24 @@ Account, which must be one [with no connected apps](#a-muse-account):
 The edit applies without a restart; `worker list` shows the capability. A `sort` Task given to a website Account goes to
 that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 
+## On a machine that others use
+
+First, as the user the Host is for:
+
+```sh
+chmod go-w ~
+umask 077    # in your shell profile too
+mkdir -p -m 700 ~/.system
+```
+
+- **Roots and caches.** Give each [`root`](#turn-the-sandbox-on-or-off), the `commandHome` and a
+  [cache of the Check](../../packages/verification/README.md#what-a-repositorys-check-needs-from-the-operator) a directory of your own with mode 700.
+- **Command lines.** Every account can read them, so put no secret in the command of a Check.
+- **The dashboard.** Serve it [over its socket](../../packages/ui/README.md#over-a-socket).
+- **Exit 3 without a Host of your own.** Another account may hold the
+  [lock](../../packages/host/README.md#locks). `ss -xlp | grep @system-host:` shows it, and names the
+  process only when it is yours.
+
 ## Install with one command
 
 ```sh
@@ -992,9 +1027,11 @@ The block stops at the first command that fails:
   unit=~/.config/systemd/user/system-host.service
   pnpm --silent host update
   mkdir -p ~/.local/bin ~/.config/systemd/user
+  chmod go-w ~/.config/systemd/user
   ln -sf "$system" ~/.local/bin/system
   "$system" unit > "$unit.new"
   mv "$unit.new" "$unit"
+  chmod go-w "$unit"
   systemctl --user daemon-reload
   systemctl --user enable --now system-host    # `restart` when a unit of that name already runs
   loginctl enable-linger "$USER"    # when refused, the Host runs already: run this line with `sudo`, then step 4
@@ -1011,7 +1048,7 @@ What to know about the unit:
 | A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on a scratch home, not for the Host that carries Works. |
 | Moving or changing | Write the unit again after changing Node or `PATH`, then run `daemon-reload` and restart. |
 | Stop | A stop or restart sends SIGTERM to the Host alone (`KillMode=mixed`), which cancels its Attempts, keeps their changes and records them. systemd kills what is left of the service when the Host has ended or after 30 s. |
-| A unit without `KillMode=mixed` | No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the line only when it is written again. After `system update`, in a shell as in step 3 and with no Work running: `system unit > ~/.config/systemd/user/system-host.service`, `systemctl --user daemon-reload`, `systemctl --user restart system-host`. |
+| A unit without `KillMode=mixed` | No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the line only when it is written again. After `system update`, in a shell as in step 3 and with no Work running: `system unit > ~/.config/systemd/user/system-host.service`, `chmod go-w ~/.config/systemd/user ~/.config/systemd/user/system-host.service`, `systemctl --user daemon-reload`, `systemctl --user restart system-host`. |
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
 | Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker, or the Check runs again on the same candidate; the Work fails only when no other Worker can take it or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again after a crash, 5 times in 5 minutes at most. It does not after a usage error (exit 2) or when a Host already serves the home (exit 3). |

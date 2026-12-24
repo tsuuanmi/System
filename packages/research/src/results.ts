@@ -179,6 +179,7 @@ const ALONE = new RegExp(`${FINDINGS.source}[^\\p{L}\\p{N}]*$`, 'iu')
 
 /**
  * The lines below the heading `Findings`, the first of the shallowest level, up to the next one of its level or above.
+ * Of one level, a heading with no further words comes before one with more, as a report asks for one that says only that.
  * Headings of its level that are numbered from 1 are proposals of the section. A title (`#`) with more words than
  * that one is no such heading when one without comes below it.
  */
@@ -187,7 +188,8 @@ function sectionOf(lines: string[]): string[] | undefined {
   let heading = -1
   for (const [i, line] of lines.entries()) {
     if (!FINDINGS.test(line) || (i < alone && level(line) === 1 && !ALONE.test(line))) continue
-    if (heading < 0 || level(line) < level(lines[heading]!)) heading = i
+    const best = lines[heading]
+    if (best === undefined || level(line) < level(best) || (level(line) === level(best) && ALONE.test(line) && !ALONE.test(best))) heading = i
   }
   if (heading < 0) return undefined
   const depth = level(lines[heading]!)
