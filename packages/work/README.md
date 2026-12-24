@@ -160,7 +160,7 @@ report no criteria. Records pinned before Task declarations remain readable by
 `work.list` and `work.show`; they need not run. A row of `work.list` names the Work's
 Workflow and, when it has one, its Project, and the title of its Task, read from the
 Task Artifact; for a record pinned before Task declarations that is the first line of
-its text.
+its text. The row of a `review` Work also names the pull request it was admitted to read, from the record alone.
 
 `ctx.work.wait` returns only ID, status and optional reason, listening for the
 controller's existing terminal append rather than polling the store. Its listeners
@@ -637,7 +637,8 @@ sources unchecked and adds no claim that no report sources. It never writes the 
 or a `Source:` line: `quotations` replaces each label by the passage as its report wrote it and its
 address, leaves out what rests on no found passage, a quotation the synthesis wrote itself included, and says so in its place
 ([which lines go](../verification/README.md#citation-workers)), and fails a synthesis that keeps no passage while the
-checks found some, which asks the synthesis [once more](#routing). Synthesis is asked for the [opening](#the-opening-of-a-result) below, and ends with `Findings`.
+checks found some, which asks the synthesis [once more](#routing). The instructions do not tell it that
+two reports citing one page rest on one source. Synthesis is asked for the [opening](#the-opening-of-a-result) below, and ends with `Findings`.
 The last step looks at every page again. A passage that is then absent, or whose page does not open, was found
 earlier in the Work: the block names it, or the address, for the reader, and the Work succeeds. The result is the text with
 that block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)

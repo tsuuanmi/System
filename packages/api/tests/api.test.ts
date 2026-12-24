@@ -1,5 +1,6 @@
 /** The contract and its socket transport, over a real Unix socket in a temporary directory. */
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -360,12 +361,15 @@ test('every operation has a summary and object parameters, so a tool and a comma
   }
 })
 
-test('a disconnected caller and a stop each release the handler in flight, and the stop does not wait out its grace', { timeout: 300_000 }, async t => {
+test('a disconnected caller and a stop each release the handler in flight, and the stop does not wait out its grace; a caller lost in the middle of its answer ends nothing', { timeout: 300_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   let released!: () => void
   let entered!: () => void
-  const served = await serve(socketPath(home), async (_name, _params, signal) => {
+  const served = await serve(socketPath(home), async (name, _params, signal) => {
+    // More than a socket holds, so the Host is still writing when the caller goes.
+    if (name === 'large') return 'x'.repeat(8 * 1024 * 1024)
+    if (name === 'small') return 'answered'
     entered()
     await new Promise<void>(resolve => signal.addEventListener('abort', () => { released(); resolve() }, { once: true }))
     return null
@@ -385,6 +389,14 @@ test('a disconnected caller and a stop each release the handler in flight, and t
   socket.destroy()
   // The disconnect aborts the handler. Nothing else does before the server closes, so without it this waits until the test times out.
   await gone
+
+  const lost = connect(socketPath(home))
+  t.after(() => lost.destroy())
+  lost.write(JSON.stringify({ id: 1, method: 'large' }) + '\n')
+  await once(lost, 'data')
+  lost.destroy()
+  // The lost connection is an error of that socket. Unheard, it would end the process, which here fails the test.
+  assert.equal(await request(socketPath(home), 'small', {}), 'answered')
 
   const held = await waiting()
   // The handler answers in the turn that aborts it, so no timer of the stop can come first, however slow the machine is.

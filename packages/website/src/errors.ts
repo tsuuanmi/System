@@ -25,13 +25,25 @@ export const outOfQuota = (): WebsiteError => new WebsiteError('the Account has 
 export const saysTooLong = (message: string): boolean => /length_exceeds|length_exceeded|input_exceeds|\b(?:text|content|message|input|prompt)\b[^.]{0,30}\b(?:is|was) too long/i.test(message)
 export const tooLong = (): WebsiteError => new WebsiteError('the website says the text is too long', 'too-long')
 
-/** Throws for a response that says the Account cannot be used: 401, 403, a redirect or a Cloudflare challenge, and 429; or that the text is too large, 413. */
+/** What a status says of the Account, if anything: 401, 403 or a redirect that it is signed out, 429 that a limit is used up. */
+const refusedAccount = (status: number): WebsiteError | undefined =>
+  status === 401 || status === 403 || (status >= 300 && status < 400) ? signedOut() : status === 429 ? outOfQuota() : undefined
+
+/** The error for a status that is no success. */
+export const statusFault = (status: number): WebsiteError =>
+  refusedAccount(status) ?? new WebsiteError(`the website returned HTTP ${status}`, serverFault(status))
+
+/** Ends the response, which would otherwise stay open, and throws. */
+export async function refuse(response: Response, error: WebsiteError): Promise<never> {
+  await response.body?.cancel()
+  throw error
+}
+
+/** Throws for a response that says the Account cannot be used, by its status or a Cloudflare challenge, or that the text is too large, 413. */
 export async function guardAccount(response: Response): Promise<void> {
   const { status, headers } = response
-  const refused = status === 429 ? outOfQuota() : status === 413 ? tooLong() : status === 401 || status === 403 || (status >= 300 && status < 400) || headers.get('cf-mitigated') ? signedOut() : undefined
-  if (!refused) return
-  await response.body?.cancel()
-  throw refused
+  const refused = refusedAccount(status) ?? (status === 413 ? tooLong() : headers.get('cf-mitigated') ? signedOut() : undefined)
+  if (refused) await refuse(response, refused)
 }
 
 /** A server fault (HTTP 5xx) or a request timeout (408) says the service is overloaded or down, not that the Task or the Account is wrong. */

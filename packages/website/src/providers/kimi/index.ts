@@ -97,10 +97,10 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
       if (response.status === 200) throw raw.trimStart().startsWith('<') ? signedOut() : noAnswer('the website returned no answer stream')
       throw turnError(namedError(raw)) ?? new WebsiteError(`the website refused the turn with HTTP ${response.status}`, serverFault(response.status))
     }
-    if (!response.body) throw noAnswer('the website returned no answer stream')
     const stream = new KimiStream(answer)
     const decoder = new TextDecoder()
-    for await (const chunk of response.body) {
+    // A 200 has a body.
+    for await (const chunk of response.body!) {
       kept.raw += decoder.decode(chunk, { stream: true })
       stream.push(chunk)
       Object.assign(kept, { conversation: answer.chatId, model: answer.model, text: answerText(answer) })

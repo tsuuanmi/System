@@ -143,7 +143,9 @@ only when all five are in the Check and the [condition](#full-checks-condition) 
 
 Two things stay outside it, because their answer for one commit can change: `docs.py impact`, a CI
 job that reads the pull request's body and base, and the upgrade rehearsal with real Accounts, a
-[step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit).
+[step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit). The
+[tests on macOS](../../.agents/project.md#the-run-on-macos) stay outside it too, because GitHub does not
+always have a macOS runner: they run once a day and before a release, and hold no pull request.
 
 <a id="full-checks-condition"></a>The condition of the full set of Checks is that all three hold:
 

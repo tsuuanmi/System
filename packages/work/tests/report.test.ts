@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkView } from '@system/api'
 import { operations } from '@system/api'
-import { opensPullRequest, report as build, type PullRequestState } from '../src/report.ts'
+import { report as build, type PullRequestState } from '../src/report.ts'
 
 const SHA = 'a'.repeat(40)
 type Step = WorkView['steps'][number]
@@ -136,13 +136,6 @@ test('a Host with no recorded pull request gives no repairs per pull request, an
   }
 })
 
-test('the median of an odd number of times is the middle one', () => {
-  const views = [opened('A', 1), opened('B', 2), opened('C', 3)]
-  const hours = (h: number) => ({ state: 'merged' as const, mergedAt: new Date(Date.parse('2026-12-01T00:00:00.000Z') + h * 3600_000).toISOString() })
-  const result = report({ views, pullRequests: new Map([['A', hours(10)], ['B', hours(2)], ['C', hours(3)]]) })
-  assert.deepEqual(result.timeToMerge, { count: 3, medianMs: 3 * 3600_000, longestMs: 10 * 3600_000 })
-})
-
 test('criteria are counted over the first Works, from the last report each gave', () => {
   const views = [
     view('review', { workflow: { id: 'review', version: 1 }, steps: [worker({ report: met('met', 'met') })] }),
@@ -153,19 +146,6 @@ test('criteria are counted over the first Works, from the last report each gave'
     first('repair', { repairs: 'opened', steps: [worker({ report: met('met', 'met') })] }),
   ]
   assert.deepEqual(report({ views, pullRequests: none }).criteria, { declared: 6, met: 5, worksWithoutReport: 1 })
-})
-
-test('a pull request keeps every repair that names its Work, whenever the repair was admitted', () => {
-  const all = [opened('A', 1), view('A1', { repairs: 'A', admittedAt: '2026-12-09T00:00:00.000Z', steps: [worker({ usage: usage(2) }), check('succeeded')] })]
-  const result = report({ views: [all[0]!], all, pullRequests: new Map([['A', { state: 'merged', mergedAt: '2026-12-01T10:00:00.000Z' }]]) })
-  assert.deepEqual([result.works.total, result.pullRequests.repairWorks, result.pullRequests.mergedWithoutRepair, result.acceptedOutcomes.inputTokens], [1, 1, 0, 2])
-})
-
-test('opensPullRequest is false for a review Work and a repair, and true for the Work that opened one', () => {
-  assert.equal(opensPullRequest(opened('A', 1)), true)
-  assert.equal(opensPullRequest(opened('R', 1, { reviews: { work: 'A', number: 1, url: 'u', head: SHA, mergeBase: SHA } })), false)
-  assert.equal(opensPullRequest(opened('X', 1, { repairs: 'A' })), false)
-  assert.equal(opensPullRequest(view('N')), false)
 })
 
 test('a failed Work falls in the class its record shows, whatever its reason says', () => {

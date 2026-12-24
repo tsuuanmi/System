@@ -162,20 +162,25 @@ test('a mark is written on every result named or on none, a later one replaces i
   assert.deepEqual([mark, tables.handled.get('w-2')], [{ to: 'repository', note: 'pull request 7' }, undefined])
 })
 
-test('fields that another reader kept are read again, and those of a result up to version 10 stay as they are', async (t) => {
+test('fields that another reader kept are read again, each form by its own reader, and the mark stays', async (t) => {
   const { research, tables } = await row(t, works, [], {})
-  await tables.results.put('w-1', { reader: 0, fields: { conclusion: 'As once read.' } })
-  assert.equal((await research.show('w-1')).conclusion, 'Yes.')
-  assert.equal((tables.results.get('w-1') as { reader: number }).reader, 1)
-  await tables.results.put('w-2', { reader: 1, fields: { conclusion: 'As once read.' } })
+  const mark = { at: ENDED, to: 'dropped' }
+  await tables.handled.put('w-1', mark)
+  await tables.results.put('w-1', { reader: 1, fields: { conclusion: 'As once read.' } })
+  const { conclusion, handled } = await research.show('w-1')
+  assert.deepEqual([conclusion, handled], ['Yes.', mark])
+  assert.equal((tables.results.get('w-1') as { reader: number }).reader, 3)
+  await tables.results.put('w-2', { reader: 3, fields: { conclusion: 'As once read.' } })
   assert.equal((await research.show('w-2')).conclusion, 'As once read.')
   // An earlier release that went on with a Work of version 11 read it in the form it knew.
   const counted = work('w-3')
   counted.view.workflow.version = 11
   const { research: later, tables: kept } = await row(t, [counted], [], {})
-  await kept.results.put('w-3', { reader: 1, fields: { conclusion: 'As once read.' } })
-  assert.equal((await later.show('w-3')).conclusion, 'Yes.')
-  assert.equal((kept.results.get('w-3') as { reader: number }).reader, 2, 'and does not take these fields for its own')
+  for (const reader of [1, 2]) {
+    await kept.results.put('w-3', { reader, fields: { conclusion: 'As once read.' } })
+    assert.equal((await later.show('w-3')).conclusion, 'Yes.')
+  }
+  assert.equal((kept.results.get('w-3') as { reader: number }).reader, 4, 'and does not take these fields for its own')
 })
 
 const finding = { topic: 'soil', finding: 'No age.', state: 'new', reason: '', passage: '', change: '', done: '', admits: '', seen: [], changed: '2026-12-01' }
@@ -195,6 +200,9 @@ test('findings and the marks of the results they came from are written together:
     const { put } = tables.handled
     tables.handled.put = async () => { throw new Error('disk full') }
     await assert.rejects(research.record({ project: 'garden', entries }), /was accepted \(soil\/F1\).*do not send it again: disk full/)
+    const refused = { code: 'refused', message: /^this request was not accepted and changed nothing: an earlier write is unfinished .*: disk full$/ }
+    await assert.rejects(research.record({ project: 'garden', entries: { findings: [finding] } }), refused)
+    await assert.rejects(research.change({ works: ['w-1'], handled: 'dropped' }), refused)
     tables.handled.put = put
     const { research: next } = then === 'start' ? await row(t, works, [], {}, tables) : { research }
     if (then === 'mark') await next.change({ works: ['w-1'], handled: 'dropped' })
