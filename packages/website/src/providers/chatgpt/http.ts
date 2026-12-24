@@ -6,40 +6,27 @@
  * a63a90cec90dea3fea3e272d22f8c5799de14e30, chatgpt/ChatService.py; see
  * ../../../LICENSE.chat2api.
  */
-import { WebsiteError, noAnswer, saysTooLong, serverFault, tooLong } from '../../errors.ts'
+import { WebsiteError, noAnswer, refuse, saysTooLong, signedOut, statusFault, tooLong } from '../../errors.ts'
+import type { Kept } from '../../row.ts'
 import { transport } from '../../transport.ts'
-import {
-  ChatGPTStream, type ChatAnswer, proofConfig, requirementsToken, answerToken, ProofError, renderCitations, isComplete,
-  unavailableForChatStatus, unavailableForChatError,
-} from './protocol.ts'
+import { ChatGPTStream, accountError, answerToken, emptyChatAnswer, isComplete, proofConfig, renderCitations, requirementsToken } from './protocol.ts'
 
 const ORIGIN = 'https://chatgpt.com'
-
-const challenge = () => new WebsiteError('the website requires a person to sign in again', 'signed-out')
 
 function cookieValue(cookie: string, name: string): string | undefined {
   const match = cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`))
   return match?.[1]
 }
 
-function statusError(status: number): WebsiteError {
-  const unavailable = unavailableForChatStatus(status)
-  return new WebsiteError(
-    unavailable === 'signed-out' ? 'the Account is signed out; a person must sign in again'
-      : unavailable === 'quota' ? 'the Account has reached a website usage limit'
-      : `the website returned HTTP ${status}`,
-    unavailable ?? serverFault(status),
-  )
-}
-
-export interface Transcript { answer: ChatAnswer; raw: string; secrets: string[] }
-
 interface Login { http: typeof fetch; cookie: string; userAgent: string; signal: AbortSignal }
 const loginHeaders = (o: Login, extra: Record<string, string>) => ({ Cookie: o.cookie, 'User-Agent': o.userAgent, ...extra })
 async function guardChallenge(response: Response): Promise<void> {
-  if (!(response.status >= 300 && response.status < 400) && !response.headers.get('cf-mitigated')) return
-  await response.body?.cancel()
-  throw challenge()
+  if ((response.status >= 300 && response.status < 400) || response.headers.get('cf-mitigated')) await refuse(response, signedOut())
+}
+/** Throws for an answer other than 200 to a call before the turn. */
+async function guardCall(response: Response): Promise<void> {
+  await guardChallenge(response)
+  if (response.status !== 200) await refuse(response, statusFault(response.status))
 }
 
 /** The signed-in session: its access token, and the email it belongs to. */
@@ -47,19 +34,18 @@ export async function chatgptSession(o: Login): Promise<{ token: string; email?:
   const response = await o.http(`${ORIGIN}/api/auth/session`, {
     ...transport, headers: loginHeaders(o, { Accept: 'application/json' }), signal: o.signal, redirect: 'manual',
   })
-  await guardChallenge(response)
-  if (response.status !== 200) { await response.body?.cancel(); throw statusError(response.status) }
+  await guardCall(response)
   const text = await response.text()
-  if (/text\/html/i.test(response.headers.get('content-type') ?? '') || text.trimStart().startsWith('<')) throw challenge()
+  if (/text\/html/i.test(response.headers.get('content-type') ?? '') || text.trimStart().startsWith('<')) throw signedOut()
   let session: { accessToken?: string; user?: { email?: string } }
   try { session = JSON.parse(text) } catch { throw noAnswer('the website returned no readable session') }
-  if (!session?.accessToken) throw challenge()
+  if (!session?.accessToken) throw signedOut()
   return { token: session.accessToken, ...(session.user?.email ? { email: session.user.email } : {}) }
 }
 
 export async function chatgptTurn(
   o: Login & { text: string; model: string; effort?: string },
-  kept: Transcript,
+  kept: Kept,
 ): Promise<void> {
   const headers = (extra: Record<string, string>) => loginHeaders(o, extra)
 
@@ -75,11 +61,10 @@ export async function chatgptTurn(
     headers: headers({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'oai-language': 'en-US', ...(device ? { 'oai-device-id': device } : {}) }),
     body: JSON.stringify({ p: requirementsToken(config) }), signal: o.signal, redirect: 'manual',
   })
-  await guardChallenge(reqRes)
-  if (reqRes.status !== 200) { await reqRes.body?.cancel(); throw statusError(reqRes.status) }
+  await guardCall(reqRes)
   let requirements: { token?: string; proofofwork?: { required?: boolean; seed?: string; difficulty?: string } }
   const answered = await reqRes.text()
-  if (answered.trimStart().startsWith('<')) throw challenge()
+  if (answered.trimStart().startsWith('<')) throw signedOut()
   try { requirements = JSON.parse(answered) } catch { throw noAnswer('the website returned no readable requirements') }
   if (!requirements.token) throw noAnswer('the website returned no requirements token')
   const pow = requirements.proofofwork
@@ -113,45 +98,45 @@ export async function chatgptTurn(
     const body = await turnRes.text()
     kept.raw += body
     // A server fault is not read for an Account state: its body can name an account, a limit or a challenge by chance.
-    if (serverFault(turnRes.status)) throw statusError(turnRes.status)
-    const refused = unavailableForChatStatus(turnRes.status)
-    if (!refused && (turnRes.status === 413 || saysTooLong(body))) throw tooLong()
-    const unavailable = refused ?? unavailableForChatError(body)
-    if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
-    if (/turnstile|enforcement|unsupported_country|cf-|challenge/i.test(body)) throw challenge()
+    const fault = statusFault(turnRes.status)
+    if (fault.unavailable) throw fault
+    if (turnRes.status === 413 || saysTooLong(body)) throw tooLong()
+    const refused = accountError(body)
+    if (refused) throw refused
+    if (/turnstile|enforcement|unsupported_country|cf-|challenge/i.test(body)) throw signedOut()
     throw new WebsiteError(`the website refused the turn with HTTP ${turnRes.status}`)
   }
   if (!/event-stream/i.test(contentType)) {
-    const body = await turnRes.text()
-    kept.raw += body
+    kept.raw += await turnRes.text()
     // A 200 that is not a stream is a challenge page or a sentinel refusal (Turnstile/`so`).
-    throw challenge()
+    throw signedOut()
   }
-  if (!turnRes.body) throw noAnswer('the website returned no answer stream')
 
-  const parser = new ChatGPTStream()
+  const answer = emptyChatAnswer()
+  const parser = new ChatGPTStream(answer)
   const decoder = new TextDecoder()
   let started = false
-  for await (const chunk of turnRes.body) {
+  const keep = () => Object.assign(kept, { model: answer.model, conversation: answer.conversationId, text: answer.text })
+  // A 200 has a body.
+  for await (const chunk of turnRes.body!) {
     const text = decoder.decode(chunk, { stream: true })
     kept.raw += text
     if (!started && text.trim()) {
       started = true
-      if (text.trimStart().startsWith('<')) throw challenge()
+      if (text.trimStart().startsWith('<')) throw signedOut()
     }
     parser.push(text)
-    parser.fold(kept.answer)
+    keep()
   }
-  parser.end(kept.answer)
+  parser.end()
+  keep()
 
-  for (const error of kept.answer.errors) {
+  for (const error of answer.errors) {
     if (saysTooLong(error)) throw tooLong()
-    const unavailable = unavailableForChatError(error)
-    if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
+    const refused = accountError(error)
+    if (refused) throw refused
   }
-  if (kept.answer.errors.length) throw noAnswer('the website reported an error on the turn')
-  if (!isComplete(kept.answer) && !parser.done) throw noAnswer('the answer stream ended before the turn completed; the request was not repeated')
-  kept.answer.text = renderCitations(kept.answer.text, kept.answer.sources)
+  if (answer.errors.length) throw noAnswer('the website reported an error on the turn')
+  if (!isComplete(answer) && !parser.done) throw noAnswer('the answer stream ended before the turn completed; the request was not repeated')
+  kept.text = renderCitations(answer.text, answer.sources)
 }
-
-export { ProofError }

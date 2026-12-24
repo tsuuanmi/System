@@ -7,9 +7,8 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { test, type TestContext } from 'node:test'
-import { Context } from '@deepseek-ai/cordis'
-import type { Worker, WorkerRequest } from '@system/work'
-import { apply, chatgptWorkers, type ChatgptConfig } from '../src/providers/chatgpt/index.ts'
+import type { WorkerRequest } from '@system/work'
+import { chatgptWorkers, type ChatgptConfig } from '../src/providers/chatgpt/index.ts'
 
 // Short values are settings, not secrets: like the Host, the Worker redacts only values of 20 characters or more.
 const COOKIE = 'oai-did=device-0123456789abcdef; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; oai-nav-state=1; oai-hlib=true'
@@ -122,23 +121,9 @@ async function setup(t: TestContext, options: Options = {}) {
   return { worker: worker!, turns, visits, posts: () => posts }
 }
 
-test('the row is off without Accounts, registers each Account, and refuses invalid config by field name', async () => {
-  assert.deepEqual(chatgptWorkers({}, { credentials }), [])
-  assert.deepEqual(chatgptWorkers(undefined, { credentials }), [])
-  const workers = chatgptWorkers({ accounts }, { credentials })
-  assert.deepEqual(workers.map(w => [w.ref, w.runtime, w.capabilities]), [
-    ['chatgpt-website/1', 'chatgpt-website', ['brainstorm.idea', 'tier.standard']],
-  ])
-  const limits = chatgptWorkers({ maxConcurrentAttempts: 3, accounts: [accounts[0], { ...accounts[0], ref: 'chatgpt-website/2', maxConcurrentAttempts: 2 }] }, { credentials })
-  assert.deepEqual([workers[0]!.concurrency, ...limits.map(w => w.concurrency)], [1, 3, 2])
+test('the row offers brainstorm.idea by default, and refuses an Account without a User-Agent and a mode the website does not offer', () => {
+  assert.deepEqual(chatgptWorkers({ accounts }, { credentials })[0]!.capabilities, ['brainstorm.idea', 'tier.standard'])
   for (const [config, field] of [
-    [{ typo: 1 }, 'typo'],
-    [{ maxConcurrentAttempts: 0 }, 'maxConcurrentAttempts'],
-    [{ maxConcurrentAttempts: 1.5 }, 'maxConcurrentAttempts'],
-    [{ accounts: [{ ...accounts[0], maxConcurrentAttempts: 1.5 }] }, 'maxConcurrentAttempts'],
-    [{ accounts: [{ ...accounts[0], maxConcurrentAttempts: 0 }] }, 'maxConcurrentAttempts'],
-    [{ accounts: [{ ...accounts[0], typo: 1 }] }, 'typo'],
-    [{ accounts: [{ ...accounts[0], ref: 'chatgpt/1' }] }, 'ref'],
     [{ accounts: [{ ...accounts[0], userAgent: '' }] }, 'User-Agent'],
     [{ accounts: [{ ref: 'chatgpt-website/2', cookiesRef: 'X' }] }, 'userAgent'],
     [{ accounts: [{ ...accounts[0], models: { standard: 'gpt-6-thinking:hard' } }] }, 'standard'],
@@ -146,19 +131,7 @@ test('the row is off without Accounts, registers each Account, and refuses inval
     [{ accounts: [{ ...accounts[0], models: { standard: 'auto:extended' } }] }, 'standard'],
     // A Work-mode model (`-wm`) spends the Account's Codex quota: a website Worker uses Chat only.
     [{ accounts: [{ ...accounts[0], models: { standard: 'gpt-6-sol-wm' } }] }, 'standard'],
-    [{ accounts: [...accounts, ...accounts] }, 'twice'],
   ] as const) assert.throws(() => chatgptWorkers(config, { credentials }), new RegExp(field))
-  const ctx = new Context()
-  const registered: Worker[] = []
-  try {
-    ctx.provide('credentials', credentials)
-    ctx.provide('work', { registerWorker(w: Worker) { registered.push(w); return () => { registered.splice(registered.indexOf(w), 1) } } })
-    apply(ctx, {})
-    assert.equal(registered.length, 0)
-    apply(ctx, { accounts })
-    assert.deepEqual(registered.map(w => w.ref), ['chatgpt-website/1'])
-  } finally { await ctx.fiber.dispose() }
-  assert.deepEqual(registered, [], 'unmounting the row removes its Workers')
 })
 
 test('a text step answers the website prompt, returns the streamed answer, reported model and conversation ID', { timeout: 300_000 }, async t => {
@@ -197,32 +170,6 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   assert.equal(thinking.turns[0]!.body.model, 'gpt-6-thinking')
   assert.equal(thinking.turns[0]!.body.thinking_effort, 'extended')
   assert.match(high.log!, /requested mode: gpt-6-thinking:extended/)
-})
-
-test('only text steps without a base are accepted', async t => {
-  const { worker, turns } = await setup(t)
-  for (const over of [{ produces: 'commit' as const }, { base: { repository: '/r', commit: 'c', tree: 't' } }]) {
-    const result = await worker.run(request(over as Partial<WorkerRequest>))
-    assert.equal(result.status, 'failed')
-    assert.match(result.reason!, /text only/)
-  }
-  assert.equal(turns.length, 0)
-})
-
-test('cancellation and an abort before sending both report cancelled and never send twice', { timeout: 300_000 }, async t => {
-  const already = (await setup(t)).worker
-  const first = await already.run(request({ signal: AbortSignal.abort() }))
-  assert.equal(first.status, 'cancelled')
-
-  const controller = new AbortController()
-  const { worker, turns } = await setup(t, { turn: res => { res.setHeader('Content-Type', 'text/event-stream'); res.write('data: ' + JSON.stringify(assistant(['partial'])) + '\n\n'); setTimeout(() => controller.abort(), 200) } })
-  const before = performance.now()
-  const result = await worker.run(request({ signal: controller.signal }))
-  const measured = Math.ceil(performance.now() - before)
-  assert.equal(result.status, 'cancelled')
-  assert.match(result.reason!, /cancelled/)
-  assert.ok(result.usage!.durationMs! >= 200 && result.usage!.durationMs! <= measured, 'a cancelled request reports how long it ran')
-  assert.equal(turns.length, 1)
 })
 
 test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed is never sent', { timeout: 300_000 }, async t => {
@@ -280,46 +227,6 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
   assert.equal(result.status, 'failed')
   assert.match(result.reason!, /proof-of-work/)
   assert.equal(unseeded.posts(), 0)
-})
-
-test('one Account runs one Attempt at a time', { timeout: 300_000 }, async t => {
-  let release!: () => void
-  const held = new Promise<void>(resolve => { release = resolve })
-  let began!: () => void
-  const started = new Promise<void>(resolve => { began = resolve })
-  const { worker } = await setup(t, { turn: async res => { began(); await held; defaultStream(res) } })
-  const running = worker.run(request())
-  await started
-  const second = await worker.run(request({ attempt: 'w-2/idea/1' }))
-  assert.equal(second.status, 'failed')
-  assert.match(second.reason!, /already running/)
-  release()
-  assert.equal((await running).status, 'succeeded')
-})
-
-test('an Account runs as many Attempts at once as its limit allows, and frees a place however a turn ends', { timeout: 300_000 }, async t => {
-  let release!: () => void
-  const held = new Promise<void>(resolve => { release = resolve })
-  let began = 0
-  let bothBegan!: () => void
-  const both = new Promise<void>(resolve => { bothBegan = resolve })
-  const { worker } = await setup(t, { config: { maxConcurrentAttempts: 2 }, turn: async res => {
-    if (++began <= 2) { if (began === 2) bothBegan(); await held }
-    defaultStream(res)
-  } })
-  const cancelled = new AbortController()
-  const first = worker.run(request({ signal: cancelled.signal }))
-  const second = worker.run(request({ attempt: 'w-2/idea/1' }))
-  await both
-  const third = await worker.run(request({ attempt: 'w-3/idea/1' }))
-  assert.equal(third.status, 'failed')
-  assert.match(third.reason!, /already running/)
-  cancelled.abort()
-  assert.equal((await first).status, 'cancelled')
-  const fourth = await worker.run(request({ attempt: 'w-4/idea/1' }))
-  assert.equal(fourth.status, 'succeeded', fourth.reason)
-  release()
-  assert.equal((await second).status, 'succeeded')
 })
 
 test('the Account says which email its session belongs to, without a turn', { timeout: 300_000 }, async t => {

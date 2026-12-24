@@ -714,10 +714,11 @@ node --test packages/host/tests/boot.test.ts
 [`deepseek.test.ts`](tests/deepseek.test.ts) and [`kimi.test.ts`](tests/kimi.test.ts) use a localhost website
 stand-in, and [`muse.test.ts`](tests/muse.test.ts) a stand-in of the muse-cli
 command, with fixed protocol inputs, without contacting
-any website. They cover config
+any website. Together they cover config
 rejection, Account registration, text-only requests, streamed readback and
 reported model, send-once, unavailable classes, redaction, cancellation and the
-Attempts at once an Account allows; `gemini.test.ts` also the sole XSRF retry, and
+Attempts at once an Account allows; `gemini.test.ts` also the config, text-only rule and limit on Attempts that
+every row takes from [`row.ts`](src/row.ts), and the sole XSRF retry, and
 `chatgpt.test.ts` that the proof-of-work the stand-in issues is genuinely solved
 and that no Turnstile or `so` token is computed; `deepseek.test.ts` that the
 hash matches SHA3-256 and solves a challenge the website issued, and both new
