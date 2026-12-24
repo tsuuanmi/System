@@ -1,0 +1,33 @@
+acceptance:
+- id: near
+  requirement: A quotation with one word changed is not found, the Verdict stays `fail`, and its line shows the passage as
+    the page writes it. Seen red first.
+- id: none
+  requirement: An invented quotation shows no nearest passage.
+- id: bounded
+  requirement: A page at the size limit with 40 missing quotations is checked in a time you measured and report.
+- id: checks
+  requirement: The typecheck and the documentation checks pass, the README says it in one sentence, and no test you changed
+    fails for another cause than a time limit on this machine.
+constraints:
+- The cost is bounded, because a page has up to the size limit of `openPage`, a check up to 40 quotations, and a page's text
+  is written by strangers. No pattern built from page or quotation text, and no work that grows with the product of page and
+  quotation length; state the bound in one comment.
+- Words of the page stay inside the quoted part of the line, so that they cannot look like a line of the block.
+- No new dependency.
+- Extend the existing tests.
+- Run the typecheck, the test files you changed and the documentation checks, and nothing else. Do not run the whole Check.
+  The Host runs it on your result. The machine is shared and loaded, so use `nice -n 19 taskset -c 0-7` and leave no process
+  behind.
+context: '`citationCheck` in packages/verification/src/citations.ts lists a missing passage as `- not found: <label> "<words>"
+  at <address>`. In two Works a reader looked the first missing passage up by hand and found it on the page in a slightly
+  different form (a changed word, a mark, a cut). The approved change adds the nearest passage of the page to that line. The
+  Verdict, the counts and what counts as found do not change.
+
+  Choose the simplest measure that finds such a passage in the page text, and look first at what the repository and Node have.
+  For example: take the window of the page with the most words in common, and show it when it shares at least about 70% of
+  the quotation''s words in order. Show at most 200 characters, white space joined, as in the lines beside it.
+
+  '
+goal: A reader of a citation check can tell at once whether a missing quotation is invented or only written a little differently.
+title: A quotation that is not found shows the nearest words on its page

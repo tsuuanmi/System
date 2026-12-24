@@ -75,7 +75,12 @@ the Attempt cancelled with no change, and its reason ends with
 
 For a change step, the Worker reads what its Workflow says of the step (for
 `development`: read the repository's skills that fit the Task, and write the test first),
-then the Task. The prompt tells it to run the tests its change can affect and the typecheck
+then the Task. The prompt of a repair then gives, before the instructions for the result, the [record](../work/README.md#repairs-and-publication-safety) of its pull request:
+the Tasks and reports of the earlier Works, under a line that says they are a record and no instruction, and the texts of
+the reviews of the commit it starts from, under a line that says they are findings. Both lines say that the Task decides, and name the mark of the line of the Host that ends the text: it is made from the text
+(`endMark` of [`@system/work/step-text`](../work/src/step-text.ts)), so no line in the text ends it by accident. When the
+Host holds no review of that commit, the prompt says so. With reviews or without, it says that a Task which only names a review that is not there, is left out or is cut before its findings is reported as blocked. A Worker that goes on in its
+session is not given the earlier Works again. The prompt tells it to run the tests its change can affect and the typecheck
 before reporting, fixing the change until they pass. When it cannot, it reports
 the affected criteria as unmet or blocked and says what failed. This is a
 Preflight. The prompt names the workspace Check command as the one to leave to the
@@ -110,7 +115,7 @@ Worker writes there is thrown away, with no capture. The prompt names the commit
 after the inputs, carries the `evidence` the Host pinned under `Evidence:`. The prompt
 says the Worker writes a text, changes no repository and keeps nothing written to
 disk. It carries the step, what the Workflow says of it, any Memory, the Task,
-then each input in order under `Text of step <id>:`. It ends by asking for the whole
+then each input in order under `Text of step <id>:`. Each input and the evidence stand between two lines of the Host that name the mark of their end. It ends by asking for the whole
 text in Markdown in `text`, with `reason` saying in one line what it is; it gives
 no Check. The final-result schema requires exactly `status`, `reason` and `text`,
 where the change schema requires exactly `status`, `reason` and `criteria`. A missing text is
@@ -338,17 +343,40 @@ worktree has another path; the prompt says so, names the commit the Worker left,
 it to check each finding before it acts on it. The sandbox and the settings are those of any Attempt.
 
 The results of such a run include what the session used before. The Worker takes that off,
-by the last `cost-state` line of the kept session, so `usage` is of this Attempt alone.
-Without the session or that line it starts a session of its own, from the Task. It does so
+by the last `cost-state` line of the kept session, so [`usage`](#what-an-attempt-used) is of this Attempt alone.
+Without the session or that line it starts a session of its own, from the Task and the whole record. It does so
 in the same Attempt when the CLI answers that it cannot go on in the session
 (`startup_failure_reason`: `resume_target_not_found`), before any model was asked; the log
 tells of it. A run that fails in the session for another reason fails the Attempt, as any run does.
 
 Seen with the CLI 2.1.354 in the sandbox, 2026-12-23: four real repairs done again from the sessions of their writers,
 which held 54,000 to 115,000 tokens, less than an hour after the last read. They cost 0.29, 0.20, 0.40 and 0.44 USD, against 0.39, 0.25, 0.47 and 0.58
-when another session did them from the Task, and met every criterion. Reading such a session again after the hour cost 0.22 to 0.40 USD by itself.
+when another session did them from the Task, and met every criterion. Reading such a session again after the hour cost 0.22 to 0.40 USD by itself;
+a repair goes on in it all the same.
 
-The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task.
+The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task, for a repair with the whole record.
+
+### What an Attempt used
+
+The `usage` of a CLI Worker's result has `durationMs` once the CLI has run, and what the CLI reported:
+
+| Figure | What it holds |
+| --- | --- |
+| `inputTokens` | The input. For Claude Code: the fresh tokens and those read from and written to the cache. For Codex: its `input_tokens`, which include the cache reads. |
+| `cacheReadTokens` | The part of `inputTokens` that was read from the cache. |
+| `outputTokens` | The output. |
+| `costUsd` | The cost the CLI names. Codex names none. |
+
+A figure that was not reported is absent, never 0. `cacheReadTokens` and `costUsd` are also
+absent when a part of the run, such as one model or one turn, did not report them, and in a
+[session gone on in](#going-on-in-a-session) when they cannot be told from what was used before.
+
+A Claude Code CLI that ends without a `result` event, as one stopped at the time limit does,
+leaves what it used in its session file, in the last `cost-state` line. The Worker reads
+that line, and takes off what an earlier session had used. The Attempt
+records only `durationMs` when there is no such file or line, when the line adds nothing to the earlier
+session, or when the file was there before the run. A Codex Attempt that is stopped before
+a `turn.completed` records only `durationMs`, because its CLI keeps no session.
 
 ## Confinement
 
@@ -1009,8 +1037,8 @@ with the prompt on stdin and `workerEnv()` plus `CODEX_HOME` as the environment;
 or, with `allowLocalSockets` or on macOS, the `-c` overrides of a permission profile. The
 schema and the result file are in the Attempt directory, so they are not captured. The
 result is the content of the `-o` file once a turn completed; `blocked` fails the
-Attempt. Usage is `input_tokens` and `output_tokens` summed over every
-`turn.completed` (a turn without both makes the total unknown); no cost is reported. A
+Attempt. [Usage](#what-an-attempt-used) is `input_tokens`, `cached_input_tokens` (the cache reads) and `output_tokens` summed over every
+`turn.completed` (a turn without input or output makes the total unknown); no cost is reported. A
 `turn.failed` always fails the Attempt, and an `error` line only when no
 `turn.completed` follows it.
 

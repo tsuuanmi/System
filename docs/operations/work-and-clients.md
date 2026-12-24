@@ -90,9 +90,12 @@ the Task with what they said.
 - **A Task holds nothing that may not be published.** The Task is published with
   the pull request; what that rules out is in
   [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#the-pull-request).
-- **A repair Task says what the review found and how it was seen:** the command,
-  the input, what came back. The Worker can then see it again before changing
-  anything.
+- **A repair Task names the review and what to do about it**, in a few lines. The Worker is given
+  the text of each `review` Work of the head the repair starts from, and, when it
+  does not go on in the session, the Tasks and reports of the earlier Works
+  ([the record](../../packages/work/README.md#repairs-and-publication-safety)). What was found in
+  another way (by you, by CI, in a comment on the pull request) stands in the Task with how it was seen: the command,
+  the input, what came back.
 
 ```yaml
 title: The export command writes CSV
@@ -567,8 +570,12 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
 4. To fix what review found, submit a new development Task with `repairs: <work id>`
    naming the Work that owns the pull request. Omit `ref`: the Host fetches and pins
    its remote head, including human commits. A passed repair pushes to that branch
-   and posts one comment with its own Task and evidence. Started at the same tier soon after the change,
-   it can [go on in the session](../../packages/work/README.md#repairs-and-publication-safety) of the Worker that wrote the change. If the branch moved after
+   and posts one comment with its own Task and evidence. It
+   [waits for the Account that wrote the change](../../packages/work/README.md#repairs-and-publication-safety), also while others are idle,
+   and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
+   Another Worker takes it when that Account is out of quota, signed out, gone from the settings, resting for longer than
+   a step waits, or does not offer the tier, and also when that Account may not be asked again for this step: its Attempt was
+   stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved after
    admission, a plain push is refused; submit a new repair. Nothing is forced.
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the

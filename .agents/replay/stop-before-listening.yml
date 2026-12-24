@@ -1,0 +1,28 @@
+acceptance:
+- id: ordered
+  requirement: When the `listening` line is written, the handlers of SIGTERM and SIGINT that stop the Host in order are already
+    installed, for `serve` and for `scratch`. The line itself, its fields and everything else about starting and stopping
+    are unchanged.
+- id: proven
+  requirement: One test goes red on the present code for certain and not by timing, for example by a preload that sends the
+    Host's own process SIGTERM in the very write of the `listening` line and expects exit status 0. Extend an existing test
+    of the Host's stop if one fits.
+constraints:
+- Do not run the whole Check yourself; run the test files you touch, `node --run typecheck` and the documentation check. Finish
+  within 30 minutes.
+- No limit or wait of a test is raised or loosened.
+context: 'The fix is expected to be a move of a few lines. The tests of the Host boot it with a temporary SYSTEM_HOME.
+
+  Pull request #168 changes the same file nearby (a refusal line before the boot), so keep the change small.
+
+  '
+goal: '`packages/host/bin/host.ts` writes its `listening` line before it installs the SIGTERM and SIGINT handlers. A program
+
+  that waits for that line and then ends the Host can hit the moment between the two: the signal''s default ends the
+
+  process at once, without the orderly stop, and the Host is seen ending by SIGTERM and not with status 0. Seen once in a
+
+  whole Check, in `packages/host/tests/awake.test.ts` (`null !== 0`). Make the line come only after the handlers are in place.
+
+  '
+title: A Host that said it is listening ends in order on SIGTERM

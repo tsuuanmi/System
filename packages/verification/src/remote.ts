@@ -17,9 +17,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
+import type { ChecksConfig } from './checks.ts'
 import { absolute, answers, BUNDLE_REF, LEFT, PROTOCOL, refusal, type Request } from './protocol.ts'
 
-const machineSchema = z
+export const machineSchema = z
   .object({
     /** What the record of a Check calls the machine. */
     name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'must be letters, digits, ".", "_" and "-"'),
@@ -36,27 +37,6 @@ const machineSchema = z
   })
   .strict()
 export type Machine = z.infer<typeof machineSchema>
-
-/** The settings of the row that hold on every machine. Its paths are of the Host's machine and are not among them. */
-export interface Everywhere {
-  env: Record<string, string>
-  /** Undefined with the sandbox off. */
-  sandbox: { network: boolean } | undefined
-}
-
-/** Take `machines` off the config of the row. A mistake is an Error that names the field, and so is any on macOS: only Linux takes a Check for a Host, and only for one on Linux. */
-export function splitMachines(raw: unknown, platform: NodeJS.Platform): { machines: Machine[]; own: unknown; everywhere: Everywhere } {
-  const none: Everywhere = { env: {}, sandbox: undefined }
-  if (typeof raw !== 'object' || raw === null || !('machines' in raw)) return { machines: [], own: raw, everywhere: none }
-  const { machines: listed, ...own } = raw as { machines: unknown; sandbox?: boolean; network?: boolean; env?: Record<string, string> }
-  if (listed === undefined) return { machines: [], own, everywhere: none }
-  if (platform === 'darwin') throw new Error('checks: machines means nothing on macOS, because other machines run Checks for a Host on Linux only: leave it out')
-  const parsed = z.array(machineSchema).safeParse(listed)
-  if (!parsed.success) throw new Error(`checks: ${parsed.error.issues.map((issue) => `${['machines', ...issue.path].join('.')}: ${issue.message}`).join('; ')}`)
-  const machines = parsed.data
-  if (new Set(machines.map((one) => one.name)).size !== machines.length) throw new Error('checks: machines must have distinct names')
-  return { machines, own, everywhere: { env: own.env ?? {}, sandbox: own.sandbox ? { network: own.network ?? true } : undefined } }
-}
 
 export const CLOCKS = {
   /** One call, from the connection to the answer. A start gets the time of its bundle on top. */
@@ -160,24 +140,21 @@ function call<Name extends Request['request']>(machine: Machine, request: Extrac
   })
 }
 
-/** Replacement refs (`git replace`) change what a commit seems to reach, and the other machine has none. */
-const AS_IT_IS = { GIT_NO_REPLACE_OBJECTS: '1' }
-
 /** `commit` as a git bundle without what `has` reaches, or undefined when that is all of it. Nothing is written to the repository. */
 async function bundle(repository: string, commit: string, has: string[]): Promise<Buffer | undefined> {
-  const listed = await git(repository, ['cat-file', '--batch-check=%(objecttype) %(objectname)'], AS_IT_IS, { input: has.map((sha) => `${sha}\n`).join('') })
+  const listed = await git(repository, ['cat-file', '--batch-check=%(objecttype) %(objectname)'], {}, { input: has.map((sha) => `${sha}\n`).join('') })
   const known = listed.split('\n').flatMap((line) => (line.startsWith('commit ') ? [`^${line.slice('commit '.length)}`] : []))
-  if (!(await git(repository, ['rev-list', '--max-count=1', commit, ...known], AS_IT_IS)).trim()) return undefined
+  if (!(await git(repository, ['rev-list', '--max-count=1', commit, ...known])).trim()) return undefined
   const scratch = mkdtempSync(join(tmpdir(), 'system-bundle-'))
   try {
     // A bundle needs a ref. It is made in a repository of its own that borrows the objects.
     const borrowing = join(scratch, 'borrowing.git')
-    await git(scratch, ['init', '--quiet', '--bare', borrowing], AS_IT_IS)
-    const objects = resolve(repository, (await git(repository, ['rev-parse', '--git-path', 'objects'], AS_IT_IS)).replace(/\n$/, ''))
+    await git(scratch, ['init', '--quiet', '--bare', borrowing])
+    const objects = resolve(repository, (await git(repository, ['rev-parse', '--git-path', 'objects'])).replace(/\n$/, ''))
     writeFileSync(join(borrowing, 'objects', 'info', 'alternates'), `${objects}\n`)
-    await git(borrowing, ['update-ref', BUNDLE_REF, commit], AS_IT_IS)
+    await git(borrowing, ['update-ref', BUNDLE_REF, commit])
     const file = join(scratch, 'bundle')
-    await git(borrowing, ['bundle', 'create', '--quiet', file, BUNDLE_REF, ...known], AS_IT_IS)
+    await git(borrowing, ['bundle', 'create', '--quiet', file, BUNDLE_REF, ...known])
     const { size } = statSync(file)
     if (size > BUNDLE_BYTES) throw new Returned(`the commit needs ${Math.ceil(size / 1024 / 1024)} MiB sent, over the limit of ${BUNDLE_BYTES / 1024 / 1024}`)
     return readFileSync(file)
@@ -186,8 +163,11 @@ async function bundle(repository: string, commit: string, has: string[]): Promis
   }
 }
 
-/** The runner `local` with `machines` before it: a Check goes to the first machine with a free place, else it runs here. */
-export function withMachines(local: Checker, machines: readonly Machine[], { env, sandbox: contained }: Everywhere, given: Partial<typeof CLOCKS> = {}): Checker {
+/**
+ * The runner `local` with the `machines` of the row before it: a Check goes to the first machine with a free place, else it
+ * runs here. The other settings taken hold on every machine; the paths of the row are of the Host's machine and are not among them.
+ */
+export function withMachines(local: Checker, { machines = [], env = {}, sandbox: contained, network = true }: ChecksConfig, given: Partial<typeof CLOCKS> = {}): Checker {
   const clocks = { ...CLOCKS, ...given }
   const used = new Map(machines.map((machine) => [machine, 0]))
   const pauses = function* () {
@@ -228,7 +208,7 @@ export function withMachines(local: Checker, machines: readonly Machine[], { env
   async function onMachine(machine: Machine, request: CheckRequest, sent: () => void): Promise<CheckResult> {
     const { attempt, subject, check, signal } = request
     const options = { signal, attempt }
-    const sandbox = contained && { sandbox: { ...contained, readable: machine.readable ?? [] } }
+    const sandbox = contained && { sandbox: { network, readable: machine.readable ?? [] } }
     let started = false
     let parting = false
     used.set(machine, used.get(machine)! + 1)

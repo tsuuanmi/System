@@ -12,65 +12,48 @@ import type { Checker, CheckRequest, CheckResult } from '@system/work'
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, realpathSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
-import { splitMachines, withMachines } from './remote.ts'
-import { ContainmentError, containArgs, containRules, dataRoots, dataRootsMacos, probe, resolveBwrap, toolchainRoots } from './contain.ts'
+import { z } from 'zod'
+import { absolute } from './protocol.ts'
+import { machineSchema, withMachines } from './remote.ts'
+import { containArgs, containRules, dataRoots, dataRootsMacos, probe, resolveBwrap, toolchainRoots } from './contain.ts'
 import { CHECKOUT_MS, checkOut, discardScratch, gitEnv, makeScratch, settleScratch } from './scratch.ts'
 
 export const name = 'checks'
 export const inject = ['work', 'subprocess']
 
-/** What the operator may set on the row. Every field is optional. */
-export interface ChecksConfig {
-  /** Run the Check contained: under bubblewrap, on macOS under a `sandbox-exec` profile. Default false: off in the Development phase (ADR-0009). The fields below it take effect only when it is on, except `env`. */
-  sandbox?: boolean
-  /** Extra variables for the Check. It may not set what the runner sets itself (`RESERVED`). */
-  env?: Record<string, string>
-  /** Read-only paths, bound back after the hidden roots are emptied. A socket is opened by naming it. */
-  readable?: string[]
-  /** Read-write paths, for example a package cache. */
-  writable?: string[]
-  /** Default true. */
-  network?: boolean
-  /** More roots to replace by an empty directory, besides those `hiddenRoots` always hides. */
-  hide?: string[]
-  /** The bubblewrap executable. Default `bwrap`. Refused on macOS. */
-  bwrap?: string
-}
-
-const FIELDS = ['sandbox', 'env', 'readable', 'writable', 'network', 'hide', 'bwrap']
 const RESERVED = ['HOME', 'PATH', 'CI', 'GIT_NO_REPLACE_OBJECTS', ATTEMPT_ENV]
+const paths = z.array(absolute).optional()
 
-function paths(value: unknown, field: string): string[] {
-  if (!Array.isArray(value) || !value.every((p) => typeof p === 'string' && isAbsolute(p))) throw new Error(`checks: ${field} must be a list of absolute paths`)
-  return value as string[]
-}
+/** What the operator may set on the row. Every field is optional. */
+const configSchema = z
+  .object({
+    /** Run the Check contained: under bubblewrap, on macOS under a `sandbox-exec` profile. Default false: off in the Development phase (ADR-0009). The fields from `readable` to `bwrap` take effect only when it is on. */
+    sandbox: z.boolean().optional(),
+    /** Extra variables for the Check. It may not set what the runner sets itself (`RESERVED`). */
+    env: z.record(z.string(), z.string()).superRefine((env, ctx) => {
+      for (const name of RESERVED) if (name in env) ctx.addIssue({ code: 'custom', path: [name], message: `cannot be set: the runner sets ${RESERVED.join(', ')} itself` })
+    }).optional(),
+    /** Read-only paths, bound back after the hidden roots are emptied. A socket is opened by naming it. */
+    readable: paths,
+    /** Read-write paths, for example a package cache. */
+    writable: paths,
+    /** Default true. */
+    network: z.boolean().optional(),
+    /** More roots to replace by an empty directory, besides those `hiddenRoots` always hides. */
+    hide: paths,
+    /** The bubblewrap executable. Default `bwrap`. Refused on macOS. */
+    bwrap: z.string().min(1).optional(),
+    /** Other machines that take Checks. Refused on macOS. */
+    machines: z.array(machineSchema).refine((all) => new Set(all.map(({ name }) => name)).size === all.length, 'must have distinct names').optional(),
+  })
+  .strict()
+export type ChecksConfig = z.infer<typeof configSchema>
 
 /** The config as the row takes it; a mistake is an Error that names the field. */
-function parseConfig(raw: unknown): ChecksConfig {
-  if (raw === undefined || raw === null) return {}
-  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('checks: config must be an object')
-  const config: ChecksConfig = {}
-  for (const [key, value] of Object.entries(raw)) {
-    if (value === undefined) continue
-    if (!FIELDS.includes(key)) throw new Error(`checks: unknown field ${key} (known: ${FIELDS.join(', ')}, machines)`)
-    if (key === 'env') {
-      if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('checks: env must be an object of strings')
-      for (const [variable, text] of Object.entries(value)) {
-        if (typeof text !== 'string') throw new Error(`checks: env.${variable} must be a string`)
-        if (RESERVED.includes(variable)) throw new Error(`checks: env.${variable} cannot be set: the runner sets ${RESERVED.join(', ')} itself`)
-      }
-      config.env = { ...(value as Record<string, string>) }
-    } else if (key === 'network' || key === 'sandbox') {
-      if (typeof value !== 'boolean') throw new Error(`checks: ${key} must be a boolean`)
-      config[key] = value
-    } else if (key === 'bwrap') {
-      if (typeof value !== 'string' || value === '') throw new Error('checks: bwrap must be a non-empty string')
-      config.bwrap = value
-    } else {
-      config[key as 'readable' | 'writable' | 'hide'] = paths(value, key)
-    }
-  }
-  return config
+export function parseConfig(raw: unknown): ChecksConfig {
+  const parsed = configSchema.safeParse(raw ?? {})
+  if (!parsed.success) throw new Error(`checks: ${parsed.error.issues.map(({ path, message }) => `${path.join('.') || 'config'}: ${message}`).join('; ')}`)
+  return parsed.data
 }
 
 /** The clocks of a Check: backstops, not budgets. */
@@ -238,8 +221,6 @@ kill -s KILL -- "-$p" 2>/dev/null
 exit "$rc"
 `
 
-const real = (path: string): string => realpathSync(path)
-
 /**
  * The roots to hide, by their real path: the data of the machine (`roots`), on Linux `/run` with the sockets of the
  * machine's services among it (whoever reaches the container daemon's can write anywhere); the operator's home, the Host
@@ -249,7 +230,7 @@ const real = (path: string): string => realpathSync(path)
  */
 function hiddenRoots(config: ChecksConfig, roots: string[], asWritten = false): string[] {
   const all = [...roots, userInfo().homedir, process.env.DSH_HOME, process.env.XDG_RUNTIME_DIR, ...(config.hide ?? [])]
-  return [...new Set(all.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && (asWritten || existsSync(p))).map((p) => (asWritten ? p : real(p))))]
+  return [...new Set(all.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && (asWritten || existsSync(p))).map((p) => (asWritten ? p : realpathSync(p))))]
 }
 
 /** What the Check itself needs in view besides what the config opens. */
@@ -270,14 +251,14 @@ interface Platform {
 }
 
 /** Linux, and whatever is not macOS. */
-const LINUX: Platform = {
+export const LINUX: Platform = {
   supervise: ({ run, limitSeconds, killAfterMs, begun }) =>
     ['/bin/sh', '-c', SUPERVISE, 'system-check', String(killAfterMs / 1000), String(limitSeconds), run, begun],
   async contain(config, needs, env) {
-    const bwrap = config.bwrap ?? 'bwrap'
+    const bwrap = resolveBwrap(config.bwrap ?? 'bwrap')
     const hidden = hiddenRoots(config, dataRoots())
     // Often a symlink into /run; without it no name resolves.
-    const resolver = existsSync('/etc/resolv.conf') ? [real('/etc/resolv.conf')] : []
+    const resolver = existsSync('/etc/resolv.conf') ? [realpathSync('/etc/resolv.conf')] : []
     const args = containArgs({
       hidden,
       readable: [...toolchainRoots(process.env.PATH, [...hidden, '/tmp']), ...needs.readable, ...resolver, ...(config.readable ?? [])],
@@ -285,7 +266,7 @@ const LINUX: Platform = {
       network: config.network ?? true,
       cwd: needs.cwd,
     })
-    const contained = [resolveBwrap(bwrap), ...args]
+    const contained = [bwrap, ...args]
     await probe(bwrap, [...contained, '/bin/true'], env)
     return contained
   },
@@ -312,16 +293,11 @@ const MACOS: Platform = {
   ownTemporary: true,
 }
 
-/** Rejects with the reason when this machine, a Linux one, cannot contain a Check under `config`. */
-export async function probeContainment(config: ChecksConfig): Promise<void> {
-  await LINUX.contain(config, { readable: [], writable: [], cwd: '/' }, {}, {})
-}
-
-/** The Check runner of one row. Its config is validated here, so a mistake fails when the row is mounted. */
-export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker {
-  const config = parseConfig(rawConfig)
+/** The Check runner of one row, on this machine. What the platform refuses of the config fails here, when the row is mounted. */
+export function checkRunner(config: ChecksConfig, deps: CheckRunnerDeps): Checker {
   const clocks = { ...CLOCKS, ...deps }
   const platform = (deps.platform ?? process.platform) === 'darwin' ? MACOS : LINUX
+  if (platform === MACOS && config.machines !== undefined) throw new Error('checks: machines means nothing on macOS, because other machines run Checks for a Host on Linux only: leave it out')
   if (platform === MACOS && config.bwrap !== undefined) throw new Error('checks: bwrap means nothing on macOS, where sandbox-exec contains a Check: leave it out')
 
   async function run(request: CheckRequest): Promise<CheckResult> {
@@ -350,12 +326,11 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
       let contained = inNamespace([])
       if (config.sandbox) {
         contained = await platform.contain(config, { readable: [common], writable: [scratch], cwd: worktree }, attemptEnv, deps)
-        signal.throwIfAborted()
       } else {
         // Without it bubblewrap itself would fail as the Check's command, and that would be a Verdict.
         await probeNamespace(attemptEnv)
-        signal.throwIfAborted()
       }
+      signal.throwIfAborted()
 
       const backstop = AbortSignal.timeout(Math.min(check.timeoutSeconds * 1000 + clocks.backstopMs, TIMER_MS))
       const env: Record<string, string | undefined> = {
@@ -385,9 +360,9 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
       const stderr = handle.collected.stderr?.readFrom(0).text ?? ''
       // What the policy binds may have changed since the trial, and the script may have failed to make its fifo.
       if (fstatSync(mark).size === 0) {
-        const around = platform === MACOS ? 'the launchd job' : config.sandbox ? (config.bwrap ?? 'bwrap') : 'bubblewrap'
+        const around = platform === MACOS ? 'the launchd job' : 'bubblewrap'
         const why = `${around}, or the script that starts the command in it, failed after a trial run that worked (${stderr.trim() || `exit status ${outcome.exitCode}, signal ${outcome.signal ?? 'none'}`}); the Check was not run`
-        throw config.sandbox ? new ContainmentError(`containment is not available: ${why}`) : new Error(why)
+        throw new Error(config.sandbox ? `containment is not available: ${why}` : why)
       }
       return {
         name: check.name,
@@ -410,9 +385,9 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
 }
 
 /** `deps` is for the tests: a platform other than this one, and its jobs. */
-export function apply(ctx: Context, config: unknown, deps: Pick<CheckRunnerDeps, 'platform' | 'namespace'> = {}): void {
-  const { machines, own, everywhere } = splitMachines(config, deps.platform ?? process.platform)
-  const local = checkRunner(own, { ...deps, subprocess: ctx.subprocess, logins: () => ctx.work.facts().accounts.map(({ login }) => login) })
-  const port = machines.length ? withMachines(local, machines, everywhere) : local
+export function apply(ctx: Context, raw: unknown, deps: Pick<CheckRunnerDeps, 'platform' | 'namespace'> = {}): void {
+  const config = parseConfig(raw)
+  const local = checkRunner(config, { ...deps, subprocess: ctx.subprocess, logins: () => ctx.work.facts().accounts.map(({ login }) => login) })
+  const port = config.machines?.length ? withMachines(local, config) : local
   ctx.effect(() => ctx.work.registerCheck(port))
 }

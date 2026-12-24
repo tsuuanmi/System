@@ -68,6 +68,11 @@ a time.
   root `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`,
   `scripts/` and `.github/`. The reason line names the tested commit, and each package and
   file that made the run out of date.
+- The head merges into the newest `dev` without a conflict, in any file. The command makes
+  git's own merge of the two with `git merge-tree --write-tree`, in the temporary directory
+  of the fetch. It is a conflict when git ends with status 1 and prints a tree. Any other end
+  but success is said as a failure with exit status 1 and not taken for a conflict, and the line
+  names git 2.38 only where git does not know the option.
 - No review thread is open.
 - No `review` Work of the head is still running.
 - A `review` Work read the head and its text ends with the fixed line that the
@@ -135,10 +140,10 @@ or between comments counts with the declaration before it.
 
 | Holds | Whole files | Parts |
 | --- | --- | --- |
-| CI, the Check or the code that runs or contains it | `.github/`, `scripts/`, `package.json`, `tsconfig.json`, `.nvmrc`, `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts`, `src/contain.ts`, `src/remote.ts` and `bin/check-machine.ts`, `packages/work/src/processes.ts` and `macos.ts`, `packages/work/bin/macos-namespace.ts`, `packages/work/workflows/development.yml` | `.agents/project.md`: Commands. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`. `packages/work/src/record.ts`, which holds the recorded Verdict and the logins barred from a review: `checkSchema`, `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`, `dropped`, `nextMoves`, `nextMove` |
+| CI, the Check or the code that runs or contains it | `.github/`, `scripts/`, `package.json`, `tsconfig.json`, `.nvmrc`, `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts`, `src/contain.ts`, `src/protocol.ts`, `src/remote.ts`, `src/scratch.ts` and `bin/check-machine.ts`, `packages/work/src/processes.ts` and `macos.ts`, `packages/work/bin/macos-namespace.ts`, `packages/work/workflows/development.yml` | `.agents/project.md`: Commands. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`. `packages/work/src/record.ts`, which holds the recorded Verdict and the logins barred from a review: `checkSchema`, `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`, `dropped`, `nextMoves`, `nextMove` |
 | Logins or credentials | `packages/runtime/src/claude-code.ts` and `codex.ts`; in `packages/website/src/`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts`; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/runtime/src/index.ts`: `hostHome`, `accountDirectory`, `known`, `loginPaths`, `openLogin`, `loginValues`, `spawn`, `KEEP`, `workerEnv`. `packages/website/src/providers/gemini/protocol.ts`: `ORIGIN`, `endpoints`. `packages/work/src/publish.ts`: `publicationGuard` |
 | Permissions | `.claude/`, `packages/host/cordis.yml` | `docs/decisions/ADR-0009-development-phase.md`: Decision. `packages/runtime/src/index.ts`: `GIT_SSH_REFUSAL` and what the sandbox hides or lets a Worker write, `seatbelt`, `hostHomes`, `SOCKET_DIRECTORIES`, `within`, `resolved`, `resolveWritable`, `listeningDirectories` |
-| The merge rule, and what keeps a reviewer independent | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml`, and the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), `packages/ui/src/approve.ts` and `bin/approve.ts` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1, 2 and 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `admitReview` |
+| The merge rule, and what keeps a reviewer independent | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml`, and the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), `packages/ui/src/approve.ts` and `bin/approve.ts` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1, 2 and 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `chainOf`, `reportsOn`, `admitReview`, `writerFor`, `landed`, `withoutLogins` |
 | How packages are installed | `.npmrc` and `.pnpmfile.cjs`, `.mjs` or `.js`, in any directory | |
 
 ## What it cannot tell
@@ -159,6 +164,8 @@ or between comments counts with the declaration before it.
   and was edited counts as new, because it may now skip another.
 - Whether a review is right. It takes the numbers of the fixed line and reads no other text.
   That the reviewer is another Account than the writer is the Host's rule.
+- The login behind a Worker, a known limit. It counts Accounts by the name of the Worker's
+  row, so two rows signed in to one login count as the two Accounts a large change needs.
 - Whether an important finding is disputed, which goes to the operator: only a new head or
   review closes it here.
 - A check that GitHub does not list yet, and who reported a check or status. It takes the
