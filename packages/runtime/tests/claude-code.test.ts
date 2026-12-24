@@ -204,6 +204,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.match(prompt, /Before you report, run the tests your change can affect and the typecheck/)
   assert.match(prompt, /Do not run the whole Check, `pnpm check`, unless that command is the only way to run the tests: System runs it on the exact candidate, and only that run is a Verdict\./)
   assert.match(prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
+  assert.match(prompt, /System captures the working tree as one commit\.\nA repository or an unreadable file that you made in it fails the Attempt when it is not ignored: remove or ignore it before the end\. A submodule of the base is none of these\.\n/)
   assert.match(prompt, /unmet.*blocked/)
   assert.match(prompt, /Name a file by its path in the repository\./)
   assert.ok(prompt.includes(`\n${TOLD('change', 45, started())}\n`), 'the Worker is told when the time limit of the row stops it')
@@ -257,7 +258,7 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   mkdirSync(house)
   const commandHome = join(scratch(t), 'house')
   symlinkSync(house, commandHome)
-  const { repo, root, subprocess, worker, instructions, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowNestedNamespaces: true, allowWrite: [store], commandHome })
+  const { repo, root, subprocess, worker, instructions, seen, out } = await setup(t, { sandbox: true, allowLocalSockets: true, allowNestedNamespaces: true, allowWrite: [store], commandHome })
   const shared = sharedDirectory(t)
   const homes = quietHostHomes(t)
   await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
@@ -298,6 +299,17 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   const refused = await misplaced!.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
   assert.equal(refused.status, 'failed')
   assert.ok(refused.reason!.includes(`is inside ${shared}`), refused.reason)
+
+  // An entry of denyRead that holds the worktree by its real path, however it is written.
+  const toRoot = join(scratch(t), 'root')
+  symlinkSync(root, toRoot)
+  rmSync(out)
+  for (const entry of [root, toRoot, `${root}/`, '/']) {
+    const result = await opening({ denyRead: [entry] })
+    assert.equal(result.status, 'failed', `${entry} is refused`)
+    assert.ok(result.reason!.includes(`is inside ${entry}, which a Worker may not read`), result.reason)
+    assert.equal(existsSync(out), false, 'the command line was not started')
+  }
 
   // A socket directly in the home, here a symlink, could only be hidden with the home, so the Worker does not start.
   const saved = process.env.HOME
@@ -340,8 +352,8 @@ test('a directory its owner may not write costs a good turn nothing: it is remov
   linkSync(join(linked, 'file'), join(files, 'second-name'))
   chmodSync(linked, 0o500)
   closed.push(linked, root)
-  // The last one may not even be listed, and holds another.
-  const edited = await run(`mkdir ro && ln -s '${linked}' ro/link && ln '${files}/second-name' ro/file && mkdir -p ro/deep/er && touch ro/deep/er/f && chmod 500 ro/deep/er && chmod 0 ro/deep && chmod 500 ro`, { mode: 'edit', criteria })
+  // The last one may not even be listed, and holds another. It is ignored, as a cache is: git does not go into it, and the change is whole.
+  const edited = await run(`echo deep/ > .gitignore && mkdir ro && ln -s '${linked}' ro/link && ln '${files}/second-name' ro/file && mkdir -p ro/deep/er && touch ro/deep/er/f && chmod 500 ro/deep/er && chmod 0 ro/deep && chmod 500 ro`, { mode: 'edit', criteria })
   assert.deepEqual([edited.status, edited.report?.criteria, edited.usage?.outputTokens], ['succeeded', criteria, 50], edited.reason)
   assert.equal(git(repo, 'show', `${edited.change!.commit}:new.txt`), 'a new file\n')
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
@@ -1312,7 +1324,7 @@ test('a worktree whose removal was cut short never replaces the change kept from
   assert.equal(existsSync(join(root, request.attempt)), false, 'its files are removed')
 })
 
-test('no program that a nested repository names runs when an Attempt succeeds, is cancelled or is settled', BOUND, async (t) => {
+test('an Attempt whose capture is not whole fails, or says so when it is cancelled or settled, keeps the rest, and runs no program that a nested repository names', BOUND, async (t) => {
   const { repo, root, worker } = await setup(t)
   const marker = join(scratch(t), 'ran')
   /** Leaves a repository that the worktree tracks, and whose configuration names a program for a file that changed. */
@@ -1329,17 +1341,35 @@ test('no program that a nested repository names runs when an Attempt succeeds, i
     writeFileSync(join(nested, '.git', 'info', 'attributes'), '* filter=program\n')
     writeFileSync(join(nested, 'inner.txt'), 'two\n')
   }
-  const controller = new AbortController()
-  const lost = await makeRequest(repo, { attempt: 'w.implement.3' })
-  nest((await abandoned(root, lost)).worktree)
-  const ended = {
-    succeeded: await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.1' }), turn: async ({ worktree }) => (nest(worktree), {}) }),
-    cancelled: await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.2', signal: controller.signal }), turn: async ({ worktree }) => (nest(worktree), controller.abort(), {}) }),
-    settled: await worker.settle!(lost.attempt, lost) as { change?: { commit: string }; reason?: string },
+  /** Why each of the three ends of an Attempt whose turn did `act` beside a good file is not whole. */
+  const ends = async (act: (worktree: string) => void) => {
+    const turn = (worktree: string) => (writeFileSync(join(worktree, 'good.txt'), 'good\n'), act(worktree))
+    const controller = new AbortController()
+    const lost = await makeRequest(repo, { attempt: 'w.implement.3' })
+    turn((await abandoned(root, lost)).worktree)
+    const done = await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.1' }), turn: async ({ worktree }) => (turn(worktree), { completed: true }) })
+    const cancelled = await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.2', signal: controller.signal }), turn: async ({ worktree }) => (turn(worktree), controller.abort(), {}) })
+    const settled = await worker.settle!(lost.attempt, lost) as { change?: { commit: string }; reason?: string }
+    assert.deepEqual([done.status, cancelled.status], ['failed', 'cancelled'])
+    for (const { change, reason } of [done, cancelled, settled]) assert.equal(git(repo, 'diff', '--name-only', lost.base.commit, `${change?.commit}`), 'good.txt\n', reason)
+    assert.deepEqual(await worker.settle!(lost.attempt, lost), settled, 'a Host that stopped before it recorded the answer gets it again')
+    assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+    return [done, cancelled, settled].map(({ reason }) => reason)
   }
-  for (const [how, { change, reason }] of Object.entries(ended)) assert.match(git(repo, 'ls-tree', `${change?.commit}`, 'nested'), /^160000 commit /, `${how}: ${reason}`)
+  const without = (path: string) => ['', 'cancelled; the Worker was stopped; ', ''].map((before) => `${before}the change is not whole: what could not be added or is a repository of its own is left out: ${path}`)
+  assert.deepEqual(await ends(nest), without('nested'))
   assert.equal(existsSync(marker), false, 'no program ran')
-  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+  assert.deepEqual(await ends((worktree) => git(worktree, 'init', '-q', 'empty')), without('empty/'))
+  assert.deepEqual(await ends((worktree) => writeFileSync(join(worktree, 'shut.txt'), '', { mode: 0 })), without('shut.txt'))
+  assert.deepEqual(await ends((worktree) => mkdirSync(join(worktree, 'shut'), { mode: 0 })), without('shut/'))
+  const long = ['a', 'b', 'c', 'd'].map((name) => name.repeat(190))
+  for (const reason of await ends((worktree) => long.forEach((name) => writeFileSync(join(worktree, name), '', { mode: 0 })))) {
+    assert.ok(reason!.includes(without(long[0]!)[0]!), `the cut at the end takes neither why nor the first path: ${reason}`)
+  }
+
+  // With nothing else changed the base is no answer: it would say that the Attempt left nothing.
+  const alone = await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.4' }), turn: async ({ worktree }) => (nest(worktree), { failure: 'out of quota', unavailable: 'quota' }) })
+  assert.deepEqual([alone.status, alone.change, alone.unavailable, alone.reason], ['failed', undefined, 'quota', `out of quota; ${without('nested')[0]}`])
 })
 
 test('the time limit fails the Attempt with a reason that says it timed out, and kills the CLI', BOUND, async (t) => {
@@ -1464,7 +1494,7 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
     assert.ok(at > previous, part)
     previous = at
   }
-  assert.doesNotMatch(observed.prompt, /Check|worktree|commit/i)
+  assert.doesNotMatch(observed.prompt, /Check|worktree|commit|made in it/i)
   assert.match(observed.prompt, /Markdown/)
   assert.match(observed.prompt, /nothing you write to disk is kept/)
   assert.ok(observed.prompt.includes(`\n${TOLD('text', 30, started())}\n`), 'the Worker is told when the time limit of the row stops it, and what to do with an unfinished text')

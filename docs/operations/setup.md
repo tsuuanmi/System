@@ -1523,7 +1523,7 @@ no administrator and opens no port of the machine to its network. Never use `tai
 **Approve merges there.** The page can also
 [merge a pull request](../../packages/ui/README.md#approve-a-merge-on-the-page) you approve, with no
 SSH key. It needs `serve`, as above, so that the address goes when the page goes; turn off each
-proxy of your own to the page's port. It needs Linux, and `git` and `gh` on the Host's `PATH`, with
+proxy of your own at its address, wherever it points. It needs Linux, and `git` and `gh` on the Host's `PATH`, with
 `gh` signed in under the Host's `HOME` to an account that may merge and comment. Add `approve` to
 the same `config`, with a checkout of the repository by its full path:
 
@@ -1534,8 +1534,8 @@ the same `config`, with a checkout of the repository by its full path:
 ```
 
 If a proxy of your own ever served the page at this address, on the same port, first take another
-port for `serve.https` or clear the data of that address in each browser that opened it: a script
-that somebody left there while nothing of yours listened
+port for `serve.https`. Or, in each browser that opened it, close every tab and installed app of that
+address and then clear its data: a script that somebody left there while nothing of yours listened
 [could merge](../../packages/ui/README.md#what-can-still-reach-it).
 
 Read [who else can then press it](../../packages/ui/README.md#what-can-still-reach-it) first: every
@@ -1558,7 +1558,8 @@ To put labels and emails on Accounts, edit `~/.system/ui/names.json`
 
 To change, pause and delete [Schedules on the page](../../packages/ui/README.md#change-the-schedules-on-the-page),
 add `schedules: true` beside `allow` and `serve`: it needs `serve`, as `approve` does, so that the address
-goes when the page goes ([why](../../packages/ui/README.md#what-can-still-reach-it)). Whoever the page answers can then edit them. A paused or
+goes when the page goes ([why](../../packages/ui/README.md#what-can-still-reach-it)); a proxy of your
+own that serves or served this address asks for the same steps as for `approve`. Whoever the page answers can then edit them. A paused or
 deleted entry is kept in `~/.system/ui/schedules-aside.yml`; a backup does not copy it.
 
 **Turn it off.** With a proxy of your own (below), turn its address off first. Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
@@ -1567,7 +1568,7 @@ empty file is refused, so the page and its address stay, and the next start of t
 The address is gone when `pgrep -u "$(id -u)" -f 'serve --https=8443'` prints nothing, `tailscale serve status`
 lists nothing for the port and the address no longer opens.
 
-**With a proxy of your own.** The row then merges nothing: it refuses `approve` without `serve`.
+**With a proxy of your own.** The row then merges nothing and edits no Schedule: it refuses `approve` and `schedules` without `serve`.
 Without `serve`, give the row `port` and `allow` and run the proxy yourself, such as
 `tailscale serve --bg --https=8443 http://127.0.0.1:8787`. It must send a `Host` of `localhost`,
 `127.0.0.1` or a name ending in `.ts.net`. Such a config stays when the page is gone: run

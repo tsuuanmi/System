@@ -78,8 +78,8 @@ test('a change of at and reports rewrites those values alone, in every form of a
 
 test('a change is refused when the entry is no longer as the dialog showed it', async (t) => {
   const { schedules, text } = site(t)
-  await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/30', reports: 4 }), /changed in the settings since the page last read them/)
-  await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/15' }), /changed in the settings since the page last read them/)
+  await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/30', reports: 4 }), /changed in the settings since the page read what this dialog shows/)
+  await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/15' }), /changed in the settings since the page read what this dialog shows/)
   assert.equal(text(), SETTINGS)
   await schedules.change('often', 'hourly', 4, { at: '*:0/15', reports: 4 })
   await schedules.change('braces', 'hourly', undefined, { at: 'daily' })
