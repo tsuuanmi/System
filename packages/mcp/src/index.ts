@@ -87,6 +87,29 @@ function advertised(params: z.ZodObject) {
   return { '~standard': { ...params['~standard'], validate: (value: unknown) => ({ value }) } }
 }
 
+/**
+ * The schema of a tool's answers, open to fields it does not name, at every depth. A session keeps this server while the
+ * Host is updated, and a newer Host, which has checked the answer against its own contract, may add fields. The rest of
+ * the schema holds: a missing field or a wrong type is refused.
+ */
+function answered(result: z.ZodObject) {
+  const standard = result['~standard']
+  const open = ({ jsonSchema }: { jsonSchema: { additionalProperties?: unknown } }) => {
+    if (jsonSchema.additionalProperties === false) delete jsonSchema.additionalProperties
+  }
+  return {
+    '~standard': {
+      ...standard,
+      validate: (value: unknown) => {
+        // The server sends the answer itself, not this value, so the further fields stay in it.
+        const issues = result.safeParse(value).error?.issues.filter(({ code }) => code !== 'unrecognized_keys') ?? []
+        return issues.length > 0 ? { issues } : { value }
+      },
+      jsonSchema: { ...standard.jsonSchema, output: (options: Parameters<typeof standard.jsonSchema.output>[0]) => standard.jsonSchema.output({ ...options, libraryOptions: { override: open } }) },
+    },
+  }
+}
+
 /** What the server serves: everything, what a session on another device may read, or what a machine the settings name may ask. */
 export type Mode = 'all' | 'read-only' | 'submit'
 const MODES: Record<Mode, { served: readonly OperationName[]; instructions: string }> = {
@@ -105,7 +128,7 @@ export function createServer(callHost: CallHost, mode: Mode = 'all'): McpServer 
         title: name,
         description: operation.summary,
         inputSchema: advertised(operation.params as z.ZodObject),
-        outputSchema: operation.result as z.ZodObject,
+        outputSchema: answered(operation.result as z.ZodObject),
         annotations: { readOnlyHint: operation.read, openWorldHint: false },
       },
       async (args: unknown) => {

@@ -7,11 +7,12 @@
  * at a coalition, the records in the Host home from which a later Host settles, and the settlement's part of the platform.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { Platform } from './processes.ts'
+import type { Platform, Profile } from './processes.ts'
 
 /** By their full path: a `PATH` may hold others of these names, with other options. */
 export const TOOLS = {
@@ -183,7 +184,11 @@ export async function bootSession(tools: Tools): Promise<string> {
 }
 
 /** The files of an Attempt's jobs begin with its ID, so that even one that cannot be read is known to be its own. */
-const prefix = (attempt: string) => `${encodeURIComponent(attempt)}+`
+const prefix = (attempt: string) => {
+  const id = encodeURIComponent(attempt)
+  // A file name has at most 255 bytes, and the job's label follows. An encoded ID holds no `=`.
+  return `${id.length <= 150 ? id : `${id.slice(0, 80)}=${createHash('sha256').update(id).digest('hex')}`}+`
+}
 export const recordPath = (records: string, attempt: string, label: string) => join(records, `${prefix(attempt)}${label}.json`)
 
 function recorded(records: string, attempt: string): { path: string; job: Job }[] {
@@ -227,7 +232,10 @@ async function marked(tools: Tools, mark: string): Promise<number[]> {
 export function macos(given?: Settings): Platform {
   const settings = (): Settings => given ?? { tools: TOOLS, records: join(process.env.DSH_HOME ?? join(homedir(), '.system'), 'namespaces') }
   return {
-    argv: (argv, options) => [process.execPath, PROGRAM, 'outside', JSON.stringify({ ...settings(), ...(options.includes('--die-with-parent') ? { parent: process.pid } : {}) }), ...argv],
+    argv(argv, options) {
+      const profile: Profile = options.find(option => typeof option === 'object')?.profile ?? 'signals'
+      return [process.execPath, PROGRAM, 'outside', JSON.stringify({ ...settings(), profile, ...(options.includes('--die-with-parent') ? { parent: process.pid } : {}) }), ...argv]
+    },
     // macOS has no /bin/true; the shell that runs the command has its own.
     trial: 'true',
     failure: 'no launchd job can be made for a command: a trial run failed',

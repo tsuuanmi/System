@@ -17,7 +17,7 @@ safe to repeat just because no response arrived.
 |---|---|
 | Client disconnected | Reconnect to the same authority and follow the same Work ID from the last observed cursor. |
 | Host unavailable or stalled | Distinguish endpoint failure from slow Work, record the release and environment, and inspect redacted diagnostics before restarting. |
-| Attempt interrupted by a Host stop | Follow the same Work ID. The Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources. A lost or cancelled Attempt of a change step keeps the files it had written as `change` ([read it](work-and-clients.md#read-a-failed-workers-change)), and its worktree and directory are removed; a text step keeps nothing. The capture has 3 seconds when the Host stops, and 30 after a killed Host, with 30 more for the removal ([why](../../packages/runtime/README.md#settlement-after-a-restart)). When nothing could be kept, the Attempt's reason says why and the step goes on all the same. A lost or cancelled Attempt reopens its step once, using another Worker, which starts from the latest change an earlier Attempt of the step kept or else from the Work's base, or repeating the Check on the same candidate. A second such interruption of that step fails the Work. Inspect its reason rather than submitting the Task again for the first interruption. |
+| Attempt interrupted by a Host stop | Follow the same Work ID. An Attempt or Check that fails once the Host was told to stop is recorded cancelled, not failed, unless its Account was unavailable. The next Host that serves goes on with the Work; `host check`, or a start that ends not ready, changes nothing of it. That Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources. A lost or cancelled Attempt of a change step keeps the files it had written as `change` ([read it](work-and-clients.md#read-a-failed-workers-change)), and its worktree and directory are removed; a text step keeps nothing. The capture has 3 seconds when the Host stops, and 30 after a killed Host, with 30 more for the removal ([why](../../packages/runtime/README.md#settlement-after-a-restart)). When nothing could be kept, the Attempt's reason says why and the step goes on all the same. A lost or cancelled Attempt reopens its step once, using another Worker, which starts from the latest change an earlier Attempt of the step kept or else from the Work's base, or repeating the Check on the same candidate. A second such interruption of that step fails the Work. Inspect its reason rather than submitting the Task again for the first interruption. |
 | External effect outcome unknown | Reconcile with the receiving system and recorded effect identity before retrying. No duplicate publish, merge or notification. |
 | Check inconclusive or Gate held | Compare the exact candidate and base, inspect the recorded reason and evidence, and leave approval to the authorized operator. Do not count a skipped or unavailable check as pass. |
 
@@ -51,10 +51,13 @@ To restore one:
    `state.sqlite-shm` beside a restored store. Run this whole block: it sets the
    old files aside in a directory of its own, named by the time, then copies one
    backup into the home. If making the directory or moving any file fails, it
-   stops before copying. The backup stays whole:
+   stops before copying. Put the backup's directory name for `<time>`, inside the
+   quotes: when no backup is there, nothing is moved. The backup stays whole:
 
    ```sh
    (
+     backup=~/.system-backups/'<time>'
+     [ -f "$backup/backup.json" ] && [ -f "$backup/state.sqlite" ] || { echo "no backup in $backup; nothing was moved" >&2; exit 1; }
      old=~/.system-replaced/$(date -u +%Y-%m-%dT%H-%M-%SZ)
      cd ~/.system && mkdir -p -m 700 ~/.system-replaced && mkdir -m 700 "$old" &&
      for f in state.sqlite state.sqlite-wal state.sqlite-shm attachments cordis.patch.yml projects schedules; do
@@ -62,7 +65,7 @@ To restore one:
          mv "$f" "$old"/ || exit 1
        fi
      done &&
-     cp -a ~/.system-backups/<time>/. ~/.system/ &&
+     cp -a "$backup"/. ~/.system/ &&
      rm ~/.system/backup.json
    )
    ```
@@ -86,8 +89,9 @@ To restore one:
    the same way. To read the records first with no Worker able to run, follow
    [Open a copy of the store](#open-a-copy-of-the-store) on a second copy.
 5. **Start and look.** `systemctl --user start system-host`, then
-   `system host status` is `ready` and `system work list` names the Works. Start
-   the timer again.
+   `system host status` is `ready` and `system work list` names the Works; until the
+   Host listens, which can take a minute or longer, they answer `not connected`: ask
+   again. Then start the timer again.
 
 ## Move the Host to another machine
 
@@ -187,7 +191,9 @@ Steps, with `<...>` for what differs between machines:
 
 1. **Host from the commit.** Make a worktree of the repository at `<commit>`,
    install its dependencies from the lockfile (`pnpm install --frozen-lockfile`)
-   and start a scratch Host in it with one Account of the Runtime to rehearse:
+   and start a scratch Host in it with one Account of the Runtime to rehearse, one
+   that the installed `cordis.patch.yml` lists: the login of a Host without listed
+   Accounts cannot be used here.
 
    ```sh
    pnpm --silent host scratch --accounts <ref> --works <n>
@@ -211,16 +217,18 @@ Steps, with `<...>` for what differs between machines:
    each Work runs on the Runtime you mean. A Workflow that needs two Workers or
    two Providers gets all of their Accounts at once.
 4. **Works.** Submit, and check what each must show:
+   - first, one Task that does not fit its Workflow: it is refused, each path named.
+     It uses up none of `--works`, but after the last of them every Task is
+     refused for the limit alone;
    - on each Runtime, one `development` Work whose Task can be met: it ends
      `succeeded` with a passing Check and a report that says `met` for each
      criterion;
    - on one Runtime, a Task with a criterion that cannot be met: it ends
      `failed` naming that criterion;
    - one prose Work, if a prose Workflow is enabled: each step runs on a Worker
-     that offers it;
-   - one Task that does not fit its Workflow: it is refused, each path named.
+     that offers it.
 
-   A [replay](../../.agents/replay/README.md) of an entry of the set is one way to supply a Task for this step: it is never published, so it opens no pull request on the repository of the rehearsal.
+   A [replay](../../.agents/replay/README.md#run-an-entry-and-read-the-result) of an entry of the set cannot run here: `host scratch` approves only the repository it made.
 
    Such a rehearsal, four Works whose Tasks take a Worker seconds, takes about
    three minutes.
@@ -231,9 +239,28 @@ Steps, with `<...>` for what differs between machines:
    `attempts`, `sysa-*`, yourself. Look for process
    scopes the run left behind:
    `systemctl --user list-units --all 'dsh-subprocess-*'`.
-6. **Update path.** When the update path changed, try `system update` and the
-   way back on a scratch home as well: the steps are in
-   [Update and go back](setup.md#update-and-go-back).
+6. **Update path.** When the update path changed, try the update and the way back
+   on a scratch home as well, from the worktree of step 1. Never with `system` or
+   `system update`: that launcher fixes its own home, so it would move the installed
+   Host whatever `SYSTEM_HOME` says. The scratch home has a launcher of its own:
+
+   ```sh
+   (
+     set -e
+     scratch=$(mktemp -d)
+     trap 'rm -rf "$scratch"' EXIT
+     SYSTEM_HOME="$scratch" pnpm --silent host update --to <installed commit>
+     "$scratch/bin/system" update --to <commit>
+     "$scratch/bin/system" update --to <installed commit>
+     [ "$(readlink "$scratch/current")" = "$(readlink ~/.system/current)" ]
+     echo "updated and went back"
+   )
+   ```
+
+   It stops at the first step that fails; only a run whose last line is
+   `updated and went back` did both. Both commits must be on `origin`. To try your settings
+   too, copy `cordis.patch.yml` into `$scratch` in a line after the `trap`. No Host serves that
+   home, so the restart of the unit is not tried ([what an update does](setup.md#update-and-go-back)).
 
 ### Remake the store of the previous release
 
@@ -243,7 +270,7 @@ what the release that wrote it answers on it. A test of
 copy, compares both and lets the unfinished Work go on.
 [`store.test.ts`](../../packages/host/tests/store.test.ts) reads the record's schema and fails,
 naming what is missing, unless the store holds every type of event, every optional field of
-`admitted` and `observed`, and every outcome and optional field of `published`.
+each, and every outcome of `published`, or lists it as newer than the store.
 
 **When:** after each `system update` that stays, in the next pull request to `dev`, so
 that the test opens the records of the release the next one replaces.
@@ -269,8 +296,8 @@ records: do not remake the store to turn it green. The one other cause is a chan
 plan format that the stand-in `packages/runtime/tests/fixtures/fake-claude.mjs` reads, which the
 unfinished Work carries in its Task: then let the stand-in read the stored format as well.
 
-**A new kind of record:** when a change adds an event type, an optional field of `admitted`,
-`observed` or `published`, or an outcome of `published`, the installed release cannot write it.
+**A new kind of record:** when a change adds an event type, an optional field of one, or an
+outcome of `published`, the installed release cannot write it.
 In the same change, add the name that `store.test.ts` reports to its `newerThanTheStore`.
 When a release that writes it is installed, add to `make.ts` the Work that makes that release
 write it, remake the store and take the name out: the test is red until both agree. A kind
@@ -303,15 +330,21 @@ Open a copy of the Host's own records, on a home where nothing can run:
 2. Write `cordis.patch.yml` in `<copy-home>` with `disabled: true` for the row of
    every Runtime, every website, `checks` and `verifiers`. Copy neither the operator's settings nor the credentials.
    **A Host continues the unfinished Works of its store**, so with Workers on the copy
-   the same Work would run twice. It also publishes at boot, without any Worker,
+   the same Work would run twice. It also publishes as soon as it serves, without any Worker,
    a succeeded Work that has something to publish and no recorded try. So take
    the copy only while `system host status` shows `works.running` 0, which counts
    publication tries in flight, and let nothing be submitted, by you or a
    Schedule, until the copy is made: each entry under `schedules` there shows no
    `reason` and a `nextAt` that is still ahead when the copy is done.
-3. From a worktree at the commit, `SYSTEM_HOME=<copy-home> pnpm host serve`. Then
-   `SYSTEM_HOME=<copy-home> pnpm --silent system host status` is `ready` and counts the Works of the installed
-   Host, and `system work list` and `work show` read them.
+3. From a worktree at the commit, `SYSTEM_HOME=<copy-home> pnpm host serve`. Then, from
+   the same worktree in another shell (the installed `system` would ask the installed Host):
+
+   ```sh
+   SYSTEM_HOME=<copy-home> pnpm --silent system host status            # `ready`, with the Works of the installed Host counted
+   SYSTEM_HOME=<copy-home> pnpm --silent system work list
+   SYSTEM_HOME=<copy-home> pnpm --silent system work show --work <id>
+   ```
+
 4. Stop that Host by its process ID and remove `<copy-home>`.
 
 This reads the records. It does not read the attachments, and it does not show that

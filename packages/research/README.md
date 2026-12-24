@@ -49,7 +49,7 @@ or a program of its own does, and writes what came of it with `research.record`.
   gave to an entry without one is refused.
 - **Order.** Insights are listed by `rank`, which the writer gives, and then by number.
 - **Fields.** The schemas `researchFinding` and `researchInsight` in
-  [`api`](../api/src/index.ts) name them. The [states of a finding](../../.agents/skills/schedule-questions/SKILL.md#keep-the-findings-list)
+  [`api`](../api/src/index.ts) name them. The [states of a finding](../../.agents/skills/research/schedules.md#keep-the-findings-list)
   are those of the findings list.
 
 ```sh
