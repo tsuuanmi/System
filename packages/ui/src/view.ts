@@ -47,6 +47,9 @@ export function view(answers: Answers) {
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
   if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
+  // Notes that do not tell are named here and are nothing asked.
+  for (const one of status.operator.asked.items) if (one.unknown !== undefined) unknown.push(`notes of ${one.project}: ${one.unknown}`)
+  if (status.operator.asked.unknown !== undefined) unknown.push(`notes: ${status.operator.asked.unknown}`)
   const pulls = status.pullRequests.items.flatMap((one) => (one.open?.items ?? []).map((pull) => ({ repository: one.repository, ...pull })))
 
   // `status` does not say which repository a Project has, so a number alone is sure only when there is just one.
@@ -97,12 +100,12 @@ export function view(answers: Answers) {
       problems: problemsOf(status.host),
     },
     projects: [...new Set([...status.todo.items, ...asked.items, ...status.running.items].flatMap(({ project }) => project ?? []))],
-    asked: [
-      ...asked.items.flatMap(({ project, text, omitted, changedAt, unknown }) =>
-        text !== undefined && !omitted && NOTHING.test(text) ? [] : [{ project, ...askedIn(text), omitted: omitted || undefined, changedAt, unknown }]),
-      ...(asked.unknown === undefined ? [] : [{ project: 'All projects', unknown: asked.unknown }]),
-    ],
+    // Questions newest first; after them the items that tell no time, in the order of `status`.
+    asked: asked.items.flatMap(askedIn).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')),
     askedLeft: asked.omitted,
+    askedUnknown: asked.unknown !== undefined || undefined,
+    // A missing file or heading says that nothing is asked there; every other cause may hide a question.
+    askedUnread: asked.items.flatMap(({ project, unknown }) => (unknown === undefined || /there is no HANDOFF\.md$|has no heading "/.test(unknown) ? [] : [project])),
     signedOut: status.operator.signedOut.items,
     running,
     runningLeft: status.running.omitted,
@@ -162,15 +165,192 @@ export type View = ReturnType<typeof view>
 /** A text that says only that nothing is asked, or says nothing. */
 const NOTHING = /^\s*(?:(?:- )?(?:nothing|none)\.?|-)?\s*$/i
 
+/** One thing asked of the operator: a `question`, or a `note` in another form. */
+export interface Asked {
+  project: string
+  /** When the item says it was asked. */
+  at?: string
+  question?: string
+  /** The numbered options after a question in prose, which the page shows with it. */
+  options?: string
+  recommend?: string
+  /** `status` cut the recommendation, which is then in `rest` and not in `recommend`. */
+  recommendCut?: true
+  /** The first sentence of the note. */
+  note?: string
+  /** When the notes changed, for a note that says no time. */
+  changedAt?: string
+  /** What the page folds out. */
+  rest?: string
+  /** `status` left out what comes after this item. */
+  cut?: true
+}
+
 /**
- * An asked text as the items of its list, each with the lines that belong to it, and what stands before the first. A
- * text without a list is one item.
+ * The items of the list of an asked text, each with the lines that belong to it; what stands before the first is left
+ * out, save a question before numbered options. A text without a list is one item.
  */
-function askedIn(text: string | undefined): { intro?: string; items?: string[] } {
-  if (text === undefined) return {}
-  const [before, ...items] = text.split(/^- /m).map((part) => part.trim())
-  if (!items.length) return { items: [before!] }
-  return { ...(before ? { intro: before } : {}), items }
+function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operator']['asked']['items'][number]): Asked[] {
+  if (text === undefined) return []
+  // A number of over three digits, such as a year at the start of a wrapped line, begins no item.
+  const [before, ...parts] = text.split(/^([-*]|\d{1,3}[.)])(?:[ \t]+|$)/m)
+  const listed = parts.filter((_, n) => n % 2)
+  const items = listed.length ? listed : [before!]
+  // A cut just after a marker leaves an item with nothing in it.
+  const bare = omitted && listed.length > 0 && !unmarked(listed.at(-1)!).trim()
+  const asked = optionsAsked(project, before!, parts, omitted, changedAt)
+  const rows: Asked[] = asked ? [asked.row] : []
+  for (const [n, raw] of items.entries()) {
+    const last = n === items.length - 1
+    if (n < (asked?.count ?? 0) || (bare && last)) continue
+    const item = unmarked(raw).trim()
+    const cut = omitted && last ? true : undefined
+    if (!NOTHING.test(item) || cut) rows.push({ project, ...formOf(item, cut, changedAt), cut })
+  }
+  // What stands before the cut is whole. With nothing there, a "…" still says that there is more.
+  if (bare) {
+    if (rows.length) rows.at(-1)!.cut = true
+    else rows.push({ project, ...formOf('', true, changedAt), cut: true })
+  }
+  return rows
+}
+
+/** A question in the prose directly before a list, with the numbered entries after it as its options. */
+function optionsAsked(project: string, before: string, parts: string[], omitted: number | undefined, changedAt: string | undefined): { count: number; row: Asked } | undefined {
+  const { at, text } = timed(unmarked(before).trim().split(/\n[ \t]*\n/).at(-1)!.trim())
+  if (!text.endsWith('?')) return
+  const options: string[] = []
+  let count = 0
+  // A numbered entry that says when it was asked is a question of its own.
+  for (; /^\d/.test(parts[2 * count] ?? ''); count++) {
+    const option = unmarked(parts[2 * count + 1]!).trim()
+    if (timed(option).at !== undefined) break
+    if (option) options.push(`${parts[2 * count]} ${option}`)
+  }
+  if (!count) return
+  const cut = omitted && 2 * count === parts.length ? true : undefined
+  // An empty last entry says that the cut is after the last option, not in it.
+  if (cut && unmarked(parts.at(-1)!).trim()) options.push(ended(options.pop()!))
+  return { count, row: { project, ...(at === undefined ? { changedAt } : { at }), question: oneLine(text), options: options.join('\n') || undefined, cut } }
+}
+
+/** The time a text says it was asked, and what follows it. */
+function timed(item: string): { at?: string; text: string } {
+  const [, day, time, after] = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC: ([\s\S]*)$/.exec(item) ?? []
+  const date = new Date(`${day}T${time}:00.000Z`)
+  // A day the calendar does not have, such as 30 February, is no time.
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${day}T${time}`) ? { at: date.toISOString(), text: after! } : { text: item }
+}
+
+/**
+ * Without the backticks, the `**`, the marks of headings and the boxes of Markdown; the `**` of a path such as `src/**`
+ * stays. A heading begins a paragraph.
+ */
+const unmarked = (text: string) => text
+  .replace(/`|(?<![/*])\*\*(?![/*])/g, '')
+  .replace(/^[ \t]*#{1,6}[ \t]+/gm, '\n')
+  .replace(/^([ \t]*(?:(?:[-*]|\d{1,3}[.)])[ \t]+)?)\[[ xX]\](?=\s|$)[ \t]*/gm, '$1')
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+
+/** With the "…" that says the text goes on. */
+const ended = (text: string) => (text.endsWith('…') ? text : /[.?!:]$/.test(text) ? `${text} …` : `${text}…`)
+
+/** A dot after one of these ends no sentence: a number, an abbreviation, or "no." before a number. */
+const ABBREVIATION = String.raw`(?<!\p{L})(?:e\.g|i\.e|vs|cf|approx|incl|fig|Mr|Mrs|Ms|Dr|[Nn]os?(?=\.\s*[\d#]))`
+/**
+ * Where a sentence ends before more text; else it ends with the paragraph. Before a small letter it ends none, so
+ * "etc. and" goes on.
+ */
+const STOP = String.raw`(?:(?:[?!]|(?<!\d|${ABBREVIATION})\.)(?=\s(?!\s*\p{Ll})))`
+/** Where a sentence ends a line, which a number may do. */
+const LINE_END = new RegExp(String.raw`(?:[?!]|(?<!${ABBREVIATION})\.)["')\]]?(?=\n)`, 'u')
+const MARKED = /^[ \t]+(?:[-*]|\d{1,3}[.)])[ \t]/
+const NUMBERED = /^[ \t]+(\d{1,3})[.)][ \t]/
+/** A line that begins with a small letter goes on with the sentence above. */
+const GOES_ON = /^[ \t]*["'([]*\p{Ll}/u
+
+/**
+ * Where the detail of an item begins: at an empty line, or at an indented line that follows the end of a sentence or
+ * begins a list. A line that begins with a small letter is none. Inside an unfinished sentence a number begins a list
+ * only as 1 with a 2 after it, so a wrapped number is none. A question and its `Recommend:` that come later are no detail.
+ */
+function detailOf(text: string): number {
+  const blank = text.search(/\n[ \t]*\n/)
+  const lines = (blank < 0 ? text : text.slice(0, blank)).split('\n')
+  const lastQuestion = lines.findLastIndex((line) => /\?(?:\s|$)/.test(line))
+  const lastRecommend = lines.findLastIndex((line) => line.includes('Recommend:'))
+  let asked = false
+  let advised = false
+  let length = 0
+  for (const [n, line] of lines.entries()) {
+    if (n && /^[ \t]/.test(line) && (advised || lastRecommend < n)) {
+      const above = lines[n - 1]!.trimEnd()
+      const over = LINE_END.test(`${above}\n${line.trim()}`)
+      const stopped = over && !GOES_ON.test(line) && (asked || lastQuestion < n)
+      const number = NUMBERED.exec(line)?.[1]
+      const listBegins = number === undefined
+        ? MARKED.test(line)
+        : over || above.endsWith(':') || (number === '1' && lines.slice(n + 1).some((next) => NUMBERED.exec(next)?.[1] === '2'))
+      if (stopped || listBegins) return length - 1
+    }
+    asked ||= /\?(?:\s|$)/.test(line)
+    advised ||= line.includes('Recommend:')
+    length += line.length + 1
+  }
+  return length - 1
+}
+
+/** `<date> <time> UTC: <question?> Recommend: <answer>.` as `docs/operations/coordinator-notes.md` gives it. */
+function formOf(item: string, cut: true | undefined, changedAt: string | undefined): Omit<Asked, 'project' | 'cut'> {
+  const { at, text } = timed(item)
+  const end = detailOf(text)
+  const detail = text.slice(end).trim()
+  const note = () => {
+    const { note, rest } = noteOf(text, end)
+    // With detail after it, what stands unfolded is whole: the cut is in the detail.
+    return cut ? { note: detail ? note : ended(note), rest: rest && ended(rest) } : { note, rest }
+  }
+  if (at === undefined) return { ...note(), changedAt }
+  const line = oneLine(text.slice(0, end))
+  if (cut && !detail) {
+    // The last line of what `status` gave: no recommendation in it is known to be whole.
+    const [, question, recommend] = /^(.+?\?) (Recommend:.*)$/.exec(line) ?? /^(.+\?) (R\S*)$/.exec(line) ?? []
+    if (question !== undefined && ('Recommend:'.startsWith(recommend!) || recommend!.startsWith('Recommend:'))) return { at, question, recommendCut: true, rest: ended(recommend!) }
+    return /\?(?: |$)/.test(line) ? { at, question: ended(line) } : { at, ...note() }
+  }
+  const [, question, recommend] = /^(.+?\?)(?: Recommend: (.+))?$/.exec(line) ?? []
+  return question === undefined ? { at, ...note() } : { at, question, recommend, rest: detail ? (cut ? ended(detail) : detail) : undefined }
+}
+
+/** The most characters of a note that stand unfolded. */
+const SHORT = 160
+
+/** The first sentence of the first `head` characters of a text, within `SHORT` characters, and the rest of the text. */
+function noteOf(text: string, head: number): { note: string; rest?: string } {
+  const first = text.slice(0, head)
+  const sentence = new RegExp(String.raw`^[\s\S]*?${STOP}`, 'u').exec(first)?.[0] ?? first
+  let note = oneLine(sentence)
+  let end = sentence.length
+  if ([...note].length > SHORT) {
+    note = ''
+    end = 0
+    // Whole words, with room for "…"; a word that alone is longer is cut.
+    for (const { 0: word, index } of sentence.matchAll(/\S+/g)) {
+      const more = note ? `${note} ${word}` : word
+      if ([...more].length >= SHORT) {
+        if (!note) {
+          note = [...word].slice(0, SHORT - 1).join('')
+          end = index + note.length
+        }
+        break
+      }
+      note = more
+      end = index + word.length
+    }
+    note += '…'
+  }
+  return { note, rest: text.slice(end).trim() || undefined }
 }
 
 function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'status'>['host']): string[] {
