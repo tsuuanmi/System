@@ -48,7 +48,9 @@ Work of the next step before it submits one.
    than 50000 characters the Task holds the beginning and the end, says that the middle is
    left out and names the Work that holds the whole: the git host takes no comment above
    65536, and what the Worker says of the repair is posted with the Task. The review after
-   the repair reads the whole change again.
+   the repair is given the whole earlier review and the head that one read. It reads what
+   changed since, or the whole change when more than half is new, and reports each earlier
+   finding that is still open.
 
 What a check or a review wrote is made fit to publish before it becomes part of a Task, with
 the redaction of [a review's comment](../work/README.md#review): the Host posts the Task of

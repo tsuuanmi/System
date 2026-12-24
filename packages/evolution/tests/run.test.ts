@@ -33,6 +33,7 @@ const cases: [name: string, works: Record<string, Step>, expected: string | RegE
   ['a go without a passage is unreadable', { 'check-1': checked({ ...go, passage: ' \n' }) }, /^stop .*cannot be read: [^]*passage/],
   ['an answer that is too long is not read', { 'check-1': checked({ ...go, passage: 'x'.repeat(30_000) }) }, /^stop the answer of the check w-check cannot be read: it has 30\d{3} characters, and at most 30000 are read$/],
   ['an answer whose redaction makes the Task of the change too long stops the run before the change', { 'check-1': checked({ ...go, passage: '/a '.repeat(1_800) }) }, /^stop the Task of the change that the check w-check wrote has 4\d{4} characters once it is fit to publish, and at most 40000 are submitted$/],
+  ['and stops no run whose change is made', { ...change, 'check-1': checked({ ...go, passage: '/a '.repeat(1_800) }), 'review-1': read('c1', clean) }, 'ready'],
   ['a file outside the repository is unreadable', { 'check-1': checked({ ...go, files: ['a/../../b.ts'] }) }, /^stop .*cannot be read: [^]*not a path in the repository/],
   ['a Task that does not fit development is unreadable', { 'check-1': checked({ ...go, task: { ...go.task, title: 'two\nlines' } }) }, /^stop .*does not fit development: title: not one line/],
   ['a go by the provider that proposed the finding is asked again', { 'check-1': checked(go, 'claude-code') }, 'submit check-2'],

@@ -186,9 +186,9 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
   const task = changeTask(run, work, safe)
   const wrong = taskErrors(task, workflows.development!.task)
   if (wrong.length) return stop(`the answer of the check ${check.work} cannot be read: its Task does not fit development: ${wrong.join('; ')}`)
-  const { length } = JSON.stringify(task)
-  if (length > CHANGE_LENGTH) return stop(`the Task of the change that the check ${check.work} wrote has ${length} characters once it is fit to publish, and at most ${CHANGE_LENGTH} are submitted`)
   const change = ask('change', { request: { workflow: 'development', tier: 'frontier', task }, expected: answer.files })
+  const { length } = JSON.stringify(task)
+  if ('kind' in change && change.kind === 'submit' && length > CHANGE_LENGTH) return stop(`the Task of the change that the check ${check.work} wrote has ${length} characters once it is fit to publish, and at most ${CHANGE_LENGTH} are submitted`)
   if ('kind' in change) return change
 
   let newest = change

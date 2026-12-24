@@ -135,7 +135,7 @@ async function onlyStepsOf({ home }: Site, ...runs: RunView[]) {
   assert.deepEqual((await everyWork((params) => call(socketPath(home), 'work.list', params))).map(({ id }) => id).sort(), steps.sort())
 }
 
-test('a run whose change is large goes through check, change, review, repair and review to ready with no client asking, publishes no line of the Memory and no path of the machine that a Worker quoted, is not stopped by what a join of dev brought into its branch, waits for the operator without polling, stands still while the row is off, and ends when its pull request is merged', { timeout: 300_000 }, async (t) => {
+test('a run whose change is large goes through check, change, review, repair and review to ready with no client asking, publishes no line of the Memory and no path of the machine that a Worker quoted, is not stopped by what a join of dev brought into its branch or by what dev got after that join, waits for the operator without polling, stands still while the row is off, and ends when its pull request is merged', { timeout: 300_000 }, async (t) => {
   const here = site(t)
   // As JSON writes them, the quotes are escaped and the path stands right behind an escaped line break.
   const remembered = 'The operator "Quill" keeps the spare machine in the cellar.'
@@ -168,6 +168,13 @@ test('a run whose change is large goes through check, change, review, repair and
   git(person, 'checkout', '--quiet', headRefName)
   git(person, 'merge', '--quiet', '--no-edit', 'dev')
   git(person, 'push', '--quiet', 'origin', headRefName)
+  // Then dev moves on with another such file, which nobody joins.
+  git(person, 'checkout', '--quiet', 'dev')
+  mkdirSync(join(person, 'docs/decisions'), { recursive: true })
+  writeFileSync(join(person, 'docs/decisions/later.md'), 'Later.\n')
+  git(person, 'add', '--all')
+  git(person, 'commit', '--quiet', '-m', 'dev moves on')
+  git(person, 'push', '--quiet', 'origin', 'dev')
   rmSync(hold)
   const ready = await until(here.home, run, (view) => view.state === 'ready' || ended(view))
   assert.equal(ready.state, 'ready', ready.reason)
