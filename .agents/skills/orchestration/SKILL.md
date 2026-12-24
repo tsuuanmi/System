@@ -142,11 +142,15 @@ the operator afterwards, with the link. The conditions are:
   join: `dev` has since received no change to a package that the pull request changes
   too, nor to what all packages share (the root `package.json`, `pnpm-lock.yaml`,
   `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`, `scripts/`, `.github/`). Otherwise
-  CI runs again first: closing and reopening the pull request does that without a new
-  head. The run can still get the merge that GitHub made before `dev` moved, so read
-  [which commit it tested](../../../packages/gate/README.md#the-commit-of-dev-that-check-tested)
-  and reopen once more when it is the old one. Running a finished run again does not
-  help: it
+  (the gate says [how to read which commit of `dev` the run tested](../../../packages/gate/README.md#the-commit-of-dev-that-check-tested))
+  join the newest `dev` into its branch once it is the next to merge:
+  `gh api -X PUT repos/<owner>/<repository>/pulls/<number>/update-branch -f expected_head_sha=<head>`
+  adds a merge commit, on which CI runs and for which earlier reviews count as below.
+  Wait while a repair Work of it runs or has still to push: that push would be refused.
+  Join before asking the operator to approve a head. A conflict is
+  [cleared by hand](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev)
+  and needs a new review. Never close and reopen, rebase or force-push for a run, nor
+  push to `dev` or `main`. Running a finished run again does not help: it
   [tests the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
   the old join;
 - it has an [independent review](#5-prove-the-result) of that exact head: a `review`
@@ -178,6 +182,24 @@ them in the project's `HANDOFF.md`, under `## Merge order`: smallest first, unle
 waits for another. Only the first in line joins `dev` or runs CI again; the next
 starts when it is merged or taken out of the line. Pull requests that share no
 package need no order.
+
+Two to four ready pull requests may share one CI run as a group; one alone goes by the
+conditions above. A group is the exception to one at a time: its members that stand in a
+merge order are the first of that line, in its order. Each first meets every condition
+above on its own, but for two. One that touches what is always asked has the operator's
+yes and meets every other condition. And its own green run need not still cover the
+newest `dev`: that is the only `missing:` of the [gate](../../../packages/gate/README.md),
+run on each before the first merge, that the group's run replaces.
+
+The group's run tests a branch of the newest `dev` with exactly these heads squashed onto
+it, without a conflict, in the order of their merges. Its draft pull request is only for
+the run: close it, never merge it. Its body repeats every `Docs-Unchanged` waiver from the
+bodies and commit trailers of its members. A red group merges nothing: split it to find
+the cause. When the run is green, squash-merge the members one after another in that
+order: `dev` gets one commit for each and ends with the tested tree. In a group no merge waits
+for the run of `check` on `dev` of the member before, but a red one stops the rest, as
+below. When a head or, other than by these merges, `dev` has moved, stop and make the
+group's run again from the newest `dev`.
 
 After each merge, read the run of `check` on `dev`. While it still goes, merge only a
 pull request that changes other packages than the merges it has not yet proven and
