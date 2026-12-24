@@ -81,16 +81,16 @@ export function isPublicAddress(address: string): boolean {
 
 /** `pdf` marks a text made from a PDF: it can lack words that the page shows, so it proves only what it holds. */
 export type Page = { body: string; text: string; pdf?: true } | { reason: string }
-export type ResolveAddress = (hostname: string, signal: AbortSignal) => Promise<string>
-export async function publicAddress(hostname: string, signal: AbortSignal): Promise<string> {
+export type ResolveAddress = (hostname: string) => Promise<string>
+export async function publicAddress(hostname: string): Promise<string> {
   const host = hostname.replace(/^\[|\]$/g, '')
-  const addresses = isIP(host) ? [{ address: host }] : await abortable(dns.lookup(host, { all: true }), signal)
+  const addresses = isIP(host) ? [{ address: host }] : await dns.lookup(host, { all: true })
   if (!addresses.length || addresses.some(({ address }) => !isPublicAddress(address))) throw new Error('not public')
   return addresses[0]!.address
 }
 
+/** `promise`, or a rejection once `signal`, not aborted yet, aborts. */
 async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted()
   let stop: () => void = () => {}
   try {
     return await Promise.race([promise, new Promise<never>((_, reject) => {
@@ -274,9 +274,8 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
       signal.throwIfAborted()
       if (url.protocol !== 'http:' && url.protocol !== 'https:') return { reason: 'unsupported scheme' }
       if (url.username || url.password) return { reason: 'credentials in address' }
-      const pinned = await abortable(resolve(url.hostname, signal), signal)
+      const pinned = await abortable(resolve(url.hostname), signal)
       const family = isIP(pinned)
-      if (!family) return { reason: 'invalid address' }
       // The URL (including TLS server name and Host) stays intact; DNS cannot change the destination.
       const agent = new Agent({ connect: { lookup: (_host, options, callback) => {
         if (options.all) callback(null, [{ address: pinned, family }])
@@ -285,34 +284,28 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
       try {
         const response = await request(url, { dispatcher: agent, method: 'GET', signal,
           headers: { 'user-agent': 'System-citations/1', 'accept-encoding': 'identity' } })
+        // A body that is not read to its end goes with the agent.
         response.body.on('error', () => {})
         if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
-          response.body.destroy()
           if (redirects >= 5) return { reason: 'too many redirects' }
           const location = response.headers.location
           if (typeof location !== 'string') return { reason: 'redirect without address' }
           url = new URL(location, url)
           continue
         }
-        if (response.statusCode < 200 || response.statusCode >= 300) {
-          response.body.destroy()
-          return { reason: `HTTP ${response.statusCode}` }
-        }
+        if (response.statusCode < 200 || response.statusCode >= 300) return { reason: `HTTP ${response.statusCode}` }
         // A repeated header arrives as one value, its values joined by commas; the first governs.
         const contentType = String(response.headers['content-type'] ?? '').match(/^(?:"(?:\\.|[^"\\])*"?|[^,"])*/)![0]
         const type = contentType.split(';')[0]!.trim().toLowerCase()
         const pdf = type === 'application/pdf'
-        if (!(pdf || type.startsWith('text/') || type === 'application/json' || /^application\/[\w.+-]+\+json$/.test(type))) {
-          response.body.destroy()
-          return { reason: 'not text' }
-        }
+        if (!(pdf || type.startsWith('text/') || type === 'application/json' || /^application\/[\w.+-]+\+json$/.test(type))) return { reason: 'not text' }
         const encoding = response.headers['content-encoding']
-        if (encoding && encoding !== 'identity') { response.body.destroy(); return { reason: 'encoded body' } }
+        if (encoding && encoding !== 'identity') return { reason: 'encoded body' }
         const chunks: Buffer[] = []
         let size = 0
         for await (const chunk of response.body) {
           size += chunk.length
-          if (size > pageSizeLimit) { response.body.destroy(); return { reason: 'page too large' } }
+          if (size > pageSizeLimit) return { reason: 'page too large' }
           chunks.push(Buffer.from(chunk))
         }
         if (pdf) {
