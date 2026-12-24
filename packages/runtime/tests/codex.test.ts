@@ -6,7 +6,7 @@ import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
-import { abandoned, bootTree, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
+import { abandoned, bootTree, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the arguments of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -39,7 +39,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   const saved = process.env.SYSTEM_TEST_CANARY
   t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
   process.env.SYSTEM_TEST_CANARY = 'canary'
-  const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, denyRead: ['/store'], allowWrite: ['/store'], commandHome: '/srv/worker' })
+  const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, denyRead: ['/store'], allowWrite: ['/store'], commandHome: '/srv/worker', timeoutMinutes: 45 })
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
   const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
   // A directory left without write permission is removed like the rest.
@@ -63,6 +63,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   const flag = (name: string) => argv[argv.indexOf(name) + 1]
   assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
   assert.ok(prompt.includes('Change the README.') && prompt.includes(cwd))
+  assert.match(prompt, /^This Attempt is stopped at \d{4}-\d\d-\d\d \d\d:\d\d UTC, 45 minutes after it started, /m, 'the Worker is told when the time limit of the row stops it')
   assert.ok(!prompt.includes('c0ffee'), 'the CLI keeps no session, so the Worker is told of none')
   assert.deepEqual([flag('-m'), flag('-s'), flag('-C'), argv.at(-1)], ['small', 'danger-full-access', cwd, '-'])
   assert.deepEqual([overrides(argv), env.TMPDIR], [[], undefined], 'the options of the sandbox do nothing while it is off')
@@ -214,7 +215,6 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
   assert.throws(() => codexWorkers({ accounts: [{ ...standing, standby: [] }] }, { subprocess }), /standby/)
   assert.throws(() => codexWorkers({ sandbox: true, allowLocalSockets: true }, { subprocess, platform: 'darwin' }), /macOS[^]*allowLocalSockets/)
-  // A denial that nothing would hold is not taken in silence.
   if (!sandbox) return t.diagnostic('the options of the sandbox need Linux')
   const { run, seen } = await setup(t, { sandbox: true, allowWrite: ['/store'], commandHome: alias })
   await run({ mode: 'noop' })
@@ -330,10 +330,13 @@ test('on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
   assert.deepEqual([selected, rest], ['default_permissions="system"', [`shell_environment_policy.set={HOME="${commandHome}"}`]])
   assert.match(profile!, /^permissions\.system=\{extends=":workspace",.*,network=\{enabled=false\}\}$/)
   const paths = access(argv)
-  for (const path of [':slash_tmp', ...homes, home, other, configDir, secret]) assert.equal(paths[path], 'deny', path)
+  for (const path of [':slash_tmp', ...homes, ...operatorLogins(), home, other, configDir, secret]) assert.equal(paths[path], 'deny', path)
   assert.deepEqual([paths[commandHome], paths['/run']], ['write', undefined])
   assert.deepEqual([env.CODEX_HOME, env.TMPDIR], [home, join(dirname(cwd), 'tmp')])
   assert.doesNotMatch(JSON.stringify(env), /made-up/)
+
+  const [refusing] = codexWorkers({ command: fakeCodex, root, commandHome, sandbox: true, denyRead: [join(commandHome, 'notes')], accounts: [{ ref: 'codex/1', home }] }, { subprocess, ...machine })
+  assert.match((await refusing!.run(await makeRequest(repo))).reason!, /denyRead names .*which commands may write in/, 'what the sandbox cannot hide is refused there too')
 
   const off = await run({})
   assert.deepEqual([confined(), off.argv[off.argv.indexOf('-s') + 1], overrides(off.argv)], [1, 'danger-full-access', []])

@@ -81,6 +81,14 @@ evidence.
 The Task's fields appear under plain headings in Workflow declaration order,
 with omitted fields absent and criteria listed as `id: requirement`.
 Every Worker is told that a command it runs may write to the system's temporary directory: leave `TMPDIR` as it is.
+The prompt also names the time at which the Attempt is stopped, in UTC to the minute, and the length of its limit, the row's
+`timeoutMinutes`; `date -u` tells the Worker the time now. The time is the start of this Attempt's timer plus the limit, also
+when the Worker goes on in an earlier session or its turn starts again because that session was refused. A command is waited for
+within that limit. The prompt says to use the time the step needs, its tests included, and before the limit to finish what the
+Worker is on. A change is then left coherent, with a report of what remains. A text is left coherent. An unfinished
+one says itself what is missing, with status `done`, because `blocked` keeps only the reason, and leaves out any closing line
+that gives a verdict on the whole, even when the step asks for one: a program that reads that line would take the text for a
+finished one. An Attempt that `runAttempt` is given without a limit is told of none.
 
 For a text step, `<root>/<attempt>/work` is empty, with no git worktree, unless the
 request has a `base` (a step that reads a repository, such as `review`): then it is a
@@ -167,7 +175,7 @@ row should have.
 | --- | --- | --- |
 | `command` | `claude` | The CLI. |
 | `model` | the CLI's default | `--model`, where an Account maps no model. |
-| `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. |
+| `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. The [prompt](#the-attempt) tells the Worker of it. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. With the sandbox on its path must be short: [Temporary directories](#temporary-directories). |
 | `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement); another one [on macOS](#the-sandbox-on-macos). |
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home: [Paths of your own](#paths-of-your-own-denyread). |
@@ -452,14 +460,14 @@ sandboxed or not.
   the Account is `signed-out` before the CLI starts. The CLI puts a login in the Keychain where it
   can and in the file where the Keychain refuses, as over SSH
   ([authentication](https://code.claude.com/docs/en/authentication)); a login in the Keychain does not count,
-  because no setting here hides it.
+  because no setting here hides it. The same holds for a row without Accounts, on the operator's own login.
 - **Codex**: the login is `auth.json` in `home`, as on Linux.
 
 What the settings of each CLI deny its commands:
 
 | | Claude Code | Codex |
 | --- | --- | --- |
-| Reads | The Host homes, the login directory of every Account of both rows, the operator's `~/.claude/.credentials.json` and `denyRead`, each as written and by its real path | The same homes and login directories, `denyRead` and `/tmp`, by their real paths. It takes a permission profile on every run, because `-s workspace-write` denies no read |
+| Reads | The Host homes, the login directory of every Account of both rows, the operator's `~/.claude/.credentials.json` and `~/.codex/auth.json`, and `denyRead`, each as written and by its real path | The same homes and logins, `denyRead` and `/tmp`, by their real paths. It takes a permission profile on every run, because `-s workspace-write` denies no read |
 | Writes | All but the worktree, `allowWrite`, `commandHome`, the Attempt's temporary directory and the git directory [as on Linux](#confinement). `/private/tmp/claude-<uid>`, which all sessions share, is always denied | All but the worktree, `allowWrite`, `commandHome` and a `TMPDIR` of the Attempt |
 | Network | All but `allowedDomains` | All |
 | Sockets | Unix sockets and listening on a loopback port | All |
@@ -475,7 +483,11 @@ What the settings of each CLI deny its commands:
 
 **What it does not hide**: every process of the machine and its environment, so a token that another program of the
 user has there, or a Check or a row with the sandbox off, can be read; most of the disk, as on Linux; and the
-Keychain, of which it is not known what a command can ask.
+Keychain, of which it is not known what a command can ask. **A hook in the repository's own `.claude/settings.json`** is
+no command of the CLI's sandbox, on Linux neither: by the CLI's documentation it runs with the CLI's own access, so it could read a login
+file, and on macOS signal other processes of the user. Work only on repositories you trust. **A login directory must not lie in a
+path that commands may write** (`allowWrite`, `commandHome`), where one could rename a directory around it: `denyRead` is
+checked for that, a login directory is not.
 
 - **`mktemp` without a template ignores `TMPDIR` on macOS** and takes a directory under `/var/folders`: refused in the
   sandbox of Claude Code. A script writes `mktemp "$TMPDIR/x.XXXXXX"`.
@@ -796,7 +808,7 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `command` | `codex` | The CLI. |
-| `timeoutMinutes` | `60` | The backstop for one Attempt. |
+| `timeoutMinutes` | `60` | The backstop for one Attempt, told in the prompt as for Claude Code. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
 | `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write` without network access, which also refuses every socket; on macOS [a permission profile](#the-sandbox-on-macos). |
 | `denyRead` | `[]` | Absolute paths its commands may not read, besides the Host home and the login. Needs the sandbox, and off macOS `allowLocalSockets`: [Paths of your own](#paths-of-your-own-denyread). |

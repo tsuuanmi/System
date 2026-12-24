@@ -48,7 +48,14 @@ const strayed = (file: string) => `perl -MPOSIX -e 'exit if fork; POSIX::setsid(
 const numberIn = (file: string) => existsSync(file) && Number(readFileSync(file, 'utf8'))
 
 const jobs = (here: Here, attempt: string): Job[] => existsSync(here.records)
-  ? readdirSync(here.records).filter(name => name.startsWith(`${encodeURIComponent(attempt)}+`)).map(name => JSON.parse(readFileSync(join(here.records, name), 'utf8')))
+  ? readdirSync(here.records).filter(name => name.startsWith(`${encodeURIComponent(attempt)}+`)).flatMap(name => {
+    try { return [JSON.parse(readFileSync(join(here.records, name), 'utf8'))] }
+    catch (error) {
+      // Its own job removed it since the listing.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    }
+  })
   : []
 /** The process of the job that runs the command, the inside part. */
 async function inside(here: Here, { label }: Job): Promise<number> {
@@ -427,6 +434,11 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.deepEqual(await left(here, 'w-1.implement.1', one.job), [])
   assert.equal(alive(other.pid), true, 'the other Attempt goes on')
 
+  // An ID longer than a file name can be, and one that differs only at its end.
+  const long = 'w-2.implement.'.padEnd(300, '1')
+  assert.equal((await start(t, here, long, ['/bin/sh', '-c', 'exit 7']).ended).code, 7)
+  assert.notEqual(recordPath(here.records, long, 'x'), recordPath(here.records, `${long}2`, 'x'))
+
   // One process that refuses its KILL keeps no other from getting it.
   const refusing = await orphaned('w-3.implement.1')
   const { pids } = await look(here.tools, [refusing.job.coalition!])
@@ -474,7 +486,7 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.deepEqual([naming.exitCode, naming.signalCode], [null, null])
 })
 
-test('a trial run says which program fails where no such job can be made, and a command whose caller names no profile needs no sandbox-exec', BOUND, async t => {
+test('a trial run says which program fails where no such job can be made, and a command whose caller names the profile `none` needs no sandbox-exec', BOUND, async t => {
   const here = macosHere(t)
   await probeNamespace({}, here.platform)
   for (const [tool, path, reason] of [['launchctl', '/usr/bin/false', /bootstrap failed: exit status 1/], ['sandboxExec', '/no/sandbox-exec', /\/no\/sandbox-exec/], ['perl', '/usr/bin/false', /\/usr\/bin\/false failed/]] as const) {
