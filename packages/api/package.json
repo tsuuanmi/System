@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./questions": "./src/questions.ts",
     "./socket": "./src/socket.ts"
   },
   "dependencies": {

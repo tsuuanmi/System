@@ -152,6 +152,40 @@ test('a Schedule waits, fires in filename order, skips running Work, wraps, rere
   }
 })
 
+test('a refused entry is named with its reason while the other Questions are asked, until a Firing finds it repaired', async t => {
+  const h = harness(t)
+  const path = join(h.questions, 'a.yml')
+  rmSync(path)
+  mkdirSync(path)
+  let row = createSchedules({ schedules: [declaration] }, h.io)
+  await row.tick()
+  const reason = `${path}: is not a file`
+  const fire = async (now: string, following: string) => {
+    h.at(now, following)
+    await row.tick()
+    for (const work of h.works.values()) work.status = 'succeeded'
+    return [h.submitted.length, h.submitted.at(-1)?.task.title, row.status()[0]!.reason]
+  }
+  assert.deepEqual(await fire('03', '06'), [1, 'c', reason])
+  row = createSchedules({ schedules: [declaration] }, h.io)
+  assert.equal(row.status()[0]!.reason, reason, 'the reason survives a restart')
+  // The rotation does not reach these entries at this Firing, and they are named all the same.
+  for (let entry = 10; entry < 22; entry++) writeFileSync(join(h.questions, `b${entry}.yml`), 'goal: untitled\n')
+  writeFileSync(join(h.questions, 'd.yml'), 'title: d\n')
+  const [count, title, many] = await fire('06', '09')
+  assert.deepEqual([count, title], [2, 'd'])
+  assert.deepEqual(String(many).split('; '), [reason, ...Array.from({ length: 9 }, (_, index) => `${join(h.questions, `b${index + 10}.yml`)}: has no title that is text`), 'and 3 more'])
+  h.answer(() => { throw new ApiError('refused', 'not admitted') })
+  h.at('09', '10')
+  await row.tick()
+  assert.equal(row.status()[0]!.reason, `not admitted; ${many}`, 'a refused admission is told beside them')
+  h.answer()
+  for (let entry = 10; entry < 22; entry++) rmSync(join(h.questions, `b${entry}.yml`))
+  rmSync(path, { recursive: true })
+  writeFileSync(path, 'title: repaired\n')
+  assert.deepEqual(await fire('10', '12'), [4, 'repaired', undefined])
+})
+
 test('two consecutive skipped due times report overrun until admission, including across restart', async t => {
   const h = harness(t)
   let row = createSchedules({ schedules: [declaration] }, h.io)
@@ -317,8 +351,8 @@ test('each Schedule keeps its reason, isolates trouble and recovers; a refused a
     { name: 'cannot run', reason: /ENOENT/, break: h => h.calendar(async at => { if (at === declaration.at) throw new Error('systemd-analyze: ENOENT'); return 'Next elapse: Mon 2026-12-21 03:00:00 UTC' }), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
     { name: 'missing directory', reason: /ENOENT.*nightly/, break: h => rmSync(h.questions, { recursive: true }), fix: h => { mkdirSync(h.questions); writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') } },
     { name: 'empty directory', reason: /empty/, break: h => { for (const file of ['a.yml', 'c.yml']) rmSync(join(h.questions, file)) }, fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
-    { name: 'not a map', reason: /a.yml.*YAML map/, break: h => writeFileSync(join(h.questions, 'a.yml'), '- not a map\n'), fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
-    { name: 'round in both', reason: /a.yml.*round/, break: h => writeFileSync(join(h.questions, 'a.yml'), 'title: a\nround: 8\n'), fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
+    { name: 'not a map', reason: /a.yml.*YAML map/, break: h => { rmSync(join(h.questions, 'c.yml')); writeFileSync(join(h.questions, 'a.yml'), '- not a map\n') }, fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
+    { name: 'round in both', reason: /a.yml.*round/, break: h => { rmSync(join(h.questions, 'c.yml')); writeFileSync(join(h.questions, 'a.yml'), 'title: a\nround: 8\n') }, fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
     { name: 'refused', reason: /not admitted/, break: h => h.answer(p => { if (p.key!.includes('/nightly/')) throw new ApiError('refused', 'not admitted') }), fix: h => { h.answer(); writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') } },
   ]
   for (const scenario of cases) await t.test(scenario.name, async t => {
@@ -546,7 +580,9 @@ test('a due time that fired nothing for another reason is recorded too', async t
   const serve = async ({ h, row }: Awaited<ReturnType<typeof started>>, minutes: number) => {
     for (let half = 0; half < minutes * 2; half++) { h.advance(30_000); await row.tick() }
   }
+  // Its only file is refused, so there is no other Question to ask.
   const question = await started()
+  rmSync(join(question.h.questions, 'c.yml'))
   writeFileSync(join(question.h.questions, 'a.yml'), '- not a map\n')
   await question.row.tick()
   await question.row.tick()
@@ -562,6 +598,7 @@ test('a due time that fired nothing for another reason is recorded too', async t
     const unparsed = await started()
     const path = join(unparsed.h.questions, 'a.yml')
     writeFileSync(path, contents)
+    rmSync(join(unparsed.h.questions, 'c.yml'))
     await unparsed.row.tick()
     assert.equal(unparsed.row.status()[0]!.reason, `${path}: ${fault}`)
     assert.equal((await unparsed.row.history(day))[0]!.gaps[0]!.message, `The due time ${utc('03')} admitted no Work: ${path}: ${fault}`)
@@ -962,7 +999,9 @@ test('the reason of a refused Question stands until a Firing is admitted, and th
   const h = harness(t)
   periodic(h)
   const reason = (row: ReturnType<typeof createSchedules>) => row.status()[0]!.reason
-  const question = `${join(h.questions, 'a.yml')}: Question must be a YAML map`
+  const question = `${join(h.questions, 'a.yml')}: is not a YAML map`
+  // No other Question can take its place.
+  rmSync(join(h.questions, 'c.yml'))
   writeFileSync(join(h.questions, 'a.yml'), '- not a map\n')
   let row = createSchedules({ schedules: [threeHourly] }, h.io)
   await row.tick()
@@ -1058,6 +1097,7 @@ test('a period with more due times than one answer of systemd holds is counted w
 test('the record is kept for 31 days and at most 1000 entries, and a period before what is left is unknown', async t => {
   const h = harness(t)
   periodic(h)
+  rmSync(join(h.questions, 'c.yml'))
   let row = createSchedules({ schedules: [threeHourly] }, h.io)
   await row.tick()
   const saved = JSON.parse(readFileSync(h.state, 'utf8'))
@@ -1297,6 +1337,13 @@ test('stopping the row prevents new Firings while the Host shuts down', { timeou
   await row.tick()
   assert.equal(h.submitted.length, 0)
 
+  const reading = createSchedules({ schedules: [declaration] }, h.io)
+  const read = reading.tick()
+  await Promise.all([read, reading.stop()])
+  assert.equal(h.submitted.length, 0, 'a stop while the Questions are read admits nothing')
+  await createSchedules({ schedules: [declaration] }, h.io).tick()
+  assert.equal(h.submitted.length, 1, 'and the due time is kept for the next start')
+
   const pending = harness(t)
   let resumed = createSchedules({ schedules: [declaration] }, pending.io)
   await resumed.tick()
@@ -1348,7 +1395,8 @@ test('a calendar command waiting for one Schedule does not delay another Schedul
   next = '06'
   const second = row.tick()
   try {
-    await new Promise<void>(done => setImmediate(done))
+    // The Question is read from disk before it is asked.
+    for (const end = Date.now() + 10_000; !h.submitted.length && Date.now() < end;) await delay(1)
     assert.equal(h.submitted.length, 1, 'healthy Schedule fires while the other calendar is still waiting')
     assert.equal(h.submitted[0]!.key, 'schedule/healthy/0')
   } finally {
