@@ -52,7 +52,7 @@ const RULE = 'the merge rule'
 
 /** The files the operator is asked about whenever they change, by what they hold. */
 const FILES: [string, RegExp][] = [
-  [CHECK, /^(?:\.github\/|scripts\/|packages\/verification\/(?:src\/(?:checks|contain)\.ts|package\.json)$|packages\/work\/(?:src\/(?:macos|processes)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/|package\.json$|tsconfig\.json$|\.nvmrc$)/],
+  [CHECK, /^(?:\.github\/|scripts\/|packages\/verification\/(?:src\/(?:checks|contain|remote)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:macos|processes)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/|package\.json$|tsconfig\.json$|\.nvmrc$)/],
   [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex)\.ts|website\/src\/(?:row|secrets|providers\/[^/]+\/(?:http|index))\.ts|work\/src\/accounts\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts)$/],
   [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$)/],
   [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/ui\/(?:src|bin)\/approve\.ts$|packages\/work\/workflows\/review\.yml$)/],

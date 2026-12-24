@@ -19,7 +19,7 @@ Read the project's glossary and decision records (`GLOSSARY.md`, ADRs) for the a
 
 Start from a clean tree and green tests, so a later red is yours.
 
-1. Know your workspace: a linked worktree has `git rev-parse --git-dir` different from `git rev-parse --git-common-dir` (outside a submodule). To isolate a change, prefer the harness's own worktree tool over `git worktree add`, and never nest a worktree in another. Fetch and compare with the upstream branch: a checkout often lags it.
+1. Know your workspace: a linked worktree has `git rev-parse --git-dir` different from `git rev-parse --git-common-dir` (outside a submodule). A Worker stays in the worktree it was given and makes no other. In a session, to isolate a change, prefer the harness's own worktree tool, where it has one, over `git worktree add`, and never nest a worktree in another. Fetch and compare with the upstream branch: a checkout often lags it.
 2. Use the toolchain the project pins (`engines`, `.nvmrc`, `.python-version`, `rust-toolchain.toml`, a lock file, a container image), not whatever the shell has.
 3. Install and build as the profile says.
 4. Run the tests you are about to touch. A test already red here is reported by name and kept out of your change; a flaky one follows **Flaky tests** below.
