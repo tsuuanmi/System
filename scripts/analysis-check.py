@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Run an analysis again from its manifest, and pass only when it gives the recorded outputs.
+
+usage: analysis-check.py MANIFEST BASE    (in the root of the checkout; BASE is the ref of the base branch)
+
+The manifest, and how to name this script in a Check: docs/operations/check-an-analysis.md of System.
+Python 3.8 or newer, the standard library and git.
+"""
+import hashlib
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+
+FIELDS = ("command", "seed", "code", "inputs", "parameters", "lock", "container", "outputs")
+PINNED = ("code", "inputs", "parameters", "lock")
+# A number that touches no letter, digit or second point: `plate12` and `1.2.3` are text.
+NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?(?![\w.])")
+
+
+class Refused(Exception):
+    pass
+
+
+def require(holds, reason):
+    if not holds:
+        raise Refused(reason)
+
+
+def digest(path):
+    value = hashlib.sha256()
+    with open(path, "rb") as file:
+        for chunk in iter(lambda: file.read(1 << 20), b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def read(path):
+    with open(path, "rb") as file:
+        return file.read()
+
+
+def place(path):
+    """Where a path leads, the last name of it not followed."""
+    path = os.path.normpath(path)
+    return os.path.join(os.path.realpath(os.path.dirname(path) or "."), os.path.basename(path))
+
+
+def validate(manifest):
+    require(isinstance(manifest, dict), "the manifest is not an object")
+    for field in manifest:
+        require(field in FIELDS, "unknown field %s" % field)
+    command = manifest.get("command")
+    require(isinstance(command, list) and command and all(isinstance(a, str) for a in command), "command must be a list of strings")
+    require("seed" in manifest and (manifest["seed"] is None or type(manifest["seed"]) is int), "seed must be an integer or null")
+    require(("lock" in manifest) != ("container" in manifest), "give exactly one of lock or container")
+    for field in PINNED:
+        if field != "lock" or field in manifest:
+            require(isinstance(manifest.get(field), dict), "%s must map each file to its sha256" % field)
+    require(manifest["code"], "code names no file")
+    if "lock" in manifest:
+        require(manifest["lock"], "lock names no file")
+    else:
+        image = manifest["container"]
+        require(isinstance(image, str) and re.search(r"@sha256:[0-9a-f]{64}$", image), "container must be name@sha256:<digest>")
+        require(any(image in argument for argument in command), "the command does not name the container")
+    outputs = manifest.get("outputs")
+    require(isinstance(outputs, dict) and outputs, "outputs must name at least one file")
+    root = os.path.realpath(".")
+    pinned = {os.path.realpath(path) for field in PINNED for path in manifest.get(field, {})}
+    for path, how in outputs.items():
+        target = place(path)
+        require(not os.path.isabs(path) and target != root and os.path.commonpath([root, target]) == root, "output %s is outside the checkout" % path)
+        require(target not in pinned, "%s is both a pinned file and an output" % path)
+        require(isinstance(how, dict) and "sha256" in how, "output %s needs a sha256" % path)
+        if set(how) == {"sha256"}:
+            continue
+        require("expected" in how and set(how) <= {"sha256", "expected", "rtol", "atol"} and ("rtol" in how or "atol" in how),
+                "output %s takes sha256 alone, or expected, sha256 and rtol or atol" % path)
+        for name in ("rtol", "atol"):
+            value = how.get(name, 0)
+            require(type(value) in (int, float) and math.isfinite(value) and value >= 0, "output %s: %s must be a number, 0 or more" % (path, name))
+
+
+def unpinned(manifest):
+    """Whether a pinned file is missing or changed, after naming each."""
+    failed = False
+    files = [(field, path, value) for field in PINNED for path, value in manifest.get(field, {}).items()]
+    files += [("expected", how["expected"], how["sha256"]) for how in manifest["outputs"].values() if "expected" in how]
+    for field, path, value in files:
+        if not os.path.isfile(path):
+            print("MISSING: %s (%s)" % (path, field))
+        elif digest(path) != value:
+            print("CHANGED: %s (%s: its sha256 is not the manifest's)" % (path, field))
+        else:
+            continue
+        failed = True
+    return failed
+
+
+def difference(recorded, got, rtol, atol):
+    """(why `got` is not `recorded` within the tolerance or None, how many numbers they hold)."""
+    try:
+        recorded, got = recorded.decode(), got.decode()
+    except UnicodeDecodeError:
+        return "not UTF-8 text", 0
+    if NUMBER.split(recorded) != NUMBER.split(got):
+        return "the text between the numbers differs", 0
+    pairs = list(zip(NUMBER.findall(recorded), NUMBER.findall(got)))
+    for index, (a, b) in enumerate(pairs):
+        if not math.isclose(float(a), float(b), rel_tol=rtol, abs_tol=atol):
+            return "number %d is %s, recorded %s" % (index + 1, b, a), len(pairs)
+    return None, len(pairs)
+
+
+def run(manifest):
+    validate(manifest)
+    if unpinned(manifest):
+        return 1
+    outputs = manifest["outputs"]
+    # Read before the command runs, which may write these files.
+    recorded = {path: read(how["expected"]) for path, how in outputs.items() if "expected" in how}
+    for path in outputs:
+        if os.path.lexists(path):
+            os.remove(path)
+    env = dict(os.environ)
+    env.pop("ANALYSIS_SEED", None)
+    if manifest["seed"] is not None:
+        env["ANALYSIS_SEED"] = str(manifest["seed"])
+    sys.stdout.flush()
+    code = subprocess.run(manifest["command"], env=env).returncode
+    if code != 0:
+        print("FAILED: the command exited %d" % code)
+        return 1
+    failed = False
+    for path, how in outputs.items():
+        if not os.path.isfile(path):
+            print("MISSING: %s (the command did not write it)" % path)
+            failed = True
+        elif "expected" not in how:
+            same = digest(path) == how["sha256"]
+            print("%s: %s (exact sha256)" % ("same" if same else "DIFFERS", path))
+            failed = failed or not same
+        else:
+            rtol, atol = how.get("rtol", 0), how.get("atol", 0)
+            why, numbers = difference(recorded[path], read(path), rtol, atol)
+            if why is None:
+                print("within tolerance: %s (%d numbers, rtol %r, atol %r)" % (path, numbers, rtol, atol))
+            else:
+                print("DIFFERS: %s (%s; rtol %r, atol %r)" % (path, why, rtol, atol))
+                failed = True
+    return 1 if failed else 0
+
+
+def git(*args):
+    return subprocess.run(("git",) + args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+
+def leaves(value, path=()):
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield from leaves(inner, path + (key,))
+    else:
+        yield path, json.dumps(value)
+
+
+def report(manifest, before, base):
+    """Says how the manifest differs from `before`, the text of the one on the base branch, or None."""
+    if before is None:
+        print("THE MANIFEST DIFFERS from %s, which has none: read all of it" % base)
+        return
+    try:
+        old = dict(leaves(json.loads(before)))
+    except ValueError:
+        print("THE MANIFEST DIFFERS from %s, whose manifest is not JSON: read all of it" % base)
+        return
+    new = dict(leaves(manifest))
+    changed = [path for path in sorted(set(old) | set(new)) if old.get(path) != new.get(path)]
+    if not changed:
+        print("manifest: the same as on %s" % base)
+        return
+    print("THE MANIFEST DIFFERS from %s: read each change" % base)
+    for path in changed:
+        print("  %s: %s -> %s" % (" > ".join(path), old.get(path, "(absent)"), new.get(path, "(absent)")))
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("usage: analysis-check.py MANIFEST BASE", file=sys.stderr)
+        return 2
+    path, base = argv
+    try:
+        manifest = json.loads(read(path))
+        require(git("rev-parse", "--verify", "--quiet", base + "^{commit}").returncode == 0, "there is no base branch %s here" % base)
+        # Read before the command runs, which may move the ref.
+        shown = git("show", "%s:./%s" % (base, path))
+    except (OSError, ValueError, Refused) as error:
+        print("REFUSED: %s" % error)
+        return 1
+    try:
+        status = run(manifest)
+    except (OSError, Refused) as error:
+        print("REFUSED: %s" % error)
+        status = 1
+    # Last, so that it is in the end of the output, which a Check keeps.
+    report(manifest, shown.stdout if shown.returncode == 0 else None, base)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
