@@ -19,8 +19,8 @@ import { text } from 'node:stream/consumers'
 import { setTimeout as delay } from 'node:timers/promises'
 import { addWorktree, git } from '@system/git'
 import type { Check, Checker, CheckRequest } from '@system/work'
-import { apply, checkRunner } from '../src/checks.ts'
-import { ContainmentError, toolchainRoots } from '../src/contain.ts'
+import { apply, checkRunner, type ChecksConfig } from '../src/checks.ts'
+import { toolchainRoots } from '../src/contain.ts'
 import { settleScratch } from '../src/scratch.ts'
 import { macos } from '../../work/src/macos.ts'
 import { macosHere } from '../../work/tests/support/macos.ts'
@@ -40,7 +40,7 @@ after(async () => {
 
 const check = (run: string, timeoutSeconds = 60): Check => ({ name: 'unit', run, timeoutSeconds })
 /** A runner with the sandbox on: what these tests are about. It is off unless the row says otherwise. */
-const runner = (config: Record<string, unknown> = {}, deps: Record<string, number | NodeJS.Platform> = {}) => checkRunner({ sandbox: true, ...config }, { subprocess: tree.subprocess, ...deps })
+const runner = (config: ChecksConfig = {}, deps: Record<string, number | NodeJS.Platform> = {}) => checkRunner({ sandbox: true, ...config }, { subprocess: tree.subprocess, ...deps })
 const request = (subject: CheckRequest['subject'], c: Check, signal = new AbortController().signal, attempt = 'a-1'): CheckRequest => ({ work: 'w-1', attempt, subject, check: c, signal })
 const scratches = () => readdirSync(tmp).filter((name) => name.startsWith('system-check-'))
 const worktrees = async (repository: string) => (await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').filter((l) => l.startsWith('worktree '))
@@ -833,7 +833,6 @@ test('macOS: a Check never runs without its profile: where it cannot be applied,
   ]
   for (const [name, config, refusedFrom, why] of cases) {
     await assert.rejects(contained(t, config, refusedFrom).runner.run(request(trees[0]!, check(`touch ${marker}`))), (error: Error) => {
-      assert.ok(error instanceof ContainmentError, error.stack)
       assert.match(error.message, /^containment is not available: /)
       assert.match(error.message, why, name)
       return true
@@ -1011,7 +1010,7 @@ test('a directory that cannot be shown without its socket is refused by its name
     await listen(t, join(dir, 's'))
     arrange(dir)
     await assert.rejects(runner({ readable: [dir] }).run(request(trees[0]!, check('true'))), (error: Error) => {
-      assert.ok(error instanceof ContainmentError, `${name}: ${error.stack}`)
+      assert.match(error.message, /^containment is not available: /, name)
       assert.match(error.message, why)
       for (const part of [dir, '`readable`', '`hide`']) assert.ok(error.message.includes(part), `${name}: ${error.message}`)
       return true
@@ -1078,15 +1077,15 @@ test('when the containment, or with the sandbox off the process namespace, canno
 
 test('a mistake in the config of the checks row is refused with the name of the field', () => {
   const bad: [unknown, RegExp][] = [
-    ['x', /config must be an object/],
-    [{ network: 'no' }, /network must be a boolean/],
-    [{ writable: ['relative'] }, /writable must be a list of absolute paths/],
-    [{ bwrap: '' }, /bwrap must be a non-empty string/],
-    [{ env: { A: 1 } }, /env.A must be a string/],
-    ...['HOME', 'PATH', 'CI', 'GIT_NO_REPLACE_OBJECTS', 'SYSTEM_ATTEMPT'].map((name): [unknown, RegExp] => [{ env: { [name]: '' } }, new RegExp(`env.${name} cannot be set`)]),
-    [{ nonsense: 1 }, /unknown field nonsense/],
+    ['x', /checks: config: .*expected object/],
+    [{ network: 'no' }, /checks: network: .*expected boolean/],
+    [{ writable: ['relative'] }, /checks: writable\.0: must be an absolute path/],
+    [{ bwrap: '' }, /checks: bwrap: .*>=1 characters/],
+    [{ env: { A: 1 } }, /checks: env\.A: .*expected string/],
+    ...['HOME', 'PATH', 'CI', 'GIT_NO_REPLACE_OBJECTS', 'SYSTEM_ATTEMPT'].map((name): [unknown, RegExp] => [{ env: { [name]: '' } }, new RegExp(`checks: env\\.${name}: cannot be set`)]),
+    [{ nonsense: 1 }, /checks: config: Unrecognized key: "nonsense"/],
   ]
-  for (const [config, message] of bad) assert.throws(() => checkRunner(config, { subprocess: tree.subprocess }), message)
+  for (const [config, message] of bad) assert.throws(() => apply({} as never, config), message)
   assert.throws(() => checkRunner({ bwrap: 'bwrap' }, { subprocess: tree.subprocess, platform: 'darwin' }), /checks: bwrap .*macOS/)
 })
 

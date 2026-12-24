@@ -30,10 +30,15 @@ export interface WorkerRequest {
   /** The pinned commit the change is made on; for a text step, the commit its Worker reads in a worktree that is thrown away. */
   base?: GitTree
   /**
-   * For a repair that goes back to the login that changed the pull request last, soon after: that Attempt and the commit it
-   * left. A Worker that still holds the session of that Attempt goes on in it; any other does the step from the Task alone.
+   * For a repair that goes back, at the same tier, to the login that changed the pull request last: that Attempt and the
+   * commit it left. A Worker that still holds the session of that Attempt goes on in it; any other starts from the Task and `record`.
    */
   continues?: { attempt: string; commit: string }
+  /**
+   * For a repair, as pinned at admission: the Task and reports of the earlier Works on the pull request, and the text of
+   * each review of the commit it starts from, empty when there is none. A session that is gone on in is given the reviews only.
+   */
+  record?: { works: string; reviews: string }
   /** For a change step: the commit on `base` with the files of an earlier Attempt of this step that was stopped midway. The Worker starts from it when it can be checked out. */
   kept?: string
   /** The evidence a text step reads besides the Task: what the Host pinned for it. */

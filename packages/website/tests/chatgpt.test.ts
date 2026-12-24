@@ -11,7 +11,7 @@ import type { WorkerRequest } from '@system/work'
 import { chatgptWorkers, type ChatgptConfig } from '../src/providers/chatgpt/index.ts'
 
 // Short values are settings, not secrets: like the Host, the Worker redacts only values of 20 characters or more.
-const COOKIE = 'oai-did=device-0123456789abcdef; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; oai-nav-state=1; oai-hlib=true'
+const COOKIE = 'oai-did=device-0123456789abc; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; oai-nav-state=1; oai-hlib=true'
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/155.0.0.0'
 const TOKEN = 'access-secret-token-0123456789'
 const RESUME = 'resume-secret-token-abcdef0123456789'
@@ -95,7 +95,7 @@ async function setup(t: TestContext, options: Options = {}) {
       if (req.headers.authorization !== `Bearer ${TOKEN}` ||
           req.headers['openai-sentinel-chat-requirements-token'] !== 'requirements-token' ||
           !validProof(req.headers['openai-sentinel-proof-token'] as string, 'gAAAAAB', SEED, DIFFICULTY) ||
-          req.headers['oai-device-id'] !== 'device-0123456789abcdef') {
+          req.headers['oai-device-id'] !== 'device-0123456789abc') {
         return res.writeHead(403).end('sentinel rejected')
       }
       if (options.turn) return options.turn(res, seen)
@@ -305,7 +305,7 @@ test('a challenge whose page never ends leaves no request open when the Attempt 
     const { worker } = await setup(t, { turn: res => { res.on('close', closed); res.writeHead(status, headers).write('<html>') } })
     const result = await worker.run(request())
     assert.equal(result.unavailable, 'signed-out')
-    assert.equal(await Promise.race([over.then(() => 'closed'), new Promise(resolve => setTimeout(resolve, 10_000, 'open'))]), 'closed', `HTTP ${status}`)
+    assert.equal(await Promise.race([over.then(() => 'closed'), new Promise(resolve => setTimeout(resolve, 10_000, 'open').unref())]), 'closed', `HTTP ${status}`)
   }
 })
 
@@ -325,7 +325,7 @@ test('no cookie value, access token or stream token appears in any recorded fiel
     assert.equal(result.status, ending === 'completed' ? 'succeeded' : 'failed', result.reason)
     assert.match(result.log!, /\[redacted\]/)
     assert.match(result.log!, /short-setting/, 'a value under 20 characters is a setting, not a credential')
-    const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abcdef', TOKEN, RESUME, REFRESH, ...Object.values(FIELDS)]
+    const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abc', TOKEN, RESUME, REFRESH, ...Object.values(FIELDS)]
     const fields = JSON.stringify(result)
     for (const secret of secrets) assert.ok(!fields.includes(secret), `leaked: ${secret}`)
   })
@@ -336,7 +336,7 @@ test('secrets are the Cookie header and each cookie value, longest first', async
   const secrets = await worker.secrets!()
   assert.ok(secrets.includes(COOKIE))
   assert.ok(secrets.includes('sess-secret-value-abcdefghij'))
-  assert.ok(secrets.includes('device-0123456789abcdef'))
+  assert.ok(secrets.includes('device-0123456789abc'), 'a value of exactly 20 characters is a credential')
   assert.deepEqual([...secrets].sort((a, b) => b.length - a.length), secrets)
   const { worker: signedOut } = await setup(t, { cookie: null })
   assert.deepEqual(await signedOut.secrets!(), [])
