@@ -555,7 +555,7 @@ export const operations = {
         pullRequests: z
           .object({
             recorded: count, open: count, merged: count, closed: count, mergedWithoutRepair: count, repairWorks: count, repairsPerPullRequest: z.number().nonnegative(),
-            /** Pull requests whose state the git host could not give, with the Work that opened each and why. They are in no count of a state. */
+            /** Pull requests whose state the git host could not give, with the Work that opened each and why. They are in no count of a state. A long list is cut, and the reason of its last entry ends with how many are left out. */
             unknown: z.array(z.object({ work: id, url: z.string().optional(), reason: z.string() }).strict()),
           })
           .strict(),

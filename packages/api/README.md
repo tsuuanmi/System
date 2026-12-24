@@ -21,7 +21,7 @@ generated from this table, so the two always offer the same operations. Built on
 | `work.list` | No | The Works, newest first, [in pages](#lists-in-pages): of each its ID, `status`, `title` (of its Task), `workflow` (the ID of its Workflow), `project` when it has one, `repository` when it changes one, `admittedAt`, and the `reason` of one that ended with a reason. |
 | `research.list` | No | The `research` Works, newest first, [in pages](#lists-in-pages) of 20: of each its `work` ID, `status`, `title`, `project`, `topic`, times, the Workers it was `answeredBy`, the start of its `conclusion`, whether the `evidence` was found, and how many `findings` and `citations` it has. `project`, `topic`, `status`, `since`, `until` and `text` (words of the title or the final text) narrow it. See [a research result](#a-research-result). |
 | `research.show` | No | One research result field by field: the `question`, the whole `conclusion`, each finding, and each quotation with its source and `state`. See [a research result](#a-research-result). |
-| `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, what became of the due times of each Schedule (`dueTimes`), and what each Account lost of each week at its reset (`weeks`, from the kept [quota readings](../work/README.md#quota-readings)); `since` and `until` (times) bound the period by admission, and the report is not stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, what became of the due times of each Schedule (`dueTimes`), and what each Account lost of each week at its reset (`weeks`, from the kept [quota readings](../work/README.md#quota-readings)); `since` and `until` (times) bound the period by admission, and the report is not stored. A long list of pull requests of unknown state is [cut](#the-unknown-pull-requests-of-the-report). See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `worker.list` | No | The Workers ready on the Host: what each offers, what it offers only as a stand-by (`standby`), its `state` (`headroom`, `blind`, `over` the quota ceiling, `signed-out` or `resting` after an overloaded answer), the last Quota reading, the ceiling in force (`quotaCeilingPercent`) of a Worker with a reading or that can be asked for one, and `until` when it is over, resting or signed out and the end is known. |
 | `account.list` | No | The website Accounts of the Host: the `email` the operator declared, the `reportedEmail` the website gives, the `state` (`signed-in`, `signed-out` or `unknown`) and `warnings`. Each website that can say is asked at the call. See [which login an Account holds](../website/README.md#which-login-an-account-holds). |
 | `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. A part holds at least one whole character. |
@@ -127,6 +127,20 @@ that ended before these operations were there. The final text itself is the Arti
 | `evidence`, `missing` | The `Evidence:` line of the synthesis: `found`, `partly found` or `not found`, and what it says beside. Absent when the text has no such line in English. |
 | `findings` | The items of the last section headed `Findings`. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one; a statement that the Host left out does not. |
 | `citations` | One for each passage of a quotation, in order: `quote`, `source` and `state`, which is what the last citation check says: `found`, `not found`, `not opened` (with the `reason`), or `unchecked` where it does not name the passage, as in the checks up to version 4 of `citations`. `found` says that the words are on the page, not that the claim follows from them. |
+
+### The unknown pull requests of the report
+
+`pullRequests.unknown` of `work.report` holds about 64 KiB of entries at most, a few hundred. A longer list is cut:
+
+- Its first entries stay, and the `reason` of each is cut at 300 characters.
+- When entries are left out, the `reason` of the last one shown ends with how many:
+  `; 5900 more pull requests of unknown state are left out of this list`. In code, the number is `recorded` less
+  `open`, `merged`, `closed` and the length of `unknown`; it is 0 when none is left out.
+- It is no field of its own, because a client that knows an earlier form of the result may refuse a field it does not
+  know.
+
+Every count of the report is over all pull requests, those left out too. A period (`since`, `until`)
+that holds fewer of them shows them all. No other list of Works in the report is cut.
 
 ### The status
 
