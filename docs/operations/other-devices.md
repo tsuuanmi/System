@@ -76,7 +76,7 @@ Every later `tailscale` command takes that `--socket`. To reach another device o
 | What | Where | Who reaches it |
 | --- | --- | --- |
 | The Host | [`host.sock` in the Host home](../../packages/host/README.md#use), no port | Who can open the Host home: keep it 0700. |
-| The dashboard | [The dashboard's README](../../packages/ui/README.md) | As it says; in userspace networking your devices reach every port of 127.0.0.1. |
+| The dashboard | A port of 127.0.0.1 only, never beyond; or [a socket](../../packages/ui/README.md#over-a-socket) | A port of 127.0.0.1 is open to every account of the machine unless the program itself refuses them ([its README](../../packages/ui/README.md)), and in userspace networking to your devices. |
 
 Put nothing of System on `0.0.0.0`, and never use `tailscale funnel`, which
 [serves the public internet](https://tailscale.com/docs/features/tailscale-funnel).
@@ -107,9 +107,13 @@ A key without a fixed command gives a shell as your user, and so everything Syst
 
 ## The policy of the network and key expiry
 
-1. **Operator:** write a [policy](https://tailscale.com/docs/features/access-control/acls). A network without one
-   lets every device reach every other; a written one denies what it does not allow. Allow your own devices to reach
-   the Host's machine on SSH (port 22), and on port 443 where `tailscale serve` is used. Allow nothing else to it.
+1. **Operator:** edit the [policy](https://tailscale.com/docs/features/access-control/acls). A new network starts
+   with a default rule that allows all devices everything, and rules only add access: **remove that rule**. Allow your
+   own devices to reach the Host's machine on SSH (port 22), and on port 443 where `tailscale serve` is used, and
+   nothing else to it. Where the Host's machine enters [another machine](add-a-machine.md), also allow port 22 from
+   it to that machine. To see a port refused, listen on one you did not allow (`nc -l 127.0.0.1 8799`; with the
+   package install `nc -l 8799`; stop it afterwards): from another device `nc -vz -w 5 <Host's address> 8799` must
+   not connect, while port 22 does.
 2. **Operator:** a device's
    [key of the network expires](https://tailscale.com/docs/features/access-control/key-expiry) after 180 days by
    default, and its connections stop then. For the Host's machine, switch expiry off for that one device, or note
@@ -124,22 +128,31 @@ line in `authorized_keys`. Run the check.
 ## The check
 
 **Coordinator**, on the Host's machine, as the Host's user; again after each change above. The block only reads, and
-prints no key and no secret. Its output names your devices: keep it out of anything public.
+prints no key, no secret and no command line of a process. Its output names your devices: keep it out of anything public.
 
 ```sh
 sock="$HOME/.local/run/tailscale/tailscaled.sock"
 ts() { if [ -S "$sock" ]; then "$HOME/.local/bin/tailscale" --socket="$sock" "$@"; else tailscale "$@"; fi; }
 echo '== 1 directories'; stat -c '%a %U %n' "$HOME/.local/run/tailscale" "$HOME/.local/share/tailscale" "${SYSTEM_HOME:-$HOME/.system}"
-echo '== 2 tailscaled'; ps -C tailscaled -o user=,args=
+echo '== 2 tailscaled'; ps -ww -C tailscaled -o user=,args= | awk '{ out = $1
+  for (i = 2; i <= NF; i++) if (match($i, /^--?(tun=userspace-networking|socks5-server|outbound-http-proxy-listen)/))
+    out = out " " substr($i, 1, RLENGTH); print out }'
 echo '== 3 serve'; ts serve status
+for port in $(ts serve status | grep -oE '(127\.0\.0\.1|localhost):[0-9]+' | grep -oE '[0-9]+$' | sort -u); do
+  ss -ltnpH "sport = :$port" | grep -q 'pid=' && echo "port $port: your process" || echo "port $port: NOT YOURS OR NOTHING"
+done
 echo '== 4 your processes that listen beyond loopback'
-ss -ltnpH | awk '$4 !~ /^(127\.|\[::1\]|\[::ffff:127\.)/' | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u |
-  while read -r p; do ps -o pid=,args= -p "$p"; done
+ss -ltnpH | awk '$4 !~ /^(127\.|\[::1\]|\[::ffff:127\.)/ && match($0, /pid=[0-9]+/) { print substr($0, RSTART + 4, RLENGTH - 4), $4 }' | sort -u |
+  while read -r pid address; do
+    grep -qaE '\.system/|packages/' "/proc/$pid/cmdline" && of=SYSTEM || of=other
+    echo "$pid $(ps -o comm= -p "$pid") $address $of"
+  done
 echo '== 5 SSH keys'
 awk '!/^[ \t]*(#|$)/ {
-  cmd = match($0, /command="[^"]*"/) ? substr($0, RSTART, RLENGTH) : "NO-COMMAND"
+  options = $0; sub(/(ssh-|ecdsa-|sk-)[^ ]* +AAAA.*/, "", options)
+  gsub(/environment="([^"\\]|\\.)*"/, "environment=(hidden)", options)
   note = $0; sub(/.*(ssh-|ecdsa-|sk-)[^ ]* +AAAA[^ ]*/, "", note)
-  print "line " NR ": " cmd " |" note }' "$HOME/.ssh/authorized_keys"
+  print "line " NR ": " (options ~ /[^ \t]/ ? options : "NO OPTIONS") " |" note }' "$HOME/.ssh/authorized_keys"
 echo '== 6 devices'; ts status
 ```
 
@@ -147,19 +160,20 @@ echo '== 6 devices'; ts status
 | --- | --- | --- |
 | 1 | `700` and your user for each directory. With the package install the first two do not exist. | `chmod 700 <directory>`; for another owner, stop and ask the operator. |
 | 2 | Your `tailscaled` with `--tun=userspace-networking` on a shared machine, and no `--socks5-server` or `--outbound-http-proxy-listen`. | Take the option out of the unit and restart it. |
-| 3 | `No serve config`, or only what you meant to serve, marked `tailnet only`, with something listening behind each address. Nothing says `Funnel on`. | **Operator:** turn off what was not meant, and an address with nothing behind it ([serve](https://tailscale.com/docs/features/tailscale-serve), [funnel](https://tailscale.com/docs/features/tailscale-funnel)). |
-| 4 | No process of System: no line names `.system/` or a `packages/` program such as `packages/ui`. `tailscaled` is expected: it listens on its own port. The whole local network can reach each other process. | Stop a process of System by its number and start it on this machine only. Tell the operator of another one that they do not know or do not mean to share. |
-| 5 | Every key for System has `command="… system mcp --read-only"` or `… --submit <machine>"`. Each `NO-COMMAND` line is a login key you know. | [Revoke](setup.md#revoke-a-key) a key you do not know, or whose command is missing or wider. |
+| 3 | `No serve config`, or only what you meant to serve, marked `tailnet only`, each port `your process`. Nothing says `Funnel on`. | **Operator:** turn off what was not meant ([serve](https://tailscale.com/docs/features/tailscale-serve), [funnel](https://tailscale.com/docs/features/tailscale-funnel)), and a port that is `NOT YOURS OR NOTHING`: on a shared machine another account can take the free port and receive what `serve` passes to it. |
+| 4 | No line ends in `SYSTEM` (its command line names `.system/` or a `packages/` program such as `packages/ui`). `tailscaled` is expected: it listens on its own port. The whole local network can reach each other process. | Stop a process of System by its number and start it on this machine only. Tell the operator of another one that they do not know or do not mean to share. |
+| 5 | Every key for System has `restrict`, `expiry-time="…"` and `command="… system mcp --read-only"` or `… --submit <machine>"`, and no `port-forwarding`, `agent-forwarding` or `X11-forwarding`, which open forwarding again. Every other line is a login key you know; `NO OPTIONS` limits it in nothing. | [Revoke](setup.md#revoke-a-key) a key you do not know, or a key for System that lacks one of these or allows more. |
 | 6 | Only devices you know. | [Take it away](#take-a-device-away). |
 
-On a Mac, line 1 is `stat -f '%Lp %Su %N'`; `ss` is not there, and `lsof -nP -iTCP -sTCP:LISTEN` lists the
-listeners. The rest of the Mac form has not been worked out.
+On a Mac, line 1 is `stat -f '%Lp %Su %N'`; `ss` is not there, so line 4 and the port notes of line 3 say nothing,
+and `lsof -nP -iTCP -sTCP:LISTEN` lists the listeners. The rest of the Mac form has not been worked out.
 
 ## What has been tried
 
 The facts on `tailscaled` come from the source of version 1.102.4 and one Linux machine where it runs as an ordinary
 user, with that unit but for its `ExecStartPre` line; that line, run under systemd as a user, closed a directory of
-mode 0755. The whole check, run on a shared Linux machine with `tailscaled` 1.102.4 as an ordinary user, a read-only
-SSH key and a served address, answered all six lines as the table says. Tailscale's policy, key expiry, `serve`,
+mode 0755. On a shared Linux machine with `tailscaled` 1.102.4 as an ordinary user, a read-only SSH key and a served
+address, line 3 named an address with nothing behind it, line 4 also showed services of other projects and line 5 a
+login key without options. The filter of line 2 and the hiding of `environment=` saw made-up input only. Tailscale's policy, key expiry, `serve`,
 `funnel`, static binaries and device removal were read on its pages (2026-12-24), not tried. Neither was that a network
 interface lets every account reach the network. Neither install was carried out from this text.
