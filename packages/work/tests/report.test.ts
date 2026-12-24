@@ -83,8 +83,14 @@ test('a long list of unknown pull requests is cut, its last entry says how many 
   assert.match(long.unknown.at(-1)!.reason, new RegExp(`^ệ+…; ${long.omitted} more pull requests`))
   const one = unknownFor('ệ'.repeat(100_000), views.slice(0, 1))
   assert.match(one.unknown[0]!.reason, /^ệ+…$/, 'nothing is left out, and nothing says so')
-  const whole = 'x'.repeat(1000)
-  assert.deepEqual(unknownFor(whole, views.slice(0, 3)).unknown.map((entry) => entry.reason), [whole, whole, whole], 'a list with room for all is given whole')
+  assert.equal(unknownFor('😀'.repeat(50_000), views.slice(0, 1)).unknown[0]!.reason, `${'😀'.repeat(149)}…`, 'no character is cut in its middle')
+
+  // Two entries of 32 KiB each, most of it in letters of three bytes, are the longest list that is whole.
+  const two = views.slice(0, 2)
+  const besides = Buffer.byteLength(JSON.stringify(unknownFor('', two).unknown[0]))
+  const fits = 'ệ'.repeat(10_000) + 'x'.repeat(32 * 1024 - 30_000 - besides)
+  assert.deepEqual(unknownFor(fits, two).unknown.map((entry) => entry.reason), [fits, fits], 'a list with room for all is given whole')
+  assert.ok(unknownFor(`${fits}x`, two).unknown.every((entry) => entry.reason.length === 300), 'a list with a byte too much is cut')
 })
 
 test('the work of a report grows with the Works and not with their square', () => {

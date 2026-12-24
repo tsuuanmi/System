@@ -201,8 +201,11 @@ function cutUnknown(unknown: Report['pullRequests']['unknown']): Report['pullReq
     return end === -1 ? entries.length : end
   }
   if (fitting(unknown) === unknown.length) return unknown
-  const short = unknown.map((entry) => entry.reason.length <= UNKNOWN_REASON ? entry : { ...entry, reason: `${entry.reason.slice(0, UNKNOWN_REASON - 1)}…` })
-  const shown = short.slice(0, Math.max(1, fitting(short)))
+  // The cut may fall between the two halves of a character: the first half goes too.
+  const cut = (reason: string) => `${reason.slice(0, UNKNOWN_REASON - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+  const short = unknown.map((entry) => entry.reason.length <= UNKNOWN_REASON ? entry : { ...entry, reason: cut(entry.reason) })
+  // At least one is shown: with its reason cut, an entry is far smaller than the room.
+  const shown = short.slice(0, fitting(short))
   const omitted = unknown.length - shown.length
   const last = shown.at(-1)!
   return omitted === 0 ? shown : [...shown.slice(0, -1), { ...last, reason: `${last.reason}; ${omitted} more pull requests of unknown state are left out of this list` }]

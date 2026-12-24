@@ -130,17 +130,19 @@ that ended before these operations were there. The final text itself is the Arti
 
 ### The unknown pull requests of the report
 
-`pullRequests.unknown` of `work.report` holds about 64 KiB of entries at most, a few hundred. A longer list is cut:
+`pullRequests.unknown` of `work.report` is whole when its entries, each written as JSON without spaces, take together
+at most 64 KiB (65,536 bytes of UTF-8). How many entries that is depends on how long their reasons are. A longer list is cut:
 
-- Its first entries stay, and the `reason` of each is cut at 300 characters.
+- The `reason` of each entry is cut to at most 300 characters, and the first entries that then fit in 64 KiB stay.
 - When entries are left out, the `reason` of the last one shown ends with how many:
-  `; 5900 more pull requests of unknown state are left out of this list`. In code, the number is `recorded` less
+  `; <number> more pull requests of unknown state are left out of this list`. In code, `<number>` is `recorded` less
   `open`, `merged`, `closed` and the length of `unknown`; it is 0 when none is left out.
 - It is no field of its own, because a client that knows an earlier form of the result may refuse a field it does not
   know.
 
-Every count of the report is over all pull requests, those left out too. A period (`since`, `until`)
-that holds fewer of them shows them all. No other list of Works in the report is cut.
+Every count of the report is over all pull requests, those left out too. To see the ones left out, ask for shorter
+periods (`since`, `until`), each short enough that its list says nothing is left out. No other list of Works in the
+report is cut.
 
 ### The status
 

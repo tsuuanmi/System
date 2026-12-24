@@ -90,13 +90,8 @@ export function linkerOf(works: readonly Work[]): (item: Item, project: string, 
   })
   return (item, project, repository) => {
     const own = new Set(keyed.get(keyOf(project, item.id)))
-    /** How many places of an ID are not reached yet: they are taken from the last, so each is once, however many Works name the ID. */
-    const left = new Map<string, number>()
     const reach = (name: string, after: number) => {
-      const places = naming.get(name) ?? []
-      let n = left.get(name) ?? places.length
-      while (n > 0 && places[n - 1]! > after) own.add(places[--n]!)
-      left.set(name, n)
+      for (const place of naming.get(name) ?? []) if (place > after) own.add(place)
     }
     for (const id of item.works ?? []) reach(id, -1)
     // The set grows while it is read. A Work brings only later ones.
