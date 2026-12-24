@@ -223,7 +223,8 @@ test('an added Question is a new file after the others, that holds the brief and
 
   // The same title again, also when the first one rests, and with the mode of its neighbours.
   chmodSync(file, 0o640)
-  await press(chosen({ goal: 'Another.' }))
+  // How many the directory held is said of a new Schedule alone.
+  assert.deepEqual(Object.keys((await press(chosen({ goal: 'Another.' }))).body).sort(), ['at', 'before', 'name'])
   mkdirSync(join(dir(), 'retired'))
   renameSync(join(dir(), 'which-retry-method-suits-us-2.yml'), join(dir(), 'retired', 'which-retry-method-suits-us-2.yml'))
   await press(chosen({ goal: 'A third.', context: '', constraints: ' \n' }))
@@ -637,4 +638,13 @@ test('a work row that names no workspaces, and no work row, admit no new Schedul
     assert.match((await press(fresh())).body.refused ?? '', /project: shop is not a workspace/, settings)
     assert.deepEqual(tree(home), before)
   }
+})
+
+test('a new Schedule whose directory already holds Questions is answered with how many are there', linux, async (t) => {
+  const { dir, press } = await site(t)
+  mkdirSync(dir('retries'), { recursive: true })
+  writeFileSync(join(dir('retries'), 'a-older.yml'), 'title: a\n')
+  writeFileSync(join(dir('retries'), 'z-later.yml'), 'title: z\n')
+  writeFileSync(join(dir('retries'), 'broken.yml'), '- no map\n')
+  assert.deepEqual((await press(fresh())).body, { name: 'retries', at: '2026-01-19T00:00:00.000Z', before: 1, there: 2 })
 })
