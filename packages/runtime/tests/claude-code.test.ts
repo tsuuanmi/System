@@ -98,7 +98,7 @@ const TOLD = (kind: 'change' | 'text', minutes: number, started: number) => [
   'Run each command in the foreground and wait for it, within the time limit below, however long it takes while it keeps printing; do not start background jobs or monitors.',
   `This Attempt is stopped at ${new Date(started + minutes * 60_000).toISOString().slice(0, 16).replace('T', ' ')} UTC, ${minutes} minutes after it started, whatever it is doing; \`date -u\` tells the time now. Use the time the step needs, its tests included; before the limit, finish what you are on, ${kind === 'change'
     ? 'leave the change coherent and report what remains.'
-    : 'leave the text coherent and write in the text itself what is missing: it then counts as complete, with status "done". With "blocked" only the reason is kept.'}`,
+    : 'leave the text coherent. An unfinished text says itself what is missing and leaves out any closing line that gives a verdict on the whole, even when the step asks for one: it then counts as complete, with status "done". With "blocked" only the reason is kept.'}`,
 ].join('\n')
 const worktrees = (repo: string) => git(repo, 'worktree', 'list', '--porcelain').split('worktree ').length - 1
 

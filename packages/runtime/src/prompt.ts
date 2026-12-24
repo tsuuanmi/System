@@ -25,7 +25,7 @@ export function prompt(request: WorkerRequest, worktree: string, limit: TimeLimi
     `Your working directory is ${worktree}.`,
     'Do not read or change anything outside the working directory.',
     'A command you run may write to the system\'s temporary directory: leave `TMPDIR` as it is.',
-    ...commandsAndTime(limit, 'leave the text coherent and write in the text itself what is missing: it then counts as complete, with status "done". With "blocked" only the reason is kept.'),
+    ...commandsAndTime(limit, 'leave the text coherent. An unfinished text says itself what is missing and leaves out any closing line that gives a verdict on the whole, even when the step asks for one: it then counts as complete, with status "done". With "blocked" only the reason is kept.'),
     '',
     'End with the structured result: status "done" when the text is complete, or "blocked" with the reason when you cannot complete it.',
     'Put the whole text in text of the final result, in Markdown, and reason is one line saying what it is.',
