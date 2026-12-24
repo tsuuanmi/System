@@ -295,8 +295,9 @@ test('serve replaces the socket file of a dead Host, answers several requests on
   await new Promise<void>((resolve) => dead.close(() => resolve()))
   const leftover = createServer(() => {})
   await new Promise<void>((resolve) => leftover.listen(path, resolve))
-  leftover.unref()
+  t.after(() => leftover.close())
   const served = await serve(path, (name, params) => perform(handlers(), name, params))
+  t.after(() => served.close())
 
   const replies = await new Promise<string[]>((resolve) => {
     const socket = connect(path)
@@ -317,7 +318,6 @@ test('serve replaces the socket file of a dead Host, answers several requests on
   assert.equal(byId.get(null)?.error?.code, -32700)
 
   await served.close()
-  leftover.close()
   await assert.rejects(call(path, 'host.status', {}), code('not_connected'))
 })
 

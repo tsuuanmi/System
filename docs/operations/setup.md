@@ -25,6 +25,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
+| `pdftotext` | of Poppler, in Ubuntu's package `poppler-utils`; tried with 0.86.1 | Optional: without it, the [citation check](../../packages/verification/README.md#citation-workers) opens no PDF. |
 | Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change), two of which the Check runs. |
 
 ## Steps
