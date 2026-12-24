@@ -18,8 +18,10 @@ of what became of it, the findings and insights of each Project, and removes raw
   their marks, both by Work ID, for the findings and for the insights, and one that holds
   a write of marks, findings and insights while it is under way.
   `results` holds the fields of a Work that has ended, written the first time they are
-  asked for; the final text stays the evidence. When the reader changes, raise `READER`
-  and each text is read again. `handled` holds the marks, which nothing else has.
+  asked for; the final text stays the evidence. Beside them stands
+  the number of the reader that wrote them, one for each form of the opening. When a form
+  is read differently, raise its number in `readerOf`, and those texts are read again.
+  `handled` holds the marks, which nothing else has.
 - **What is a result.** Each `research` Work, and each `brainstorm` Work that a Schedule
   asked for. A brainstorm asked for by hand is not listed and cannot be marked.
 - **Handled.** A result is handled once its findings are in the list of the Topic, a

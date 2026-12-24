@@ -162,11 +162,20 @@ test('a mark is written on every result named or on none, a later one replaces i
   assert.deepEqual([mark, tables.handled.get('w-2')], [{ to: 'repository', note: 'pull request 7' }, undefined])
 })
 
-test('fields that an earlier reader kept are read again', async (t) => {
+test('fields that another reader kept are read again, and those of a result up to version 10 stay as they are', async (t) => {
   const { research, tables } = await row(t, works, [], {})
   await tables.results.put('w-1', { reader: 0, fields: { conclusion: 'As once read.' } })
   assert.equal((await research.show('w-1')).conclusion, 'Yes.')
   assert.equal((tables.results.get('w-1') as { reader: number }).reader, 1)
+  await tables.results.put('w-2', { reader: 1, fields: { conclusion: 'As once read.' } })
+  assert.equal((await research.show('w-2')).conclusion, 'As once read.')
+  // An earlier release that went on with a Work of version 11 read it in the form it knew.
+  const counted = work('w-3')
+  counted.view.workflow.version = 11
+  const { research: later, tables: kept } = await row(t, [counted], [], {})
+  await kept.results.put('w-3', { reader: 1, fields: { conclusion: 'As once read.' } })
+  assert.equal((await later.show('w-3')).conclusion, 'Yes.')
+  assert.equal((kept.results.get('w-3') as { reader: number }).reader, 2, 'and does not take these fields for its own')
 })
 
 const finding = { topic: 'soil', finding: 'No age.', state: 'new', reason: '', passage: '', change: '', done: '', admits: '', seen: [], changed: '2026-12-01' }

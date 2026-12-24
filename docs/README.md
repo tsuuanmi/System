@@ -9,11 +9,11 @@ for how it decides what to reuse and build, and the
 | --- | --- |
 | Product scope, philosophy and qualification | [Requirements](requirements/README.md) |
 | Context, components, composition and Work lifecycle | [Architecture](architecture/README.md) |
-| Architectural choices under review | [Decisions](decisions/README.md) |
+| Architectural decisions, accepted and proposed | [Decisions](decisions/README.md) |
 | Comparisons, evidence and experiments | [Research](research/README.md) |
 | Operating and recovery procedures | [Operations](operations/README.md) |
 | Documentation rules | [Governance](governance/README.md) |
-| Vocabulary and milestones | [Glossary](../GLOSSARY.md), [Plan](../PLAN.md) |
+| Vocabulary and open steps | [Glossary](../GLOSSARY.md), [Plan](../PLAN.md) |
 
 Design, requirements and experiments do not establish that a capability is implemented.
 Use source and exact-candidate tests to make implementation claims.

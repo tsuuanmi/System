@@ -4,13 +4,14 @@
  * own, sends the step's text there once, reads the reply, and deletes that side chat whatever the end.
  */
 import { execFile } from 'node:child_process'
-import { access, constants, mkdir, mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { access, constants, lstat, mkdir, mkdtemp, open, opendir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
 import { z } from 'zod'
 import { setTimeout as delay } from 'node:timers/promises'
 import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
-import { isNoReport, oneLine } from '../../answer.ts'
+import { isLong, isNoReport, oneLine } from '../../answer.ts'
 import { WebsiteError } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 
@@ -35,8 +36,12 @@ const CANCELLED_DELETE_MS = 15_000
  * after a refusal nothing more comes, and the wait holds the Account.
  */
 const NO_REPORT_QUIET_MS = 5 * 60_000
-/** The pause between two reads while a report is waited for and the side chat has been quiet for settleSeconds, when it fits before the deadline: a failed read ends the Attempt, and a 429 rests the Account. */
+/** The pause between two reads while a report is waited for and the side chat has been quiet for settleSeconds, when it fits before the deadline: a 429 at a read ends the Attempt and rests the Account. */
 const QUIET_READ_MS = 30_000
+/** How long before the time limit of the Attempt the wait for the answer ends: the last read, one start of muse-cli, must fit. */
+const LAST_READ_MS = 15_000
+/** How long `settle` waits for the removal of a private home; what takes longer goes on after its answer. */
+const REMOVE_MS = 10_000
 /** muse-cli makes this 429 itself when the gateway refuses the WebSocket's HTTP upgrade (0.3.35, gateway.py): a refused connection, not the Account's limit. */
 const CONNECTION_REFUSED_429 = /gateway status=429\b.*refused the WebSocket connection \(HTTP 429\)/i
 /** After login and 429 failures are classified, other gateway 4xx refuse the request except timeouts and conflicts. */
@@ -54,7 +59,13 @@ const row = websiteRow({
     settleSeconds: z.number().int().min(0).max(300).default(30),
   },
   turn: museTurn,
-  settle: attempt => settleAttempt(attempt),
+  async settle(attempt) {
+    if (!(await settleAttempt(attempt))) return false
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([removeHomes(attempt), new Promise<void>(resolve => { timer = setTimeout(resolve, REMOVE_MS) })])
+    clearTimeout(timer)
+    return true
+  },
 })
 export type MuseConfig = z.input<typeof row.schema>
 export const museWorkers = row.workers
@@ -107,6 +118,38 @@ export async function textOnStdin(command: string, path: string): Promise<string
   return [interpreter, ...(argument ? [argument] : []), '-c', LAUNCHER, script!]
 }
 
+/** How the names of an Attempt's private homes begin; six characters of `mkdtemp` follow. A hash, because an Attempt's ID may hold any character, and one ID may begin with another. */
+const homePrefix = (attempt: string) => `system-muse-${createHash('sha256').update(attempt).digest('hex').slice(0, 32)}-`
+const loginFile = (home: string) => join(home, '.config', 'muse-cli', 'cookies.txt')
+
+/** Removes a private home, the login first, so what keeps the rest keeps no login. It says on stderr what it could not remove, and never rejects. */
+async function removeHome(home: string): Promise<void> {
+  try {
+    await rm(loginFile(home), { force: true })
+    await rm(home, { recursive: true, force: true })
+  } catch (error) {
+    process.stderr.write(`muse-website: ${home} is left: ${oneLine(String(error))}\n`)
+  }
+}
+
+/** Removes the private homes a killed Host left of an Attempt: directories of this user, no link. It never rejects. */
+async function removeHomes(attempt: string): Promise<void> {
+  const prefix = homePrefix(attempt)
+  try {
+    for await (const { name } of await opendir(tmpdir(), { bufferSize: 1024 })) {
+      if (!name.startsWith(prefix)) continue
+      const home = join(tmpdir(), name)
+      const found = await lstat(home)
+      if (found.isDirectory() && found.uid === process.getuid?.()) await removeHome(home)
+    }
+  } catch (error) {
+    process.stderr.write(`muse-website: the private homes of Attempt ${oneLine(attempt)} could not be looked for: ${oneLine(String(error))}\n`)
+  }
+}
+
+/** A command that ended well and whose output cannot be read. */
+class NoJson extends WebsiteError {}
+
 interface Ran { code: number | null; stdout: string; stderr: string }
 
 /** An assistant message of the side chat, as `history --raw` prints it; a message still being written has no status. */
@@ -118,14 +161,14 @@ const pushed = (event: Event) => {
   return Boolean(target) && target === (event.payload?.message_id || event.message_id)
 }
 
-async function museTurn(o: { attempt: string; credential: string; account: { command: string; waitSeconds: number; settleSeconds: number }; text: string; asksReport: boolean; signal: AbortSignal; cancel: AbortSignal }, kept: Kept): Promise<void> {
+async function museTurn(o: { attempt: string; credential: string; account: { command: string; waitSeconds: number; settleSeconds: number }; text: string; asksReport: boolean; signal: AbortSignal; cancel: AbortSignal; endsAt: number }, kept: Kept): Promise<void> {
   const size = sentBytes(o.text)
   if (size > SEND_LIMIT) throw new WebsiteError(`the text is too long for Muse: ${size} bytes as muse-cli sends it (${Buffer.byteLength(o.text)} bytes of UTF-8), at most ${SEND_LIMIT}; nothing was sent`, 'too-long')
   // The login lives only in a home of this turn, readable by the Host's user alone, and goes with it.
-  const home = await mkdtemp(join(tmpdir(), 'system-muse-'))
+  const home = await mkdtemp(join(tmpdir(), homePrefix(o.attempt)))
   try {
     await mkdir(join(home, '.config', 'muse-cli'), { recursive: true, mode: 0o700 })
-    await writeFile(join(home, '.config', 'muse-cli', 'cookies.txt'), `${o.credential}\n`, { mode: 0o600 })
+    await writeFile(loginFile(home), `${o.credential}\n`, { mode: 0o600 })
     const env: Record<string, string> = { HOME: home, PATH: process.env.PATH ?? '/usr/bin:/bin', LANG: process.env.LANG ?? 'C.UTF-8', MUSE_NO_UPDATE_CHECK: '1', [ATTEMPT_ENV]: o.attempt }
     for (const [key, value] of Object.entries(process.env)) if (key.startsWith('MUSE_') && value !== undefined) env[key] = value
     // Found before anything is started, so a command that cannot be given the text makes no side chat.
@@ -149,7 +192,7 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
     }
     const json = (step: string, ran: Ran): any => {
       if (ran.code !== 0) fail(step, ran)
-      try { return JSON.parse(ran.stdout) } catch { throw new WebsiteError(`muse-cli ${step} printed no JSON`) }
+      try { return JSON.parse(ran.stdout) } catch { throw new NoJson(`muse-cli ${step} printed no JSON`) }
     }
 
     const started = json('session-start', await run(['session-start', '--title', 'System'], o.signal))
@@ -159,7 +202,7 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
     try {
       // Sent once: a reply that does not come in time, or a fault after the send, is reported, never repeated.
       const sentAt = Date.now()
-      const deadline = sentAt + o.account.waitSeconds * 1000
+      const deadline = Math.min(sentAt + o.account.waitSeconds * 1000, o.endsAt - LAST_READ_MS)
       const ran = await run(['send', '--thread', session, '--wait', String(o.account.waitSeconds)], o.signal, o.text)
       if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
       const sent = json('send', ran)
@@ -170,40 +213,63 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
       // once the side chat has stayed quiet for settleSeconds with every reply finished. Where a report is
       // asked for, it is the last reply that is a report, so a closing message after it does not replace it;
       // while there is none, the side chat is read on until it was quiet for NO_REPORT_QUIET_MS or the deadline.
+      // Where no report is asked for, a last reply with the form of none does not replace the last long one before it.
       const from = Number(sent.reply.seq ?? 0)
       let answer: Event = { seq: from, message_id: String(sent.reply.message_id ?? ''), payload: { status: 'completed', display_text: first } }
       let newest = -1
       let statuses = ''
       let quietSince = Date.now()
+      let writing = false
+      let noReport = false
+      let settled = false
+      let failedReads = 0
       const waited = () => Math.round((Date.now() - sentAt) / 1000)
       const withoutReport = () => new WebsiteError(`after ${waited()} s Muse had given no report, only: "${oneLine(replyText(answer))}"; the message was not sent again`, 'overloaded')
       for (;;) {
-        const events: Event[] = json('history', await run(['history', '--thread', session, '--limit', '20', '--raw'], o.signal))?.chat_events ?? []
+        const logged = kept.raw
+        let events: Event[] = []
+        let failure: unknown
+        try {
+          events = json('history', await run(['history', '--thread', session, '--limit', '20', '--raw'], o.signal))?.chat_events ?? []
+        } catch (error) {
+          // The reply is there: a read the service did not answer, or that cannot be read, is made again, never the send.
+          if (o.signal.aborted || !(error instanceof NoJson || (error instanceof WebsiteError && error.unavailable === 'overloaded'))) throw error
+          failure = error
+          failedReads++
+        }
         if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
-        const replies = events.filter(event => event.event_name === 'message.assistant' && (event.seq ?? 0) >= from && !pushed(event) && replyText(event))
-          .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
-        const writing = replies.some(event => !event.payload?.status)
-        // The answer so far stays a candidate: `history` gives the last 20 events, and a report may no longer be among them.
-        const finished = [answer, ...replies.filter(event => event.payload?.status)]
-        const report = o.asksReport ? finished.findLast(event => !isNoReport(replyText(event))) : undefined
-        answer = report ?? finished.at(-1)!
-        const noReport = o.asksReport && !report
-        // A new event of any kind restarts the quiet; while a report is waited for, so does a change of a reply's status, such as its end.
-        const latest = Math.max(-1, ...events.map(event => event.seq ?? 0))
-        const nowStatuses = replies.map(event => event.payload?.status).join()
-        if (latest !== newest || (noReport && nowStatuses !== statuses)) quietSince = Date.now()
-        newest = latest
-        statuses = nowStatuses
-        const quiet = Date.now() - quietSince
-        const settled = quiet >= o.account.settleSeconds * 1000
-        if (!writing && settled && !noReport) break
-        if (!writing && settled && quiet >= NO_REPORT_QUIET_MS) throw withoutReport()
+        if (!failure) {
+          const replies = events.filter(event => event.event_name === 'message.assistant' && (event.seq ?? 0) >= from && !pushed(event) && replyText(event))
+            .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+          writing = replies.some(event => !event.payload?.status)
+          // The answer so far stays a candidate: `history` gives the last 20 events, and a report may no longer be among them.
+          const finished = [answer, ...replies.filter(event => event.payload?.status)]
+          const last = finished.at(-1)!
+          const report = o.asksReport ? finished.findLast(event => !isNoReport(replyText(event))) : undefined
+          // While a report is waited for there is no long reply either: a long one has the form of a report.
+          const long = isNoReport(replyText(last)) ? finished.findLast(event => isLong(replyText(event))) : undefined
+          answer = report ?? long ?? last
+          noReport = o.asksReport && !report
+          // A new event of any kind restarts the quiet; while a report is waited for, so does a change of a reply's status, such as its end.
+          const latest = Math.max(-1, ...events.map(event => event.seq ?? 0))
+          const nowStatuses = replies.map(event => event.payload?.status).join()
+          if (latest !== newest || (noReport && nowStatuses !== statuses)) quietSince = Date.now()
+          newest = latest
+          statuses = nowStatuses
+          const quiet = Date.now() - quietSince
+          settled = quiet >= o.account.settleSeconds * 1000
+          if (!writing && settled && !noReport) break
+          if (!writing && settled && quiet >= NO_REPORT_QUIET_MS) throw withoutReport()
+        }
         const pause = noReport && settled && Date.now() + QUIET_READ_MS <= deadline ? QUIET_READ_MS : Math.max(1, Math.min(5, o.account.settleSeconds)) * 1000
         if (Date.now() + pause > deadline) {
+          if (failure) throw failure
           if (writing) throw new WebsiteError(`the reply was still being written after ${waited()} s; the message was not sent again`, 'overloaded')
           if (noReport) throw withoutReport()
           break
         }
+        // The log keeps the last failure alone, whatever their number.
+        kept.raw = logged
         await new Promise<void>(resolve => {
           const done = () => { clearTimeout(timer); o.signal.removeEventListener('abort', done); resolve() }
           const timer = setTimeout(done, pause)
@@ -211,6 +277,7 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
         })
         if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
       }
+      if (failedReads) kept.raw += `reads of the side chat that failed: ${failedReads}\n`
       kept.text = replyText(answer)
       kept.raw += `reply message: ${String(answer.payload?.message_id ?? answer.message_id ?? '')}\n`
     } finally {
@@ -235,6 +302,6 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
       kept.raw += `side chat deleted: ${removed.code === 0 ? 'yes' : `no (exit ${removed.code}) ${removed.stderr.trim().split('\n').at(-1) ?? ''}`}\n`
     }
   } finally {
-    await rm(home, { recursive: true, force: true })
+    await removeHome(home)
   }
 }
