@@ -39,10 +39,7 @@ function options(argv: string[]): { port: number; socket?: string; allow?: strin
 
 const { port, socket, allow, names, command } = options(process.argv.slice(2))
 // However the process that started this one ends, a kill included, the channel closes.
-if (process.send) {
-  if (!process.connected) process.exit(0)
-  process.on('disconnect', () => process.exit(0))
-}
+if (process.send) process.on('disconnect', () => process.exit(0))
 const server = createUi({ open: command ? () => commandSession(command) : () => hostSession(hostHome()), ...(allow === undefined ? {} : { allow }), ...(names === undefined ? {} : { names }) })
 const fail = (error: Error) => {
   process.stderr.write(`ui: ${error.message}\n`)

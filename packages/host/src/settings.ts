@@ -8,6 +8,7 @@ import { loadOptionalPatches, reconcileProfilePatches, renderConfigDump } from '
 import { parse } from 'yaml'
 import type { Result } from '@system/api'
 import type {} from '@system/schedule'
+import type { Dashboard } from '@system/ui/row'
 import type { Worker } from '@system/work'
 import { machinesConfig } from './machines.ts'
 
@@ -106,7 +107,12 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     if (isDashboardRow(row)) {
       const plugin = await import(String(row.name)) as { rowConfig(config: unknown): unknown }
       plugin.rowConfig(config)
-      return reconcileRow(row.id, row.config)
+      try {
+        return await reconcileRow(row.id, row.config)
+      } finally {
+        // The row that is mounted again, with the new config or with the one put back, has started nothing.
+        ;(ctx.get('dashboard') as Dashboard | undefined)?.start()
+      }
     }
     if (isWorkerRow(row)) {
       const plugin = await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }

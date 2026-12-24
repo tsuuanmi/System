@@ -1,29 +1,57 @@
 /**
  * The `ui` row: runs the dashboard of the same release beside the Host, as a process of its own, so that the page never
- * holds the Host's thread. It starts the page again after it ends by itself and ends it when the row is disposed. It is a
- * client like any other: the page reaches the Host by its socket.
+ * holds the Host's thread. It starts only when the Host serves, starts the page again after it ends by itself and ends
+ * it when the row is disposed. With `serve` it also runs `tailscale serve` in the foreground, which gives the page its
+ * address, only while the page listens. The page is a client like any other: it reaches the Host by its socket.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { hostHome } from '@system/api/socket'
 
 export const name = 'ui'
 
 export interface Config {
-  port: number
+  /** None with `serve`: then the system gives a free one at each start. */
+  port?: number
   allow: string
   /** The names file, as a full path. */
   names: string
+  serve?: {
+    /** The port of the address that `command` serves. */
+    https: number
+    /** `tailscale` and its options. */
+    command: string[]
+  }
+}
+
+/** What the row provides as `dashboard`. */
+export interface Dashboard {
+  /** Start the page; the Host calls it when it serves, also after a change of the row. */
+  start(): void
 }
 
 const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
-/** How long after the page ended by itself it is started again. */
+const GUARD = join(import.meta.dirname, '..', 'bin', 'guard.ts')
+/** How long after a process ended by itself it is started again. */
 const PAUSE_MS = 10_000
 /** A page that has not ended this long after SIGTERM is killed. */
 const KILL_MS = 2_000
-/** How much of what the page says of its end is kept. */
+/** A command of `serve` that runs this long is said to serve. */
+const STEADY_MS = 2_000
+/** How much of what a process says of its end is kept, and how much of it is said. */
+const MOST_KEPT = 2_000
 const MOST_SAID = 500
+
+/** The first port that a user who is not root can take. */
+function firstOwnPort(): number {
+  if (process.getuid!() === 0) return 1
+  if (process.platform !== 'linux') return 1024
+  return Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8'))
+}
+
+const isPort = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 65535
+const isSettings = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * The config of the row; nothing when it asks for no page. It throws for a config that does not fit, and never repeats a
@@ -32,16 +60,31 @@ const MOST_SAID = 500
 export function rowConfig(raw: unknown): Config | undefined {
   const refuse = (why: string) => new Error(`the config of the ui row is not valid: ${why}`)
   const config = raw ?? {}
-  if (typeof config !== 'object' || Array.isArray(config)) throw refuse('it is no list of settings')
-  const unknown = Object.keys(config).filter((key) => !['port', 'allow', 'names'].includes(key))
+  if (!isSettings(config)) throw refuse('it is no list of settings')
+  const unknown = Object.keys(config).filter((key) => !['port', 'allow', 'names', 'serve'].includes(key))
   if (unknown.length > 0) throw refuse(`it has no setting ${unknown.join(', ')}`)
-  const { port, allow, names = join('ui', 'names.json') } = config as { port?: unknown; allow?: unknown; names?: unknown }
+  const { port, allow, names = join('ui', 'names.json'), serve } = config
   if (typeof names !== 'string' || names === '' || names.includes('\0')) throw refuse('names is a path')
-  if (port !== undefined && !(Number.isInteger(port) && (port as number) >= 1 && (port as number) <= 65535)) throw refuse('port is a whole number from 1 to 65535')
+  // No shell reads it, so `~` would be a folder of that name in the Host home.
+  if (names.startsWith('~')) throw refuse('names is a path, and ~ is not your home in it')
+  if (port !== undefined && !isPort(port)) throw refuse('port is a whole number from 1 to 65535')
+  if (port !== undefined && port < firstOwnPort()) throw refuse('port is one that only root can take')
   if (allow !== undefined && !(typeof allow === 'string' && /^[^\s\p{Cc}]+$/u.test(allow))) throw refuse('allow is one login, with no space in it')
-  if (port === undefined && allow === undefined) return undefined
-  if (port === undefined || allow === undefined) throw refuse('give both port and allow, or neither')
-  return { port: port as number, allow: allow as string, names: resolve(hostHome(), names) }
+  if (port === undefined && allow === undefined && serve === undefined) return undefined
+  if (serve === undefined && (port === undefined || allow === undefined)) throw refuse('give both port and allow, or neither')
+  if (allow === undefined) throw refuse('serve needs allow')
+  return { ...(port === undefined ? {} : { port }), allow, names: resolve(hostHome(), names), ...(serve === undefined ? {} : { serve: serveConfig(serve, refuse) }) }
+}
+
+function serveConfig(serve: unknown, refuse: (why: string) => Error): NonNullable<Config['serve']> {
+  if (!isSettings(serve)) throw refuse('serve is a list of settings')
+  const unknown = Object.keys(serve).filter((key) => !['https', 'command'].includes(key))
+  if (unknown.length > 0) throw refuse(`serve has no setting ${unknown.join(', ')}`)
+  const { https, command = ['tailscale'] } = serve
+  if (!isPort(https)) throw refuse('serve.https is a whole number from 1 to 65535')
+  const isText = (part: unknown) => typeof part === 'string' && part !== '' && !part.includes('\0')
+  if (!Array.isArray(command) || command.length === 0 || !command.every(isText)) throw refuse('serve.command is a program and its options, as a list of texts')
+  return { https, command: command as string[] }
 }
 
 const say = (line: string) => process.stderr.write(`ui: ${line}\n`)
@@ -57,42 +100,61 @@ function makeNames(path: string): void {
   }
 }
 
-/** Keeps one page running until the returned function is called, which ends it and waits for its end. */
-function keep({ port, allow, names }: Config): () => Promise<void> {
-  let child: ChildProcess | undefined
+/** What a process wrote, its end only. */
+function tail(child: ChildProcess, streams: ('stdout' | 'stderr')[]): () => string {
+  let text = ''
+  for (const stream of streams) child[stream]!.setEncoding('utf8').on('data', (more: string) => (text = (text + more).slice(-MOST_KEPT)))
+  return () => text.trim().replace(/\s*\n\s*/g, ' | ')
+}
+
+/** One start of a process that is kept running. */
+interface Run {
+  child: ChildProcess
+  /** Listens to it; called only for a process that there is. Gives what it said of its end. */
+  watch(): () => string
+  /** Ends it, when the row ends it. */
+  end(): void
+}
+
+/**
+ * Keeps a process of `run` running until the returned function is called, which ends it and settles when it is gone.
+ * `told` is the last reason said, so that one that stays, such as a taken port, is said once and not every ten seconds.
+ */
+function keep(trouble: string, told: { reason?: string }, run: () => Run): () => Promise<void> {
+  let current: Run | undefined
   let ended: Promise<void> | undefined
   let again: NodeJS.Timeout | undefined
   let stopped = false
-  /** The last reason said, so that a port that stays taken is said once, not every ten seconds. */
-  let told: string | undefined
 
   const later = (reason: string) => {
     if (stopped) return
-    if (reason !== told) say(`the page does not run, and is started again every ${PAUSE_MS / 1000} s: ${reason}`)
-    told = reason
+    if (reason !== told.reason) say(`${trouble}, and is started again every ${PAUSE_MS / 1000} s: ${reason}`)
+    told.reason = reason
     again = setTimeout(start, PAUSE_MS)
   }
 
   function start(): void {
-    makeNames(names)
-    let said = ''
+    let next: Run
     try {
-      // The login goes by the environment, which other users of the machine cannot read, as they can the arguments. The
-      // channel closes however this process ends, and the page ends with it.
-      child = spawn(process.execPath, [UI, '--port', String(port), '--names', names], { env: { SYSTEM_HOME: hostHome(), SYSTEM_UI_ALLOW: allow }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
+      next = run()
     } catch (error) {
       return later((error as Error).message)
     }
-    const running = child
-    running.stdout!.once('data', () => {
-      told = undefined
-      say(`the page runs at http://127.0.0.1:${port}/, process ${running.pid}`)
+    const { child } = next
+    let failed = ''
+    // Before anything else: without a file descriptor for them there is no process and no pipe, only this event, and one
+    // that nothing hears ends the Host.
+    child.on('error', (error) => {
+      failed = error.message
+      if (child.pid === undefined) later(failed)
     })
-    running.stderr!.setEncoding('utf8').on('data', (text: string) => (said = (said + text).slice(-MOST_SAID)))
-    running.on('error', (error) => (said = error.message))
-    ended = new Promise((done) => running.once('close', (code, signal) => {
+    if (child.pid === undefined) return
+    current = next
+    const said = next.watch()
+    ended = new Promise((done) => child.once('close', (code, signal) => {
+      current = undefined
       done()
-      later(`${signal ?? `status ${code}`} ${said.trim().replace(/\s*\n\s*/g, ' | ')}`.trim())
+      later(`${signal ?? `status ${code}`} ${failed || said()}`.trim())
     }))
   }
 
@@ -100,19 +162,96 @@ function keep({ port, allow, names }: Config): () => Promise<void> {
   return async () => {
     stopped = true
     clearTimeout(again)
-    child?.kill('SIGTERM')
-    const kill = setTimeout(() => child?.kill('SIGKILL'), KILL_MS)
+    current?.end()
     await ended
-    clearTimeout(kill)
   }
+}
+
+/**
+ * Runs `tailscale serve` in the foreground for the page on `port`: its config is then of that command, and goes when the
+ * command ends, however it ends. The command and its guard are a process group of their own, killed as one.
+ */
+function serveRun({ https, command }: NonNullable<Config['serve']>, allow: string, port: number, told: { reason?: string }): Run {
+  const { HOME, PATH } = process.env
+  const child = spawn(process.execPath, [GUARD, ...command, 'serve', `--https=${https}`, `http://127.0.0.1:${port}`], { env: { ...(HOME === undefined ? {} : { HOME }), ...(PATH === undefined ? {} : { PATH }) }, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+  const end = () => {
+    try {
+      process.kill(-child.pid!, 'SIGKILL')
+    } catch {
+      // None of the group is left.
+    }
+  }
+  return {
+    child,
+    end,
+    watch() {
+      const output = tail(child, ['stdout', 'stderr'])
+      // The log is read by every client that reads the Host's log: no login and no email of it goes there.
+      const clean = () => output().replaceAll(allow, '<login>').replace(/[^\s"'`/:,;<>()|]*@[^\s"'`/:,;<>()|]+/g, '<email>').slice(-MOST_SAID)
+      const steady = setTimeout(() => {
+        told.reason = undefined
+        say(`the address is served on port ${https} by \`tailscale serve\`: ${clean()}`)
+      }, STEADY_MS)
+      // A guard that was killed leaves the command, which would hold the port.
+      child.once('exit', () => {
+        clearTimeout(steady)
+        end()
+      })
+      return clean
+    },
+  }
+}
+
+/** Keeps one page running, and with `serve` its command, until the returned function is called, which ends both. */
+function keepPage({ port, allow, names, serve }: Config): () => Promise<void> {
+  const told: { reason?: string } = {}
+  const toldServe: { reason?: string } = {}
+  let stopServing: (() => Promise<void>) | undefined
+
+  return keep('the page does not run', told, () => {
+    makeNames(names)
+    // The login goes by the environment, which other users of the machine cannot read, as they can the arguments. The
+    // channel closes however this process ends, and the page ends with it. A group of its own keeps from it a signal to
+    // the Host's group, such as Ctrl-C: the Host ends the page itself.
+    const child = spawn(process.execPath, [UI, '--port', String(port ?? 0), '--names', names], { env: { SYSTEM_HOME: hostHome(), SYSTEM_UI_ALLOW: allow }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true })
+    return {
+      child,
+      watch() {
+        child.stdout!.once('data', (line: Buffer) => {
+          const at = Number(/:(\d+)\//.exec(line.toString())![1])
+          told.reason = undefined
+          say(`the page runs at http://127.0.0.1:${at}/, process ${child.pid}`)
+          if (serve) stopServing = keep('the address is not served', toldServe, () => serveRun(serve, allow, at, toldServe))
+        })
+        // The page is gone, so its command goes at once: another user could take the port.
+        child.once('close', () => void stopServing?.())
+        return tail(child, ['stderr'])
+      },
+      end() {
+        // The command first, so that the address is never served while nothing of ours listens.
+        void stopServing?.()
+        child.kill('SIGTERM')
+        const kill = setTimeout(() => child.kill('SIGKILL'), KILL_MS)
+        child.once('close', () => clearTimeout(kill))
+      },
+    }
+  })
 }
 
 /** The part of the Cordis context the row uses. */
 interface Context {
   effect(run: () => () => Promise<void>, label: string): unknown
+  provide(name: string, value: Dashboard): unknown
 }
 
+/** The config is checked at the mount; the page starts when the Host says that it serves, so `host check` starts none. */
 export function apply(ctx: Context, raw: unknown): void {
   const config = rowConfig(raw)
-  if (config) ctx.effect(() => keep(config), 'dashboard')
+  let stop: (() => Promise<void>) | undefined
+  ctx.effect(() => async () => stop?.(), 'dashboard')
+  ctx.provide('dashboard', {
+    start() {
+      if (config) stop ??= keepPage(config)
+    },
+  })
 }

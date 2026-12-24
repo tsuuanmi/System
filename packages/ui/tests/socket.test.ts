@@ -98,6 +98,8 @@ test('--socket needs --allow, and over a socket a request without a login header
   await onSocket(t, home, path)
   // What `tailscale serve` sends for a tagged device or a visitor of Funnel: `Host: localhost` and no login.
   for (const url of ['/', '/view.json']) assert.equal((await over(path, url, { Host: 'localhost', 'X-Forwarded-Host': PAGE })).status, 403, url)
+  // The name in `Host` is checked on a port alone: a socket has no address that a website's name could resolve to.
+  assert.equal((await over(path, '/', { Host: 'machine.example.com', 'Tailscale-User-Login': LOGIN })).status, 200)
 })
 
 test('--socket replaces the socket of a page that ended, and leaves a live page and any other file alone', { timeout: 90_000 }, async (t) => {
@@ -195,7 +197,7 @@ test('on Linux a port with --allow saves a label by the rules of the socket', { 
   // The login comes in the environment here, as the row of the Profile gives it.
   const { line } = await command(t, home, ['--port', '0', '--names', names], { SYSTEM_UI_ALLOW: LOGIN })
   const at = `http://127.0.0.1:${/:(\d+)\/$/.exec(line)![1]}`
-  // `fetch` sends a Host of its own, which --allow does not check.
+  // `fetch` sends a Host of its own, `127.0.0.1`.
   const { write: token } = await (await fetch(`${at}/view.json`, { headers: READER })).json() as { write: string }
   assert.match(token, /^[0-9a-f]{64}$/)
   const write = async (sent: object, headers: Record<string, string>) => (await fetch(`${at}/label`, { method: 'POST', headers, body: JSON.stringify(sent) })).status

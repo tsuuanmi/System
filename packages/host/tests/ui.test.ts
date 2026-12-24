@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { call, socketPath } from '@system/api/socket'
+import { followSettings } from '../src/settings.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
 const LOGIN = 'a@example.com'
@@ -21,9 +22,9 @@ function site(t: TestContext) {
   return { home, settings, env: { ...rest, SYSTEM_HOME: home, INVENTED_TOKEN: SECRET } }
 }
 
-/** A Host that serves: what it has said so far, and its end. */
-async function serve(t: TestContext, env: NodeJS.ProcessEnv) {
-  const child = spawn(process.execPath, [launcher, 'serve'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+/** A Host that serves: what it has said so far, and its end. `detached` gives it a process group, as a terminal does. */
+async function serve(t: TestContext, env: NodeJS.ProcessEnv, detached = false) {
+  const child = spawn(process.execPath, [launcher, 'serve'], { env, stdio: ['ignore', 'pipe', 'pipe'], detached })
   t.after(() => void child.kill('SIGKILL'))
   let said = ''
   child.stderr.setEncoding('utf8').on('data', (text) => (said += text))
@@ -34,7 +35,7 @@ async function serve(t: TestContext, env: NodeJS.ProcessEnv) {
   })
   /** The process of each page the Host said it runs, the latest last. */
   const pages = () => [...said.matchAll(/^ui: the page runs at .*, process (\d+)$/gm)].map((match) => Number(match[1]))
-  return { said: () => said, pages, kill: (signal: NodeJS.Signals) => (child.kill(signal), exited) }
+  return { said: () => said, pages, pid: child.pid!, kill: (signal: NodeJS.Signals) => (child.kill(signal), exited) }
 }
 
 /** Waits until `ready` gives a value. */
@@ -171,4 +172,85 @@ test('a wrong config of the row is refused with a reason, at the boot and by the
   settings()
   await until('the page ends', () => isFree(other))
   assert.equal(await host.kill('SIGTERM'), 0)
+})
+
+const STAND_IN = resolve(import.meta.dirname, '..', '..', 'ui', 'tests', 'support', 'tailscale.ts')
+
+/** The setting `serve` with the stand-in for `tailscale`, and the starts of it. */
+function standIn(t: TestContext, home: string) {
+  const record = join(home, 'starts')
+  const starts = () => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { pid: number; args: string[]; listens: boolean }) : [])
+  t.after(() => {
+    for (const { pid } of starts()) if (lives(pid)) process.kill(pid, 'SIGKILL')
+  })
+  return { starts, serve: { https: 8443, command: [process.execPath, STAND_IN, record, 'stubborn'] } }
+}
+
+test('the command of serve runs while the page listens, and none stays after the page, the Host or both are killed, after a stop and after a change that takes serve away', { timeout: 120_000 }, async (t) => {
+  const { home, settings, env } = site(t)
+  const { starts, serve: served } = standIn(t, home)
+  settings({ allow: LOGIN, serve: served })
+  const ended = async (n: number, what: string) => until(`no command stays ${what}`, () => !lives(starts()[n]!.pid))
+  const running = async (host: Awaited<ReturnType<typeof serve>>, n: number) => {
+    const start = await until('the command runs', () => starts()[n])
+    const port = /^ui: the page runs at http:\/\/127\.0\.0\.1:(\d+)\//m.exec(host.said())![1]
+    assert.deepEqual([start.listens, start.args], [true, ['serve', '--https=8443', `http://127.0.0.1:${port}`]])
+    return host.pages().at(-1)!
+  }
+
+  let host = await serve(t, env, true)
+  await running(host, 0)
+  // Ctrl-C in a terminal: the signal reaches the group of the Host.
+  process.kill(-host.pid, 'SIGINT')
+  assert.equal(await host.kill('SIGCONT'), 0)
+  assert.doesNotMatch(host.said(), /does not run|not served/, 'the Host ends the page itself')
+  await ended(0, 'after a stop')
+
+  host = await serve(t, env)
+  const page = await running(host, 1)
+  await host.kill('SIGKILL')
+  await ended(1, 'after the Host is killed')
+  await until('the page of a killed Host ends', () => !lives(page))
+
+  host = await serve(t, env)
+  const second = await running(host, 2)
+  process.kill(host.pid, 'SIGKILL')
+  process.kill(second, 'SIGKILL')
+  await ended(2, 'after both are killed')
+
+  host = await serve(t, env)
+  await running(host, 3)
+  settings({ port: await freePort(), allow: LOGIN })
+  await ended(3, 'after serve is taken away')
+  await until('the page of the new config runs', () => host.pages()[1])
+  assert.equal(await host.kill('SIGTERM'), 0)
+  assert.equal(starts().length, 4)
+})
+
+test('host check starts no page and no command, and makes no names file', { timeout: 120_000 }, async (t) => {
+  const { home, settings, env } = site(t)
+  const { starts, serve: served } = standIn(t, home)
+  settings({ allow: LOGIN, serve: served })
+  const run = spawnSync(process.execPath, [launcher, 'check'], { env, encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+  assert.equal(run.status, 0, run.stderr)
+  assert.doesNotMatch(run.stderr, /^ui: /m)
+  assert.equal(existsSync(join(home, 'ui')), false)
+  assert.deepEqual(starts(), [])
+})
+
+test('a change of the row that cannot be applied leaves the page of the config before it started', { timeout: 60_000 }, async (t) => {
+  const { home, settings } = site(t)
+  let calls = 0
+  let starts = 0
+  const ctx = { get: (name: string) => (name === 'dashboard' ? { start: () => void starts++ } : undefined) }
+  // The first mount fails; the second puts the config before it back.
+  const reconcile = async () => {
+    if (++calls === 1) throw new Error('the row does not mount')
+  }
+  settings()
+  const follow = followSettings(ctx as never, resolve(import.meta.dirname, '..', 'cordis.yml'), join(home, 'cordis.patch.yml'), [], reconcile as never)
+  t.after(() => follow.stop())
+  settings({ port: 8787, allow: LOGIN })
+  await until('the change is refused', () => follow.status().reason)
+  assert.deepEqual([calls, starts], [2, 1])
 })

@@ -68,7 +68,7 @@
 - id: machines
   name: '@system/host/machines'
 
-# The dashboard, a process beside the Host. Without `port` and `allow` it starts nothing.
+# The dashboard, a process beside the Host. Without `port`, `allow` and `serve` it starts nothing.
 - id: ui
   name: '@system/ui/row'
   config: {}

@@ -41,7 +41,7 @@ async function page(t: TestContext, table?: (client: number, server: number) => 
   const ask = (headers: Record<string, string> = { 'Tailscale-User-Login': LOGIN }) => new Promise<number | 'closed'>((resolve) => {
     httpRequest({ host, port, path: '/', headers, agent: false }, (answer) => { answer.resume(); resolve(answer.statusCode!) }).on('error', () => resolve('closed')).end()
   })
-  return { ask, port }
+  return { ask, port, server }
 }
 
 test('a port with a login to allow answers its own user, as the real /proc/net/tcp names it', linux, async (t) => {
@@ -102,17 +102,31 @@ test('one read of the file is under way at a time, and answers all that waited w
   assert.equal(reads, 2)
 })
 
-test('a connection that is reset while its user is looked up does not end the page', linux, async (t) => {
+test('a read of the file that fails answers no one, also a connection whose line it had given', linux, async () => {
+  const own = ownConnections('unused', 7, () => (async function* () {
+    yield line(1, 80, 7)
+    throw new Error('the read fails')
+  })() as never)
+  assert.equal(await own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket), false)
+})
+
+test('a connection that is lost while its user is looked up does not end the page, and the server never takes it', linux, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'system-ui-p-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   // The read of a pipe waits for its writer, so the reset comes while the guard looks the user up.
   const table = join(dir, 'tcp')
   execFileSync('mkfifo', [table])
-  const { port } = await page(t, undefined, { table })
+  const { port, server } = await page(t, undefined, { table })
+  const taken = once(server, 'connection') as Promise<[Socket & { parser?: unknown }]>
   const client = connect(port, '127.0.0.1')
-  await once(client, 'connect')
-  client.resetAndDestroy()
+  client.on('error', () => {})
+  const [[socket]] = await Promise.all([taken, once(client, 'connect')])
+  const from = client.localPort!
+  // As the system reports a connection that was reset: an error on a socket that the server has not taken yet.
+  socket.destroy(new Error('reset'))
   await sleep(200)
-  await writeFile(table, HEADING)
+  // Its own user made it, but there is nothing left to serve.
+  await writeFile(table, HEADING + line(from, port, process.getuid!()))
   await sleep(200)
+  assert.equal(socket.parser, undefined, 'a lost connection is not given to the server, which would keep it')
 })

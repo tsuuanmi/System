@@ -9,8 +9,6 @@ import { endianness } from 'node:os'
 
 /** 127.0.0.1 as the file writes it. */
 const HERE = endianness() === 'LE' ? '0100007F' : '7F000001'
-/** A line of the file is about 150 characters. */
-const LONGEST = 4096
 
 const end = (port: number) => `${HERE}:${port.toString(16).toUpperCase().padStart(4, '0')}`
 
@@ -34,7 +32,7 @@ export function ownConnections(table: string, uid: number, open = (path: string)
       // A chunk at a time, so that the thread is free between them.
       for await (const chunk of open(table)) {
         const lines = (rest + (chunk as string)).split('\n')
-        rest = lines.pop()!.slice(0, LONGEST)
+        rest = lines.pop()!
         for (const line of lines) {
           const [, local, remote, , , , , owner, , inode] = line.trim().split(/\s+/)
           const one = found.get(`${local} ${remote}`)

@@ -1397,48 +1397,67 @@ SSH, on 2026-12-23. Not tried: such a key over SSH, and the three registrations.
 
 ## Open the dashboard
 
-The Host runs the [dashboard](../../packages/ui/README.md) itself once its row has a port and your
-Tailscale login. On the Host's machine, add to `~/.system/cordis.patch.yml`:
+The Host runs the [dashboard](../../packages/ui/README.md) itself, and with one setting gives it an
+HTTPS address inside your tailnet, with [Tailscale Serve](https://tailscale.com/kb/1312/serve).
+
+**First, on a shared machine.** The page needs Linux there
+([what can still reach it](../../packages/ui/README.md#the-guard-of-a-port)). Where `tailscaled`
+runs as your own user without root, see to these before you add the setting:
+
+- The folder of its socket is yours alone: `chmod 700 <folder>`. The socket itself is open to
+  everyone, and through it any account of the machine reaches your tailnet as this machine. A
+  folder that was deleted comes back with mode 0755, so look again after that.
+- It offers no SOCKS5 or HTTP proxy: through one, other users act on your tailnet as this machine.
+- In userspace networking, a device of your tailnet reaches each port of this machine's 127.0.0.1
+  directly, with a login of its choosing, the page's port among them. Your tailnet's access rules
+  narrow which devices can.
+
+**Turn it on.** On the Host's machine, add to `~/.system/cordis.patch.yml`:
 
 ```yaml
 - id: ui
   config:
-    port: 8787
     allow: you@example.com
+    serve:
+      https: 8443
 ```
 
-A serving Host applies it without a restart and logs `ui: the page runs at http://127.0.0.1:8787/`,
-or why it does not. Then give the port an HTTPS address inside your tailnet, with
-[Tailscale Serve](https://tailscale.com/kb/1312/serve):
+Where `tailscale` is not on the Host's `PATH`, or its `tailscaled` has a socket of its own, name
+the program and its options, each as one text:
 
-```sh
-tailscale serve --bg --https=8443 http://127.0.0.1:8787
-tailscale serve status
+```yaml
+      command: [/home/me/.local/bin/tailscale, --socket=/home/me/run/tailscaled.sock]
 ```
 
-Open the address that `status` prints, from a device signed in with that login. Where `tailscaled`
-runs as your own user without root, this needs no administrator and opens no port of the machine to
-its network; add `--socket=<its socket>` after `tailscale` if it does not use the default one.
+A serving Host applies it without a restart. Where `tailscaled` runs as your own user, this needs
+no administrator and opens no port of the machine to its network. Never use `tailscale funnel`.
 
-On a shared machine, read [what can still reach the page](../../packages/ui/README.md#the-guard-of-a-port)
-first: it needs Linux, and in userspace networking your tailnet's access rules must let other
-devices reach only port 8443 of this machine. Never use `tailscale funnel`.
+**See that it is on.** The Host's log says `ui: the page runs at …`, then
+`ui: the address is served on port 8443 …` with what `tailscale serve` printed, which holds the
+address. Open it from a device signed in with that login. `ui: … is not served` or
+`… does not run` gives the reason; a port of the address that something else serves, also one an
+earlier `--bg` left, is such a reason: `tailscale serve --https=8443 off`, with the `--socket` you
+use if any, frees it.
 
 To put labels and emails on Accounts, edit `~/.system/ui/names.json`
 ([format](../../packages/ui/README.md#names-of-accounts)).
 
-To turn it off, stop serving and remove the row's lines from `cordis.patch.yml`; a serving Host then
-ends the page:
+**Turn it off.** Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
+and the address with it.
 
-```sh
-tailscale serve --https=8443 off
-```
+**With a proxy of your own.** Without `serve`, give the row `port` and `allow` and run the proxy
+yourself, such as `tailscale serve --bg --https=8443 http://127.0.0.1:8787`. It must send a `Host`
+of `localhost`, `127.0.0.1` or a name ending in `.ts.net`. Such a config stays when the page is
+gone: run `tailscale serve --https=8443 off` before you stop the Host or change the port. While
+nothing listens on the port, also during a restart or an update of the Host, another user of the
+machine can, and is then handed your requests with your login and shows their page at your address.
 
 ## Update and go back
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
 
-Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
+Before going back to a release whose `ui` row has no `serve`, take `serve` out of
+`cordis.patch.yml`: that release refuses the setting. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
 ```sh
 system update                  # to the head of origin/main

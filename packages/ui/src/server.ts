@@ -96,15 +96,20 @@ function policyOf(page: string): string {
   return `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 }
 
+/** A name of this machine by itself, and one that a tailnet gives. */
+const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
+const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
+
 /**
- * Whether a request is answered. With a login, `tailscale serve` must have named it. Without one, which is on a port
- * alone, the request must name this machine, so that a website whose name resolves here reads nothing, and must not carry
- * a login.
+ * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
+ * name this machine or one of a tailnet, so that a website whose name resolves here reads nothing; without a login to
+ * allow, which is on a port alone, it must name this machine and carry no login.
  */
-function allowed({ headers }: IncomingMessage, allow: string | undefined): boolean {
+function allowed({ headers }: IncomingMessage, allow: string | undefined, onPort: boolean): boolean {
   const login = headers['tailscale-user-login']
-  if (allow !== undefined) return login === allow
-  return login === undefined && /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(headers.host ?? '')
+  const host = headers.host ?? ''
+  if (allow !== undefined) return login === allow && (!onPort || HERE.test(host) || TAILNET.test(host))
+  return login === undefined && HERE.test(host)
 }
 
 export function createUi(options: Options): Server {
@@ -122,7 +127,7 @@ export function createUi(options: Options): Server {
       response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
       response.end(body)
     }
-    if (!allowed(request, options.allow)) return send(403, 'text/plain', 'Not allowed.\n')
+    if (!allowed(request, options.allow, typeof server.address() !== 'string')) return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = (request.url ?? '').split('?')
     const writes = mayWrite() ? options.names : undefined
     if (writes !== undefined && request.method === 'POST' && path === '/label') {
@@ -179,7 +184,6 @@ function guard(server: Server, own: (socket: Socket) => Promise<boolean>): void 
     void own(socket).then((yes) => {
       if (!yes || socket.destroyed) return socket.destroy()
       serve!.call(server, socket)
-      socket.off('error', gone)
     })
   })
 }
