@@ -21,6 +21,26 @@ No password goes into a chat or a file.
 In the commands, `<public key>` is the one line of `~/.ssh/system-machine.pub`,
 `<address>` the machine's Tailscale address and `system-builder` a name you choose.
 
+## The order of work
+
+The Coordinator gives the operator each **Operator** command with its placeholders
+filled in, and tells the operator when a step below says to stop. It asks in this order:
+
+1. Which machine, Linux or a Mac, and what for? Compare with
+   [what comes next](#what-comes-next) before anything is made: some purposes are not
+   possible yet.
+2. [Before you start](#before-you-start): is the account's name free? For a Mac, is
+   FileVault on, and may the machine stay away after a power cut? Is Remote Login on
+   already, and for whom?
+3. Make the [key](#1-make-the-key) if there is none, then ask for the
+   [account](#2-make-the-account). Send the public key only, and ask for no password.
+4. Ask for the [address](#3-name-the-machine) and the
+   [fingerprint](#4-compare-and-pin-the-host-key), read on the machine itself.
+
+It then checks for itself, on the Host's machine: [naming the machine](#3-name-the-machine),
+the [host key](#4-compare-and-pin-the-host-key) and the whole
+[connection test](#5-test-the-connection). "It connects" is not enough.
+
 ## Before you start
 
 - Both machines are in one Tailscale network, and a Linux machine runs `sshd`.
@@ -168,7 +188,10 @@ tailscale ping <address>                                # with the `--socket` of
 | `id -nG` names no `sudo`, `admin` or `wheel`; `dseditgroup` says `no` | As it must: the account is no administrator. Otherwise stop. |
 | `tailscale ping` says `direct connection not established` | The traffic goes by way of a relay. It works, only slower. |
 
-Done when every line has the answer it must have.
+Done when every line has the answer it must have and the
+[project's notes](coordinator-notes.md) name the machine. Write its purpose and the
+operator's answers there too, never in the repository. Then go on with the purpose the
+operator named, and nothing else.
 
 ## What comes next
 

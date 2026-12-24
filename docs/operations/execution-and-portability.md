@@ -49,8 +49,8 @@ target environment before sensitive Work.
 
 ## Schedule as a Coordinator
 
-For writing briefs, choosing cadence and retiring Questions, use the
-[`schedule-questions` skill](../../.agents/skills/schedule-questions/SKILL.md).
+For writing briefs, choosing cadence and retiring Questions, use
+[Schedules and Questions](../../.agents/skills/research/schedules.md) of the `research` skill.
 Commit settings and Question changes as described in
 [Keep the Host home under version control](setup.md#keep-the-host-home-under-version-control).
 
