@@ -30,8 +30,8 @@ Profile; this package imports no Host code.
 
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
 governs Account isolation, send-once and unavailability.
-[RES-0013](../../docs/research/RES-0013-website-workers.md) holds protocol research,
-browser observations and the qualification plan.
+[RES-0013](../../docs/research/RES-0013-website-workers.md) holds the evidence on account
+risk, ChatGPT's tokens and an earlier browser runtime.
 
 ## The rows
 
@@ -664,9 +664,8 @@ provided by this package.
 
 ## Other research websites and clients
 
-[RES-0018](../../docs/research/RES-0018-free-research-websites.md) maps other free
-research websites, open-source clients that reuse website sessions, and OmniRoute,
-which was tried and dropped.
+[RES-0018](../../docs/research/RES-0018-free-research-websites.md) lists other free
+research websites, clients not to use, and the trial of OmniRoute, which was dropped.
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
 allows the websites of this package's rows (Gemini, ChatGPT, DeepSeek, Kimi and Muse) and no other.
 
@@ -683,7 +682,7 @@ stand-in server tests those rules in CI without the site. Cancellation does not
 prove that the remote website stopped generating.
 
 The cost is a private protocol that can change without notice. Anti-abuse tokens
-may need provider-specific handling; the ChatGPT findings and conditional plan
+may need provider-specific handling; the ChatGPT findings
 are in [RES-0013](../../docs/research/RES-0013-website-workers.md#chatgpt-c0--2026-12-20).
 Cookies come from a browser and can expire or rotate outside this Worker;
 a challenge cannot be solved in place. Node's HTTP and TLS fingerprint is not a
@@ -699,7 +698,7 @@ read from the screen. It is slower and harder to test without the site. The
 are the browser evidence; no paired speed or memory comparison with this package
 has been measured.
 
-The [ChatGPT plan](../../docs/research/RES-0013-website-workers.md#chatgpt)
+[RES-0013](../../docs/research/RES-0013-website-workers.md#chatgpt)
 records when a hybrid would be considered and the required ADR-0006 amendment.
 
 ## Tests

@@ -834,6 +834,9 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
   environment from its own user is not seen. The mark is cleanup identity, not
   containment against a hostile process.
 
+- Only what a Worker changed is pinned in the repository, not the Work's base commit. When no
+  branch holds that commit, because its branch was rewritten while the Work waits or because a repair or a review
+  fetched it, git may remove it; no test covers it.
 - **With the sandbox off, a command the Worker runs can read and write whatever
   the operator can**, the Host home and the credentials file included. Only
   approved workspaces that hold nothing sensitive.
