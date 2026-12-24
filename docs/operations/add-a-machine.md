@@ -24,22 +24,18 @@ In the commands, `<public key>` is the one line of `~/.ssh/system-machine.pub`,
 ## The order of work
 
 The Coordinator gives the operator each **Operator** command with its placeholders
-filled in, and tells the operator when a step below says to stop. It asks in this order:
+filled in. It stops and tells the operator when a step below says so, when a step needs
+`sudo` (it is theirs to run) and when a login of a provider would go to the machine (it
+needs their word for that Account). It asks in this order:
 
-1. Which machine, Linux or a Mac, and what for? Compare with
-   [what comes next](#what-comes-next) before anything is made: some purposes are not
-   possible yet.
-2. [Before you start](#before-you-start): is the account's name free? For a Mac, is
-   FileVault on, and may the machine stay away after a power cut? Is Remote Login on
-   already, and for whom?
-3. Make the [key](#1-make-the-key) if there is none, then ask for the
-   [account](#2-make-the-account). Send the public key only, and ask for no password.
-4. Ask for the [address](#3-name-the-machine) and the
-   [fingerprint](#4-compare-and-pin-the-host-key), read on the machine itself.
+1. Which machine, and [what for](#what-comes-next)?
+2. The questions of [Before you start](#before-you-start).
+3. The [key](#1-make-the-key) if there is none, then the [account](#2-make-the-account).
+4. The [address](#3-name-the-machine) and the [fingerprint](#4-compare-and-pin-the-host-key).
 
-It then checks for itself, on the Host's machine: [naming the machine](#3-name-the-machine),
-the [host key](#4-compare-and-pin-the-host-key) and the whole
-[connection test](#5-test-the-connection). "It connects" is not enough.
+Then the Coordinator checks, on the Host's machine, [the name](#3-name-the-machine), the
+[host key](#4-compare-and-pin-the-host-key) and the whole
+[connection test](#5-test-the-connection): "it connects" is not enough.
 
 ## Before you start
 
@@ -188,10 +184,9 @@ tailscale ping <address>                                # with the `--socket` of
 | `id -nG` names no `sudo`, `admin` or `wheel`; `dseditgroup` says `no` | As it must: the account is no administrator. Otherwise stop. |
 | `tailscale ping` says `direct connection not established` | The traffic goes by way of a relay. It works, only slower. |
 
-Done when every line has the answer it must have and the
-[project's notes](coordinator-notes.md) name the machine. Write its purpose and the
-operator's answers there too, never in the repository. Then go on with the purpose the
-operator named, and nothing else.
+Done when every line has the answer it must have, and the machine, its purpose and the
+operator's answers go into the [project's notes](coordinator-notes.md), never into the
+repository. Then go on with the purpose the operator named, and nothing else.
 
 ## What comes next
 
