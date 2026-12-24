@@ -99,7 +99,7 @@ export interface WorkService extends Registry {
    * `ref` keeps its login. Running Attempts go on.
    */
   replaceWorkers(change: () => Promise<void>): Promise<void>
-  /** Every row is mounted, so no Worker is still to register: from now on a step with no Worker left fails for want of one. */
+  /** Every row is mounted, so no Worker is still to register: from now on a step with no Worker left fails for want of one, and publications start. */
   rowsMounted(): void
   /** The registered Workers, in the order they registered, with what routing knows about each. */
   workers(): Result<'worker.list'>['workers']
@@ -904,7 +904,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           // The count has no gap: the record is in memory before `append` resolves, `publish` puts its try in `publishing`
           // before its first `await`, and a status request is answered from an I/O callback, which cannot run between microtasks.
           await append(id, { type: 'terminal', at: now(), status: move.status, ...(move.reason === undefined ? {} : { reason: move.reason }) })
-          if (publishes) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
+          if (publishes && complete) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
           return true
         }
         if (blocked(work, move, at)) {
@@ -1342,6 +1342,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return { ...view, publication }
   }
   const publish = (id: string): Promise<WorkView> => {
+    // A Worker of a row still to mount could not be asked for its login values. `rowsMounted()` starts what waits.
+    if (!complete) return Promise.reject(new ApiError('refused', 'a Work is published once every row of the Host is mounted'))
     const active = publishing.get(id)
     if (active) return active
     const work = state(id)
@@ -1462,6 +1464,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     },
     rowsMounted() {
       complete = true
+      // The tries a stop interrupted, and the Works that ended before every row was mounted.
+      for (const [, record] of table.entries()) {
+        const work = stateOf(record)
+        if (work.view.status === 'succeeded' && (work.admitted.destination || work.admitted.review) && !work.view.publication?.attempts.length) void publish(work.view.id).catch(error => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
+      }
       kick()
     },
     registerCheck(runner) {
@@ -1621,9 +1628,5 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   for (const [ref, last] of rests) if (last.state === 'signed-out') rests.set(ref, { ...last, until: last.began })
   ctx.provide('work', service)
-  for (const [, record] of table.entries()) {
-    const work = stateOf(record)
-    if (work.view.status === 'succeeded' && (work.admitted.destination || work.admitted.review) && !work.view.publication?.attempts.length) void publish(work.view.id).catch(error => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
-  }
   kick()
 }

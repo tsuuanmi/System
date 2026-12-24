@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -48,7 +48,14 @@ const strayed = (file: string) => `perl -MPOSIX -e 'exit if fork; POSIX::setsid(
 const numberIn = (file: string) => existsSync(file) && Number(readFileSync(file, 'utf8'))
 
 const jobs = (here: Here, attempt: string): Job[] => existsSync(here.records)
-  ? readdirSync(here.records).filter(name => name.startsWith(`${encodeURIComponent(attempt)}+`)).map(name => JSON.parse(readFileSync(join(here.records, name), 'utf8')))
+  ? readdirSync(here.records).filter(name => name.startsWith(`${encodeURIComponent(attempt)}+`)).flatMap(name => {
+    try { return [JSON.parse(readFileSync(join(here.records, name), 'utf8'))] }
+    catch (error) {
+      // One that its own job removed after the listing is no longer there.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
+    }
+  })
   : []
 /** The process of the job that runs the command, the inside part. */
 async function inside(here: Here, { label }: Job): Promise<number> {
@@ -112,6 +119,18 @@ exit $code
     }),
   }
 }
+
+test('the records of an Attempt are read without one that is removed after the listing, and one that cannot be read otherwise fails the test', t => {
+  const here = macosHere(t)
+  mkdirSync(here.records, { recursive: true })
+  const job: Job = { label: 'system.kept', directory: here.root, boot: 'A-BOOT', coalition: '1' }
+  writeFileSync(recordPath(here.records, 'w-1/a-1', job.label), JSON.stringify(job))
+  // A link to nothing is listed and then not there, as a file removed in between is.
+  symlinkSync(join(here.root, 'removed'), recordPath(here.records, 'w-1/a-1', 'system.removed'))
+  assert.deepEqual(jobs(here, 'w-1/a-1'), [job])
+  mkdirSync(recordPath(here.records, 'w-1/a-1', 'system.directory'))
+  assert.throws(() => jobs(here, 'w-1/a-1'), { code: 'EISDIR' })
+})
 
 test('a command ends only when all it started has, its output and exit status arrive whole, and no value of its environment is written down', BOUND, async t => {
   const here = macosHere(t)
