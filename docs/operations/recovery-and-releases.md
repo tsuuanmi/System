@@ -33,7 +33,8 @@ restore, and an older release needs proven read/write compatibility.
 moment, opened and checked before it gets its name
 ([what it does](../../packages/host/README.md#backup); [run it every
 day](setup.md#back-up-every-day)). A copy on the same disk does not survive the
-loss of that disk: `--to <directory>` names another one.
+loss of that disk: `--to <directory>` names another one, a directory of yours in
+which nobody else may write.
 
 The copy holds **no login**: neither `.credentials.yaml` nor `accounts/`
 ([what counts as a login, and what is not
@@ -327,11 +328,14 @@ new release reads the records the Host already has. The Check shows part of it: 
 opens [a small store the previous release wrote](#remake-the-store-of-the-previous-release).
 Open a copy of the Host's own records, on a home where nothing can run:
 
-1. Make an empty directory `<copy-home>` and copy the store while the Host serves,
-   with SQLite's own backup (Node 24):
+1. Make an empty directory that only you can read and copy the store into it while the
+   Host serves, with SQLite's own backup (Node 24). The last line it prints is the
+   directory, `<copy-home>` below:
 
    ```sh
-   node -e 'const { DatabaseSync, backup } = require("node:sqlite"); const [from, to] = process.argv.slice(1); const store = new DatabaseSync(from, { readOnly: true }); backup(store, to).then(() => store.close())' ~/.system/state.sqlite <copy-home>/state.sqlite
+   copy=$(mktemp -d) &&
+   node -e 'const { DatabaseSync, backup } = require("node:sqlite"); const [from, to] = process.argv.slice(1); const store = new DatabaseSync(from, { readOnly: true }); backup(store, to).then(() => store.close())' ~/.system/state.sqlite "$copy/state.sqlite" &&
+   echo "$copy"
    ```
 
 2. Write `cordis.patch.yml` in `<copy-home>` with `disabled: true` for the row of

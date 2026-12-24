@@ -1765,6 +1765,14 @@ fs.chmodSync = (...args) => {
   assert.equal(readFileSync(join(home, 'reports.yml'), 'utf8'), '[]\n')
   const [replaced] = readdirSync(join(user, '.system-replaced'))
   assert.equal(readFileSync(join(user, '.system-replaced', replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
+
+  // The block of the same guide that copies the store beside a serving Host, for a user whose files others may read.
+  const beside = /```sh\n([^`]*require\("node:sqlite"\)[^`]*)```/.exec(guide)![1]!
+  const env = { ...process.env, HOME: user, TMPDIR: user, PATH: `${dirname(process.execPath)}:${process.env.PATH}` }
+  const taken = spawnSync('sh', ['-c', `umask 022\n${beside}`], { env, encoding: 'utf8', timeout: 60_000 })
+  assert.equal(taken.status, 0, taken.stderr)
+  assert.ok(existsSync(join(taken.stdout.trim(), 'state.sqlite')), taken.stdout)
+  assert.equal(statSync(taken.stdout.trim()).mode & 0o777, 0o700, 'only the user can read the copy')
 })
 
 type StoredRecord = { events: ({ type: string; at: string } & Record<string, unknown>)[] }
@@ -1830,7 +1838,7 @@ test('a Host opens the store of the previous release: its Works, Attempts, Verdi
   await assert.rejects(serve(t, home), new RegExp(`the Host exited with 1: [^]*domain 'system_work': stored record '${running.id}' in table 'work' does not match its schema`))
 })
 
-test('a backup refuses a damaged attachment, a damaged store and a second run of its home or into its destination, keeps the newest n, and removes only what it made', { timeout: 300_000 }, async (t) => {
+test('a backup refuses a damaged attachment, a damaged store, a second run of its home or into its destination and a destination that is not closed to others, keeps the newest n, and removes only what it made and can', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t)
   const host = await serve(t, home)
   const view = await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })).work)
@@ -1838,21 +1846,53 @@ test('a backup refuses a damaged attachment, a damaged store and a second run of
   host.kill('SIGTERM')
   await exited(host)
   symlinkSync('missing-schedule-state', join(home, 'schedules'))
-  const to = join(dir, 'copies')
-  mkdirSync(join(to, '2000-01-01T00-00-00.000Z'), { recursive: true })
+  mkdirSync(join(home, 'projects'), { recursive: true })
+  writeFileSync(join(home, 'projects', 'note.txt'), 'a note')
+  symlinkSync('note.txt', join(home, 'projects', 'alias'))
+  const to = join(dir, "it's copies")
+  // What looks like a backup and is none: by its manifest, by a store that is missing, and by a store that is a link.
+  const manifest = { made: 'system backup', home, at: '2000-01-01T00:00:00.000Z', works: 1, artifacts: 1, bytes: 1 }
+  const others = ['2000-01-01T00-00-00.000Z', '2000-01-01T00-00-00.001Z', '2000-01-01T00-00-00.002Z']
+  for (const [index, name] of others.entries()) {
+    mkdirSync(join(to, name), { recursive: true })
+    writeFileSync(join(to, name, 'backup.json'), JSON.stringify(index === 0 ? { made: manifest.made, home } : manifest))
+  }
+  writeFileSync(join(to, others[0]!, 'state.sqlite'), '')
+  symlinkSync('backup.json', join(to, others[2]!, 'state.sqlite'))
   const operatorDirectory = '.system-backup-partial-notes'
   mkdirSync(join(to, operatorDirectory))
   writeFileSync(join(to, operatorDirectory, 'note.txt'), 'keep this')
   // What a killed run leaves.
   mkdirSync(join(to, '.system-backup-partial-2000-01-02T00-00-00.000Z'))
-  const run = (keep: number) => {
-    const result = backup(home, '--to', to, '--keep', String(keep))
+  /** A backup into `to` for which `change` was made to `fs`, as an odd disk or another user would. */
+  const altered = (change: string, keep: number) => spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(`import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const real = { ...fs }
+const fail = (code, syscall) => { throw Object.assign(new Error(code + ': ' + syscall), { code, syscall }) }
+${change}
+syncBuiltinESMExports()`)}`, launcher, 'backup', '--to', to, '--keep', String(keep)], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+  const run = (keep: number, change = '', said = '') => {
+    const result = altered(change, keep)
     assert.equal(result.status, 0, result.stderr)
+    assert.ok(said === '' ? result.stderr === '' : result.stderr.includes(said) && result.stderr.trim().split('\n').length === 1, result.stderr)
     const report = JSON.parse(result.stdout) as { path: string; leftOut: string[] }
     assert.deepEqual(report.leftOut, ['schedules'], 'a broken entry is named; an absent entry is not')
     assert.equal(existsSync(join(report.path, 'schedules')), false)
     return report.path.slice(to.length + 1)
   }
+  const untouched = tree(to)
+  for (const mode of [0o720, 0o702]) {
+    chmodSync(to, mode)
+    const open = backup(home, '--to', to)
+    assert.deepEqual([open.status, open.stdout, tree(to)], [1, '', untouched], open.stderr)
+    const close = /chmod go-w '.*'(?=[;\n])/.exec(open.stderr)
+    assert.ok(close, open.stderr)
+    assert.equal(spawnSync('sh', ['-c', close[0]]).status, 0)
+    assert.equal(statSync(to).mode & 0o777, 0o700, 'the command it names closes the directory')
+  }
+  const foreign = backup(home, '--to', '/usr')
+  assert.equal(foreign.status, 1)
+  assert.match(foreign.stderr, /^host backup: \/usr belongs to another user: .*mkdir -m 700.*\n$/)
   const first = run(2)
   assert.ok(existsSync(join(to, operatorDirectory, 'note.txt')), 'the operator directory stays')
   assert.equal(readFileSync(join(to, operatorDirectory, 'note.txt'), 'utf8'), 'keep this')
@@ -1866,7 +1906,7 @@ test('a backup refuses a damaged attachment, a damaged store and a second run of
   const third = run(2)
   const inside = backup(home, '--to', join(home, 'copies'))
   assert.deepEqual([inside.status, existsSync(join(home, 'copies'))], [1, false], inside.stderr)
-  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', second, third, ...backupLockFiles], 'the oldest one only is removed, and a directory the command did not make stays')
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, ...others, second, third, ...backupLockFiles], 'the oldest one only is removed, and a directory the command did not make stays')
   const beside = readdirSync(dir).sort()
   const around = backup(home, '--to', dir)
   assert.deepEqual([around.status, readdirSync(dir).sort()], [1, beside], around.stderr)
@@ -1878,7 +1918,32 @@ test('a backup refuses a damaged attachment, a damaged store and a second run of
   const theirs = (JSON.parse(backup(other, '--to', to).stdout) as { path: string }).path.slice(to.length + 1)
   assert.notEqual(inode(theirs), inode(third))
   const last = run(1)
-  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', theirs, last, ...backupLockFiles])
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, ...others, theirs, last, ...backupLockFiles])
+
+  // An older backup that cannot be deleted costs neither this run nor the next one its copy.
+  const partial = '.system-backup-partial-'
+  const stuck = join('attachments', 'v1', 'files')
+  chmodSync(join(to, last, stuck), 0o500)
+  let newest: string
+  try {
+    for (const _ of ['this run', 'the next one']) newest = run(1, '', `host backup: could not remove ${join(to, partial + last)}: `)
+    assert.deepEqual(readdirSync(to).sort(), [partial + last, operatorDirectory, ...others, theirs, newest!, ...backupLockFiles])
+  } finally {
+    chmodSync(join(to, existsSync(join(to, last)) ? last : partial + last, stuck), 0o700)
+  }
+  // One that cannot even be renamed, such as a mount point, keeps its name; it goes once it can.
+  const held = newest!
+  run(1, `fs.renameSync = (from, to) => from.endsWith(${JSON.stringify(held)}) ? fail('EBUSY', 'rename') : real.renameSync(from, to)`, `host backup: could not remove ${join(to, held)}: EBUSY`)
+  assert.ok(existsSync(join(to, held, 'backup.json')))
+  // One that another user owns is no backup of this one.
+  const strange = run(1)
+  assert.equal(existsSync(join(to, held)), false)
+  const own = run(1, `fs.lstatSync = (path, ...rest) => {
+  const stat = real.lstatSync(path, ...rest)
+  if (String(path).endsWith(${JSON.stringify(strange)})) stat.uid += 1
+  return stat
+}`)
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, ...others, theirs, strange, own, ...backupLockFiles])
 
   const lock = await acquireLock(home, 'Host backup')
   const refused = backup(home, '--to', join(dir, 'elsewhere'))
@@ -1900,6 +1965,15 @@ test('a backup refuses a damaged attachment, a damaged store and a second run of
   rmSync(theirPartial, { recursive: true })
 
   const kept = tree(to)
+  // Disks that do not keep what a backup needs: the modes, given up in silence or refused, and both kinds of link.
+  for (const change of [
+    `fs.mkdirSync = (path, ...rest) => { real.mkdirSync(path, ...rest); if (path.includes('partial')) real.chmodSync(path, 0o755) }`,
+    ...['chmod', 'link', 'symlink'].map((call) => `fs.${call}Sync = () => fail('EPERM', '${call}')`),
+  ]) {
+    const failed = altered(change, 1)
+    assert.deepEqual([failed.status, failed.stdout, tree(to)], [1, '', kept], failed.stderr)
+    assert.match(failed.stderr, /^host backup: the disk of .* does not keep .*: name a directory on another disk with --to.*\n$/, change)
+  }
   const store = (sql: string) => inStore(home, (database) => database.exec(sql))
   const file = join(home, attachment(text))
   const damage: { harm(): void; says: string; mend?(): void }[] = [
@@ -1917,6 +1991,9 @@ test('a backup refuses a damaged attachment, a damaged store and a second run of
     assert.deepEqual(tree(to), kept, 'nothing is added, and every older backup stays')
     mend?.()
   }
+  const left = altered(`fs.rmSync = () => fail('EBUSY', 'rm')`, 1)
+  assert.equal(left.status, 1)
+  assert.ok(left.stderr.includes(view.task) && left.stderr.includes(`could not remove ${join(to, partial)}`), 'why there is no copy is said beside what stayed')
 })
 
 test('an edit of a Worker row adds, changes and removes Accounts while the Host serves, keeps the running Attempt, and a refused row keeps its Workers', { timeout: 300_000 }, async t => {

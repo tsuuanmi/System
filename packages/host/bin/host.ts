@@ -117,7 +117,7 @@ if (command === 'update') {
 
 if (copying) {
   try {
-    process.stdout.write(`${JSON.stringify(await backupHome({ home: hostHome(), ...copying }))}\n`)
+    process.stdout.write(`${JSON.stringify(await backupHome({ home: hostHome(), ...copying, say: (line) => process.stderr.write(`host backup: ${line}\n`) }))}\n`)
     process.exit(0)
   } catch (error) {
     if (error instanceof LockHeld) {
