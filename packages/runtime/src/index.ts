@@ -57,6 +57,8 @@ export interface TurnContext {
   dir: string
   /** Aborted on a cancel and on the time limit; the turn must then stop what it started. */
   signal: AbortSignal
+  /** The time limit in words, for the prompt; undefined when the Attempt has none. */
+  limit: string | undefined
 }
 
 /** What the adapter found. A `failure` is the one-line reason the turn failed; without one the turn is taken as done. */
@@ -287,6 +289,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   let place = placeOf(root, request.attempt)
   let { dir, worktree, env: attemptEnv } = place
   const text = request.produces === 'text'
+  const limit = o.timeoutMs === undefined ? undefined : describe(o.timeoutMs)
   const stopper = new AbortController()
   const forward = () => stopper.abort()
   if (request.signal.aborted) forward()
@@ -338,7 +341,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
           forward()
         }, o.timeoutMs)
       try {
-        outcome = await o.turn({ request, worktree, dir, signal: stopper.signal })
+        outcome = await o.turn({ request, worktree, dir, signal: stopper.signal, limit })
         failure = outcome.failure
       } catch (error) {
         failure = `the Worker could not be run: ${message(error)}`
@@ -347,7 +350,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       clearTimeout(timer)
     }
     if (request.signal.aborted) return await cancelledTurn()
-    if (timedOut) failure = `attempt timed out after ${describe(o.timeoutMs!)}`
+    if (timedOut) failure = `attempt timed out after ${limit}`
     else if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker is blocked'
     // The time limit says nothing about the Worker's availability, whatever the turn said as it was stopped.
     const away = timedOut || outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }

@@ -10,7 +10,7 @@ import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { addWorktree } from '@system/git'
 import type { Worker } from '@system/work'
-import { removeDirectory, runAttempt, spawn } from '../src/index.ts'
+import { prompt, removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { abandoned, bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
@@ -76,6 +76,8 @@ function standIn(t: TestContext, name: 'open' | 'chmod', stand: (real: (...args:
 }
 /** For a test that replaces a call on an open directory: elsewhere the removal goes by names. */
 const HELD_OPEN = { ...BOUND, skip: !existsSync('/proc/self/fd') && 'directories are held open through /proc/self/fd, which is Linux only' }
+/** What the prompt of either kind says of the time limit. */
+const TOLD = (limit: string) => `This Attempt started just now and is stopped after ${limit}, whatever it is doing. Use the time the step needs, its tests included; before the limit, finish what you are on, leave the change or the text coherent and report what remains.`
 const worktrees = (repo: string) => git(repo, 'worktree', 'list', '--porcelain').split('worktree ').length - 1
 
 test("a successful Attempt returns one commit by System on the base with the CLI's edits, what it used, and leaves nothing behind", BOUND, async (t) => {
@@ -110,7 +112,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   })
   const store = join(scratch(t), 'pnpm-store')
   const secret = join(scratch(t), 'secrets')
-  const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku' })
+  const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku', timeoutMinutes: 45 })
   const shared = sharedDirectory(t)
   // Git makes these two only when they are needed.
   git(repo, 'pack-refs', '--all')
@@ -169,6 +171,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.match(prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(prompt, /unmet.*blocked/)
   assert.match(prompt, /Name a file by its path in the repository\./)
+  assert.ok(prompt.includes(`\n${TOLD('45 minutes')}\n`), 'the Worker is told the time limit of the row')
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
 })
 
@@ -604,6 +607,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
     const { status, usage, log } = await one!.run(await makeRequest(repo, { continues, instructions: `Repair the README.\nFAKE ${JSON.stringify({ out, mode: 'noop', ...more })}` }))
     const { argv, prompt } = seen()
     const value = (flag: string) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined)
+    assert.ok(prompt.includes(TOLD('60 minutes')), 'in an earlier session too, the time is that of the new Attempt')
     assert.equal(status, more.mode === 'exit3' ? 'failed' : 'succeeded')
     assert.equal(log!.includes('resume_target_not_found'), more.refuseResume === true, 'the log tells of the session that was refused')
     return { resumed: value('--resume'), own: value('--session-id'), forked: argv.includes('--fork-session'), told: prompt.includes('git diff c0ffee HEAD'), used: [usage!.inputTokens, usage!.outputTokens, usage!.costUsd] }
@@ -825,8 +829,9 @@ test('an Attempt goes on from the files cut-off ones left and is one commit on t
     const result = await runAttempt({
       root,
       request: await makeRequest(repo, { attempt, ...(kept === undefined ? {} : { kept }) }),
-      turn: async ({ worktree }) => (act(worktree), { failure: 'out of quota', unavailable: 'quota' }),
+      turn: async ({ request, worktree, limit }) => (act(worktree), { failure: 'out of quota', unavailable: 'quota', prompt: prompt(request, worktree, limit) }),
     })
+    assert.doesNotMatch(result.prompt!, /This Attempt|is stopped after|undefined/, 'an Attempt without a time limit is told of none')
     return result.change!.commit
   }
   const first = await cutOff('a-1', undefined, (worktree) => {
@@ -1084,7 +1089,7 @@ test('a mistake in the config of the row is refused with the name of the field',
 })
 
 test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', BOUND, async (t) => {
-  const { root, worker, instructions, seen } = await setup(t, { sandbox })
+  const { root, worker, instructions, seen } = await setup(t, { sandbox, timeoutMinutes: 30 })
   const shared = sharedDirectory(t)
   const run = (plan: Record<string, unknown>) => worker.run({
     work: 'prose', attempt: 'prose.synthesis.1', step: 'synthesis', produces: 'text',
@@ -1108,6 +1113,7 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   assert.doesNotMatch(observed.prompt, /Check|worktree|commit/i)
   assert.match(observed.prompt, /Markdown/)
   assert.match(observed.prompt, /nothing you write to disk is kept/)
+  assert.ok(observed.prompt.includes(`\n${TOLD('30 minutes')}\n`), 'the Worker is told the time limit of the row')
   assert.equal(result.prompt, observed.prompt)
   const schema = JSON.parse(observed.argv[observed.argv.indexOf('--json-schema') + 1]!)
   assert.deepEqual(schema.required, ['status', 'reason', 'text'])
