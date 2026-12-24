@@ -1,6 +1,6 @@
 # Retirement Ledger
 
-Record retired documents here after moving their surviving content to its canonical owner.
+Record a retired document that had an ID here, after moving its surviving content to its canonical owner.
 Keep a pinned link to the full text. Do not reuse a retired ID for a different subject.
 
 | id | title | outcome | superseded-by | retired | full-text |
@@ -12,4 +12,4 @@ Keep a pinned link to the full text. Do not reuse a retired ID for a different s
 | RES-0005 | Host Performance and Scheduled Work | Trial plan without a result; what still holds stands in the owners | [ADR-0003](../decisions/ADR-0003-host-and-caller.md), [Philosophy](../requirements/philosophy.md), [schedules case](../../packages/schedule/cases/schedules.yml) | 2026-12-23 | [full text](https://github.com/tsuuanmi/System/blob/cd13601e043cb14b0dd9f2ac3417468444f143cf/docs/research/RES-0005-host-measurements-and-scheduled-research.md) |
 | RES-0006 | Verification Evidence | Its rules stand in the owners; one moved to the project profile; trials without a result | [ADR-0002](../decisions/ADR-0002-pin-work-and-evidence.md), [ADR-0005](../decisions/ADR-0005-verified-integration-and-release.md), [stability](../requirements/stability.md), [project profile](../../.agents/project.md) | 2026-12-23 | [full text](https://github.com/tsuuanmi/System/blob/cd13601e043cb14b0dd9f2ac3417468444f143cf/docs/research/RES-0006-verification-evidence.md) |
 | RES-0007 | Research Runtime Benchmark | Benchmark plan without a result; what still holds stands in the owners | [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md), [stability](../requirements/stability.md) | 2026-12-23 | [full text](https://github.com/tsuuanmi/System/blob/cd13601e043cb14b0dd9f2ac3417468444f143cf/docs/research/RES-0007-official-research-runtime-benchmark.md) |
-| RES-0012 | AI-Native SDLC Playbook Evaluation | What System takes stands in the owners; when to drop review or replays moved to the Philosophy | [Philosophy](../requirements/philosophy.md), [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md), [Plan](../../PLAN.md) | 2026-12-23 | [full text](https://github.com/tsuuanmi/System/blob/cd13601e043cb14b0dd9f2ac3417468444f143cf/docs/research/RES-0012-ai-native-sdlc-playbook.md) |
+| RES-0012 | AI-Native SDLC Playbook Evaluation | What System takes stands in the owners; when to drop review or replays moved to the Philosophy | [Philosophy](../requirements/philosophy.md), [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md) | 2026-12-23 | [full text](https://github.com/tsuuanmi/System/blob/cd13601e043cb14b0dd9f2ac3417468444f143cf/docs/research/RES-0012-ai-native-sdlc-playbook.md) |

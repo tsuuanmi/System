@@ -152,8 +152,8 @@ the table above.
   and asks a failed Question once more. Its request is durable before admission;
   a refused admission leaves the position and a running Work skips a Firing.
   On Linux only, systemd supplies the next calendar elapse. The operator declares the Schedules
-  and Questions after the independent review and statistics of the [Plan](../PLAN.md),
-  so that unattended Work is judged from its record. No planner, queue or ledger
-  is added.
+  and Questions after the [independent review](work/README.md#review) and the
+  [report](../docs/operations/work-and-clients.md#read-the-report) exist, so that
+  unattended Work is judged from its record. No planner, queue or ledger is added.
 - **Effects:** exact-subject Approval enforced; a lost mutation reply and an unknown
   outcome reconciled without a repeated external change.
