@@ -69,7 +69,8 @@ The rules for all the notes:
 ## The list of the work
 
 `TODO.yml` says what the work is, and [`status`](../../packages/api/README.md#the-status)
-says how each item stands: its state follows from its Works and pull requests, so
+and [`todo.list`](../../packages/api/README.md#the-whole-work-list), which gives the whole
+list of a Project with what is behind each item, say how each item stands: its state follows from its Works and pull requests, so
 nobody writes one. The Host reads the file at each call, keeps no copy, and writes
 it only when a Coordinator [asks for a change](#change-the-list).
 
@@ -102,8 +103,8 @@ same change.
 | State | When |
 | --- | --- |
 | done | None of its Works runs and none of its pull requests is open, and `done` is set. Or, without `more`, none of its Works runs, it has pull requests, all are merged, and its last Work did not fail or stay unpublished after the last merge. |
-| waiting | `waiting` is set. |
-| in progress | One of its Works runs, one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
+| waiting | `waiting` is set and none of its Works runs. An open pull request does not end it, since it may wait for the operator. |
+| in progress | One of its Works runs, also when `waiting` is set: `because` then ends with what the list says it waits for, and the parts before it are cut to [keep room for it](../../packages/api/README.md#the-status). Or one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
 | to do | Everything else. |
 
 `status` names the last Work when it failed or its result was not published, except

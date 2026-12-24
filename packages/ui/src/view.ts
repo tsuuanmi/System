@@ -64,6 +64,8 @@ export function view(answers: Answers) {
 
   const tasks = status.todo.items.flatMap(({ project, list }) => (list?.items ?? []).map(({ id, title, when, state, because }) => ({
     project, id, title, when, because,
+    // Words of the list, not of a Work or a pull request.
+    byHand: state === 'waiting' || /^done on [^,]+, says the list/.test(because) || undefined,
     column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
     workers: [...new Set((because.match(/w-[0-9a-f]{16}/g) ?? []).flatMap((work) => shown.get(work)?.workers ?? []))],
     pulls: pullsIn(because),
@@ -115,7 +117,7 @@ export function view(answers: Answers) {
     tasks,
     tasksLeft: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => (list?.omitted ? [[project, list.omitted]] : []))),
     tasksUnknown: Object.fromEntries(status.todo.items.flatMap((one) => (one.unknown === undefined ? [] : [[one.project, one.unknown]]))),
-    accounts: accounts.map(({ ref, state, until, quota }) => ({
+    accounts: accounts.map(({ ref, state, until, quota, quotaCeilingPercent: ceiling }) => ({
       ref,
       // `status` keeps the time until a sign-in succeeds, so such an Account waits for the operator.
       state: signedOutSince.has(ref) ? 'signed-out' as const : state,
@@ -123,13 +125,17 @@ export function view(answers: Answers) {
       signedOutSince: signedOutSince.get(ref),
       email: named.get(ref)?.email,
       resets: named.get(ref)?.resets,
+      // Apart from those of the names file, which the server puts on again after an edit of it.
+      freeResets: quota?.resets,
+      // The percent used at which System gives the Account no new Work; at 100 there is nothing to mark.
+      ceiling: ceiling !== undefined && ceiling < 100 ? ceiling : undefined,
       windows: Object.entries(quota?.windows ?? {}).map(([name, { percentUsed, resetsAt }]) => ({ name, used: percentUsed, resetsAt, readAt: quota!.observedAt })),
     })),
     schedules: (host?.schedules ?? []).map(({ name, nextAt, last, reason, trouble }) => {
       const work = last && works.get(last.work)
       return { name, title: work?.title, project: work?.project, nextAt, reason, last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
     }),
-    results: research.map(({ work, title, project, admittedAt, status, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, evidence, conclusion })),
+    results: research.map(({ work, title, project, admittedAt, status, outcome, points, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, outcome, points: points && { found: points.found, asked: points.asked }, evidence, conclusion })),
     pulls: pulls.map(({ repository: _, ...pull }) => pull),
     /** What `status` left out of the open pull requests and of the Projects' task lists. */
     pullsLeft: {

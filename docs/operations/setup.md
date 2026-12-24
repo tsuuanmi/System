@@ -510,8 +510,10 @@ What stays reachable is in the known limits of the
 
 ### The sandbox on macOS
 
-The Checks refuse the sandbox on macOS, so the three rows do not share one line: leave
-`checks` without it and write `sandbox: true` in the other two.
+The fields of the rows differ there. The `checks` row takes `sandbox: true` too, for a Check that itself makes
+no sandbox and no launchd job: this repository's own does, so leave the row without it here. What the
+containment of a Check refuses there, and what was tried on a Mac, is in
+[its README](../../packages/verification/README.md#the-containment-on-macos).
 
 ```yaml
 - id: claude-code
@@ -531,12 +533,13 @@ The Checks refuse the sandbox on macOS, so the three rows do not share one line:
 
 `allowLocalSockets`, `allowNestedNamespaces` and an Account's `tokenRef` are refused there
 and named. Every Claude Code Account needs [a login of its own kind](#a-claude-code-account-for-the-sandbox-on-macos)
-first; a Codex Account stays as it is.
+first; a Codex Account stays as it is. A Claude Code row without Accounts is `signed-out` there unless your own login is in
+`~/.claude/.credentials.json`.
 
 - **Hidden from a Worker's command**: the Host home, the login directory of every Account
-  of both rows and `denyRead`, and from Codex `/tmp` too.
+  of both rows, your own `~/.claude/.credentials.json` and `~/.codex/auth.json`, and `denyRead`, and from Codex `/tmp` too.
 - **Not hidden**: every process of the machine and its environment, most of the disk, and
-  perhaps the Keychain. A Check, and a row with the sandbox off, run without this
+  perhaps the Keychain. A Check or a row with the sandbox off runs without this
   confinement, and a token in the environment of such a CLI can be read. So turn it on in
   both rows, and keep tokens out of the environment of your other programs.
 - **Not yet run on a Mac with a real login**: [what was tried](../../packages/runtime/README.md#the-sandbox-on-macos).
@@ -1024,10 +1027,11 @@ The block stops at the first command that fails:
   unit=~/.config/systemd/user/system-host.service
   pnpm --silent host update
   mkdir -p ~/.local/bin ~/.config/systemd/user
+  chmod go-w ~/.config/systemd/user
   ln -sf "$system" ~/.local/bin/system
   "$system" unit > "$unit.new"
   mv "$unit.new" "$unit"
-  chmod go-w ~/.config/systemd/user "$unit"
+  chmod go-w "$unit"
   systemctl --user daemon-reload
   systemctl --user enable --now system-host    # `restart` when a unit of that name already runs
   loginctl enable-linger "$USER"    # when refused, the Host runs already: run this line with `sudo`, then step 4
