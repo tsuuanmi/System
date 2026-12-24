@@ -404,13 +404,15 @@ only over a socket. With `serve` this is left:
 - the moment between the end of the page and the end of the `tailscale serve` that serves it, and the
   two cases in which [that one stays](#the-address-of-the-row): a kill of its guard and the Host
   together, and a program that leaves the group;
-- a proxy of your own that still serves the same address, such as one made with `--bg`: when it points
-  at the page's port, the page runs behind it with the button, and when it points elsewhere, another
-  user can listen there. The log says that the address is not served. Turn the proxy off;
+- a proxy of your own, such as one made with `--bg`, that still serves the same address, wherever it
+  points, or that points at the page's port from any other address. Behind one that points at the
+  page's port the page runs with the button; where one points elsewhere, another user can listen. The
+  log says only of one at the same address that the address is not served. Turn each of them off;
 - a script that somebody left in a browser earlier, while the same address (its name and port) was
   served by such a proxy. Turning the proxy off does not take it away: give `serve.https` a port that
   no proxy of yours ever served. Or, in each browser that opened it, first close every tab and
-  installed app of that address, whose script would run on, and then clear its data.
+  installed app of that address, whose script would run on, and then clear its data
+  and cached files.
 
 Past the page:
 
