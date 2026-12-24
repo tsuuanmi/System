@@ -1,7 +1,7 @@
 /** The rules that turn the answers of a Host into what the page shows, on made-up answers that fit `@system/api`. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { view, type Answers } from '../src/view.ts'
+import { detail, view, type Answers } from '../src/view.ts'
 import { AT, FAILED, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
 
 const answers = (change: Partial<Answers> = {}, statusChange?: (answer: any) => void): Answers => ({
@@ -13,6 +13,8 @@ const answers = (change: Partial<Answers> = {}, statusChange?: (answer: any) => 
   shown: [[RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['failed', 'codex/1'], ['running', 'claude-code/1']]], ['check', 'pending', []]]) }]],
   ...change,
 })
+/** The line for the one Project of the answers whose notes do not tell. */
+const NOTES = 'notes of library: the notes do not tell: there is no HANDOFF.md'
 /** As the server sends it. */
 const sent = (value: unknown) => JSON.parse(JSON.stringify(value))
 const made = (change?: Partial<Answers>, statusChange?: (answer: any) => void) => sent(view(answers(change, statusChange)))
@@ -105,7 +107,7 @@ test('the page gets the Host, the ended Works, the asked, the results and the op
   const all = made()
   assert.equal(all.at, AT)
   assert.deepEqual(all.host, { ready: true, release: 'aaaaaaa', problems: [] })
-  assert.deepEqual(all.asked, [{ project: 'shop', items: ['keep the old import command?'], changedAt: '2026-01-15T08:40:00.000Z' }, { project: 'library', unknown: 'the notes do not tell: there is no HANDOFF.md' }])
+  assert.deepEqual(all.asked, [{ project: 'shop', note: 'keep the old import command?', changedAt: '2026-01-15T08:40:00.000Z' }])
   assert.deepEqual(all.signedOut, [{ account: 'gemini-website/2', since: '2026-01-15T03:00:00.000Z' }])
   assert.deepEqual(all.ended, {
     since: '2026-01-14T09:00:00.000Z', succeeded: 37, failed: 2, notPublished: 1,
@@ -113,8 +115,13 @@ test('the page gets the Host, the ended Works, the asked, the results and the op
     latest: [{ id: FAILED, title: 'The import skips empty lines', project: 'shop', at: '2026-01-15T06:00:00.000Z', status: 'failed', reason: 'the Check "check" failed on 1a2b3c4' }],
   })
   assert.deepEqual(all.results, [{ id: 'w-0000000000000005', title: 'How do shops round tax?', project: 'shop', at: '2026-01-15T05:00:00.000Z', status: 'succeeded', evidence: 'found', conclusion: 'Once, on the total.' }])
+  const research = researchList()
+  const { evidence: _evidence, ...asked } = research.results[0]!
+  research.results = [{ ...asked, outcome: 'no change needed', points: { found: 2, asked: 3, missing: ['the cost'] } }]
+  const [{ outcome, points, evidence }] = made({ research: { result: research } }).results
+  assert.deepEqual([outcome, points, evidence], ['no change needed', { found: 2, asked: 3 }, undefined], 'a result of a Workflow that counts its points')
   assert.deepEqual(all.pulls, [{ repository: 'example/shop', number: 41, title: 'A receipt shows the tax', url: 'https://example.com/shop/pull/41', draft: false, checks: 'passed' }])
-  assert.deepEqual(all.unknown, [])
+  assert.deepEqual(all.unknown, [NOTES])
 })
 
 test('what the Host cannot tell is shown: its problems, a cut note, and pull requests or notes it did not read', () => {
@@ -133,15 +140,59 @@ test('what the Host cannot tell is shown: its problems, a cut note, and pull req
     'settings wait for a restart: schedule',
     'an edit of the settings was refused: the settings file is not YAML',
   ])
-  assert.deepEqual(all.asked, [{ project: 'shop', items: ['keep it?'], omitted: 7 }, { project: 'All projects', unknown: 'projects could not be listed' }])
-  assert.deepEqual(all.unknown, ['pull requests of example/shop: gh is not signed in', 'work lists: the lists could not be found'])
+  assert.deepEqual(all.asked, [{ project: 'shop', note: 'keep it? …', cut: true }])
+  assert.equal(all.askedUnknown, true)
+  assert.deepEqual(all.unknown, ['pull requests of example/shop: gh is not signed in', 'work lists: the lists could not be found', 'notes: projects could not be listed'])
 })
 
-test('an asked text gives what stands before its list and each item apart, and how much was cut', () => {
-  const { asked } = made({}, (answer) => {
-    answer.operator.asked.items = [{ project: 'shop', text: 'Two answers are needed:\n\n- keep the old\n  import command?\n  - its flags too?\n- raise the limit?', omitted: 12 }]
-  })
-  assert.deepEqual(asked, [{ project: 'shop', intro: 'Two answers are needed:', items: ['keep the old\n  import command?\n  - its flags too?', 'raise the limit?'], omitted: 12 }])
+const askedOf = (...texts: (string | [string, number])[]) => made({}, (answer) => {
+  answer.operator.asked.items = texts.map((one, n) => ({ project: `p${n}`, changedAt: '2026-01-15T08:00:00.000Z', text: typeof one === 'string' ? one : one[0], omitted: typeof one === 'string' ? 0 : one[1] }))
+}).asked
+
+test('an item in the form of a question is its question, recommendation and time, the newest first over all Projects, and notes follow', () => {
+  const at = '2026-01-15T08:00:00.000Z'
+  assert.deepEqual(askedOf(
+    'Two answers are needed:\n\n- an old note.\n- 2026-01-13 07:30 UTC: Keep the old\n  `import` command? Recommend: **no**, drop it.',
+    '- 2026-01-14 23:59 UTC: Raise the limit?\n- 2026-01-12 00:00 UTC: Why? And when? Recommend: now.\n\n  A longer note below.',
+  ), [
+    { project: 'p1', at: '2026-01-14T23:59:00.000Z', question: 'Raise the limit?' },
+    { project: 'p0', at: '2026-01-13T07:30:00.000Z', question: 'Keep the old import command?', recommend: 'no, drop it.' },
+    { project: 'p1', at: '2026-01-12T00:00:00.000Z', question: 'Why? And when?', recommend: 'now.', rest: 'A longer note below.' },
+    { project: 'p0', note: 'an old note.', changedAt: at },
+  ])
+})
+
+test('an item in another form is its first sentence of at most 160 characters, with the rest apart', () => {
+  const [sentence, lower, long, word, listed] = askedOf(
+    'HANDOFF.md of `w-1` has **no** heading. Run scripts/a.sh, e.g. tonight.\n  - then ask',
+    'Merge it, e.g. by hand. Then tell.',
+    `${'word '.repeat(50)}end. After.`,
+    'é'.repeat(300),
+    'Three things wait\n  - one\n  - two',
+  )
+  assert.deepEqual([sentence.note, sentence.rest], ['HANDOFF.md of w-1 has no heading.', 'Run scripts/a.sh, e.g. tonight.\n  - then ask'])
+  assert.deepEqual([lower.note, lower.rest], ['Merge it, e.g. by hand.', 'Then tell.'])
+  assert.equal(long.note, `${'word '.repeat(31)}word…`)
+  assert.equal(long.rest, `${'word '.repeat(18)}end. After.`)
+  assert.deepEqual([[...word.note].length, word.note.at(-1), [...word.rest].length], [160, '…', 141])
+  assert.deepEqual([listed.note, listed.rest], ['Three things wait', '- one\n  - two'])
+  const [titled] = askedOf('A title without a stop\n\n  and its text.')
+  assert.deepEqual([titled.note, titled.rest], ['A title without a stop', 'and its text.'])
+})
+
+test('a dated note keeps its time, and what is not a time or a question is a note', () => {
+  const rows = askedOf('2026-01-13 07:30 UTC: The release is ready. Say when.', '2026-02-30 07:30 UTC: Is this a day?', '2026-01-14 07:30 UTC: Ready? I will wait.')
+  assert.deepEqual(rows.map(({ project, at, question, note, rest }: any) => ({ project, at, question, note, rest })), [
+    { project: 'p2', at: '2026-01-14T07:30:00.000Z', question: undefined, note: 'Ready?', rest: 'I will wait.' },
+    { project: 'p0', at: '2026-01-13T07:30:00.000Z', question: undefined, note: 'The release is ready.', rest: 'Say when.' },
+    { project: 'p1', at: undefined, question: undefined, note: '2026-02-30 07:30 UTC: Is this a day?', rest: undefined },
+  ])
+})
+
+test('only the last item of a cut text is marked as cut, and a glob keeps its stars', () => {
+  assert.deepEqual(askedOf(['- Read src/**/*.ts first.\n- 2026-01-14 07:30 UTC: Raise it? Recommend: ye', 40]).map(({ question, note, cut }: any) => [question ?? note, cut]), [
+    ['Raise it?', true], ['Read src/**/*.ts first.', undefined],
+  ])
 })
 
 test('a text that says only that nothing is asked is not asked, and its Project stays', () => {
@@ -149,13 +200,14 @@ test('a text that says only that nothing is asked is not asked, and its Project 
   const { asked, projects } = made({}, (answer) => {
     answer.operator.asked.items = texts.map((text, n) => ({ project: `p${n}`, text, omitted: 0 }))
   })
-  assert.deepEqual(asked.map((one: any) => one.project), ['p3', 'p4'])
+  // An item that says nothing is asked is none, also beside another.
+  assert.deepEqual(asked.map((one: any) => [one.project, one.note]), [['p3', 'Nothing.'], ['p4', 'Raise the limit?']])
   assert.deepEqual(projects, ['shop', 'p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'])
 })
 
 test('a cut text that begins by saying nothing is asked is still asked', () => {
   const { asked } = made({}, (answer) => { answer.operator.asked.items = [{ project: 'shop', text: 'Nothing.', omitted: 40 }] })
-  assert.deepEqual(asked, [{ project: 'shop', items: ['Nothing.'], omitted: 40 }])
+  assert.deepEqual(asked, [{ project: 'shop', note: 'Nothing. …', cut: true }])
 })
 
 test('a Work not read one by one that names the Check is at the Check, and one that waits for a place for it waits', () => {
@@ -187,12 +239,292 @@ test('any other operation that fails leaves its part empty and adds one line to 
   for (const [answer, [operation, part]] of Object.entries(parts)) {
     const all = made({ [answer]: { failed: 'refused: not here' } })
     assert.deepEqual(all[part], [], part)
-    assert.deepEqual(all.unknown, [`${operation}: refused: not here`])
+    assert.deepEqual(all.unknown, [`${operation}: refused: not here`, NOTES])
     assert.equal(all.running.length, 1)
   }
   const unlisted = made({ works: { failed: 'no' } })
   assert.deepEqual(unlisted.schedules.map((one: any) => [one.name, one.title, one.project]), [['shop-formats', undefined, undefined], ['library-search', undefined, undefined]])
-  assert.deepEqual(unlisted.unknown, ['work.list: no'])
+  assert.deepEqual(unlisted.unknown, ['work.list: no', NOTES])
   const unshown = made({ shown: [[RUNNING, { failed: 'no Work' }]] })
-  assert.deepEqual([unshown.running[0].workers, unshown.running[0].step, unshown.unknown], [[], undefined, [`work.show ${RUNNING}: no Work`]])
+  assert.deepEqual([unshown.running[0].workers, unshown.running[0].step, unshown.unknown], [[], undefined, [`work.show ${RUNNING}: no Work`, NOTES]])
+})
+
+const listItem = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do' as const, because: 'nothing is linked', works: [], pulls: [], ...more })
+const statusItem = (id: string) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked' })
+const twoProjects = (answer: any) => {
+  const list = (id: string) => ({ items: [statusItem(id)], omitted: 7, omittedNotDone: 7, doneEarlier: 3 })
+  answer.todo.items = [{ project: 'shop', list: list('s1') }, { project: 'library', list: list('l1') }]
+}
+
+test('a Project has every item of todo.list with what it was made of; where that fails, what status gives and what it leaves out', () => {
+  const whole = { project: 'shop', doneEarlier: 2, items: [listItem('a', { state: 'in progress', because: `${FAILED} runs`, byHand: 'doing', works: [{ id: FAILED, workflow: 'development', status: 'running' }], pulls: [{ repository: 'example/shop', number: 41, state: 'open' }, { repository: 'example/shop', number: 7, state: 'merged' }, { number: 9, unknown: 'no destination' }] }), listItem('b')] }
+  const { tasks, tasksLeft, doneEarlier, unknown } = made({ lists: [['shop', { result: whole }], ['library', { failed: 'unknown operation todo.list' }]] }, twoProjects)
+  assert.deepEqual(tasks.map((task: any) => [task.project, task.id]), [['shop', 'a'], ['shop', 'b'], ['library', 'l1']])
+  assert.equal(tasks[0].byHand, true)
+  assert.deepEqual(tasks[0].prs, [{ number: 41, state: 'open', url: 'https://example.com/shop/pull/41' }, { number: 7, state: 'merged', url: 'https://github.com/example/shop/pull/7' }, { number: 9, unknown: 'no destination' }])
+  assert.equal(tasks[0].works[0].title, 'The import skips empty lines')
+  assert.equal(tasks[2].works, undefined)
+  assert.deepEqual(tasksLeft, { library: 7 })
+  assert.deepEqual(doneEarlier, { shop: 2, library: 3 })
+  assert.ok(unknown.includes('todo.list library: unknown operation todo.list'), unknown.join())
+  // A file that went bad between the two reads: what status gave stays, and Health says why.
+  const bad = made({ lists: [['shop', { result: { project: 'shop', unknown: 'TODO.yml is not YAML' } }]] }, twoProjects)
+  assert.deepEqual([bad.tasks.map((task: any) => task.id), bad.tasksLeft], [['s1', 'l1'], { shop: 7, library: 7 }])
+  assert.ok(bad.unknown.includes('todo.list shop: TODO.yml is not YAML'), bad.unknown.join())
+})
+
+test('a task whose running Work has a Worker the page does not know is not without one', () => {
+  const work = (id: string) => [{ id, workflow: 'development', status: 'running' as const }]
+  const { tasks } = made({ shown: [], lists: [['shop', { result: { project: 'shop', items: [listItem('unread', { works: work(RUNNING) }), listItem('left-out', { works: work(SECOND) }), listItem('waits', { works: work(FAILED) }), listItem('named', { works: work('w-0000000000000009') }), listItem('none')] } }]] }, (answer) => {
+    const run = answer.running.items[0]
+    answer.running = { items: [run, { ...run, id: FAILED, waiting: 'a free Slot' }, { ...run, id: 'w-0000000000000009', waiting: 'the Worker codex/1 on step implement' }], omitted: 1 }
+  })
+  assert.deepEqual(tasks.map((task: any) => [task.id, task.unsure ?? false, task.workers]), [['unread', true, []], ['left-out', true, []], ['waits', false, []], ['named', false, ['codex/1']], ['none', false, []]])
+})
+
+test('a Work of a dialog has its steps and Attempts with long texts cut, and no time the answer does not give', () => {
+  const work = workShow(RUNNING, [['implement', 'succeeded', [['succeeded', 'codex/1']]]])
+  Object.assign(work, { status: 'succeeded', updatedAt: '2026-01-15T09:10:00.000Z', reason: 'r'.repeat(5000) })
+  Object.assign(work.steps[0]!.attempts[0]!, { model: 'gpt', usage: { durationMs: 1000, inputTokens: 10, outputTokens: 2 }, report: { status: 'done', reason: '', criteria: [{ id: 'one', status: 'unmet', evidence: 'e'.repeat(9000) }] } })
+  const one = sent(detail(work, 'T'.repeat(900)))
+  assert.equal(one.took, 600_000)
+  assert.ok(one.title.length <= 301 && one.reason.length <= 601 && one.steps[0].attempts[0].criteria[0].evidence.length <= 1501)
+  assert.deepEqual({ ...one.steps[0].attempts[0], criteria: undefined }, { status: 'succeeded', worker: 'codex/1', model: 'gpt', ms: 1000, inputTokens: 10, outputTokens: 2, criteria: undefined })
+  const many = workShow(RUNNING, [['implement', 'running', Array.from({ length: 23 }, (): [string, string] => ['lost', 'codex/1'])]])
+  Object.assign(many.steps[0]!.attempts.at(-1)!, { report: { status: 'done', reason: '', criteria: Array.from({ length: 52 }, (_, n) => ({ id: `c${n}`, status: 'met', evidence: 'x' })) } })
+  const [step] = sent(detail(many)).steps
+  assert.deepEqual([step.attempts.length, step.earlier, step.attempts.at(-1).criteria.length, step.attempts.at(-1).criteriaLeft], [20, 3, 50, 2])
+  // A publication that was tried again moved the time of the last event: the end is not known.
+  Object.assign(work, { publication: { attempts: [{ at: AT, outcome: 'failed', reason: 'no network' }, { at: AT, outcome: 'opened', number: 3, url: 'https://example.com/pull/3' }], number: 3, url: 'https://example.com/pull/3' } })
+  assert.equal(sent(detail(work)).took, undefined)
+  assert.deepEqual(sent(detail(work)).published, { number: 3, url: 'https://example.com/pull/3' })
+  assert.equal(sent(detail(Object.assign(work, { status: 'running', publication: undefined }))).took, undefined)
+})
+
+test('the last item of a text that status cut ends with "…" where the cut is, and a cut recommendation is not one', () => {
+  const rows = askedOf(...[
+    'Keep the old import comm', 'Keep it?', 'Keep it? Recomm', 'Keep it? Recommend:', 'Keep it? Recommend: do', 'Why? And wh',
+    'Keep it? Recommend: yes.\n\n  It is ol', 'Keep it? Recommend: yes.\n  It is ol',
+  ].map((one): [string, number] => [`- 2026-01-14 07:30 UTC: ${one}`, 9]), ['- The release waits. It needs a lo', 9], ['- The release waits.\n\n  It needs a lo', 9], ['- 2026-01-14 07:3', 9])
+  const seen = Object.fromEntries(rows.map(({ project, question, note, recommend, recommendCut, rest }: any) => [project, [question ?? note, recommendCut ? 'recommendation cut' : recommend, rest]]))
+  assert.deepEqual(Object.values(seen), [
+    ['Keep the old import comm…', undefined, undefined],
+    ['Keep it? …', undefined, undefined],
+    ['Keep it?', 'recommendation cut', 'Recomm…'],
+    ['Keep it?', 'recommendation cut', 'Recommend: …'],
+    ['Keep it?', 'recommendation cut', 'Recommend: do…'],
+    ['Why? And wh…', undefined, undefined],
+    ['Keep it?', 'yes.', 'It is ol…'],
+    ['Keep it?', 'yes.', 'It is ol…'],
+    ['The release waits. …', undefined, 'It needs a lo…'],
+    ['The release waits.', undefined, 'It needs a lo…'],
+    ['2026-01-14 07:3…', undefined, undefined],
+  ])
+})
+
+test('numbered items and items with * are each their own, and a dot after a number or "no." ends no sentence', () => {
+  assert.deepEqual(askedOf('Two:\n1. First thing.\n2) Second thing.\n* Third thing.\n10. Fourth thing.').map(({ note }: any) => note), ['First thing.', 'Second thing.', 'Third thing.', 'Fourth thing.'])
+  const notes = askedOf('Merge PR no. 5 today. Then tell.', 'Raise it to 3. Or not.', 'Ask Dr. Who first. Then.', 'The answer is no. Merge it.', 'Wait\n  1. one\n  2. two').map(({ note }: any) => note)
+  assert.deepEqual(notes, ['Merge PR no. 5 today.', 'Raise it to 3. Or not.', 'Ask Dr. Who first.', 'The answer is no.', 'Wait'])
+})
+
+test('indented lines right below an item are its detail, and headings and boxes of Markdown are not shown as such', () => {
+  const rows = askedOf(
+    '- 2026-01-14 07:30 UTC: Keep it? Recommend: yes.\n  It is old.\n  Very old.',
+    '- 2026-01-14 07:30 UTC: Keep it?\n  It is old.',
+    '- 2026-01-14 07:30 UTC: Keep it? Recommend: no\n  - it is old',
+    '- 2026-01-14 07:30 UTC: We moved it.\n  Keep it?\n  Recommend: wait for no.\n  5 of them.',
+    '- 2026-01-14 07:30 UTC: Why?\n  And when? Recommend: at\n  once.',
+    '- [ ] 2026-01-14 07:30 UTC: Keep it? Recommend: yes.\n### Later\n  - [x] done',
+    '- ### Heading\n\n  Text.',
+    '- [ ] Nothing.',
+    '- 2026-01-14 07:30 UTC: We moved it.\n  Keep it?',
+    '- 2026-01-14 07:30 UTC: Keep it? Recommend: yes.\nOnly then.',
+    '- 2026-01-14 07:30 UTC: Keep it? Recommend: say "no."\n  It is old.',
+  )
+  assert.deepEqual(rows.map(({ question, note, recommend, rest }: any) => [question ?? note, recommend, rest]), [
+    ['Keep it?', 'yes.', 'It is old.\n  Very old.'],
+    ['Keep it?', undefined, 'It is old.'],
+    ['Keep it?', 'no', '- it is old'],
+    ['We moved it. Keep it?', 'wait for no. 5 of them.', undefined],
+    ['Why? And when?', 'at once.', undefined],
+    ['Keep it?', 'yes.', 'Later\n  - done'],
+    ['We moved it. Keep it?', undefined, undefined],
+    ['Keep it?', 'yes. Only then.', undefined],
+    ['Keep it?', 'say "no."', 'It is old.'],
+    ['Heading', undefined, 'Text.'],
+  ])
+})
+
+test('a line that goes on with an unfinished sentence is no detail, and a recommendation is shown whole', () => {
+  const rows = askedOf(...[
+    'Recommend: keep a, b, etc.\n  and delete c.',
+    'Recommend: keep a, etc.\n  (and b.)',
+    'Recommend: yes, until version\n  2. Then delete it.',
+    'Recommend: yes, until version\n  1. Then delete it.',
+    'Recommend: do these:\n  2. the second',
+    'Recommend: yes.\n  2. the second',
+    'Recommend: yes, until version\n  3. Or\n  2. Then delete it.',
+  ].map((one) => `- 2026-01-14 07:30 UTC: Keep them? ${one}`))
+  const seen = Object.fromEntries(rows.map(({ project, recommend, rest }: any) => [project, [recommend, rest]]))
+  assert.deepEqual(Object.values(seen), [
+    ['keep a, b, etc. and delete c.', undefined],
+    ['keep a, etc. (and b.)', undefined],
+    ['yes, until version 2. Then delete it.', undefined],
+    ['yes, until version 1. Then delete it.', undefined],
+    ['do these:', '2. the second'],
+    ['yes.', '2. the second'],
+    ['yes, until version 3. Or 2. Then delete it.', undefined],
+  ])
+  // After a sentence a numbered line is detail, also with the question still to come.
+  assert.deepEqual(askedOf('- Moved in 5.\n  2. Old.\n  Keep it?').map(({ note, rest }: any) => [note, rest]), [['Moved in 5.', '2. Old.\n  Keep it?']])
+  // A number of four digits, such as a year, begins no item.
+  assert.deepEqual(askedOf('- Wait for the release of\n2026. Then ask.').map(({ note, rest }: any) => [note, rest]), [['Wait for the release of 2026. Then ask.', undefined]])
+})
+
+test('a question in prose before numbered options is the question, with the options as its detail', () => {
+  const changedAt = '2026-01-15T08:00:00.000Z'
+  assert.deepEqual(askedOf('Two things.\n\n**Which of\nthese?**\n1. Delete it.\n2) Keep it,\n   for now.\n- Say when.'), [
+    { project: 'p0', question: 'Which of these?', options: '1. Delete it.\n2) Keep it,\n   for now.', changedAt },
+    { project: 'p0', note: 'Say when.', changedAt },
+  ])
+  assert.deepEqual(askedOf('2026-01-14 07:30 UTC: Which?\n\n1. Delete it.'), [{ project: 'p0', at: '2026-01-14T07:30:00.000Z', question: 'Which?', options: '1. Delete it.' }])
+  // Numbered items that are dated questions are each asked, and so are items with - and what follows prose that asks nothing.
+  assert.deepEqual(askedOf('Can you answer?\n1. 2026-01-14 07:30 UTC: Keep it?', 'Can you answer?\n- Delete it.', 'Two:\n1. Delete it.').map(({ question, note, options }: any) => [question ?? note, options]), [
+    ['Keep it?', undefined], ['Delete it.', undefined], ['Delete it.', undefined],
+  ])
+  assert.deepEqual(askedOf(['Which?\n1. Delete it.\n2. Keep i', 9]), [{ project: 'p0', question: 'Which?', options: '1. Delete it.\n2. Keep i…', changedAt, cut: true }])
+  // A cut further on is not said at the question.
+  assert.deepEqual(askedOf(['Which?\n1. Delete it.\n- Say wh', 9]).map(({ options, cut }: any) => [options, cut]), [['1. Delete it.', undefined], [undefined, true]])
+})
+
+test('a cut just after a marker adds no item, and the one before says that there is more', () => {
+  const changedAt = '2026-01-15T08:00:00.000Z'
+  const before = { project: 'p0', note: 'Say when.', changedAt, cut: true }
+  for (const end of ['- ', '-', '2.', '- [ ] ']) assert.deepEqual(askedOf([`- Say when.\n${end}`, 9]), [before], end)
+  assert.deepEqual(askedOf(['Which?\n1. Delete it.\n2. ', 9]), [{ project: 'p0', question: 'Which?', options: '1. Delete it.', changedAt, cut: true }])
+  // With nothing before it, something still says that there is more.
+  assert.deepEqual(askedOf(['- ', 9]), [{ project: 'p0', note: '…', changedAt, cut: true }])
+})
+
+test('a marker alone on its line begins an item, and a cut text that ends in "…" gets no second one', () => {
+  assert.deepEqual(askedOf('- Say when.\n-\n  Then tell').map(({ note }: any) => note), ['Say when.', 'Then tell'])
+  assert.deepEqual(askedOf(['- The release waits…', 9]).map(({ note }: any) => note), ['The release waits…'])
+})
+
+test('the Projects whose notes could not be read are listed, not those without the file or the heading', () => {
+  const { askedUnread } = made({}, (answer) => {
+    answer.operator.asked.items = [
+      { project: 'a', unknown: 'the notes do not tell: there is no HANDOFF.md' },
+      { project: 'b', unknown: 'the notes do not tell: HANDOFF.md has no heading "## Asked of the operator"' },
+      { project: 'c', unknown: 'the notes do not tell: HANDOFF.md could not be read (EACCES)' },
+    ]
+  })
+  assert.deepEqual(askedUnread, ['c'])
+})
+
+test('a task whose last Work stopped is stalled when nothing runs, no pull request is open and nobody wrote doing', () => {
+  const stop = `its last Work ${FAILED} failed`
+  const rows = (made_: boolean) => [
+    ['merged', `${stop}; #12 is merged`, {}],
+    ['unpublished', `the result of its last Work ${FAILED} was not published; #12, #13 are merged`, {}],
+    ['bare', `${stop}; the Host holds no Work ${SECOND}`, {}],
+    ['doing', `${stop}; ask the operator`, { byHand: 'doing' }],
+    ['runs', `${stop}; ${RUNNING} runs`, { works: [{ id: RUNNING, workflow: 'development', status: 'running' }] }],
+    ['open', `${stop}; #41 is open`, { pulls: [{ repository: 'example/shop', number: 41, state: 'open' }] }],
+    ['unread', `${stop}; gh is not signed in`, { pulls: [{ repository: 'example/shop', number: 3, unknown: 'gh is not signed in' }] }],
+  ].map(([id, because, more]) => listItem(id as string, { state: 'in progress', because, ...(made_ ? more as object : {}) }))
+  const expected = ['stalled', 'stalled', 'stalled', 'progress', 'progress', 'progress', 'progress']
+  const whole = made({ lists: [['shop', { result: { project: 'shop', items: rows(true) } }]] })
+  assert.deepEqual(whole.tasks.map((task: any) => task.column), expected, 'from todo.list')
+  // The Works and pull requests themselves count, also where the words say nothing of them.
+  const facts = made({ lists: [['shop', { result: { project: 'shop', items: [
+    listItem('runs', { state: 'in progress', because: stop, works: [{ id: RUNNING, workflow: 'development', status: 'running' }] }),
+    listItem('open', { state: 'in progress', because: stop, pulls: [{ number: 41, state: 'open' }] }),
+    listItem('doing', { state: 'in progress', because: `${stop}; #1 is merged`, byHand: 'doing' }),
+  ] } }]] })
+  assert.deepEqual(facts.tasks.map((task: any) => task.column), ['progress', 'progress', 'progress'])
+  const older = made({}, (answer) => { answer.todo.items[0].list.items = rows(false).map(({ works: _, pulls: __, ...one }) => one) })
+  assert.deepEqual(older.tasks.map((task: any) => task.column), expected, 'from status')
+})
+
+test('an Attempt of an earlier Host keeps what the Work waits for and is no Worker at work, and a step that has ended takes its waiting text along', () => {
+  const stuck = 'Attempt implement-1 of an earlier Host is not confirmed stopped'
+  const run = (waiting: string, steps: Parameters<typeof workShow>[1]) => made({ shown: [[RUNNING, { result: workShow(RUNNING, steps) }]] }, (answer) => { answer.running.items[0].waiting = waiting }).running[0]
+  const earlier = run(stuck, [['implement', 'running', [['failed', 'codex/1'], ['running', 'claude-code/1']]]])
+  assert.deepEqual([earlier.waiting, earlier.workers], [stuck, []])
+  const beside = run(`a free Slot; Attempt report-0-0 of an earlier Host is not confirmed stopped`, [['report-0', 'running', [['running', 'codex/1']]], ['report-1', 'running', [['running', 'muse-website/1']]]])
+  assert.deepEqual(beside.workers, ['muse-website/1'])
+  assert.equal(run('the Worker codex/1 on step implement', [['implement', 'succeeded', [['succeeded', 'codex/1']]], ['check', 'pending', []]]).waiting, undefined)
+  assert.equal(run('the Worker codex/1 on step implement', [['implement', 'pending', []]]).waiting, 'the Worker codex/1 on step implement')
+})
+
+test('a Work of a dialog names the pull request it published to or reviews', () => {
+  const work = workShow(RUNNING, [])
+  assert.equal(detail(work).pr, undefined)
+  assert.equal(detail({ ...work, reviews: { work: SECOND, number: 290, url: 'https://example.com/pull/290', head: 'a'.repeat(40), mergeBase: 'a'.repeat(40) } }).pr, 290)
+  assert.equal(detail({ ...work, publication: { attempts: [], number: 291 } }).pr, 291)
+})
+
+test('a pull request is named as the Host says it, and the reason of a Schedule is cut', () => {
+  const one = { repository: 'example/other', number: 41, state: 'open' }
+  const [task] = made({ lists: [['shop', { result: { project: 'shop', items: [listItem('a', { because: 'example/other#41 is open', pulls: [one] })] } }]] }).tasks
+  assert.equal(task.because, 'example/other#41 is open')
+  assert.deepEqual(task.pulls, [{ ref: 'example/other#41', number: 41, url: 'https://github.com/example/other/pull/41' }])
+  const long = { ...hostStatus(), schedules: [{ name: 'a', reason: 'r'.repeat(5000) }] }
+  assert.equal(made({ host: { result: long } }).schedules[0].reason.length, 601)
+})
+
+test('each number of a reason that is a pull request of the task links to it, also when status does not list it', () => {
+  const own = (number: number, repository = 'example/shop') => ({ repository, number, state: 'open' })
+  const pullsOf = (because: string, pulls: object[]) => made({ lists: [['shop', { result: { project: 'shop', items: [listItem('a', { because, pulls })] } }]] }).tasks[0].pulls
+  const url = (number: number, repository = 'example/shop') => `https://github.com/${repository}/pull/${number}`
+  assert.deepEqual(pullsOf('#306, #298, #293 and 2 more are open', [own(306), own(298), own(293), own(290), own(289)]).map((pull: any) => pull.url), [url(306), url(298), url(293)])
+  // Two pull requests of the task have the number: which is the Project's own is not known, though status lists a #41.
+  assert.deepEqual(pullsOf('#41 and example/other#41 are open', [own(41), own(41, 'example/other')]), [{ ref: '#41', number: 41 }, { ref: 'example/other#41', number: 41, url: url(41, 'example/other') }])
+  // A number that the task does not have is that of status.
+  assert.deepEqual(pullsOf('see #41', [own(7)]), [{ ref: '#41', number: 41, url: 'https://example.com/shop/pull/41' }])
+})
+
+test('no Attempt that the Host does not confirm stopped is a Worker at work, also where the Work names only one or the list is cut', () => {
+  const [first, second] = [`${RUNNING}.report-0.1`, `${RUNNING}.report-1.1`]
+  const work = workShow(RUNNING, [['report-0', 'running', [['running', 'codex/1']]], ['report-1', 'running', [['running', 'muse-website/1']]]])
+  work.steps[0]!.attempts[0]!.id = first
+  work.steps[1]!.attempts[0]!.id = second
+  const waiting = `Attempt ${first} of an earlier Host is not confirmed stopped`
+  const run = (items: string[], omitted: number, says: string | undefined) => made({ shown: [[RUNNING, { result: work }]] }, (answer) => {
+    answer.host.unconfirmed = { items, omitted }
+    answer.running.items[0].waiting = says
+  })
+  const both = run([first, second], 0, waiting)
+  assert.deepEqual([both.running[0].workers, both.running[0].waiting, both.tasks[0].workers, both.unconfirmed], [[], waiting, [], [first, second]])
+  // Cut off the list, the one the Work names still counts.
+  assert.deepEqual(run([second], 1, waiting).running[0].workers, [])
+  // With no Attempt at work, what the Work waits for is said.
+  assert.equal(run([first, second], 0, 'a free Slot').running[0].waiting, 'a free Slot')
+  const shown = sent(detail({ ...work, waiting }, undefined, [second]))
+  assert.deepEqual(shown.steps.map((step: any) => step.attempts[0].status), ['not confirmed stopped', 'not confirmed stopped'])
+})
+
+test('a task that todo.list says stopped is stalled though its reason is cut in the merged pull requests, and a closed one keeps it no more', () => {
+  const stop = `its last Work ${FAILED} failed`
+  const merged = (number: number, repository = 'example/shop') => ({ repository, number, state: 'merged' })
+  const pulls = [merged(12), merged(13, 'example/other'), merged(14), merged(15)]
+  const rows = [
+    ...['#12, example/other#13, #14 and 1 more are mer…', '#12, example/oth…', '#12, example/other#13, #14 and 1…', '#12, example/other#13, #14 and 1 more are merged'].map((part) => [`${stop}; ${part}`, pulls]),
+    [`${stop}; #12 is merged`, [merged(12), { repository: 'example/shop', number: 3, state: 'closed' }]],
+    // Words of the list, also cut, say that something goes on.
+    [`${stop}; #12 is being tried by ha…`, pulls],
+    [`${stop}; ask the oper…`, pulls],
+  ]
+  const { tasks } = made({ lists: [['shop', { result: { project: 'shop', items: rows.map(([because, own], n) => listItem(`t${n}`, { state: 'in progress', because, pulls: own })) } }]] })
+  assert.deepEqual(tasks.map((task: any) => task.column), ['stalled', 'stalled', 'stalled', 'stalled', 'stalled', 'progress', 'progress'])
+})
+
+test('a Project is whole from todo.list, without a list file, or from a status list that left nothing out', () => {
+  const { tasksWhole } = made({ lists: [['listed', { result: { project: 'listed', items: [] } }]] }, (answer) => {
+    const list = (omitted: number) => ({ items: [], omitted, omittedNotDone: omitted, doneEarlier: 0 })
+    answer.todo.items = [{ project: 'listed', list: list(3) }, { project: 'bare', none: true }, { project: 'all', list: list(0) }, { project: 'cut', list: list(1) }, { project: 'bad', unknown: 'no' }]
+  })
+  assert.deepEqual(tasksWhole, ['listed', 'bare', 'all'])
 })

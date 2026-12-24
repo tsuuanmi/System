@@ -1,11 +1,12 @@
 /** Asks each Question never asked, and carries the results of research Topics into private repositories. A client of the Host. */
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync } from 'node:fs'
-import { join, posix } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { parse } from 'yaml'
 import { z } from 'zod'
 import { ApiError, everyWork, type Input, type OperationName, type Result } from '@system/api'
+import { questionEntries, type QuestionEntry } from '@system/api/questions'
 import { Repository, type PullRequest } from './github.ts'
 import { named, partOf, place, read, type Held } from './page.ts'
 
@@ -31,14 +32,22 @@ const entrySchema = z.object({
 type Entry = z.infer<typeof entrySchema>
 
 type Task = Record<string, unknown>
-interface Question { topic: string; question: string; title: string }
+interface Question { topic: string; question: string; title: string; file: string }
 interface Asked { id: string; project: string; at: string; task: Task; result?: string }
 /** The newest result of a Question on one day. */
 interface Answer extends Question { day: string; at: string; work: string; result: string }
 
-const isMap = (value: unknown): value is Task => typeof value === 'object' && value !== null && !Array.isArray(value)
 const message = (error: unknown): string =>
   (error instanceof z.ZodError ? error.issues.map(issue => `${issue.path.join('.') || 'entry'}: ${issue.message}`).join('; ') : error instanceof Error ? error.message : String(error)).trim().replace(/\s*\n\s*/g, '; ')
+
+/** The Topic and the Question a file name gives. One that is no `<topic>--<question>` is of the Topic named as the Schedule; the digest keeps two of them apart. */
+function namesOf(file: string, schedule: string): Pick<Question, 'topic' | 'question'> & { paired: boolean } {
+  const stem = file.slice(0, -'.yml'.length)
+  const [topic, question, ...more] = stem.split('--')
+  if (!more.length && slug.test(topic!) && slug.test(question ?? '')) return { topic: topic!, question: question!, paired: true }
+  const words = stem.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  return { topic: schedule, question: `${words}-${createHash('sha256').update(file).digest('hex').slice(0, 12)}`, paired: false }
+}
 
 /** The day of a time, in the time zone of the machine. */
 function dayOf(at: string): string {
@@ -83,21 +92,23 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   const questions = async (entry: Entry, works: Asked[]): Promise<Question[]> => {
     const directory = join(home, 'projects', entry.project, 'schedules', entry.schedule)
     const found: Question[] = []
-    for (const file of readdirSync(directory).filter(file => file.endsWith('.yml')).sort()) {
+    const files: (QuestionEntry & ReturnType<typeof namesOf>)[] = []
+    for await (const one of questionEntries(directory, parse)) files.push({ ...one, ...namesOf(one.file, entry.schedule) })
+    // Those with a Topic in their name go first, so that a copy under another name takes no title from them.
+    for (const one of files.sort((a, b) => Number(b.paired) - Number(a.paired))) {
+      const { file, topic, question, paired } = one
       try {
-        const [topic, question, ...more] = file.slice(0, -'.yml'.length).split('--')
-        if (more.length || !slug.test(topic!) || !slug.test(question ?? '')) throw new Error('the name is not <topic>--<question>.yml in lowercase letters, digits and single hyphens')
-        const text = readFileSync(join(directory, file), 'utf8')
-        const task: unknown = parse(text)
-        if (!isMap(task) || typeof task.title !== 'string') throw new Error('not a Task with a title')
-        const { title } = task
+        if (one.refusal !== undefined) throw new Error(one.refusal)
+        const { text, task } = one
+        const title = task.title as string
         const same = found.find(one => one.title === title)
-        if (same) throw new Error(`has the title of ${same.topic}--${same.question}.yml, so a result could belong to either`)
-        found.push({ topic: topic!, question: question!, title })
+        if (same) throw new Error(`has the title of ${same.file}, so a result could belong to either`)
+        found.push({ topic, question, title, file })
         // A Schedule writes its Round into the Task, which leaves the Question the same.
         const present = JSON.parse(JSON.stringify(task)) as Task
         if (works.some(work => work.project === entry.project && isDeepStrictEqual('round' in present ? work.task : { ...work.task, round: undefined }, 'round' in present ? present : { ...present, round: undefined }))) continue
-        const key = `reports/${entry.project}/${file}/${createHash('sha256').update(text).digest('hex')}`
+        // The Host reads the Topic of a Work from its key, before the first `--`.
+        const key = `reports/${entry.project}/${paired ? file : `${topic}--${file}`}/${createHash('sha256').update(text).digest('hex')}`
         const receipt = await call('work.submit', { workflow: 'research', project: entry.project, task, key })
         stdout(`asked ${file}: Work ${receipt.work}`)
       } catch (error) {
@@ -110,12 +121,8 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   /** Bring what the repository lacks of one Topic's answers onto the Topic's branch, and see that a pull request is open for it. */
   const carry = async (entry: Entry, repository: Repository, pulls: PullRequest[], topic: string, answers: Answer[]): Promise<void> => {
     const directory = `${entry.directory}/${topic}/`
-    const inside = (path: string): string => {
-      if (posix.normalize(path) !== path || !path.startsWith(directory)) throw new Error(`${path} is not inside ${directory}`)
-      return path
-    }
-    const pagePath = inside(`${directory}${entry.page}`)
-    const dayPath = (day: string) => inside(`${directory}${entry.reports}/${day}.md`)
+    const pagePath = `${directory}${entry.page}`
+    const dayPath = (day: string) => `${directory}${entry.reports}/${day}.md`
     const files = new Map<string, Promise<string | undefined>>()
     const file = (commit: string, path: string) => {
       const key = `${commit}:${path}`

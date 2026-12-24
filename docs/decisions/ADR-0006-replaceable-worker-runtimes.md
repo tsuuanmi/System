@@ -21,7 +21,7 @@ Use only authorized Accounts. Coding Workers use supported CLIs. Do not expose f
 
 ### Website Workers
 
-The operator accepted this section on 2026-12-20: spend the subscription quota of the ChatGPT and Gemini websites through the operator's own Accounts, without paid APIs. Gemini comes first through its own direct web protocol; ChatGPT follows qualification. A browser transport and Dots come later. This is the exception to the restriction on private provider protocols below. The operator accepts that it may be outside provider terms and that an Account may be restricted; the evidence and qualification plan are in [RES-0013](../research/RES-0013-website-workers.md).
+The operator accepted this section on 2026-12-20: spend the subscription quota of the ChatGPT and Gemini websites through the operator's own Accounts, without paid APIs. Gemini comes first through its own direct web protocol; ChatGPT follows qualification. A browser transport and Dots come later. This is the exception to the restriction on private provider protocols below. The operator accepts that it may be outside provider terms and that an Account may be restricted; the evidence is in [RES-0013](../research/RES-0013-website-workers.md).
 
 On 2026-12-21 the operator extended this section to the free quota of the DeepSeek and Kimi websites, on the same rules and with the same accepted risk. Their evidence is in [RES-0018](../research/RES-0018-free-research-websites.md). A DeepSeek or Kimi Worker deletes the chat it made after its turn, and only that chat.
 
@@ -63,10 +63,8 @@ Verify provider-neutral mechanics with fixtures and real provider behavior separ
 
 ## Changes
 
-- 2026-12-20: allow subscription website Workers through direct web protocols, with explicit session and send rules, because the operator chose to use the website quota already paid for.
-- 2026-12-20: aligned role and client wording with the glossary; no decision changed.
-- 2026-12-21: extend website Workers to DeepSeek and Kimi, whose free quota the operator chose to use; a web client's own proof-of-work is answered, a security challenge never.
-- 2026-12-21: an Account runs as many Attempts at once as its row or its own entry allows (one by default), as the release of 2026-12-21 does; it no longer says one request at a time.
-- 2026-12-21: one contract for every kind of Worker (CLI, website, API, Gateway); a Worker declares its Provider; free tiers and subscriptions only, a paid API under a budget the operator sets. System chooses the Account and a Gateway carries the turn on a pinned connection; a Gateway choosing among one Provider's Accounts waits on a paired trial. Moving a step to another registered Account is routing's open choice; an unseen move is not.
-- 2026-12-21: add muse.ai, reached through the operator's muse-cli; a Gateway the operator chose may meet a website's challenge in its own way (OmniRoute's DeepSeek WAF cookies), while System's own code still solves none and a Gateway's traffic disguise stays off.
-- 2026-12-22: no Gateway. The operator dropped OmniRoute, which showed no practical gain, and DeepSeek is reached through its own row again; the rules for a Gateway, the `openai-compatible` row and the Provider a Worker declares are gone with it. This replaces what the two entries of 2026-12-21 above say of a Gateway.
+- 2026-12-20: allow subscription website Workers through direct web protocols, because the operator chose to use the website quota already paid for.
+- 2026-12-21: extend website Workers to DeepSeek, Kimi and muse.ai, whose free quota the operator chose to use; a web client's own proof-of-work is answered, a security challenge never.
+- 2026-12-21: an Account runs as many Attempts at once as its row or its own entry allows, one by default.
+- 2026-12-21: one contract for every kind of Worker, on free tiers and subscriptions only; System chooses the Account, and only an unseen move to another one is forbidden.
+- 2026-12-22: no Gateway: the operator dropped OmniRoute, which showed no practical gain, and DeepSeek is reached through its own row.

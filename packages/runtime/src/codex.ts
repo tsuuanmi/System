@@ -10,7 +10,7 @@ import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { checkCeilings, clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
+import { checkCeilings, clip, finalResult, FINAL_RESULT_SCHEMA, gitMounts, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -304,10 +304,46 @@ function readWindows(result: unknown): Quota['windows'] {
   return windows
 }
 
+/** How many resets a reading names, and how long a name of the vendor may be. */
+const RESETS_NAMED = 20
+const RESET_NAME_CHARS = 80
+
+/** The title of a reset, else its type, as one short line. Only the start of a long text is looked at. */
+function resetName(credit: Record<string, unknown>): string {
+  for (const text of [credit.title, credit.resetType]) {
+    if (typeof text !== 'string') continue
+    const line = Array.from(text.slice(0, 4 * RESET_NAME_CHARS).replace(/[\s\p{Cc}]+/gu, ' ').trim())
+    if (line.length > 0) return line.length <= RESET_NAME_CHARS ? line.join('') : `${line.slice(0, RESET_NAME_CHARS - 1).join('')}…`
+  }
+  return 'reset'
+}
+
+/**
+ * The `rateLimitResetCredits` of an `account/rateLimits/read` answer: undefined without a count. A credit is named when it
+ * is `available` and has not expired at `now`, the soonest to expire first; one whose `expiresAt` cannot be read is left out.
+ */
+function readResets(result: unknown, now: number): Quota['resets'] {
+  const summary = (result as { rateLimitResetCredits?: Record<string, unknown> } | null)?.rateLimitResetCredits
+  const count = summary?.availableCount
+  if (!isCount(count)) return undefined
+  const usable: { credit: Record<string, unknown>; ends: number }[] = []
+  let expired = 0
+  for (const credit of Array.isArray(summary!.credits) ? summary!.credits : []) {
+    if (credit?.status !== 'available') continue
+    const at: unknown = credit.expiresAt
+    const ends = at === null || at === undefined ? Infinity : typeof at === 'number' ? new Date(at * 1000).getTime() : Number.NaN
+    if (ends > now) usable.push({ credit, ends })
+    else if (ends <= now) expired++
+  }
+  usable.sort((a, b) => (a.ends === b.ends ? 0 : a.ends - b.ends))
+  const known = usable.slice(0, RESETS_NAMED).map(({ credit, ends }) => ({ name: resetName(credit), ...(ends === Infinity ? {} : { until: new Date(ends).toISOString() }) }))
+  return { available: Math.max(usable.length, count - expired), known }
+}
+
 /**
  * Asks an Account how much quota is used: `codex app-server` answers `account/rateLimits/read` without running a turn. The
- * process is ended once the answer is read, on abort and after `QUOTA_TIMEOUT_MS`. Only the two windows are kept. It never
- * throws; what it cannot read is `{}`.
+ * process is ended once the answer is read, on abort and after `QUOTA_TIMEOUT_MS`. Only the two windows and the free resets are
+ * kept, and no reset is used. It never throws; what it cannot read is `{}`.
  */
 async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: NonNullable<WorkerResult['unavailable']> }> {
   if (!existsSync(join(account.home, 'auth.json'))) return { unavailable: 'signed-out' }
@@ -346,7 +382,10 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
       return kind === 'quota' || kind === 'signed-out' ? { unavailable: kind } : {}
     }
     const windows = readWindows(reply.result)
-    return Object.keys(windows).length > 0 ? { quota: { observedAt: new Date().toISOString(), windows } } : {}
+    if (Object.keys(windows).length === 0) return {}
+    const now = new Date()
+    const resets = readResets(reply.result, now.getTime())
+    return { quota: { observedAt: now.toISOString(), windows, ...(resets === undefined ? {} : { resets }) } }
   } catch {
     return {}
   } finally {
@@ -364,6 +403,7 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   config = resolveWritable(config)
   const refusal = unhidden(config, deps, worktree)
   if (refusal !== undefined) return { failure: refusal, prompt: text }
+  const mounts = config.sandbox && !seatbelt(config, deps) && request.base !== undefined ? await gitMounts(request.base.repository, worktree) : []
   const model = (request.tier ? account.models[request.tier] : account.models.standard) ?? undefined
   const schemaFile = join(dir, 'result-schema.json')
   const resultFile = join(dir, 'result.json')
@@ -380,6 +420,7 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
         env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, CODEX_HOME: account.home, ...temporary },
         stdin: text,
         signal,
+        mounts,
         profile: config.sandbox ? 'none' : 'signals',
         namespace: deps.namespace,
       })

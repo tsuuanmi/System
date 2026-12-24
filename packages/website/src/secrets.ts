@@ -14,8 +14,8 @@ export function cookieSecrets(cookie: string, ...others: string[]): string[] {
 
 // A website's stream carries credential-like values: ChatGPT's `resume_conversation_token` event has a `token`,
 // Gemini's frames a `resumeToken`. The value of a `token`, `…_token` or `…Token` field, 20 characters or more,
-// is found in each recorded string itself, so the scan is linear and covers every way a turn ends.
-const STREAM_TOKEN = new RegExp(`\\\\?"(?:token|[A-Za-z]+_token|[a-z][A-Za-z]*Token)\\\\?"\\s*:\\s*\\\\?"([^"\\\\]{${SHORTEST_SECRET},})`, 'g')
+// whatever letters, digits and underscores come before, is found in each recorded string itself, so the scan is linear and covers every way a turn ends.
+const STREAM_TOKEN = new RegExp(`\\\\?"(?:token|\\w*(?:_token|Token))\\\\?"\\s*:\\s*\\\\?"([^"\\\\]{${SHORTEST_SECRET},})`, 'g')
 
 /** `value` with each secret, and each stream token it carries, written as `[redacted]`. */
 export function redact(value: string, secrets: string[]): string {

@@ -3,7 +3,9 @@
  * The dashboard, on 127.0.0.1 only, or with `--socket` on a Unix socket that only its owner can open. Without a command
  * it reads the Host of `SYSTEM_HOME` (default `~/.system`) through its socket; with one after `--`, through that command,
  * which speaks MCP on stdio. `--names` is the operator's file of what to call each Account, and `--approve` the one of the
- * command that reads and merges a pull request.
+ * command that reads and merges a pull request. The login of `--allow` can come in `SYSTEM_UI_ALLOW` instead, which no
+ * other user of the machine can read, as they can the arguments. Started with a channel to the process that started it,
+ * as the row of the Profile does, it ends when that channel does.
  */
 import type { AddressInfo } from 'node:net'
 import { resolve } from 'node:path'
@@ -20,7 +22,7 @@ function options(argv: string[]): { port: number; socket?: string; allow?: strin
   const end = argv.indexOf('--')
   try {
     const { values } = parseArgs({ args: end < 0 ? argv : argv.slice(0, end), options: { port: { type: 'string' }, socket: { type: 'string' }, allow: { type: 'string' }, names: { type: 'string' }, approve: { type: 'string' } } })
-    const { port = String(PORT), socket, allow, names, approve: file } = values
+    const { port = String(PORT), socket, allow = process.env.SYSTEM_UI_ALLOW, names, approve: file } = values
     if (socket !== undefined && values.port !== undefined) throw new Error('give --socket or --port, not both')
     if (socket === '') throw new Error('--socket needs a path')
     if (!/^\d+$/.test(port) || Number(port) > 65535) throw new Error('a port is a number from 0 to 65535')
@@ -48,6 +50,11 @@ function options(argv: string[]): { port: number; socket?: string; allow?: strin
 
 const { port, socket, allow, names, approve, command } = options(process.argv.slice(2))
 const approving = approve && approvals(approve)
+// However the process that started this one ends, a kill included, the channel closes.
+if (process.send) process.on('disconnect', async () => {
+  await approving?.stop()
+  process.exit(0)
+})
 const server = createUi({ open: command ? () => commandSession(command) : () => hostSession(hostHome()), ...(allow === undefined ? {} : { allow }), ...(names === undefined ? {} : { names }), ...(approving ? { approve: approving } : {}) })
 if (approving) {
   // The command leads a group of its own, so a signal to this process does not reach it.

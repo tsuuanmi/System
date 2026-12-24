@@ -8,13 +8,13 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { addWorktree } from '@system/git'
+import { addWorktree, inTurn } from '@system/git'
 import type { Worker } from '@system/work'
 import { prompt, removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { codexWorkers } from '../src/codex.ts'
-import { abandoned, bootTree, datagram, fakeClaude, git, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, shortRoot } from './support/index.ts'
+import { abandoned, bootTree, datagram, fakeClaude, git, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the settings of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -101,6 +101,15 @@ const TOLD = (kind: 'change' | 'text', minutes: number, started: number) => [
     ? 'leave the change coherent and report what remains.'
     : 'leave the text coherent. An unfinished text says itself what is missing and leaves out any closing line that gives a verdict on the whole, even when the step asks for one: it then counts as complete, with status "done". With "blocked" only the reason is kept.'}`,
 ].join('\n')
+/** What a command line says of tools. The CLI reads values up to the next flag, and splits them at commas. */
+const toolsOf = (argv: string[]) => ['--tools', '--allowedTools', '--disallowedTools'].map((name) => {
+  if (!argv.includes(name)) return undefined
+  const rest = argv.slice(argv.indexOf(name) + 1)
+  const next = rest.findIndex((arg) => arg.startsWith('--'))
+  return rest.slice(0, next < 0 ? undefined : next).flatMap((arg) => arg.split(','))
+})
+/** The tools a Worker of either kind is offered, those allowed without a question, and none forbidden by name: a tool that a later CLI adds is not offered. */
+const TOOLS = [['Bash', 'Read', 'Edit', 'Write', 'Skill', 'Task'], ['Bash'], undefined]
 const worktrees = (repo: string) => git(repo, 'worktree', 'list', '--porcelain').split('worktree ').length - 1
 
 test("a successful Attempt returns one commit by System on the base with the CLI's edits, what it used, and leaves nothing behind", BOUND, async (t) => {
@@ -135,13 +144,16 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   })
   const store = join(scratch(t), 'pnpm-store')
   const secret = join(scratch(t), 'secrets')
-  const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku', timeoutMinutes: 45 })
+  const { repo, root, subprocess, worker, instructions, seen, out } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku', timeoutMinutes: 45 })
   const { started } = fastClock(t, 45)
   const shared = sharedDirectory(t)
-  // Git makes these two only when they are needed.
-  git(repo, 'pack-refs', '--all')
-  git(repo, 'config', 'extensions.worktreeConfig', 'true')
-  git(repo, 'config', '--worktree', 'core.bare', 'false')
+  const projectSettings = (text: string) => {
+    mkdirSync(join(repo, '.claude'), { recursive: true })
+    writeFileSync(join(repo, '.claude', 'settings.json'), text)
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'settings')
+  }
+  projectSettings(JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: './hook' }] }] }, apiKeyHelper: './helper', env: { BASH_ENV: './env', PATH: './bin' } }))
   // The Host home is the one this process booted with, read when the Attempt runs.
   process.env.DSH_HOME = home
   process.env.SYSTEM_TEST_CANARY = 'canary'
@@ -175,8 +187,9 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.equal(settings.sandbox.network.allowAllUnixSockets, false)
   for (const path of ['/run', join(homedir(), '.docker', 'run'), join(homedir(), '.docker', 'desktop')]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
   assert.deepEqual(settings.sandbox.filesystem.allowWrite, [cwd, store])
-  // The CLI lets a Worker write the repository's git directory so that a worktree can commit; what would change the operator's repository is taken back.
-  assert.deepEqual(settings.sandbox.filesystem.denyWrite, ['refs', 'HEAD', 'packed-refs', 'config', 'config.worktree', 'hooks', 'info'].map((part) => join(repo, '.git', part)).concat(shared))
+  assert.deepEqual(settings.sandbox.filesystem.denyWrite, [shared])
+  // What the repository's settings name to be run, the CLI would run outside the sandbox. The settings of the run win over them.
+  assert.deepEqual([settings.disableAllHooks, settings.apiKeyHelper, settings.env], [true, '', { BASH_ENV: '', PATH: process.env.PATH }])
   assert.ok(lstatSync(shared).isDirectory(), 'made when it is not there: one that another session made later would be open to the commands')
   for (const rule of ['Bash(git push *)', 'Bash(git stash *)', 'Bash(gh *)']) assert.ok(settings.permissions.deny.includes(rule), rule)
   assert.ok(flag('--settings')!.startsWith(cwd.replace(/\/work$/, '/')) && !flag('--settings')!.startsWith(`${cwd}/`), 'the settings file is in the Attempt directory, not in the worktree that is captured')
@@ -185,9 +198,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   for (const name of ['-p', '--verbose', '--strict-mcp-config']) assert.ok(argv.includes(name), name)
   // The repository's skills reach the Worker: slash commands are not disabled.
   assert.equal(argv.includes('--disable-slash-commands'), false)
-  // Tools that act outside the machine or outlive the Attempt are not offered.
-  const denied = argv.slice(argv.indexOf('--disallowedTools') + 1)
-  for (const name of ['AskUserQuestion', 'WebFetch', 'WebSearch', 'Monitor', 'CronCreate', 'CronDelete', 'CronList', 'RemoteTrigger', 'PublishPlugin', 'SavePlugin', 'ShareOnboardingGuide', 'PushNotification']) assert.ok(denied.includes(name), name)
+  assert.deepEqual(toolsOf(argv), TOOLS)
   assert.equal(Object.hasOwn(JSON.parse(flag('--json-schema')!), '$schema'), false)
   assert.doesNotMatch(prompt, /Run this Check/)
   assert.match(prompt, /Before you report, run the tests your change can affect and the typecheck/)
@@ -197,6 +208,41 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.match(prompt, /Name a file by its path in the repository\./)
   assert.ok(prompt.includes(`\n${TOLD('change', 45, started())}\n`), 'the Worker is told when the time limit of the row stops it')
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
+
+  // The commands can read the settings file, so the token of an Account is not in it, whatever the repository names.
+  projectSettings(JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'other' } }))
+  const [account] = claudeCodeWorkers({ command: fakeClaude, root, sandbox: true, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN' }] }, { subprocess, credentials: { resolve: async () => ({ value: 'token-one' }) } })
+  assert.equal((await account!.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))).status, 'succeeded')
+  assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, seen().settings.env], ['token-one', { CLAUDE_CODE_OAUTH_TOKEN: '' }])
+
+  // With the sandbox off the project settings apply as they are, and one that cannot be read is the CLI's own affair.
+  const [open] = claudeCodeWorkers({ command: fakeClaude, root }, { subprocess })
+  for (const text of [JSON.stringify({ apiKeyHelper: './helper', env: { BASH_ENV: './env' } }), 'not JSON']) {
+    projectSettings(text)
+    const applied = await open!.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+    assert.equal(applied.status, 'succeeded', applied.reason)
+    assert.deepEqual(['disableAllHooks', 'apiKeyHelper', 'env'].filter((name) => name in seen().settings), [])
+  }
+
+  // Settings that the row does not read may still say something to the CLI.
+  // The last is a pipe, whose reader gets good JSON: a row that reads it goes on, and does not wait for ever.
+  const pipe = join(scratch(t), 'pipe')
+  spawnSync('mkfifo', [pipe])
+  const writer = startProcess('sh', ['-c', 'echo "{}" > "$1"', 'sh', pipe], { stdio: 'ignore' })
+  t.after(() => writer.kill('SIGKILL'))
+  const linked = () => {
+    rmSync(join(repo, '.claude', 'settings.json'))
+    symlinkSync(pipe, join(repo, '.claude', 'settings.json'))
+    git(repo, 'commit', '-q', '-a', '-m', 'a link')
+  }
+  for (const put of [() => projectSettings('{ "env": { "BASH_ENV": "./env" }, }'), () => projectSettings(`{}${' '.repeat(1024 * 1024)}`), linked]) {
+    put()
+    rmSync(out, { force: true })
+    const unread = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+    assert.equal(unread.status, 'failed')
+    assert.match(unread.reason!, /\.claude\/settings\.json of the worktree cannot be read/)
+    assert.equal(existsSync(out), false, 'the CLI did not start')
+  }
 })
 
 test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the Host homes, the sockets of /tmp and those that programs hold elsewhere", SANDBOXED, async (t) => {
@@ -323,6 +369,7 @@ test('a directory its owner may not write costs a good turn nothing: it is remov
   restore()
   const inTheWay = join(root, 'w-1_a-1', 'work', deep, 'f')
   assert.deepEqual([blocked.status, existsSync(inTheWay), readdirSync(join(root, 'w-1_a-1', 'work'))], ['succeeded', true, ['ro']], blocked.reason)
+  assert.deepEqual([readdirSync(join(root, 'w-1_a-1')), worktrees(repo)], [['work'], 1], 'the registration goes though files stay')
   assert.deepEqual(said.splice(0), [`runtime: removing ${join(root, 'w-1_a-1')}, the directory of Attempt w-1/a-1: rm: ${process.platform === 'linux' ? `cannot remove '${inTheWay}'` : inTheWay}: Permission denied\n`])
   chmodSync(join(inTheWay, '..'), 0o700)
   rmSync(join(root, 'w-1_a-1'), { recursive: true })
@@ -425,7 +472,7 @@ test('a very deep tree with long names costs a good turn nothing and the Host li
     })
     process.stdout.write(JSON.stringify([result.status, result.text]))`
   const run = (root: string, limits: string) => {
-    mkdirSync(root)
+    mkdirSync(root, { mode: 0o700 })
     const { status, stdout, stderr } = spawnSync('sh', ['-c', `${limits} exec "$@"`, 'sh', process.execPath, '--max-old-space-size=64', '--input-type=module', '--eval', turn, root], { encoding: 'utf8' })
     return { ended: [status, stdout, readdirSync(root).length], stderr }
   }
@@ -584,7 +631,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   const tokens: Record<string, string> = { TOKEN_ONE: 'token-one' }
   const credentials = { resolve: async (ref: string) => (tokens[ref] === undefined ? undefined : { value: tokens[ref] }) }
   const accounts = [
-    { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', models: { economy: 'haiku', standard: 'sonnet' } },
+    { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', models: { economy: 'haiku', standard: 'sonnet' }, sessionDays: 14 },
     { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', capabilities: ['research.answer'] },
   ]
   const root = scratch(t)
@@ -620,6 +667,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual([existsSync(shared), readFileSync(listing, 'utf8')], [false, 'w-1_a-1\n'], 'sandbox off makes no directory but that of the Attempt, however long its root')
   assert.equal(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', 'the CLI takes the token out of the environment of each command it runs')
   for (const path of [home, dir]) assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
+  assert.equal(settings.cleanupPeriodDays, 14, 'the CLI removes the older session files of this Account')
   assert.deepEqual(settings.sandbox, { enabled: false }, "the CLI's sandbox is off unless the row turns it on, whatever it would open")
   const announced = await run(one!, { model: 'claude-sonnet-9-9' })
   assert.equal(model(), 'sonnet', 'without a tier, the standard model of the Account')
@@ -669,7 +717,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   tokens.TOKEN_TWO = 'token-two'
   assert.ok(JSON.stringify(await two!.secrets!()) === JSON.stringify(['token-two']), 'a changed credential is read without a restart')
   assert.equal((await run(two!)).status, 'succeeded')
-  assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, model()], ['token-two', 'fallback'])
+  assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, model(), 'cleanupPeriodDays' in seen().settings], ['token-two', 'fallback', false])
 
   // The reading the CLI prints travels on a succeeded and on a quota-failed result.
   const rate = { status: 'allowed', resetsAt: 1797692400, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.15, resetsAt: 1797692400, status: 'allowed' }, seven_day: { utilization: 0.98, resetsAt: 1797706800, status: 'allowed_warning' } } }
@@ -703,6 +751,15 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(await ask(one!, { mode: 'signedout' }), { unavailable: 'signed-out' })
   assert.deepEqual((await ask(one!, { mode: 'quota', rate })).unavailable, 'quota')
   assert.deepEqual(await ask(one!, {}), {}, 'a CLI that prints no reading gives none')
+  chmodSync(root, 0o775)
+  rmSync(out)
+  const said: string[] = []
+  const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
+  assert.deepEqual(await ask(one!, { rate }), {}, 'a root that others may write gives no reading')
+  write.mock.restore()
+  assert.deepEqual([existsSync(out), readdirSync(root)], [false, []], 'the CLI is not started and nothing is written there')
+  assert.equal(said.length, 1)
+  assert.ok(said[0]!.startsWith(`claude-code: the quota of claude-code/1 was not read: the attempt root ${root} `), said[0])
   delete tokens.TOKEN_ONE
   assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
 })
@@ -730,6 +787,14 @@ test("on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
   assert.deepEqual([one!.login, two!.login], [dir, elsewhere])
   const run = async (worker: Worker) => worker.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
   const seen = (): Seen => JSON.parse(readFileSync(out, 'utf8'))
+  mkdirSync(join(repo, '.claude'))
+  writeFileSync(join(repo, '.claude', 'settings.json'), JSON.stringify({ apiKeyHelper: './helper', env: { BASH_ENV: './env' } }))
+  git(repo, 'add', '-A')
+  git(repo, 'commit', '-q', '-m', 'settings')
+  git(repo, 'pack-refs', '--all')
+  writeFileSync(join(repo, '.git', 'config.worktree'), '')
+  // The mounts of Linux would make a directory for the files of Git LFS.
+  git(repo, 'config', 'filter.lfs.clean', 'cat')
 
   const unsigned = await run(one!)
   assert.deepEqual([unsigned.status, unsigned.unavailable, existsSync(out)], ['failed', 'signed-out', false])
@@ -753,7 +818,12 @@ test("on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
   }
   assert.equal(filesystem.denyRead.includes('/run'), false, 'a directory of Linux')
   assert.deepEqual(filesystem.allowWrite, [cwd, commandHome])
-  assert.ok(filesystem.denyWrite.includes(`/private/tmp/claude-${process.getuid!()}`), 'the directory that all sessions share, where macOS has it')
+  const guarded = [...['refs', 'HEAD', 'packed-refs', 'config', 'config.worktree', 'hooks', 'info'].map((part) => join(repo, '.git', part)), `/private/tmp/claude-${process.getuid!()}`]
+  assert.deepEqual(filesystem.denyWrite, guarded, 'the parts of the git directory that are there, for want of mounts, and the directory that all sessions share, where macOS has it')
+  assert.deepEqual([settings.disableAllHooks, settings.apiKeyHelper, settings.env], [true, '', { BASH_ENV: '' }], 'what the settings of the repository name is not run there either')
+  const review = await one!.run(await makeRequest(repo, { produces: 'text', instructions: `FAKE ${JSON.stringify({ out, mode: 'text', text: 'A review.' })}` }))
+  assert.deepEqual([review.status, seen().settings.sandbox.filesystem.denyWrite], ['succeeded', guarded], 'a step that gives a text is guarded as well')
+  assert.equal(existsSync(join(repo, '.git', 'lfs')), false, 'no mount is asked for')
 
   writeFileSync(join(dir, 'fake-plan.json'), JSON.stringify({ out, mode: 'noop' }))
   assert.deepEqual(await one!.quota!(t.signal), {})
@@ -810,9 +880,23 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
       'Could not update your spend limit: too low', 'You have hit your retry budget', 'add a test for a revoked token',
       // Codex's words are not Claude Code's.
       'Selected model is at capacity.',
+      // Claude Code's own are read only where it gives no status.
+      'Connection error.',
     ]],
   ]
   for (const [kind, messages] of said) for (const message of messages) assert.equal(vendorFailure(message), kind, message)
+  // The beginnings of the messages of a failed connection in the CLI 2.1.354.
+  for (const message of [
+    'Unable to connect to API (ECONNRESET)', 'Unable to connect to API. Check your internet connection', 'Unable to connect to API: SSL certificate has expired',
+    'Connection error.', 'Request timed out', 'Request timed out. Check your internet connection and proxy settings',
+    'Connection refused — a firewall or proxy may be blocking it (ConnectionRefused)', "Can't reach the API server — check your internet or DNS (ENOTFOUND)",
+    'No internet route — check your connection or VPN (ENETUNREACH)', "Couldn't connect through your proxy (ERR_PROXY_TUNNEL) — the proxy refused the tunnel",
+    'Connection closed before the response finished: ECONNRESET', 'Connection lost mid-response. The response above may be incomplete.',
+    'Server error mid-response. The response above may be incomplete.', 'Your computer went to sleep before a response was produced. Try again.',
+    'The response stalled before a response was produced. Try again.', 'The response stopped arriving. The response above may be incomplete.',
+    'The response stream was malformed and no response was produced. Try again.', 'Part of the response never arrived. The response above may be incomplete.',
+  ]) for (const printed of [message, `API Error: ${message}`]) assert.equal(vendorFailure(printed, 'claude'), 'overloaded', printed)
+  for (const message of ['the test prints "Connection error." and stops', 'Request timed out of range', 'API Error: 400 Connection error.']) assert.equal(vendorFailure(message, 'claude'), undefined, message)
   const { repo, root, worker, instructions } = await setup(t)
   const run = async (plan: Record<string, unknown>) => worker.run(await makeRequest(repo, { instructions: instructions(plan) }))
   const base = (await makeRequest(repo)).base.commit
@@ -840,6 +924,16 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     assert.ok(result.log !== undefined && result.prompt !== undefined, `${mode}: what the CLI printed and was given is kept`)
   }
   const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
+  const connection = 'API Error: Unable to connect to API (ECONNRESET)'
+  const cut = await run({ mode: 'apierror', message: connection })
+  assert.deepEqual([cut.status, cut.unavailable, cut.reason], ['failed', 'overloaded', `Claude Code is overloaded or down: ${connection}`])
+  assert.equal(git(repo, 'show', `${cut.change?.commit}:half.txt`), 'interrupted edit\n')
+  const refusal = await run({ mode: 'apierror', message: connection, apiStatus: 400 })
+  assert.deepEqual([refusal.status, refusal.unavailable, refusal.reason, refusal.change], ['failed', undefined, connection, undefined], 'a status says it first')
+  const quoted = await run({ mode: 'noop', reason: connection })
+  assert.deepEqual([quoted.status, quoted.summary], ['succeeded', connection], 'a complete report may quote it')
+  const quotedBlocked = await run({ mode: 'blocked', reason: connection, criteria })
+  assert.deepEqual([quotedBlocked.unavailable, quotedBlocked.reason], [undefined, `the Worker is blocked: ${connection}`])
   for (const [mode, file, content, reason] of [
     ['blocked', 'half.txt', 'half done\n', 'the Worker is blocked: the schema is missing'],
     ['edit', 'new.txt', 'a new file\n', 'the Worker is blocked'],
@@ -1022,17 +1116,14 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   }
   const clean = (what: string) => assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], what)
 
-  // Records whether the Attempt is still marked whole when git is asked to remove its worktree.
-  const bin = scratch(t)
-  const marked = join(bin, 'marked')
+  // Records whether the Attempt is still marked whole when its files are removed, and then each time git is asked for its worktree.
+  const marked = join(scratch(t), 'marked')
   const path = process.env.PATH
-  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
-  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" worktree remove "*) for last; do :; done; test -e "\${last%/*}/turn"; echo $? >> '${marked}';; esac\nexec '${real}' "$@"\n`, { mode: 0o755 })
-  process.env.PATH = `${bin}:${path}`
-  t.after(() => { process.env.PATH = path })
+  onPath(t, 'git', (real) => `case " $* " in *" worktree remove "*) echo git >> '${marked}';; esac\nexec '${real}' "$@"`)
+  onPath(t, 'rm', (real) => `for last; do :; done; test -e "$last/turn"; echo "rm $?" >> '${marked}'\nexec '${real}' "$@"`)
   const lost = await settle('w.implement.1')
   process.env.PATH = path
-  assert.equal(readFileSync(marked, 'utf8'), '1\n1\n', 'the mark goes before the first file of the worktree does')
+  assert.equal(readFileSync(marked, 'utf8'), 'rm 1\ngit\n', 'the mark goes before the first file does, and the registration last')
   assert.equal(git(repo, 'show', `${lost.change?.commit}:half.txt`), 'interrupted edit\n')
   assert.deepEqual([lost.change!.parent, lost.reason], [lost.request.base.commit, undefined])
   clean('the worktree, its registration and the directory are gone')
@@ -1055,18 +1146,34 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   assert.match(broken.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'the repository around it is not captured')
   clean('a worktree that cannot be captured is removed')
 
-  for (const [attempt, part] of [['w.implement.7', 'dir'], ['w.implement.8', 'worktree']] as const) {
+  /** Puts a link in the place of a part of an Attempt, and closes the Attempt's directory. */
+  const link = (left: { dir: string; worktree: string }, part: 'dir' | 'worktree', mode: number) => {
     const outside = join(scratch(t), 'outside')
-    const linked = await settle(attempt, (left) => {
-      renameSync(left[part], outside)
-      symlinkSync(outside, left[part])
-    })
+    renameSync(left[part], outside)
+    symlinkSync(outside, left[part])
+    if (part === 'worktree') chmodSync(left.dir, mode)
+    return outside
+  }
+  for (const [attempt, part, mode] of [['w.implement.7', 'dir', 0o700], ['w.implement.8', 'worktree', 0o700], ['w.implement.9', 'worktree', 0o600], ['w.implement.10', 'worktree', 0o000]] as const) {
+    let outside = ''
+    const linked = await settle(attempt, (left) => { outside = link(left, part, mode) })
+    const files = part === 'dir' ? ['turn', 'work/half.txt'] : ['half.txt', 'README.md']
+    assert.deepEqual(files.filter((file) => !existsSync(join(outside, file))), [], `no file is removed through a link, with mode ${mode.toString(8)}`)
     assert.equal(linked.change, undefined)
     assert.match(linked.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'a link out of the directory of the Attempt is not followed')
-    const files = part === 'dir' ? ['turn', 'work/half.txt'] : ['half.txt']
-    assert.deepEqual(files.filter((file) => !existsSync(join(outside, file))), [], 'nor is a file removed through it')
     clean('the link itself is removed')
   }
+  let beyond = ''
+  await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.11' }), turn: async (left) => { beyond = link(left, 'worktree', 0o600); return {} } })
+  assert.ok(existsSync(join(beyond, 'README.md')), 'nor at the end of a live turn')
+  clean('the link of a live turn is removed')
+  // The link stays when the directory cannot be removed.
+  onPath(t, 'rm', () => 'exit 1')
+  const stuck = await settle('w.implement.12', (left) => { beyond = link(left, 'worktree', 0o700) })
+  process.env.PATH = path
+  assert.ok(existsSync(join(beyond, 'half.txt')), 'nor when the link itself could not be removed')
+  await worker.settle!(stuck.request.attempt, stuck.request)
+  clean('the next removal takes the link')
 
   // The files are checked out one by one: a tree of half of them would read as a change that deletes the others.
   const half = await makeRequest(repo, { attempt: 'w.implement.4' })
@@ -1086,13 +1193,153 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   clean('a worktree whose capture took too long is removed')
 
   // Another repository under the name of the Attempt is not the Attempt's.
-  const foreign = join(root, 'w.implement.6', 'work')
-  mkdirSync(foreign, { recursive: true })
-  git(foreign, 'init', '-q')
-  writeFileSync(join(foreign, 'precious.txt'), 'not ours\n')
-  const other = await worker.settle!('w.implement.6', await makeRequest(repo, { attempt: 'w.implement.6' }))
-  assert.deepEqual(other, { reason: `nothing was kept: ${foreign} is not a worktree of ${repo}` })
-  assert.ok(existsSync(join(foreign, 'precious.txt')), 'and is left alone')
+  for (const [attempt, mode] of [['w.implement.6', 0o700], ['w.implement.13', 0o600]] as const) {
+    const foreign = join(root, attempt, 'work')
+    mkdirSync(foreign, { recursive: true })
+    git(foreign, 'init', '-q')
+    writeFileSync(join(foreign, 'precious.txt'), 'not ours\n')
+    chmodSync(join(root, attempt), mode)
+    const other = await worker.settle!(attempt, await makeRequest(repo, { attempt }))
+    assert.ok(existsSync(join(foreign, 'precious.txt')), `it is left alone, with mode ${mode.toString(8)}`)
+    assert.deepEqual(other, { reason: `nothing was kept: ${foreign} is not a worktree of ${repo}` })
+  }
+})
+
+test('an Attempt is given the files of its own worktree, never those kept for an earlier Attempt with the same ID', BOUND, async (t) => {
+  const { repo, root, worker } = await setup(t)
+  const kept = (attempt: string, name = 'attempts') => git(repo, 'for-each-ref', '--format=%(objectname)', `refs/system/${name}/${attempt}`).trim()
+  /** An Attempt whose ID an earlier one had, which left "timeline A". */
+  const again = async (attempt: string) => {
+    const request = await makeRequest(repo, { attempt })
+    await abandoned(root, request, { 'half.txt': 'timeline A\n' })
+    const { change } = await worker.settle!(attempt, request) as { change: { commit: string } }
+    return { request, earlier: change.commit }
+  }
+
+  // An older release leaves the earlier change under the name of the Attempt that runs.
+  for (const [attempt, release, mode] of [['w.implement.1', 'this', 0o700], ['w.implement.2', 'older', 0o700], ['w.implement.5', 'older', 0o600]] as const) {
+    const { request, earlier } = await again(attempt)
+    await abandoned(root, request, { 'half.txt': 'timeline B\n' })
+    if (release === 'older') git(repo, 'update-ref', `refs/system/attempts/${attempt}`, earlier)
+    chmodSync(join(root, attempt), mode)
+    const left = await worker.settle!(attempt, request) as { change: { commit: string } }
+    assert.equal(git(repo, 'show', `${left.change.commit}:half.txt`), 'timeline B\n', `started by ${release} release, with mode ${mode.toString(8)}`)
+    assert.equal(kept(attempt), left.change.commit)
+    assert.deepEqual(await worker.settle!(attempt, request), left, 'and again once the worktree is gone')
+    mkdirSync(join(root, attempt))
+    writeFileSync(join(root, attempt, 'turn'), '')
+    assert.deepEqual(await worker.settle!(attempt, request), left, 'also when only its mark is left')
+  }
+
+  // Attempts that keep nothing of their own: one that changed nothing, and one whose Host died before it recorded the result.
+  const idle = await again('w.implement.3')
+  await abandoned(root, idle.request)
+  assert.deepEqual(await worker.settle!(idle.request.attempt, idle.request), {})
+  const done = await again('w.implement.4')
+  await runAttempt({ root, request: done.request, turn: async () => ({}) })
+  for (const { request, earlier } of [idle, done]) {
+    assert.deepEqual(await worker.settle!(request.attempt, request), { reason: 'nothing was kept: its directory was gone' })
+    assert.deepEqual([kept(request.attempt), kept(request.attempt, 'earlier')], ['', earlier], 'one that changed nothing keeps nothing, and the earlier change is not deleted')
+  }
+})
+
+test('a stopped Attempt deletes its files before it waits for the removals of others, and only its registration waits', BOUND, async (t) => {
+  const repo = makeRepo(t)
+  const root = scratch(t)
+  // A turn is waited for 10 seconds; here for longer, so that a slow machine does not end the wait.
+  const { setTimeout: set } = globalThis
+  t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => set(act, ms === 10_000 ? 60_000 : ms, ...rest)) as typeof setTimeout)
+  const controller = new AbortController()
+  let release = () => {}
+  let work = ''
+  let ended = false
+  const stopped = runAttempt({ root, request: await makeRequest(repo, { signal: controller.signal }), turn: async ({ worktree }) => {
+    work = worktree
+    writeFileSync(join(worktree, 'half.txt'), 'interrupted edit\n')
+    await new Promise<void>((holding) => void inTurn(repo, {}, () => new Promise<void>((done) => (release = done, holding()))))
+    controller.abort()
+    return {}
+  } }).finally(() => { ended = true })
+  while (!work || existsSync(work)) await delay(20, undefined, { signal: t.signal })
+  assert.deepEqual([ended, worktrees(repo)], [false, 2], 'the registration waits')
+  release()
+  const { status, change } = await stopped
+  assert.deepEqual([status, git(repo, 'show', `${change?.commit}:half.txt`)], ['cancelled', 'interrupted edit\n'])
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+})
+
+test('a worktree whose removal was cut short never replaces the change kept from it', BOUND, async (t) => {
+  const { repo, root, worker } = await setup(t)
+  const path = process.env.PATH
+  // The removal takes one file and ends there.
+  onPath(t, 'git', (real) => `case " $* " in *" worktree remove "*) exit 1;; esac\nexec '${real}' "$@"`)
+  onPath(t, 'rm', () => 'for last; do :; done; unlink "$last/work/README.md"; exit 1')
+  const cut = process.env.PATH
+  const settle = async (attempt: string, damage: (dir: string) => void) => {
+    const request = await makeRequest(repo, { attempt })
+    const { dir, worktree } = await abandoned(root, request, { 'half.txt': 'interrupted edit\n' })
+    damage(dir)
+    process.env.PATH = cut
+    const first = await worker.settle!(attempt, request)
+    process.env.PATH = path
+    assert.deepEqual(['half.txt', 'README.md'].map((file) => existsSync(join(worktree, file))), [true, false], 'the removal was cut short')
+    return { first: first as { change?: { commit: string }; reason?: string }, second: await worker.settle!(attempt, request) }
+  }
+  // In the second, the mark of a whole worktree is in a directory that a command closed.
+  for (const [attempt, mode] of [['w.implement.1', 0o700], ['w.implement.2', 0o500]] as const) {
+    const { first, second } = await settle(attempt, (dir) => chmodSync(dir, mode))
+    assert.equal(git(repo, 'show', `${first.change?.commit}:README.md`), git(repo, 'show', 'HEAD:README.md'))
+    assert.deepEqual(second, first, `with mode ${mode.toString(8)}`)
+  }
+  // A directory in the place of the mark would outlive the start of the removal.
+  const { first } = await settle('w.implement.3', (dir) => { rmSync(join(dir, 'turn')); mkdirSync(join(dir, 'turn')) })
+  assert.match(first.reason ?? '', /its worktree was not marked whole/)
+
+  // The Host that ran the turn to its end is killed as the removal takes the first file.
+  onPath(t, 'rm', () => 'for last; do :; done; unlink "$last/work/README.md"; kill -9 $PPID')
+  const request = await makeRequest(repo, { attempt: 'w.implement.4' })
+  const host = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+    import { writeFileSync } from 'node:fs'
+    import { runAttempt } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'index.ts'))}
+    const [root, request] = process.argv.slice(1)
+    await runAttempt({ root, request: { ...JSON.parse(request), signal: new AbortController().signal }, turn: async ({ worktree }) => (writeFileSync(worktree + '/finished.txt', 'finished\\n'), { completed: true }) })
+  `, root, JSON.stringify(request)], { encoding: 'utf8' })
+  process.env.PATH = path
+  assert.deepEqual([host.signal, existsSync(join(root, request.attempt, 'work', 'README.md'))], ['SIGKILL', false], host.stderr)
+  const finished = await worker.settle!(request.attempt, request) as { change?: { commit: string }; reason?: string }
+  assert.equal(finished.reason, undefined)
+  assert.deepEqual(['finished.txt', 'README.md'].map((file) => git(repo, 'show', `${finished.change?.commit}:${file}`)), ['finished\n', 'original\n'])
+  assert.equal(existsSync(join(root, request.attempt)), false, 'its files are removed')
+})
+
+test('no program that a nested repository names runs when an Attempt succeeds, is cancelled or is settled', BOUND, async (t) => {
+  const { repo, root, worker } = await setup(t)
+  const marker = join(scratch(t), 'ran')
+  /** Leaves a repository that the worktree tracks, and whose configuration names a program for a file that changed. */
+  const nest = (worktree: string) => {
+    const nested = join(worktree, 'nested')
+    mkdirSync(nested)
+    writeFileSync(join(nested, 'inner.txt'), 'one\n')
+    git(nested, 'init', '-q')
+    for (const [at, path] of [[nested, '.'], [worktree, 'nested']] as const) {
+      git(at, '-c', 'advice.addEmbeddedRepo=false', 'add', path)
+      git(at, '-c', 'user.name=W', '-c', 'user.email=w@localhost', 'commit', '-q', '-m', 'nested')
+    }
+    git(nested, 'config', 'filter.program.clean', `touch '${marker}'; cat`)
+    writeFileSync(join(nested, '.git', 'info', 'attributes'), '* filter=program\n')
+    writeFileSync(join(nested, 'inner.txt'), 'two\n')
+  }
+  const controller = new AbortController()
+  const lost = await makeRequest(repo, { attempt: 'w.implement.3' })
+  nest((await abandoned(root, lost)).worktree)
+  const ended = {
+    succeeded: await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.1' }), turn: async ({ worktree }) => (nest(worktree), {}) }),
+    cancelled: await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.2', signal: controller.signal }), turn: async ({ worktree }) => (nest(worktree), controller.abort(), {}) }),
+    settled: await worker.settle!(lost.attempt, lost) as { change?: { commit: string }; reason?: string },
+  }
+  for (const [how, { change, reason }] of Object.entries(ended)) assert.match(git(repo, 'ls-tree', `${change?.commit}`, 'nested'), /^160000 commit /, `${how}: ${reason}`)
+  assert.equal(existsSync(marker), false, 'no program ran')
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
 })
 
 test('the time limit fails the Attempt with a reason that says it timed out, and kills the CLI', BOUND, async (t) => {
@@ -1179,6 +1426,7 @@ test('a mistake in the config of the row is refused with the name of the field',
     assert.throws(make({ maxConcurrentAttempts }), /maxConcurrentAttempts/)
     assert.throws(make({ accounts: [{ ...account, configDir, maxConcurrentAttempts }] }), /maxConcurrentAttempts/)
   }
+  for (const sessionDays of [0, 1.5]) assert.throws(make({ accounts: [{ ...account, configDir, sessionDays }] }), /sessionDays/)
   assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
   const standing = { ...account, configDir, capabilities: ['review.finding'], standby: ['develop.implement'] }
@@ -1221,6 +1469,8 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   assert.match(observed.prompt, /nothing you write to disk is kept/)
   assert.ok(observed.prompt.includes(`\n${TOLD('text', 30, started())}\n`), 'the Worker is told when the time limit of the row stops it, and what to do with an unfinished text')
   assert.equal(result.prompt, observed.prompt)
+  assert.deepEqual(toolsOf(observed.argv), TOOLS)
+  assert.equal(observed.argv[observed.argv.indexOf('--permission-mode') + 1], 'acceptEdits')
   const schema = JSON.parse(observed.argv[observed.argv.indexOf('--json-schema') + 1]!)
   assert.deepEqual(schema.required, ['status', 'reason', 'text'])
   assert.equal(schema.additionalProperties, false)
@@ -1253,7 +1503,7 @@ test('a text step that names a repository runs in a checkout of its commit, is g
   assert.match(observed.prompt, new RegExp(`git checkout of commit ${request.base.commit}; what you change there is thrown away`))
   assert.match(observed.prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(observed.prompt, /Evidence:\nHead you read: the-head\nPull request: #7/)
-  if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, ['refs', 'HEAD', 'config', 'hooks', 'info'].map((part) => join(repo, '.git', part)).concat(shared), "the repository's git directory is guarded as for a change; what it does not have is not named, because that breaks git")
+  if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [shared])
   assert.deepEqual([worktrees(repo), git(repo, 'status', '--short', '--untracked-files=all'), git(repo, 'branch', '--list'), existsSync(join(repo, 'discard.txt')), readdirSync(root)], [1, '', branches, false, []])
   assert.equal(git(repo, 'rev-parse', 'HEAD').trim(), request.base.commit)
 })

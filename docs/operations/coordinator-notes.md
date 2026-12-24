@@ -14,6 +14,11 @@ moves: a session ends without warning when its quota runs out, and what it had n
 written is lost. They are current when a new session could continue from them
 alone.
 
+Once you have read them, check what they say is in flight against
+[`status`](../../packages/api/README.md#the-status), one call that gives the
+running Works, the last ended ones and the open pull requests. A question about how
+System is doing has [its own order](#answer-how-system-is-doing).
+
 ## The notes
 
 | File | Holds | Write it |
@@ -44,7 +49,19 @@ heading as it is in the [template](#templates), also when nothing is asked, and 
 what matters most first. Without it `status` says that the notes do not tell.
 
 Whoever asks the operator writes the line under that heading, in the turn of the
-question. Whoever receives the answer records it
+question, as one item of a list:
+
+```markdown
+- 2026-12-24 07:30 UTC: <question?> Recommend: <answer>.
+```
+
+The time is when it was asked, in UTC. The question ends with `?` and is worded so
+that the operator can answer it without the notes; `Recommend:` and the answer may
+be left out. Further detail goes below, after an empty line and indented. The
+[dashboard](../../packages/ui/README.md#what-it-shows) shows such an item as a
+question, and an item in another form by its first sentence.
+
+Whoever receives the answer records it
 [where it belongs](work-and-clients.md#record-an-operators-answer) and removes the
 line, in the same turn; an answer that belongs in `HANDOFF.md` goes under
 `## Answered`. When the last line goes, write "- Nothing." there.
@@ -66,10 +83,53 @@ The rules for all the notes:
   [repository of the Host home](setup.md#keep-the-host-home-under-version-control),
   where one is kept. Name a credential; never paste it.
 
+## Answer how System is doing
+
+As in "How is System doing?", "System đang thế nào?" or "Có gì cần mình không?". In this order:
+
+1. Call `status` (`system status`). A Host without it: `host_status`, `work_list`, `worker_list` and the open
+   pull requests.
+2. Then, of the project's notes, read the first page of `HANDOFF.md`, its `## Asked of the operator` and the list
+   of work (`TODO.yml`, else `TODO.md`), not the whole of a long file.
+3. Open a single Work only when the answer needs it.
+
+Answer in the operator's language and time zone, in at most about 120 words unless they ask for more: what waits
+for them, whether the Host is well, what runs, what failed and why, what comes next. Name what you could not read,
+such as why CI failed where `gh` is denied: `status` says only whether the checks passed.
+
+A failure group whose `lastAt` is before `host.servingSince` last happened before the Host started: tell it as
+that, not as a present fault, and not as repaired, which `status` cannot know.
+
+The live state wins over a note; when the answer rests on a note, tell its age. Correct a line you have just shown
+to be wrong when you own it or it is on the first page. Otherwise reading for an answer submits, changes and merges
+nothing. Who writes and removes a line under `## Asked of the operator` is in
+[The notes](#the-notes); keep that heading, also when nothing is asked.
+
+In `status`, `not-published` is a Work that succeeded without its pull request or comment being posted (`reason`
+says why); `unknown` means System cannot tell, not that nothing is open or waits; and `signedOutSince` stays after a
+new sign-in until an Attempt or quota probe succeeds. `omitted` above 0 means something was cut. Where the answer
+needs the rest, it is in `work_list` and `work_show`, `worker_list` (Accounts), `host_status` (the Host and
+Schedules), the git host (pull requests), `TODO.yml`, or, for `operator.asked`, the `HANDOFF.md` of a Project whose
+text was cut or that is left out: each has its directory in `projects/` of the Host home.
+
+`todo` is the board, from each `TODO.yml`: what is `waiting` or `in progress`, then `to do` or `unknown`, then the
+last 5 `done`; `omittedNotDone` above 0 means the open list is not whole:
+[`todo_list`](../../packages/api/README.md#the-whole-work-list) gives the whole list of a Project, with the Works and pull
+requests of each item. **Never write a state:** it follows from an
+item's Works and pull requests. Keep the list as the work moves; while answering, correct only a line shown to be
+wrong. Give `waiting`, `doing` or `done` only for what the Host cannot see, and add what `todo.unlisted` names to the
+`works` or `pulls` of an item, or to a new one. Change it with [`todo_add` and `todo_change`](#change-the-list), not by
+hand (an empty value removes a field, `before` or `after` moves, `remove` deletes; `works` and `pulls` are given
+whole), then commit `TODO.yml` where the Host home is in git.
+
+What the answer holds is in [The status](../../packages/api/README.md#the-status), and what a call takes in
+[The operations of the work list](../../packages/api/README.md#the-operations-of-the-work-list).
+
 ## The list of the work
 
 `TODO.yml` says what the work is, and [`status`](../../packages/api/README.md#the-status)
-says how each item stands: its state follows from its Works and pull requests, so
+and [`todo.list`](../../packages/api/README.md#the-whole-work-list), which gives the whole
+list of a Project with what is behind each item, say how each item stands: its state follows from its Works and pull requests, so
 nobody writes one. The Host reads the file at each call, keeps no copy, and writes
 it only when a Coordinator [asks for a change](#change-the-list).
 
@@ -102,8 +162,8 @@ same change.
 | State | When |
 | --- | --- |
 | done | None of its Works runs and none of its pull requests is open, and `done` is set. Or, without `more`, none of its Works runs, it has pull requests, all are merged, and its last Work did not fail or stay unpublished after the last merge. |
-| waiting | `waiting` is set. |
-| in progress | One of its Works runs, one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
+| waiting | `waiting` is set and none of its Works runs. An open pull request does not end it, since it may wait for the operator. |
+| in progress | One of its Works runs, also when `waiting` is set: `because` then ends with what the list says it waits for, and the parts before it are cut to [keep room for it](../../packages/api/README.md#the-status). Or one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
 | to do | Everything else. |
 
 `status` names the last Work when it failed or its result was not published, except
@@ -209,7 +269,7 @@ Repository: <its `origin` URL without any login, else the first path of `git wor
 - <branch or pull request at its head commit, or Work ID>: <what it waits for>
 
 ## Asked of the operator
-- <date, time, zone>: <the question>
+- <YYYY-MM-DD HH:MM> UTC: <question?> Recommend: <answer>.
 
 ## Answered
 - <date, time, zone>: <the question> - <their words>

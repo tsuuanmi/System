@@ -19,7 +19,7 @@ const MODES = {
 } as const
 export interface Session { bl: string; signature: string; prefix: string; locale: string; agent: boolean }
 
-export function endpoints(prefix = DEFAULT_PREFIX) {
+export function endpoints(prefix: string) {
   // AGX normalizes a path prefix, never a second origin.
   const path = `/${prefix.trim().replace(/^\/+|\/+$/g, '')}`
   return {
@@ -230,9 +230,8 @@ export function unavailableForCode(code: string): 'signed-out' | 'quota' | undef
 /** Whether an error code names the request itself as wrong. */
 export const isWrongRequest = (code: string): boolean => ['3', '400', 'INVALID_ARGUMENT', 'BAD_USER_INPUT', 'GRAPHQL_VALIDATION_FAILED'].includes(code)
 
-/** AGX src/agx_cli.py lines 5366–5390: only an explicit pre-acceptance XSRF rejection is safe to retry. */
-export function isXsrf400(status: number, body: string): boolean {
-  if (status !== 400) return false
+/** For the body of an HTTP 400. AGX src/agx_cli.py lines 5366–5390: only an explicit pre-acceptance XSRF rejection is safe to retry. */
+export function isXsrf400(body: string): boolean {
   if (/XsrfException|XSRF token/i.test(body)) return true
   const cleaned = body.trimStart().startsWith(")]}'") ? body.slice(body.indexOf('\n') + 1) : body
   try {

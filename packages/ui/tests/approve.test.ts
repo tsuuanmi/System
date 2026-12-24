@@ -45,6 +45,8 @@ interface State {
   onMerge?: Partial<State['pull']>
   /** `gh pr merge` succeeds and merges nothing, as into a merge queue. */
   queued?: boolean
+  /** How many reads of the merged pull request fail before one answers. */
+  unread?: number
 }
 
 interface Run { status: number | null; reply: Record<string, any>; out: string; err: string }
@@ -76,8 +78,11 @@ function site(t: TestContext, change: (state: State) => void = () => {}) {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  const start = (input: string | object, { args = [], limit, more = {} }: { args?: string[]; limit?: number; more?: Record<string, string> } = {}) => {
-    const child = spawn(process.execPath, [ENTRY, '--gate', GATE, ...(limit ? ['--limit', String(limit)] : []), checkout, ...args], { env: { ...env, ...more }, timeout: LIMIT })
+  const start = (input: string | object, { args = [], limit, more = {}, files }: { args?: string[]; limit?: number; more?: Record<string, string>; files?: number } = {}) => {
+    const command = [process.execPath, ENTRY, '--gate', GATE, ...(limit ? ['--limit', String(limit)] : []), checkout, ...args]
+    // `files` is the most file descriptors the command may have.
+    const [program = '', ...rest] = files ? ['/bin/sh', '-c', `ulimit -n ${files} && exec "$0" "$@"`, ...command] : command
+    const child = spawn(program, rest, { env: { ...env, ...more }, timeout: LIMIT })
     let out = ''
     let err = ''
     child.stdout.on('data', chunk => { out += chunk })
@@ -103,6 +108,8 @@ function site(t: TestContext, change: (state: State) => void = () => {}) {
     set: (change: (state: State) => void) => updateState(file, change),
     /** The calls that change something on GitHub, by their verb. */
     writes: () => calls().flatMap(args => args[0] === 'pr' && ['ready', 'merge', 'comment'].includes(args[1]!) ? [args[1]!] : []),
+    /** When each read of the merged pull request failed. */
+    unread: () => lines(`${file}.unread`).map(Number),
     gates: () => lines(`${file}.gate`).map(line => JSON.parse(line) as { args: string[]; cwd: string }),
     pids: () => lines(`${file}.pids`).map(Number),
   }
@@ -414,15 +421,31 @@ describe('merge', LINUX, () => {
     const here = site(t, state => { state.lost = 'merge'; state.fail = 'view-after-merge' })
     const got = await here.run()
     assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, 'unknown'], got.out)
-    assert.match(got.reply.reason, /could not reach github.com/)
+    assert.match(got.reply.reason, /the answer was lost.*cannot be read.*no comment records the approval: .*could not reach github\.com.*; look at https:\/\/github\.com\/example\/system\/pull\/7$/)
     assert.deepEqual(here.writes(), ['ready', 'merge'])
   })
 
-  test('a merge that `gh` confirmed is told as merged also when it cannot be read back', async t => {
+  test('a merge that `gh` confirmed and that cannot be read back is unknown after three reads, and not commented', async t => {
     const here = site(t, state => { state.fail = 'view-after-merge' })
     const got = await here.run()
-    assert.deepEqual([got.status, got.reply.merged, got.reply.commented], [0, true, true], got.out)
+    assert.deepEqual([got.status, got.reply.ok, got.reply.merged, got.reply.url, got.reply.commented], [1, false, 'unknown', URL, undefined], got.out)
+    assert.match(got.reply.reason, /the merge was sent and could not be read back.*no comment records the approval: .*could not reach github\.com.*; look at https:\/\/github\.com\/example\/system\/pull\/7$/)
+    assert.deepEqual(here.writes(), ['ready', 'merge'])
+    const [first = 0, second = 0, third = 0, ...more] = here.unread()
+    assert.deepEqual(more, [])
+    // A pause between two reads, so that a fault of a moment is over.
+    assert.ok(second - first >= 900 && third - second >= 900, `${[first, second, third]}`)
   })
+
+  for (const [call, lost] of [['that `gh` confirmed', undefined], ['whose reply is lost', 'merge']] as const) {
+    test(`one failed read after a merge ${call}, followed by a good one, gives the answer of the good one`, async t => {
+      const here = site(t, state => { state.unread = 1; if (lost) state.lost = lost })
+      const got = await here.run()
+      assert.deepEqual([got.status, got.reply], [0, { ok: true, number: 7, head: HEAD, url: URL, merged: true, commented: true }], got.out)
+      assert.equal(here.unread().length, 1)
+      assert.deepEqual(here.writes(), ['ready', 'merge', 'comment'])
+    })
+  }
 
   test('a merge that `gh` confirmed and GitHub does not show is not told as merged, and not commented', async t => {
     const here = site(t, state => { state.queued = true })
@@ -445,6 +468,64 @@ describe('merge', LINUX, () => {
     assert.deepEqual([got.status, got.reply.ok, got.reply.merged, got.reply.commented], [0, true, true, false], got.out)
     assert.match(got.reply.reason, /merged, but the comment that records the approval failed: .*could not comment/)
     assert.deepEqual(here.writes(), ['ready', 'merge', 'comment'])
+  })
+})
+
+/**
+ * Run the command with no file descriptor to spare at the moment it starts the program whose arguments hold `program`: a
+ * preload takes them all for that one start. With `missing`, that program is not there instead.
+ */
+function starved(here: Site, program: string, missing = false): Promise<Run> {
+  const preload = join(here.dir, 'starves.mjs')
+  writeFileSync(preload, `import { ChildProcess } from 'node:child_process'
+import { closeSync, openSync } from 'node:fs'
+const spawn = ChildProcess.prototype.spawn
+ChildProcess.prototype.spawn = function (options) {
+  if (!options.args.join(' ').includes(${JSON.stringify(program)})) return spawn.call(this, options)
+  // A program that is not there: the child has its pipes, and says so later.
+  if (${missing}) return spawn.call(this, { ...options, file: '/nonexistent' })
+  const held = []
+  try {
+    for (;;) held.push(openSync('/dev/null'))
+  } catch {}
+  try {
+    return spawn.call(this, options)
+  } finally {
+    held.forEach(file => closeSync(file))
+  }
+}
+`)
+  return here.start(MERGE, { files: 256, more: { NODE_OPTIONS: `--import=${preload}` } }).done
+}
+
+describe('a program that cannot be started for want of file descriptors', LINUX, () => {
+  const none = () => {}
+  const merged = (state: State) => { state.onChecks = { state: 'MERGED' } }
+  const cases: [string, string, (state: State) => void, number, boolean | 'unknown', RegExp, string[]][] = [
+    ['git config', 'config --get', none, 1, 'unknown', /^git config could not start: spawn git EMFILE$/, []],
+    ['gh pr view', 'pr view', none, 1, 'unknown', /^gh pr view could not start: .*EMFILE; and whether it was merged cannot be read/, []],
+    ['the gate', 'approve-gate.ts', none, 1, false, /^the gate could not start: .*EMFILE$/, []],
+    ['the read of `check`', 'check-runs', none, 1, false, /^the read of `check` on dev could not start: .*EMFILE$/, []],
+    ['gh pr ready', 'pr ready', none, 1, false, /^gh pr ready could not start: spawn gh EMFILE$/, []],
+    ['gh pr ready, merged by someone else', 'pr ready', merged, 0, true, /merged already; nothing was sent/, []],
+    ['gh pr merge', 'pr merge', none, 1, false, /^gh pr merge could not start: spawn gh EMFILE$/, ['ready']],
+    ['gh pr comment', 'pr comment', none, 0, true, /^merged, but the comment .* failed: gh pr comment could not start: .*EMFILE$/, ['ready', 'merge']],
+  ]
+  for (const [name, program, change, status, state, reason, writes] of cases) {
+    test(`${name} is told as not started`, async t => {
+      const here = site(t, change)
+      const got = await starved(here, program)
+      assert.deepEqual([got.status, got.reply.merged], [status, state], got.out + got.err)
+      assert.match(got.reply.reason, reason)
+      assert.deepEqual(here.writes(), writes)
+    })
+  }
+
+  test('a merge call whose program is not there was not sent either', async t => {
+    const here = site(t)
+    const got = await starved(here, 'pr merge', true)
+    assert.deepEqual([got.status, got.reply.merged], [1, false], got.out + got.err)
+    assert.match(got.reply.reason, /^gh pr merge could not start: .*ENOENT$/)
   })
 })
 

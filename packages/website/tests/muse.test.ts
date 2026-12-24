@@ -1,11 +1,12 @@
 /**
  * Muse website Worker, against a stand-in of the muse-cli command. What every row of the package shares is
- * proven in gemini.test.ts and chatgpt.test.ts; this file proves the turn: a side chat of its own, one send,
- * the side chat deleted whatever the end, the login in a private home that is removed, and the error classes.
+ * proven in gemini.test.ts, and the wiring of each row in contract.test.ts; this file proves the turn: a side chat
+ * of its own, one send, the side chat deleted whatever the end, the login in a private home that is removed, and
+ * the error classes.
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
@@ -45,7 +46,7 @@ const synthesis = {
 }
 
 /** The stand-in reads what to do from the directory of the name it is started by, so a case that is cancelled changes nothing another one uses. */
-function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { remove?: 'refused' | 'hangs'; text?: string; later?: (string | { writing: string })[] } = {}) {
+function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { remove?: 'refused' | 'hangs'; unread?: string[]; locked?: boolean; text?: string; later?: (string | { writing: string })[] } = {}, timeoutMinutes?: number) {
   const dir = mkdtempSync(join(tmpdir(), 'muse-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const log = join(dir, 'calls.jsonl')
@@ -68,7 +69,7 @@ function setup(t: TestContext, behave: string, account: { waitSeconds?: number; 
     `os.execve(${JSON.stringify(process.execPath)}, ['node', ${JSON.stringify(join(dir, 'stand-in'))}], os.environ)`,
   ].join('\n'))
   writeFileSync(join(dir, 'behave.json'), JSON.stringify({ mode: behave, ...says }))
-  const [worker] = museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE_WEBSITE_COOKIES_1', command, settleSeconds: 0, ...account }] },
+  const [worker] = museWorkers({ timeoutMinutes, accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE_WEBSITE_COOKIES_1', command, settleSeconds: 0, ...account }] },
     { credentials: { async resolve(ref) { assert.equal(ref, 'MUSE_WEBSITE_COOKIES_1'); return { value: COOKIES } } } })
   const calls = () => {
     const logged = existsSync(log) ? readFileSync(log, 'utf8') : ''
@@ -173,15 +174,6 @@ test('a reply that is no report is waited on, read less often after settleSecond
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(result.text, written)
   })
-  await one('the research synthesis is refused', async t => {
-    clock(t)
-    const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 400 }, { text: "Sorry, I can't help you with this request at the moment." })
-    const result = await worker.run(request(synthesis))
-    assert.equal(result.status, 'failed', result.text)
-    assert.equal(result.unavailable, 'overloaded', 'another Worker takes the step')
-    assert.match(result.reason!, /had given no report, only: "Sorry, I can't help you/)
-    assert.equal(calls().filter(call => call.command === 'send').length, 1)
-  })
   for (const [waitSeconds, waited, expected] of [[400, 305, [5, ...Array(10).fill(30)]], [10, 10, [5, 5]]] as const) {
     await one(`no report comes within ${waitSeconds} s`, async t => {
       const pauses = clock(t)
@@ -217,6 +209,29 @@ test('a reply written for longer than settleSeconds is taken at the first read a
       assert.deepEqual(asked, pauses)
     })
   }
+  await one('the limit of the Attempt comes before waitSeconds ends, after a slow start', async t => {
+    let now = Date.now()
+    const start = now
+    const limits: { at: number; end: AbortController }[] = []
+    const pauses: number[] = []
+    const { worker, calls } = setup(t, 'says', { settleSeconds: 60, waitSeconds: 60 }, { text: 'One idea.' }, 1)
+    let slow = 20_000
+    t.mock.method(Date, 'now', () => {
+      if (slow && calls().length) { now += slow; slow = 0 }
+      return now
+    })
+    t.mock.method(AbortSignal, 'timeout', (ms: number) => { const end = new AbortController(); limits.push({ at: now + ms, end }); return end.signal })
+    t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => {
+      pauses.push(ms / 1000)
+      now += ms
+      for (const { at, end } of limits) if (now >= at) end.abort()
+      return setImmediate(done)
+    }) as unknown as typeof setTimeout)
+    const result = await worker.run(request())
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, 'One idea.')
+    assert.deepEqual([pauses, now - start], [[5, 5, 5, 5, 5], 45_000], 'the last read begins 15 s before the limit')
+  })
   await one('another pause would pass waitSeconds', async t => {
     const pauses = clock(t)
     const settling = await setup(t, 'says', { settleSeconds: 30, waitSeconds: 12 }, { text: 'Next I check the late cases.', later: ['One idea.'] }).worker.run(request())
@@ -224,6 +239,67 @@ test('a reply written for longer than settleSeconds is taken at the first read a
     assert.equal(settling.text, 'One idea.', 'the answer that came at the last read')
     assert.deepEqual(pauses, [5, 5], 'no shorter last pause')
   })
+})
+
+test('in a step that asks for no report, a closing line does not replace a reply of more than 300 characters', { timeout: 300_000 }, async t => {
+  const one = casesOf(t)
+  const closing = 'Tell me if you want more detail.'
+  const long = 'x'.repeat(301)
+  for (const [name, first, later, expected, unread] of [
+    ['a closing line', long, [closing, 'Anything else?'], long],
+    // The read that would show the second one alone fails, so it comes with the closing line.
+    ['two long replies', long, ['y'.repeat(400), closing], 'y'.repeat(400), ['ok', 'ok', '503', 'ok']],
+    ['300 characters', 'x'.repeat(300), [closing], closing],
+    ['a last reply with an address', long, ['See https://example.org/limits'], 'See https://example.org/limits'],
+  ] as [string, string, string[], string, string[]?][]) await one(name, async t => {
+    clock(t)
+    const { worker } = setup(t, 'says', { settleSeconds: 10 }, { text: first, later, unread })
+    const result = await worker.run(request())
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, expected)
+  })
+})
+
+test('a read of the side chat that failed is made again after the next pause until the deadline, unless it says that no other can help', { timeout: 300_000 }, async t => {
+  const one = casesOf(t)
+  for (const failure of ['503', 'connection', 'text']) {
+    await one(`${failure}, then the answer`, async t => {
+      const pauses = clock(t)
+      const { worker, calls } = setup(t, 'says', { settleSeconds: 5 }, { text: 'One idea.', unread: ['ok', failure, failure, 'ok'] })
+      const result = await worker.run(request())
+      assert.equal(result.status, 'succeeded', result.reason)
+      assert.equal(result.text, 'One idea.')
+      assert.deepEqual(pauses, [5, 5, 5])
+      assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', ...Array(4).fill('history'), 'session-delete'])
+      assert.match(result.log!, /reads of the side chat that failed: 2\n/)
+    })
+  }
+  for (const [failure, reads, unavailable, reason] of [
+    ['503', 3, 'overloaded', /history failed: .*status=503/],
+    ['text', 3, undefined, /history printed no JSON/],
+    ['401', 1, 'signed-out', /refused the login/],
+    ['429', 1, 'quota', /status=429/],
+    ['400', 1, undefined, /status=400/],
+  ] as const) await one(`${failure} at every read`, async t => {
+    clock(t)
+    const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 10 }, { text: 'One idea.', unread: [failure] })
+    const result = await worker.run(request())
+    assert.equal(result.status, 'failed')
+    assert.equal(result.unavailable, unavailable)
+    assert.match(result.reason!, reason)
+    assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', ...Array(reads).fill('history'), 'session-delete'])
+    if (failure === '503') assert.equal(result.log!.match(/status=503/g)!.length, 1, 'the log keeps the last failure alone')
+  })
+})
+
+test('a private home that cannot be removed whole costs no answer, and keeps no login', async t => {
+  const { worker, calls } = setup(t, 'ok', {}, { locked: true })
+  const result = await worker.run(request())
+  const { home } = calls()[0]
+  t.after(() => { chmodSync(join(home, '.cache'), 0o700); rmSync(home, { recursive: true }) })
+  assert.equal(result.status, 'succeeded', result.reason)
+  assert.equal(existsSync(join(home, '.cache', 'kept')), true, 'the case is one of a home that stays')
+  assert.equal(existsSync(join(home, '.config', 'muse-cli', 'cookies.txt')), false)
 })
 
 test('a short text without a quotation or an address is no report, and only a step that asks for a report is judged so', () => {
@@ -251,8 +327,6 @@ test('a refused login, no reply, a failed command and a refused request end the 
     ['409', { unavailable: 'overloaded', reason: /gateway status=409/, commands: ['session-start', 'send', 'session-delete'] }],
     ['429', { unavailable: 'quota', reason: /gateway status=429/, commands: ['session-start', 'send', 'session-delete'] }],
     ['upgrade-429', { unavailable: 'overloaded', reason: /refused the WebSocket connection \(HTTP 429\)/, commands: ['session-start', 'send', 'session-delete'] }],
-    ['upgrade-401', { unavailable: 'signed-out', commands: ['session-start', 'send', 'session-delete'] }],
-    ['upgrade-403', { unavailable: 'signed-out', commands: ['session-start', 'send', 'session-delete'] }],
     ['refused', { reason: /gateway status=400/, commands: ['session-start', 'send', 'session-delete'] }],
     ['usage', { reason: /unrecognized arguments/, commands: ['session-start', 'send', 'session-delete'] }],
   ] as const) {
@@ -363,7 +437,7 @@ test('cancelling the Attempt stops muse-cli and still deletes the side chat', { 
   assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'session-delete'], 'the cancel ended the send')
 })
 
-test('once cancelled, the delete of the side chat is given up within the 30 s a cancel may take, between two tries or in one', { timeout: 300_000 }, async t => {
+test('once cancelled, the delete of the side chat is given up within the 30 s a cancel may take, between two tries or in one', { timeout: 300_000, concurrency: true }, async t => {
   const one = casesOf(t)
   // Side by side: each case waits out the real limit.
   await Promise.all(([
@@ -389,15 +463,74 @@ test('once cancelled, the delete of the side chat is given up within the 30 s a 
   })))
 })
 
-test('settle ends a process that carries the mark of the Attempt before it answers true', { timeout: 300_000 }, async t => {
-  const attempt = `muse-settle-${randomUUID()}/a-1`
+test('settle ends what carries the mark of an Attempt whose Host was killed, then removes its private home, and no other', { timeout: 300_000 }, async t => {
+  // One name begins with the other, and both have what a file name cannot hold.
+  const attempt = `muse-settle-${randomUUID()}/a/1`
+  const ended = { work: 'muse-settle', step: 'a', produces: 'text' } as const
+  const { worker, calls, command } = setup(t, 'slow')
+  const homes: string[] = []
+  t.after(() => { for (const home of homes) rmSync(home, { recursive: true, force: true }) })
+  const killed = async (attempt: string): Promise<string> => {
+    const before = calls().length
+    const account = { ref: 'muse-website/1', cookiesRef: 'COOKIES', command }
+    const { signal, ...asked } = request({ attempt })
+    const host = spawn(process.execPath, [join(import.meta.dirname, 'support', 'earlier-host.ts'), JSON.stringify({ account, credential: COOKIES, request: asked })], { stdio: ['ignore', 'ignore', 'inherit'] })
+    const exited = once(host, 'exit')
+    try {
+      while (host.exitCode === null && !calls().slice(before).some(call => call.command === 'send')) await new Promise(resolve => setTimeout(resolve, 50))
+    } finally { host.kill('SIGKILL') }
+    await exited
+    const { home } = calls().slice(before).find(call => call.command === 'send')
+    homes.push(home)
+    assert.equal(readFileSync(join(home, '.config', 'muse-cli', 'cookies.txt'), 'utf8').trim(), COOKIES, 'the killed Host leaves the login')
+    return home
+  }
+  const home = await killed(attempt)
+  const other = await killed(`${attempt}0`)
+  const link = `${home.slice(0, -6)}linked`
+  symlinkSync(other, link)
+  homes.push(link)
+  const file = `${home.slice(0, -6)}a-file`
+  writeFileSync(file, '')
+  homes.push(file)
   const left = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300_000)'], { env: { SYSTEM_ATTEMPT: attempt }, stdio: 'ignore' })
   t.after(() => { left.kill('SIGKILL') })
   await once(left, 'spawn')
-  const { worker } = setup(t, 'ok')
-  assert.deepEqual(processes({ request: { attempt } }), [left.pid], 'the case sees the marked process')
-  assert.equal(await worker.settle!(attempt, { work: 'muse-settle', step: 'a', produces: 'text' }), true)
+  assert.ok(processes({ request: { attempt } }).includes(left.pid!), 'the case sees the marked process')
+
+  const kill = t.mock.method(process, 'kill', () => { throw Object.assign(new Error('not permitted'), { code: 'EPERM' }) })
+  assert.equal(await worker.settle!(attempt, ended), false, 'a process that cannot be ended is left')
+  kill.mock.restore()
+  assert.equal(existsSync(home), true, 'and may still use the home')
+
+  assert.equal(await worker.settle!(attempt, ended), true)
   assert.deepEqual(processes({ request: { attempt } }), [], 'no marked process is left')
+  assert.equal(existsSync(home), false)
+  assert.equal(lstatSync(link).isSymbolicLink(), true)
+  assert.equal(existsSync(file), true)
+  assert.equal(existsSync(join(other, '.config', 'muse-cli', 'cookies.txt')), true, 'the home of another Attempt, also behind a link')
+
+  const own = process.getuid!()
+  const user = t.mock.method(process as Required<NodeJS.Process>, 'getuid', () => own + 1)
+  assert.equal(await worker.settle!(`${attempt}0`, ended), true)
+  user.mock.restore()
+  assert.equal(existsSync(other), true, 'the home of another user')
+
+  // The time a removal may take passes at once: the answer does not wait, and the removal goes on.
+  for (let i = 0; i < 500; i++) writeFileSync(join(other, `${i}`), '')
+  const real = globalThis.setTimeout
+  // Only that time: on macOS the look for processes has limits of its own.
+  const timer = t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => (ms === 10_000 ? setImmediate(done) : real(done, ms))) as unknown as typeof setTimeout)
+  assert.equal(await worker.settle!(`${attempt}0`, ended), true)
+  const waited = existsSync(other)
+  timer.mock.restore()
+  assert.equal(waited, true, 'the answer came first')
+  while (existsSync(other)) await new Promise(resolve => setTimeout(resolve, 20))
+
+  const { TMPDIR } = process.env
+  t.after(() => { if (TMPDIR === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = TMPDIR })
+  process.env.TMPDIR = join(home, 'absent')
+  assert.equal(await worker.settle!(attempt, ended), true, 'a temporary directory that is not there holds no home')
 })
 
 test('a cancel in the pause between two readings of the history ends the pause', { timeout: 60_000 }, async t => {

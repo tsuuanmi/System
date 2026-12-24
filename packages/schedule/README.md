@@ -18,13 +18,20 @@ are 1 to 40 lowercase letters or digits with single hyphens; `round` is a positi
 whole number, and `reports` is the number of reports each Work of a `research` Schedule asks for, with the
 limits of [`work.submit`](../work/README.md#investigate-and-research). Project names and Workflows must fit the Host's admission.
 
-The Questions are the `.yml` Task files in
-`<Host home>/projects/<project>/schedules/<name>/`. At each Firing they are listed
-in filename order: ask the first name after the last admitted Question, wrapping
-after the last. Files are read afresh, so changing or adding one needs no restart.
-The Task must be a YAML map. A Schedule's `round` is written into its Task as digits;
-a file that holds `round` beside the Schedule's is refused for that Firing.
-Without a Schedule round, the Task's own round passes through.
+The Questions are in `<Host home>/projects/<project>/schedules/<name>/`.
+**An entry of that directory is a Question when its name ends in `.yml` and it is a file, or a link to one, that holds
+a YAML map with a `title` that is text and not blank.** The rest of the name does not matter: a plain name and one that
+starts with a dot count. Any other `.yml` entry, a directory among them, is refused with its reason; an entry
+without that ending is ignored. The rule is one function, [`questionEntries`](../api/src/questions.ts), which the
+[`reports`](../reports/README.md#questions) command uses too. What else the Task needs is its Workflow's, checked at admission.
+
+At each Firing all the files are read afresh, in filename order, so changing or adding one needs no restart. The Schedule
+asks the first Question after the last admitted one, wrapping after the last, and passes over a refused
+entry. The `reason` names each refused entry by its path and why, at most ten and then the number of the others, until a
+later Firing reads the directory again. When no Question is left, the due time admits nothing and is recorded as `refused`.
+
+A Schedule's `round` is written into its Task as digits; this Schedule also refuses
+a file that holds `round` beside its own. Without a Schedule round, the Task's own round passes through.
 A Question or state file that does not parse is refused by its path, the kind of the fault and, where the
 parser names a place, its line and column. The parser's own message quotes the file, and every client reads the reason.
 
@@ -77,19 +84,30 @@ holds `next` (the firing number, from zero), `at` (the expression used for
 `nextAt`), `nextAt` (UTC), `lastQuestion` (a
 filename), `last` (the Work, firing, filename, full request and retry flag),
 `pending` while admission has no receipt, and `reason` for calendar, Question or
-admission errors. It also holds `trouble`, `skipped` (the first skipped due time
+admission errors. `reasons` holds its two parts: `firing`, why no Firing was admitted, and
+`calendar`, why the next time is not known. When a release that keeps no `reasons` changed `reason`,
+the text is read as the calendar's if there is no `nextAt`, and as the Firing's otherwise. `refusedFiles` is what the
+last Firing refused while it asked another Question; clients read it as part of `reason`. The file also holds `trouble`, `skipped` (the first skipped due time
 and consecutive count) and `settledFiring` (the last Firing whose final outcome
 was counted). A missed Firing still pending holds its due time as `missedAt`, so an
-uncertain receipt cannot lose that evidence, and every first request holds its due time as `due`. Missing fields are read as no
+uncertain receipt cannot lose that evidence, and every first request holds its due time as `due`,
+unless that time is from before the Schedule was added again. Missing fields are read as no
 history; unknown fields are retained when writing state.
 A pending request is written before submission under
 `schedule/<name>/<firing>`. A matching receipt advances the position; a refused
 admission clears pending and leaves the position, so the next Firing rereads the
-Question. An uncertain receipt keeps the request and key for resubmission while
+Question. The write that keeps the answer, whatever it is, also takes `nextAt` away. So a request that a kill
+of the Host left without an answer is sent again for the same due time, and that time is not
+handled a second time. An uncertain receipt keeps the request and key for resubmission while
 the Schedule names the same Project. After its `project` changes, nothing more is
 sent to the old one, a retry included: a pending request that already admitted a
 Work takes that Work as its receipt, and one that did not is dropped with a
 `reason`, so the next Firing asks in the new Project.
+
+While the state cannot be written, the Schedule submits nothing: each turn first writes what an earlier one
+could not, and ends there if that fails. The fault is in `reason` until a write succeeds. A receipt that
+could not be written is kept in memory. If the Host ends first, the request on disk is sent again
+under its key and finds the same Work.
 
 The row checks time and Work outcomes every second. It asks for the next time at first
 start and after a due time, rather than on each check. A new Schedule waits for
@@ -115,7 +133,7 @@ for overruns and failing Questions. These observations survive a restart:
 | Kind | When it appears and ends | What to do |
 | --- | --- | --- |
 | `overrun` | Two or more consecutive due times skipped while the last Work runs. `since` is the first skipped due time; `count` counts skips and `work` names that Work. One skip is not trouble. The next admitted Firing clears it. | Inspect the running Work; reduce its scope or give the Schedule more time between Firings. |
-| `missed` | A Firing whose due time passed before the row started serving, made more than one minute late. A Firing delayed while the row serves, as behind an uncertain admission, is not missed. `since` is the due time and `work` is the admitted Work. Missed times are never counted. The next Firing made on time clears it when admitted; a retry does not clear it. | Check Host availability and service logs; keep it serving at due times. |
+| `missed` | A Firing whose due time passed before the Host started serving, made more than one minute late. A Firing delayed while the Host serves, as behind an uncertain admission, is not missed, also when an edit of the settings makes the row anew meanwhile. A request pending since before the start counts from when it is sent again, even if its Work was admitted before the Host ended. `since` is the due time and `work` is the admitted Work. Missed times are never counted. The next Firing made on time clears it when admitted; a retry does not clear it. | Check Host availability and service logs; keep it serving at due times. |
 | `failing` | A Question's Work and its one retry failed, or the retry was refused. `since` is when the streak was first observed; `count` counts consecutive Questions ending so, and `work` names the latest failed Work. A running retry adds no failure; a successful retry is never counted, nor is a failure in a Project the Schedule no longer names. Any Question's Work succeeding, including a retry, clears it. | Inspect the named Work and any admission reason; correct the Question or its Project, Workflow or Worker setup. |
 
 ### The record of due times
@@ -126,7 +144,9 @@ of the due times that made no Firing on time, so a period can be judged afterwar
 - `gaps`: each has a `kind`, `since` and `until` (UTC) and covers every due time from
   `since` through `until`; both are the same for a single due time.
 - `cadences`: each expression the Schedule ran under, from when it was adopted `since`
-  `until` it was replaced or the Schedule removed.
+  `until` it was replaced or the Schedule removed. An expression for which the calendar never gave a
+  time, as a mistyped one, is taken out when it ends. Its `dropped` gap shows the time it stood, and no due
+  times are counted for that time.
 - `dueFrom`: the first due time not settled yet.
 - `recordedSince`: set when what came before it cannot be told.
 - `seal`: a digest of the fields that are not the record. It no longer fits when a release
@@ -137,15 +157,16 @@ of the due times that made no Firing on time, so a period can be judged afterwar
 | `missed` | Passed while no Host served the Schedule. The one late Firing made for them is inside the span. |
 | `overrun` | Skipped while `work` ran; `count` says how many. Skips behind one Work under one cadence are one gap. One skip is recorded, though it is not trouble. |
 | `refused` | Admitted no Work: the Question could not be read or admission refused it. |
-| `uncertain` | The admission gave no receipt at once. The request is sent again, so a Work may exist. |
+| `uncertain` | The admission gave no receipt at once. The request is sent again, so a Work may exist. So is a due time whose admission a kill of the Host cut off, when the cadence was changed or the Schedule removed before the request was sent again. |
 | `calendar` | Passed while the calendar could not be read. |
-| `delayed` | Passed while the row served and an earlier turn was not finished, as during a long admission or behind an uncertain one. |
-| `idle` | Passed while the row served and no turn of the Schedule ran for a minute or more: the machine slept, the Host's process stood still or the clock was set forward. |
+| `delayed` | Passed while the Host served and an earlier turn was not finished, as during a long admission or behind an uncertain one, or while the state could not be written. |
+| `idle` | Passed while the Host served and no turn of the Schedule ran for a minute or more: the machine slept, the Host's process stood still or the clock was set forward. |
 | `dropped` | Were due under a cadence that was changed, or in a Schedule that was removed, before they were asked. |
 
 A span is recorded when the calendar next gives a time a minute or more after the last
 settled due time. A span with several reasons is one gap for each, in order; a part of
-less than a minute joins its neighbour. A cadence of less than a minute can lose a due time without a
+less than a minute joins its neighbour. An edit of the settings makes the row anew, and what it saw of such a wait is
+kept for a Schedule whose `at` stays. A cadence of less than a minute can lose a due time without a
 record, and it is then counted as unreported.
 
 When a gap is added, those that ended more than 31 days before are dropped, and the oldest
@@ -176,8 +197,9 @@ A failed calendar lookup or an admission without a certain receipt
 is tried again no sooner than a minute later, by the row's clock. These waits are
 kept in memory, so a restart tries at once. Unchanged state is not rewritten.
 A failed Work is retried at once and other Schedules still fire when due. Question
-and refused admission errors are tried at the next Firing. A successful calendar lookup clears a calendar
-reason; successful admission clears a Question or admission reason. To start over,
+and refused admission errors are tried at the next Firing. A successful calendar lookup clears only a calendar
+reason. A Question or admission reason stands until an admission succeeds, so also after an edit of `at` and
+after the Question file is corrected. To start over,
 use a new name: an existing name's firing keys still find its Works.
 
 ## The Schedule case
@@ -339,8 +361,7 @@ mount namespace of its own, and skips that where the system allows no such names
 
 `tests/faults.test.ts` runs the faults command whole, stops it with each signal, and
 runs the exercise on Hosts made wrong as they load: they lose running Works, leave a
-Worker running, repeat a step, ask a Question again, never end a Work or are never
-ready.
+Worker running, ask a Question again, never end a Work or are never ready.
 `tests/measure.test.ts` checks the case, the absent-Host output, `growth` on a home with
 known files and on a file system that records no time of creation, each skipped where the
 machine has no such file system, and `unreported` against a stand-in for the Host's answer. The real Host

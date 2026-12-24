@@ -21,9 +21,27 @@ No password goes into a chat or a file.
 In the commands, `<public key>` is the one line of `~/.ssh/system-machine.pub`,
 `<address>` the machine's Tailscale address and `system-builder` a name you choose.
 
+## The order of work
+
+The Coordinator gives the operator each **Operator** command with its placeholders
+filled in. It stops and tells the operator when a step below says so, when a step needs
+`sudo` (it is theirs to run) and when a login of a provider would go to the machine (it
+needs their word for that Account). It asks in this order:
+
+1. Which machine, and [what for](#what-comes-next)?
+2. The questions of [Before you start](#before-you-start).
+3. Make the [key](#1-make-the-key) if there is none, then ask for the [account](#2-make-the-account); send the
+   public key only.
+4. The [address](#3-name-the-machine) and the [fingerprint](#4-compare-and-pin-the-host-key).
+
+Then the Coordinator, on the Host's machine, [names the machine](#3-name-the-machine),
+[compares and pins its key](#4-compare-and-pin-the-host-key) and runs the whole
+[connection test](#5-test-the-connection): "it connects" is not enough.
+
 ## Before you start
 
-- Both machines are in one Tailscale network, and a Linux machine runs `sshd`.
+- Both machines are in one Tailscale network ([how, safely](other-devices.md)), and a Linux
+  machine runs `sshd`.
 - `id system` on the other machine says `no such user`. Otherwise stop: the name is
   taken, and the commands below would replace that account's keys.
 - **A Mac with FileVault on** (`fdesetup status`) is away after a restart, also after a
@@ -168,7 +186,9 @@ tailscale ping <address>                                # with the `--socket` of
 | `id -nG` names no `sudo`, `admin` or `wheel`; `dseditgroup` says `no` | As it must: the account is no administrator. Otherwise stop. |
 | `tailscale ping` says `direct connection not established` | The traffic goes by way of a relay. It works, only slower. |
 
-Done when every line has the answer it must have.
+Done when every line has the answer it must have, and the machine, its purpose and the
+operator's answers go into the [project's notes](coordinator-notes.md), never into the
+repository. Then go on with the purpose the operator named, and nothing else.
 
 ## What comes next
 

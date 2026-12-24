@@ -39,6 +39,9 @@ export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Reg
 export const name = 'work'
 export const inject = ['storageDomain', 'artifacts']
 
+/** Some 24 days: with the 20 s that the Check runner adds to the limit, still under the longest timer. */
+const MAX_CHECK_SECONDS = 2_147_463
+
 const configSchema = z
   .object({
     slots: z.number().int().min(1).default(1),
@@ -52,7 +55,8 @@ const configSchema = z
             /** The Project's name: the directory of its Memory under `projects/` in the Host home. Without one, the last segment of `path`. */
             name: projectNameSchema.optional(),
             pullRequest: pullRequestDestination.optional(),
-            check: checkSchema.extend({ timeoutSeconds: checkSchema.shape.timeoutSeconds.default(600) }),
+            // A timer of Node lasts 2^31-1 ms, and ends at once when it is asked for more. Not in `checkSchema`: a stored record stays readable.
+            check: checkSchema.extend({ timeoutSeconds: checkSchema.shape.timeoutSeconds.max(MAX_CHECK_SECONDS).default(600) }),
           })
           .strict(),
       )
@@ -334,8 +338,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       })
       .sort((a, b) => Number(scheduled(a)) - Number(scheduled(b)) || (a.view.admittedAt < b.view.admittedAt ? -1 : a.view.admittedAt > b.view.admittedAt ? 1 : a.view.id < b.view.id ? -1 : 1))
 
-  /** The last reading of each Worker, by its ref, and when routing last learned of it. In memory: a restart asks every Worker afresh. */
-  const known = new Map<string, { reading?: Quota; at: number }>()
+  /**
+   * The newest reading of each Worker, by its ref, with the time it was `taken`, and `at`, the time from which the age of
+   * what is known counts: of the reading, the last question or the last `quota` failure, whichever is latest. In memory: a
+   * restart asks every Worker afresh.
+   */
+  const known = new Map<string, { reading?: Quota; taken: number; at: number }>()
   /** What the quota probes said of each Worker's sign-in, by its ref: unlike `known` it does not expire, and routing does not read it. In memory. */
   const probed = new Map<string, Probed>()
   /** The last rest of each Worker, also once it has ended: the next failure in the row is counted on it. */
@@ -512,7 +520,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     // Only what the Worker gave, before what is known of the Account decides what of it counts.
     if (found.quota !== undefined) readings.keep(ref, found.quota, attempt)
     const at = Date.now()
-    const before = known.get(ref)?.reading
+    const last = known.get(ref)
+    const before = last?.reading
+    // A reading that names no time is as old as its Attempt or question, and none is of later than now.
+    const observed = Date.parse(found.quota?.observedAt ?? '')
+    const taken = Math.min(at, Number.isNaN(observed) ? begun.at : observed)
     const ceiling = ceilingOf(ref)
     const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
     const returns = (one: Quota | undefined) => full(one).some((window) => window.resetsAt !== undefined)
@@ -522,6 +534,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (found.unavailable === undefined) return
       found = { unavailable: found.unavailable }
     }
+    // Nor does an older reading replace a newer one, unless it alone names the return of the `quota` failure it came with.
+    if (before !== undefined && taken < last!.taken && !(found.unavailable === 'quota' && returns(found.quota) && !returns(before))) found = { ...found, quota: undefined }
     // The reading of a login that was refused says nothing of the one that comes after it.
     let reading = found.quota ?? (found.unavailable === 'signed-out' ? undefined : before)
     if (ofAccount(found.unavailable)) {
@@ -534,10 +548,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       rest(ref, found.unavailable, begun, at, named)
     }
     // A later reading says more of the quota than a rest without one.
-    const last = rests.get(ref)
-    if (found.unavailable === undefined && last?.state === 'over' && last.began < read && countingWindows(found.quota, at).length > 0) rests.set(ref, { ...last, until: Math.min(last.until, at) })
-    // An overloaded service says nothing of the quota, so what is known of it gets no fresher.
-    if (found.unavailable !== 'overloaded' || found.quota !== undefined) known.set(ref, { ...(reading === undefined ? {} : { reading }), at })
+    const rested = rests.get(ref)
+    if (found.unavailable === undefined && rested?.state === 'over' && rested.began < read && countingWindows(found.quota, at).length > 0) rests.set(ref, { ...rested, until: Math.min(rested.until, at, read) })
+    // An answer counts from now, whatever time it names, so that nobody is asked at every step; an overloaded service gave none.
+    const answered = attempt === undefined && (found.unavailable !== 'overloaded' || found.quota !== undefined)
+    const fresh = answered || found.unavailable === 'quota' ? at : found.quota !== undefined ? taken : -Infinity
+    // An Attempt that brings neither a reading nor a failure of the login or the quota leaves what is known as it is.
+    if (fresh === -Infinity && found.unavailable !== 'signed-out') return
+    known.set(ref, { ...(reading === undefined ? {} : { reading }), taken: reading === before && last !== undefined ? last.taken : taken, at: Math.max(last?.at ?? -Infinity, fresh) })
   }
   /** End the rest of each signed-out Account that holds another login than the refused one. A login that cannot be read is no other. */
   const endRenewed = async (): Promise<void> => {
@@ -559,9 +577,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (!worker.quota || (last?.state === 'resting' && last.until > asked)) return false
       const entry = known.get(worker.ref)
       if (!entry) return true
-      // The state its knowledge gave when it was learned: a window that has reset since then no longer counts as over now.
+      // The state its knowledge gave at the time it counts from: a window that has reset since then no longer counts as over now.
       const { state, until } = rankByHeadroom([{ ref: worker.ref, ceiling: worker.quotaCeilingPercent, used: 0, ...entry, ...(last === undefined || last.state === 'resting' ? {} : { rest: last }) }], config.quotaCeilingPercent, entry.at).states[worker.ref]!
-      if (state === 'signed-out') return asked >= Date.parse(until!)
+      // A success can end this rest early, which is no reason to ask again at once.
+      if (state === 'signed-out') return asked >= Date.parse(until!) && asked - entry.at >= QUOTA_TTL_MS
       if (state === 'over') return asked - entry.at >= OVER_TTL_MS || (until !== undefined && asked >= Date.parse(until))
       return asked - entry.at >= QUOTA_TTL_MS
     })
@@ -1523,7 +1542,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const works = await Promise.all(page.map(async (work) => {
         const { view } = work
         const title = await titleOf(work)
-        return { id: view.id, status: view.status, ...(title === undefined ? {} : { title }), workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.repository === undefined ? {} : { repository: view.repository }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }
+        return { id: view.id, status: view.status, ...(title === undefined ? {} : { title }), workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.repository === undefined ? {} : { repository: view.repository }), ...(view.reviews === undefined ? {} : { reviews: { number: view.reviews.number, url: view.reviews.url } }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }
       }))
       return { works, ...(from + limit < all.length ? { next: page.at(-1)!.view.id } : {}) }
     },

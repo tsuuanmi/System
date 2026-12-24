@@ -31,7 +31,6 @@ export const emptyKimiAnswer = (): KimiAnswer => ({ chatId: '', model: '', block
 
 /** Splits the response bytes into Connect messages, whatever chunks they arrive in, and folds each into the answer. */
 export class KimiStream {
-  ended = false
   private buffer = Buffer.alloc(0)
   readonly answer: KimiAnswer
   constructor(answer: KimiAnswer) { this.answer = answer }
@@ -47,7 +46,6 @@ export class KimiStream {
       let frame: any
       try { frame = JSON.parse(body) } catch { continue }
       if (flags & END_STREAM) {
-        this.ended = true
         if (frame?.error) this.answer.errors.push({ code: String(frame.error.code ?? ''), message: String(frame.error.message ?? '') })
       } else fold(frame, this.answer)
     }

@@ -37,7 +37,11 @@ if (state.fail === step) fail(state.error ?? `could not ${step}`)
 if (state.dies === step) process.kill(process.pid, 'SIGKILL')
 
 if (step === 'view') {
-  if (state.fail === 'view-after-merge' && pull.state === 'MERGED') fail('could not reach github.com')
+  if ((state.fail === 'view-after-merge' || state.unread) && pull.state === 'MERGED') {
+    appendFileSync(`${file}.unread`, `${Date.now()}\n`)
+    updateState(file, now => { if (now.unread) now.unread-- })
+    fail('could not reach github.com')
+  }
   answer(pull)
 }
 if (step === 'checks') {
