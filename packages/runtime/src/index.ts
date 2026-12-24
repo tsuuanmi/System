@@ -23,10 +23,23 @@ function cliSchema(schema: z.ZodType): string {
   return JSON.stringify(result)
 }
 
-/** Both CLIs request the same change report that the Work record stores. */
-export const FINAL_RESULT_SCHEMA = cliSchema(workerReport)
 const textResultSchema = workerReport.pick({ status: true, reason: true }).extend({ text: z.string() })
-export const TEXT_FINAL_RESULT_SCHEMA = cliSchema(textResultSchema)
+
+/** Linux takes at most 128 KiB in one argument of a command line; a longer schema would keep the CLI from starting. */
+const SCHEMA_BYTES = 100 * 1024
+
+/**
+ * The schema of the final result a CLI holds its model to. That of a change step is the report the Work record stores,
+ * with the IDs of the Task's criteria as the only ones and, for a CLI that takes `minItems` and `maxItems` (`counts`),
+ * as many entries as there are criteria. Without criteria, or with IDs too long to pass, any ID is taken.
+ */
+export function finalResultSchema({ produces, criteria }: Pick<WorkerRequest, 'produces' | 'criteria'>, { counts }: { counts: boolean }): string {
+  if (produces === 'text') return cliSchema(textResultSchema)
+  if (!criteria?.length) return cliSchema(workerReport)
+  const entries = z.array(workerReport.shape.criteria.element.extend({ id: z.enum(criteria) }))
+  const named = cliSchema(workerReport.extend({ criteria: counts ? entries.length(criteria.length) : entries }))
+  return Buffer.byteLength(named) <= SCHEMA_BYTES ? named : cliSchema(workerReport)
+}
 
 export { prompt } from './prompt.ts'
 

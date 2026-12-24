@@ -23,6 +23,8 @@ export interface WorkerRequest {
   instructions: string
   /** The same Task by field, for a Worker that is a program. */
   task?: Task
+  /** For a change step: the IDs of the Task's acceptance criteria, one of which each entry of the report names. Absent when it has none. */
+  criteria?: string[]
   /** What the Workflow says of this step, whatever the Task: how such a step is done. */
   stepInstructions?: string
   /** The Project's Memory pinned at admission: facts about it that stay true. Absent when it has none. */

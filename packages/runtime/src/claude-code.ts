@@ -13,7 +13,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { checkCeilings, accountDirectory, clip, finalResult, FINAL_RESULT_SCHEMA, gitMounts, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { checkCeilings, accountDirectory, clip, finalResult, finalResultSchema, gitMounts, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -435,7 +435,7 @@ function parse(stdout: string, started: number, produces?: WorkerRequest['produc
 }
 
 /** The command line of one run: the prompt is on stdin, not here. */
-function argvFor(command: string, model: string | undefined, settingsFile: string, session: string[], produces?: WorkerRequest['produces']): string[] {
+function argvFor(command: string, model: string | undefined, settingsFile: string, session: string[], request: WorkerRequest): string[] {
   return [
     command,
     '-p',
@@ -455,7 +455,7 @@ function argvFor(command: string, model: string | undefined, settingsFile: strin
     '--mcp-config',
     '{"mcpServers":{}}',
     '--json-schema',
-    produces === 'text' ? TEXT_FINAL_RESULT_SCHEMA : FINAL_RESULT_SCHEMA,
+    finalResultSchema(request, { counts: true }),
     // The built-in tools a Worker is offered, so that one a later CLI adds is not. `Task` is the subagent tool, whose calls show as `Agent`.
     // One value, with a flag after it: the CLI reads every value up to the next flag as a tool.
     '--tools',
@@ -649,7 +649,7 @@ async function turnOf(
   let outcome: { exitCode: number | null; signal: string | null }
   try {
     handle = spawn(deps.subprocess, {
-      argv: argvFor(config.command, model, settingsFile, session, request.produces),
+      argv: argvFor(config.command, model, settingsFile, session, request),
       cwd: worktree,
       env,
       stdin: text,

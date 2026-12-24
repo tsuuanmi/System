@@ -83,7 +83,10 @@ Each criterion entry holds its `id`, `status` (`met`, `unmet`, `blocked`) and
 nonempty `evidence`. Evidence for `met` names a test, a file and line, or a command
 with its output; files are named by their paths in the repository, so evidence
 still names them after the working directory is removed. Both adapters ask their
-CLI for a schema without `$schema`, for change and text steps. The Runtime checks
+CLI for a schema without `$schema`, for change and text steps. The schema of a change step whose request names
+`criteria` takes only their IDs (`enum`) and, for Claude Code, exactly as many entries as there are criteria
+(`minItems`, `maxItems`: not given to Codex, for which nothing yet shows that they are taken), unless the IDs would
+make it longer than 100 KiB. The Runtime checks
 the final result's shape, fails a change with any criterion not met, and returns
 the report even when the Worker ends blocked. The controller matches criterion
 IDs against the pinned Task and blocks a step with any criterion not met; it checks presence and IDs, never the truth of
