@@ -85,14 +85,20 @@ export class Repository {
     return found === undefined ? undefined : z.object({ object: made }).parse(found).object.sha
   }
 
+  /** Every item of a list that `path`, which ends in a query, gives 100 at a time. `items` takes those of one answer. */
+  async pages<T>(path: string, items: (answer: unknown) => T[]): Promise<T[]> {
+    const found: T[] = []
+    for (let page = 1; ; page++) {
+      const some = items(await this.read(`${path}per_page=100&page=${page}`))
+      found.push(...some)
+      if (some.length < 100) return found
+    }
+  }
+
   /** Every pull request from a branch of this repository, newest first. */
   async pullRequests(): Promise<PullRequest[]> {
-    const found: PullRequest[] = []
-    for (let page = 1; ; page++) {
-      const answer = z.array(pullRequest).parse(await this.#call('GET', `pulls?state=all&sort=created&direction=desc&per_page=100&page=${page}`))
-      found.push(...answer.filter(({ head, base }) => head.repo?.full_name === base.repo.full_name))
-      if (answer.length < 100) return found
-    }
+    const all = await this.pages('pulls?state=all&sort=created&direction=desc&', answer => z.array(pullRequest).parse(answer))
+    return all.filter(({ head, base }) => head.repo?.full_name === base.repo.full_name)
   }
 
   async isOpen({ number }: PullRequest): Promise<boolean> {

@@ -1,9 +1,11 @@
 /**
  * The dashboard's side of an approval: it starts the operator's command, which reaches `bin/approve.ts`, writes one JSON
  * line to it and reads one back. A read or a merge is not held by a request of the browser: it goes on here, and what is
- * known of it is kept in memory. A merge is passed on only for a head that a read of this start showed as one to approve.
+ * known of it is kept in memory. A merge is passed on only for a head that a read of this start showed as one to approve,
+ * with the answer and reasons of the gate that the pressed page showed.
  */
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { literalsIn, stringsIn, textOf } from './names.ts'
 
 /** The one repository, and the command that reads and merges its pull requests: the operator's file, or what the row gives. */
@@ -23,6 +25,8 @@ export interface Read {
   url?: string
   answer?: 'merge' | 'ask' | 'not-yet'
   reasons?: string[]
+  /** Stands for `answer` and `reasons`: a press of Merge gives it back, to say what was shown. */
+  shown?: string
   /** Why there is no answer. */
   failed?: string
 }
@@ -33,10 +37,11 @@ export interface Merge {
   /** Absent while it runs. */
   merged?: boolean | 'unknown'
   ok?: boolean
-  commented?: boolean
   reason?: string
   answer?: string
   reasons?: string[]
+  /** Nothing was sent, since the gate gave what was not shown: `answer` and `reasons` are shown now. */
+  unshown?: true
   /** When it ended. */
   ended?: string
   /** Given with a state: the end is over 30 minutes old. */
@@ -157,6 +162,9 @@ function run({ command: [file, ...args], env }: Setup, line: string, ms: number,
   return { ran, stop: (why) => stop(why) }
 }
 
+/** The same answer with the same reasons, in any order, gives the same text. */
+const shownOf = (answer: string, reasons: string[]): string => createHash('sha256').update(JSON.stringify([answer, [...reasons].sort()])).digest('hex')
+
 const text = (value: unknown): value is string => typeof value === 'string'
 const texts = (value: unknown): value is string[] => Array.isArray(value) && value.every(text)
 
@@ -181,24 +189,24 @@ function readIn(ran: Ran, number: number, repository: string): Read {
   if (found.number !== number || !text(title) || !text(head) || !/^[0-9a-f]{40}$/.test(head) || !text(url) || !(answer === 'merge' || answer === 'ask' || answer === 'not-yet') || !texts(reasons)) return { failed: 'the command\'s answer is not one to this read' }
   // GitHub does not tell the cases of a name apart.
   if (url.toLowerCase() !== `https://github.com/${repository}/pull/${number}`.toLowerCase()) return { failed: `the command read ${url}, which is not pull request #${number} of ${repository}` }
-  return { title, head, url, answer, reasons }
+  return { title, head, url, answer, reasons, shown: shownOf(answer, reasons) }
 }
 
 function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | 'url'> {
   const found = answerOf(ran)
   // A command that never started has merged nothing.
   if (typeof found === 'string') return { ok: false, merged: ran.unstarted === undefined ? 'unknown' : false, reason: found }
-  const { ok, merged, commented, reason, answer, reasons } = found
+  const { ok, merged, reason, answer, reasons, unshown } = found
   if ((found.number !== undefined && found.number !== number) || (found.head !== undefined && found.head !== head)) return { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' }
   if (merged !== true && merged !== false && merged !== 'unknown') return { ok: false, merged: 'unknown', reason: text(reason) ? reason : 'the command\'s answer does not say what happened' }
-  return { ok: ok as boolean, merged, ...(commented === false ? { commented } : {}), ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}) }
+  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask') && texts(reasons) ? { unshown } : {}) }
 }
 
 export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, mergeMs = MERGE_MS, watch = (() => {}) as Watch } = {}) {
   const { repository } = setup
-  /** The last read of each number, the heads that may be merged, and the last merge of each. */
+  /** The last read of each number, what of it may be merged, and the last merge of each. */
   const reads = new Map<number, { read?: Read; at?: number }>()
-  const grants = new Map<number, { head: string; url: string; at: number }>()
+  const grants = new Map<number, { head: string; url: string; answer: 'merge' | 'ask'; reasons: string[]; shown: string; at: number }>()
   const merges = new Map<number, Merge>()
   let merging: number | undefined
   const running = new Set<ReturnType<typeof run>>()
@@ -208,6 +216,11 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     const one = run(setup, JSON.stringify(line), ms, watch)
     running.add(one)
     return one.ran.finally(() => running.delete(one))
+  }
+
+  /** Let a merge be pressed for what a read, or the refusal of a merge, now shows. */
+  const grant = (number: number, { head, url, answer, reasons, shown }: Read) => {
+    if (answer === 'merge' || answer === 'ask') grants.set(number, { head: head!, url: url!, answer, reasons: reasons!, shown: shown!, at: now() })
   }
 
   const state = (number: number): State => {
@@ -231,25 +244,33 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       void start({ do: 'read', number }, readMs).then((ran) => {
         const read = readIn(ran, number, repository)
         Object.assign(entry, { read, at: now() })
-        if (read.answer === 'merge' || read.answer === 'ask') grants.set(number, { head: read.head!, url: read.url!, at: now() })
+        grant(number, read)
       })
       return state(number)
     },
     /** The state with the merge that runs or ran, or why none was started. */
-    merge(number: number, head: string): State | string {
+    merge(number: number, head: string, shown: string): State | string {
       // A second press, of this page or another, is answered with the first.
       const before = merges.get(number)
       if (before?.head === head && !grants.has(number)) return state(number)
       if (merging !== undefined) return `another merge is under way, of pull request #${merging}`
       if (stopping) return 'the dashboard is stopping'
-      const grant = grants.get(number)
-      if (grant?.head !== head || now() - grant.at > GOOD_MS) return 'no read of the last 30 minutes showed this head as one to approve: read it again'
+      const granted = grants.get(number)
+      if (granted?.head !== head || now() - granted.at > GOOD_MS) return 'no read of the last 30 minutes showed this head as one to approve: read it again'
+      // Another page, or a later read, can have shown something else than the pressed page did.
+      if (granted.shown !== shown) return 'another read of this pull request gave another answer: look at what is shown now'
       grants.delete(number)
       merging = number
-      const merge: Merge = { head, url: grant.url }
+      const merge: Merge = { head, url: granted.url }
       merges.set(number, merge)
-      void start({ do: 'merge', number, head }, mergeMs).then((ran) => {
-        merges.set(number, { ...merge, ...mergeIn(ran, number, head), ended: new Date(now()).toISOString() })
+      void start({ do: 'merge', number, head, answer: granted.answer, reasons: granted.reasons }, mergeMs).then((ran) => {
+        const end = mergeIn(ran, number, head)
+        merges.set(number, { ...merge, ...end, ended: new Date(now()).toISOString() })
+        if (end.unshown) {
+          const read: Read = { ...reads.get(number)!.read!, answer: end.answer as 'merge' | 'ask', reasons: end.reasons!, shown: shownOf(end.answer!, end.reasons!) }
+          reads.set(number, { read, at: now() })
+          grant(number, read)
+        }
         merging = undefined
       })
       return state(number)
