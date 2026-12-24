@@ -1489,6 +1489,25 @@ the program and its options, each as one text:
 A serving Host applies it without a restart. Where `tailscaled` runs as your own user, this needs
 no administrator and opens no port of the machine to its network. Never use `tailscale funnel`.
 
+**Approve merges there.** The page can also
+[merge a pull request](../../packages/ui/README.md#approve-a-merge-on-the-page) you approve, with no
+SSH key. It needs `serve`, as above, so that the address goes when the page goes; turn off each
+proxy of your own to the page's port. It needs Linux, and `git` and `gh` on the Host's `PATH`, with
+`gh` signed in under the Host's `HOME` to an account that may merge and comment. Add `approve` to
+the same `config`, with a checkout of the repository by its full path:
+
+```yaml
+    approve:
+      repository: owner/name
+      checkout: /home/me/name
+```
+
+Read [who else can then press it](../../packages/ui/README.md#what-can-still-reach-it) first: every
+process of your user that reaches the port, among them a Check that keeps the machine's network,
+and, with `tailscaled` in userspace networking, a device of your tailnet. An update or a restart of
+the Host, or a change of the row, [cuts a merge off](../../packages/ui/README.md#the-row-of-the-host):
+look at the pull request on GitHub afterwards.
+
 **See that it is on.** The Host's log says `ui: the page runs at …`, then
 `ui: the address is served on port 8443 …` with what `tailscale serve` printed, which holds the
 address. Open it from a device signed in with that login. The second line is also written for a
@@ -1507,17 +1526,21 @@ empty file is refused, so the page and its address stay, and the next start of t
 The address is gone when `pgrep -u "$(id -u)" -f 'serve --https=8443'` prints nothing, `tailscale serve status`
 lists nothing for the port and the address no longer opens.
 
-**With a proxy of your own.** Without `serve`, give the row `port` and `allow` and run the proxy
-yourself, such as `tailscale serve --bg --https=8443 http://127.0.0.1:8787`. It must send a `Host`
-of `localhost`, `127.0.0.1` or a name ending in `.ts.net`. Such a config stays when the page is
-gone: run `tailscale serve --https=8443 off`, with the `--socket` you use if any, before you turn the page off, stop the Host or change
-the port. While
-nothing listens on the port, also during a restart or an update of the Host, another user of the
-machine can, and is then handed your requests with your login and shows their page at your address.
+**With a proxy of your own.** The row then merges nothing: it refuses `approve` without `serve`.
+Without `serve`, give the row `port` and `allow` and run the proxy yourself, such as
+`tailscale serve --bg --https=8443 http://127.0.0.1:8787`. It must send a `Host` of `localhost`,
+`127.0.0.1` or a name ending in `.ts.net`. Such a config stays when the page is gone: run
+`tailscale serve --https=8443 off`, with the `--socket` you use if any, before you turn the page
+off, stop the Host or change the port. While nothing listens on the port, also during a restart or
+an update of the Host, another user of the machine can, and is then handed your requests with your
+login and shows their page at your address.
 
 ## Update and go back
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
+
+A release whose `ui` row has no setting `approve` refuses a config that names it, so the update to
+it stops: remove the `approve` lines from `cordis.patch.yml` before you go back to one.
 
 A release from before the `ui` row runs no page. For its entry, which can stay, it prints
 `patch: entry "ui" not found`. Before going back to one while you use
