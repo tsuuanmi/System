@@ -22,10 +22,16 @@ const PAGES = 100
 const READ_MS = 60_000
 
 /** Over the socket in the Host home. */
-export const hostSession = (home: string): Session => ({
-  ask: async (name, params) => request(socketPath(home), name, params, READ_MS),
-  close: async () => {},
-})
+export function hostSession(home: string): Session {
+  let closed = false
+  return {
+    async ask(name, params) {
+      if (closed) throw new Error('the read is over')
+      return request(socketPath(home), name, params, READ_MS)
+    },
+    close: async () => void (closed = true),
+  }
+}
 
 /** Close a transport and wait until its process is gone: the library does not wait after it has killed one. */
 async function ended(pid: number | null, close: () => Promise<void>) {
@@ -86,11 +92,11 @@ const asker = (session: Session) => async <N extends OperationName>(name: N, par
 }
 
 /** Every item of the list of a Project: the pages of `todo.list` joined. A page that fails fails the whole. */
-async function whole(answer: ReturnType<typeof asker>, project: string): Promise<Answer<'todo.list'>> {
+async function whole(answer: ReturnType<typeof asker>, project: string, over: () => boolean): Promise<Answer<'todo.list'>> {
   const items: NonNullable<Extract<Answer<'todo.list'>, { result: unknown }>['result']['items']> = []
   let after: string | undefined
   let doneEarlier = 0
-  for (let page = 0; page < PAGES; page++) {
+  for (let page = 0; page < PAGES && !over(); page++) {
     const next = await answer('todo.list', { project, limit: 200, after })
     if ('failed' in next || !next.result.items) return next
     items.push(...next.result.items)
@@ -101,15 +107,33 @@ async function whole(answer: ReturnType<typeof asker>, project: string): Promise
   return { failed: `it has over ${PAGES} pages` }
 }
 
-async function answers(session: Session, namesFile: string | undefined): Promise<View> {
+/** The lists of these Projects, asked at once. One that is not in within `ms`, all its pages, is a failed one. */
+async function listsOf(answer: ReturnType<typeof asker>, projects: string[], ms: number) {
+  let over = false
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<Answer<'todo.list'>>((resolve) => (timer = setTimeout(() => {
+    over = true
+    resolve({ failed: `it was not in within ${Math.round(ms) / 1000} s` })
+  }, ms)))
+  try {
+    return await Promise.all(projects.map(async (project): Promise<[string, Answer<'todo.list'>]> => [project, await Promise.race([whole(answer, project, () => over), late])]))
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function answers(session: Session, namesFile: string | undefined, ms: number): Promise<View> {
+  const began = performance.now()
   const answer = asker(session)
   const status = await answer('status', {})
   // Nothing else is asked of a Host that cannot be read.
   if ('failed' in status) throw new Error(status.failed)
+  // The lists have a third of the read, and end before it does also after a slow `status`.
+  const listed = status.result.todo.items.filter((one) => one.list).map((one) => one.project)
+  const listing = listsOf(answer, listed, Math.max(0, Math.min(ms / 3, ms * 0.9 - (performance.now() - began))))
   const [host, workers, research, works] = await Promise.all([answer('host.status', {}), answer('worker.list', {}), answer('research.list', {}), answer('work.list', { limit: 200 })])
   const shown = await Promise.all(status.result.running.items.slice(0, SHOWN).map(async ({ id }): Promise<[string, Answer<'work.show'>]> => [id, await answer('work.show', { work: id })]))
-  const listed = status.result.todo.items.filter((one) => one.list).map((one) => one.project)
-  const lists = await Promise.all(listed.map(async (project): Promise<[string, Answer<'todo.list'>]> => [project, await whole(answer, project)]))
+  const lists = await listing
   const names = namesFile === undefined ? undefined : await readNames(namesFile)
   return view({ status, host, workers, research, works, shown, lists, ...(names ? { names } : {}) })
 }
@@ -126,7 +150,7 @@ async function within<T>(session: Session, ms: number, reading: Promise<T>): Pro
 }
 
 /** Read once, within `ms`, with the names file when one is given. */
-export const read = (session: Session, ms = READ_MS, namesFile?: string): Promise<View> => within(session, ms, answers(session, namesFile))
+export const read = (session: Session, ms = READ_MS, namesFile?: string): Promise<View> => within(session, ms, answers(session, namesFile, ms))
 
 /**
  * `work.show` of each of these Works, within `ms`. A title that is not known yet is looked for in the pages of

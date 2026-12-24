@@ -185,7 +185,7 @@ test('after a good read, a Host that stops answering leaves the last good view w
   assert.deepEqual(Object.keys(never), ['error'])
 })
 
-test('two refreshes within 15 seconds make one read, a view older than 5 minutes is read again, and requests during a read share it', async (t) => {
+test('two refreshes within 15 seconds make one read, a view 4.5 minutes old is read again, and requests during a read share it', async (t) => {
   const stand = await host(t)
   let clock = 1_000_000
   const port = await server(t, stand.home, { now: () => clock })
@@ -198,9 +198,9 @@ test('two refreshes within 15 seconds make one read, a view older than 5 minutes
   clock += 1_000
   await viewOf(port, '?refresh')
   assert.equal(stand.reads(), 2)
-  clock += 299_000
+  clock += 269_000
   await viewOf(port)
-  assert.equal(stand.reads(), 2, 'a view younger than 5 minutes is given as it is')
+  assert.equal(stand.reads(), 2, 'a view younger than 4.5 minutes is given as it is')
   clock += 1_000
   await viewOf(port)
   assert.equal(stand.reads(), 3)
@@ -391,4 +391,76 @@ test('two presses at once start one read of the same Works, and a Work or a read
   await viewOf(later)
   route = never
   assert.match(JSON.parse((await itemOf(later, 'project=shop&item=many')).body).failed, /took over/)
+})
+
+test('a todo.list that never answers, or stops on a later page, leaves that Project what status gives, with the reason', { timeout: 60_000 }, async () => {
+  let closed = false
+  const silent = new Promise<never>(() => {})
+  /** A Host whose list of "shop" stops at the page `from`; "library" answers at once. */
+  const open = (from: number) => (): Session => {
+    let pages = 0
+    return {
+      ask: async (name, params) => {
+        // A `status` that took most of the read leaves the lists less than their third of it.
+        if (name === 'status' && from === 0) await new Promise((resolve) => setTimeout(resolve, 2_400))
+        if (name !== 'todo.list') return perform(standIn({ status: () => status((answer) => {
+          const list = { items: [{ id: 'given', title: 'given', when: 'now', state: 'to do', because: 'nothing is linked' }], omitted: 3, omittedNotDone: 3, doneEarlier: 0 }
+          answer.todo.items = [{ project: 'shop', list }, { project: 'library', list }]
+        }) }), name, params as never)
+        const { project } = params as { project: string }
+        if (project !== 'shop') return { project, items: [item('whole')], doneEarlier: 0 }
+        if (closed || pages >= from) return silent
+        return { project, items: [item(`p${pages}`)], next: `p${pages++}`, doneEarlier: 0 }
+      },
+      close: async () => void (closed = true),
+    }
+  }
+  for (const from of [0, 2]) {
+    closed = false
+    const view = await read(open(from)(), 3_000)
+    assert.deepEqual(view.tasks.map((one) => [one.project, one.id]), [['shop', 'given'], ['library', 'whole']], `from page ${from}`)
+    assert.deepEqual(view.tasksLeft, { shop: 3 })
+    const why = from === 0 ? /^todo\.list shop: it was not in within 0\.[23]\d* s$/ : /^todo\.list shop: it was not in within 1 s$/
+    assert.ok(view.unknown.some((line) => why.test(line)), view.unknown.join())
+  }
+  // A page that fails after others does not give the pages so far as the whole list.
+  const failing = (): Session => {
+    const inner = open(9)()
+    return { ...inner, ask: async (name, params) => { if (name === 'todo.list' && (params as { after?: string }).after !== undefined) throw new Error('gone'); return inner.ask(name, params) } }
+  }
+  closed = false
+  const view = await read(failing())
+  assert.deepEqual(view.tasks.map((one) => one.id), ['given', 'whole'])
+  assert.ok(view.unknown.includes('todo.list shop: gone'), view.unknown.join())
+})
+
+test('a read that is over asks nothing more over the socket either', async (t) => {
+  const stand = await host(t)
+  const session = hostSession(stand.home)
+  await session.close()
+  await assert.rejects(session.ask('status', {}), /the read is over/)
+  assert.deepEqual(stand.asked, [])
+})
+
+test('a clock set back does not stop reads', async (t) => {
+  const stand = await host(t)
+  let clock = 1_000_000
+  const port = await server(t, stand.home, { now: () => clock })
+  await viewOf(port)
+  clock -= 600_000
+  await viewOf(port, '?refresh')
+  assert.equal(stand.reads(), 2)
+  clock -= 1_000
+  await viewOf(port)
+  assert.equal(stand.reads(), 3, 'a view from a later time than now is old')
+})
+
+test('the route of a task says 404 only for a task that is not listed, and else why System was not read', async () => {
+  const open = (): Session => ({ ask: async () => { throw new Error('not connected') }, close: async () => {} })
+  const ui = createUi({ open })
+  await new Promise<void>((resolve) => ui.listen(0, '127.0.0.1', resolve))
+  const port = (ui.address() as AddressInfo).port
+  const reply = await itemOf(port, 'project=shop&item=many')
+  ui.close()
+  assert.deepEqual([reply.status, JSON.parse(reply.body)], [200, { failed: 'not connected' }])
 })

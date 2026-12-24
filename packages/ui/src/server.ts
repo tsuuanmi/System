@@ -22,8 +22,8 @@ export interface Options {
   readMs?: number
 }
 
-/** A view older than this is read again when it is asked for. */
-const STALE_MS = 5 * 60_000
+/** A view this old is read again when it is asked for. Under the 5 minutes after which the page asks again, so that a view that one ask read is read again by the next. */
+const STALE_MS = 4.5 * 60_000
 /** No read begins sooner than this after the one before began. */
 const FLOOR_MS = 15_000
 /** The most Works of a task one answer holds. */
@@ -39,8 +39,10 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   let reading: Promise<void> | undefined
   const view = async (refresh: boolean): Promise<Partial<View> & { error?: string }> => {
     const at = now()
-    const wanted = refresh || !good || at - good.began >= STALE_MS
-    if (!reading && wanted && (began === undefined || at - began >= FLOOR_MS)) {
+    // A time before that of the last read says that the clock was set back: how long ago it was is not known.
+    const past = (since: number, ms: number) => at < since || at - since >= ms
+    const wanted = refresh || !good || past(good.began, STALE_MS)
+    if (!reading && wanted && (began === undefined || past(began, FLOOR_MS))) {
       began = at
       reading = read(open(), readMs, names)
         .then((view) => { good = { view, began: at }; error = undefined }, (failure: Error) => { error = failure.message })
@@ -59,16 +61,18 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     const from = params.get('from') ?? '0'
     if ([...params.keys()].some((key) => !['project', 'item', 'from'].includes(key)) || !/^\d{1,6}$/.test(from)) return
     if (!good) await view(false)
+    // Without a view it is not known whether the task is listed.
+    if (!good) return { failed: error ?? 'System was not read' }
     const task = good?.view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
     if (!task) return
     const some = (task.works ?? []).slice(Number(from), Number(from) + WORKS)
     const key = some.map(({ id }) => id).join()
     let shown = details.get(key)
-    if (!shown && some.length) details.set(key, (shown = readWorks(open(), some, good!.view.worksNext, readMs).finally(() => details.delete(key))))
+    if (!shown && some.length) details.set(key, (shown = readWorks(open(), some, good.view.worksNext, readMs).finally(() => details.delete(key))))
     try {
       return { works: (await shown) ?? [] }
-    } catch (error) {
-      return { failed: (error as Error).message }
+    } catch (failure) {
+      return { failed: (failure as Error).message }
     }
   }
   /** The Accounts of the last good view. */

@@ -1158,10 +1158,10 @@ test('a Work folds out its steps with Worker, duration, outcome, criteria, Check
   // The review and the repair stand under their change.
   assert.deepEqual([...rows.keys()], [ref(1), ref(2), ref(4), ref(5), ref(3)])
   assert.deepEqual([...rows.values()].map((row) => row.startsWith('<details class="work under"')), [false, true, true, false, false])
-  assert.match(see(1), /Change development Title 1 Succeeded, began 09:00, took 5 min w-0000000000000001 Writing the change implement: succeeded Night, gpt-x, 4 min, 1,200 tokens in, 30 out, succeeded Met first Evidence <b>proof<\/b> Unmet second Evidence none Blocked third Evidence no network Running the Check check: succeeded host, succeeded Check passed in 2 min Published: PR 41/)
+  assert.match(see(1), /Change development PR 41 Title 1 Succeeded, began 09:00, took 5 min w-0000000000000001 Writing the change implement: succeeded Night, gpt-x, 4 min, 1,200 tokens in, 30 out, succeeded Met first Evidence <b>proof<\/b> Unmet second Evidence none Blocked third Evidence no network Running the Check check: succeeded host, succeeded Check passed in 2 min Published: PR 41/)
   assert.ok(!html.includes('<b>proof'))
-  assert.match(see(2), /Review review Title 2 Succeeded.*Review review: succeeded claude-code\/1, succeeded Published: comment/)
-  assert.match(see(3), /Research research Title 3 .*Report, lane 1 reports-1\.report: succeeded Night, succeeded Synthesis synthesis: succeeded/)
+  assert.match(see(2), /Review Title 2 Succeeded.*Review review: succeeded claude-code\/1, succeeded Published: comment/)
+  assert.match(see(3), /Research Title 3 .*Report, lane 1 reports-1\.report: succeeded Night, succeeded Synthesis synthesis: succeeded/)
   assert.match(see(4), /Repair development Title 4 Failed.*a criterion was not met.*Writing the change implement: failed Night, failed gave up/)
   assert.match(see(5), /Change development Title 5 Running, began 09:00 w-0000000000000005 Waiting for a free Slot Writing the change implement: running Night, running Running the Check check: not begun/)
   assert.doesNotMatch(see(5), /took|Check passed/)
@@ -1292,4 +1292,119 @@ test('the mark of the ceiling stays on a meter after a label is saved', async ()
   await at.settle()
   assert.match(at.byId('view').innerHTML, /Day[\s\S]*<b data-c="50"><\/b>/)
   assert.deepEqual(at.placed('b[data-c]'), [{ left: '50%' }])
+})
+
+test('a reason says its Works in words, and a pull request of the Project itself by its number alone', async () => {
+  const [a, b, c, d, e_] = [1, 2, 3, 4, 5].map(ref)
+  const own = (number: number) => ({ repository: 'example/shop', number, state: 'merged' })
+  const at = await page(lists([
+    item('one', { state: 'in progress', because: `its last Work ${a} failed; ${b} runs; EXAMPLE/shop#278 is open; example/other#278 is open`, pulls: [own(278), own(279)] }),
+    item('two', { state: 'in progress', because: `${a}, ${b} run; the Host holds no Work ${c}` }),
+    item('many', { state: 'in progress', because: `${a}, ${b}, ${c} and 2 more run; the Host holds no Work ${d}, ${e_}` }),
+  ]))
+  const all = text(at('#tasks'))
+  assert.match(all, /its last Work failed; 1 Work runs; #278 is open; example\/other#278 is open/)
+  assert.match(all, /2 Works run; the Host no longer holds a Work it names/)
+  assert.match(all, /5 Works run; the Host no longer holds 2 Works it names/)
+  assert.doesNotMatch(all, /Work a Work|a Work, a|a Work run/)
+})
+
+test('a task whose Works the Host no longer holds says so, not that it has none yet', async () => {
+  const at = await page(lists([item('gone', { because: `the Host holds no Work ${ref(9)}` }), item('new')]))
+  for (const [title, says] of [['gone', /Works The Host no longer holds the Works this task names\./], ['new', /Works No Work yet\./]] as const) {
+    at.go(linkOf(at('#tasks'), title))
+    assert.match(text(at.dialog().innerHTML), says, title)
+    at.dialog().close()
+  }
+})
+
+test('a dialog names the pull request of each Work, puts a review and a repair under their change where that is shown, and shows the ID of a Workflow only where it adds', async () => {
+  const pr = (n: number, number: number, workflow: string) => shownWork(n, [], (work) => {
+    work.workflow = { id: workflow, version: 1 }
+    work.publication = { attempts: [], number }
+  })
+  const works = [pr(1, 290, 'development'), pr(2, 290, 'review'), pr(3, 290, 'development'), pr(4, 278, 'review'), pr(5, 278, 'development'), shownWork(6, [], (work) => { work.workflow = { id: 'research', version: 1 } })]
+  const rows = [
+    { id: ref(2), workflow: 'review', reviews: ref(1) }, { id: ref(3), workflow: 'development', repairs: ref(1) }, { id: ref(1), workflow: 'development' },
+    { id: ref(4), workflow: 'review', reviews: ref(8) }, { id: ref(5), workflow: 'development', repairs: ref(8) }, { id: ref(6), workflow: 'research' },
+  ].map((one) => ({ status: 'succeeded', ...one }))
+  const at = await page(lists([item('a', { works: rows })]), { item: async () => ({ status: 200, body: { works } }) })
+  at.go(linkOf(at('#tasks'), 'a'))
+  await at.settle()
+  const shown = at.dialog().innerHTML.split(/(?=<details class="work)/).slice(1)
+  assert.deepEqual(shown.map((row) => text(/<summary>([\s\S]*?)<\/summary>/.exec(row)![1]!).replace(/ Title \d.*?, began \d\d:\d\d, took \d+ min/, '')), [
+    'Change development PR 290', 'Review PR 290', 'Repair development PR 290', 'Review PR 278', 'Repair development PR 278', 'Research',
+  ])
+  assert.deepEqual(shown.map((row) => row.startsWith('<details class="work under"')), [false, true, true, false, false, false])
+})
+
+test('Home says of results that were not published and of Schedules that cannot run, and the list marks such a Schedule', async () => {
+  const at = await page(made(undefined, { host: { result: { ...hostStatus(), schedules: [{ name: 'held', reason: '<b>no calendar</b>' }, { name: 'fine', nextAt: AT }] } } }))
+  assert.match(at(), /<a href="#health">1 result not published in 24 hours<\/a>/)
+  assert.match(at(), /<a href="#research">1 Schedule reports a problem<\/a>/)
+  const research = at('#research')
+  const row = (name: string) => research.split('<button class="acc"').find((part) => part.includes(`data-sch="${name}"`))!
+  assert.match(row('held'), /<span class="bad">&#60;b&#62;no calendar&#60;\/b&#62;<\/span>/)
+  assert.doesNotMatch(row('fine'), /class="bad"/)
+  const none = await page(made((answer) => { answer.ended.schedules.notPublished = 0 }, { host: { result: { ...hostStatus(), schedules: [] } } }))
+  assert.doesNotMatch(text(none()), /not published|reports? a problem/)
+})
+
+test('a failed Check reads as failed, a result that was not published says why, and earlier Attempts are counted', async () => {
+  const work = shownWork(1, [['check', 'failed', Array.from({ length: 22 }, (): [string, string] => ['lost', 'host'])]], (one) => {
+    one.check = { verdict: 'fail', subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 1, timedOut: false, durationMs: 90_000 }
+    one.publication = { attempts: [{ at: AT, outcome: 'failed', reason: 'no network' }] }
+  })
+  const at = await page(lists([item('a', { works: [{ id: work.id, workflow: 'development', status: 'succeeded' }] })]), { item: async () => ({ status: 200, body: { works: [work] } }) })
+  at.go(linkOf(at('#tasks'), 'a'))
+  await at.settle()
+  const shown = text(at.dialog().innerHTML)
+  assert.match(shown, /Check failed in 2 min/)
+  assert.doesNotMatch(shown, /Check passed/)
+  assert.match(shown, /Not published: no network/)
+  assert.match(shown, /2 earlier Attempts not shown\./)
+})
+
+test('a read that does not know the task lists does not set the filters back', async () => {
+  const shown = filtered()
+  const at = await page(shown)
+  at('#tasks')
+  at.emit('change', { id: 'status', value: 'waiting' })
+  const unknown = made((answer) => { answer.todo.items = []; answer.todo.unknown = 'the lists could not be found' })
+  for (const next of [unknown, filtered()]) {
+    Object.assign(shown, next)
+    at.press({ now: '1' })
+    await at.settle()
+  }
+  assert.deepEqual(titles(at('#tasks')), ['Ask'])
+})
+
+test('a dialog follows the newer state of its Works, says when the list is not known, and counts one criterion as one', async () => {
+  const work = shownWork(1, [['implement', 'running', [['running', 'codex/1']]]], (one) => {
+    one.status = 'running'
+    one.steps[0].attempts[0].report = { status: 'done', reason: '', criteria: Array.from({ length: 51 }, (_, n) => ({ id: `c${n}`, status: 'met', evidence: 'x' })) }
+  })
+  const shown = lists([item('a', { works: [{ id: work.id, workflow: 'development', status: 'running' }] })])
+  const at = await page(shown, { item: async () => ({ status: 200, body: { works: [work] } }) })
+  at.go(linkOf(at('#tasks'), 'a'))
+  await at.settle()
+  assert.match(text(at.dialog().innerHTML), /Change development Title 1 Running.* 1 more criterion /)
+  Object.assign(shown, lists([item('a', { works: [{ id: work.id, workflow: 'development', status: 'failed' }] })]))
+  at.press({ now: '1' })
+  await at.settle()
+  assert.match(text(at.dialog().innerHTML), /Change development Title 1 Failed/)
+  assert.match(text(at.dialog().innerHTML), /Its steps were read while it ran/)
+  const unread = made((answer) => { answer.todo.items = []; answer.todo.unknown = 'the lists could not be found' })
+  const lost = await page(unread, { hash: '#tasks?task=shop/a' })
+  assert.match(text(lost.dialog().innerHTML), /The task list is not known, so this task cannot be shown\./)
+  const cut = await page(made((answer) => { answer.todo.items = [{ project: 'shop', list: listed([item('b')], 2) }] }), { hash: '#tasks?task=shop/a' })
+  assert.match(text(cut.dialog().innerHTML), /The task list is not known/)
+  const all = await page(made((answer) => { answer.todo.items = [{ project: 'shop', list: listed([item('b')]) }] }), { hash: '#tasks?task=shop/a' })
+  assert.match(text(all.dialog().innerHTML), /This task is not in the list\./)
+})
+
+test('a reason of a failure that was not read is not said to be none', async () => {
+  const at = await page(made((answer) => { answer.ended.latest.items[0].id = 'w-00000000000000aa'; answer.ended.failures.items = [] }))
+  at('#health')
+  assert.match(text(at.press({ fail: 'w-00000000000000aa' })), /Why The reason was not read\./)
 })

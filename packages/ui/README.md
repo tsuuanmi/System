@@ -253,6 +253,10 @@ shows that part, and the address bar is not part of the page.
 - The reason of a task whose state rests on words of the list (waiting, doing or done) is
   marked "Written by hand"; of a list that `todo.list` did not give, only waiting and done
   are. One whose state is not known reads "Could not be checked:" and why.
+- Home says how many results were not published in the period and how many Schedules
+  report a reason, each with a line that leads there. Research shows that reason under the
+  Schedule.
+- The reason of a failure that the answers do not hold reads "The reason was not read."
 - Health lists the failed and unpublished Works among the newest ended ones that `status`
   gives, none of them of a Schedule, and says how many more the period has.
 - What could not be read is said to be not known, not to be none: the schedules when
@@ -261,12 +265,24 @@ shows that part, and the address bar is not part of the page.
 - A Schedule whose Project is not known stands on Research alone. A Project without a
   Schedule then says so in place of "No schedule yet."
 - A running Work whose Attempt runs shows its step and Workers. What `status` says it
-  waits for is shown only while none of its Attempts runs. A Work that was not read one by
+  waits for is shown only while none of its Attempts runs, and one that names a Worker on a
+  step that has ended meanwhile is left out. An Attempt that `status` says is of an earlier
+  Host and not confirmed stopped keeps that text, and its Worker is not shown. A Work that was not read one by
   one and whose `status` names its Check reads "At the Check": the page does not know
   whether the Check runs.
 - When `status` left running Works out, the page says how many, on Home, on a Project page
   and in an Account's dialog, and does not say there that nothing is running. They may be of
   any Project and Account.
+- A task in progress is under "Stalled" when nothing further is linked, and when its last
+  Work failed or was not published while nothing runs, no pull request is open or of unknown
+  state and nobody wrote `doing`. Of a list that `todo.list` did not give, the words of the
+  reason tell this.
+- A reason names no Work ID: "its last Work failed", "2 Works run", "the Host no longer
+  holds a Work it names", and else "a Work".
+- `owner/name#41` of the Project's own repository reads `#41`. Taken for it is the only repository
+  of the pull requests of the Project's tasks, else the one that `status` lists when there
+  is just one and they are in it too; of a list that `todo.list` did not give it is not
+  known.
 - In the reason of a task, `owner/name#41` is a link when `status` lists that pull request
   of that repository as open. `#41` alone is one only when `status` lists exactly one
   repository and left none out. `item#41` and a number cut off with "…" name none.
@@ -287,8 +303,10 @@ shows that part, and the address bar is not part of the page.
 ### The whole list
 
 Tasks, Home and the Project pages hold every item that `todo.list` gives for each Project
-that `status` gives a list of, over all its pages, in place of the items of `status`. For a
-Project where that fails, as with a Host that does not know the operation, they hold what
+that `status` gives a list of, over all its pages, in place of the items of `status`. The
+lists are asked at once and have a third of the time of a read, 20 seconds, less after a slow
+`status`. For a Project where that fails or takes longer, on any page, or with a Host that
+does not know the operation, they hold what
 `status` gives, the page says how many tasks are left out and Health says why. Items done
 more than 7 days ago are in neither; the page says how many. A column of the board shows its
 first 30 cards and has a button for the rest.
@@ -298,9 +316,10 @@ first 30 cards and has a button for the rest.
 The title of a task, on the board and in the table, opens its dialog: the title, the Project
 and ID, the state with its reason, the pull requests with their state and a link, and its
 Works, newest first. A Work's row says what it was ("Change", "Repair", "Review",
-"Research" and so on, with the ID of its Workflow), its title, how it ended, when it began
-and how long it took. A repair and a review stand under the change they belong to where that
-change is among the rows. The row folds out the Work's ID, why it ended or what it waits
+"Research" and so on, with the ID of its Workflow where that says more), the pull request it
+published to or reviews, its title, how it ended, when it began and how long it took. A
+repair and a review stand under the change they belong to where that change is among the
+rows. The row folds out the Work's ID, why it ended or what it waits
 for, its steps with each Attempt (Worker, model, duration, tokens, outcome and reason, and
 the criteria of its report with their evidence folded), the verdict of the Check with its
 duration, and the pull request or comment it published.
@@ -309,7 +328,12 @@ duration, and the pull request or comment it published.
   open it, and going back closes it.
 - The Works are read when the dialog opens, 10 at a time, newest first, with a button for
   older ones. They are not read again while it stays open; its state, reason and pull
-  requests follow the reads of the page. A read that failed says so and can be asked again.
+  requests follow the reads of the page, and so does the end of a Work that was read while it
+  ran. A read that failed says so and can be asked again.
+- "This task is not in the list." is said of a list that was read whole; else the dialog says
+  that the list is not known. A task with no Work, whose reason says that the Host holds no
+  Work it names, says so in place of "No Work yet."
+- The dialog is at most 760 px wide.
 - A Work is said to have taken the time from its admission to its last event. A running one,
   and one whose publication was tried more than once, says no duration. A time, Worker or
   title that the answers do not give is left out.
@@ -329,13 +353,14 @@ The dialog of a task has a route of its own, `GET /item.json?project=<project>&i
 with `from=<n>` for the Works after the first `n`. It is answered as the other routes are,
 to the allowed login alone. It takes a task that the last read listed, asks `work.show` for
 at most 10 of its Works, and pages on through `work.list` for a title the read did not have.
-Any other query is 404. Requests for the same Works while they are read share that read,
+A query of another form, or a task that the last view does not list, is 404; where System
+was never read the answer says why. Requests for the same Works while they are read share that read,
 which fails after 60 seconds.
 
-The server keeps the last good view in memory. It reads again when that view is older than
-5 minutes and is asked for, or when the page's Refresh asks, but not sooner than 15 seconds
-after the last read began; requests during a read wait for it. A read that takes over 60
-seconds fails. After a failed read the page shows the last good view and says why. The
+The server keeps the last good view in memory. It reads again when that view is 4.5 minutes
+old, or from a time after now, as with a clock set back, and is asked for, or when the page's
+Refresh asks, but not sooner than 15 seconds after the last read began; requests during a read wait for it. A read that takes over 60
+seconds fails, and a read that is over asks nothing more. After a failed read the page shows the last good view and says why. The
 page asks again every 5 minutes while it is visible, and when it becomes visible with an
 old view.
 

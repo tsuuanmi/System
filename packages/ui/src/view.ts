@@ -25,6 +25,13 @@ export interface Answers {
 
 type ListItem = NonNullable<Result<'todo.list'>['items']>[number]
 
+/** An Attempt that the Host cannot tell has ended, as it names it in what a Work waits for. */
+const UNSTOPPED = /Attempt (\S+) of an earlier Host is not confirmed stopped/
+/** What a reason begins with when the last Work of its item stopped short of its result. */
+const STOPPED = /^(?:its last Work w-[0-9a-f]{16} failed|the result of its last Work w-[0-9a-f]{16} was not published)$/
+/** A further part of such a reason that tells of nothing that goes on. */
+const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged)$/
+
 /** The runtimes whose Workers are programs of the Host, not Accounts. */
 const PROGRAMS = ['citations', 'engineering']
 
@@ -46,7 +53,8 @@ export function view(answers: Answers) {
     const work = got(`work.show ${id}`, answer)
     if (!work) return []
     const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running'))
-    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, busy: running.length > 0, workers: [...new Set(running.flatMap(({ worker }) => worker ?? []))] }] as const]
+    const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
+    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended }] as const]
   }))
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
@@ -67,11 +75,11 @@ export function view(answers: Answers) {
   }
 
   /** The pull requests a `because` names: `#41`, or `owner/name#41` for one of another repository than the Project's. */
-  const pullsIn = (because: string) => {
+  const pullsIn = (because: string, own?: { repository: string; refs: Set<string> }) => {
     // Not `item#41`, and not a number that `status` cut, which ends with "…". The page splits a `because` by the same rule.
     const named = new Map([...because.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)?#(\d+)(?![\d…])/g)].map(([text, repository, number]) => [text, { repository, number: Number(number) }]))
     return [...named].map(([ref, { repository, number }]) => {
-      const open = pulls.filter((pull) => pull.number === number && (repository === undefined ? sole : pull.repository === repository))
+      const open = pulls.filter((pull) => pull.number === number && (repository !== undefined ? pull.repository === repository : own?.refs.has(ref) ? pull.repository.toLowerCase() === own.repository : sole))
       return { ref, number, ...(open.length === 1 ? { url: open[0]!.url } : {}) }
     })
   }
@@ -82,7 +90,12 @@ export function view(answers: Answers) {
     const [, worker, step] = (!read && /^the Worker (?:(\S+) )?on step (\S+)$/.exec(waiting ?? '')) || []
     // Or for the Check by its name, which may be running: only a Work read one by one tells.
     const atCheck = !read && waiting?.startsWith('the Check "')
-    return { id, title, project, since: admittedAt, step: atCheck ? 'check' : read?.step ?? step, workers: read?.workers ?? (worker ? [worker] : []), waiting: read?.busy || step || atCheck ? undefined : waiting, atCheck: atCheck || undefined }
+    // An Attempt that is not confirmed stopped still reads as running, and its Worker is not at work.
+    const stuck = UNSTOPPED.exec(waiting ?? '')?.[1]
+    const workers = read ? [...new Set(read.running.flatMap((attempt) => (attempt.id === stuck ? [] : attempt.worker ?? [])))] : worker ? [worker] : []
+    // The step was read after `status`, and may have ended since.
+    const gone = read?.ended.has(/^the Worker (?:\S+ )?on step (\S+)$/.exec(waiting ?? '')?.[1] ?? '')
+    return { id, title, project, since: admittedAt, step: atCheck ? 'check' : read?.step ?? step, workers, waiting: stuck === undefined && (read?.running.length || gone || step || atCheck) ? undefined : waiting, atCheck: atCheck || undefined }
   })
   const runningBy = new Map(running.map((one) => [one.id, one]))
 
@@ -93,6 +106,31 @@ export function view(answers: Answers) {
     return list?.items ? [[project, { items: list.items, doneEarlier: list.doneEarlier ?? 0 }] as const] : []
   }))
   const left = status.running.omitted > 0
+
+  /**
+   * The repository of a Project, as far as the pull requests of its items tell: the only one they are in, else the one
+   * that `status` lists when there is just one and they are in it too. `status` items name none.
+   */
+  const repositoryFrom = (project: string) => {
+    const all = new Set(lists.get(project)?.items.flatMap((item) => item.pulls.flatMap(({ repository }) => repository?.toLowerCase() ?? [])))
+    if (all.size === 1) return [...all][0]
+    const one = sole ? status.pullRequests.items[0]!.repository.toLowerCase() : undefined
+    return one !== undefined && all.has(one) ? one : undefined
+  }
+
+  // Once for a Project: a list holds hundreds of items.
+  const repositories = new Map(status.todo.items.map(({ project }) => [project, repositoryFrom(project)]))
+
+  /** A reason with a pull request of the Project's own repository by its number alone, and the pull requests it names. */
+  const reasonIn = (because: string, repository: string | undefined) => {
+    const refs = new Set<string>()
+    const said = because.replace(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g, (ref, name: string, number: string) => {
+      if (name.toLowerCase() !== repository) return ref
+      refs.add(`#${number}`)
+      return `#${number}`
+    })
+    return { because: said, pulls: pullsIn(said, repository === undefined ? undefined : { repository, refs }) }
+  }
 
   const tasks = status.todo.items.flatMap(({ project, list }) => (lists.get(project)?.items ?? list?.items ?? []).map((item) => {
     const { id, title, when, state, because } = item
@@ -105,14 +143,19 @@ export function view(answers: Answers) {
       const one = runningBy.get(work)
       return one ? !shown.has(work) && !one.workers.length && !one.waiting && !one.atCheck : left
     })
+    // With `todo.list` the Works and pull requests tell what goes on; without it, the words of the reason do.
+    const [first, ...others] = because.split('; ')
+    const stopped = STOPPED.test(first!) && others.every((part) => IDLE.test(part)) && byHand !== 'doing' && !busy.length
+      && (own ?? []).every((pull) => pull.state === 'merged' || pull.state === 'closed')
+    const reason = reasonIn(because, repositories.get(project))
     return {
-      project, id, title, when, because,
+      project, id, title, when, because: reason.because,
       // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
       byHand: (made ? byHand !== undefined : state === 'waiting' || /^done on [^,]+, says the list/.test(because)) || undefined,
-      column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
-      workers: [...new Set([...named, ...busy].flatMap((work) => runningBy.get(work)?.workers ?? shown.get(work)?.workers ?? []))],
+      column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : stopped || because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
+      workers: [...new Set([...named, ...busy].flatMap((work) => runningBy.get(work)?.workers ?? shown.get(work)?.running.flatMap(({ worker }) => worker ?? []) ?? []))],
       unsure: unsure || undefined,
-      pulls: pullsIn(because),
+      pulls: reason.pulls,
       prs: own?.map(prOf),
       works: made?.map((work) => ({ ...work, title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
     }
@@ -159,6 +202,8 @@ export function view(answers: Answers) {
       const count = (lists.get(project) ?? list)?.doneEarlier
       return count ? [[project, count]] : []
     })),
+    /** The Projects whose tasks are all here, so that a task that is not among them is in none. */
+    tasksWhole: status.todo.items.flatMap((one) => (lists.has(one.project) || one.none || (one.list && !one.list.omitted) ? [one.project] : [])),
     /** Where `work.list` has more than the page that was read, what to ask it for after. */
     worksNext: answers.works && 'result' in answers.works ? answers.works.result.next : undefined,
     tasksUnknown: Object.fromEntries(status.todo.items.flatMap((one) => (one.unknown === undefined ? [] : [[one.project, one.unknown]]))),
@@ -178,7 +223,7 @@ export function view(answers: Answers) {
     })),
     schedules: (host?.schedules ?? []).map(({ name, nextAt, last, reason, trouble }) => {
       const work = last && works.get(last.work)
-      return { name, title: work?.title, project: work?.project, nextAt, reason, last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
+      return { name, title: work?.title, project: work?.project, nextAt, reason: short(reason), last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
     }),
     results: research.map(({ work, title, project, admittedAt, status, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, evidence, conclusion })),
     pulls: pulls.map(({ repository: _, ...pull }) => pull),
@@ -226,6 +271,7 @@ export function detail(work: Result<'work.show'>, title?: string) {
     took: status === 'running' || tried.length > 1 ? undefined : Date.parse(work.updatedAt) - Date.parse(work.admittedAt),
     reason: short(work.reason), waiting: status === 'running' ? short(work.waiting) : undefined,
     check: check && { verdict: check.verdict, ms: check.durationMs },
+    pr: publication?.number ?? work.reviews?.number,
     published: url || comment ? { number: publication!.number, url, comment } : undefined,
     notPublished: last?.outcome === 'failed' ? short(last.reason ?? 'no reason was given') : undefined,
     steps: work.steps.map((step) => ({
