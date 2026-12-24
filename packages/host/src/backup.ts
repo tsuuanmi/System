@@ -123,7 +123,7 @@ interface Logins {
   files: Map<string, bigint>
   /**
    * The devices that tell the time of birth: a path there has another one than its time of the last change. Where it is
-   * not known, Node gives 0 or the time of the last change.
+   * not known, Node gives that time, or 0 for every file, and then none is born later than another.
    */
   births: Set<bigint>
 }
@@ -133,7 +133,7 @@ function findLogins(path: string, found: Logins, visited = new Set<string>()): v
   const stat = reach(() => statSync(path, { bigint: true }))
   const real = reach(() => realpathSync(path))
   if (real !== undefined) found.paths.add(real)
-  if (stat !== undefined && stat.birthtimeNs !== 0n && stat.birthtimeNs !== stat.ctimeNs) found.births.add(stat.dev)
+  if (stat !== undefined && stat.birthtimeNs !== stat.ctimeNs) found.births.add(stat.dev)
   if (stat?.isFile()) found.files.set(identity(stat), stat.birthtimeNs)
   if (!stat?.isDirectory() || visited.has(identity(stat))) return
   visited.add(identity(stat))
@@ -305,15 +305,18 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
     let report: Report
     mkdirSync(partial, { mode: 0o700 })
     try {
-      // The store first: an attachment is written before the record that names it.
+      const excluded = ['.credentials.yaml', 'accounts'].map((login) => realPath(join(source, login)))
+      const logins: Logins = { paths: new Set(), files: new Map(), births: new Set() }
+      // Before the store is copied, for a login that is moved or replaced meanwhile, and after it, for one saved meanwhile.
+      for (const login of excluded) findLogins(login, logins)
+      // The store before the files: an attachment is written before the record that names it.
       await copyStore(realpathSync(join(source, STORE)), join(partial, STORE))
       chmodSync(join(partial, STORE), 0o600)
-      const excluded = ['.credentials.yaml', 'accounts'].map((login) => realPath(join(source, login)))
       const state: Copy = {
         home: source, into: partial, previous: previous === undefined ? undefined : join(destination, previous),
-        excluded: [...excluded, realpathSync(destination)], logins: { paths: new Set(), files: new Map(), births: new Set() }, roots: [], copied: new Map(), leftOut: [], bytes: 0,
+        excluded: [...excluded, realpathSync(destination)], logins, roots: [], copied: new Map(), leftOut: [], bytes: 0,
       }
-      for (const login of excluded) findLogins(login, state.logins)
+      for (const login of excluded) findLogins(login, logins)
       // The entries themselves may be links, and are followed.
       for (const entry of ENTRIES) {
         if (reach(() => lstatSync(join(source, entry))) === undefined) continue

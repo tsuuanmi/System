@@ -1602,7 +1602,7 @@ test('a backup keeps each file its own when others are saved by rename meanwhile
   symlinkSync(join(home, 'projects', 'signed'), join(home, 'accounts', 'codex', '3'))
   writeFileSync(join(home, 'accounts', 'codex', '1', 'key'), 'a login')
   // Logins with one name that are moved into a copied entry meanwhile.
-  for (const name of ['moved', 'later']) writeFileSync(join(home, 'accounts', 'codex', '1', name), 'a login')
+  for (const name of ['moved', 'early', 'later']) writeFileSync(join(home, 'accounts', 'codex', '1', name), 'a login')
   // As in a home in use, a path of the logins has changed after it was made, and a file made from now on is younger than the
   // login it replaces: the clock of a file system moves in steps, of no fixed length.
   // The memory file system in which a contained Check runs tells 0 for the time of birth: there the number of a login is enough.
@@ -1651,7 +1651,7 @@ syncBuiltinESMExports()`
     assert.equal(run.status, 0, run.stderr)
     // A file system that gives no number twice (APFS) shows nothing of this fault.
     if (run.stderr) t.diagnostic(run.stderr)
-    return JSON.parse(run.stdout) as { path: string; leftOut: string[] }
+    return { ...(JSON.parse(run.stdout) as { path: string; leftOut: string[] }), usedAgain: run.stderr === '' }
   }
   // Files are saved by rename: `z.txt` gets the inode number `a.txt` had, `x-1` that of `b-1`, and `y.txt` that of a login.
   const report = during(`save(home + '/.credentials.yaml', 'a login')
@@ -1665,11 +1665,21 @@ syncBuiltinESMExports()`
   fs.linkSync(home + '/accounts/codex/1/key', home + '/schedules/key')
   fs.renameSync(home + '/accounts/codex/1/moved', home + '/schedules/moved')
   fs.renameSync(notes + '/secret', home + '/schedules/secret.bak')
-  save(notes + '/secret', 'a login')`)
+  save(notes + '/secret', 'a login')`, `const chmod = fs.chmodSync
+// The first one follows the copy of the store: a login is moved, and another saved and linked, before any file is copied.
+fs.chmodSync = (...args) => {
+  chmod(...args)
+  fs.chmodSync = chmod
+  syncBuiltinESMExports()
+  fs.renameSync(home + '/accounts/codex/1/early', home + '/schedules/early')
+  fs.writeFileSync(home + '/accounts/codex/1/fresh', 'a login')
+  fs.linkSync(home + '/accounts/codex/1/fresh', home + '/schedules/fresh')
+}`)
+  const yKept = birthsKnown || !report.usedAgain
   const copied = (name: string) => readFileSync(join(report.path, 'projects', 'repo', name), 'utf8')
-  assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', ...(birthsKnown ? [] : ['projects/repo/y.txt']), 'projects/signed/auth.json', 'schedules/key', 'schedules/moved', 'schedules/secret.bak'], 'the logins, and no note')
+  assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', ...(yKept ? [] : ['projects/repo/y.txt']), 'projects/signed/auth.json', 'schedules/early', 'schedules/fresh', 'schedules/key', 'schedules/moved', 'schedules/secret.bak'], 'the logins, and no note')
   assert.deepEqual(['a.txt', 'b-1', 'm.txt', 'x-1', 'z.txt'].map(copied), ['a old', 'b old', 'm old', 'x new', 'z new'])
-  if (birthsKnown) assert.equal(copied('y.txt'), 'y new')
+  if (yKept) assert.equal(copied('y.txt'), 'y new')
   const pair = ['pair-1', 'pair-2'].map((name) => statSync(join(report.path, 'projects', 'repo', name)).ino)
   assert.equal(pair[0], pair[1], 'two names of one file stay one')
 
