@@ -65,7 +65,7 @@ with the head it reads, its Worker and its text. A comment on the pull request i
   `not-yet` also when the Coordinator finds it older than the change, and the Coordinator
   decides there, by step 6. With more than 200 lines added or deleted outside tests
   (`packages/*/tests/` and `*.test.ts`) and documents (`*.md`), two such reviews by Workers
-  of two providers.
+  of two Accounts.
 
 A review of an earlier commit counts as one of the head when every later commit is a merge
 of `dev` whose tree is exactly what `git merge-tree` gives for its two parents. A merge
