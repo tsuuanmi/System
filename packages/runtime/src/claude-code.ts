@@ -45,6 +45,8 @@ const accountSchema = z
     models: z.object({ economy: z.string().min(1).optional(), standard: z.string().min(1).optional(), frontier: z.string().min(1).optional() }).strict().default({}),
     /** Concurrent Attempts for this Account; absent, the row's default. */
     maxConcurrentAttempts: z.number().int().min(1).optional(),
+    /** The CLI removes files of sessions in `configDir` that are older than this many days. Absent: it is not told to. */
+    sessionDays: z.number().int().min(1).optional(),
     /** The steps this Account may take. */
     capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
     /** The steps it takes only when no regular Worker is left for them. */
@@ -245,7 +247,7 @@ const PROXY_SOCKETS = ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock']
  * `allowLocalSockets` opens all and hides the directories that hold the machine's; the worktree and the temporary directory of
  * the Attempt stay open inside a hidden `/tmp`. On macOS every socket is refused, the machine's loopback ports too. With the sandbox off, a command the Worker runs has the operator's own access.
  */
-function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>, worktree: string, denied: string[], denyWrite: string[], onMac: boolean) {
+function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>, worktree: string, denied: string[], denyWrite: string[], onMac: boolean, sessionDays?: number) {
   const writable = [worktree, ...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
   const hidden = [...denied, ...(onMac ? [] : SOCKET_DIRECTORIES), ...(config.allowLocalSockets ? ['/tmp'] : [])]
   return {
@@ -269,6 +271,7 @@ function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDo
       deny: [...denied.flatMap((p) => [...rules('Read', p), ...rules('Edit', p)]), 'Bash(git push *)', 'Bash(git stash *)', 'Bash(gh *)'],
     },
     autoMemoryEnabled: false,
+    ...(sessionDays === undefined ? {} : { cleanupPeriodDays: sessionDays }),
   }
 }
 
@@ -637,7 +640,7 @@ async function turnOf(
   const guards = onMac && request.base !== undefined ? await gitGuards(request.base.repository) : []
   const env = { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }
   const settings = {
-    ...settingsFor(config, worktree, denied, config.sandbox ? [...guards, ...sharedGuard(config, onMac)] : [], onMac),
+    ...settingsFor(config, worktree, denied, config.sandbox ? [...guards, ...sharedGuard(config, onMac)] : [], onMac, account?.sessionDays),
     // The file is in view of the commands, so the token is not written there.
     ...(config.sandbox ? withoutPrograms(worktree, { ...env, CLAUDE_CODE_OAUTH_TOKEN: '' }) : {}),
   }

@@ -232,6 +232,7 @@ the separate `work.checks` limit ([controller](../work/README.md#slots-ownership
 | `quotaCeilingPercent` | the `work` row's value | The Account's own [quota ceiling](../work/README.md#routing), in percent used, 1 to 100. A number outside that is refused with the Account named. |
 | `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. Attempts share its login directory (`CLAUDE_CONFIG_DIR`); a quota read can run beside them when the Account is not full. |
 | `configDir` | `accounts/<ref>` in the Host home | The CLI's own directory for this login (`CLAUDE_CONFIG_DIR`): its sessions and settings. |
+| `sessionDays` | none | How many days the CLI keeps the files of its sessions in `configDir`, passed as its setting `cleanupPeriodDays`. Without it System names no such setting, and a run of 2.1.354 removed none; settings in the repository itself are read as well. With it the CLI (measured with 2.1.354) removes older ones for good some six seconds into a run: transcripts, debug logs, file history, shell snapshots, to-do lists and its own backups. It leaves settings, plugins and memory. Not for a `configDir` that a person also works in. The operator's own login never gets it. |
 
 The token is the one `claude setup-token` prints for that login. It goes in
 `.credentials.yaml` in the Host home, which the `credentials` row of the Profile
@@ -313,7 +314,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | What | How |
 | --- | --- |
 | Reads of the Host home, `~/.dsh`, the CLI's login file and `denyRead` | Denied to the Read and Edit tools; with the sandbox on, to commands too. |
-| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory only the objects, the files of Git LFS and the worktree's own part: [below](#the-git-directory-of-the-repository). The directory that all Claude Code sessions of the user share, `/tmp/claude-<uid>`, is not writable either: [Temporary directories](#temporary-directories). |
+| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory only the objects, the files of Git LFS and the worktree's own part: [below](#the-git-directory-of-the-repository); [less is guarded on macOS](#the-sandbox-on-macos). The directory that all Claude Code sessions of the user share, `/tmp/claude-<uid>`, is not writable either: [Temporary directories](#temporary-directories). |
 | Network, with the sandbox on | None but `allowedDomains`, through the CLI's proxy. A command has a loopback interface of its own, where it may listen; the machine's is out of reach. |
 | The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
 | The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
@@ -551,8 +552,8 @@ What the settings of each CLI deny its commands:
 user has there, or a Check or a row with the sandbox off, can be read; most of the disk, as on Linux; and the
 Keychain, of which it is not known what a command can ask. **The git directory is guarded less than on Linux**: macOS has no
 [mounts](#the-git-directory-of-the-repository), so a part that is not named above, or was not there when the Attempt began,
-can be written by a command of Claude Code. Work only on repositories you trust. What the repository's own
-`.claude/settings.json` names is taken back [as on Linux](#project-settings). **A login directory must not lie in a
+can be written by a command of Claude Code. Work only on repositories you trust. The programs that the row of Claude Code
+takes back from the repository's own `.claude/settings.json` are [those of Linux](#project-settings). **A login directory must not lie in a
 path that commands may write** (`allowWrite`, `commandHome`), where one could rename a directory around it: `denyRead` is
 checked for that, a login directory is not.
 
@@ -794,7 +795,7 @@ stand-in for the API on a loopback port asked for one Bash command, so tool hook
   command in the text of a skill ran in the sandbox. A command could not write `.claude/settings.json`.
 - `--restricted`, and other `--setting-sources`, leave out `CLAUDE.md`, the skills and the agents of the repository with its hooks, so
   the row uses neither.
-- `denyWrite` is not used for the git directory: with the whole directory denied `git add` failed, also with `objects` in
+- `denyWrite` is not used for the git directory on Linux: with the whole directory denied `git add` failed, also with `objects` in
   `allowWrite`, and with a `commondir` denied that is not there git failed in the worktree.
 - A turn of the row as it is, with and without `allowLocalSockets`: no program of the project settings ran; `commondir`, `packed-refs`,
   `config`, `config.worktree`, a ref, a hook and a worktree could not be written; `git add` and `git commit` worked, the commit with a line on standard error about
@@ -836,7 +837,8 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
   projects, other Attempts' worktrees, `~/.claude`. Put secrets in
   [`denyRead`](#paths-of-your-own-denyread).
 - Without `allowLocalSockets`, a sandboxed Codex command can read the Host home.
-- The [objects and the files of Git LFS in the git directory](#the-git-directory-of-the-repository) stay writable for commands.
+- The [objects and the files of Git LFS in the git directory](#the-git-directory-of-the-repository) stay writable for commands, and for
+  those of Claude Code on macOS [more of it](#the-sandbox-on-macos).
 - A Codex Worker is still offered a personal skill from `.agents/skills` of the home
   directory: no switch for it was found, and the CLI itself keeps the operator's `HOME`,
   also where `commandHome` gives its commands another.

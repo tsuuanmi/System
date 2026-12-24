@@ -27,7 +27,7 @@ generated from this table, so the two always offer the same operations. Built on
 | `research.record` | Yes | Writes `findings` and `insights` of a `project`: changes the fields given of a known ID, or adds a whole entry; `handled` marks the results they came from in the same write. All or none. |
 | `research.cleanable` | No | What `research.clean` would remove now, by [rule](../research/README.md#what-cleaning-removes): Artifacts, Works and bytes. `bytes` counts each text whole, also one that stays because a kept Artifact has it too. |
 | `research.clean` | Yes | The same answer; with `delete` it removes those texts for good, at most `limit` a call and for about 15 seconds, beside [those an earlier removal left unfinished](../research/README.md#what-cleaning-removes); `left` says about how many follow and `failed` how many could not be removed, with the first error. Refused until the operator's settings allow it, and while a backup or another cleaning runs. |
-| `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, what became of the due times of each Schedule (`dueTimes`), and what each Account lost of each week at its reset (`weeks`, from the kept [quota readings](../work/README.md#quota-readings)); `since` and `until` (times) bound the period by admission, and the report is not stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, what became of the due times of each Schedule (`dueTimes`), and what each Account lost of each week at its reset (`weeks`, from the kept [quota readings](../work/README.md#quota-readings)); `since` and `until` (times) bound the period by admission, and the report is not stored. A long list of pull requests of unknown state is [cut](#the-unknown-pull-requests-of-the-report). See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `worker.list` | No | The Workers ready on the Host: what each offers, what it offers only as a stand-by (`standby`), its `state` (`headroom`, `blind`, `over` the quota ceiling, `signed-out` or `resting` after an overloaded answer), the last Quota reading, the ceiling in force (`quotaCeilingPercent`) of a Worker with a reading or that can be asked for one, and `until` when it is over, resting or signed out and the end is known. |
 | `account.list` | No | The website Accounts of the Host: the `email` the operator declared, the `reportedEmail` the website gives, the `state` (`signed-in`, `signed-out` or `unknown`) and `warnings`. Each website that can say is asked at the call. See [which login an Account holds](../website/README.md#which-login-an-account-holds). |
 | `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. A part holds at least one whole character. |
@@ -53,12 +53,18 @@ The command line converts a value to a number when the schema says so, reads an
 object parameter such as `task` as a YAML map from a file, takes a list with commas
 between its values (`--pulls 12,15`) and `true` or `false` for a boolean, and reads
 any value given as `-` from standard input, without its final newline unless it is an
-object.
+object. It refuses what it would cut or drop: [the cases](../cli/README.md#use).
+
+The parameters `since` and `until` each take a date alone, which is the start of that day in UTC, or a
+date and a time that ends with `Z` or an offset. A day that its month does not have,
+such as `2026-02-30`, is `invalid_params`.
 
 ### Answers
 
 An answer is the operation's result, the same through both routes: MCP gives it as
 `structuredContent` and as JSON text, the command line prints that text on stdout.
+A Host newer than the client may give fields that the client does not know; both routes
+pass them on.
 
 ### Errors
 
@@ -87,7 +93,7 @@ written: such an entry gets a new number each time. After `internal`, follow the
 | --- | --- |
 | 0 | Done. |
 | 1 | The operation failed with any code but `not_connected`. `work wait` ends with `not_answering` only if no call was answered before its limit. |
-| 2 | Usage: the command line cannot send this (an unknown operation or flag, a missing or unusable value). The message names the valid operations or flags. |
+| 2 | Usage: the command line cannot send this (an unknown operation or flag, a flag given twice, a second `-`, a missing or unusable value, a YAML value cut by a comment). The message names what is wrong, and for an unknown operation or flag the valid ones. |
 | 3 | Not connected. A Host that stops ends a waiting command this way. |
 | 4 | The Work being waited for failed. |
 | 5 | The limit of a wait passed while the Work still ran. |
@@ -139,6 +145,22 @@ Work, whenever it ended. The final text itself is the Artifact
 | `findings` | The items and paragraphs of the last section headed `Findings`, without a paragraph that ends in a colon and only leads into a list or a heading. A heading with nothing below it is one. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one; a statement that the Host left out does not. |
 | `citations` | One for each passage of a quotation, in order: `quote`, `source` and `state`, which is what the last citation check says: `found`, `not found`, `not opened` (with the `reason`), or `unchecked` where it does not name the passage, as in the checks up to version 4 of `citations`. `found` says that the words are on the page, not that the claim follows from them. |
 | `handled`, `overdue` | The mark `research.change` recorded; or, on a result that succeeded and has none, that it has waited longer than the row's `overdueDays`. |
+
+### The unknown pull requests of the report
+
+`pullRequests.unknown` of `work.report` is whole when its entries, each written as JSON without spaces, take together
+at most 64 KiB (65,536 bytes of UTF-8). How many entries that is depends on how long their reasons are. A longer list is cut:
+
+- The `reason` of each entry is cut to at most 300 characters, and the first entries that then fit in 64 KiB stay.
+- When entries are left out, the `reason` of the last one shown ends with how many:
+  `; <number> more pull requests of unknown state are left out of this list`. In code, `<number>` is `recorded` less
+  `open`, `merged`, `closed` and the length of `unknown`; it is 0 when none is left out.
+- It is no field of its own, because a client that knows an earlier form of the result may refuse a field it does not
+  know.
+
+Every count of the report is over all pull requests, those left out too. To see the ones left out, ask for shorter
+periods (`since`, `until`), each short enough that its list says nothing is left out. No other list of Works in the
+report is cut.
 
 ### The status
 
@@ -243,7 +265,7 @@ those of the file. They submit, stop and publish no Work.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
-| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A request made for [another machine](#a-session-on-another-machine) has its name in the field `machine`; one that is no text is refused. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
+| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. The socket has mode 600 from the moment it exists, whatever the umask and the mode of the home, so another user cannot open it (root can). A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A request made for [another machine](#a-session-on-another-machine) has its name in the field `machine`; one that is no text is refused. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 In code an error is an `ApiError` with one of the [codes](#errors); the transport
 raises `not_connected` and `not_answering`.

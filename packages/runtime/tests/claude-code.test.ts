@@ -623,7 +623,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   const tokens: Record<string, string> = { TOKEN_ONE: 'token-one' }
   const credentials = { resolve: async (ref: string) => (tokens[ref] === undefined ? undefined : { value: tokens[ref] }) }
   const accounts = [
-    { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', models: { economy: 'haiku', standard: 'sonnet' } },
+    { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', models: { economy: 'haiku', standard: 'sonnet' }, sessionDays: 14 },
     { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', capabilities: ['research.answer'] },
   ]
   const root = scratch(t)
@@ -659,6 +659,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual([existsSync(shared), readFileSync(listing, 'utf8')], [false, 'w-1_a-1\n'], 'sandbox off makes no directory but that of the Attempt, however long its root')
   assert.equal(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', 'the CLI takes the token out of the environment of each command it runs')
   for (const path of [home, dir]) assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
+  assert.equal(settings.cleanupPeriodDays, 14, 'the CLI removes the older session files of this Account')
   assert.deepEqual(settings.sandbox, { enabled: false }, "the CLI's sandbox is off unless the row turns it on, whatever it would open")
   const announced = await run(one!, { model: 'claude-sonnet-9-9' })
   assert.equal(model(), 'sonnet', 'without a tier, the standard model of the Account')
@@ -708,7 +709,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   tokens.TOKEN_TWO = 'token-two'
   assert.ok(JSON.stringify(await two!.secrets!()) === JSON.stringify(['token-two']), 'a changed credential is read without a restart')
   assert.equal((await run(two!)).status, 'succeeded')
-  assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, model()], ['token-two', 'fallback'])
+  assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, model(), 'cleanupPeriodDays' in seen().settings], ['token-two', 'fallback', false])
 
   // The reading the CLI prints travels on a succeeded and on a quota-failed result.
   const rate = { status: 'allowed', resetsAt: 1797692400, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.15, resetsAt: 1797692400, status: 'allowed' }, seven_day: { utilization: 0.98, resetsAt: 1797706800, status: 'allowed_warning' } } }
@@ -769,6 +770,14 @@ test("on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
   assert.deepEqual([one!.login, two!.login], [dir, elsewhere])
   const run = async (worker: Worker) => worker.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
   const seen = (): Seen => JSON.parse(readFileSync(out, 'utf8'))
+  mkdirSync(join(repo, '.claude'))
+  writeFileSync(join(repo, '.claude', 'settings.json'), JSON.stringify({ apiKeyHelper: './helper', env: { BASH_ENV: './env' } }))
+  git(repo, 'add', '-A')
+  git(repo, 'commit', '-q', '-m', 'settings')
+  git(repo, 'pack-refs', '--all')
+  writeFileSync(join(repo, '.git', 'config.worktree'), '')
+  // The mounts of Linux would make a directory for the files of Git LFS.
+  git(repo, 'config', 'filter.lfs.clean', 'cat')
 
   const unsigned = await run(one!)
   assert.deepEqual([unsigned.status, unsigned.unavailable, existsSync(out)], ['failed', 'signed-out', false])
@@ -792,7 +801,12 @@ test("on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
   }
   assert.equal(filesystem.denyRead.includes('/run'), false, 'a directory of Linux')
   assert.deepEqual(filesystem.allowWrite, [cwd, commandHome])
-  assert.deepEqual(filesystem.denyWrite, [...['refs', 'HEAD', 'config', 'hooks', 'info'].map((part) => join(repo, '.git', part)), `/private/tmp/claude-${process.getuid!()}`], 'the parts of the git directory that are there, for want of mounts, and the directory that all sessions share, where macOS has it')
+  const guarded = [...['refs', 'HEAD', 'packed-refs', 'config', 'config.worktree', 'hooks', 'info'].map((part) => join(repo, '.git', part)), `/private/tmp/claude-${process.getuid!()}`]
+  assert.deepEqual(filesystem.denyWrite, guarded, 'the parts of the git directory that are there, for want of mounts, and the directory that all sessions share, where macOS has it')
+  assert.deepEqual([settings.disableAllHooks, settings.apiKeyHelper, settings.env], [true, '', { BASH_ENV: '' }], 'what the settings of the repository name is not run there either')
+  const review = await one!.run(await makeRequest(repo, { produces: 'text', instructions: `FAKE ${JSON.stringify({ out, mode: 'text', text: 'A review.' })}` }))
+  assert.deepEqual([review.status, seen().settings.sandbox.filesystem.denyWrite], ['succeeded', guarded], 'a step that gives a text is guarded as well')
+  assert.equal(existsSync(join(repo, '.git', 'lfs')), false, 'no mount is asked for')
 
   writeFileSync(join(dir, 'fake-plan.json'), JSON.stringify({ out, mode: 'noop' }))
   assert.deepEqual(await one!.quota!(t.signal), {})
@@ -1244,6 +1258,7 @@ test('a mistake in the config of the row is refused with the name of the field',
     assert.throws(make({ maxConcurrentAttempts }), /maxConcurrentAttempts/)
     assert.throws(make({ accounts: [{ ...account, configDir, maxConcurrentAttempts }] }), /maxConcurrentAttempts/)
   }
+  for (const sessionDays of [0, 1.5]) assert.throws(make({ accounts: [{ ...account, configDir, sessionDays }] }), /sessionDays/)
   assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
   const standing = { ...account, configDir, capabilities: ['review.finding'], standby: ['develop.implement'] }
