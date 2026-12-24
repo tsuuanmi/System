@@ -473,7 +473,7 @@ Work has failed.
 3. Write a Task that names the failed Work and what remains to be done, then run
    `system work submit --repository <repository> --task <task.yml> --ref <commit>`.
    The new Work pins the kept commit as its base, and its Worker starts with
-   those files. What was left out is not among them, or is as it was before the Attempt: the Worker's version
+   those files. What was left out is not among them, or is an earlier version: the Worker's version
    went with the Attempt's directory. The Task then says to make it again where it is needed, readable and without a `.git` of
    its own. This submits a separate Work; it does not resume the failed one.
    For a failed repair, submit a new repair instead, with

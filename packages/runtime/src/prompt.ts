@@ -48,7 +48,7 @@ export function prompt(request: WorkerRequest, worktree: string, limit: TimeLimi
     '',
     `Your working directory is ${worktree}.`,
     `It is a git checkout of commit ${request.kept ?? request.base!.commit}. Make your changes there and leave them in the working tree: System captures the working tree as one commit.`,
-    'A nested repository or a file that you cannot read fails the Attempt when it is not ignored: remove or ignore it before the end.',
+    'A repository or an unreadable file that you made in it fails the Attempt when it is not ignored: remove or ignore it before the end. A submodule of the base is none of these.',
     ...(request.kept === undefined ? [] : [
       `An earlier Worker of this step was stopped midway, and its files are in the working tree, as commit ${request.kept} on the base commit ${request.base!.commit}. They may be half written or wrong. See them with \`git diff ${request.base!.commit}\` before you go on.`,
       'You are responsible for the whole result and every acceptance criterion, whoever wrote which part: keep, correct or remove what you find.',

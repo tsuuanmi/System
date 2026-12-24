@@ -204,7 +204,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.match(prompt, /Before you report, run the tests your change can affect and the typecheck/)
   assert.match(prompt, /Do not run the whole Check, `pnpm check`, unless that command is the only way to run the tests: System runs it on the exact candidate, and only that run is a Verdict\./)
   assert.match(prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
-  assert.match(prompt, /System captures the working tree as one commit\.\nA nested repository or a file that you cannot read fails the Attempt when it is not ignored: remove or ignore it before the end\.\n/)
+  assert.match(prompt, /System captures the working tree as one commit\.\nA repository or an unreadable file that you made in it fails the Attempt when it is not ignored: remove or ignore it before the end\. A submodule of the base is none of these\.\n/)
   assert.match(prompt, /unmet.*blocked/)
   assert.match(prompt, /Name a file by its path in the repository\./)
   assert.ok(prompt.includes(`\n${TOLD('change', 45, started())}\n`), 'the Worker is told when the time limit of the row stops it')
@@ -1483,7 +1483,7 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
     assert.ok(at > previous, part)
     previous = at
   }
-  assert.doesNotMatch(observed.prompt, /Check|worktree|commit|nested repository/i)
+  assert.doesNotMatch(observed.prompt, /Check|worktree|commit|made in it/i)
   assert.match(observed.prompt, /Markdown/)
   assert.match(observed.prompt, /nothing you write to disk is kept/)
   assert.ok(observed.prompt.includes(`\n${TOLD('text', 30, started())}\n`), 'the Worker is told when the time limit of the row stops it, and what to do with an unfinished text')

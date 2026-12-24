@@ -140,8 +140,8 @@ success, on a cancel and at settlement.
 - **A repository inside the worktree is left out in the same way**, with a commit or without one, also when the Worker committed it or
   added it as a submodule. Its files are not in the change, and a link to its commit would name one that nobody has. The
   Host starts no git in it, so nothing that its configuration names runs. One whose `.git` cannot be read is no repository for git: its
-  other files are captured, and nothing says so. One made inside a directory that has tracked files is an ordinary directory
-  for git: its files are in the change, without its `.git`, and nothing says so.
+  other files are captured, and nothing says so. A directory that itself has tracked files and is made a repository (`git init`
+  in it) stays an ordinary directory for git: its files are in the change, without its `.git`, and nothing says so.
 - A submodule that the base has is recorded as the ID of the commit it is at, also when it moved with that commit. One that is not checked
   out, or whose directory cannot be read, stays as it is. Files put in its directory are not captured, and nothing says so.
 - **A tracked file that the Worker took out of the index (`git rm --cached`) and that is ignored is not in the change**, with or
