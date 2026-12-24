@@ -238,8 +238,8 @@ const PARTS: [string, string, string[]][] = [
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '4. Move `main`, update the Host']],
   [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
   [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
-  [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'From a Work to `dev`', 'Ask for a review']],
-  [RULE, 'packages/mcp/skills/system/SKILL.md', ['5. Prove the result', '7. When to ask the operator']],
+  [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
+  [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'admitReview']],
 ]
 const source = (path: string): string => readFileSync(join(ROOT, path), 'utf8')
@@ -284,7 +284,7 @@ describe('what the change itself asks', () => {
       ['.agents/project.md', ['Where tests live', 'Evidence map']],
       ['.agents/skills/orchestration/SKILL.md', ['1. Take over', '2. Choose who does it', '7. Hand over']],
       ['AGENTS.md', ['Documents']],
-      ['packages/mcp/skills/system/SKILL.md', ['4. Submit once, then follow the ID']],
+      ['packages/mcp/skills/system/SKILL.md', ['Submit once, then follow the ID']],
       ['packages/work/src/index.ts', ['boundedLog', 'running', 'bind', 'titleOf']],
       ['packages/work/src/record.ts', ['textName', 'oneProvider']],
       ['packages/verification/src/citations.ts', ['checkCitations']],
