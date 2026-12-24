@@ -64,6 +64,7 @@ removed, and a new one arrives with the package that needs it.
 | `verifiers` | `@system/verification` | Enabled: registers the [citation](../verification/README.md#citation-workers) and [engineering](../verification/README.md#engineering-workers) Workers. |
 | `schedule` | [`@system/schedule`](../schedule/README.md) | Fires the Schedules declared in settings, with `schedules: []` by default. |
 | `machines` | `@system/host/machines` | Names the [other machines](#other-machines) that may submit Works; none by default. |
+| `ui` | [`@system/ui/row`](../ui/README.md#the-row-of-the-host) | Runs the dashboard as a process beside the Host; none without `port` and `allow`. A change of its config in `cordis.patch.yml` is applied by the running Host. |
 
 Which rows are enabled in the Development phase, and what enables the rest, is
 decided in [Component Boundaries](../../docs/architecture/component-boundaries.md#profile-and-the-development-phase).
@@ -160,6 +161,7 @@ It reads the settings of the Host home and boots with these differences:
 | Logins and tokens | The installed ones, used in place: `accounts` is a link, and the `credentials` row reads the installed `.credentials.yaml`. |
 | Workspace | One new git repository, whose Check is `node --test`. It publishes nothing. |
 | Schedules, Memory | None. |
+| The dashboard | None: the row `ui` is disabled. |
 | [Other machines](#other-machines) | None: it refuses each. |
 | Works | At most `--works`; a Work beyond that is refused. No limit without it. |
 

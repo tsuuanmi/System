@@ -1341,6 +1341,45 @@ or in place of it. The steps there hold here, with these differences:
 Tried with a real Host in a temporary home and the real `system mcp --submit`, without
 SSH, on 2026-12-23. Not tried: such a key over SSH, and the three registrations.
 
+## Open the dashboard
+
+The Host runs the [dashboard](../../packages/ui/README.md) itself once its row has a port and your
+Tailscale login. On the Host's machine, add to `~/.system/cordis.patch.yml`:
+
+```yaml
+- id: ui
+  config:
+    port: 8787
+    allow: you@example.com
+```
+
+A serving Host applies it without a restart and logs `ui: the page runs at http://127.0.0.1:8787/`,
+or why it does not. Then give the port an HTTPS address inside your tailnet, with
+[Tailscale Serve](https://tailscale.com/kb/1312/serve):
+
+```sh
+tailscale serve --bg --https=8443 http://127.0.0.1:8787
+tailscale serve status
+```
+
+Open the address that `status` prints, from a device signed in with that login. Where `tailscaled`
+runs as your own user without root, this needs no administrator and opens no port of the machine to
+its network; add `--socket=<its socket>` after `tailscale` if it does not use the default one.
+
+On a shared machine, read [what can still reach the page](../../packages/ui/README.md#the-guard-of-a-port)
+first: it needs Linux, and in userspace networking your tailnet's access rules must let other
+devices reach only port 8443 of this machine. Never use `tailscale funnel`.
+
+To put labels and emails on Accounts, edit `~/.system/ui/names.json`
+([format](../../packages/ui/README.md#names-of-accounts)).
+
+To turn it off, stop serving and remove the row's lines from `cordis.patch.yml`; a serving Host then
+ends the page:
+
+```sh
+tailscale serve --https=8443 off
+```
+
 ## Update and go back
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.

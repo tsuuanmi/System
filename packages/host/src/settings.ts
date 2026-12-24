@@ -1,4 +1,4 @@
-/** Follow the settings file: apply the config of the Schedule row and of the Worker rows, and check that of the `machines` row, which is read at each call; all other rows retain their boot settings. */
+/** Follow the settings file: apply the config of the Schedule row, of the `ui` row and of the Worker rows, and check that of the `machines` row, which is read at each call; all other rows retain their boot settings. */
 import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
@@ -32,7 +32,9 @@ export function composition(profile: string, patches: Patches, warn?: (line: str
 
 /** A row whose plugin registers the Workers of its Accounts and exports `rowWorkers`, which refuses a config without registering any. */
 const isWorkerRow = (row: Row) => /^@system\/(runtime|website)\//.test(String(row.name))
-const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || row.id === 'machines' || isWorkerRow(row))
+/** The dashboard's row exports `rowConfig`, which refuses a config that does not fit. */
+const isDashboardRow = (row: Row) => row.name === '@system/ui/row'
+const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || row.id === 'machines' || isDashboardRow(row) || isWorkerRow(row))
 /** What an error says, with every email left out: a refusal can repeat a key or a value of the file, and every client reads the reason. */
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/[^\s"`/:,;<>()]+@[^\s"'`/:,;<>()]+/g, '<email>')
 
@@ -101,6 +103,11 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     const config = interpolate(ctx, row.config)
     // Nothing runs with it: a call of a machine reads the file itself.
     if (row.id === 'machines') return void machinesConfig(config)
+    if (isDashboardRow(row)) {
+      const plugin = await import(String(row.name)) as { rowConfig(config: unknown): unknown }
+      plugin.rowConfig(config)
+      return reconcileRow(row.id, row.config)
+    }
     if (isWorkerRow(row)) {
       const plugin = await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }
       plugin.rowWorkers(ctx, config)

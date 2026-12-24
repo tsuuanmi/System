@@ -48,8 +48,8 @@ const over = (path: string, url: string, headers: OutgoingHttpHeaders = {}, meth
   })
 
 /** The command, started with `args`; it runs when its line is printed. */
-async function command(t: TestContext, home: string, args: string[]) {
-  const child = spawn(process.execPath, [UI, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] })
+async function command(t: TestContext, home: string, args: string[], env: Record<string, string> = {}) {
+  const child = spawn(process.execPath, [UI, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
   t.after(() => void child.kill())
   let errors = ''
@@ -187,7 +187,38 @@ test('a label is written only with the allowed login, the Origin of the page and
   assert.deepEqual(await page.write(body), { status: 200, label: 'New' })
 })
 
-test('without --socket, --allow and --names together no request writes, and the view gives no token', { timeout: 90_000 }, async (t) => {
+test('on Linux a port with --allow saves a label by the rules of the socket', { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 90_000 }, async (t) => {
+  const { home } = await host(t)
+  const names = join(closed(t), 'names.json')
+  writeFileSync(names, JSON.stringify(NAMES))
+  const before = readFileSync(names, 'utf8')
+  // The login comes in the environment here, as the row of the Profile gives it.
+  const { line } = await command(t, home, ['--port', '0', '--names', names], { SYSTEM_UI_ALLOW: LOGIN })
+  const at = `http://127.0.0.1:${/:(\d+)\/$/.exec(line)![1]}`
+  // `fetch` sends a Host of its own, which --allow does not check.
+  const { write: token } = await (await fetch(`${at}/view.json`, { headers: READER })).json() as { write: string }
+  assert.match(token, /^[0-9a-f]{64}$/)
+  const write = async (sent: object, headers: Record<string, string>) => (await fetch(`${at}/label`, { method: 'POST', headers, body: JSON.stringify(sent) })).status
+
+  const good = { token, ref: 'codex/1', label: 'New' }
+  const without = (name: keyof typeof WRITER) => Object.fromEntries(Object.entries(WRITER).filter(([key]) => key !== name))
+  const refused: [string, object, Record<string, string>][] = [
+    ['no login', good, without('Tailscale-User-Login')],
+    ['another login', good, { ...WRITER, 'Tailscale-User-Login': 'b@example.com' }],
+    ['no Origin', good, without('Origin')],
+    ['the Origin of the port itself', good, { ...WRITER, Origin: at }],
+    ['no token', { ref: 'codex/1', label: 'New' }, WRITER],
+    ['a wrong token', { ...good, token: 'f'.repeat(64) }, WRITER],
+  ]
+  for (const [what, sent, headers] of refused) {
+    assert.equal(await write(sent, headers), 403, what)
+    assert.equal(readFileSync(names, 'utf8'), before, what)
+  }
+  assert.equal(await write(good, WRITER), 200)
+  assert.equal(JSON.parse(readFileSync(names, 'utf8'))['codex/1'].label, 'New')
+})
+
+test('without --allow, --names and a socket or a port of Linux no request writes, and the view gives no token', { timeout: 90_000 }, async (t) => {
   const { home } = await host(t)
   const dir = closed(t)
   const names = join(dir, 'names.json')
@@ -195,12 +226,12 @@ test('without --socket, --allow and --names together no request writes, and the 
   const before = readFileSync(names, 'utf8')
   const body = JSON.stringify({ ref: 'codex/1', label: 'New' })
 
-  const { line } = await command(t, home, ['--port', '0', '--allow', LOGIN, '--names', names])
-  const port = /:(\d+)\/$/.exec(line)![1]
-  const onPort = (url: string, method: string, headers: Record<string, string>) => fetch(`http://127.0.0.1:${port}${url}`, { method, headers, ...(method === 'POST' ? { body } : {}) })
-  // `fetch` sends a Host of its own, which --allow does not check.
-  assert.equal((await (await onPort('/view.json', 'GET', READER)).json() as { write?: string }).write, undefined)
-  assert.equal((await onPort('/label', 'POST', { ...WRITER, Origin: `https://127.0.0.1:${port}` })).status, 405)
+  if (process.platform !== 'linux') {
+    const { line } = await command(t, home, ['--port', '0', '--allow', LOGIN, '--names', names])
+    const at = `http://127.0.0.1:${/:(\d+)\/$/.exec(line)![1]}`
+    assert.equal((await (await fetch(`${at}/view.json`, { headers: READER })).json() as { write?: string }).write, undefined)
+    assert.equal((await fetch(`${at}/label`, { method: 'POST', headers: WRITER, body })).status, 405)
+  }
 
   const path = join(dir, 'ui.sock')
   await onSocket(t, home, path)

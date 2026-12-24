@@ -7,9 +7,41 @@ and failures. It only reads System: neither the page nor its server can change a
 there. The one thing it can write is the label of an Account in the operator's own
 [names file](#save-a-label-on-the-page).
 
+## The row of the Host
+
+The row `ui` of the [Profile](../host/README.md#rows) (`@system/ui/row`) runs the page of the same
+release beside the Host, so a new release brings its new page. The
+[setup guide](../../docs/operations/setup.md#open-the-dashboard) says how to turn it on and off.
+
+| Setting | What it is |
+| --- | --- |
+| `port` | The port of 127.0.0.1, from 1 to 65535. |
+| `allow` | The one Tailscale login that is answered. |
+| `names` | The [names file](#names-of-accounts), a path from the Host home; default `ui/names.json`. |
+
+Without `port` and `allow` the row starts nothing. One without the other, a value that does not
+fit or a setting it does not know is a wrong config: the reason is given without the values, a Host
+does not boot with it, and a running Host that reads it from `cordis.patch.yml` keeps the page it
+has and says the reason in `host.status`. A change that fits is applied by the running Host.
+
+The page is a process of its own, run by the Host's Node, so it never holds the Host's thread. It
+reads the Host through its socket like every client. Its environment is `SYSTEM_HOME` and the login, in
+`SYSTEM_UI_ALLOW`, beside what Node adds for the channel between them, and nothing of the Host's own environment: the login is not in its
+arguments, which other users of the machine can list. A names file that is not there is made as
+`{}` with mode 0600, and a directory that is not there with mode 0700; what is there is left as it
+is.
+
+The Host is ready whether or not the page runs. A page that ends by itself, a port that is taken
+among the causes, is started again after 10 seconds. That it does not run is said in the Host's log
+(`ui: the page does not run, …`), once while the reason stays the same, and `ui: the page runs at …`
+when it does; `host.status` does not say it. When the row is disposed or the Host stops, the page
+gets SIGTERM, then SIGKILL after 2 seconds, and the Host waits for its end. A page whose Host was
+killed ends by itself. `host check`, also the one an update makes of a new release, mounts the
+rows, so it starts the page and ends it at once.
+
 ## Run it
 
-It runs from a checkout or an [install](../../docs/operations/setup.md#install-the-host)
+By hand, without the row, it runs from a checkout or an [install](../../docs/operations/setup.md#install-the-host)
 whose dependencies are installed, on Node 24.
 
 ```sh
@@ -56,16 +88,40 @@ node packages/ui/bin/ui.ts --allow you@example.com
 tailscale serve --bg 8787
 ```
 
-With `--allow`, a request whose header is missing or names another login gets 403 on every
-path, so the address of this machine no longer opens the page on the machine itself.
+The login can also come in `SYSTEM_UI_ALLOW`; `--allow` wins over it. With `--allow`, a request
+whose header is missing or names another login gets 403 on every path, so the address of this
+machine no longer opens the page on the machine itself. On Linux such a port also has
+[its guard](#the-guard-of-a-port).
 Without `--allow`, a request that carries the header, or that names a host other than
 `localhost` or `127.0.0.1`, gets 403. Do not use `tailscale funnel`, which serves the
 whole internet.
 
+### The guard of a port
+
+On Linux, a page on a port with a login to allow answers only connections that its own user made.
+Before it reads anything of a connection, it looks up in `/proc/net/tcp` the line of the client's
+end: the one whose local and remote addresses are the remote and local ones of the page's socket.
+The connection is closed with no answer unless there is exactly one such line, it names the page's
+own user and it has a socket behind it. So is a connection that is not from 127.0.0.1, also one
+that an IPv6 socket made to the IPv4 address, and every one while the file cannot be read. The file
+is read once for a connection, not for each request, and one read at a time, which answers all
+connections that waited when it began.
+
+What can still reach the page: every process of your own user, which includes the Workers and
+Checks of the Host while their sandbox is off, and every process of root. Each can send any header.
+`tailscaled` run as your user is one of them, so whatever it passes on to the port reaches the page.
+In userspace networking that is also a connection that a device of your tailnet makes to the port
+itself, with headers of its own choosing: let the access rules of your tailnet reach only the HTTPS
+port of `tailscale serve` on this machine. A SOCKS5 or HTTP proxy that such a `tailscaled` offers
+on this machine lets other users of it act on your tailnet as this machine; do not run one on a
+shared machine.
+
+On another system than Linux there is no such guard: any process of any user can connect and send
+the header, and the page on a port writes nothing.
+
 ### Over a socket
 
-Any process on the machine can send that header to a port. A Unix socket that only you
-can open closes this: `tailscale serve` removes the identity headers a client sent and
+A Unix socket that only you can open needs no guard: `tailscale serve` removes the identity headers a client sent and
 puts its own ([Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)), so
 the header that arrives through it is the login that Tailscale proved. It sends no login
 for a tagged device or a visitor of Funnel, and to a socket it always sends
@@ -127,15 +183,16 @@ above, the whole file is left out: the page shows refs, and Accounts says in one
 without repeating anything the file holds. An entry is named by its number in the file.
 
 The file is for the operator alone: give it mode 0600 and keep it outside any repository.
-Anyone who can reach the page can read the emails in it: on a port that includes any
-process on the machine the dashboard runs on, so do not use `--names` with `--port` on a
-shared machine.
+Anyone who can reach the page can read the emails in it: on a port without
+[the guard](#the-guard-of-a-port) that includes any process on the machine the dashboard runs on,
+so on a shared machine use `--names` with a port only on Linux with `--allow`.
+[`host backup`](../host/README.md#backup) does not copy the file of the row.
 
 ### Save a label on the page
 
-With `--socket`, `--allow` and `--names` together, the dialog of an Account (its button
-"Manage") has the field "Label" with Save, and an empty one removes the label. Without all
-three the page has no field and every write is refused.
+With `--allow`, `--names` and either `--socket` or, on Linux, a port (as the row has), the dialog of an Account (its button
+"Manage") has the field "Label" with Save, and an empty one removes the label. Otherwise
+the page has no field and every write is refused.
 
 Saves are sent one at a time, in the order they were asked for, and each that fails is
 said in the dialog while it is open. What is typed while a save is under way stays in the
@@ -143,9 +200,10 @@ field.
 
 A write is a `POST /label` of JSON `{"token", "ref", "label"}` that carries all of:
 
-- the allowed login, over the socket;
+- the allowed login, over the socket or the guarded port;
 - an `Origin` of `https://` and the `X-Forwarded-Host` of the request, which is the
-  address that `tailscale serve` gives the page (an HTTP one cannot write). To a socket it
+  address that `tailscale serve` gives the page (an HTTP one cannot write). To a port it
+  keeps the name in `Host` too. To a socket it
   sends `Host: localhost` and the name that was asked for in `X-Forwarded-Host`, which it
   sets itself over anything a client sent. A request without that header cannot write;
 - the token that this start of the page made and gives only in `/view.json`.
@@ -247,15 +305,17 @@ older Host lacks leaves its part empty and is named on the Health view.
 
 ## Limits
 
-- Any process on the same machine, of any user, can reach `127.0.0.1`: without `--allow`
-  it reads the page, and with `--allow` it can write the login header itself. Use `--port`
-  on a machine whose users and processes may read what it shows, or
-  [a socket](#over-a-socket).
+- Any process on the same machine, of any user, can reach `127.0.0.1`. Without `--allow` it
+  reads the page. With `--allow` on another system than Linux it can write the login header
+  itself. Use such a port on a machine whose users and processes may read what it shows. On
+  Linux, `--allow` [guards the port](#the-guard-of-a-port).
 - Two pages started in the same instant on a socket that an ended one left can both
   start, and then only the later one is reached.
-- With `--allow` on a port the name of the host is not checked. A website open in a browser on the
-  machine, whose name is made to resolve to `127.0.0.1`, could write the header too if it
-  knew the login.
+- With `--allow` on a port the name of the host is not checked. A website open in a browser that
+  your own user runs on the machine, whose name is made to resolve to `127.0.0.1`, could write the
+  header too if it knew the login. It could not save a label: its `Origin` is not `https://`.
+- A connection that the guard could not place, such as one whose line a read of the table missed,
+  is closed; the browser asks again when the page is loaded again.
 - The view holds what `status` and the other operations hold, such as titles, notes and
   reasons of failures, and with `--names` the labels, emails and resets of that file.
 - The lists are cut as `status` cuts them, so the page says how many tasks, running
@@ -277,7 +337,9 @@ older Host lacks leaves its part empty and is named on the Health view.
 `@system/api`. `tests/names.test.ts` holds what is taken from the names file and what is
 refused. `tests/page.test.ts` runs the script of the page against a stand-in DOM.
 `tests/socket.test.ts` runs the command on a socket: where it starts, what a write needs
-and what it leaves in the names file. `tests/server.test.ts` runs the command and the server against a stand-in
+and what it leaves in the names file, over a port of Linux too. `tests/peer.test.ts` holds the guard
+of a port, `tests/row.test.ts` the end of the row's page, and
+[`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a real Host with the row. `tests/server.test.ts` runs the command and the server against a stand-in
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
 No test uses a browser.
