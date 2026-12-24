@@ -1057,9 +1057,16 @@ looks through the root:
 1. **Keep.** The worktree of a change step is captured as one commit on the base and kept
    under `refs/system/attempts/<attempt>`; a cancelled Attempt's change is kept there
    too. A Host that stops before it has recorded the change finds it there at the next
-   start. A text step keeps nothing, and an unchanged worktree gives no change.
+   start. A whole worktree is captured even when the ref already names a change, which it
+   then replaces; the kept change is the answer only when the worktree is gone or no longer
+   whole. A text step keeps nothing, and an unchanged worktree gives no change.
 2. **Remove.** The worktree, its registration in the repository and the Attempt's directory.
    This happens also when nothing could be kept.
+
+An Attempt can get the ID of an earlier one, after a restore or when the store no longer
+holds the Work. When an Attempt with a repository starts, `runAttempt` therefore moves what is kept under
+its ID to `refs/system/earlier/<attempt>`, where settling does not look. That ref keeps the
+last change moved there.
 
 Each of the two has 30 seconds (`LOST_LIMIT_MS`), because the Attempt holds its Slot
 meanwhile: a capture reads what the Worker changed, which takes seconds even in a large

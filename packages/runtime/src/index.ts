@@ -4,7 +4,7 @@
  * subprocess service, and the environment every Worker is started with.
  */
 import { spawn as start } from 'node:child_process'
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -213,11 +213,25 @@ async function keptChange(attempt: string, { repository, commit: base }: GitTree
   return commit && tree && (await resolve(repository, `${commit}^`)) === base ? { repository, commit, tree, parent: base } : undefined
 }
 
+/**
+ * Move what is kept under the ID of an Attempt that starts now to `refs/system/earlier/<attempt>`. An earlier Attempt left
+ * it: a restored store, or one that no longer holds the Work, gives an ID again.
+ */
+async function setEarlierAside(attempt: string, repository: string, env: Record<string, string>): Promise<void> {
+  const ref = stoppedRef(attempt)
+  const commit = await resolve(repository, ref)
+  if (commit) await git(repository, ['update-ref', '--stdin'], env, { input: `update refs/system/earlier/${pathSafe(attempt)} ${commit}\ndelete ${ref} ${commit}\n` })
+}
+
+/** Whether the worktree is marked whole. Only a file is the mark: a directory that a command put there would not go as the removal starts. */
+const markedWhole = ({ turn }: Place) => lstatSync(turn, { throwIfNoEntry: false })?.isFile() ?? false
+
 /** Capture and keep the files of a stopped Attempt; nothing when it changed nothing. No process of the Attempt may be left. */
-async function captureStopped(attempt: string, ended: EndedAttempt, { dir, worktree, turn, env }: Place, signal: AbortSignal): Promise<GitTree | undefined> {
+async function captureStopped(attempt: string, ended: EndedAttempt, place: Place, signal: AbortSignal): Promise<GitTree | undefined> {
+  const { dir, worktree, env } = place
   const { repository, commit: base } = ended.base!
   if (!existsSync(dir)) throw new Error('its directory was gone')
-  if (!existsSync(turn)) throw new Error('its worktree was not marked whole: its checkout or removal was under way, or an older release made it')
+  if (!markedWhole(place)) throw new Error('its worktree was not marked whole: its checkout or removal was under way, or an older release made it')
   // Through a link the files are those of a place somewhere else. The capture itself refuses a `.git` that is not the worktree's own.
   if (realpathSync(worktree) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
   const change = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal)
@@ -234,8 +248,14 @@ async function clear({ dir, worktree, turn, env }: Place, attempt: string, base:
   })
   try {
     // First: from here on the worktree is not whole.
-    if (!linked) rmSync(turn, { force: true })
-  } catch { /* A command took the write access to its directory; the removal below gives it back. */ }
+    if (!linked) {
+      try { rmSync(turn, { force: true }) } catch {
+        // A command took the write access to its directory.
+        chmodSync(dir, 0o700)
+        rmSync(turn, { force: true })
+      }
+    }
+  } catch { /* What took its place is no mark, and goes with the directory. */ }
   if (base && !linked) await removeWorktree(base.repository, worktree, env)
   await removeDirectory(dir, attempt, 'runtime', 'directory')
   // git keeps the registration of a worktree it may not look into or that lost its `.git` file; with the directory gone it takes it out.
@@ -257,9 +277,11 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
   try {
     const change = await limited(LOST_LIMIT_MS, async (signal) => {
       if (!base) return undefined
-      const kept = text ? undefined : await keptChange(attempt, base)
       ours = (await hasWorktree(base.repository, place.worktree, place.env, signal)) || !existsSync(place.worktree)
-      if (text || kept) return kept
+      if (text) return undefined
+      // A whole worktree is the Attempt's own; what is kept can be of an earlier one, when an older release started this one.
+      const kept = existsSync(place.worktree) && markedWhole(place) ? undefined : await keptChange(attempt, base)
+      if (kept) return kept
       if (!ours) throw new Error(`${place.worktree} is not a worktree of ${base.repository}`)
       return captureStopped(attempt, ended, place, signal)
     })
@@ -321,6 +343,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       if (text && !request.base) mkdirSync(worktree)
       else {
         const { repository, commit } = request.base!
+        await setEarlierAside(request.attempt, repository, attemptEnv)
         const add = (from: string) => addWorktree(repository, worktree, from, attemptEnv)
         if (request.kept === undefined) await add(commit)
         else await add(request.kept).catch(() => {
