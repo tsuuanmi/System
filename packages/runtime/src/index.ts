@@ -9,7 +9,7 @@ import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, pin, removeWorktree, resolve, toplevel } from '@system/git'
+import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, pin, removeWorktree, resolve, worktreeGitDirectory } from '@system/git'
 import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/work'
 import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
 import { workerReport, type WorkerReport } from '@system/api'
@@ -215,8 +215,8 @@ async function captureStopped(attempt: string, ended: EndedAttempt, { dir, workt
   const { repository, commit: base } = ended.base!
   if (!existsSync(dir)) throw new Error('its directory was gone')
   if (!existsSync(turn)) throw new Error('its worktree was not marked whole: its checkout or removal was under way, or an older release made it')
-  // Without its own `.git`, git would capture a repository around the worktree, and through a link one somewhere else.
-  if ((await toplevel(worktree)) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
+  // Through a link the files are those of a place somewhere else. The capture itself refuses a `.git` that is not the worktree's own.
+  if (realpathSync(worktree) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
   const change = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal)
   if (change.commit === base) return undefined
   await git(repository, ['update-ref', stoppedRef(attempt), change.commit], env, { signal })
@@ -453,6 +453,22 @@ export function listeningDirectories(hidden: readonly string[], writable: readon
   return [...found].filter((directory) => existsSync(directory))
 }
 
+/**
+ * The mounts, as options of bubblewrap, that keep the git directory of the repository from every command of a sandboxed Attempt:
+ * read-only as a whole, so that a part which is not there cannot be made either. `commondir` is such a part: it would send the
+ * next git to another configuration, and so to the programs named there. Open are the objects and the worktree's own git
+ * directory, for a commit, without the two files in it that say where it belongs. Each open one is a mount, which cannot be
+ * renamed away. The CLI's own sandbox is made inside these and cannot undo them.
+ */
+export async function gitMounts(repository: string, worktree: string): Promise<string[]> {
+  const common = (await git(repository, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).replace(/\n$/, '')
+  // An older git prints the option it does not know.
+  if (!isAbsolute(common)) throw new Error('the sandbox needs git 2.31 or later: this git does not say where the git directory of the repository is, so it cannot be kept from the commands of the Attempt')
+  const own = worktreeGitDirectory(common, worktree)
+  const mount = (kind: '--bind' | '--ro-bind', path: string) => [kind, path, path]
+  return [...mount('--ro-bind', realpathSync(common)), ...mount('--bind', realpathSync(join(common, 'objects'))), ...mount('--bind', own), ...['commondir', 'gitdir'].flatMap((part) => mount('--ro-bind', join(own, part)))]
+}
+
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024
 const MAX_STDERR_BYTES = 64 * 1024
 /** Appended to a stdout that was cut at the limit, so a reader never mistakes the tail for the whole. */
@@ -468,6 +484,8 @@ export interface SpawnSpec {
   /** Written to the child's standard input, which is then closed. */
   stdin: string
   signal: AbortSignal
+  /** Mounts of the child's namespace, as options of bubblewrap (`gitMounts`): Linux only. */
+  mounts?: string[]
   /** How long the child's process group has between TERM and KILL. */
   graceMs?: number
   /** How long after the child exits its process group has to empty; what is left is terminated. */
@@ -491,7 +509,7 @@ export function spawn(subprocess: SubprocessRuntime, spec: SpawnSpec): Spawned {
   const env: NodeJS.ProcessEnv = { ...spec.env }
   for (const key of Object.keys(process.env)) if (!(key in spec.env)) env[key] = undefined
   const handle = subprocess.spawn({
-    argv: inNamespace(spec.argv),
+    argv: inNamespace(spec.argv, ...(spec.mounts ?? [])),
     cwd: spec.cwd,
     env,
     signal: spec.signal,

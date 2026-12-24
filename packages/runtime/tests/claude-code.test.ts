@@ -13,7 +13,7 @@ import type { Worker } from '@system/work'
 import { removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
-import { abandoned, bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
+import { abandoned, bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, onPath, quietHostHomes, scratch, shortRoot } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
@@ -112,10 +112,13 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   const secret = join(scratch(t), 'secrets')
   const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku' })
   const shared = sharedDirectory(t)
-  // Git makes these two only when they are needed.
-  git(repo, 'pack-refs', '--all')
-  git(repo, 'config', 'extensions.worktreeConfig', 'true')
-  git(repo, 'config', '--worktree', 'core.bare', 'false')
+  const projectSettings = (text: string) => {
+    mkdirSync(join(repo, '.claude'), { recursive: true })
+    writeFileSync(join(repo, '.claude', 'settings.json'), text)
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'settings')
+  }
+  projectSettings(JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: './hook' }] }] }, apiKeyHelper: './helper', env: { BASH_ENV: './env', PATH: './bin' } }))
   // The Host home is the one this process booted with, read when the Attempt runs.
   process.env.DSH_HOME = home
   process.env.SYSTEM_TEST_CANARY = 'canary'
@@ -149,8 +152,9 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.equal(settings.sandbox.network.allowAllUnixSockets, false)
   for (const path of ['/run', join(homedir(), '.docker', 'run'), join(homedir(), '.docker', 'desktop')]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
   assert.deepEqual(settings.sandbox.filesystem.allowWrite, [cwd, store])
-  // The CLI lets a Worker write the repository's git directory so that a worktree can commit; what would change the operator's repository is taken back.
-  assert.deepEqual(settings.sandbox.filesystem.denyWrite, ['refs', 'HEAD', 'packed-refs', 'config', 'config.worktree', 'hooks', 'info'].map((part) => join(repo, '.git', part)).concat(shared))
+  assert.deepEqual(settings.sandbox.filesystem.denyWrite, [shared])
+  // What the repository's settings name to be run, the CLI would run outside the sandbox. The settings of the run win over them.
+  assert.deepEqual([settings.disableAllHooks, settings.apiKeyHelper, settings.env], [true, '', { BASH_ENV: '', PATH: process.env.PATH }])
   assert.ok(lstatSync(shared).isDirectory(), 'made when it is not there: one that another session made later would be open to the commands')
   for (const rule of ['Bash(git push *)', 'Bash(git stash *)', 'Bash(gh *)']) assert.ok(settings.permissions.deny.includes(rule), rule)
   assert.ok(flag('--settings')!.startsWith(cwd.replace(/\/work$/, '/')) && !flag('--settings')!.startsWith(`${cwd}/`), 'the settings file is in the Attempt directory, not in the worktree that is captured')
@@ -170,6 +174,12 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.match(prompt, /unmet.*blocked/)
   assert.match(prompt, /Name a file by its path in the repository\./)
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
+
+  // Settings that the row cannot read may still say something to the CLI.
+  projectSettings('{ "env": { "BASH_ENV": "./env" }, }')
+  const unread = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+  assert.equal(unread.status, 'failed')
+  assert.match(unread.reason!, /\.claude\/settings\.json of the worktree cannot be read/)
 })
 
 test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the Host homes, the sockets of /tmp and those that programs hold elsewhere", SANDBOXED, async (t) => {
@@ -922,13 +932,9 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   const clean = (what: string) => assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], what)
 
   // Records whether the Attempt is still marked whole when git is asked to remove its worktree.
-  const bin = scratch(t)
-  const marked = join(bin, 'marked')
+  const marked = join(scratch(t), 'marked')
   const path = process.env.PATH
-  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
-  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" worktree remove "*) for last; do :; done; test -e "\${last%/*}/turn"; echo $? >> '${marked}';; esac\nexec '${real}' "$@"\n`, { mode: 0o755 })
-  process.env.PATH = `${bin}:${path}`
-  t.after(() => { process.env.PATH = path })
+  onPath(t, 'git', (real) => `case " $* " in *" worktree remove "*) for last; do :; done; test -e "\${last%/*}/turn"; echo $? >> '${marked}';; esac\nexec '${real}' "$@"`)
   const lost = await settle('w.implement.1')
   process.env.PATH = path
   assert.equal(readFileSync(marked, 'utf8'), '1\n1\n', 'the mark goes before the first file of the worktree does')
@@ -992,6 +998,36 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   const other = await worker.settle!('w.implement.6', await makeRequest(repo, { attempt: 'w.implement.6' }))
   assert.deepEqual(other, { reason: `nothing was kept: ${foreign} is not a worktree of ${repo}` })
   assert.ok(existsSync(join(foreign, 'precious.txt')), 'and is left alone')
+})
+
+test('no program that a nested repository names runs when an Attempt succeeds, is cancelled or is settled', BOUND, async (t) => {
+  const { repo, root, worker } = await setup(t)
+  const marker = join(scratch(t), 'ran')
+  /** Leaves a repository that the worktree tracks, and whose configuration names a program for a file that changed. */
+  const nest = (worktree: string) => {
+    const nested = join(worktree, 'nested')
+    mkdirSync(nested)
+    writeFileSync(join(nested, 'inner.txt'), 'one\n')
+    git(nested, 'init', '-q')
+    for (const [at, path] of [[nested, '.'], [worktree, 'nested']] as const) {
+      git(at, '-c', 'advice.addEmbeddedRepo=false', 'add', path)
+      git(at, '-c', 'user.name=W', '-c', 'user.email=w@localhost', 'commit', '-q', '-m', 'nested')
+    }
+    git(nested, 'config', 'filter.program.clean', `touch '${marker}'; cat`)
+    writeFileSync(join(nested, '.git', 'info', 'attributes'), '* filter=program\n')
+    writeFileSync(join(nested, 'inner.txt'), 'two\n')
+  }
+  const controller = new AbortController()
+  const lost = await makeRequest(repo, { attempt: 'w.implement.3' })
+  nest((await abandoned(root, lost)).worktree)
+  const ended = {
+    succeeded: await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.1' }), turn: async ({ worktree }) => (nest(worktree), {}) }),
+    cancelled: await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.2', signal: controller.signal }), turn: async ({ worktree }) => (nest(worktree), controller.abort(), {}) }),
+    settled: await worker.settle!(lost.attempt, lost) as { change?: { commit: string }; reason?: string },
+  }
+  for (const [how, { change, reason }] of Object.entries(ended)) assert.match(git(repo, 'ls-tree', `${change?.commit}`, 'nested'), /^160000 commit /, `${how}: ${reason}`)
+  assert.equal(existsSync(marker), false, 'no program ran')
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
 })
 
 test('the time limit fails the Attempt with a reason that says it timed out, and kills the CLI', BOUND, async (t) => {
@@ -1141,7 +1177,7 @@ test('a text step that names a repository runs in a checkout of its commit, is g
   assert.match(observed.prompt, new RegExp(`git checkout of commit ${request.base.commit}; what you change there is thrown away`))
   assert.match(observed.prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(observed.prompt, /Evidence:\nHead you read: the-head\nPull request: #7/)
-  if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, ['refs', 'HEAD', 'config', 'hooks', 'info'].map((part) => join(repo, '.git', part)).concat(shared), "the repository's git directory is guarded as for a change; what it does not have is not named, because that breaks git")
+  if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [shared])
   assert.deepEqual([worktrees(repo), git(repo, 'status', '--short', '--untracked-files=all'), git(repo, 'branch', '--list'), existsSync(join(repo, 'discard.txt')), readdirSync(root)], [1, '', branches, false, []])
   assert.equal(git(repo, 'rev-parse', 'HEAD').trim(), request.base.commit)
 })

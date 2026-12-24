@@ -1,9 +1,9 @@
 /** Every test runs real git on a repository it creates in a temporary directory. */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { addWorktree, captureTree, createBranch, git, GitError, pin, removeWorktree, resolve, snapshot } from '../src/index.ts'
 
@@ -67,6 +67,100 @@ test('a capture of an unchanged worktree is the base itself', async (t) => {
   writeFileSync(join(work, 'debug.log'), 'only an ignored file\n')
   const captured = await captureTree(repo, work, base, 'system: capture')
   assert.equal(captured.commit, base)
+})
+
+/** A repository at `path` with one commit; its own configuration names a program for each of its files, which makes `marker`. */
+async function programmed(path: string, marker: string): Promise<string> {
+  mkdirSync(path, { recursive: true })
+  await git(path, ['init', '--quiet'])
+  writeFileSync(join(path, 'inner.txt'), 'one\n')
+  await git(path, ['add', '--all'])
+  await git(path, ['commit', '--quiet', '-m', 'inner'])
+  await git(path, ['config', 'filter.program.clean', `touch '${marker}'; cat`])
+  writeFileSync(join(path, '.git', 'info', 'attributes'), '* filter=program\n')
+  // Changed and of the same size, so that whoever asks for the state of this repository has to run the filter.
+  writeFileSync(join(path, 'inner.txt'), 'two\n')
+  return (await git(path, ['rev-parse', 'HEAD'])).trim()
+}
+
+test('a nested repository is captured as the ID of its commit and runs nothing, and a submodule that is not checked out stays as it is', async (t) => {
+  const { repo, base: first } = await repository(t)
+  const marker = join(scratch(t), 'ran')
+  const names = ['link', 'plain', 'with "quotes" and ünicode', 'gone', 'file', 'under/moved', 'unborn', 'updated']
+  await git(repo, ['update-index', '--index-info'], {}, { input: names.map((name) => `160000 ${first} 0\t${name}\n`).join('') })
+  await git(repo, ['commit', '--quiet', '-m', 'submodules'])
+  const base = (await git(repo, ['rev-parse', 'HEAD'])).trim()
+  const work = await worktree(t, repo, base)
+  const links = async (commit: string) => Object.fromEntries((await git(repo, ['ls-tree', '-r', '-z', commit])).split('\0').flatMap((line) => (line.startsWith('160000 ') ? [[line.split('\t')[1]!, line.split(' ')[2]!.split('\t')[0]!]] : [])))
+  assert.equal((await captureTree(repo, work, base, 'system: capture')).commit, base, 'nothing changed')
+
+  writeFileSync(join(work, 'plain', 'stray.txt'), 'inside a submodule\n')
+  rmSync(join(work, 'gone'), { recursive: true })
+  rmSync(join(work, 'file'), { recursive: true })
+  writeFileSync(join(work, 'file'), 'a file now\n')
+  renameSync(join(work, 'under'), join(work, 'elsewhere'))
+  symlinkSync('elsewhere', join(work, 'under'))
+  await git(join(work, 'unborn'), ['init', '--quiet'])
+  const outside = join(scratch(t), 'outside')
+  await programmed(outside, marker)
+  rmSync(join(work, 'link'), { recursive: true })
+  symlinkSync(outside, join(work, 'link'))
+  const updated = await programmed(join(work, 'updated'), marker)
+  const committed = await programmed(join(work, 'committed'), marker)
+  await git(work, ['add', 'committed'])
+  await git(work, ['commit', '--quiet', '-m', 'a nested repository'])
+  const untracked = await programmed(join(work, 'untracked'), marker)
+  rmSync(marker, { force: true })
+
+  const { commit } = await captureTree(repo, work, base, 'system: capture')
+
+  assert.equal(existsSync(marker), false, 'no program of a nested repository ran')
+  assert.deepEqual(await links(commit), { plain: first, 'with "quotes" and ünicode': first, unborn: first, updated, committed, untracked })
+  assert.deepEqual([await git(repo, ['show', `${commit}:file`]), await git(repo, ['show', `${commit}:under`])], ['a file now\n', 'elsewhere'])
+
+  await git(work, ['init', '--quiet', 'empty'])
+  await assert.rejects(captureTree(repo, work, base, 'system: capture'), /git add in .*'empty\/' does not have a commit checked out/s, 'one without a commit has no ID to record')
+})
+
+test('a capture reads only the git directory that the worktree was made with, and takes the configuration of the repository from the repository', async (t) => {
+  const { repo, base } = await repository(t)
+  await git(repo, ['config', 'extensions.worktreeConfig', 'true'])
+  const marker = join(scratch(t), 'ran')
+  const program = `[filter "program"]\n\tclean = touch '${marker}'; cat\n`
+  const foreign = join(scratch(t), 'foreign')
+  await programmed(foreign, marker)
+  rmSync(marker, { force: true })
+  const other = await worktree(t, repo, base)
+  const own = async (work: string) => (await git(work, ['rev-parse', '--absolute-git-dir'])).trim()
+  const named = async (point: (file: string, work: string) => unknown) => {
+    const work = await worktree(t, repo, base)
+    writeFileSync(join(work, 'new.txt'), 'new\n')
+    await point(join(work, '.git'), work)
+    await assert.rejects(captureTree(repo, work, base, 'system: capture'), /is not a git repository of its own/)
+    assert.equal(existsSync(marker), false, 'no program ran')
+  }
+  await named((file) => writeFileSync(file, `gitdir: ${join(foreign, '.git')}\n`))
+  await named(async (file) => writeFileSync(file, `gitdir: ${await own(other)}\n`))
+  await named((file) => writeFileSync(file, `gitdir: ${join(repo, '.git')}\n`))
+  await named(async (file, work) => writeFileSync(file, `gitdir: ${join(foreign, basename(await own(work)))}\n`))
+  // It names the right directory, in more bytes than are read.
+  await named(async (file, work) => writeFileSync(file, `gitdir: ${await own(work)}${'/.'.repeat(50_000)}\n`))
+  await named((file) => rmSync(file))
+  await named((file) => (rmSync(file), symlinkSync(join(foreign, '.git'), file)))
+  await named((file) => (rmSync(file), renameSync(join(foreign, '.git'), file)))
+
+  // Its own git directory is the Worker's to write: what it says there of the common directory and the configuration is not read.
+  const work = await worktree(t, repo, base)
+  writeFileSync(join(work, 'new.txt'), 'new\n')
+  writeFileSync(join(work, '.gitattributes'), '* filter=program\n')
+  const mine = await own(work)
+  writeFileSync(join(mine, 'config.worktree'), program)
+  writeFileSync(join(mine, 'commondir'), join(foreign, '.git'))
+  await git(repo, ['config', 'core.splitIndex', 'true'])
+  const { commit } = await captureTree(repo, work, base, 'system: capture')
+  assert.equal(existsSync(marker), false, 'no program ran')
+  assert.deepEqual(await files(repo, commit), ['.gitattributes', '.gitignore', 'new.txt', 'tracked.txt'])
+  assert.deepEqual(readdirSync(join(repo, '.git')).filter((name) => name.startsWith('sharedindex.')), [], "no part of the capture's index is left in the repository")
 })
 
 test('a worktree is detached at the commit, survives a prune while its directory is hidden, and is removed with its registration', async (t) => {

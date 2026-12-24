@@ -4,9 +4,10 @@
  * Callers also use git() for explicit remote fetches and plain pushes.
  */
 import { execFile } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { closeSync, constants, fstatSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { lstat, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
@@ -84,7 +85,8 @@ function failure(error: unknown, args: string[], dir: string, timeoutMs: number 
       : e.killed && timeoutMs !== undefined
         ? `it took longer than ${timeoutMs / 1000} s`
         : (stderr || e.message).trim()
-  return new GitError(`git ${args[0]} in ${dir} failed: ${said}`, e.code, (e.stdout ?? '').toString(), stderr)
+  const command = args.find((arg, at) => arg !== '-c' && args[at - 1] !== '-c')
+  return new GitError(`git ${command} in ${dir} failed: ${said}`, e.code, (e.stdout ?? '').toString(), stderr)
 }
 
 export async function git(dir: string, args: string[], env: Record<string, string> = {}, options: GitOptions = {}): Promise<string> {
@@ -164,25 +166,103 @@ export async function removeWorktree(repository: string, path: string, env: Reco
   await git(repository, ['worktree', 'remove', '--force', '--force', path], env).catch(() => undefined)
 }
 
+/** Longer than any path git writes into such a file; a Worker can leave one of any size. */
+const POINTER_BYTES = 16 * 1024
+
+/** The path that a file of one line names, taken from the directory of the file. Never a link, a pipe or a long file. */
+function pointer(file: string, prefix = ''): string {
+  const held = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const found = fstatSync(held)
+    if (!found.isFile() || found.size > POINTER_BYTES) throw new Error('not a short file')
+    const text = readFileSync(held, 'utf8')
+    if (!text.startsWith(prefix)) throw new Error(`no ${prefix}`)
+    return resolvePath(dirname(file), text.slice(prefix.length).replace(/\r?\n$/, ''))
+  } finally {
+    closeSync(held)
+  }
+}
+
+/**
+ * The git directory that `git worktree add` made for `worktree` in `common`, the common git directory of the repository. Files
+ * are read here and no git is run: the `.git` file of a worktree is a Worker's to write, and git goes where it leads. It must
+ * name a directory of `common/worktrees` that names this worktree back; anything else throws.
+ */
+export function worktreeGitDirectory(common: string, worktree: string): string {
+  try {
+    if (!lstatSync(worktree).isDirectory()) throw new Error('not a directory')
+    const own = pointer(join(worktree, '.git'), 'gitdir: ')
+    const known = join(realpathSync(common), 'worktrees', basename(own))
+    if (!lstatSync(known).isDirectory() || realpathSync(own) !== known) throw new Error('not a worktree of the repository')
+    const back = pointer(join(known, 'gitdir'))
+    if (basename(back) !== '.git' || realpathSync(dirname(back)) !== realpathSync(worktree)) throw new Error('the git directory of another worktree')
+    return known
+  } catch (error) {
+    throw new Error(`${worktree} is not a git repository of its own`, { cause: error })
+  }
+}
+
+const ESCAPES: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' }
+/** The bytes of a path as git writes it with `core.quotePath`: a name need not be UTF-8. */
+function unquoted(path: string): Buffer {
+  if (!path.startsWith('"')) return Buffer.from(path)
+  return Buffer.from(path.slice(1, -1).replace(/\\([0-7]{3}|.)/g, (_, code: string) => (code.length === 3 ? String.fromCharCode(parseInt(code, 8)) : (ESCAPES[code] ?? code))), 'latin1')
+}
+
+/** Whether `path` is a directory in `worktree`, a resolved path, and no symlink leads to it. */
+async function isDirectoryIn(worktree: string, path: string): Promise<boolean> {
+  const full = Buffer.concat([Buffer.from(`${worktree}/`), unquoted(path)])
+  try {
+    return (await lstat(full)).isDirectory() && (await realpath(full, 'buffer')).equals(full)
+  } catch {
+    return false
+  }
+}
+
 /**
  * Capture everything in the worktree, tracked or not (ignored files excepted), as one commit on `base`; an unchanged
  * worktree is `base` itself. Commits the Worker made are flattened into it. The commit is made with a private index, so
  * the worktree's own index is neither trusted nor changed. An aborted `signal` kills the git call that runs and fails the capture.
+ *
+ * What a Worker left is data. The calls that read and write content take the configuration from the repository alone, and not
+ * from the worktree's own git directory; the two that look there, for its HEAD and its index, run nothing a configuration names.
+ * A nested repository is recorded as the ID of its commit, as a submodule is: `git add` asks each one that the index holds
+ * for its state, in a git that follows the configuration it finds there, so those are kept from it.
  */
 export async function captureTree(repository: string, worktree: string, base: string, message: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<GitTree> {
+  // Few calls, because a stopped Attempt has little time for its capture. The path comes first and may hold any character.
+  const [, directory, baseTree] = /^(.*)\n(\w+)\n$/s.exec(await git(repository, ['rev-parse', '--git-common-dir', `${base}^{tree}`], env, { signal })) ?? []
+  if (directory === undefined) throw new Error(`git does not say where the git directory of ${repository} is`)
+  const common = realpathSync(resolvePath(repository, directory))
+  const own = worktreeGitDirectory(common, worktree)
+  const top = realpathSync(worktree)
   const scratch = mkdtempSync(join(tmpdir(), 'system-index-'))
   try {
-    const index = { ...env, GIT_INDEX_FILE: join(scratch, 'index') }
-    const inside = (args: string[]) => git(worktree, args, index, { signal })
+    const index = { GIT_INDEX_FILE: join(scratch, 'index') }
+    const places = { ...env, GIT_COMMON_DIR: common, GIT_WORK_TREE: top }
+    // A split index would leave its shared part in the git directory of the repository.
+    const call = (args: string[], more: Record<string, string>, input?: string) => git(top, ['-c', 'core.quotePath=true', '-c', 'core.splitIndex=false', ...args], { ...places, ...more }, { input, signal })
+    const inside = (args: string[], input?: string) => call(args, { GIT_DIR: common, ...index }, input)
     // Seed tracked paths from the attempt's commits: a later ignore rule must not hide a newly committed file.
-    await inside(['read-tree', 'HEAD'])
+    await call(['read-tree', 'HEAD'], { GIT_DIR: own, ...index })
     // Tracked files that an ignore rule now matches stay tracked. Pass git's quoted paths through to the scratch
     // index; add --all then captures the working copies, not the staged bytes.
-    const ignored = await git(worktree, ['-c', 'core.quotePath=true', 'ls-files', '--stage', '--cached', '--ignored', '--exclude-standard'], env, { signal })
-    if (ignored) await git(worktree, ['update-index', '--index-info'], index, { input: ignored, signal })
-    await inside(['add', '--all', '--', '.'])
+    const ignored = await call(['ls-files', '--stage', '--cached', '--ignored', '--exclude-standard'], { GIT_DIR: own })
+    if (ignored) await inside(['update-index', '--index-info'], ignored)
+    const nested: string[] = []
+    for (const line of (await inside(['ls-files', '--stage'])).split('\n')) {
+      const path = line.slice(line.indexOf('\t') + 1)
+      if (line.startsWith('160000 ') && (await isDirectoryIn(top, path))) nested.push(path)
+    }
+    if (nested.length === 0) await inside(['add', '--all', '--', '.'])
+    else {
+      // This reads the commit of each, and leaves one that has none, or is not checked out, as it is.
+      await inside(['update-index', '--stdin'], nested.map((path) => `${path}\n`).join(''))
+      // The quotes of a path go around the whole pattern.
+      const except = nested.map((path) => (path.startsWith('"') ? `":(exclude,literal)${path.slice(1)}` : `:(exclude,literal)${path}`))
+      await inside(['add', '--all', '--pathspec-from-file=-'], ['.', ...except, ''].join('\n'))
+    }
     const tree = (await inside(['write-tree'])).trim()
-    const baseTree = (await git(repository, ['rev-parse', `${base}^{tree}`], env, { signal })).trim()
     if (tree === baseTree) return { repository, commit: base, tree, parent: base }
     const commit = (await inside(['commit-tree', tree, '-p', base, '-m', message])).trim()
     return { repository, commit, tree, parent: base }

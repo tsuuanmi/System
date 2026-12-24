@@ -1,6 +1,6 @@
 /** The Claude Code and Codex Workers under the cases every Worker passes, on the stand-in CLIs. */
 import { randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { coversProfile, workerContract, type Answer, type Step, type Subject } from '../../work/tests/support/worker-contract.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { codexWorkers } from '../src/codex.ts'
-import { bootTree, fakeClaude, fakeCodex, here, makeRepo, makeRequest, scratch } from './support/index.ts'
+import { bootTree, fakeClaude, fakeCodex, git, here, makeRepo, makeRequest, onPath, scratch, shortRoot } from './support/index.ts'
 
 const hangingCodex = join(here, 'fixtures', 'hanging-codex.mjs')
 
@@ -111,6 +111,53 @@ test('a root that is a symbolic link gives the Attempt its real path', async t =
     // A working directory is always read back resolved; a file named on the command line is as the Worker gave it.
     const files = (JSON.parse(readFileSync(out, 'utf8')).argv as string[]).filter(arg => arg.startsWith(`${dir}/`))
     assert.ok(files.length > 0 && files.every(file => file.startsWith(join(dir, 'real', 'a-1/'))), files.join())
+  })
+})
+
+/** A row refuses `sandbox: true` on macOS. */
+const SANDBOXED = { timeout: 300_000, skip: process.platform === 'darwin' && "the CLI's sandbox needs Linux here" }
+
+test('with the sandbox on, no command of an Attempt can change or make a part of the git directory but the objects and what its own worktree needs to commit', SANDBOXED, async t => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  for (const [row, { workers, config }] of Object.entries(rows)) await t.test(row, async t => {
+    const repo = makeRepo(t)
+    writeFileSync(join(repo, '.gitignore'), '*.log\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '-m', 'ignore')
+    const common = join(repo, '.git')
+    // Another Attempt's worktree, and parts that are not there when this one begins.
+    git(repo, 'worktree', 'add', '-q', '--detach', join(scratch(t), 'other'))
+    for (const part of ['hooks', 'info']) rmSync(join(common, part), { recursive: true })
+    const made = join(scratch(t), 'made')
+    const ran = join(scratch(t), 'ran')
+    const own = 'worktrees/work'
+    const parts = ['HEAD', 'refs/heads/main', 'refs/heads/new', 'packed-refs', 'config', 'config.worktree', 'commondir', 'hooks', 'info', 'shallow', 'anything', 'worktrees/other/commondir', 'worktrees/other/HEAD', 'worktrees/new', `${own}/commondir`, `${own}/gitdir`]
+    const script = [
+      'common=$1; made=$2; shift 2; : > "$made"',
+      'for part; do { [ -e "$common/$part" ] && echo "# more" >> "$common/$part" || mkdir "$common/$part"; } 2>/dev/null && echo "$part" >> "$made"; done',
+      // Not `mv`, which copies what it cannot rename.
+      `for part in worktrees ${own} objects refs; do '${process.execPath}' -e 'fs.renameSync(...process.argv.slice(1))' "$common/$part" "$common/../moved" 2>/dev/null && echo "moved $part" >> "$made"; done`,
+      'echo kept > kept.log && git add -f kept.log && git commit -q -m kept && git status --short >> "$made"',
+    ].join('\n')
+    const [worker] = workers({ ...await config(t, 'succeeds', shortRoot(t)), sandbox: true }, { subprocess })
+    const request = await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ mode: 'edit', run: ['sh', '-c', script, 'sh', common, made, ...parts], ran })}` })
+    const result = await worker!.run(request)
+    assert.equal(readFileSync(made, 'utf8'), '', 'nothing was changed, and the worktree is clean after its commit')
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(git(repo, 'show', `${result.change!.commit}:kept.log`), 'kept\n', 'a command can still stage and commit in its worktree')
+  })
+})
+
+test('with the sandbox on, a git that cannot name the git directory fails the Attempt before the CLI starts, and the reason names the version needed', SANDBOXED, async t => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  // What git 2.30 does with an option of `rev-parse` that it does not know: it prints it.
+  onPath(t, 'git', (real) => `case " $* " in *" --path-format=absolute "*) echo --path-format=absolute; echo .git; exit 0;; esac\nexec '${real}' "$@"`)
+  for (const [row, { workers, config }] of Object.entries(rows)) await t.test(row, async t => {
+    const out = join(scratch(t), 'seen.json')
+    const [worker] = workers({ ...await config(t, 'succeeds', shortRoot(t)), sandbox: true }, { subprocess })
+    const result = await worker!.run(await makeRequest(makeRepo(t), { instructions: `FAKE ${JSON.stringify({ mode: 'edit', out })}` }))
+    assert.deepEqual([result.status, existsSync(out)], ['failed', false], result.reason)
+    assert.match(result.reason!, /needs git 2\.31 or later/)
   })
 })
 

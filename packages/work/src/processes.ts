@@ -15,7 +15,7 @@ const LATE_SCANS = 5
 /** What differs between Linux, below, and macOS, in `macos.ts`. */
 export interface Platform {
   /** `argv` so that what it starts ends with it. */
-  argv(argv: readonly string[], options: readonly '--die-with-parent'[]): string[]
+  argv(argv: readonly string[], options: readonly string[]): string[]
   /** The command of the trial run, what is said when it fails, and what the Host adds to that. */
   trial: string
   failure: string
@@ -52,9 +52,10 @@ export const namespaceRemedy = here.remedy
  * bubblewrap stays outside as the parent. A signal to the process group or the systemd scope ends that parent at once
  * and gives the command its grace, so on an abort the end of the group is the end of the command. A caller that signals
  * only the process it started passes `--die-with-parent`, and the command has no grace. It starts the result itself, with
- * no process between: on macOS the parent is the process that called this.
+ * no process between: on macOS the parent is the process that called this. Any other option is one of bubblewrap, such as a
+ * mount, and is for Linux only.
  */
-export const inNamespace = (argv: readonly string[], ...options: '--die-with-parent'[]): string[] => here.argv(argv, options)
+export const inNamespace = (argv: readonly string[], ...options: string[]): string[] => here.argv(argv, options)
 
 /** Rejects, saying why, where this machine cannot make such a namespace: a command that does nothing is run in one. */
 export async function probeNamespace(env: Record<string, string> = {}, platform: Platform = here): Promise<void> {
