@@ -1437,11 +1437,12 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
   assert.deepEqual(restarted.settings, { pendingRestart: [] })
 })
 
-test('a Host whose schedule row is disabled serves without Schedules, takes an edit of that row without a reason and stops on SIGTERM', { timeout: 300_000 }, async t => {
+test('a Host whose schedule row is disabled serves without Schedules, takes an edit of that row without a reason, names each row that an edit enables with a config that does not fit, and stops on SIGTERM', { timeout: 300_000 }, async t => {
   const { home } = site(t)
   const path = join(home, 'cordis.patch.yml')
   const patches = JSON.parse(readFileSync(path, 'utf8'))
-  writeFileSync(path, JSON.stringify([...patches, { id: 'schedule', disabled: true }]))
+  const off = ['schedule', 'machines', 'kimi-website'].map((id) => ({ id, disabled: true }))
+  writeFileSync(path, JSON.stringify([...patches, ...off]))
   const child = await serve(t, home)
   const status = () => {
     const run = system(home, 'host', 'status')
@@ -1454,14 +1455,25 @@ test('a Host whose schedule row is disabled serves without Schedules, takes an e
   // The change of the work row, which waits for a restart, shows that the Host has read the edit.
   const [work, ...others] = patches
   const schedules = [{ name: 'watch', project: 'repo', workflow: 'research', at: '*-*-* *:*:00' }]
-  writeFileSync(path, JSON.stringify([{ ...work, config: { ...work.config, slots: 2 } }, ...others, { id: 'schedule', disabled: true, config: { schedules } }]))
-  let edited = status()
-  for (let waited = 0; waited < 30_000 && !edited.settings?.pendingRestart.includes('work'); waited += 100) {
-    await new Promise((wake) => setTimeout(wake, 100))
-    edited = status()
+  writeFileSync(path, JSON.stringify([{ ...work, config: { ...work.config, slots: 2 } }, ...others, ...off, { id: 'schedule', config: { schedules } }]))
+  const waitFor = async (holds: (settings: NonNullable<Result<'host.status'>['settings']>) => boolean) => {
+    let edited = status()
+    for (const deadline = Date.now() + 30_000; Date.now() < deadline && !holds(edited.settings!);) {
+      await new Promise((wake) => setTimeout(wake, 100))
+      edited = status()
+    }
+    return edited
   }
+  const edited = await waitFor(({ pendingRestart }) => pendingRestart.includes('work'))
   assert.deepEqual(edited.settings, { pendingRestart: ['work'] })
   assert.deepEqual(edited.schedules, [])
+  // The restart would fail on each of these rows; the last one is only disabled, and a disabled row reads no config.
+  const wrong = [{ id: 'schedule', config: { schedules: [{ ...schedules[0], at: 7 }] } }, { id: 'machines', config: { works: 0 } }, { id: 'kimi-website', config: { notASetting: true } }]
+  writeFileSync(path, JSON.stringify([...patches, ...wrong.map((row) => ({ ...row, disabled: false })), { id: 'gemini-website', disabled: true, config: { notASetting: true } }]))
+  const refused = (await waitFor(({ reason }) => reason !== undefined)).settings!
+  assert.deepEqual(refused.pendingRestart.toSorted(), ['gemini-website', 'kimi-website', 'machines', 'schedule'])
+  for (const fault of [/schedule settings refused: Schedule watch: at is required/, /machines settings refused: [^;]*works/, /kimi-website settings refused: [^;]*notASetting/]) assert.match(refused.reason ?? 'no reason', fault)
+  assert.doesNotMatch(refused.reason!, /gemini-website/)
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)
 })

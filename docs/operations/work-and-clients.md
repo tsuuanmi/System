@@ -378,7 +378,7 @@ Worker statements are inert fenced text: mentions, issue references and markup
 cannot act on GitHub. A Task field that could reach past its place, or that holds a
 heading of its own, is fenced too.
 Only Worker statements have paths mapped to repository
-paths or redacted for other absolute paths; a path under the home or the temporary
+paths or redacted for [other absolute paths](../../packages/work/README.md#paths-in-published-text); a path under the home or the temporary
 directory is redacted wherever it stands, and so is one in the title. Memory is excluded:
 a line of it that a Worker's statement quotes verbatim (at least 20 characters) is posted
 as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the

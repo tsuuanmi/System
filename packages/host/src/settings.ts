@@ -1,4 +1,4 @@
-/** Follow the settings file: apply the config of the Schedule row and of the Worker rows, and check that of the `machines` row, which is read at each call; all other rows retain their boot settings. */
+/** Follow the settings file: apply the config of the Schedule row and of the Worker rows, and check that of the `machines` row, which is read at each call, and of each of these rows that waits for a restart; all other rows retain their boot settings. */
 import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
@@ -97,16 +97,19 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     }
   }
 
-  async function apply(row: Row) {
+  /** Throws for a config that the plugin of the row refuses. Nothing runs with it yet. */
+  async function check(row: Row) {
     const config = interpolate(ctx, row.config)
-    // Nothing runs with it: a call of a machine reads the file itself.
-    if (row.id === 'machines') return void machinesConfig(config)
-    if (isWorkerRow(row)) {
-      const plugin = await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }
-      plugin.rowWorkers(ctx, config)
-      return ctx.work.replaceWorkers(() => reconcileRow(row.id, row.config))
-    }
-    ctx.schedule.validate(config)
+    if (row.name === '@system/host/machines') machinesConfig(config)
+    else if (row.name === '@system/schedule') (await import(row.name) as typeof import('@system/schedule')).validateSchedules(config)
+    else if (isWorkerRow(row)) (await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }).rowWorkers(ctx, config)
+  }
+
+  async function apply(row: Row) {
+    await check(row)
+    // A call of a machine reads the file itself.
+    if (row.id === 'machines') return
+    if (isWorkerRow(row)) return ctx.work.replaceWorkers(() => reconcileRow(row.id, row.config))
     await ctx.schedule.stop()
     try {
       await reconcileRow(row.id, row.config)
@@ -142,10 +145,14 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       }
       state = { ...state, pendingRestart }
       for (const [id, row] of desired) {
-        if (!appliesLive(row) || pendingRestart.includes(id) || (id === 'schedule' && !scheduled)) continue
-        if (!unknown.has(id) && isDeepStrictEqual(applied.has(id) ? applied.get(id) : initial.get(id)!.config, row.config)) continue
+        if (!appliesLive(row)) continue
+        const pending = pendingRestart.includes(id)
+        if (!pending && id === 'schedule' && !scheduled) continue
+        if (!pending && !unknown.has(id) && isDeepStrictEqual(applied.has(id) ? applied.get(id) : initial.get(id)!.config, row.config)) continue
         try {
-          await apply(row)
+          if (!pending) await apply(row)
+          // The restart would fail on it, unless the row is disabled then.
+          else if (!interpolate(ctx, row.disabled)) await check(row)
         } catch (error) {
           refused.push(`${id} settings refused: ${message(error)}`)
         }

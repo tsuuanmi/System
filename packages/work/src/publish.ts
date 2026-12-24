@@ -372,21 +372,82 @@ async function withBody<T>(body: string, use: (file: string) => Promise<T>): Pro
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
+const OUTSIDE = '[path outside repository]'
+
 /** A path under the machine's home or temporary directory becomes `[path outside repository]`; every other path is left as written. */
 export function machinePaths(text: string): string {
   for (const machine of [homedir(), tmpdir()]) {
     if (machine.length <= 1) continue
     const escaped = machine.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    text = text.replace(new RegExp(`(?<![\\w.~-])${escaped}(?![\\w.-])[^\\s"'\`<>)\\]},;|*]*`, 'g'), '[path outside repository]')
+    text = text.replace(new RegExp(`(?<![\\w.~-])${escaped}(?![\\w.-])[^\\s"'\`<>)\\]},;|*]*`, 'g'), OUTSIDE)
   }
   return text
 }
 
-/** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path becomes `[path outside repository]`. */
+/**
+ * Each absolute path with what stands before it, as `plain` or `before`, and each stretch that holds none, with neither. A
+ * slash after a letter, a digit or one of `.~-)]}@` goes on a path, so it begins none. One after `<` may end a tag, and
+ * `2>/dev/null` stays readable.
+ */
+const PATHS = new RegExp([
+  /(?<plain>^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/,
+  // An address with `//`, up to a path given in it as a value, and the braces of `packages/work{,/tests}`.
+  /\/\/(?:(?![=:]\/(?!\/))[^\s"'`<>|()\[\]])*|\{,[^\s{}"'`(=:\[]*\}/,
+  new RegExp(`(?<before>${[
+    /[,;|{&“‘«„—–]/,
+    // An element, told by its closing tag from a name to fill in, as in `releases/<commit>/x`.
+    /<(?<tag>[A-Za-z]\w*)(?:\s[^<>]*)?>(?=\/[^<>]*<\/\k<tag>\s*>)/,
+    // Emphasis, or a glob: `emphasisEnd` tells.
+    /(?<![\w/.)\]}\\*~-])[*_~]+/,
+  ].map(({ source }) => source).join('|')})\\/(?![/*])[^\\s"'\`<>)\\],}|]+`),
+].map(({ source }) => source).join('|'), 'gm')
+
+// Where the emphasis ends that `marks` opens right before the slash at `start`; undefined when they open none, as in the glob
+// `**/tests/a.ts`. The next run of the same length decides, so each stretch of a text is read once for each length.
+function emphasisEnd(text: string, start: number, marks: string): number | undefined {
+  const mark = marks.at(-1)!
+  let length = 1
+  while (length < 4 && marks.at(-1 - length) === mark) length++
+  if (length > 3 || (mark === '~' && length !== 2)) return undefined
+  const run = new RegExp(`(?<!\\${mark})\\${mark}{${length}}(?!\\${mark}${mark === '_' ? '|\\w' : ''})`, 'g')
+  run.lastIndex = start
+  const end = run.exec(text)?.index
+  // A run that opens emphasis or begins a quoted glob closes nothing.
+  if (end === undefined || /\s/.test(text[end - 1]!) || (/["'`]/.test(text[end - 1]!) && /[\w/*-]/.test(text[end + length] ?? ''))) return undefined
+  const inside = text.slice(start, end)
+  const slash = inside.endsWith('/')
+  if ((slash || length === 1) && /^\.?[\w/]/.test(text.slice(end + length, end + length + 2))) return undefined
+  // `**/dist/**` alone is bold to a reader; in quotes, or with a space in it, it is a glob.
+  if (slash && (/\s/.test(inside) || /["'`]/.test(text[start - marks.length - 1] ?? ''))) return undefined
+  return end
+}
+
+/** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path (`PATHS`) becomes `[path outside repository]`. */
 export function repositoryPaths(text: string, prompts: string[], repository?: string): string {
   const roots = [repository, ...prompts.map(prompt => /^Your working directory is (\/.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
   for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
-  return machinePaths(text).replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
+  text = machinePaths(text)
+  const paths = new RegExp(PATHS)
+  let shown = ''
+  let from = 0
+  for (let found; (found = paths.exec(text)) !== null;) {
+    const before = found.groups!.plain ?? found.groups!.before
+    if (before === undefined) continue
+    const start = found.index + before.length
+    let end = paths.lastIndex
+    if (/[*_~]$/.test(before)) {
+      const close = emphasisEnd(text, start, before)
+      if (close === undefined) {
+        // The slash belongs to a glob, and a path may still follow in it.
+        paths.lastIndex = start
+        continue
+      }
+      end = Math.min(end, close)
+    }
+    shown += text.slice(from, start) + OUTSIDE
+    from = paths.lastIndex = end
+  }
+  return shown + text.slice(from)
 }
 
 /** Each line of the Memory a Work was given, as it stands verbatim in a Worker's text, becomes `[line of the Memory]`. A line counts when, trimmed and without a leading list marker, it has at least 20 characters. A paraphrase is not caught. */

@@ -250,7 +250,7 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   mkdirSync(house)
   const commandHome = join(scratch(t), 'house')
   symlinkSync(house, commandHome)
-  const { repo, root, subprocess, worker, instructions, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowNestedNamespaces: true, allowWrite: [store], commandHome })
+  const { repo, root, subprocess, worker, instructions, seen, out } = await setup(t, { sandbox: true, allowLocalSockets: true, allowNestedNamespaces: true, allowWrite: [store], commandHome })
   const shared = sharedDirectory(t)
   const homes = quietHostHomes(t)
   await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
@@ -291,6 +291,17 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   const refused = await misplaced!.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
   assert.equal(refused.status, 'failed')
   assert.ok(refused.reason!.includes(`is inside ${shared}`), refused.reason)
+
+  // An entry of denyRead that holds the worktree by its real path, however it is written.
+  const toRoot = join(scratch(t), 'root')
+  symlinkSync(root, toRoot)
+  rmSync(out)
+  for (const entry of [root, toRoot, `${root}/`, '/']) {
+    const result = await opening({ denyRead: [entry] })
+    assert.equal(result.status, 'failed', `${entry} is refused`)
+    assert.ok(result.reason!.includes(`is inside ${entry}, which a Worker may not read`), result.reason)
+    assert.equal(existsSync(out), false, 'the command line was not started')
+  }
 
   // A socket directly in the home, here a symlink, could only be hidden with the home, so the Worker does not start.
   const saved = process.env.HOME

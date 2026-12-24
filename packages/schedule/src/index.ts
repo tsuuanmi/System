@@ -38,7 +38,8 @@ interface Turns {
 interface Serving { since?: number; turns: Map<string, Turns> }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function validateSchedules(raw: unknown): Declaration[] {
+/** The Schedules of the row's config; it throws for one that does not fit. */
+export function validateSchedules(raw: unknown): Declaration[] {
   if (!isMap(raw) || Object.keys(raw).some(key => key !== 'schedules') || !Array.isArray(raw.schedules)) throw new Error('the config of the schedule row must hold only schedules, a list')
   const names = new Set<string>()
   return raw.schedules.map((value, index) => {
@@ -94,7 +95,6 @@ interface State {
 }
 interface Reasons { firing?: string; calendar?: string }
 export interface ScheduleService {
-  validate(config: unknown): void
   start(): void
   stop(): Promise<void>
   tick(): Promise<void>
@@ -612,7 +612,6 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   // Only a time that passed before the Host served can have been missed.
   let servingSince = host.since ?? io.now()
   const service: ScheduleService = {
-    validate(config) { validateSchedules(config) },
     start() {
       retire()
       servingSince = host.since ??= io.now()

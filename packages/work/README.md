@@ -327,7 +327,7 @@ a `#` there makes no heading. Worker statements are fenced as inert text, with a
 longer than any backtick run in the statement: markup, mentions and issue
 references cannot act on GitHub. GitHub wraps no code block, so their lines are broken at spaces to at
 most 100 characters; a longer word stays whole. Only their paths are mapped from Attempt and
-repository directories to repository paths; other absolute paths are redacted.
+repository directories to repository paths; [other absolute paths](#paths-in-published-text) are redacted.
 Before the Host opens a pull request or posts a repair comment it asks the git host
 how the text renders (`gh api markdown`, as for a review below), only when it is about to
 post: a pull request or a comment already there asks nothing. If the rendering holds a
@@ -365,6 +365,22 @@ Verdict. An investigate or engineering Work pins the tree in `source` in its adm
 and shows it in `work show`. It receives the workspace's Project Memory, integrates
 nothing and publishes nothing. A replay is admitted as for other text Workflows.
 A failed step ends the Work with its reason, except the first failure of a `citations.quote` step ([Routing](#routing)).
+
+### Paths in published text
+
+In a Worker's statement, a review and the title of a pull request, an absolute path that is not in the repository
+becomes `[path outside repository]` when its first slash stands at the start of a line or after:
+
+- a space, a quote, a backtick, `(`, `[`, `{`, `=`, `:`, `,`, `;`, `|`, `&`, an opening typographic quote or a dash (`–`, `—`);
+- an opening HTML tag, when the closing tag of the same name comes before any other tag;
+- the opening mark of bold, italic or struck text (`*`, `_`, `~~`) that a later mark closes.
+
+After any other character, such as a letter, `.`, `~`, `-`, `)`, `]`, `}`, `<` or `>`, what follows stays, as in
+`src/a.ts`, `~/x`, `packages/{work,host}/src` and `2>/dev/null`. So do a tag such as `</details>`, an address with `//` up to a path
+after `=` or `:` in it (so `file:///srv/x` stays), a brace that starts empty as in `packages/work{,/tests}`, and a glob
+such as `**/tests/a.ts`. A bare `**/dist/**` reads as bold and is replaced; in a code span or quotes it is a glob and
+stays. A path under the home or the temporary directory is replaced also after most of these characters. Only that last
+rule holds for the comment of a [research Work](#investigate-and-research) on its round's pull request.
 
 ### Slots, ownership and restart
 
@@ -766,9 +782,8 @@ its reason names each Worker, a writer as `(wrote the change under review)`.
 comment on the pull request, as `publish` does: first
 `Reviewer: <Worker>, model <model>; review Work <id>; head <sha>`, then the text as
 the Worker wrote it, its paths mapped as in a pull request body (a path under the
-Attempt's working directory becomes the path in the repository, any other absolute
-path becomes `[path outside repository]`, and so does a path under the home or the
-temporary directory wherever it stands; a line of the Memory quoted verbatim becomes
+Attempt's working directory becomes the path in the repository, and
+[any other absolute path](#paths-in-published-text) becomes `[path outside repository]`; a line of the Memory quoted verbatim becomes
 `[line of the Memory]`, a paraphrase is not caught), with each mention of a user outside a code block put in a code
 span, so it notifies nobody. That rewriting is exact only for the usual case, so
 before posting the Host asks the git host to render the comment (`gh api markdown`,
