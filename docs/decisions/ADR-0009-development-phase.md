@@ -2,7 +2,7 @@
 id: ADR-0009
 type: decision
 status: accepted
-date: 2026-12-23
+date: 2026-12-25
 summary: "Use one exact-candidate integration Check during Development; enable the `verifiers` row for citation checks and the limits of a case; turn off operator Approval, the sandbox of the Worker and of the Check, and the dedicated DSH Sandbox row until each is needed."
 related: [architecture/component-boundaries, requirements/philosophy, requirements/stability, ADR-0001, ADR-0004, ADR-0005, ADR-0008]
 ---
@@ -17,7 +17,10 @@ integration gate would let a non-building change become the next Work's base.
 Use a single scoped Check. Turn off every other control
 that building System does not need yet, so development is not slowed by limits
 that protect nothing so far, and document the event that turns each back on.
-System is stable when all of them are on.
+A stable System has these on: the `verifiers` row, the sandbox of the Workers'
+commands and of the Check, and the full set of Checks. It does not need the DSH
+`sandbox` row. Operator Approval returns on [its own event](#decision): before other
+external Effects or sensitive Work are admitted.
 
 ## Decision
 
@@ -94,3 +97,6 @@ matched Verifier-qualified outcomes once that evidence exists. The order in whic
   and its verification, because concurrent Workers, the earlier event, had already happened.
 - 2026-12-23: the documentation check joins the Check, because it answers the same each
   time; the upgrade rehearsal is a step of a release, because quota and logins change its answer.
+- 2026-12-25: the text names the controls a stable System has on, because the stability
+  requirement asks for those, and neither for the DSH `sandbox` row nor for operator Approval,
+  which has an event of its own.

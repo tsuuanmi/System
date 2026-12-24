@@ -23,7 +23,7 @@ Three bundled Workflows serve these kinds of work: `engineering`, `development` 
 
 - **Use existing clients.** A Coordinator can use a client such as Claude Projects for conversation and coordination. Use MCP as the client boundary; keep the Work record independent of chat context.
 - **Recover the same Work.** After an interruption, reopen by ID. Show what is running or waiting, what evidence remains, and who must act next. Do not promise that unrecorded context or partial output can be recovered.
-- **Verify before accepting.** Record the subject, criteria and verifier version so a Verdict cannot be applied to a changed result. Distinguish successful execution, passing checks and actual acceptance. A Verdict covers only its exact subject and criteria, not the broader Work outcome ([Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase)). Without a Verifier for the Work outcome, show it as unverified and record any human acceptance separately.
+- **Verify before accepting.** Record the subject, criteria and verifier version so a Verdict cannot be applied to a changed result. Distinguish successful execution, passing checks and actual acceptance. A Verdict covers only its exact subject and criteria, not the broader Work outcome ([Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase)). Without a Verifier for the Work outcome, show it as unverified and record any human acceptance separately. For a Work with a pull request that record is the merge; not built: an operation that records it for a Work without one.
 - **Act within delegated authority.** Require the relevant approval for sensitive or irreversible external changes. Hold unknown effects for reconciliation rather than retrying them blindly.
 - **Use the best authorized path.** Prefer one capable executor when it can deliver the whole outcome. Reuse existing tools, providers and compute; match each step to its permissions and data location. Add parallelism or infrastructure only for a demonstrated gap. What System reuses is in the [package index](../../packages/README.md#built-on), and why in [ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md).
 
@@ -33,7 +33,7 @@ Do not build a second chat UI, project-memory system, general-purpose coordinato
 
 ## Success measures
 
-Two measures decide whether System is worth its cost: **accepted outcomes per operator act** and **cost per accepted outcome**. Compare them with the best authorized whole-task baseline.
+Two measures decide whether System is worth its cost: **accepted outcomes per operator act** and **cost per accepted outcome**. Compare them with the best authorized whole-task baseline. Not built: a record of operator acts, so the [report](../operations/work-and-clients.md#read-the-report) cannot give the first measure, and a Coordinator counts the acts at each release.
 
 Use matched tasks, inputs and acceptance criteria. Record time, cost and operator actions from the first run, distinguishing Check results from human acceptance and Verifier judgments. Compare Verifier-qualified outcomes only within the applicable Verifier criteria.
 
