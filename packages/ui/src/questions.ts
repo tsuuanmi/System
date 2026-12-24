@@ -5,7 +5,7 @@
  * of the page is taken only when the directory lists it.
  */
 import { randomBytes } from 'node:crypto'
-import { closeSync, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -22,8 +22,11 @@ const MOST_FIELD = 20_000
 const MOST_TITLE = 300
 const MOST_SLUG = 60
 
-type Read = { title: string } | { why: string }
-export type Listed = { file: string } & Read
+/** `unread`: a file the page does not read and the Host asks. */
+type Read = { title: string; task: Record<string, unknown> } | { why: string; unread?: true }
+export type Listed = { file: string } & ({ title: string } | { why: string })
+/** What one press made, so that a refusal can take it away again. */
+interface Made { directories: string[]; file?: { path: string; ino: number } }
 export interface Listing { questions: Listed[]; resting: Listed[]; more?: number; restingMore?: number }
 
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -35,13 +38,14 @@ const ymls = (directory: string | undefined) => (directory === undefined ? [] : 
  * A directory below one that is checked, made when `create` is given. It is no link: only the directory of a Schedule
  * may be one, to a place below `within`.
  */
-function below(parent: string, part: string, create: boolean, within?: string): string | undefined {
+function below(parent: string, part: string, create: boolean, within?: string, made?: string[]): string | undefined {
   const path = join(parent, part)
   const what = `the directory ${part}`
   let found = lstatSync(path, { throwIfNoEntry: false })
   if (!found) {
     if (!create) return undefined
     mkdirSync(path, { mode: 0o700 })
+    made?.push(path)
     found = lstatSync(path)
   }
   if (found.isDirectory()) return path
@@ -73,18 +77,19 @@ function keyTwice(document: ReturnType<typeof parsed>['document']): boolean {
  */
 async function question(within: string, path: string, round: boolean): Promise<Read> {
   try {
-    if (lstatSync(path).isSymbolicLink() && !(await realpath(path)).startsWith(within + sep)) return { why: 'is a link out of the Schedules of this Project, which the page does not read' }
+    const out = lstatSync(path).isSymbolicLink() && !(await realpath(path)).startsWith(within + sep)
     // Asked before it is opened: reading a pipe would wait for a writer.
     const found = await stat(path)
     if (!found.isFile()) return { why: 'is not a file' }
-    if (found.size > MOST_FILE) return { why: 'is over 1 MiB' }
+    if (out) return { why: 'is a link out of the Schedules of this Project, which the page does not read', unread: true }
+    if (found.size > MOST_FILE) return { why: 'is over 1 MiB', unread: true }
     // The parser's own check of keys takes time with the square of their number.
     const { document, value: task } = parsed(await readFile(path, 'utf8'), '', false)
     if (keyTwice(document)) return { why: 'is not YAML that can be read: DUPLICATE_KEY' }
     if (!isMap(task)) return { why: 'is not a YAML map' }
     if (typeof task.title !== 'string' || !task.title.trim()) return { why: 'has no title that is text' }
     if (round && 'round' in task) return { why: "holds round beside the Schedule's round" }
-    return { title: task.title }
+    return { title: task.title, task }
   } catch (error) {
     return { why: error instanceof Refused ? error.message.trim() : `could not be read (${codeOf(error)})` }
   }
@@ -109,6 +114,22 @@ function brief(given: Record<string, unknown>): Record<string, unknown> {
   return task
 }
 
+/** Whether the Host would admit a Question for the Workflow of the entry of its Schedule. */
+function admits(entry: Record<string, unknown>, task: Record<string, unknown>): boolean {
+  const declared = workflows[entry.workflow as string]?.task
+  return declared !== undefined && taskErrors(entry.round === undefined ? task : { ...task, round: String(entry.round) }, declared).length === 0
+}
+
+/** Take away what a refused press made: its file, if the name still holds that one, and each directory that is empty. */
+function undo({ file, directories }: Made): void {
+  try {
+    if (file && lstatSync(file.path).ino === file.ino) unlinkSync(file.path)
+    for (const directory of directories.toReversed()) rmdirSync(directory)
+  } catch {
+    // What holds something stays, and the refusal is the answer.
+  }
+}
+
 /** The text of a Question file, which reads back as the Task. */
 function written(task: Record<string, unknown>): string {
   const text = stringify(task, { lineWidth: 0 })
@@ -117,7 +138,7 @@ function written(task: Record<string, unknown>): string {
 
 /**
  * The start of a new file name: nothing, or where files are numbered `NN-`, the number after the highest. One that needs
- * a digit more would sort before the others, so it takes a `z` in front, which sorts after every digit.
+ * a digit more than the highest has would sort before the others, so it takes a `z` in front, which sorts after every digit.
  */
 function numberAfter(files: string[]): string {
   let top: { z: string; digits: string } | undefined
@@ -126,8 +147,8 @@ function numberAfter(files: string[]): string {
     if (digits !== undefined && (!top || z!.length - top.z.length > 0 || (z === top.z && Number(digits) > Number(top.digits)))) top = { z: z!, digits }
   }
   if (!top) return ''
-  const next = String(Number(top.digits) + 1).padStart(Math.max(2, top.digits.length), '0')
-  return `${top.z}${next.length > Math.max(2, top.digits.length) ? 'z' : ''}${next}-`
+  const next = String(Number(top.digits) + 1).padStart(top.digits.length, '0')
+  return `${top.z}${next.length > top.digits.length ? 'z' : ''}${next}-`
 }
 
 const slugOf = (title: string) => title.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-/, '').slice(0, MOST_SLUG).replace(/-$/, '') || 'question'
@@ -136,7 +157,7 @@ export function createQuestions(schedules: Schedules) {
   const { home, step } = schedules
 
   /** The directory of the Schedule of an entry, and the one of the Schedules of its Project, which holds it. */
-  function folder(entry: Record<string, unknown>, create: boolean): { within: string; directory: string | undefined } {
+  function folder(entry: Record<string, unknown>, create: boolean, made?: string[]): { within: string; directory: string | undefined } {
     // The two names become parts of a path, so they are what the Host takes for them.
     try {
       validateSchedules({ schedules: [{ name: entry.name, project: entry.project, workflow: 'research', at: 'daily' }] })
@@ -144,8 +165,8 @@ export function createQuestions(schedules: Schedules) {
       throw refused((error as Error).message)
     }
     let path: string | undefined = realpathSync(home)
-    for (const part of ['projects', entry.project as string, 'schedules']) path &&= below(path, part, create)
-    return path === undefined ? { within: '', directory: undefined } : { within: path, directory: below(path, entry.name as string, create, path) }
+    for (const part of ['projects', entry.project as string, 'schedules']) path &&= below(path, part, create, undefined, made)
+    return path === undefined ? { within: '', directory: undefined } : { within: path, directory: below(path, entry.name as string, create, path, made) }
   }
 
   /** The files of a directory, at most `MOST_LISTED` of them, and how many more there are. */
@@ -154,18 +175,21 @@ export function createQuestions(schedules: Schedules) {
     const found: Listed[] = []
     for (const file of files.slice(0, MOST_LISTED)) {
       const one = await question(within, join(directory!, file), round)
-      found.push({ file, ...('title' in one ? { title: shown(one.title)! } : one) })
+      found.push({ file, ...('title' in one ? { title: shown(one.title)! } : { why: one.why }) })
     }
     return [found, files.length - found.length]
   }
 
   /** Put a whole new file into the directory, under the first free name for its title, and give that name. */
-  function add(directory: string, resting: string | undefined, title: string, text: string): string {
+  function add(directory: string, resting: string | undefined, title: string, text: string, made: Made): string {
     const active = ymls(directory)
     const taken = [...active, ...ymls(resting)]
     const neighbour = [...active.map((file) => join(directory, file)), ...ymls(resting).map((file) => join(resting!, file))]
       .map((path) => lstatSync(path)).find((found) => found.isFile())
-    const stem = numberAfter(taken) + slugOf(title)
+    const number = numberAfter(taken)
+    const slug = slugOf(title)
+    // A name that begins with the number of its title would count as numbered.
+    const stem = number + (!number && /^z*\d+(-|$)/.test(slug) ? 'q-' : '') + slug
     // Not a name that ends in .yml: a Firing may read the directory at any moment.
     const temporary = join(directory, `.${randomBytes(6).toString('hex')}.tmp`)
     try {
@@ -187,6 +211,7 @@ export function createQuestions(schedules: Schedules) {
           if (codeOf(error) === 'EEXIST') continue
           throw error
         }
+        made.file = { path: join(directory, file), ino: lstatSync(join(directory, file)).ino }
         const synced = openSync(directory, 'r')
         try {
           fsyncSync(synced)
@@ -212,7 +237,9 @@ export function createQuestions(schedules: Schedules) {
     let before = 0
     for (const other of ymls(directory)) {
       const stands = file > after ? other > after && other < file : other > after || other < file
-      if (other !== file && stands && 'title' in await question(within, join(directory, other), round)) before++
+      if (other === file || !stands) continue
+      const one = await question(within, join(directory, other), round)
+      if ('title' in one || one.unread) before++
     }
     return before
   }
@@ -238,7 +265,12 @@ export function createQuestions(schedules: Schedules) {
     if (to === 'rest') {
       let another = false
       for (const other of ymls(directory)) {
-        if (other !== file && 'title' in await question(within, join(directory!, other), entry.round !== undefined)) {
+        if (other === file) continue
+        const path = join(directory!, other)
+        // A link to the file that is to rest leads nowhere after.
+        if (lstatSync(path).isSymbolicLink() && (await realpath(path).catch(() => undefined)) === (await realpath(source))) continue
+        const one = await question(within, path, entry.round !== undefined)
+        if ('title' in one && admits(entry, one.task)) {
           another = true
           break
         }
@@ -272,6 +304,7 @@ export function createQuestions(schedules: Schedules) {
     /**
      * Add a Question to the Schedule `schedule`, or with `added` to a new one; `projects` are those the page lists
      * beside the ones of the settings. Answers the next time of the Schedule and how many Questions stand before the new.
+     * A brief that the directory already holds is not added again, so that a press whose answer was lost can be repeated.
      */
     async ask({ project, schedule, added, ...fields }: Record<string, unknown>, projects: string[]): Promise<{ name: string; at?: string; before: number }> {
       const task = brief(fields)
@@ -299,18 +332,34 @@ export function createQuestions(schedules: Schedules) {
         // Read and made after the last wait, and written after the Question.
         save = schedules.adding(entry as { name: string; project: string; workflow: string; at: string })
       }
-      const { within, directory } = folder(entry, true)
-      const resting = below(directory!, 'retired', false)
-      // For a new Schedule, a press that was stopped before the settings may have left this very file.
       const same = (path: string) => {
         const found = lstatSync(path)
         // Its size first: a file of another size is not read.
         return found.isFile() && found.size === Buffer.byteLength(text) && readFileSync(path, 'utf8') === text
       }
-      const left = save && ymls(directory).find((file) => same(join(directory!, file)))
-      const file = left ?? add(directory!, resting, task.title as string, text)
-      save?.()
-      if (!save) times = await schedules.check(entry.at).catch(() => [])
+      const made: Made = { directories: [] }
+      let within: string
+      let directory: string | undefined
+      let file: string
+      try {
+        ;({ within, directory } = folder(entry, true, made.directories))
+        const there = ymls(directory).find((one) => same(join(directory!, one)))
+        // The settings hold this very entry, and its directory not this brief: the name is another Schedule's.
+        if (added !== undefined && !save && there === undefined) throw refused('name: the settings have a Schedule of this name')
+        file = there ?? add(directory!, below(directory!, 'retired', false), task.title as string, text, made)
+        save?.()
+      } catch (error) {
+        // A write can fail after the settings took the entry, which then needs its Question.
+        let held = false
+        try {
+          held = added !== undefined && isDeepStrictEqual(schedules.entry(entry.name), entry)
+        } catch {
+          // Settings that cannot be read hold nothing for the Host.
+        }
+        if (!held) undo(made)
+        throw error
+      }
+      if (added === undefined) times = await schedules.check(entry.at).catch(() => [])
       const before = await standing(entry.name as string, within, directory!, file, entry.round !== undefined)
       return { name: entry.name as string, ...(times[0] === undefined ? {} : { at: times[0] }), before }
     },

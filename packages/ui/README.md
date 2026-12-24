@@ -174,7 +174,9 @@ own user and it has a socket behind it. So is a connection that is not from 127.
 that an IPv6 socket made to the IPv4 address, and every one while the file cannot be read. The file
 is read for a connection, not for each request, and one read at a time, which answers all
 connections that waited when it began. While other connections come and go, a read can miss a line or
-give it twice: a connection without exactly one line is looked up at most twice more.
+give it twice, and so can the reads that follow at once: a connection without exactly one line is
+looked up again after a pause that grows, up to ten times more, for about a second in all. One that
+waits holds up no other.
 
 What can still reach the page: every process of your own user and every process of root. Each can
 send any header. Those of your user include the Workers of the Host while their sandbox is off, and
@@ -357,7 +359,8 @@ line goes once a read shows it: the Schedule is gone from what the Host lists, o
 or the Host says a new reason for refusing the settings. Nothing the Host says shows a changed `at`
 or `reports`, so for a change a second read of System after it, with no such reason, ends the line.
 A view that is given while System is still being read says nothing of the write. When the Host
-refused the settings, Research shows the Host's reason. "Not done" and its reason go with the next
+refused the settings, Research shows the Host's reason. "Not done" and its reason, or that it is not
+known whether it was done, go with the next
 press of a button. On a touch screen or a narrow window the buttons and fields of the dialog are at
 least 44 px high.
 
@@ -376,24 +379,38 @@ asked in one of the Project's `research` Schedules of the settings, or in a new 
 
 Before anything is written, the brief is checked with the schema of the Workflow `research` that the Host uses at
 admission; a new Schedule with the Host's check of its entry, its `at` as "Change" does, and its Project against the
-workspaces where the row `work` of the settings file lists them. A refusal names the field, and the form keeps what
-was typed. A new Schedule cannot take the name of an entry that is there, paused or deleted.
+workspaces that the row `work` of the settings file lists: without one it lists none, and no Project takes a new
+Schedule. A new Schedule cannot take the name of an entry that is paused or deleted, nor of one in the settings,
+unless that is this very entry and its directory holds this brief.
+
+A refused press says why, in the middle of the dialog, or in Research when the dialog was closed; for a field it names the form's words and puts the focus there.
+What was typed for a Project stays in the page, also after "Close" or Escape, until its Question is added or the page
+is loaded again. Without an answer (none came, a status of 500 or more, or one that cannot be read) the page says
+that it is not known whether the press was done.
 
 The Question is a new file, with mode 0600 or that of a neighbour, written under a name that does not end in `.yml`
 and then given its own, so that a Firing reads it whole or not at all. The name is the title in lower-case letters,
-digits and hyphens (`question` when it has none), with `-2`, `-3` where it is taken, also by a resting file. Where
-files of the directory are numbered `NN-`, it gets the number after the highest; after `99-` the names go on as
-`z100-`, which sorts behind every number. No file is written over another. A new Schedule gets its Question first and
-then its entry, at the end of the list, so a stop between the two leaves no Schedule without a Question; asking the
-same again then writes no second file.
+digits and hyphens (`question` when it has none), with `-2`, `-3` where it is taken, also by a resting file. A name
+that would begin with the title's own number gets `q-` in front, so a title numbers nothing. Where names of the directory begin with
+a number and `-`, the new one gets the number after the highest, as wide as that one; when it needs a digit more, as
+after `99-`, the names go on as `z100-`, which sorts behind every number. No file is written over another.
+
+The same brief sent again to the same Schedule adds no file where an active one holds exactly that text, and is
+answered as the first press; a resting one does not count. A new Schedule gets its Question first and then its entry,
+at the end of the list, so a stop between the two leaves no Schedule without a Question. A stop there may leave the
+file, which the same brief then finds. A write of the entry that is refused takes away the file this press made, and
+the directories it made where they are empty.
 
 The page then says when the Schedule fires next and how many Questions stand before the new one, counted from the one
-the Schedule asked last, as its state file in `<Host home>/schedules/` has it.
+the Schedule asked last, as its state file in `<Host home>/schedules/` has it. A file over 1 MiB and a link out of
+`schedules/` are counted as Questions without being read.
 
 **Rest and wake.** The dialog lists the Questions by title in the order they are asked, a `.yml` entry that is none
 with why, and the resting ones folded away; at most 200 of each, with the number of the rest. "Rest" moves a file into
-`retired/` and "Wake" moves it back. Neither overwrites a file. The last Question of a Schedule does not rest: pause
-the Schedule instead. A file that is a link is moved by hand.
+`retired/` and "Wake" moves it back. Neither overwrites a file. A Question rests only beside another that the page
+reads and whose Task the Workflow of the entry takes, its `round` included; a link to the file that is to rest does
+not count. Otherwise pause the Schedule. A file that is a link is moved by hand. One rest or wake is sent at a time,
+the resting ones stay folded or unfolded, and the focus stays in the dialog.
 
 The page reads no file over 1 MiB. For a Question it writes nothing outside
 `<Host home>/projects/<project>/schedules/` but the entry of a new Schedule. A directory on the way there that is a link is refused; the directory of one Schedule, or a

@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -85,6 +86,9 @@ function home(t: TestContext, settings = SETTINGS) {
 const answers: Record<string, () => unknown> = { status, 'host.status': hostStatus, 'worker.list': workerList, 'research.list': researchList, 'work.list': workList, 'work.show': () => workShow('w', []), 'todo.list': () => ({ project: 'shop', items: [], doneEarlier: 0 }) }
 const listing = () => ({ ask: async (op: string) => answers[op]!() as never, close: async () => {} })
 
+/** A brief that the Host admits. */
+const admitted = (title: string) => `title: ${title}\ngoal: g\ndecides: d\nevidence: e\n`
+
 async function site(t: TestContext, settings = SETTINGS) {
   const at = home(t, settings)
   const hooks: { step?: (name: string) => void } = {}
@@ -95,7 +99,7 @@ async function site(t: TestContext, settings = SETTINGS) {
   const schedules = createSchedules(at, { calendar, now: () => Date.parse('2026-01-15T08:00:00Z'), step: (name) => hooks.step?.(name) })
   const dir = (schedule = 'weekly', project = 'shop') => join(at, 'projects', project, 'schedules', schedule)
   /** A Question file, or any other, in the directory of a Schedule. */
-  const put = (name: string, text = `title: ${name}\n`, schedule = 'weekly') => {
+  const put = (name: string, text = admitted(name), schedule = 'weekly') => {
     mkdirSync(join(dir(schedule), name, '..'), { recursive: true })
     writeFileSync(join(dir(schedule), name), text)
   }
@@ -253,7 +257,7 @@ test('where the files are numbered the new one gets the number after the highest
 })
 
 test('the answer counts the Questions that stand before the new one in the turn', linux, async (t) => {
-  const { home, put, press } = await site(t)
+  const { home, dir, put, press } = await site(t)
   for (const name of ['b.yml', 'd.yml', 'z.yml']) put(name)
   put('broken.yml', '[')
   assert.equal((await press(chosen({ title: 'm one' }))).body.before, 2, 'from the first, when none was asked')
@@ -263,6 +267,12 @@ test('the answer counts the Questions that stand before the new one in the turn'
   // m-one, n-two and z stand after the last; a, the first of the next round, stands before it.
   put('a.yml')
   assert.equal((await press(chosen({ title: 'c three' }))).body.before, 5)
+  // The Host also asks a file the page does not read: one over 1 MiB, and a link out of the Schedules. No other entry.
+  put('e-big.yml', `title: big\ngoal: ${'x'.repeat(1024 * 1024)}\n`)
+  writeFileSync(join(home, 'out.yml'), 'title: out\n')
+  symlinkSync(join(home, 'out.yml'), join(dir(), 'f-out.yml'))
+  symlinkSync(home, join(dir(), 'g-directory.yml'))
+  assert.equal((await press(chosen({ title: 'o four' }))).body.before, 4, 'e-big, f-out, m-one and n-two stand after d, the last asked')
 })
 
 test('a new Schedule is written after its Question, at the end of the list, with every other byte kept', linux, async (t) => {
@@ -343,9 +353,13 @@ test('a Question of very many keys does not hold up the page, and a key that sta
   const { put, list } = await site(t)
   put('many.yml', `title: many\n${Array.from({ length: 30_000 }, (_, n) => `k${n}: 1\n`).join('')}`)
   put('twice.yml', 'title: a\nmore: { x: 1, x: 2 }\n')
-  const start = performance.now()
+  // The parser's check of keys looks through the keys before at each key: it is asked for none, however busy the machine.
+  const require = createRequire(import.meta.resolve('yaml'))
+  const includes = t.mock.method(require('./compose/util-map-includes.js') as { mapIncludes: (context: { options: { uniqueKeys?: unknown } }) => boolean }, 'mapIncludes')
   const got = await list('weekly')
-  assert.ok(performance.now() - start < 4_000, `${performance.now() - start} ms`)
+  const many = includes.mock.calls.filter((call) => (call.arguments as unknown as [unknown, unknown[]])[1].length > 1000).map((call) => call.arguments[0].options.uniqueKeys)
+  assert.ok(many.length >= 28_000, `${many.length}`)
+  assert.equal(many.filter((unique) => unique !== false).length, 0)
   assert.deepEqual(got.questions, [{ file: 'many.yml', title: 'many' }, { file: 'twice.yml', why: 'is not YAML that can be read: DUPLICATE_KEY' }])
 })
 
@@ -377,12 +391,12 @@ test('a Question rests and wakes, and the last one of a Schedule does not rest',
   assert.equal(rested.length, 1)
   assert.equal((await move('wake', rested[0]!)).status, 200)
   assert.deepEqual(files(), ['a.yml', 'b.yml', 'broken.yml', 'retired'])
-  assert.equal(readFileSync(join(dir(), rested[0]!), 'utf8'), `title: ${rested[0]}\n`)
+  assert.equal(readFileSync(join(dir(), rested[0]!), 'utf8'), admitted(rested[0]!))
 
   // Neither way over another file.
   put('retired/a.yml', 'title: an older one\n')
   for (const verb of ['rest', 'wake']) assert.match((await move(verb, 'a.yml')).body.refused, /there is a file of this name/)
-  assert.equal(readFileSync(join(dir(), 'a.yml'), 'utf8'), 'title: a.yml\n')
+  assert.equal(readFileSync(join(dir(), 'a.yml'), 'utf8'), admitted('a.yml'))
   assert.equal(readFileSync(join(dir(), 'retired', 'a.yml'), 'utf8'), 'title: an older one\n')
   // A link stays where it is: a relative one would point elsewhere from retired/.
   symlinkSync('a.yml', join(dir(), 'link.yml'))
@@ -483,4 +497,144 @@ test('a long brief is taken, and one over the limit of a request is not', linux,
   const { press } = await site(t)
   assert.equal((await press(chosen({ goal: 'x'.repeat(20_000), context: 'é'.repeat(20_000) }))).status, 200)
   assert.equal((await press(chosen({ goal: 'x'.repeat(600_000) }))).status, 400)
+})
+
+test('the same brief sent again adds nothing twice, and is answered as the first press, for a chosen and for a new Schedule', linux, async (t) => {
+  const { files, put, press, settingsText } = await site(t)
+  put('a.yml')
+  const first = await press(chosen())
+  const again = await press(chosen())
+  assert.deepEqual([again.status, again.body], [200, first.body])
+  assert.deepEqual(files(), ['a.yml', 'which-retry-method-suits-us.yml'])
+
+  const one = await press(fresh())
+  const written = settingsText()
+  const two = await press(fresh())
+  assert.deepEqual([two.status, two.body], [200, one.body])
+  assert.deepEqual([files('retries'), settingsText()], [['which-retry-method-suits-us.yml'], written])
+  // Another brief, or the same with another entry, is a new Schedule of a name that is taken.
+  for (const body of [fresh({ goal: 'Another.' }), fresh({}, { at: 'daily' })]) assert.match((await press(body)).body.refused, /name: the settings have a Schedule of this name/)
+  assert.deepEqual([files('retries'), settingsText()], [['which-retry-method-suits-us.yml'], written])
+})
+
+test('a write of the settings that is refused leaves no file of this press and no directory it made, and takes no other', linux, async (t) => {
+  const { home, dir, put, press, hooks } = await site(t)
+  const settings = join(home, 'cordis.patch.yml')
+  const meanwhile = () => { hooks.step = (name) => { if (name === 'settings') writeFileSync(settings, `${SETTINGS}# more\n`) } }
+  const refusedAndAsBefore = async (why: RegExp) => {
+    const before = tree(home)
+    const directories = () => readdirSync(home, { recursive: true, encoding: 'utf8' }).sort()
+    const held = directories()
+    assert.match((await press(fresh())).body.refused, why)
+    const now = tree(home)
+    delete now['cordis.patch.yml'], delete before['cordis.patch.yml']
+    assert.deepEqual([now, directories()], [before, held], String(why))
+    writeFileSync(settings, SETTINGS)
+  }
+  // Changed meanwhile, with no directory there yet.
+  meanwhile()
+  await refusedAndAsBefore(/changed by somebody else/)
+  assert.ok(!existsSync(join(home, 'projects')))
+  // A file of somebody else, one of the same brief that a stopped press left, and one that appears during the press stay.
+  hooks.step = undefined
+  put('theirs.yml', 'title: theirs\n', 'retries')
+  meanwhile()
+  await refusedAndAsBefore(/changed by somebody else/)
+  const wrote = hooks.step!
+  hooks.step = (name) => { if (name === 'settings') put('late.yml', 'title: late\n', 'retries'), wrote(name) }
+  assert.match((await press(fresh())).body.refused, /changed by somebody else/)
+  assert.deepEqual(readdirSync(dir('retries')).sort(), ['late.yml', 'theirs.yml'])
+  writeFileSync(settings, SETTINGS)
+  hooks.step = undefined
+  assert.equal((await press(fresh())).status, 200)
+  writeFileSync(settings, SETTINGS)
+  meanwhile()
+  await refusedAndAsBefore(/changed by somebody else/)
+  const file = join(dir('retries'), 'which-retry-method-suits-us.yml')
+  assert.ok(existsSync(file), 'a file that was there before the press stays')
+  // Somebody else put another file under the name of this press's one.
+  rmSync(file)
+  writeFileSync(settings, SETTINGS)
+  hooks.step = (name) => { if (name === 'settings') put('other.tmp', 'title: theirs\n', 'retries'), renameSync(join(dir('retries'), 'other.tmp'), file), wrote(name) }
+  assert.match((await press(fresh())).body.refused, /changed by somebody else/)
+  assert.equal(readFileSync(file, 'utf8'), 'title: theirs\n')
+  // Somebody else wrote this very entry meanwhile: the Schedule is there, and keeps its Question.
+  rmSync(file)
+  writeFileSync(settings, SETTINGS)
+  const taken = SETTINGS.replace('# after the list\n', '      - { name: retries, project: shop, workflow: research, at: "*-*-* 0/3:00:00" }\n# after the list\n')
+  hooks.step = (name) => { if (name === 'settings') writeFileSync(settings, taken) }
+  assert.match((await press(fresh())).body.refused, /changed by somebody else/)
+  assert.ok(existsSync(file))
+  writeFileSync(settings, SETTINGS)
+  // Too large with the entry, and not writable.
+  rmSync(dir('retries'), { recursive: true })
+  hooks.step = undefined
+  writeFileSync(settings, `${SETTINGS}#${'x'.repeat(1024 * 1024 - SETTINGS.length - 3)}\n`)
+  await refusedAndAsBefore(/would be over 1 MiB/)
+  const locked = join(home, 'locked')
+  mkdirSync(locked)
+  renameSync(settings, join(locked, 'settings.yml'))
+  symlinkSync('locked/settings.yml', settings)
+  chmodSync(locked, 0o500)
+  try {
+    if (process.getuid!() !== 0) assert.match((await press(fresh())).body.refused, /could not be written \(EACCES\)/)
+    assert.ok(!existsSync(dir('retries')))
+  } finally {
+    chmodSync(locked, 0o700)
+  }
+})
+
+test('a title that begins with a number neither counts as a number nor makes one, and files numbered by hand go on', linux, async (t) => {
+  const { dir, files, put, press } = await site(t)
+  for (const title of ['2026 plans', 'Beta', '7']) await press(chosen({ title }))
+  assert.deepEqual(files(), ['beta.yml', 'q-2026-plans.yml', 'q-7.yml'])
+  // Numbered on purpose, with one digit: the new file is after the highest, and sorts after it.
+  put('1-a.yml')
+  await press(chosen({ title: 'After a' }))
+  assert.deepEqual(files().filter((name) => /^\d/.test(name)), ['1-a.yml', '2-after-a.yml'])
+})
+
+test('a Question rests only beside one that the Host would admit for the Workflow of the Schedule', linux, async (t) => {
+  const { dir, put, press } = await site(t)
+  put('a.yml')
+  symlinkSync('a.yml', join(dir(), 'link.yml'))
+  symlinkSync('link.yml', join(dir(), 'link-2.yml'))
+  put('short.yml', 'title: only a title\n')
+  put('lines.yml', `title: |\n  two\n  lines\ngoal: g\ndecides: d\nevidence: e\n`)
+  put('more.yml', `${admitted('more')}other: x\n`)
+  const rest = () => press({ do: 'rest', name: 'weekly', file: 'a.yml' })
+  assert.match((await rest()).body.refused, /the last Question of a Schedule cannot rest/)
+  put('b.yml')
+  assert.equal((await rest()).status, 200)
+  // The round of the Schedule is part of what is admitted.
+  const sorting = await site(t, SETTINGS.replace('at: weekly   # on Monday\n', 'at: weekly\n        round: 7\n'))
+  sorting.put('a.yml')
+  sorting.put('b.yml')
+  assert.equal((await sorting.press({ do: 'rest', name: 'weekly', file: 'a.yml' })).status, 200)
+  // A Task of `sort` has other fields than one of `research`, and no round.
+  const brief = 'title: t\ngoal: g\nknown: k\nresults: r\n'
+  for (const [round, taken] of [['', 200], ['\n        round: 7', 422]] as const) {
+    const other = await site(t, SETTINGS.replace('workflow: research\n        at: weekly   # on Monday\n', `workflow: sort\n        at: weekly${round}\n`))
+    other.put('a.yml')
+    other.put('b.yml')
+    const move = () => other.press({ do: 'rest', name: 'weekly', file: 'a.yml' })
+    assert.equal((await move()).status, 422, 'a brief of research is none of sort')
+    other.put('c.yml', brief)
+    assert.equal((await move()).status, taken, round)
+  }
+})
+
+test('a brief keeps no carriage return', linux, async (t) => {
+  const { dir, files, press } = await site(t)
+  await press(chosen({ goal: 'one\r\ntwo\rthree' }))
+  assert.equal(parse(readFileSync(join(dir(), files()[0]!), 'utf8')).goal, 'one\ntwo\nthree')
+})
+
+test('a work row that names no workspaces, and no work row, admit no new Schedule', linux, async (t) => {
+  for (const settings of [SETTINGS.replace(/    workspaces:\n(      .*\n)+/, '    slots: 2\n'), SETTINGS.replace(/- id: work\n[\s\S]*?\n\n/, '')]) {
+    const { home, press } = await site(t, settings)
+    const before = tree(home)
+    assert.match((await press(fresh())).body.refused ?? '', /project: shop is not a workspace/, settings)
+    assert.deepEqual(tree(home), before)
+  }
 })

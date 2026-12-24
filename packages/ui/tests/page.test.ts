@@ -2532,7 +2532,7 @@ test('Research has a button to ask a question for each Project, whose form sends
   await at.settle()
   const brief = { title: 'Which?', goal: 'Open it.', decides: 'That.', evidence: 'Manuals.', context: 'Alone.', constraints: 'Short.' }
   assert.deepEqual(sent, [{ token: 't1', do: 'ask', project: 'shop', schedule: 'often', ...brief }])
-  assert.equal(at.byId('swhy').textContent, 'Not done: goal: empty <x>.')
+  assert.equal(at.byId('swhy').textContent, 'Not done: What to look at: empty <x>.')
   assert.equal(at.byId('dlg').innerHTML, 'as typed')
 
   // A new Schedule, at a picked cadence; the fields of the other choice are not drawn anew.
@@ -2624,4 +2624,155 @@ test('the dialog of a Schedule lists its Questions, rests and wakes one, and say
   failed.press({ sch: 'often' })
   await failed.settle()
   assert.match(failed.byId('qlist').innerHTML, /class="bad">The Questions are not shown: the directory shop is a link &#60;x&#62;/)
+})
+
+test('a refusal of a Question stands in the middle of the dialog, at the field it names, in the words of the form', async () => {
+  let why = ''
+  const at = await page(scheduled(), { schedule: async () => ({ status: 422, body: { refused: why } }), questions: async () => ({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] }) })
+  at('#research')
+  at.press({ ask: 'shop' })
+  const seen: string[] = []
+  const stand = (id: string) => Object.assign(at.byId(id), { focus: (options: object) => seen.push(`focus ${id} ${JSON.stringify(options)}`), append: () => seen.push(`in ${id}`), before: () => seen.push(`before ${id}`) })
+  Object.assign(at.byId('swhy'), { scrollIntoView: (options: object) => seen.push(`scroll ${JSON.stringify(options)}`) })
+  for (const id of ['fqgoal', 'qgoal', 'qact', 'qname', 'fqname', 'expr', 'fexpr', 'time', 'ftime', 'cad', 'fcad']) stand(id)
+  const refused = async (answer: string, cad = 'h3') => {
+    why = answer
+    at.byId('cad').value = cad
+    seen.length = 0
+    at.press({ qsend: 'shop' })
+    await at.settle()
+    return [at.byId('swhy').textContent, ...seen]
+  }
+  const centred = 'scroll {"block":"center"}'
+  const at_ = (id: string, field = `f${id}`) => [`in ${field}`, `focus ${id} {"preventScroll":true}`, centred]
+  assert.deepEqual(await refused('goal: empty; decides: empty'), ['Not done: What to look at: empty; What the answer decides: empty.', ...at_('qgoal', 'fqgoal')])
+  assert.deepEqual(await refused('Schedule No Good: name must be 1 to 40'), ['Not done: Name of the new Schedule: must be 1 to 40.', ...at_('qname', 'fqname')])
+  for (const [cad, word, id] of [['custom', 'Expression', 'expr'], ['daily', 'At', 'time'], ['h3', 'How often', 'cad']] as const) assert.deepEqual(await refused('at: wrong', cad), [`Not done: ${word}: wrong.`, ...at_(id)], cad)
+  // One that names no field stands before the button.
+  assert.deepEqual(await refused('the settings file was changed'), ['Not done: the settings file was changed.', 'before qact', centred])
+  // A rest that is refused, too.
+  at.press({ sch: 'often' })
+  await at.settle()
+  seen.length = 0
+  at.press({ qrest: 'a.yml' })
+  await at.settle()
+  assert.ok(seen.includes(centred), seen.join())
+})
+
+test('without an answer the page does not say that a press on the Questions was not done', async () => {
+  let answer: () => Promise<{ status: number; body: object }> = async () => { throw new TypeError('lost') }
+  const at = await page(scheduled(), { schedule: () => answer(), questions: async () => ({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] }) })
+  at('#research')
+  const unknown = (why: string) => `It is not known whether this was done: ${why}. Pressing again, with nothing changed, adds nothing twice.`
+  at.press({ ask: 'shop' })
+  for (const [lost, why] of [[answer, 'the dashboard did not answer'], [async () => ({ status: 502, body: {} }), 'the dashboard answered 502'], [async () => ({ status: 200, body: null as never }), 'the dashboard answered 200']] as const) {
+    answer = lost
+    at.press({ qsend: 'shop' })
+    await at.settle()
+    assert.equal(at.byId('swhy').textContent, unknown(why))
+  }
+  answer = async () => { throw new TypeError('lost') }
+  at.press({ sch: 'often' })
+  await at.settle()
+  at.press({ qrest: 'a.yml' })
+  await at.settle()
+  assert.equal(at.byId('swhy').textContent, unknown('the dashboard did not answer'))
+  // With the dialog closed before the answer it is said in the page, until the next press.
+  at.press({ ask: 'shop' })
+  at.press({ qsend: 'shop' })
+  at.dialog().close()
+  await at.settle()
+  assert.match(at.byId('view').innerHTML, /class="bad" role="status">It is not known whether/)
+  at.press({ now: '1' })
+  assert.doesNotMatch(at.byId('view').innerHTML, /It is not known whether/)
+})
+
+test('one rest or wake is sent at a time, the fold stays as it was and the focus stays in the dialog', async () => {
+  const sent: any[] = []
+  let answer: { status: number; body: object } = { status: 200, body: {} }
+  let rows = ['a.yml', 'b.yml', 'c.yml']
+  let resting = ['r.yml']
+  let release: (() => void) | undefined
+  let held: Promise<void> | undefined
+  const at = await page(scheduled(), { schedule: async (body) => (sent.push(body), answer), questions: async () => (await held, { questions: rows.map((file) => ({ file, title: file })), resting: resting.map((file) => ({ file, title: 'r' })) }) })
+  at('#research')
+  at.press({ sch: 'often' })
+  await at.settle()
+  // The buttons and the fold are read from what the list holds.
+  let open = false
+  const focused: string[] = []
+  const list = at.byId('qlist')
+  Object.assign(list, {
+    querySelectorAll: (selector: string) => {
+      const name = /^\[data-(\w+)\]$/.exec(selector)![1]!
+      return [...list.innerHTML.matchAll(new RegExp(`data-${name}="([^"]*)"`, 'g'))].map(([, file]) => ({ dataset: { [name]: file! }, focus: () => focused.push(file!) }))
+    },
+    querySelector: (selector: string) => (selector === 'details' ? { open } : { focus: () => focused.push('summary') }),
+  })
+  held = new Promise<void>((resolve) => (release = resolve))
+  rows = ['a.yml', 'c.yml']
+  at.press({ qrest: 'b.yml' })
+  await at.settle()
+  // Answered, and the list not yet read again: the button is still there.
+  at.press({ qrest: 'b.yml' })
+  release!()
+  await at.settle()
+  assert.deepEqual([sent.length, focused], [1, ['c.yml']])
+  assert.doesNotMatch(list.innerHTML, /<details open/)
+  // Refused: the focus stays on the button that was pressed.
+  answer = { status: 422, body: { refused: 'no' } }
+  at.press({ qrest: 'a.yml' })
+  await at.settle()
+  assert.equal(focused.at(-1), 'a.yml')
+  answer = { status: 200, body: {} }
+  open = true
+  at.press({ qwake: 'r.yml' })
+  await at.settle()
+  assert.match(list.innerHTML, /<details open/)
+  assert.deepEqual([sent.length, focused.at(-1)], [3, 'r.yml'])
+  // With no button of its kind left, the heading of the dialog takes the focus.
+  Object.assign(at.byId('dh'), { focus: () => focused.push('heading') })
+  resting = []
+  at.press({ qwake: 'r.yml' })
+  await at.settle()
+  assert.equal(focused.at(-1), 'heading')
+})
+
+test('what was typed for a Project is in the form again after it is closed, until the Question is added', async () => {
+  let answer: { status: number; body: object } = { status: 422, body: { refused: 'no' } }
+  let held: Promise<void> | undefined
+  const at = await page(scheduled(), { schedule: async () => (await held, answer) })
+  at('#research')
+  at.press({ ask: 'shop' })
+  const typed = { qtitle: 'A "long" <title>', qgoal: 'A long goal.', qin: '', qname: 'retries', cad: 'daily', time: '07:45', expr: 'Sun' }
+  for (const [id, value] of Object.entries(typed)) at.emit('input', { id, value, dataset: {} })
+  at.dialog().close()
+  // Neither another Project's form nor the cadence of another dialog takes it.
+  assert.doesNotMatch(at.press({ ask: 'library' }), /long|retries/)
+  at.press({ ask: 'shop' })
+  at.press({ sch: 'often' })
+  at.emit('input', { id: 'cad', value: 'm15', dataset: {} })
+  const form = at.press({ ask: 'shop' })
+  for (const expected of [/id="qtitle" autocomplete="off" value="A &#34;long&#34; &#60;title&#62;"/, /id="qgoal" rows="4">A long goal\.</, /<option value="" selected>A new Schedule/, /id="qnew">/, /value="retries"/, /value="daily" selected/, /id="ftime"><label/, /value="07:45"/, /id="fexpr" hidden/, /id="expr" autocomplete="off" value="Sun"/]) assert.match(form, expected)
+  at.press({ qsend: 'shop' })
+  await at.settle()
+  assert.match(at.press({ ask: 'shop' }), /A long goal/)
+  answer = { status: 200, body: { name: 'retries', before: 0 } }
+  at.press({ qsend: 'shop' })
+  await at.settle()
+  assert.doesNotMatch(at.press({ ask: 'shop' }), /A long goal|retries/)
+  // What is typed while a Question is sent is not that Question.
+  let release!: () => void
+  held = new Promise<void>((resolve) => (release = resolve))
+  at.press({ qsend: 'shop' })
+  at.press({ ask: 'shop' })
+  at.emit('input', { id: 'qgoal', value: 'The next one.', dataset: {} })
+  release()
+  await at.settle()
+  assert.match(at.press({ ask: 'shop' }), /The next one\./)
+})
+
+test('the fields of a new Question take the width of the dialog', () => {
+  const style = /<style>([\s\S]*?)<\/style>/.exec(readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8'))![1]!
+  assert.match(style, /\.field\{[^}]*max-width:none/)
 })

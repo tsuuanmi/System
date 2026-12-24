@@ -381,15 +381,19 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       return settings.entries[place(settings, name)]!
     },
 
-    /** The write, still to be made, of the settings with this entry at the end of the list. */
-    adding(entry: { name: string; project: string; workflow: string; at: string }): () => void {
+    /** The write, still to be made, of the settings with this entry at the end of the list; none where they hold this very entry. */
+    adding(entry: { name: string; project: string; workflow: string; at: string }): (() => void) | undefined {
       const opened = open()
       const { text, settings } = opened
-      if (settings.entries.some((one) => one?.name === entry.name)) throw refused('name: the settings have a Schedule of this name')
+      const there = settings.entries.find((one) => one?.name === entry.name)
+      if (there) {
+        if (isDeepStrictEqual(there, entry)) return undefined
+        throw refused('name: the settings have a Schedule of this name')
+      }
       if (readAside().kept.some((kept) => kept.name === entry.name)) throw refused('name: a paused or deleted Schedule has this name: put it back, or take another')
-      // The Host admits no Work of a Project that is no workspace, where the settings name the workspaces.
+      // The Host admits no Work of a Project that is no workspace, and none at all where the settings name no workspace.
       const workspaces = (settings.value as { id?: unknown; config?: { workspaces?: unknown } }[]).find((row) => row?.id === 'work')?.config?.workspaces
-      if (Array.isArray(workspaces) && !workspaces.some((one: { name?: unknown; path?: unknown }) => (one?.name ?? basename(String(one?.path))) === entry.project)) throw refused(`project: ${entry.project} is not a workspace of this Host`)
+      if (!Array.isArray(workspaces) || !workspaces.some((one: { name?: unknown; path?: unknown }) => (one?.name ?? basename(String(one?.path))) === entry.project)) throw refused(`project: ${entry.project} is not a workspace of this Host`)
       const key = (settings.pair.key as Scalar).range![0]
       const indent = blocksOf(text, settings)[0]?.indent ?? key - lineStart(text, key) + 2
       const block = stringify([entry], { lineWidth: 0 }).replace(/^(?=.)/gm, ' '.repeat(indent)).replaceAll('\n', eolOf(text))
