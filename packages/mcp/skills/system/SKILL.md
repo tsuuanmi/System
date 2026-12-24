@@ -52,6 +52,9 @@ Answer in the operator's language and time zone, in at most about 120 words unle
 for them, whether the Host is well, what runs, what failed and why, what comes next. Name what you could not read,
 such as why CI failed where `gh` is denied: `status` says only whether the checks passed.
 
+A failure group whose `lastAt` is before `host.servingSince` last happened before the Host started: tell it as
+that, not as a present fault, and not as repaired, which `status` cannot know.
+
 The live state wins over a note; when the answer rests on a note, tell its age. Correct a line you have just shown
 to be wrong when you own it or it is on the first page. Otherwise reading for an answer submits, changes and merges
 nothing. Who writes and removes a line under `## Asked of the operator` is in
@@ -128,11 +131,14 @@ Owner, with an example Task: `docs/operations/work-and-clients.md`, "Ask for res
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
   as a cloud session, cannot call it. If the tools are missing, try `system host status`. If a call says
   `not connected`, tell the operator and stop; a Host that was just started can say so for up to a minute.
-- **The repository is approved.** `development`, `investigate` and `engineering` run only in a repository the
-  operator listed on the Host; any other is refused by name. Unless the operator turned the sandbox on, the
-  commands of a Worker run with the operator's own access (`host.sandbox` of `status` says `on` or `off` for each
-  row), and with it on most of the disk stays readable: an approved repository holds no sensitive data. If this one does, do not ask
-  for its approval: do the work without System.
+- **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` without a
+  `project` need no approval. `development`, `investigate` and `engineering` run only in a repository the operator
+  listed on the Host, a `review` reads only a Work of one, and `project`, which a Schedule always gives, names one. To
+  register one, follow [`docs/operations/setup.md`, "Add a
+  Project"](../../../../docs/operations/setup.md#add-a-project): you prepare the row and try it; the operator approves
+  it and the restart. To take one off: ["Remove a Project"](../../../../docs/operations/setup.md#remove-a-project). In
+  a sandbox or not (`status`, `host.sandbox`), an approved repository holds no sensitive data. If this one does, do
+  not ask for its approval: do this repository's work without System.
 - **The Check passes before the first Task.** For a repository's first `development` Task, first run the block
   of [`docs/operations/setup.md`, "Add a Project"](../../../../docs/operations/setup.md#add-a-project), step
   "Prove the Check", and repair what it reports: a red Check found on a Worker's result reads as the Worker's

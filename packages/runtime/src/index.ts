@@ -393,6 +393,12 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
 /** The `sandbox` of a Worker row. macOS refuses a sandbox-exec inside another one, and there every command is in one (`work/src/macos.ts`). */
 export const sandboxSetting = z.boolean().default(false).refine((on) => !on || process.platform !== 'darwin', "on macOS a command already runs under sandbox-exec, which refuses the CLI's own sandbox inside it: leave it false")
 
+/** Refuse an Account's own quota ceiling outside 1 to 100. The schema would name the Account only by its place in the list. */
+export function checkCeilings(row: string, accounts: readonly { ref: string; quotaCeilingPercent?: number | undefined }[]): void {
+  const wrong = accounts.find(({ quotaCeilingPercent: percent }) => percent !== undefined && (percent < 1 || percent > 100))
+  if (wrong) throw new Error(`the config of the ${row} row: the Account ${wrong.ref} has the quotaCeilingPercent ${wrong.quotaCeilingPercent}, which is not from 1 to 100`)
+}
+
 /** The Host home, which the launcher sets for every row. */
 export const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 
