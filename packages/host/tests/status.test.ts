@@ -113,13 +113,16 @@ test('with 300 ended Works, 120 failed for 40 different reasons and the others n
       schedules: [answer.schedules.total, ...shown(answer.schedules.troubled)], unconfirmed: shown(answer.host.unconfirmed), notMounted: shown(answer.host.notMounted), pendingRestart: shown(answer.host.settings.pendingRestart), notPublished: shown(answer.ended.failures.items[0]!.works), asked: shown(answer.operator.asked),
       todo: shown(answer.todo), items: answer.todo.items.map(({ list }) => [...shown(list!), list!.omittedNotDone]), unlisted: [shown(answer.todo.unlisted.works), shown(answer.todo.unlisted.pullRequests)],
     },
-    { running: [30, 10], failures: [10, 31], latest: [10, 290], accounts: [15, 30], signedOut: [14, 0], schedules: [12, 10, 1], unconfirmed: [10, 1], notMounted: [10, 1], pendingRestart: [10, 1], notPublished: [3, 177], asked: [8, 2], todo: [8, 2], items: [...Array(4).fill([2, 28, 18]), ...Array(4).fill([1, 29, 19])], unlisted: [[30, 10], [15, 485]] },
+    { running: [30, 10], failures: [10, 31], latest: [10, 290], accounts: [15, 30], signedOut: [14, 0], schedules: [12, 10, 1], unconfirmed: [10, 1], notMounted: [10, 1], pendingRestart: [10, 1], notPublished: [3, 177], asked: [8, 2], todo: [8, 2], items: [...Array(3).fill([2, 28, 18]), ...Array(5).fill([1, 29, 19])], unlisted: [[30, 10], [15, 485]] },
   )
   assert.deepEqual(answer.todo.items[0]!.list!.items.map(({ id, state }) => [id.slice(0, 3), state]), [['20-', 'waiting'], ['21-', 'waiting']], 'what waits is not what the cut leaves out')
   assert.equal(answer.ended.latest.items[0]!.id, ended[0]!.view.id, 'the newest first')
   assert.deepEqual(answer.accounts.items[14], { account: 'codex/45', state: 'over', used: { five_hour: 90 } }, 'an Account that needs attention is not the one left out')
   assert.deepEqual([answer.schedules.troubled.items[0]!.name, answer.schedules.troubled.items[0]!.trouble.length], ['watch-1', 3], 'in trouble without a reason')
   assert.equal(answer.host.release, commit)
+  assert.equal(answer.host.servingSince, new Date(performance.timeOrigin).toISOString())
+  const { servingSince: _, ...older } = answer.host
+  operations.status.result.parse({ ...answer, host: older, ended: { ...answer.ended, failures: { ...answer.ended.failures, items: answer.ended.failures.items.map(({ lastAt: _, ...group }) => group) } } })
   assert.deepEqual(answer.host.sandbox, sources.sandbox)
   assert.equal(answer.operator.settings, 'cordis.patch.yml: settings refused: a typo')
   assert.deepEqual(answer.pullRequests.items.map(({ open }) => [open?.items.length, open?.omitted, open?.atLeast]), repositories.map(() => [3, 97, undefined]))
@@ -161,6 +164,8 @@ test('a publication that failed or goes on is not read as fine, failures that di
   const { ended, running } = await answerOf(sources)
   assert.deepEqual(ended.submitted, { succeeded: 1, failed: 6, notPublished: 2 }, 'a Work that ended before the period is not counted')
   assert.equal((await answerOf(sources, 48)).ended.submitted.failed, 7)
+  // The time of a group is that of its newest one, in either order; a publication counts from its failed attempt, not from the end of the Work.
+  for (const answer of [ended, (await answerOf(sourcesOf(t, works.toReversed()))).ended]) assert.deepEqual(answer.failures.items.map(({ reason, lastAt }) => [reason.slice(0, 7), lastAt]).sort(), [['[email]', at(10 * 60_000)], ['gh said', at(0)], ['step id', at(4 * 60_000)], ['the tex', at(6 * 60_000)]])
   const id = (n: number) => works[n - 1]!.view.id
   assert.deepEqual(ended.failures.items.map(({ class: kind, reason, works }) => [kind, reason, works.items]), [
     ['not-published', 'gh said [email] is signed out', [id(1), id(2)]],

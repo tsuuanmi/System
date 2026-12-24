@@ -1025,7 +1025,10 @@ test('status tells in one answer, alike through both routes, what runs and waits
   /** The answer without its two clocks. */
   const still = (one: Result<'status'>) => ({ ...one, at: '', ended: { ...one.ended, since: '' } })
   assert.deepEqual(still(JSON.parse(command.stdout)), still(status))
-  assert.deepEqual(status.host, { ready: true, release: realpathSync(resolve(import.meta.dirname, '..', '..', '..')), slots: 2, unconfirmed: { items: [], omitted: 0 }, notMounted: { items: [], omitted: 0 }, sandbox: { 'claude-code': 'off', codex: 'off', checks: 'off' }, settings: { pendingRestart: { items: [], omitted: 0 } } })
+  const { servingSince, ...host } = status.host
+  // The start of the Host's own process, which is after this one's and before the answer.
+  assert.ok(Date.parse(servingSince!) > performance.timeOrigin && servingSince! < status.at, `the Host serves since ${servingSince}`)
+  assert.deepEqual(host, { ready: true, release: realpathSync(resolve(import.meta.dirname, '..', '..', '..')), slots: 2, unconfirmed: { items: [], omitted: 0 }, notMounted: { items: [], omitted: 0 }, sandbox: { 'claude-code': 'off', codex: 'off', checks: 'off' }, settings: { pendingRestart: { items: [], omitted: 0 } } })
 
   assert.deepEqual(status.running.items.map(({ id, title, workflow, project, waiting }) => ({ id, title, workflow, project, waiting })), [
     { id: running, title: 'Stay at work.', workflow: 'development', project: 'repo', waiting: 'the Worker claude-code/1 on step implement' },
