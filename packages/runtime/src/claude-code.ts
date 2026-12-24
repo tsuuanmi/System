@@ -433,22 +433,13 @@ function argvFor(command: string, model: string | undefined, settingsFile: strin
     '{"mcpServers":{}}',
     '--json-schema',
     produces === 'text' ? TEXT_FINAL_RESULT_SCHEMA : FINAL_RESULT_SCHEMA,
+    // The built-in tools a Worker is offered, so that one a later CLI adds is not. `Task` is the subagent tool, whose calls show as `Agent`.
+    // One value, with a flag after it: the CLI reads every value up to the next flag as a tool.
+    '--tools',
+    'Bash,Read,Edit,Write,Skill,Task',
+    // Compound commands were refused without it.
     '--allowedTools',
     'Bash',
-    '--disallowedTools',
-    'AskUserQuestion',
-    'WebFetch',
-    'WebSearch',
-    'Monitor',
-    // Tools that act outside the machine or outlive the Attempt.
-    'CronCreate',
-    'CronDelete',
-    'CronList',
-    'RemoteTrigger',
-    'PublishPlugin',
-    'SavePlugin',
-    'ShareOnboardingGuide',
-    'PushNotification',
   ]
 }
 

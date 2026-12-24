@@ -292,7 +292,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | Network, with the sandbox on | None but `allowedDomains`, through the CLI's proxy. A command has a loopback interface of its own, where it may listen; the machine's is out of reach. |
 | The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
 | The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
-| Tools that act outside the machine or outlive the Attempt | `--disallowedTools` names `CronCreate`, `CronDelete`, `CronList`, `RemoteTrigger`, `PublishPlugin`, `SavePlugin`, `ShareOnboardingGuide` and `PushNotification`, with `AskUserQuestion`, `WebFetch`, `WebSearch` and `Monitor`. |
+| The CLI's own tools | `--tools` names the ones a Worker is offered, in a change step and a text step alike: `Bash`, `Read`, `Edit`, `Write`, `Skill` and `Task`, the subagent tool, whose calls show as `Agent`. The CLI adds `StructuredOutput` for the report. No other tool is offered, one that a later CLI adds included: none that searches the web, asks the operator, schedules a run or publishes. This limits tools, not commands: what a command may reach is in the other rows. |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
 | An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the Read and Edit tools are refused the directory. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` is the same on every Account, the operator's or, with the sandbox on, `commandHome`, so a command finds the same toolchain. |
@@ -727,12 +727,21 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
   `dsh-doc`, through `.claude/skills/<name>`) and sixteen skills built into the command line,
   and none of the operator's plugins or personal skills: `--setting-sources project`
   and the Account's own directory keep those out.
-- None of the eight tools named in the Confinement table is offered. It keeps `Agent`,
+- This run named the tools a Worker may not use, in place of those it may: `CronCreate`, `CronDelete`,
+  `CronList`, `RemoteTrigger`, `PublishPlugin`, `SavePlugin`, `ShareOnboardingGuide`, `PushNotification`,
+  `AskUserQuestion`, `WebFetch`, `WebSearch` and `Monitor`. None of the first eight was offered. It had `Agent`,
   `Bash`, `Edit`, `ListAgents`, `Read`, `ReportFindings`, `ScheduleWakeup`, `Skill`,
   `StructuredOutput`, `ToolSearch`, `Workflow` and `Write`, and, loaded on demand,
   `EnterWorktree`, `ExitWorktree`, `NotebookEdit`, `SendMessage` and `TaskStop`.
 - Its instruction files are `CLAUDE.md` and `AGENTS.md` of its worktree.
 - Not tried: the same with the sandbox on, or a Worker of another model.
+
+The list of the [Confinement](#confinement) table, in direct calls of Claude Code 2.1.354, by 2026-12-24:
+
+- `--tools Bash,Read,Edit,Write,Skill,Task` offered exactly these six. With `--json-schema` the CLI
+  added `StructuredOutput` by itself, seen with the list without `Task`.
+- The fixed context of a turn was about 13,100 tokens, against about 19,300 with the tools forbidden by name.
+- Not tried: a whole Attempt with this list, and which tools a subagent is offered.
 
 ### Known limits
 
