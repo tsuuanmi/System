@@ -39,9 +39,9 @@ The third way needs no failed Work and no act of the operator, but all of these:
 
 - an answer of a `research` Work names the gap;
 - that `investigate` Work, on another provider than the one that proposed the finding, shows the gap in the newest `dev` with the file and line;
-- the record gives a number from before the change, with the way to read it again and the value that counts as better.
+- the Host's record gives a number from before the change, with the way to read it again and the value that counts as better.
 
-After the release that carries such a change, the number is read again in the same way. A change that did not reach the value is brought to the Coordinator with a pull request that takes it back. That pull request counts in the limits below, and is merged only on the operator's answer, because it also takes back the change's test.
+After the release that carries such a change, the loop reads the number again in the same way and brings a change that did not reach the value to the Coordinator. The Coordinator, not the loop, opens the pull request that takes the change back. That pull request is outside this grant and its limits and counts, and is merged only on the operator's answer, because it also takes back the change's test.
 
 **The change.** It starts with a test that fails for the named cause; without such a test it stops.
 
@@ -51,7 +51,7 @@ After the release that carries such a change, the number is read again in the sa
 
 **Stopped.** A finding can be stopped at any step, a broken limit included. As part of the grant, every stop after the loop itself has opened a pull request for the finding must close that pull request and delete its branch; one closed this way counts as dropped under "Stop". A change that touches what is never under the grant is asked as before, so its finding goes to `propose` with the reason. A finding stopped for any other reason goes back to `waiting` with the reason and is taken again only on a new failure.
 
-**Pull request.** It says that System opened it, and names the finding, the failed Works, the recorded act or, for the third way, its two Works and the number, and the test. The first 10 wait for the operator's answer; after them the merge rule of the [orchestration skill](../../.agents/skills/orchestration/SKILL.md#6-merge) holds. The grant covers no release.
+**Pull request.** It says that System opened it, and names the finding, the test and the finding's evidence: the failed Works, or the recorded act, or the two Works and the number of the third way. The first 10 wait for the operator's answer; after them the merge rule of the [orchestration skill](../../.agents/skills/orchestration/SKILL.md#6-merge) holds. The grant covers no release.
 
 **Stop.** After two pull requests in a row are dropped, the loop opens no new one until the operator answers. One switch turns all of it off.
 
@@ -63,7 +63,7 @@ The Host fires declared Schedules and asks systemd only for the next elapse of t
 
 ## Changes
 
-- 2026-12-23: the operator decided that a finding of the findings loop also qualifies when research names the gap, the code confirms it and a number from before the change is recorded, because an improvement that no failure announced could never qualify and nothing read after a release whether a change had helped; the limits, exclusions and stops stay.
+- 2026-12-23: the operator decided that a finding of the findings loop also qualifies when research names the gap, the code confirms it and a number from before the change is recorded, because an improvement that no failure announced could never qualify and nothing read after a release whether a change had helped; the number is read again after the release, and a miss goes to the Coordinator; the limits, exclusions and stops stay.
 - 2026-12-23: the operator decided that the findings loop may start as soon as this decision is in `dev`, instead of after the release candidate of 2027-01-03, so that what it learns is used sooner; its limits stay, and while `dev` takes only bug fixes its pull requests stay drafts.
 - 2026-12-22: the operator decided that the findings loop may start a Work and have a draft pull request opened before asking, within fixed limits, as the one explicit grant beside the rule that a proposal carries no authority.
 - 2026-12-21: the operator decided that the Host fires Schedules declared in its settings, uses systemd for their next elapse, catches up once and asks a failed Question once more, without a planner, queue or ledger.
