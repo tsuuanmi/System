@@ -2,7 +2,7 @@
 type: operations
 status: active
 summary: Install the toolchain and the workspace, run the Check, boot a Host from a checkout, carry one Work through it, then install the Host in its home, keep it serving and update it.
-related: [operations/execution-and-portability, architecture/component-boundaries, RES-0010, governance/bootstrap]
+related: [operations/execution-and-portability, architecture/component-boundaries, RES-0010, governance/documentation]
 ---
 
 # Set up a development workspace
@@ -27,7 +27,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
 | `pdftotext` | of Poppler, in Ubuntu's package `poppler-utils`; tried with 0.86.1 | Optional: without it, the [citation check](../../packages/verification/README.md#citation-workers) opens no PDF. |
 | Git | 2.31 or later | With an older one the first `system update` works, and a second one to the release `current` names refuses that good release: it says the directory "is not what the commit holds". One to another release already there installs it anew. |
-| Python | 3.8 or later | For the [documentation checks](../governance/bootstrap.md#check-a-change), two of which the Check runs. |
+| Python | 3.8 or later | For the [documentation checks](../governance/documentation.md#check-a-change), two of which the Check runs. |
 
 ## Steps
 
