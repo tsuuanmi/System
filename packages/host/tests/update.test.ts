@@ -4,14 +4,15 @@
  * fake release's `serve`, which answers `host.status` through the real socket module.
  */
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { test, type TestContext } from 'node:test'
 import { call, socketPath } from '@system/api/socket'
+import { acquireLock } from '../src/lock.ts'
 import { inRelease, launcherText, notUp, ready, unitLauncher } from '../src/release.ts'
 import { serviceFor, type Known } from '../src/service.ts'
 import { unitText } from '../src/unit.ts'
@@ -24,36 +25,35 @@ function site(t: TestContext) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-update-')))
   const home = join(dir, "h o'me")
   const origin = join(dir, 'origin')
+  // An update removes old trials from the temporary directory, so each test has its own.
+  const tmp = join(dir, 'tmp')
   mkdirSync(home, { mode: 0o700 })
-  mkdirSync(origin)
-  // A temporary directory of its own shows what an update leaves in it.
-  const temporary = join(dir, 'tmp')
-  mkdirSync(temporary)
+  for (const path of [origin, tmp]) mkdirSync(path)
   git(origin, 'init', '--quiet', '--initial-branch=main')
   const first = commit(origin)
   git(dir, 'clone', '--quiet', origin, join(home, 'source'))
-  const env = { ...process.env, SYSTEM_HOME: home, TMPDIR: temporary, PATH: `${join(fixtures, 'bin')}:${process.env.PATH}`, FAKE_SOCKET_MODULE: resolve(import.meta.dirname, '..', '..', 'api', 'src', 'socket.ts') }
+  const env: Record<string, string | undefined> = { ...process.env, SYSTEM_HOME: home, TMPDIR: tmp, PATH: `${join(fixtures, 'bin')}:${process.env.PATH}`, FAKE_SOCKET_MODULE: resolve(import.meta.dirname, '..', '..', 'api', 'src', 'socket.ts') }
   t.after(() => {
     try {
       process.kill(Number(readFileSync(join(home, 'host.pid'), 'utf8')), 'SIGKILL')
     } catch {}
     rmSync(dir, { recursive: true, force: true })
   })
-  return { home, origin, first, env }
+  return { home, origin, first, env, tmp }
 }
 
 type Site = ReturnType<typeof site>
 interface Run { status: number | null; stdout: string; stderr: string }
 
 /** `host update` as a child process; the promise settles when it exits, and a run that never ends is killed and fails. */
-function update(s: Site, ...args: string[]): { done: Promise<Run>; stderr(): string } {
+function update(s: Site, ...args: string[]): { done: Promise<Run>; stderr(): string; child: ChildProcess } {
   const child = spawn(process.execPath, [launcher, 'update', ...args], { env: s.env, timeout: 240_000, killSignal: 'SIGKILL' })
   let stdout = ''
   let stderr = ''
   child.stdout.on('data', (chunk) => (stdout += chunk))
   child.stderr.on('data', (chunk) => (stderr += chunk))
   const done = new Promise<Run>((finished) => child.on('close', (status) => finished({ status, stdout, stderr })))
-  return { done, stderr: () => stderr }
+  return { done, stderr: () => stderr, child }
 }
 
 const ask = (home: string) => call(socketPath(home), 'host.status', {}, { timeoutMs: 30_000 })
@@ -199,6 +199,149 @@ test('an update that cannot ask systemd which process the unit runs fails before
   rmSync(join(s.home, 'no-bus'))
   const again = await update(s).done
   assert.deepEqual(JSON.parse(again.stdout), { release: second, previous: s.first, restarted: true }, again.stderr)
+
+  // The Host of the release already installed is not ready, and the restart fails.
+  for (const file of ['not-ready', 'no-restart']) writeFileSync(join(s.home, file), '')
+  const stays = await update(s).done
+  assert.equal(stays.status, 1, stays.stderr)
+  assert.equal(current(s.home), `releases/${second}`)
+  assert.match(stays.stderr, new RegExp(`the Host did not come up on ${second}; current names ${second} and the Host answers, not ready, on it`))
+})
+
+test('a branch is the one of the origin, not the one the clone was made with; a commit, a tag and origin/<branch> are themselves, and an empty rev is refused', { timeout: 300_000 }, async (t) => {
+  const s = site(t)
+  const empty = await update(s, '--to', '').done
+  assert.equal(empty.status, 2, empty.stderr)
+  assert.match(empty.stderr, /^usage: /)
+  assert.deepEqual(readdirSync(s.home), ['source'], 'nothing was changed')
+
+  git(s.origin, 'tag', 'v1')
+  git(s.origin, 'tag', 'dev')
+  const second = commit(s.origin)
+  // A tag of the same name, on the first commit, does not hide the branch.
+  git(s.origin, 'branch', 'dev')
+  const third = commit(s.origin)
+  for (const [rev, target] of [['main', third], ['v1', s.first], ['dev', second], [s.first, s.first], ['origin/dev', second], [third.slice(0, 12), third]] as const) {
+    const run = await update(s, '--to', rev).done
+    assert.equal(run.status, 0, run.stderr)
+    assert.equal(JSON.parse(run.stdout).release, target, rev)
+  }
+})
+
+/** The directories of boot trials in the temporary directory `tmp`. */
+const trials = (tmp: string) => readdirSync(tmp).filter((name) => name.startsWith('system-trial-')).sort()
+const alive = (id: number) => { try { return process.kill(id, 0) } catch { return false } }
+
+test('an update that is ended during its boot trial leaves no copy of the settings, and the next one removes what a killed update left but nothing in use', { timeout: 300_000 }, async (t) => {
+  const s = site(t)
+  const { tmp } = s
+  writeFileSync(join(s.home, '.credentials.yaml'), 'a login')
+  assert.equal((await update(s).done).status, 0)
+  const other = site(t)
+  other.env.TMPDIR = tmp
+  const hangs = commit(s.origin, 'hang-check')
+
+  /** An update whose trial has begun: its directory, and the process that boots there. */
+  const begun = async () => {
+    const before = trials(tmp)
+    const run = update(s)
+    let name = ''
+    let pids: number[] = []
+    await until('the trial', () => {
+      name = trials(tmp).find((name) => !before.includes(name))!
+      pids = readFileSync(join(tmp, name, 'check.pid'), 'utf8').split(' ').map(Number)
+      return pids.length === 2
+    })
+    t.after(() => { try { process.kill(pids[1]!, 'SIGKILL') } catch {} })
+    return { ...run, name, check: pids[0]!, sleeper: pids[1]! }
+  }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    const run = await begun()
+    run.child.kill(signal)
+    await run.done
+    assert.equal(run.child.signalCode, signal, run.stderr())
+    assert.equal(alive(run.check), false, 'the trial has ended too')
+    assert.ok(alive(run.sleeper), 'what the trial left behind is not waited for')
+    assert.deepEqual(trials(tmp), [], signal)
+    assert.equal(current(s.home), `releases/${s.first}`)
+  }
+
+  const killed = await begun()
+  killed.child.kill('SIGKILL')
+  await killed.done
+  await until('the killed trial to end', () => !alive(killed.check))
+  assert.deepEqual(trials(tmp), [killed.name])
+  const running = await begun()
+  assert.deepEqual(trials(tmp), [running.name], 'the next update removed it')
+
+  // Beside one that was left: the trial of a running update, one an older release boots in, one that cannot be removed, and other names.
+  writeFileSync(join(mkdtempSync(join(tmp, 'system-trial-')), '.credentials.yaml'), 'a login')
+  const booting = mkdtempSync(join(tmp, 'system-trial-'))
+  const lock = await acquireLock(booting, 'Host')
+  mkdirSync(join(tmp, 'system-trial-notes-of-mine'))
+  mkdirSync(join(tmp, 'elsewhere'))
+  symlinkSync(join(tmp, 'elsewhere'), join(tmp, 'system-trial-linked'))
+  const stuck = join(tmp, 'system-trial-stuck1', 'closed')
+  mkdirSync(stuck, { recursive: true })
+  writeFileSync(join(stuck, 'file'), '')
+  chmodSync(stuck, 0o500)
+  const kept = [running.name, booting.slice(tmp.length + 1), 'system-trial-notes-of-mine', 'system-trial-linked', 'system-trial-stuck1'].sort()
+  // As another user the update removes nothing.
+  const all = trials(tmp)
+  const stranger = await update({ ...other, env: { ...other.env, NODE_OPTIONS: '--import=data:text/javascript,process.getuid=()=>-1' } }).done
+  assert.equal(stranger.status, 0, stranger.stderr)
+  assert.deepEqual(trials(tmp), all)
+  assert.equal(all.length, kept.length + 1)
+  // A lock asks for the real path of its directory once.
+  const asks = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const real = fs.realpathSync
+fs.realpathSync = (path, ...rest) => {
+  if (path === ${JSON.stringify(join(tmp, running.name))}) console.error('asked for a lock of the running trial')
+  return real(path, ...rest)
+}
+syncBuiltinESMExports()`
+  const beside = await update({ ...other, env: { ...other.env, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(asks)}` } }).done
+  chmodSync(stuck, 0o700)
+  rmSync(join(stuck, '..'), { recursive: true, force: true })
+  assert.equal(beside.status, 0, beside.stderr)
+  assert.match(beside.stderr, /could not remove .*system-trial-stuck1/)
+  assert.equal(beside.stderr.split('asked for a lock of the running trial').length - 1, 1, 'none after the refused one, which its boot could meet')
+  assert.deepEqual([...trials(tmp), 'system-trial-stuck1'].sort(), kept)
+  assert.ok(existsSync(join(tmp, running.name, '.credentials.yaml')), 'the running trial keeps its files')
+  await lock.release()
+  running.child.kill('SIGTERM')
+  await running.done
+
+  // Around the trial: a signal as its directory is made or removed, and another update that takes the new directory for a leftover.
+  const during = async (call: 'mkdtempSync' | 'realpathSync' | 'rmSync', act: string) => {
+    const hook = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const { ${call}: real, rmSync } = fs
+let done = false
+fs.${call} = (path, ...rest) => {
+  const made = real(path, ...rest)
+  if (!done && /system-trial-[^/]*$/.test(path)) { done = true; ${act} }
+  return made
+}
+syncBuiltinESMExports()`
+    const env = { ...s.env, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(hook)}` }
+    const run = update({ ...s, env }, '--to', act.includes('kill') && call === 'mkdtempSync' ? hangs : s.first)
+    return { ...await run.done, signal: run.child.signalCode }
+  }
+  const left = ['system-trial-linked', 'system-trial-notes-of-mine']
+  rmSync(booting, { recursive: true })
+  for (const call of ['mkdtempSync', 'rmSync'] as const) {
+    const run = await during(call, `process.kill(process.pid, 'SIGTERM')`)
+    assert.equal(run.signal, 'SIGTERM', `${call}: ${run.stderr}`)
+    assert.deepEqual(trials(tmp), left, call)
+  }
+  // Before the update asks for the lock of the directory, and as it does.
+  for (const call of ['mkdtempSync', 'realpathSync'] as const) {
+    const swept = await during(call, 'rmSync(made, { recursive: true })')
+    assert.equal(swept.status, 0, `${call}: ${swept.stderr}`)
+    assert.deepEqual(trials(tmp), left)
+  }
 })
 
 test('a release that does not boot is not switched to, nor one whose install fails or that refuses the settings, and one that boots but does not serve is switched back from', { timeout: 300_000, skip: systemd }, async (t) => {
@@ -216,7 +359,7 @@ test('a release that does not boot is not switched to, nor one whose install fai
   assert.match(trial.stderr, /does not boot/)
   assert.equal(current(s.home), `releases/${s.first}`)
   assert.equal(pid(s.home), before, 'the Host was not restarted')
-  assert.deepEqual(readdirSync(s.env.TMPDIR), [], 'neither the trial that passed nor the one that failed leaves its directory')
+  assert.deepEqual(readdirSync(s.tmp), [], 'neither the trial that passed nor the one that failed leaves its directory')
 
   commit(s.origin, 'fail-install')
   const uninstalled = await update(s).done
@@ -612,6 +755,8 @@ test('a failed update says what is known of its two restarts, and which release 
 
   assert.equal(says('linux', first, true), `${failed}answers on it`)
   assert.equal(says('linux', false, second), `${failed}does not answer on it`)
+  // The release already installed: there was nothing to go back to, and `current` names it still.
+  assert.equal(notUp({ service: serviceFor('linux', given), commit: 'old', to: old, came: false, back: undefined, status: undefined }), 'the Host did not come up on old; current names old and the Host does not answer on it')
 })
 
 test('a root under <home>/releases is a release of the home, and a unit from one serves current', () => {

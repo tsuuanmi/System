@@ -1,5 +1,5 @@
 id: investigate
-version: 3
+version: 4
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -16,8 +16,12 @@ steps:
     instructions: |
       Answer the question in goal from the files of the checkout you are in: the repository at the commit the Work pinned.
       After each claim, give the file's path in the repository and the line or lines, and quote the supporting passage word for word.
-      Open the report with what the sources support for the decision named in `decides`, in at most three sentences.
-      Then one line that begins with `Evidence:` and says `found`, `partly found` or `not found` for what `evidence` asks, and what is missing.
+      The report's first line, with an empty line after it, is `Decision: change needed`, `Decision: no change needed` or `Decision: cannot tell`: whether what `decides` names has to change, or that what was found does not tell.
+      All three are equally good answers.
+      Then say what the sources support for that decision, in at most three sentences.
+      Then one line of its own, however long, with an empty line after it, counts the points that `evidence` asks for: `Evidence: <n> of <m> found`.
+      Where some were not found, the same line goes on with `; missing: ` and names each of them, with `;` between two.
+      Write both lines without emphasis, backticks or a full stop at the end.
       Close the report with a last section headed `Findings`: what the answer suggests changing for the decision in `decides`, each finding one proposal of a sentence or two that names the passage it rests on, or the one line that the answer suggests no change.
       A finding is a proposal, not a decision.
       Say what you looked for and did not find.

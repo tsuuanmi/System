@@ -39,4 +39,4 @@ What should make System worth keeping has three parts:
 
 If an outside system does all of this better and cheaper, System reuses it or simplifies itself. The [Philosophy](philosophy.md) explains how System decides what to build.
 
-See [Purpose](purpose.md) for the commitments and [Plan](../../PLAN.md) for the first checkpoints.
+See [Purpose](purpose.md) for the commitments and [Plan](../../PLAN.md) for the open steps and checkpoints.
