@@ -30,11 +30,12 @@ needs their word for that Account). It asks in this order:
 
 1. Which machine, and [what for](#what-comes-next)?
 2. The questions of [Before you start](#before-you-start).
-3. The [key](#1-make-the-key) if there is none, then the [account](#2-make-the-account).
+3. Make the [key](#1-make-the-key) if there is none, then ask for the [account](#2-make-the-account); send the
+   public key only.
 4. The [address](#3-name-the-machine) and the [fingerprint](#4-compare-and-pin-the-host-key).
 
-Then the Coordinator checks, on the Host's machine, [the name](#3-name-the-machine), the
-[host key](#4-compare-and-pin-the-host-key) and the whole
+Then the Coordinator, on the Host's machine, [names the machine](#3-name-the-machine),
+[compares and pins its key](#4-compare-and-pin-the-host-key) and runs the whole
 [connection test](#5-test-the-connection): "it connects" is not enough.
 
 ## Before you start

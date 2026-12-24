@@ -77,8 +77,8 @@ const PARTS: [string, string, string[]][] = [
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '4. Move `main`, update the Host']],
   [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
   [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
-  [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'From a Work to `dev`', 'Ask for a review']],
-  [RULE, 'packages/mcp/skills/system/SKILL.md', ['5. Prove the result', '7. When to ask the operator']],
+  [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
+  [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   // What keeps a login that wrote the change from reviewing it.
   [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'admitReview']],
 ]
