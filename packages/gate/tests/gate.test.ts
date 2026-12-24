@@ -89,7 +89,8 @@ const BASE = {
   'package.json': '{ "name": "system" }\n',
 }
 
-interface Review { worker?: string; text?: string; head?: string; url?: string; status?: WorkView['status']; admittedAt?: string; named?: false }
+/** `lost` is the Worker of a first Attempt that was lost. */
+interface Review { worker?: string; lost?: string; text?: string; head?: string; url?: string; status?: WorkView['status']; admittedAt?: string; named?: false }
 type Files = Record<string, string | Buffer | undefined>
 interface Setup {
   /** Files of `dev` beside those of BASE. */
@@ -134,7 +135,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
   const artifacts = new Map<string, string>()
   /** The Works whose rows do not name the pull request, as an older Host gives them. */
   const unnamed = new Set<string>()
-  const review = ({ worker = 'codex/1', text = CLEAN, head: read = head, url = URL, status = 'succeeded', admittedAt = '2026-12-01T00:00:00.000Z', named }: Review = {}): string => {
+  const review = ({ worker = 'codex/1', lost, text = CLEAN, head: read = head, url = URL, status = 'succeeded', admittedAt = '2026-12-01T00:00:00.000Z', named }: Review = {}): string => {
     const id = `w-${String(works.size + 1).padStart(16, '0')}`
     artifacts.set(`result-${id}`, text)
     if (named === false) unnamed.add(id)
@@ -142,7 +143,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
       id, status, workflow: { id: 'review', version: 2 }, task: `task-${id}`, integration: { state: 'none' }, acceptance: 'unverified', events: 1,
       admittedAt, updatedAt: '2026-12-01T00:00:00.000Z',
       reviews: { work: 'w-reviewed', number: 7, url, head: read, mergeBase: base },
-      steps: [{ id: 'review', kind: 'worker', state: 'succeeded', attempts: [{ id: `${id}.review.1`, status: 'succeeded', worker }] }],
+      steps: [{ id: 'review', kind: 'worker', state: 'succeeded', attempts: [...(lost ? [{ id: `${id}.review.0`, status: 'lost' as const, worker: lost }] : []), { id: `${id}.review.1`, status: 'succeeded', worker }] }],
       ...(status === 'succeeded' ? { result: `result-${id}` } : {}),
     })
     return id
@@ -449,18 +450,13 @@ describe('the command', () => {
     const dev = here.advance({ 'packages/web/src/b.ts': 'b\n', 'docs/package.json': '{}\n', 'packages/README.md': 'all\n' })
     await answers(here, 'merge', /met: /, new RegExp(`met: the run of \\\`check\\\` tested the join with dev ${here.base}, .*${dev}.* no package of the pull request`), /met: /, /met: /)
 
-    for (const path of ['packages/api/tests/new.test.ts', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', '.nvmrc', 'scripts/docs.py', '.github/workflows/check.yml']) {
-      const before = tipOf(here.remote, 'dev')!
-      tested(before)
-      here.advance({ [path]: `${path}\n` })
-      const named = path.startsWith('packages/') ? 'packages/api' : path
-      await answers(here, 'not-yet', new RegExp(`missing: the run of \\\`check\\\` tested the join with dev ${before}, .*changed ${named.replaceAll('.', '\\.')}$`))
-    }
+    const paths = ['packages/api/tests/new.test.ts', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', '.nvmrc', 'scripts/docs.py', '.github/workflows/check.yml']
+    here.advance(Object.fromEntries(paths.map(path => [path, `${path}\n`])))
     // A file that dev moves out of a package of the change is one that package lost.
     const before = tipOf(here.remote, 'dev')!
     tested(before)
     here.advance({ 'packages/api/tests/a.test.ts': undefined, 'packages/web/tests/a.test.ts': BASE['packages/api/tests/a.test.ts'] })
-    await answers(here, 'not-yet', new RegExp(`tested the join with dev ${before}, .*changed packages/api$`))
+    await answers(here, 'not-yet', new RegExp(`missing: the run of \\\`check\\\` tested the join with dev ${before}, .*changed packages/api$`))
     // Since the first run, dev has had all of them: each is named once.
     tested(here.base)
     await answers(here, 'not-yet', /changed \.github\/workflows\/check\.yml, \.nvmrc, package\.json, packages\/api, pnpm-lock\.yaml, pnpm-workspace\.yaml, scripts\/docs\.py, tsconfig\.json$/)
@@ -613,10 +609,10 @@ describe('the command', () => {
   })
 
   test('a large change with reviews by two Accounts, also of one provider, is `merge`, also when one writes the fixed line in backticks', { timeout: LIMIT }, async t => {
-    const here = await site(t, { change: { 'packages/api/src/a.ts': lines(200) }, reviews: [{ worker: 'codex/1' }] })
+    const here = await site(t, { change: { 'packages/api/src/a.ts': lines(200) }, reviews: [{ worker: 'codex/1' }, { worker: 'codex/1', lost: 'codex/2' }] })
     await answers(here, 'not-yet', /missing: 201 lines .*two Accounts .* there is codex\/1$/)
     here.review({ worker: 'codex/2', text: 'Read.\n\n`Merge evidence: important=0; tests-weakened=0; always-asked=none`\n' })
-    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: .*w-0000000000000001 and .*w-0000000000000002; 201 lines/)
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: .*w-0000000000000001 and .*w-0000000000000002 and .*w-0000000000000003; 201 lines/)
   })
 
   test('a review still counts over merges of dev that are git\'s own, and over no other commit', { timeout: LIMIT }, async t => {
