@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -92,6 +92,50 @@ test('the command prints its address on 127.0.0.1 and answers the page and the v
 
   // Bound to every address, it would answer on another address of the loopback too.
   await assert.rejects(new Promise((resolve, reject) => connect({ host: '127.0.0.2', port }).on('connect', resolve).on('error', reject)))
+})
+
+/** A temporary directory with a names file that does not exist yet. */
+function namesFile(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'system-ui-names-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const path = join(dir, 'names.json')
+  return { path, write: (text: string) => writeFileSync(path, text) }
+}
+
+test('--names gives the Accounts their label and email, and an edit of the file shows after the next read without a restart', { timeout: 60_000 }, async (t) => {
+  const { home } = await host(t)
+  const file = namesFile(t)
+  file.write(JSON.stringify({ 'claude-code/1': { label: 'Night work', email: 'night@example.com', resets: [{ name: 'Full reset', until: '2026-12-25T14:59:00+07:00' }] } }))
+  const first = await viewOf((await command(t, home, ['--names', file.path])).port)
+  assert.deepEqual(first.labels, { 'claude-code/1': 'Night work' })
+  assert.deepEqual([first.accounts[0].ref, first.accounts[0].email, first.accounts[0].resets], ['claude-code/1', 'night@example.com', [{ name: 'Full reset', until: '2026-12-25T07:59:00.000Z' }]])
+  assert.equal(first.namesFailed, undefined)
+  await assert.rejects(command(t, home, ['--names', '']), /ui ended with 2: ui: --names needs a file/)
+
+  let clock = 1_000_000
+  const port = await server(t, home, { now: () => clock, names: file.path })
+  assert.deepEqual((await viewOf(port)).labels, { 'claude-code/1': 'Night work' })
+  file.write(JSON.stringify({ 'claude-code/1': { label: 'Day work' } }))
+  clock += 16_000
+  assert.deepEqual((await viewOf(port, '?refresh')).labels, { 'claude-code/1': 'Day work' })
+})
+
+test('with a names file that is missing, not JSON or has a wrong field, the view has the Accounts and says why without a value of the file', async (t) => {
+  const { home } = await host(t)
+  const file = namesFile(t)
+  const cases: [string | undefined, string][] = [
+    [undefined, 'there is no such file'],
+    ['{"claude-code/1": {"label": "Secret", "email": secret@example.com}}', 'it is not JSON'],
+    ['{"claude-code/1": {"label": "Secret", "email": ["secret@example.com"]}}', 'entry 1: email is not text'],
+  ]
+  for (const [text, why] of cases) {
+    if (text !== undefined) file.write(text)
+    const view = await viewOf(await server(t, home, { names: file.path }))
+    assert.equal(view.namesFailed, why)
+    assert.deepEqual(view.labels, {})
+    assert.deepEqual(view.accounts.map((account: any) => [account.ref, account.email]), [['claude-code/1', undefined], ['codex/1', undefined], ['gemini-website/2', undefined]])
+    assert.equal(view.error, undefined)
+  }
 })
 
 test('with a command after --, the view is the one over the socket, read over MCP with no other route to the Host', { timeout: 90_000 }, async (t) => {

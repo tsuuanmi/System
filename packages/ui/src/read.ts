@@ -5,6 +5,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Input, OperationName } from '@system/api'
 import { request, socketPath } from '@system/api/socket'
+import { readNames } from './names.ts'
 import { view, type Answer, type View } from './view.ts'
 
 /** The route to the Host for one read. */
@@ -74,7 +75,7 @@ export function commandSession([command, ...args]: [string, ...string[]]): Sessi
   }
 }
 
-async function answers(session: Session): Promise<View> {
+async function answers(session: Session, namesFile: string | undefined): Promise<View> {
   const answer = async <N extends OperationName>(name: N, params: Input<N>): Promise<Answer<N>> => {
     try {
       return { result: (await session.ask(name, params)) as never }
@@ -87,14 +88,18 @@ async function answers(session: Session): Promise<View> {
   if ('failed' in status) throw new Error(status.failed)
   const [host, workers, research, works] = await Promise.all([answer('host.status', {}), answer('worker.list', {}), answer('research.list', {}), answer('work.list', { limit: 200 })])
   const shown = await Promise.all(status.result.running.items.slice(0, SHOWN).map(async ({ id }): Promise<[string, Answer<'work.show'>]> => [id, await answer('work.show', { work: id })]))
-  return view({ status, host, workers, research, works, shown })
+  const names = namesFile === undefined ? undefined : await readNames(namesFile)
+  return view({ status, host, workers, research, works, shown, ...(names ? { names } : {}) })
 }
 
-/** Read once, within `ms`; the route is closed afterwards, also when the read fails. */
-export async function read(session: Session, ms = READ_MS): Promise<View> {
+/**
+ * Read once, within `ms`, with the names file when one is given; the route is closed afterwards, also when the read
+ * fails.
+ */
+export async function read(session: Session, ms = READ_MS, namesFile?: string): Promise<View> {
   let timer: NodeJS.Timeout | undefined
   try {
-    return await Promise.race([answers(session), new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`the read took over ${ms / 1000} s`)), ms)))])
+    return await Promise.race([answers(session, namesFile), new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`the read took over ${ms / 1000} s`)), ms)))])
   } finally {
     clearTimeout(timer)
     await session.close()

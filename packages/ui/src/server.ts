@@ -14,6 +14,8 @@ export interface Options {
   open(): Session
   /** The one Tailscale login that is answered; without it only requests to this machine by its own name are. */
   allow?: string
+  /** The operator's names file, read with every read. */
+  names?: string
   now?: () => number
   readMs?: number
 }
@@ -24,7 +26,7 @@ const STALE_MS = 5 * 60_000
 const FLOOR_MS = 15_000
 
 /** The last good view, and why the last read failed. */
-function keeper({ open, now = Date.now, readMs }: Options) {
+function keeper({ open, names, now = Date.now, readMs }: Options) {
   let good: { view: View; began: number } | undefined
   let error: string | undefined
   let began: number | undefined
@@ -34,7 +36,7 @@ function keeper({ open, now = Date.now, readMs }: Options) {
     const wanted = refresh || !good || at - good.began >= STALE_MS
     if (!reading && wanted && (began === undefined || at - began >= FLOOR_MS)) {
       began = at
-      reading = read(open(), readMs)
+      reading = read(open(), readMs, names)
         .then((view) => { good = { view, began: at }; error = undefined }, (failure: Error) => { error = failure.message })
         .finally(() => (reading = undefined))
     }

@@ -2,8 +2,9 @@
 
 A read-only dashboard: one page, for a computer or a phone, that shows how System is
 doing. It shows what waits for the operator, the running Works and their Workers, the
-work list of each Project, the research Schedules, the Accounts with their quota, and
-failures. It only reads: neither the page nor its server can change anything in System.
+work list of each Project, the research Schedules, the Accounts with how much of each
+limit is used, and failures. It only reads: neither the page nor its server can change
+anything in System.
 
 ## Run it
 
@@ -11,7 +12,7 @@ It runs from a checkout or an [install](../../docs/operations/setup.md#install-t
 whose dependencies are installed, on Node 24.
 
 ```sh
-node packages/ui/bin/ui.ts [--port <n>] [--allow <login>] [-- <command> ...]
+node packages/ui/bin/ui.ts [--port <n>] [--allow <login>] [--names <file>] [-- <command> ...]
 ```
 
 It prints its address, `ui: http://127.0.0.1:<port>/`, and listens on `127.0.0.1` alone.
@@ -59,15 +60,55 @@ Without `--allow`, a request that carries the header, or that names a host other
 `localhost` or `127.0.0.1`, gets 403. Do not use `tailscale funnel`, which serves the
 whole internet.
 
+## Names of Accounts
+
+`--names <file>` gives the page a label and an email for an Account, and the free limit
+resets the operator knows of. The file is JSON, by Account ref:
+
+```json
+{"claude-code/3": {"label": "Night work", "email": "someone@example.com", "resets": [{"name": "Full reset", "until": "2026-12-25T07:59:00Z"}]}}
+```
+
+| Field | What it holds |
+| --- | --- |
+| `label` | Text the page shows in place of the ref. |
+| `email` | Text shown under the label or the ref, in Accounts and in the Account's dialog. |
+| `resets` | A list of free limit resets, each with `name` and `until`. |
+| `name` | Text; without one the page says "Limit reset". |
+| `until` | When the reset expires: a date and time with `Z` or an offset, such as `2026-12-25T07:59:00Z`. Without one the page says "expiry not known". |
+
+Every field is optional, and a blank `label`, `email` or `name` counts as none. The page
+shows nothing for a ref that System does not have.
+
+The file is read again with every read of System, so an edit shows after the next one
+without a restart. The dashboard never writes it. When it is missing, cannot be opened,
+is not a file, is over 1 MiB, is not JSON or has a wrong field or one that is not listed
+above, the whole file is left out: the page shows refs, and Accounts says in one line why,
+without repeating anything the file holds. An entry is named by its number in the file.
+
+The file is for the operator alone: give it mode 0600 and keep it outside any repository.
+Anyone who can reach the page can read the emails in it, and that includes any process on
+the machine the dashboard runs on. Do not use `--names` on a shared machine.
+
 ## What it shows
 
-- Home shows the quota first. An Account with a weekly reading (`seven_day`, not reset,
-  state not `blind`) is a row with the percent left, a bar, when the week resets and what is
-  left of 5 hours. One that System does not use now is in the warning colour and gives its
-  state and until when. The other Accounts of a group share one row that counts them: ready,
-  out, resting, to sign in.
+- Accounts groups the Accounts by where they sign in. Each one is headed by its label, or
+  its ref, with the ref (under a label) and the email below, how many Works run on it and,
+  when it is neither `headroom` nor `blind`, its state in the warning colour. The heading
+  opens the Account's dialog.
+- Each window of a reading that has not reset is a row: its name ("5-hour limit",
+  "Weekly limit" or the Provider's own), when it resets, a bar and the percent used. A
+  `blind` Account's row says when it was read. A `headroom` or `blind` Account without
+  such a window reads "Gives no number".
 - An `over` Account with no window used up is stopped by System's ceiling and reads "Kept in
-  reserve". Every window is given as the percent left.
+  reserve".
+- Limit resets of the names file that have not expired are listed under their Account, with
+  when they expire and how many are available: entries with the same name and expiry share
+  a row. Home has a line for each entry that expires within 48 hours; it is nothing System
+  waits for. Both need `worker.list`: without it no Account is listed, and no reset.
+- A label stands for the ref in running Works, the tags of tasks, the Account's dialog,
+  Home, and where the text of what a Work waits for names a ref. Reasons of failures and of
+  tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
 - A running Work whose Attempt runs shows its step and Workers. What `status` says it
   waits for is shown only while none of its Attempts runs.
@@ -110,7 +151,7 @@ older Host lacks leaves its part empty and is named on the Health view.
   machine, whose name is made to resolve to `127.0.0.1`, could write the header too if it
   knew the login.
 - The view holds what `status` and the other operations hold, such as titles, notes and
-  reasons of failures.
+  reasons of failures, and with `--names` the labels, emails and resets of that file.
 - The lists are cut as `status` cuts them, so the page says how many tasks, running
   Works, open pull requests, task lists and notes of Projects it does not show. Where
   `status` gives a lower bound, it says "at least".
@@ -125,7 +166,9 @@ older Host lacks leaves its part empty and is named on the Health view.
 ## Tests
 
 `tests/view.test.ts` holds the rules of the view on made-up answers that fit the schemas of
-`@system/api`. `tests/page.test.ts` runs the script of the page against a stand-in DOM. `tests/server.test.ts` runs the command and the server against a stand-in
+`@system/api`. `tests/names.test.ts` holds what is taken from the names file and what is
+refused. `tests/page.test.ts` runs the script of the page against a stand-in DOM.
+`tests/server.test.ts` runs the command and the server against a stand-in
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
 No test uses a browser.

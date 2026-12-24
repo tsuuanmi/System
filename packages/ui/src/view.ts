@@ -4,6 +4,7 @@
  * line to `unknown`, because an older Host lacks some operations.
  */
 import type { OperationName, Result } from '@system/api'
+import type { Named, Names } from './names.ts'
 
 /** The answer to one operation, or why there is none. */
 export type Answer<N extends OperationName> = { result: Result<N> } | { failed: string }
@@ -16,6 +17,8 @@ export interface Answers {
   works: Answer<'work.list'>
   /** `work.show` of running Works, with the ID each was asked for. */
   shown: [id: string, answer: Answer<'work.show'>][]
+  /** What the operator's names file holds; absent when none was given. */
+  names?: Names
 }
 
 /** The runtimes whose Workers are programs of the Host, not Accounts. */
@@ -70,6 +73,7 @@ export function view(answers: Answers) {
   const reasonOf = (id: string) => works.get(id)?.reason ?? status.ended.failures.items.find((group) => group.works.items.includes(id))?.reason
   const { asked } = status.operator
   const { submitted, schedules: scheduled } = status.ended
+  const named = answers.names && 'result' in answers.names ? answers.names.result : new Map<string, Named>()
 
   return {
     at: status.at,
@@ -110,6 +114,8 @@ export function view(answers: Answers) {
       state: signedOutSince.has(ref) ? 'signed-out' as const : state,
       until,
       signedOutSince: signedOutSince.get(ref),
+      email: named.get(ref)?.email,
+      resets: named.get(ref)?.resets,
       windows: Object.entries(quota?.windows ?? {}).map(([name, { percentUsed, resetsAt }]) => ({ name, used: percentUsed, resetsAt, readAt: quota!.observedAt })),
     })),
     schedules: (host?.schedules ?? []).map(({ name, nextAt, last, reason, trouble }) => {
@@ -125,6 +131,9 @@ export function view(answers: Answers) {
       repositories: status.pullRequests.omitted,
     },
     listsLeft: status.todo.omitted,
+    /** The label of each ref that has one, which the page shows in its place. */
+    labels: Object.fromEntries([...named].flatMap(([ref, { label }]) => (label === undefined ? [] : [[ref, label]]))),
+    namesFailed: answers.names && 'failed' in answers.names ? answers.names.failed : undefined,
     unknown,
   }
 }

@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createContext, runInContext } from 'node:vm'
+import type { Named } from '../src/names.ts'
 import { view, type Answers } from '../src/view.ts'
-import { AT, hostStatus, researchList, status, workerList, workList } from './support/answers.ts'
+import { AT, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
 
 process.env.TZ = 'UTC'
 const SCRIPT = /<script>([\s\S]*?)<\/script>/.exec(readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8'))![1]!
@@ -15,25 +16,32 @@ const made = (statusChange?: (answer: any) => void, change: Partial<Answers> = {
 
 /** Open the page on `shown` at the time of the answers; `at` goes to another of its views and gives its HTML. */
 async function page(shown: unknown) {
-  const element = () => ({ innerHTML: '', textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {}, querySelector: () => null })
+  const element = () => ({ innerHTML: '', textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {}, querySelector: (): object | null => null })
   const elements = new Map<string, ReturnType<typeof element>>()
   const byId = (id: string) => elements.get(id) ?? elements.set(id, element()).get(id)!
-  const listeners = new Map<string, () => void>()
+  const listeners = new Map<string, (event?: object) => void>()
   const location = { hash: '' }
   const context = createContext({
     location, document: { getElementById: byId, querySelector: (selector: string) => (selector === 'main' ? byId('main') : null), querySelectorAll: () => [], activeElement: null, title: '', visibilityState: 'visible' },
-    addEventListener: (name: string, listener: () => void) => listeners.set(name, listener),
+    addEventListener: (name: string, listener: (event?: object) => void) => listeners.set(name, listener),
     fetch: async () => ({ ok: true, json: async () => JSON.parse(JSON.stringify(shown)) }),
     setInterval: () => {}, scrollTo: () => {},
   })
   runInContext(`Date = class extends Date { constructor(...a) { super(...(a.length ? a : ['${AT}'])) } }`, context)
   runInContext(SCRIPT, context)
   await new Promise((resolve) => setImmediate(resolve))
-  return (hash = '') => {
+  const at = (hash = '') => {
     location.hash = hash
     listeners.get('hashchange')!()
     return byId('view').innerHTML
   }
+  /** Press the button that carries `dataset`, and give the HTML of the dialog. */
+  const press = (dataset: Record<string, string>) => {
+    Object.assign(byId('dlg'), { open: false, showModal() {}, querySelector: () => ({ focus() {} }) })
+    listeners.get('click')!({ target: { closest: (selector: string) => (selector === 'button' ? { dataset } : null) } })
+    return byId('dlg').innerHTML
+  }
+  return Object.assign(at, { press })
 }
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code))).replace(/\s+/g, ' ').trim()
@@ -119,25 +127,107 @@ const accounts = () => {
   } as any
 }
 
-test('Home shows first what is left of each week, and for the other Accounts of a group how many are ready', async () => {
-  const at = await page(made((answer) => { answer.accounts.items = []; answer.operator.signedOut.items = [] }, { workers: { result: accounts() } }))
-  const home = at()
-  assert.match(text(home), /^System waits for you .*Quota left this week Claude Code 1 .*Asked of you/)
-  assert.deepEqual([...home.matchAll(/<a class="qr"[^>]*href="#accounts">([\s\S]*?)<\/a>/g)].map(([, row]) => [text(row!), /data-w="(\d+)"/.exec(row!)?.[1], row!.includes('hot'), row!.includes('bad')]), [
-    ['Claude Code 1 62% Resets 02:00, 18 Jan. 5 hours: 91% left', '62', false, false],
-    ['Codex 1 8% Kept in reserve until 00:00, 16 Jan', '8', true, true],
-    ['Codex 2 0% Out of quota until 00:00, 16 Jan', '0', true, true],
-    ['Kimi 2 of 5 ready, gives no number; 1 out until 00:00, 16 Jan; 1 resting; 1 to sign in', undefined, false, false],
-    ['Muse 2 of 2 ready, gives no number', undefined, false, false],
-  ])
-  assert.doesNotMatch(text(home), /no account has quota/)
+/** What the Accounts view shows of each Account: its heading, then each row with the width of its bar. */
+const shownAccounts = (html: string) => html.split('<div class="ac">').slice(1).map((account) => {
+  const [head, ...rows] = account.split('<div class="use">')
+  return [text(head!.replace(/<\/details>[\s\S]*/, '')), ...rows.map((row) => [text(row.replace(/<\/details>[\s\S]*/, '').replace(/<h3>[\s\S]*/, '')), /data-w="(\d+)"/.exec(row)?.[1]])]
 })
 
-test('the Accounts view gives each window as the percent left', async () => {
-  const at = await page(made(undefined, { workers: { result: accounts() } }))
+test('the Accounts view gives each live window its name, reset time, bar and percent used', async () => {
+  const workers = accounts()
+  workers.workers[0].quota.windows.opus_week = { percentUsed: 31.6 }
+  const at = await page(made((answer) => { answer.accounts.items = []; answer.operator.signedOut.items = [] }, { workers: { result: workers } }))
   const all = at('#accounts')
-  assert.match(text(all), /claude-code\/1 Quota left 7 days: 62% left 5 hours: 91% left/)
-  assert.match(text(all), /codex\/1 Kept in reserve until 00:00, 16 Jan 7 days: 8% left/)
-  assert.match(all, /data-w="91"/)
-  assert.doesNotMatch(text(all), /used/)
+  const shown = new Map(shownAccounts(all).map(([head, ...rows]) => [(head as string).split(' ')[0], [head, ...rows]]))
+  assert.deepEqual(shown.get('claude-code/1'), ['claude-code/1',
+    ['Weekly limit Resets 02:00, 18 Jan 38% used', '38'],
+    ['5-hour limit Resets 11:00 9% used', '9'],
+    ['Opus week 32% used', '32'],
+  ])
+  assert.deepEqual(shown.get('codex/1'), ['codex/1 Kept in reserve until 00:00, 16 Jan', ['Weekly limit Resets 02:00, 18 Jan 92% used', '92']])
+  assert.deepEqual(shown.get('codex/2'), ['codex/2 Out of quota until 00:00, 16 Jan', ['Weekly limit Resets 02:00, 18 Jan 100% used', '100']])
+  assert.deepEqual(shown.get('muse-website/1'), ['muse-website/1', ['Weekly limit Resets 02:00, 18 Jan read at 09:00 5% used', '5']])
+  // Its only window has reset.
+  assert.deepEqual(shown.get('muse-website/2'), ['muse-website/2 Gives no number'])
+  assert.deepEqual(shown.get('kimi-website/1'), ['kimi-website/1 Gives no number'])
+  assert.deepEqual(shown.get('kimi-website/4'), ['kimi-website/4 Resting until 00:00, 16 Jan'])
+  assert.match(all, /<span class="bad">Kept in reserve/)
+  assert.match(all, /<button class="who" data-acc="codex\/1">/)
+  assert.doesNotMatch(text(all), /% left|Quota left|Limit resets/)
+})
+
+test('Home has no Quota block, and keeps the line for a sign-in', async () => {
+  const home = (await page(made((answer) => { answer.accounts.items = []; answer.operator.signedOut.items = [] }, { workers: { result: accounts() } })))()
+  assert.match(text(home), /^System waits for you 1 account needs a sign-in/)
+  assert.doesNotMatch(text(home), /Quota|% used|% left|ready/)
+  assert.doesNotMatch(home, /data-w/)
+})
+
+const names = (entries: Record<string, Named>): Partial<Answers> => ({ names: { result: new Map(Object.entries(entries)) } })
+
+test('a label stands for the ref in running Works, tasks, Accounts and the dialog; without one the ref does', async () => {
+  const shown: Answers['shown'] = [[RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['running', 'claude-code/1'], ['running', 'codex/1']]]]) }]]
+  const change = (answer: any) => { answer.running.items.push({ id: SECOND, workflow: 'development', admittedAt: AT, waiting: 'an Account: claude-code/1 runs 2 of 2 Attempts' }) }
+  const at = await page(made(change, { shown, ...names({ 'claude-code/1': { label: 'Night work', email: 'night@example.com' }, 'codex/1': { email: 'day@example.com' } }) }))
+  for (const hash of ['', '#tasks', '#project-shop']) {
+    assert.match(text(at(hash)), /Night work/, hash)
+    assert.match(text(at(hash)), /codex\/1/, hash)
+    assert.doesNotMatch(text(at(hash)), /claude-code\/1|example\.com/, hash)
+  }
+  assert.match(text(at()), /Waiting for an Account: Night work runs 2 of 2 Attempts/)
+  const heads = shownAccounts(at('#accounts')).map(([head]) => head)
+  assert.ok(heads.includes('Night work claude-code/1, night@example.com 1 Work running'), String(heads))
+  assert.ok(heads.includes('codex/1 day@example.com 1 Work running Out of quota until 02:00, 16 Jan'), String(heads))
+  assert.match(text(at.press({ acc: 'claude-code/1' })), /^Night work claude-code\/1, night@example\.com Quota left Running .* Night work codex\/1 /)
+  assert.match(text(at.press({ acc: 'codex/1' })), /^codex\/1 day@example\.com Out of quota/)
+})
+
+test('a label, email or reset name is shown as text, and a ref named constructor or __proto__ changes nothing', async () => {
+  const bad = '<img src=x onerror="a()">'
+  const soon = '2026-01-15T10:00:00.000Z'
+  const at = await page(made(undefined, names({ 'claude-code/1': { label: bad, email: bad, resets: [{ name: bad, until: soon }] } })))
+  for (const html of [at(), at('#accounts'), at.press({ acc: 'claude-code/1' })]) {
+    assert.ok(!html.includes('<img'), html)
+    assert.ok(text(html).includes(bad), html)
+  }
+  const odd = { label: 'Odd', email: 'odd@example.com', resets: [{ name: 'Odd reset', until: soon }] }
+  const plain = await page(made())
+  const named = await page(made(undefined, names(Object.fromEntries([['constructor', odd], ['__proto__', odd]]))))
+  for (const hash of ['', '#accounts', '#tasks', '#health']) assert.equal(named(hash), plain(hash), hash)
+  // A Worker of such a ref has no label unless the file gives it one.
+  const worker = await page(made(undefined, { shown: [[RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['running', 'constructor']]]]) }]], ...names({}) }))
+  assert.match(worker(), /<span class="tag">constructor<\/span>/)
+})
+
+test('a limit reset shows in Accounts until it expires, and on Home only within 48 hours of that', async () => {
+  const at = await page(made((answer) => { answer.operator.asked.items = []; answer.operator.signedOut.items = []; answer.accounts.items = [] }, {
+    // Nothing signed out, so that only a reset could make System wait.
+    workers: { result: { workers: workerList().workers.filter(({ state }) => state !== 'signed-out') } },
+    ...names({
+      'claude-code/1': { label: 'Night work', resets: [
+        { name: 'Gone', until: AT },
+        { name: 'Soon', until: '2026-01-17T09:00:00.000Z' },
+        { name: 'Later', until: '2026-01-17T09:00:00.001Z' },
+        { name: 'Open' }, { name: 'Open' },
+      ] },
+      'codex/1': { resets: [{ until: '2026-01-15T10:00:00.000Z' }] },
+      'codex/9': { label: 'Nobody', resets: [{ name: 'Unknown Account', until: '2026-01-15T10:00:00.000Z' }] },
+    }),
+  }))
+  const all = at('#accounts')
+  assert.match(text(all), /Night work claude-code\/1 .*Limit resets Soon expires 09:00, 17 Jan 1 available Later expires 09:00, 17 Jan 1 available Open expiry not known 2 available/)
+  assert.match(text(all), /codex\/1 .*Limit resets Limit reset expires 10:00 1 available/)
+  const home = at()
+  assert.deepEqual([...home.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(([, line]) => text(line!)).filter((line) => /expires/.test(line)), ['Night work: Soon expires 09:00, 17 Jan', 'codex/1: Limit reset expires 10:00'])
+  // Focus comes back after a refresh by the id: by the address alone it would move to the first line of Accounts.
+  assert.deepEqual([...home.matchAll(/<a id="([^"]+)" href="#accounts">/g)].map(([, id]) => id), ['reset-claude-code/1-0', 'reset-codex/1-0'])
+  // A reset is nothing System waits for.
+  assert.match(text(home), /^Nothing waits for you/)
+  for (const html of [all, home]) assert.doesNotMatch(text(html), /Gone|Nobody|Unknown Account/)
+})
+
+test('Accounts says in one line that the names could not be read, and why; the rest has refs', async () => {
+  const at = await page(made(undefined, { names: { failed: 'it is not JSON' } }))
+  assert.match(text(at('#accounts')), /^Accounts The names could not be read: it is not JSON\. .*claude-code\/1/)
+  assert.doesNotMatch(text(at()), /names could not/)
 })
