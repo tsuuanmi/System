@@ -43,7 +43,8 @@ a decision. When that happens, amend the record of its area in place:
 
 1. Change the text so that it states the current decision.
 2. Set `date` to the day of the amendment.
-3. Add one line to its `## Changes` list: the date, what changed and why.
+3. Add one line to its `## Changes` list: the date, what changed and why. An edit
+   that changes no decision gets no line.
 
 Open a new record only for an area no record covers. Git keeps the earlier text,
 so a record is never copied into a successor to change one paragraph.

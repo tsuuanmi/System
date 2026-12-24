@@ -25,27 +25,22 @@ The [Development Profile](../architecture/component-boundaries.md#profile-and-th
 uses one Check on the exact candidate: the documentation check, the typecheck, then
 every test (`check` in [`package.json`](../../package.json)). It blocks integration
 on failure. `docs.py impact` stays a CI job outside the Check: it reads the pull
-request's body and base, so its answer for one commit changes. The
-`verifiers` row is enabled, for citation checks and for the limits of an
-engineering case (the [Profile](../../packages/host/cordis.yml) names it). The
-dedicated DSH `sandbox` row is disabled, not removed. After `verifiers`, expand the
-Profile in order: the sandbox, then the
+request's body and base, so its answer for one commit changes. After the `verifiers`
+row, expand the Profile in order: the sandbox, then the
 [full set of Checks](../architecture/component-boundaries.md#full-set-of-checks), on
-[this condition](../architecture/component-boundaries.md#full-checks-condition).
-Keep integration writes serialized.
+[this condition](../architecture/component-boundaries.md#full-checks-condition). A row
+that is off is disabled, not removed. Keep integration writes serialized.
 
-No operation asks for operator Approval in this phase. Every operation of the
-client contract runs when it is called, through MCP or the command line, with no
-confirmation, hold or Approval record. The two routes are generated from one
-operation table, so they offer the same operations. A Work's first external
-Effect is publishing its passed candidate as a draft pull request to the
-workspace's explicit destination ([ADR-0010](ADR-0010-task-and-pull-request.md)).
-It needs no Approval: the Task holds nothing private by rule, the Memory is
-excluded, GitHub refuses secrets it recognises, and a Coordinator reviews and
-merges. The Host never merges. A publishing failure leaves the Work's terminal
-result unchanged and is retried only by an explicit command. Approval as
-[ADR-0008](ADR-0008-mcp-tasks-events-and-operator-approval.md) describes it returns
-before other external Effects or sensitive Work are admitted.
+No operation asks for operator Approval in this phase: each runs when it is called,
+through MCP or the command line, with no confirmation, hold or Approval record. A
+Work's first external Effect is publishing its passed candidate as a draft pull
+request to the workspace's explicit destination
+([ADR-0010](ADR-0010-task-and-pull-request.md)). It needs no Approval: the Task holds
+nothing private by rule, the Memory is excluded, GitHub refuses secrets it recognises,
+and a Coordinator reviews and merges. The Host never merges. A publishing failure
+leaves the Work's terminal result unchanged and is retried only by an explicit
+command. Approval as [ADR-0008](ADR-0008-mcp-tasks-events-and-operator-approval.md)
+describes it returns before other external Effects or sensitive Work are admitted.
 
 A passing Check is evidence for its exact candidate and scope. If it is stored
 as a Check Verdict, it is not a Verifier Verdict and does not establish the
@@ -54,17 +49,17 @@ operator may accept the result manually without recording missing or unverified
 evidence as a pass.
 
 Development Work is limited to an explicitly approved, non-sensitive workspace.
-No sandbox is used in this phase. The Claude Code and Codex CLIs' own sandboxes for
-a Worker's commands and the bubblewrap containment of the Check are present and off;
-`sandbox: true` on the `claude-code`, `codex` and `checks` rows turns each on. With them
-off, a command a Worker runs and the Check have the operator's own access: the
-disk, the home and the network. That is what lets a Worker install and run a
-repository's toolchain. It is acceptable only because the workspaces hold nothing
-sensitive and only the Host publishes to an explicit workspace destination.
+No sandbox is used in this phase: a command a Worker runs and the Check have the
+operator's own access to the disk, the home and the network. That is what lets a
+Worker install and run a repository's toolchain. It is acceptable only because the
+workspaces hold nothing sensitive and only the Host publishes to an explicit
+workspace destination. `sandbox: true` on the `claude-code`, `codex` and `checks`
+rows turns each one's sandbox on.
 
-Each Attempt and each Check has a process namespace of its own, sandbox or not, so
-a kill by name in one cannot decide the Verdict of another. It separates
-processes, not files or the network.
+Each Attempt and each Check has a process namespace of its own, sandbox or not (on
+macOS a launchd job of its own, in which a command still sees every process), so a kill
+by name in one cannot decide the Verdict of another. It separates processes, not files
+or the network.
 
 What stays is not a boundary: the Host's environment is kept from the Worker and
 the Check, and a Worker may not push. Claude Code's Read and Edit tools are also
@@ -85,30 +80,17 @@ for qualification order.
 
 ## Changes
 
-- 2026-12-19: operator Approval is off in this phase, and the MCP server and the
-  command line are generated from one operation table. The first slice has no
-  operation whose result leaves the machine, so a confirmation protected nothing
-  and slowed every run.
-- 2026-12-19: no sandbox in this phase, by the operator's decision. The CLI's
-  sandbox for a Worker's commands and the containment of the Check are off by
-  default, one setting each. With the sandbox on, a Worker had no network and
-  could not install a repository's dependencies, so System could not carry its
-  own Work.
-- 2026-12-20: the Host publishes draft pull requests after recording the Work's
-  result, without Approval for this scoped Effect; private Task data is forbidden,
-  Memory stays local, and the Coordinator keeps review and merge.
-- 2026-12-20: aligned role and client wording with the glossary; no decision changed.
-- 2026-12-20: enabled the `verifiers` row for the citation check, the first Verifier, because a real research report quoted words that were not on the page it cited.
-- 2026-12-22: each Attempt and each Check runs in a process namespace of its own,
-  because a Worker's `pkill` by name ended test files of another Work's Check, which
-  was recorded as failed.
-- 2026-12-22: the text names the enabled `verifiers` row, the `codex` row's `sandbox` setting and what holds for Claude Code only, and says
-  what the one Check runs; no decision changed.
-- 2026-12-23: by the operator's decision, the full set of Checks comes after the sandbox and
-  its verification; the earlier event, concurrent Workers on one integration branch, had
-  already happened, with Works running side by side, each with one pull request to `dev`.
-- 2026-12-23: the documentation check joins the Check, because it reads only the candidate's
-  files, answers the same each time and takes under a second. The full set of Checks has five
-  named members. The upgrade rehearsal left its list, because quota and logins change its
-  answer: it stays a step of a release. Gate paths and the citation ratio left it, because no
-  document defines them.
+- 2026-12-19: operator Approval is off in this phase, because the first slice has no
+  operation whose result leaves the machine, so a confirmation protected nothing.
+- 2026-12-19: no sandbox in this phase, by the operator's decision: with it on, a Worker
+  had no network and could not install a repository's dependencies.
+- 2026-12-20: the Host publishes draft pull requests after recording the Work's result,
+  without Approval for this scoped Effect.
+- 2026-12-20: enabled the `verifiers` row for the citation check, because a real research
+  report quoted words that were not on the page it cited.
+- 2026-12-22: each Attempt and each Check runs in a process namespace of its own, because
+  a Worker's `pkill` by name ended test files of another Work's Check.
+- 2026-12-23: by the operator's decision, the full set of Checks comes after the sandbox
+  and its verification, because concurrent Workers, the earlier event, had already happened.
+- 2026-12-23: the documentation check joins the Check, because it answers the same each
+  time; the upgrade rehearsal is a step of a release, because quota and logins change its answer.

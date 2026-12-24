@@ -36,8 +36,4 @@ Patches are a standing cost, reviewed at every DSH upgrade. A fault in DSH is Sy
 
 Work records must stay readable without DSH's session model, or the framework cannot be replaced: before replacing an adapter, show that outstanding Work can drain or resume and that going back preserves its records. Judge changeability by first-Work success, recurring failures and time to a verified resolution.
 
-No package count is mandated. The [package index](../../packages/README.md) holds the target layout.
-
-## Changes
-
-- 2026-12-20: aligned role and client wording with the glossary; no decision changed.
+The [package index](../../packages/README.md) holds the target layout.
