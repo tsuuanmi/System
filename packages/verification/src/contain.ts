@@ -170,7 +170,15 @@ const quoted = (path: string): string => `"${path.replace(/["\\]/g, '\\$&')}"`
 const subpath = (path: string): string => `(subpath ${quoted(path)})`
 
 /**
- * The rules of `policy` for a `sandbox-exec` profile that allows everything before them: the last rule that matches wins.
+ * Every class of file operations that a rule here names. A rule for a wider class does not go over an earlier one for a
+ * narrower class in it: after `(deny file-write*)`, `(allow file* ...)` allows no write. So a rule that is to go over
+ * others names them all.
+ */
+const FILES = 'file* file-read* file-write* file-link file-map-executable process-exec*'
+
+/**
+ * The rules of `policy` for a `sandbox-exec` profile that allows everything before them: the last rule that matches wins,
+ * among those for the same class of operations.
  * The kernel compares real paths, so every path is resolved here, to its own upper and lower case too, and one that is to
  * be opened and is not there is a ContainmentError. Of two paths the longer one comes later, so what is hidden in an
  * opened directory stays hidden; a path named both ways is open.
@@ -200,9 +208,9 @@ export function containRules(policy: Policy): string {
     return parts
   }))
   const paths = [
-    ...hidden.map((path) => ({ path, rule: `(deny file* process-exec* ${subpath(path)})` })),
+    ...hidden.map((path) => ({ path, rule: `(deny ${FILES} ${subpath(path)})` })),
     ...readable.map((path) => ({ path, rule: `(allow file-read* file-map-executable process-exec* ${subpath(path)})` })),
-    ...writable.map((path) => ({ path, rule: `(allow file* process-exec* ${subpath(path)})` })),
+    ...writable.map((path) => ({ path, rule: `(allow ${FILES} ${subpath(path)})` })),
   ]
   return [
     // A hard link would give a file that is only read a second name that is written.

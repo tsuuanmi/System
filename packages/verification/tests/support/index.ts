@@ -70,8 +70,10 @@ function rulesOf(profile: string): Rule[] {
 }
 
 /**
- * What a profile says of an operation on a real path: the last rule that matches wins. For a Unix socket `path` is its
- * file and `socket` is set. It stands for the kernel of macOS as far as these profiles go, so that a test elsewhere can read one.
+ * What a profile says of an operation on a real path: of the rules that match, those that name the narrowest class of the
+ * operation count (`file-write*` before `file*`), and the last of them wins. Seen on macOS 15 and 26: after
+ * `(deny file-write*)`, `(allow file* ...)` allows no write. For a Unix socket `path` is its file and `socket` is set. It
+ * stands for the kernel of macOS as far as these profiles go, so that a test elsewhere can read one.
  */
 export function allows(profile: string, operation: string, path: string, socket = false): boolean {
   const matches = (filter: Rule): boolean => {
@@ -83,14 +85,18 @@ export function allows(profile: string, operation: string, path: string, socket 
     if (kind === 'target') return false
     throw new Error(`a filter this reader does not know: ${JSON.stringify(filter)}`)
   }
+  /** How narrow a class is that holds the operation; -1 for one that does not. */
+  const narrow = (one: string): number => (one === 'default' ? 0 : one === operation ? Infinity : one.endsWith('*') && operation.startsWith(one.slice(0, -1)) ? one.length : -1)
   let allowed = false
+  let narrowest = 0
   for (const rule of rulesOf(profile)) {
     const [action, ...rest] = rule as [string, ...Rule[]]
     if (action === 'version') continue
-    const operations = rest.filter((one) => typeof one === 'string')
+    const width = Math.max(...rest.filter((one) => typeof one === 'string').map(narrow))
     const filters = rest.filter((one) => typeof one !== 'string' && one[0] !== 'with')
-    if (!operations.some((one) => one === 'default' || (one.endsWith('*') ? operation.startsWith(one.slice(0, -1)) : operation === one))) continue
-    if (!filters.length || filters.some(matches)) allowed = action === 'allow'
+    if (width < narrowest || (filters.length && !filters.some(matches))) continue
+    narrowest = width
+    allowed = action === 'allow'
   }
   return allowed
 }
