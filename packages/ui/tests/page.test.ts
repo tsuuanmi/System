@@ -52,7 +52,7 @@ async function page(shown: unknown) {
     return focused
   }
   const emit = (name: string, target: object) => listeners.get(name)!({ target })
-  return Object.assign(at, { press, refresh, emit })
+  return Object.assign(at, { press, refresh, emit, nav: () => byId('nav').innerHTML })
 }
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code))).replace(/\s+/g, ' ').trim()
@@ -66,6 +66,77 @@ test('what System gives is shown as text, and only an https address is a link', 
   assert.ok(!tasks.includes('<img'), tasks)
   assert.ok(text(tasks).includes('<img src=x onerror="a()">'))
   for (const html of [tasks, at('#health')]) assert.ok(!html.includes('javascript:'), html)
+})
+
+test('a waiting reason, an asked note, a title and a Project name are shown as text wherever they stand', async () => {
+  const bad = (what: string) => `<img alt="${what}">`
+  const project = bad('project')
+  const research = researchList()
+  research.results[0]!.project = project
+  const shown = await page(made((answer) => {
+    answer.running.items = [{ ...answer.running.items[0], title: bad('work'), project, waiting: bad('waiting') }]
+    answer.todo.items = [{ project, list: { items: [{ id: 'a', title: bad('task'), when: 'now', state: 'to do', because: 'nothing is linked' }], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } }, { project, unknown: 'TODO.yml is not YAML' }]
+    answer.operator.asked.items = [{ project, text: `${bad('intro')}\n- ${bad('note')}`, omitted: 0 }]
+    answer.ended.latest.items = [{ ...answer.ended.latest.items[0], title: bad('failure'), project }]
+  }, { research: { result: research } }))
+  const slug = `#project-${encodeURIComponent(project)}`
+  const see = (html: string, ...what: string[]) => {
+    assert.ok(!html.includes('<img'), html)
+    for (const one of what) assert.ok(text(html).includes(bad(one)), `${one}: ${html}`)
+  }
+  see(shown(), 'project', 'intro', 'note', 'work', 'waiting')
+  see(shown('#tasks'), 'project', 'task')
+  shown.press({ mode: 'table' })
+  see(shown('#tasks'), 'task')
+  see(shown('#research'), 'project')
+  see(shown('#health'), 'failure')
+  see(shown.press({ fail: 'w-0000000000000004' }), 'failure', 'project')
+  see(shown(slug), 'project', 'intro', 'note', 'work', 'waiting', 'task')
+  see(shown.nav(), 'project')
+})
+
+test('Health says how many failed and unpublished Works it does not list, and None only when there are none', async () => {
+  const health = async (failed: number, notPublished: number, latest: object[] = [{ id: 'w-0000000000000006', workflow: 'development', status: 'succeeded', endedAt: AT }]) =>
+    text((await page(made((answer) => {
+      answer.ended.submitted = { succeeded: 1, failed: 0, notPublished }
+      answer.ended.schedules = { succeeded: 0, failed, notPublished: 0 }
+      answer.ended.latest.items = latest
+    })))('#health'))
+  assert.match(await health(2, 0), /Failed Works 2 failed Works not listed\. Most common/)
+  assert.match(await health(1, 1), /Failed Works 1 failed Work and 1 unpublished Work not listed\. Most common/)
+  assert.match(await health(0, 0), /Failed Works None\. Most common/)
+  const listed = [{ id: 'w-0000000000000004', title: 'Broke', workflow: 'development', status: 'failed', endedAt: AT }, { id: 'w-0000000000000006', title: 'Unsent', workflow: 'development', status: 'not-published', endedAt: AT }]
+  assert.match(await health(3, 1, listed), /Broke Failed .* ago Unsent Not published .* ago 2 failed Works not listed\. Most common/)
+  assert.match(await health(1, 3, listed), /ago 2 unpublished Works not listed\. Most common/)
+  assert.doesNotMatch(await health(1, 1, listed), /not listed|None\. Most common/)
+})
+
+test('a Due filter that no task of the shown set has does not hide its tasks', async () => {
+  const list = (when: string, title: string) => ({ items: [{ id: title, title, when, state: 'to do', because: 'nothing is linked' }], omitted: 0, omittedNotDone: 0, doneEarlier: 0 })
+  const at = await page(made((answer) => { answer.todo.items = [{ project: 'shop', list: list('before-12-30', 'Sell the stock') }, { project: 'library', list: list('now', 'Sort the books') }] }))
+  at.emit('change', { id: 'when', value: 'before-12-30' })
+  assert.doesNotMatch(text(at('#tasks')), /Sort the books/)
+  assert.match(text(at('#project-library')), /Sort the books/)
+  at.emit('change', { id: 'project', value: 'library' })
+  assert.match(text(at('#tasks')), /Sort the books/)
+  // The filter still holds where a task has it.
+  assert.match(text(at('#project-shop')), /Sell the stock/)
+})
+
+test('what could not be read is said to be not known, not to be none', async () => {
+  const schedules = await page(made(undefined, { host: { failed: 'no' } }))
+  for (const hash of ['#research', '#project-shop']) {
+    assert.match(text(schedules(hash)), /The schedules are not known\. Health says why\./, hash)
+    assert.doesNotMatch(text(schedules(hash)), /No schedule yet/, hash)
+  }
+  const pulls = await page(made((answer) => { answer.pullRequests.items = [{ repository: 'example/shop', unknown: 'gh is not signed in' }] }))
+  assert.match(text(pulls('#health')), /Open pull requests The open pull requests of 1 repository are not known\./)
+  assert.doesNotMatch(text(pulls('#health')), /Open pull requests None/)
+  const lists = await page(made((answer) => { answer.todo.items = []; answer.todo.unknown = 'no' }))
+  assert.match(text(lists('#project-shop')), /Tasks The task lists are not known\. Health says why\./)
+  assert.doesNotMatch(text(lists('#project-shop')), /No task list/)
+  assert.match(text(lists('#tasks')), /The task lists are not known\./)
+  assert.doesNotMatch(text(lists('#tasks')), /No task here/)
 })
 
 test('in a reason, only the pull request the view names is a link, not item#41 or a number that was cut', async () => {
@@ -285,15 +356,23 @@ test('a group stays opened or closed, and focus on its summary or a Manage butto
 
 test('an Account over its quota stays out of quota when its full window resets, and an end that has passed is not said', async () => {
   const at = await page(made((answer) => { answer.accounts.items = []; answer.operator.signedOut.items = [] }, { workers: { result: { workers: [
-    // The read was before 08:00 and the page draws at 09:00.
     { ref: 'codex/1', runtime: 'codex', capabilities: [], state: 'over', until: '2026-01-15T08:00:00.000Z', quota: quota(50, undefined, 100) },
   ] } as any } }))
   const windows = { five_hour: { percentUsed: 100, resetsAt: '2026-01-15T08:00:00.000Z' }, seven_day: { percentUsed: 50 } }
-  const reset = await page(made(undefined, { workers: { result: { workers: [{ ref: 'codex/1', runtime: 'codex', capabilities: [], state: 'over', until: '2026-01-15T08:00:00.000Z', quota: { observedAt: AT, windows } }] } } }))
+  // The read was at 07:00, before the reset at 08:00, and the page draws at 09:00.
+  const reset = await page(made((answer) => { answer.at = '2026-01-15T07:00:00.000Z' }, { workers: { result: { workers: [{ ref: 'codex/1', runtime: 'codex', capabilities: [], state: 'over', until: '2026-01-15T08:00:00.000Z', quota: { observedAt: AT, windows } }] } } }))
   for (const html of [at('#accounts'), reset('#accounts'), reset.press({ acc: 'codex/1' })]) {
     assert.doesNotMatch(text(html), /Kept in reserve|kept in reserve|until/)
     assert.match(text(html), /Out of quota/)
   }
+})
+
+test('an Account is judged by the windows that had not reset when the page read it', async () => {
+  // Read at 09:00; the full window had reset at 08:00.
+  const windows = { five_hour: { percentUsed: 100, resetsAt: '2026-01-15T08:00:00.000Z' }, seven_day: { percentUsed: 92 } }
+  const at = await page(made((answer) => { answer.accounts.items = []; answer.operator.signedOut.items = [] }, { workers: { result: { workers: [{ ref: 'codex/1', runtime: 'codex', capabilities: [], state: 'over', until: '2026-01-16T00:00:00.000Z', quota: { observedAt: AT, windows } }] } } }))
+  assert.match(text(at('#accounts')), /Kept in reserve until 00:00, 16 Jan/)
+  assert.doesNotMatch(text(at('#accounts')), /Out of quota|out of quota/)
 })
 
 test('running Works and tasks that status left out are said in place of saying there are none', async () => {
@@ -340,8 +419,11 @@ test('with worker.list failed, Accounts says that the Accounts are not known', a
   assert.match(text(at('#accounts')), /^Accounts The Accounts are not known\. Health says why\.$/)
 })
 
-test('a tag wraps', () => {
-  const rule = /\.tag\{[^}]*\}/.exec(readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8'))![0]
+test('a tag and a summary line wrap a long word, and no style variable stays unused', () => {
+  const html = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8')
+  const rule = /\.tag\{[^}]*\}/.exec(html)![0]
   assert.doesNotMatch(rule, /nowrap/)
   assert.match(rule, /overflow-wrap:anywhere/)
+  assert.match(/\.sum\{[^}]*\}/.exec(html)![0], /overflow-wrap:anywhere/)
+  for (const [, name] of html.matchAll(/(--[\w-]+):/g)) assert.ok(html.includes(`var(${name})`), name)
 })

@@ -138,6 +138,10 @@ export function view(answers: Answers) {
       repositories: status.pullRequests.omitted,
     },
     listsLeft: status.todo.omitted,
+    /** Where these are set, an empty list does not say that there is none. */
+    listsUnknown: status.todo.unknown !== undefined || undefined,
+    schedulesUnknown: 'failed' in answers.host || undefined,
+    pullsUnknown: status.pullRequests.items.filter((one) => one.unknown !== undefined).length,
     /** The label of each ref that has one, which the page shows in its place. */
     labels: Object.fromEntries([...named].flatMap(([ref, { label }]) => (label === undefined || !refs.has(ref) ? [] : [[ref, label]]))),
     /** Without `worker.list` no Account is listed, which does not say that there is none. */
