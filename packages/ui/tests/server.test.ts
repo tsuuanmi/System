@@ -258,6 +258,10 @@ test('with --allow, only a request with that login is answered, on every path', 
   const headers = { 'Tailscale-User-Login': 'a@example.com', Host: 'machine.example.ts.net' }
   assert.equal((await ask(port, '/', headers)).status, 200)
   assert.equal((await ask(port, '/view.json', headers)).status, 200)
+  // A website whose name resolves here reads nothing, also when it knows the login.
+  const as = (Host: string) => ask(port, '/view.json', { ...headers, Host })
+  for (const name of ['localhost', `127.0.0.1:${port}`, 'Machine.Example.TS.NET:8443']) assert.equal((await as(name)).status, 200, name)
+  for (const name of ['example.com', 'ts.net', 'machine.example.ts.net.example.com', 'examplets.net', 'localhost.example.com']) assert.equal((await as(name)).status, 403, name)
 })
 
 test('without --allow, a request that names another host or carries a login is refused', async (t) => {
