@@ -48,6 +48,11 @@ which inherits the original Work's branch.
 - **A criterion asks for one thing.** A criterion that holds two requirements is
   reported `met` or not as a whole, and the report does not say which half
   failed.
+- **In a Task file, quote a text with ` #` in it, or write it as a block with `|`.**
+  In YAML a space and `#` begin a comment, so of `goal: The report of PR #252 is wrong`
+  only "The report of PR" is the value. The command line
+  [refuses such a value](../../packages/cli/README.md#use) and names the field.
+  MCP takes the Task as an object, where `#` is a character like any other.
 - **A Task holds nothing that may not be published.** The Task is published with
   the pull request; what that rules out is in
   [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#the-pull-request).
@@ -245,7 +250,8 @@ opens no pull request, commits nothing and never merges it: read it for its find
 
    ```yaml
    title: Does the system keep its limits
-   case: small   # for cases/small.yml; a case elsewhere by its path, such as packages/x/cases/small.yml
+   # For cases/small.yml; a case elsewhere by its path, such as packages/x/cases/small.yml.
+   case: small
    since: 2026-01-01T00:00:00Z
    until: 2026-01-08T00:00:00Z
    ```

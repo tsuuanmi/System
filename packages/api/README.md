@@ -53,12 +53,18 @@ The command line converts a value to a number when the schema says so, reads an
 object parameter such as `task` as a YAML map from a file, takes a list with commas
 between its values (`--pulls 12,15`) and `true` or `false` for a boolean, and reads
 any value given as `-` from standard input, without its final newline unless it is an
-object.
+object. It refuses what it would cut or drop: [the cases](../cli/README.md#use).
+
+The parameters `since` and `until` each take a date alone, which is the start of that day in UTC, or a
+date and a time that ends with `Z` or an offset. A day that its month does not have,
+such as `2026-02-30`, is `invalid_params`.
 
 ### Answers
 
 An answer is the operation's result, the same through both routes: MCP gives it as
 `structuredContent` and as JSON text, the command line prints that text on stdout.
+A Host newer than the client may give fields that the client does not know; both routes
+pass them on.
 
 ### Errors
 
@@ -87,7 +93,7 @@ written: such an entry gets a new number each time. After `internal`, follow the
 | --- | --- |
 | 0 | Done. |
 | 1 | The operation failed with any code but `not_connected`. `work wait` ends with `not_answering` only if no call was answered before its limit. |
-| 2 | Usage: the command line cannot send this (an unknown operation or flag, a missing or unusable value). The message names the valid operations or flags. |
+| 2 | Usage: the command line cannot send this (an unknown operation or flag, a flag given twice, a second `-`, a missing or unusable value, a YAML value cut by a comment). The message names what is wrong, and for an unknown operation or flag the valid ones. |
 | 3 | Not connected. A Host that stops ends a waiting command this way. |
 | 4 | The Work being waited for failed. |
 | 5 | The limit of a wait passed while the Work still ran. |
@@ -243,7 +249,7 @@ those of the file. They submit, stop and publish no Work.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
-| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A request made for [another machine](#a-session-on-another-machine) has its name in the field `machine`; one that is no text is refused. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
+| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. The socket has mode 600 from the moment it exists, whatever the umask and the mode of the home, so another user cannot open it (root can). A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A request made for [another machine](#a-session-on-another-machine) has its name in the field `machine`; one that is no text is refused. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 In code an error is an `ApiError` with one of the [codes](#errors); the transport
 raises `not_connected` and `not_answering`.
