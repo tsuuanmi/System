@@ -35,13 +35,16 @@ Work of the next step before it submits one.
    The text must end with one fenced block marked `json`: `verdict`, `reason`, and for
    `"go"` also `passage`, `files` and `task`. A `go` by the provider that answered
    `proposedBy` is asked again, at most four checks in all.
+   An answer of more than 30000 characters is not read, and the run stops.
 2. **change**: a `development` Work of tier `frontier` with that Task. The Task is made to
    say where it comes from and which files it may write; its first criterion is
    `reproduced`. A check may write the Task of the first useful part of a large change and
    say in `reason` what is left.
 3. **review**: a `review` Work. Its last line is read by the reader of [`gate`](../gate/README.md).
 4. **repair**: when the review has an important finding, a `development` Work of tier
-   `frontier` with `repairs`, then a review again.
+   `frontier` with `repairs`, then a review again. A review that would make this Task longer
+   than 50000 characters is cut there, and the Task names the Work that holds the whole:
+   the git host takes no comment above 65536.
 
 What a check or a review wrote is made fit to publish before it becomes part of a Task, with
 the redaction of [a review's comment](../work/README.md#review): the Host posts the Task of
@@ -56,10 +59,18 @@ three tries in all, and a try is made only when the git host answers.
 | State | Meaning |
 | --- | --- |
 | `running` | A step runs or is about to be submitted. |
-| `waiting` | It cannot go on now; `reason` says why. It looks again after five minutes, or when the Host starts. While the row is off every open run is so. |
+| `waiting` | It cannot go on now; `reason` says why, also that a text of one of its Works cannot be read. [How it goes on](#how-a-run-that-pauses-goes-on). While the row is off every open run is so. |
 | `ready` | The review found nothing to repair or to ask, which is [not yet leave to merge](#ready-is-not-may-be-merged). It waits for the operator, and the git host is asked every five minutes whether the pull request is still open. |
 | `merged`, `closed` | The pull request ended so. A run sees it when it is `ready` or between two Works, not while a step runs. |
 | `stopped` | `reason` says which limit was broken, or which step failed. |
+
+### How a run that pauses goes on
+
+A run that is `waiting` or `ready` is left alone for five minutes, and one whose step runs
+until that step changes: the row reads, parses and redacts nothing for it meanwhile. Once a
+second it only compares the state of the run's Works with what it last saw. So a run looks
+again at the next second when one of its Works changed, a step that ended among them, and
+otherwise after the five minutes or when the Host starts.
 
 ## What stops a run
 
@@ -105,6 +116,10 @@ whoever merges does.
 `evolution.start` is refused while the row is off and while three runs are open. The same finding with the same Task finds its run,
 also one that ended. The row does not count pull requests dropped in a row.
 
+A run that stopped leaves its pull request open and gives its place free. The three places
+are therefore no limit on open pull requests: whoever starts runs holds the limit of three
+open ones, and closes or takes over what a stopped run left.
+
 ```sh
 system evolution start --project System --finding loops/F3 --task check.yml --proposedBy w-0123456789abcdef
 system evolution list
@@ -112,5 +127,7 @@ system evolution list
 
 ## Tests
 
-`tests/run.test.ts` holds the table of cases of `next` and the limits. `tests/evolution.test.ts`
+`tests/run.test.ts` holds the table of cases of `next` and the limits. `tests/row.test.ts`
+runs the row on a stand-in store and Work service, where a test says when a Work changes
+and counts what is read. `tests/evolution.test.ts`
 runs a booted Host with stand-ins for the `claude` and `gh` commands.

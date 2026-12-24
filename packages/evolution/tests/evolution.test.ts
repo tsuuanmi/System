@@ -291,8 +291,10 @@ test('each broken limit ends its run before the next Work', { timeout: 300_000 }
   // A package.json that the check names is judged by its content once it is changed.
   const manifest = 'packages/a/package.json'
   seen.push(await end(await start(here, 'loops/F8', asks([manifest], writes({ [manifest]: '{ "scripts": { "postinstall": "true" } }\n' }))), ['check-1', 'change-1'], /^packages\/a\/package\.json changes its scripts/))
+  // The merge rule names neither of these.
+  seen.push(await end(await start(here, 'loops/F9', asks(['docs/decisions/new.md', 'packages/evolution/src/run.ts'], fine)), checkOnly, /decision records or the limits of a run: docs\/decisions\/new\.md, packages\/evolution\/src\/run\.ts$/))
   await onlyStepsOf(here, ...seen)
-  assert.deepEqual((await list(here.home)).runs.map(({ finding }) => finding), ['loops/F8', 'loops/F7', 'loops/F4', 'loops/F3', 'loops/F2'], 'newest first')
+  assert.deepEqual((await list(here.home)).runs.map(({ finding }) => finding), ['loops/F9', 'loops/F8', 'loops/F7', 'loops/F4', 'loops/F3', 'loops/F2'], 'newest first')
   const page = await call(socketPath(here.home), 'evolution.list', { limit: 2, after: seen[3]!.run })
   assert.deepEqual([page.runs.map(({ finding }) => finding), page.next], [['loops/F4', 'loops/F3'], seen[1]!.run])
 })

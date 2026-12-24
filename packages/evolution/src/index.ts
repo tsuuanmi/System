@@ -21,7 +21,7 @@ export const inject = ['storageDomain', 'artifacts', 'work']
 const configSchema = z.object({ on: z.boolean().default(false) }).strict()
 const domainSpec = defineDomain({ name: 'system_evolution', version: 1, tables: { runs: domainTable<string, Run>(runSchema) } })
 const OFF = 'the row evolution is off: the operator sets on: true in its config in cordis.patch.yml and restarts the Host'
-/** How long a run that waits for the git host, another pull request or the operator is left alone. */
+/** How long a run that waits for the git host, another pull request or the operator is left alone while its Works stay as they are. */
 const PAUSE_MS = 5 * 60_000
 /** The most open pull requests that are read. */
 const PULLS = 100
@@ -37,6 +37,21 @@ declare module '@deepseek-ai/cordis' {
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+type Steps = { step: StepName; view: WorkView }[]
+/** All that `next` reads of the steps but their texts, which never change: while it is the same, so is the next move. */
+const markOf = (steps: Steps) => JSON.stringify(steps.map(({ step, view }) => [step, view.result, stepOf(view)]))
+const changeOf = (steps: Steps) => steps.findLast(({ step }) => step.startsWith('change-'))?.view
+/** `clean` that does each text once. */
+function once(clean: (text: string) => string): (text: string) => string {
+  const kept = new Map<string, string>()
+  return (text) => {
+    const done = kept.get(text) ?? clean(text)
+    kept.set(text, done)
+    return done
+  }
+}
+/** What a turn found: the state of the steps it began with, and the move that follows from them unless a text could not be read. */
+interface Seen { mark: string; move?: Move }
 const workOf = (run: Run, step: StepName) => workIdOf(`evolution/${run.id}/${step}`)
 const pulls = z.array(z.object({ number: z.number().int(), changedFiles: z.number().int(), files: z.array(z.object({ path: z.string() })) }))
 
@@ -72,24 +87,21 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
 
   let timer: NodeJS.Timeout | undefined
   const turning = new Set<string>()
-  /** Until when a run is left alone, and why it waits. In memory: a new Host looks at once. */
-  const pauses = new Map<string, { until: number; reason?: string | undefined }>()
+  /** Until when a run is left alone while its steps are as they were seen, and why it waits. In memory: a new Host looks at once. */
+  const pauses = new Map<string, Seen & { until: number; reason?: string | undefined }>()
   /** The final texts of the Works of open runs, and what makes a part of each fit to publish. They never change. */
   const texts = new Map<string, { text: string; clean: (text: string) => string }>()
 
-  const viewOf = (run: Run, step: StepName) => work.show(workOf(run, step))
-  const stepsOf = (run: Run): { step: StepName; view: WorkView }[] => KINDS.flatMap((kind) => {
-    const found: { step: StepName; view: WorkView }[] = []
-    for (let n = 1, view; (view = viewOf(run, `${kind}-${n}`)); n++) found.push({ step: `${kind}-${n}`, view })
+  const stepsOf = (run: Run): Steps => KINDS.flatMap((kind) => {
+    const found: Steps = []
+    for (let n = 1, view; (view = work.show(workOf(run, `${kind}-${n}`))); n++) found.push({ step: `${kind}-${n}`, view })
     return found
   }).sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : 1))
-  const changeOf = (run: Run) => stepsOf(run).findLast(({ step }) => step.startsWith('change-'))?.view
 
-  async function moveOf(run: Run): Promise<Move> {
-    // Read once: a step that ends while a text below is read has its text only at the next turn.
-    const steps = stepsOf(run)
+  /** The next move from these steps, which are not read again: one that ends while a text is read here has its text only at the next turn. */
+  async function moveOf(run: Run, steps: Steps): Promise<Move> {
     for (const { view: { id, status, result } } of steps) {
-      if (status === 'succeeded' && result !== undefined && !texts.has(id)) texts.set(id, { text: (await artifacts.readText(result))?.text ?? '', clean: await work.redaction(id) })
+      if (status === 'succeeded' && result !== undefined && !texts.has(id)) texts.set(id, { text: (await artifacts.readText(result))?.text ?? '', clean: once(await work.redaction(id)) })
     }
     const proposal = run.proposedBy === undefined ? undefined : work.show(run.proposedBy)
     return next(run, (step) => {
@@ -103,9 +115,9 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     for (const { view } of stepsOf(run)) texts.delete(view.id)
     pauses.delete(run.id)
   }
-  const pause = (run: Run, reason?: string) => void pauses.set(run.id, { until: Date.now() + PAUSE_MS, reason })
+  const pause = (run: Run, seen: Seen, reason?: string, length = PAUSE_MS) => void pauses.set(run.id, { ...seen, until: Date.now() + length, reason })
 
-  async function submit(run: Run, move: Extract<Move, { kind: 'submit' }>, open: () => Promise<OpenPull[]>, own: number | undefined, path: string, base: { remote: string; base: string }): Promise<void> {
+  async function submit(run: Run, seen: Seen, move: Extract<Move, { kind: 'submit' }>, open: () => Promise<OpenPull[]>, own: number | undefined, path: string, base: { remote: string; base: string }): Promise<void> {
     const { expected, made } = move
     if (expected || made) {
       const changes = made ? await changesOf((...args) => git(path, args), made.from, made.to) : expected!.map(unchanged)
@@ -114,54 +126,84 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
       const limit = forbidden(paths) ?? (await asksOf(changes)).join('; ')
       if (limit) return end(run, 'stopped', limit)
       const waits = waitsFor(paths, await open(), own)
-      if (waits !== undefined) return pause(run, waits)
+      if (waits !== undefined) return pause(run, seen, waits)
     }
     const { workflow, task } = move.request
     const pinned = workflow === 'review' || task.repairs !== undefined
     const ref = pinned ? undefined : await fetchBranch(path, base.remote, base.base)
     await work.submit({ ...move.request, key: `evolution/${run.id}/${move.step}`, ...(workflow === 'review' ? {} : { repository: path }), ...(ref === undefined ? {} : { ref }) })
-    pauses.delete(run.id)
   }
 
   async function turn(run: Run): Promise<void> {
-    const move = await moveOf(run)
-    if (move.kind === 'wait') return
+    const steps = stepsOf(run)
+    const seen: Seen = { mark: markOf(steps) }
+    const paused = pauses.get(run.id)
+    // First of all: what follows parses and redacts the answer of the check.
+    if (paused?.mark === seen.mark && paused.until > Date.now()) return
+    try {
+      await go(run, steps, seen)
+    } catch (error) {
+      pause(run, seen, message(error))
+    }
+  }
+
+  async function go(run: Run, steps: Steps, seen: Seen): Promise<void> {
+    const move = seen.move = await moveOf(run, steps)
+    // Only a change of a step ends this.
+    if (move.kind === 'wait') return pause(run, seen, move.reason, Infinity)
     if (move.kind === 'stop') return end(run, 'stopped', move.reason)
-    if ((pauses.get(run.id)?.until ?? 0) > Date.now()) return
-    const change = changeOf(run)
-    const seen = change?.publication?.number === undefined ? undefined : (await work.inspect(change.id))!.publication!
-    if (seen?.state === 'merged' || seen?.state === 'closed') return end(run, seen.state, `the pull request ${seen.url} is ${seen.state}`)
-    if (seen?.state === 'unknown') return pause(run, `the git host does not say whether the pull request ${seen.url} is open: ${seen.reason}`)
-    if (move.kind === 'ready') return pause(run)
+    const change = changeOf(steps)
+    const asked = change?.publication?.number === undefined ? undefined : (await work.inspect(change.id))!.publication!
+    if (asked?.state === 'merged' || asked?.state === 'closed') return end(run, asked.state, `the pull request ${asked.url} is ${asked.state}`)
+    if (asked?.state === 'unknown') return pause(run, seen, `the git host does not say whether the pull request ${asked.url} is open: ${asked.reason}`)
+    if (move.kind === 'ready') return pause(run, seen)
     const project = work.facts().projects.find((one) => one.name === run.project)
-    if (!project?.pullRequest) return pause(run, `the Project ${run.project} is no workspace with a pull request destination`)
+    if (!project?.pullRequest) return pause(run, seen, `the Project ${run.project} is no workspace with a pull request destination`)
     const { path, pullRequest } = project
     const open = async () => openPulls(await destinationRepository(path, pullRequest), pullRequest.base)
-    if (move.kind === 'submit') return submit(run, move, open, change?.publication?.number, path, pullRequest)
+    if (move.kind === 'submit') return submit(run, seen, move, open, change?.publication?.number, path, pullRequest)
     // Only a git host that answers has refused the change, and only that counts as a try.
     await open()
-    if ((await work.publish(move.work)).publication?.attempts.at(-1)?.outcome === 'failed') pause(run, move.reason)
-    else pauses.delete(run.id)
+    if ((await work.publish(move.work)).publication?.attempts.at(-1)?.outcome !== 'failed') return
+    // The failed try is itself a change of the step, and must not end the pause that follows it.
+    const after = stepsOf(run)
+    const then = await moveOf(run, after)
+    if (then.kind === 'stop') return end(run, 'stopped', then.reason)
+    pause(run, { mark: markOf(after), move: then }, 'reason' in then ? then.reason : undefined)
   }
 
   function tick(): void {
     for (const [id, run] of table.entries()) {
       if (run.ended || turning.has(id)) continue
       turning.add(id)
-      void turn(run).catch((error: unknown) => pause(run, message(error))).finally(() => turning.delete(id))
+      void turn(run).catch((error: unknown) => void process.stderr.write(`evolution: the run ${id} could not be looked at: ${message(error)}\n`)).finally(() => turning.delete(id))
+    }
+  }
+
+  /** What is known of an open run: what its last turn saw while that still holds, else what its steps say now. */
+  async function knownOf(run: Run, steps: Steps): Promise<{ move?: Move; reason?: string | undefined }> {
+    const paused = pauses.get(run.id)
+    if (paused?.mark === markOf(steps)) return paused
+    try {
+      const move = await moveOf(run, steps)
+      return { move, reason: move.kind === 'wait' ? move.reason : undefined }
+    } catch (error) {
+      return { reason: message(error) }
     }
   }
 
   async function viewOfRun(run: Run): Promise<Result<'evolution.list'>['runs'][number]> {
     const { id, finding, project, proposedBy, began, ended } = run
-    const move = ended ? undefined : await moveOf(run)
-    const reason = ended?.reason ?? (on ? pauses.get(id)?.reason ?? (move?.kind === 'wait' ? move.reason : undefined) : OFF)
-    const url = changeOf(run)?.publication?.url
+    const steps = stepsOf(run)
+    const known = ended ? { reason: ended.reason } : await knownOf(run, steps)
+    // A run whose text cannot be read says so also while the row is off.
+    const reason = ended || on || !known.move ? known.reason : OFF
+    const url = changeOf(steps)?.publication?.url
     return {
       run: id, finding, project, ...(proposedBy === undefined ? {} : { proposedBy }),
-      state: ended?.state ?? (move!.kind === 'ready' ? 'ready' : reason === undefined ? 'running' : 'waiting'),
+      state: ended?.state ?? (known.move?.kind === 'ready' ? 'ready' : reason === undefined ? 'running' : 'waiting'),
       ...(reason === undefined ? {} : { reason: cut(reason) }), began, ...(ended ? { ended: ended.at } : {}), ...(url === undefined ? {} : { pullRequest: url }),
-      steps: stepsOf(run).map(({ step, view }) => ({ step, work: view.id, status: view.status })),
+      steps: steps.map(({ step, view }) => ({ step, work: view.id, status: view.status })),
     }
   }
 

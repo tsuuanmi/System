@@ -12,8 +12,12 @@ const CHECKS = 4
 /** How often a pull request that could not be opened or brought up to date is tried, by the Host itself or for a run. */
 const PUBLICATIONS = 3
 
-const REASON = 1000
-export const cut = (text: string): string => (text.length > REASON ? `${text.slice(0, REASON - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : text)
+/** The longest answer of a check that is read, in characters: a usual one has less than 20000. */
+const ANSWER_LENGTH = 30_000
+/** The longest Task of a repair, in characters: the Host posts it with what the Worker says of the repair, and the git host takes 65536. */
+const REPAIR_LENGTH = 50_000
+const REASON_LENGTH = 1000
+export const cut = (text: string, length = REASON_LENGTH): string => (text.length > length ? `${text.slice(0, Math.max(length - 1, 0)).replace(/[\uD800-\uDBFF]$/, '')}…` : text)
 
 /** What the Works of a run cannot tell. A field this release does not know is kept. */
 export const runSchema = z.looseObject({
@@ -60,8 +64,10 @@ export function stepOf(view: WorkView, text?: string): Step {
 
 const criterion = z.object({ id: z.string(), requirement: z.string() })
 const said = z.object({ verdict: z.string(), reason: z.string() })
+const written = z.string().regex(/\S/, 'empty')
 const found = said.extend({
-  passage: z.string(),
+  reason: written,
+  passage: written,
   files: z.array(z.string().min(1).transform((path) => posix.normalize(path)).refine((path) => !/^(?:\/|\.\.?(?:\/|$))/.test(path), 'not a path in the repository')).min(1).max(100),
   task: z.object({ title: z.string(), goal: z.string(), context: z.string().default(''), constraints: z.array(z.string()).default([]), acceptance: z.array(criterion).min(1) }),
 })
@@ -69,6 +75,7 @@ type Answer = z.infer<typeof found>
 
 /** The block marked json that ends the text of a check; a verdict other than "go" needs no more than its reason. */
 function answerOf(text: string): Answer | z.infer<typeof said> {
+  if (text.length > ANSWER_LENGTH) throw new Error(`it has ${text.length} characters, and at most ${ANSWER_LENGTH} are read`)
   const lines = text.trimEnd().split('\n').map((line) => line.trim())
   const from = lines.lastIndexOf('```json')
   if (from < 0 || lines.at(-1) !== '```') throw new Error('it does not end with a fenced block marked json')
@@ -78,6 +85,7 @@ function answerOf(text: string): Answer | z.infer<typeof said> {
 }
 
 const ANSWER = [
+  `Your whole answer has at most ${ANSWER_LENGTH} characters: a longer one is not read.`,
   'End your answer, after every other section, with one fenced block marked json that holds one object and nothing else:',
   '{"verdict", "reason", "passage", "files": [...], "task": {"title", "goal", "context", "constraints": [...], "acceptance": [{"id", "requirement"}]}}.',
   'verdict is "go" only when you show the gap in this checkout with its file and line, and there is one failed Work of the Host\'s record, a recorded act that the operator had to do by hand, or the answer of a research Work that names the gap, with a number of the Host\'s record from before the change, the way to read it again and the value that counts as better. The change must also touch nothing that is always asked of the operator.',
@@ -106,6 +114,23 @@ const changeTask = (run: Run, check: string, answer: Answer) => ({
   constraints: [...answer.task.constraints, ...rules(answer)],
   acceptance: [REPRODUCED, ...answer.task.acceptance.filter(({ id }) => id !== REPRODUCED.id)],
 })
+
+/** `said` is what the review found, fit to publish. */
+function repairTask(run: Run, check: string, answer: Answer, change: string, review: string, said: string) {
+  const { title, constraints } = changeTask(run, check, answer)
+  const holding = (text: string) => ({
+    title: `Repair: ${title}`,
+    goal: `Close every important finding of the review ${review}, which the context holds.`,
+    context: `${origin(run, check, answer)}\n\nThe review:\n\n${text}`,
+    constraints,
+    repairs: change,
+    acceptance: [REPRODUCED, { id: 'findings-closed', requirement: 'Each important finding of the review is closed, and the evidence says by what.' }],
+  })
+  const room = REPAIR_LENGTH - JSON.stringify(holding('')).length
+  if (said.length <= room) return holding(said)
+  const note = `The review is cut here, because it is too long for a comment: Work ${review} holds the whole.\n\n`
+  return holding(note + cut(said, room - note.length))
+}
 
 type Request = Pick<Params<'work.submit'>, 'workflow' | 'task' | 'tier'>
 export type Move =
@@ -182,14 +207,7 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
     if (!evidence.important) return { kind: 'ready' }
     if (repairs === REPAIRS) return stop(`the review ${review.work} names ${evidence.important} important finding(s) after ${REPAIRS} repairs, and a run has no third`)
     const said = clean(review.work, review.text!)
-    const repair = ask('repair', { request: { workflow: 'development', tier: 'frontier', task: {
-      title: `Repair: ${task.title}`,
-      goal: `Close every important finding of the review ${review.work}, which the context holds.`,
-      context: `${origin(run, work, safe)}\n\nThe review:\n\n${said}`,
-      constraints: task.constraints,
-      repairs: change.work,
-      acceptance: [REPRODUCED, { id: 'findings-closed', requirement: 'Each important finding of the review is closed, and the evidence says by what.' }],
-    } } })
+    const repair = ask('repair', { request: { workflow: 'development', tier: 'frontier', task: repairTask(run, work, safe, change.work, review.work, said) } })
     if ('kind' in repair) return repair
     earlier = `The last reviewed head is ${review.head}. The review of it, Work ${review.work}, said:\n\n${said}`
     newest = repair
