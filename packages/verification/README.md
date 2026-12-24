@@ -748,7 +748,8 @@ touched. What cannot be removed is reported on stderr and does not keep the Atte
 deleted, the registration is removed all the same, and they stay in the scratch directory under `left-<random>`.
 
 A command can write in its scratch directory, so no file there says where the Host runs git: `repository` is the one the
-Work records, passed by the Work Controller. Without it the directory is removed and no git runs. Git has 30 seconds to
+Work records, passed by the Work Controller. Without it the directory is removed and no git runs. Removals in one repository
+[take turns](../git/README.md#calls-that-read-every-registration). In its turn git has 30 seconds to
 remove the registration; when it fails or takes longer, that is reported and the rest is removed. The registration goes
 also when the scratch directory is gone. Anything in its place but a directory of the Host's own user, such as a link, is
 left as it is and reported. It is renamed to `system-left-<random>` while git runs, because git would delete a checkout

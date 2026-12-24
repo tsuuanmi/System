@@ -40,7 +40,7 @@ const USAGE = `usage: host check    boot the Profile, print the state of every r
                      at most <n> Works, and remove both when stopped
 `
 const PROFILE = resolve(import.meta.dirname, '..', 'cordis.yml')
-/** A Host that cannot finish stopping in this long exits anyway; the Attempt it leaves is marked lost at the next boot. */
+/** A Host that cannot finish stopping in this long exits anyway; the Attempt it leaves is marked lost by the next Host that serves. */
 const STOP_LIMIT_MS = 10_000
 
 /** The directory the code runs from, symlinks resolved: a checkout, or `<home>/releases/<commit>`. */

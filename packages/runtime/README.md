@@ -978,7 +978,8 @@ looks through the root:
 
 Each of the two has 30 seconds (`LOST_LIMIT_MS`), because the Attempt holds its Slot
 meanwhile: a capture reads what the Worker changed, which takes seconds even in a large
-repository on a busy machine, and more is a hang. Nothing here makes the answer false. A
+repository on a busy machine, and more is a hang. The removal's 30 seconds include its wait for
+[a turn](../git/README.md#calls-that-read-every-registration). Nothing here makes the answer false. A
 change that could not be kept is a `reason`, `nothing was kept: <why>`:
 
 - the capture failed or took longer than its limit;

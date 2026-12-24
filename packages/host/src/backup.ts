@@ -1,6 +1,7 @@
 /**
  * `host backup`: a copy of what a Host knows, taken while it serves and opened before it counts. The store is copied with
- * SQLite's online backup and the files after it, so every file a record names is in the copy. The copy is made under a
+ * SQLite's online backup and the files after it, so every file a record names is in the copy, but those
+ * of Artifacts whose bytes a cleaning removed. The copy is made under a
  * temporary name and renamed once its records and attachments were read back. Logins are never copied, no symlink below
  * a copied entry is followed, and nothing is written to the Host home.
  */
@@ -201,7 +202,7 @@ function copy(state: Copy, path: string, real: string): void {
   }
 }
 
-/** Open the copy: its integrity, and the bytes of every Artifact it has a record of. */
+/** Open the copy: its integrity, and the bytes of every Artifact it has a record of and that was not removed. */
 function check(directory: string): { works: number; artifacts: number } {
   const store = new DatabaseSync(join(directory, STORE))
   try {
@@ -215,7 +216,10 @@ function check(directory: string): { works: number; artifacts: number } {
         ? store.prepare(`SELECT value FROM "${table}"`).all().map((row) => JSON.parse(String(row.value)) as unknown)
         : []
     const artifacts = records('u_system_artifacts_artifacts') as { id: string; content: string; bytes: number }[]
+    // Cleaning took the bytes of these away; another record may still hold the same ones.
+    const removed = new Set((records('u_system_artifacts_removed_removed') as { id: string }[]).map(({ id }) => id))
     const damaged = artifacts.flatMap(({ id, content, bytes }) => {
+      if (removed.has(id)) return []
       const hex = content.slice('sha256:'.length)
       const file = join(directory, 'attachments', 'v1', 'files', hex.slice(0, 2), hex, 'artifact')
       if (!existsSync(file)) return [`Artifact ${id}: its attachment is missing`]
@@ -246,7 +250,7 @@ function complete(to: string, home: string): string[] {
 
 /**
  * Back up the Host home `home` into a new directory of `to`, and keep the newest `keep` complete backups of it there.
- * Rejects with LockHeld when a backup of this home, or into this destination, is running.
+ * Rejects with LockHeld when a backup of this home, or into this destination, is running, or a cleaning of this home.
  */
 export async function backupHome({ home, to = `${home}-backups`, keep }: { home: string; to?: string; keep: number }): Promise<Report> {
   if (!existsSync(join(home, STORE))) throw new BackupFailed(`there is no ${STORE} in ${home}: no Host has served this home`)
