@@ -528,7 +528,9 @@ test('settle ends what carries the mark of an Attempt whose Host was killed, the
 
   // The time a removal may take passes at once: the answer does not wait, and the removal goes on.
   for (let i = 0; i < 500; i++) writeFileSync(join(other, `${i}`), '')
-  const timer = t.mock.method(globalThis, 'setTimeout', ((done: () => void) => setImmediate(done)) as unknown as typeof setTimeout)
+  const real = globalThis.setTimeout
+  // Only that time: on macOS the look for processes has limits of its own.
+  const timer = t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => (ms === 10_000 ? setImmediate(done) : real(done, ms))) as unknown as typeof setTimeout)
   assert.equal(await worker.settle!(`${attempt}0`, ended), true)
   const waited = existsSync(other)
   timer.mock.restore()

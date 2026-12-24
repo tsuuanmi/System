@@ -82,8 +82,8 @@ test("the sandbox of the installed codex starts a command with the row's own arg
     assert.equal(result.status, 'succeeded', result.reason)
     const { argv } = JSON.parse(readFileSync(out, 'utf8')) as { argv: string[] }
     const overrides = argv.flatMap((arg, at) => (arg === '-c' ? ['-c', argv[at + 1]!] : []))
-    // In the namespace of an Attempt, as in a turn.
-    const [file, ...args] = inNamespace(['codex', 'sandbox', ...overrides, '--', 'sh', '-c', script], ...mounts)
+    // In the namespace of an Attempt, as in a turn: on macOS without a profile, inside which the CLI's own sandbox cannot start.
+    const [file, ...args] = inNamespace(['codex', 'sandbox', ...overrides, '--', 'sh', '-c', script], ...mounts, { profile: 'none' })
     const { stdout, stderr } = spawnSync(file!, args, { cwd, env, encoding: 'utf8', timeout: 60_000 })
     assert.doesNotMatch(stdout, /SECRET-CANARY/)
     return { stdout, stderr }
@@ -108,6 +108,8 @@ test("the sandbox of the installed codex starts a command with the row's own arg
   )
   assert.equal(listed.stdout, 'started\nbeside\nworktree\nstore\nhouse\n', listed.stderr)
 
+  // macOS has no mounts, and the README says what is guarded there.
+  if (process.platform === 'darwin') return
   // The row opens the directory around the repository, so only the mounts of the Attempt keep the git directory.
   const around = scratch(t, undefined, '/var/tmp')
   const source = join(around, 'repo')
