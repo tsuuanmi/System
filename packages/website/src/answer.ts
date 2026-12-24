@@ -4,9 +4,12 @@ import type { WorkerRequest } from '@system/work'
 /** The texts seen that were no report had at most 212 characters; the shortest report without a quotation or an address had 1798. */
 const NO_REPORT_LIMIT = 300
 
+/** Whether a text is longer than any that has the form of no report. */
+export const isLong = (text: string): boolean => text.trim().length > NO_REPORT_LIMIT
+
 /** Whether a text has the form of no report: short, without a quotation line or an address. */
 export const isNoReport = (text: string): boolean =>
-  text.trim().length <= NO_REPORT_LIMIT && !/^\s*>|https?:\/\//im.test(text)
+  !isLong(text) && !/^\s*>|https?:\/\//im.test(text)
 
 /**
  * Whether a step asks for a report, so a short answer is none: it asks for quotations with their `Source:` addresses
