@@ -73,7 +73,7 @@ decided in [Component Boundaries](../../docs/architecture/component-boundaries.m
 ## Use
 
 ```sh
-pnpm host check    # boot, print every row's state as JSON, exit
+pnpm host check    # boot, print every row's state as JSON, exit; no Work moves and nothing is published
 pnpm host serve    # boot and serve clients until SIGTERM or SIGINT
 pnpm host unit    # print the systemd user unit (macOS: launchd property list) that runs serve from this checkout or install
 pnpm host update [--to <rev>]    # install origin/main (or <rev>) in the Host home and switch to it
@@ -84,7 +84,7 @@ pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code
 | Exit status | Meaning |
 | --- | --- |
 | 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `update` and `backup`: done. |
-| 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. |
+| 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start, and leaves every [Work](../work/README.md#routing) as it is. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. |
 | 2 | Usage. `unit` on macOS: it was run [as root](#under-launchd-on-macos). |
 | 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running, or a [cleaning](#locks) of this home. |
 

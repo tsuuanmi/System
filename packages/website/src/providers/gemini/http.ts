@@ -3,12 +3,9 @@
  * Source: src/agx_cli.py lines 2891–2923, 3325–3446 and 5366–5672.
  * License: ../../../LICENSE.agx. Node fetch replaces curl; only the HTTP text route is carried.
  */
-import { Agent } from 'undici'
 import { WebsiteError, noAnswer, saysTooLong, serverFault, tooLong } from '../../errors.ts'
+import { transport } from '../../transport.ts'
 import { ORIGIN, endpoints, emailFromPage, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isWrongRequest, isXsrf400, type Answer } from './protocol.ts'
-
-// Google returns response headers larger than Node fetch's default limit.
-const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
 
 const challenge = () => new WebsiteError('the website requires a person to sign in again', 'signed-out')
 function checkStatus(status: number): void {

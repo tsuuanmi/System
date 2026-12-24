@@ -18,11 +18,11 @@ import { constants } from 'node:os'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { apart, bootSession, domain, emptyCoalition, look, recordPath, removeJob, type Job, type Settings, type Tools } from '../src/macos.ts'
-import { ATTEMPT_ENV } from '../src/processes.ts'
+import { ATTEMPT_ENV, type Profile } from '../src/processes.ts'
 
 /** `parent` is the process whose end is the end of the command, by the ID it gave: it can be gone before this part first looks. */
-type Outside = Settings & { parent?: number }
-interface Inside { tools: Tools; label: string; directory: string; record?: string }
+type Outside = Settings & { profile: Profile; parent?: number }
+interface Inside { tools: Tools; profile: Profile; label: string; directory: string; record?: string }
 interface Command { argv: string[]; cwd: string; env: NodeJS.ProcessEnv; umask: number }
 type ToInside = { command: Command } | { signal: NodeJS.Signals }
 type ToOutside = { coalition: string } | { status: number } | { failed: string }
@@ -48,10 +48,12 @@ const listen = (socket: Socket, take: (line: string) => void) => {
 }
 
 /**
- * The command signals its own children, escaped ones too, and nothing else. ps and top are refused inside a sandbox, so
- * they run outside it.
+ * The text of each profile that has one. `signals`: the command signals its own children, escaped ones too, and nothing
+ * else. ps and top are refused inside a sandbox, so they run outside it.
  */
-const PROFILE = '(version 1)(allow default)(deny signal)(allow signal (target same-sandbox))(allow process-exec (literal "/bin/ps") (literal "/usr/bin/top") (with no-sandbox))'
+const PROFILES: Record<Exclude<Profile, 'none'>, string> = {
+  signals: '(version 1)(allow default)(deny signal)(allow signal (target same-sandbox))(allow process-exec (literal "/bin/ps") (literal "/usr/bin/top") (with no-sandbox))',
+}
 
 /**
  * The shell that waits for the command, for the exit status a process namespace gives: 128 and the number of a signal, 127
@@ -100,7 +102,7 @@ const propertyList = (label: string, argv: string[], log: string) => `<?xml vers
 </plist>
 `
 
-async function outside({ tools, records, parent }: Outside, argv: string[]): Promise<number> {
+async function outside({ tools, records, profile, parent }: Outside, argv: string[]): Promise<number> {
   let control: Socket | undefined
   let started = false
   let bootstrapped = false
@@ -147,7 +149,7 @@ async function outside({ tools, records, parent }: Outside, argv: string[]): Pro
       server.close()
       return socket.on('error', quiet)
     }))
-    const inner: Inside = { tools, label, directory, ...(record ? { record } : {}) }
+    const inner: Inside = { tools, profile, label, directory, ...(record ? { record } : {}) }
     writeFileSync(join(directory, 'job.plist'), propertyList(label, [process.execPath, import.meta.filename, 'inside', JSON.stringify(inner)], log), { mode: 0o600 })
     const refused = (why: string) => { throw new Error(`${tools.launchctl} bootstrap failed: ${why}`) }
     // Asked here, because a shell has words of its own for a program that is not there.
@@ -212,7 +214,7 @@ async function outside({ tools, records, parent }: Outside, argv: string[]): Pro
   return status
 }
 
-async function inside({ tools, label, directory, record }: Inside): Promise<void> {
+async function inside({ tools, profile, label, directory, record }: Inside): Promise<void> {
   let child: ChildProcess | undefined
   /** The command has ended and what it left was looked for. Nothing else looks meanwhile: a look would kill the perl of another. */
   let ended: Promise<unknown> | undefined
@@ -265,11 +267,13 @@ async function inside({ tools, label, directory, record }: Inside): Promise<void
 
   const start = ({ argv, cwd, env, umask }: Command) => {
     process.umask(umask)
-    const command = child = spawn(tools.sandboxExec, ['-p', PROFILE, '/bin/sh', '-c', FIRST, 'system-command', ...argv], { cwd, env, detached: true, stdio: 'pipe' })
+    const shell = ['/bin/sh', '-c', FIRST, 'system-command', ...argv]
+    const [file, ...args] = profile === 'none' ? shell : [tools.sandboxExec, '-p', PROFILES[profile], ...shell]
+    const command = child = spawn(file!, args, { cwd, env, detached: true, stdio: 'pipe' })
     pipeline(stdin, command.stdin!).catch(quiet)
     const drained = Promise.allSettled([pipeline(command.stdout!, stdout), pipeline(command.stderr!, stderr)])
     const exited = Promise.withResolvers<number>()
-    command.on('error', error => exited.reject(new Error(`${tools.sandboxExec} could not be run: ${error.message}`)))
+    command.on('error', error => exited.reject(new Error(`${file} could not be run: ${error.message}`)))
     command.on('exit', (code, signal) => exited.resolve(code ?? 128 + constants.signals[signal!]))
     const emptied = exited.promise.then(async status => {
       await emptyCoalition(tools, own, process.pid)
