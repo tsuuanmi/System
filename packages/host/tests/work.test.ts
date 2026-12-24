@@ -74,8 +74,8 @@ const host = (home: string, command: string) => spawnSync(process.execPath, [lau
 const system = (home: string, ...args: string[]) => spawnSync(process.execPath, [commandLine, ...args], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
 const exited = (child: ChildProcess) => new Promise<number | null>((done) => (child.exitCode !== null || child.signalCode !== null ? done(child.exitCode) : child.once('exit', (code) => done(code))))
 
-/** Start `host serve`, or the serving command given, and wait until it listens. */
-async function serve(t: TestContext, home: string, command = ['serve'], heard: (line: string) => void = () => {}, node: string[] = []): Promise<ChildProcess> {
+/** Start `host serve`, or the serving command given, and wait until it listens. `said` is what it wrote to stderr so far. */
+async function serve(t: TestContext, home: string, command = ['serve'], heard: (line: string) => void = () => {}, node: string[] = []): Promise<ChildProcess & { said(): string }> {
   const child = spawn(process.execPath, [...node, launcher, ...command], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
   let stderr = ''
   child.stderr.on('data', (chunk) => (stderr += chunk))
@@ -90,7 +90,7 @@ async function serve(t: TestContext, home: string, command = ['serve'], heard: (
     child.stdout.once('data', (chunk) => (clearTimeout(timer), heard(String(chunk)), ready()))
     child.once('exit', (code) => (clearTimeout(timer), fail(new Error(`the Host exited with ${code}: ${stderr}`))))
   })
-  return child
+  return Object.assign(child, { said: () => stderr })
 }
 
 /** The processes whose command line matches, as the machine sees them: a process of an Attempt knows itself by another ID. */
@@ -611,7 +611,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   // A second Account, so the research pool has the two it needs.
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, root: join(dir, 'attempts'), accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } }]))
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, root: join(dir, 'attempts'), accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } }, { id: 'research', config: { delete: true, keepDays: { logs: 0 } } }]))
   mkdirSync(join(home, 'accounts', 'codex', '1'), { recursive: true })
   writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), '{}')
   await serve(t, home)
@@ -739,6 +739,29 @@ test('brainstorm and research Works store their final texts and supply the earli
     const { results } = JSON.parse(system(home, 'research', 'list', '--text', 'left out').stdout)
     assert.deepEqual(results.map(({ work }: { work: string }) => work), [done.id])
     assert.deepEqual((await client.call('research_list', { text: 'left out' })).structuredContent, { results })
+    // What it was sorted into is written by one client and read by another.
+    const finding = { finding: 'The queue shows no age.', state: 'waiting', reason: 'No failure yet.', passage: 'README.md:1', change: 'Show it.', done: 'It is shown.', admits: 'A late Work.', seen: [done.id], changed: '2026-12-01' }
+    assert.deepEqual((await client.call('research_record', { project: 'repo', entries: { findings: [{ ...finding, topic: 'queue' }], handled: [done.id] } })).structuredContent, { findings: ['queue/F1'], insights: [] })
+    assert.deepEqual(JSON.parse(system(home, 'research', 'findings', '--project', 'repo').stdout), { findings: [{ ...finding, id: 'queue/F1' }] })
+    assert.deepEqual(JSON.parse(system(home, 'research', 'insights', '--project', 'repo').stdout), { insights: [] })
+    assert.equal(JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout).handled.to, 'findings')
+    // Marked and cleaned: only the raw logs go, for good, and a backup taken afterwards is whole.
+    assert.deepEqual(JSON.parse(system(home, 'research', 'change', '--works', done.id, '--handled', 'repository').stdout), { changed: [done.id] })
+    assert.equal(JSON.parse(system(home, 'research', 'list', '--handled', 'yes').stdout).results[0].handled.to, 'repository')
+    const logs = done.steps.flatMap(({ attempts }) => attempts).flatMap(({ log }) => log ?? [])
+    const cleanable = (await client.call('research_cleanable', {})).structuredContent
+    assert.deepEqual([cleanable.removed, cleanable.rules.length], [false, 1])
+    assert.deepEqual((await client.call('research_clean', {})).structuredContent, cleanable, 'without delete it only says')
+    assert.ok((await call(socketPath(home), 'artifact.read', { artifact: logs[0]! })).text)
+    const lock = await acquireLock(home, 'Host backup')
+    assert.match(system(home, 'research', 'clean', '--delete', 'true').stderr, /a backup or another cleaning of this Host is running/)
+    await lock.release()
+    assert.deepEqual(JSON.parse(system(home, 'research', 'clean', '--delete', 'true').stdout), { ...cleanable, removed: true })
+    for (const artifact of logs) await assert.rejects(call(socketPath(home), 'artifact.read', { artifact }), /was removed at .*: log of any other Attempt, kept 0 days/)
+    assert.equal((await call(socketPath(home), 'artifact.read', { artifact: done.result! })).text, finalText)
+    assert.equal(JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout).conclusion, shown.conclusion)
+    const copy = host(home, 'backup')
+    assert.equal(copy.status, 0, copy.stderr)
   }
   assert.equal(fetched, 0, 'a real Host never connects to the local page')
 })
@@ -862,13 +885,14 @@ test('a Host killed while engineering commands run removes their checkouts when 
   first.kill('SIGKILL')
   await exited(first)
   assert.deepEqual(scratches.map(existsSync), [true, true], 'the killed Host left them')
-  await serve(t, home)
+  const second = await serve(t, home)
   for (const [index, work] of works.entries()) {
     const { steps: ended } = await finished(home, work)
     assert.equal(ended.find(step => step.id === steps[index])!.attempts[0]!.status, 'lost')
   }
   assert.deepEqual(scratches.map(existsSync), [false, false], 'no scratch directory is left')
-  assert.equal(git(repo, 'worktree', 'list').split('\n').length, 1, 'no worktree is left')
+  const registered = git(repo, 'worktree', 'list')
+  assert.equal(registered.split('\n').length, 1, `no worktree is left:\n${registered}\nthe second Host wrote to stderr:\n${second.said()}`)
 })
 
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 300_000 }, async (t) => {
