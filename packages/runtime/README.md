@@ -41,7 +41,9 @@ the Worker is [unavailable](../work/README.md#routing) (such as out of quota,
 signed out or overloaded) or reaches the time limit. That Attempt stays failed;
 one whose files equal the base returns the base as its change, as a success does.
 Invalid-result and other CLI failures keep nothing and carry no
-change. If capture fails, the result carries no change either, the reason
+change. A capture that [is not whole](#what-a-capture-takes) fails the Attempt also when the Worker reports `done`: the
+reason says `the change is not whole` and names what was left out, and the result carries the rest as its change, or none when
+nothing else was changed. If capture fails, the result carries no change either, the reason
 includes both the step failure and the capture failure, and an unavailable
 Worker stays unavailable. A captured change that differs from the base is also kept under the ref of the
 Attempt before the removal starts, so a Host killed during the removal
@@ -68,7 +70,7 @@ Finding that out and the capture have 3 seconds together (`CANCELLED_LIMIT_MS`):
 Host gives its whole stop 10, a Worker may use 5 of them to end, and 2 are left to
 remove the worktree and record the Attempt. A capture that fails or takes longer leaves
 the Attempt cancelled with no change, and its reason ends with
-`nothing was kept: <why>`. What a killed Host left is
+`nothing was kept: <why>`. One that is not whole is kept, and the reason ends with what was left out. What a killed Host left is
 [settled after the restart](#settlement-after-a-restart).
 
 For a change step, the Worker reads what its Workflow says of the step (for
@@ -127,11 +129,22 @@ failure have the same order, and the Attempt directory is removed the same way.
 A capture takes the files of the worktree as data ([`captureTree`](../git/README.md)). It is the same on
 success, on a cancel and at settlement.
 
-- **A repository inside the worktree is recorded as the ID of the commit it is at**, as a submodule is. Its files are not
-  in the change, and neither is that commit in the repository of the Work, so they are lost with the
-  worktree. The Host starts no git in it, so nothing that its configuration names runs. One without a commit fails the
-  capture (`does not have a commit checked out`), unless the repository already has a submodule at that path.
-- A submodule that is not checked out stays as it is. Files put in its directory are not captured.
+- **What git cannot read is left out, and the rest is kept.** That is a file or directory that its owner may not read, a path
+  longer than the system takes, and a pipe or socket in the place of a tracked file. A tracked file stays as the Worker's last commit has it, or as
+  its index has it when an ignore rule matches it.
+  The capture is then not whole: the Attempt never ends `succeeded`, and its reason names the first three paths.
+  In a directory that can be listed and not entered, or that holds such a long path, nothing new is captured. Where a `.gitignore` cannot be read,
+  the files that it would ignore are captured.
+- **A repository inside the worktree is left out in the same way**, with a commit or without one, also when the Worker committed it or
+  added it as a submodule. Its files are not in the change, and a link to its commit would name one that nobody has. The
+  Host starts no git in it, so nothing that its configuration names runs. One whose `.git` cannot be read is no repository for git: its
+  other files are captured, and nothing says so.
+- A submodule that the base has is recorded as the ID of the commit it is at, also when it moved with that commit. One that is not checked
+  out, or whose directory cannot be read, stays as it is. Files put in its directory are not captured, and nothing says so.
+- **A tracked file that the Worker took out of the index (`git rm --cached`) and that is ignored is not in the change**, with or
+  without a commit. The file of one that is not ignored is captured again. When the index is gone, every file of the Worker's last commit counts as tracked.
+- Ignored files, and a pipe, socket or device that is not tracked, are not captured, and nothing says so.
+- A failure that is not of one path, such as a filter driver that is required and fails, fails the capture.
 - **A worktree whose `.git` is not the file that `git worktree add` wrote is refused** before any git reads it: a link, a
   directory, a file of more than 16 KiB, or one that names another git directory, also that of another
   worktree. The change is not kept, and the reason ends with `is not a git repository of its own`.
@@ -469,7 +482,7 @@ What the serving Host starts outside a namespace:
 
 - bubblewrap itself, which stays the parent of each namespace.
 - Its own `git` calls, and whatever the configuration of the repository or of the
-  operator makes them run. Hooks, signing and `fsmonitor` are turned off. **Filter
+  operator makes them run. Hooks, signing and `fsmonitor` are turned off ([and what cannot be](../git/README.md#hooks-and-signing)). **Filter
   drivers are not**: a `filter.<name>.clean`, `smudge` or `process` runs when the Host
   checks a commit out or captures what a Worker left. It is the driver that the configuration of the repository or of the operator names,
   never one of a [nested repository or of the worktree's git directory](#what-a-capture-takes); the files of the worktree choose
@@ -1133,7 +1146,8 @@ looks through the root:
    longer whole. So when a Host stops after it kept the change and before it recorded it, the
    next start answers with the kept change if the removal had begun, and captures the worktree
    again if it is still whole. When that capture fails, the Attempt is given nothing, while the
-   ref still names the change. A text step keeps nothing, and an unchanged worktree gives no
+   ref still names the change. The answer for a capture that is not whole has the change and a reason that names what was left out; the
+   message of its commit holds the names (`Left-Out`), so a later start gives the same answer. A text step keeps nothing, and an unchanged worktree gives no
    change: no ref is written for it, so one whose removal had begun reads as one of which nothing was kept.
 2. **Remove.** The Attempt's directory with the worktree, then its registration in the repository.
    This happens also when nothing could be kept. Nothing is removed through a link: git is

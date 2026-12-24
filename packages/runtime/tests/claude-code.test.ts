@@ -1312,7 +1312,7 @@ test('a worktree whose removal was cut short never replaces the change kept from
   assert.equal(existsSync(join(root, request.attempt)), false, 'its files are removed')
 })
 
-test('no program that a nested repository names runs when an Attempt succeeds, is cancelled or is settled', BOUND, async (t) => {
+test('an Attempt whose capture is not whole fails, or says so when it is cancelled or settled, keeps the rest, and runs no program that a nested repository names', BOUND, async (t) => {
   const { repo, root, worker } = await setup(t)
   const marker = join(scratch(t), 'ran')
   /** Leaves a repository that the worktree tracks, and whose configuration names a program for a file that changed. */
@@ -1329,17 +1329,31 @@ test('no program that a nested repository names runs when an Attempt succeeds, i
     writeFileSync(join(nested, '.git', 'info', 'attributes'), '* filter=program\n')
     writeFileSync(join(nested, 'inner.txt'), 'two\n')
   }
-  const controller = new AbortController()
-  const lost = await makeRequest(repo, { attempt: 'w.implement.3' })
-  nest((await abandoned(root, lost)).worktree)
-  const ended = {
-    succeeded: await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.1' }), turn: async ({ worktree }) => (nest(worktree), {}) }),
-    cancelled: await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.2', signal: controller.signal }), turn: async ({ worktree }) => (nest(worktree), controller.abort(), {}) }),
-    settled: await worker.settle!(lost.attempt, lost) as { change?: { commit: string }; reason?: string },
+  /** Why each of the three ends of an Attempt whose turn did `act` beside a good file is not whole. */
+  const ends = async (act: (worktree: string) => void) => {
+    const turn = (worktree: string) => (writeFileSync(join(worktree, 'good.txt'), 'good\n'), act(worktree))
+    const controller = new AbortController()
+    const lost = await makeRequest(repo, { attempt: 'w.implement.3' })
+    turn((await abandoned(root, lost)).worktree)
+    const done = await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.1' }), turn: async ({ worktree }) => (turn(worktree), { completed: true }) })
+    const cancelled = await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.2', signal: controller.signal }), turn: async ({ worktree }) => (turn(worktree), controller.abort(), {}) })
+    const settled = await worker.settle!(lost.attempt, lost) as { change?: { commit: string }; reason?: string }
+    assert.deepEqual([done.status, cancelled.status], ['failed', 'cancelled'])
+    for (const { change, reason } of [done, cancelled, settled]) assert.equal(git(repo, 'diff', '--name-only', lost.base.commit, `${change?.commit}`), 'good.txt\n', reason)
+    assert.deepEqual(await worker.settle!(lost.attempt, lost), settled, 'a Host that stopped before it recorded the answer gets it again')
+    assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+    return [done, cancelled, settled].map(({ reason }) => reason)
   }
-  for (const [how, { change, reason }] of Object.entries(ended)) assert.match(git(repo, 'ls-tree', `${change?.commit}`, 'nested'), /^160000 commit /, `${how}: ${reason}`)
+  const without = (path: string) => ['', 'cancelled; the Worker was stopped; ', ''].map((before) => `${before}the change is not whole: ${path} could not be read or is a repository of its own`)
+  assert.deepEqual(await ends(nest), without('nested'))
   assert.equal(existsSync(marker), false, 'no program ran')
-  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+  assert.deepEqual(await ends((worktree) => git(worktree, 'init', '-q', 'empty')), without('empty/'))
+  assert.deepEqual(await ends((worktree) => writeFileSync(join(worktree, 'shut.txt'), '', { mode: 0 })), without('shut.txt'))
+  assert.deepEqual(await ends((worktree) => mkdirSync(join(worktree, 'shut'), { mode: 0 })), without('shut/'))
+
+  // With nothing else changed the base is no answer: it would say that the Attempt left nothing.
+  const alone = await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w.implement.4' }), turn: async ({ worktree }) => (nest(worktree), { failure: 'out of quota', unavailable: 'quota' }) })
+  assert.deepEqual([alone.status, alone.change, alone.unavailable, alone.reason], ['failed', undefined, 'quota', `out of quota; ${without('nested')[0]}`])
 })
 
 test('the time limit fails the Attempt with a reason that says it timed out, and kills the CLI', BOUND, async (t) => {
