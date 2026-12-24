@@ -1,26 +1,32 @@
 #!/usr/bin/env node
 /**
  * The MCP server on stdio. It reaches the Host through the socket in `SYSTEM_HOME` (default `~/.system`). With
- * `--read-only` it serves only what changes nothing. An argument it does not know ends it with exit status 2, so a
- * mistyped flag never serves every tool.
+ * `--read-only` it serves only what changes nothing, and with `--submit <machine>` that, `work.submit` and the two
+ * operations of the work list, each asked for under that machine's name. An argument it does not know ends it with exit
+ * status 2, so a mistyped flag never serves every tool.
  */
 import { parseArgs } from 'node:util'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
+import { machineName } from '@system/api'
 import { request, socketPath, hostHome } from '@system/api/socket'
-import { createServer } from '../src/index.ts'
+import { createServer, type Mode } from '../src/index.ts'
 
-function readOnlyFlag(): boolean {
+function options(): { mode?: Mode; machine?: string } {
   try {
-    const { values, tokens } = parseArgs({ options: { 'read-only': { type: 'boolean' } }, tokens: true })
+    const { values, tokens } = parseArgs({ options: { 'read-only': { type: 'boolean' }, submit: { type: 'string' } }, tokens: true })
     if (tokens.some(({ kind }) => kind === 'option-terminator')) throw new Error("Unknown argument '--'")
-    return values['read-only'] ?? false
+    const { 'read-only': readOnly, submit } = values
+    if (submit === undefined) return readOnly ? { mode: 'read-only' } : {}
+    if (readOnly) throw new Error('--read-only and --submit exclude each other')
+    if (!machineName.safeParse(submit).success) throw new Error('the name of a machine is lower-case letters and digits with single hyphens between them, at most 40 characters')
+    return { mode: 'submit', machine: submit }
   } catch (error) {
-    process.stderr.write(`mcp: ${(error as Error).message}\nusage: system mcp [--read-only]\n`)
+    process.stderr.write(`mcp: ${(error as Error).message}\nusage: system mcp [--read-only | --submit <machine>]\n`)
     process.exit(2)
   }
 }
 
-const readOnly = readOnlyFlag()
-serveStdio(() => createServer((name, params) => request(socketPath(hostHome()), name, params), { readOnly }), {
+const { mode, machine } = options()
+serveStdio(() => createServer((name, params) => request(socketPath(hostHome()), name, params, undefined, machine), mode), {
   onerror: (error) => void process.stderr.write(`mcp: ${error.message}\n`),
 })

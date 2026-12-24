@@ -76,9 +76,15 @@ To restore one:
 4. **Before the first start**, know that a Host continues the unfinished Works of
    its store, and that the store does not know what happened after the backup was
    taken. A branch or pull request made since then exists outside: reconcile it
-   before anything is repeated. To read the records first with no Worker able to
-   run, follow [Open a copy of the store](#open-a-copy-of-the-store) on a second
-   copy.
+   before anything is repeated. A continued development Work whose own branch was
+   made since then ends as `failed` before a Worker starts, or at integration when
+   the branch appears later; the branch is not moved. Its reason names the branch
+   and the commit it is at. Read the result there, with its pull request if one was
+   opened, and use it; or send the Task again with another `--key`, because the same
+   key finds the failed Work. A Task sent again under the key of a Work the backup
+   does not hold gets that Work's ID, so its branch may be there too, and it ends
+   the same way. To read the records first with no Worker able to run, follow
+   [Open a copy of the store](#open-a-copy-of-the-store) on a second copy.
 5. **Start and look.** `systemctl --user start system-host`, then
    `system host status` is `ready` and `system work list` names the Works. Start
    the timer again.
@@ -146,13 +152,12 @@ As of 2026-12-23:
 
 - **Tried**, on a second Linux machine with stand-in Workers: a Host killed while
   busy and started again, a backup and its restore there, with ended Works and
-  Artifacts unchanged. Development Works running in the backup failed at
-  integration, their branch having been made after it: hence step 4.
+  Artifacts unchanged. Development Works running in the backup failed,
+  their branch having been made after it: hence step 4.
 - **Not tried:** moving a store in real use between machines, signing in again on
   the new machine, and the Host starting by itself after a reboot.
-- **Not tried: a Mac.** The Host does not run on macOS yet: its lock refuses, and
-  bubblewrap, `/proc`, `systemd-analyze` and the unit need Linux. Native support
-  is planned, and nothing of it has been tried.
+- **Not tried: moving to a Mac.** A Host on macOS is not supported yet;
+  [what has been tried there](add-a-machine.md#what-has-been-tried).
 
 ## Release or rollback
 

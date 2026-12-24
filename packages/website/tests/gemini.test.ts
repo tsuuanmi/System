@@ -13,7 +13,7 @@ import { apply, geminiWorkers, type GeminiConfig } from '../src/providers/gemini
 
 const accounts = [{ ref: 'gemini-website/1', cookiesRef: 'GEMINI_WEBSITE_COOKIES_1' }]
 const credentials = { async resolve() { return undefined } }
-const COOKIE = '__Secure-1PSID=test-login-value-0123456789; __Secure-3PSID=test-3p-value-0123456789; __Secure-1PSIDTS=test-ts-value-0123456789; __Secure-1PSIDCC=test-cc-value-0123456789; SAPISID=test-signing-value-0123456789; __Secure-1PAPISID=test-1pa-value-0123456789; __Secure-3PAPISID=test-3pa-value-0123456789'
+const COOKIE = '__Secure-1PSID=test-login-value-0123456789; __Secure-3PSID=test-3p-value-0123456789; __Secure-1PSIDTS=test-ts-value-0123456789; __Secure-1PSIDCC=test-cc-value-0123456789; SAPISID=test-signing-value-0123456789; __Secure-1PAPISID=test-1pa-value-0123456789; __Secure-3PAPISID=test-3pa-value-0123456789; quoted="test-quoted-value-0123456789"'
 const SIGNATURE = '2//testWebsiteSignature01234567890+M='
 const PREFIX = '/_/BardChatUi'
 const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
@@ -380,7 +380,7 @@ test('cookies never enter returned text, reason, summary, log or prompt even whe
     const { worker, sent } = await setup(t, res => {
       if (kind === 'failure') res.writeHead(500).end(`server echoed ${COOKIE}`)
       else {
-        const event = frame(kind === 'cut' ? 'RUNNING' : 'COMPLETED', `Echo: ${COOKIE}; test-signing-value-0123456789`)
+        const event = frame(kind === 'cut' ? 'RUNNING' : 'COMPLETED', `Echo: ${COOKIE}; test-signing-value-0123456789 test-quoted-value-0123456789`)
         event.data.generate.turn.currentTurnIdentifiers.conversationId = `c_echo_${COOKIE}`
         // The website's frames carry a credential-like `resumeToken`.
         Object.assign(event.data.generate.turn, { resumeToken: RESUME })
@@ -393,7 +393,7 @@ test('cookies never enter returned text, reason, summary, log or prompt even whe
     if (kind === 'thrown') assert.equal(result.unavailable, 'overloaded', 'a connection that failed is the service\'s')
     assert.equal(sent.length, 1)
     assert.equal(result.status, kind === 'success' ? 'succeeded' : 'failed')
-    for (const secret of [COOKIE, ...COOKIE.split('; ').map(pair => pair.slice(pair.indexOf('=') + 1))]) {
+    for (const secret of [COOKIE, 'test-quoted-value-0123456789', ...COOKIE.split('; ').map(pair => pair.slice(pair.indexOf('=') + 1))]) {
       for (const field of ['text', 'reason', 'summary', 'log', 'prompt', 'model'] as const) assert.ok(!result[field]?.includes(secret), `${field} contains a cookie value`)
       assert.ok(!JSON.stringify(result).includes(RESUME), 'no recorded field keeps the stream\'s resumeToken')
       assert.ok(!sent[0]!.body.variables.input.request.query.text.includes(secret), 'a credential must not enter the model prompt')

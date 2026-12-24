@@ -66,7 +66,8 @@ export interface Artifacts {
   putText(input: PutText): Promise<ArtifactRecord>
   get(id: string): ArtifactRecord | undefined
   /**
-   * Read part of an Artifact as text, from byte `offset`, at most `maxBytes` long. A part never ends inside a character.
+   * Read part of an Artifact as text, from byte `offset`, at most `maxBytes` long. A part never ends inside a character,
+   * and one that would be empty for that holds the one character at `offset`, so that reading always moves on.
    * `undefined` when the store holds no such Artifact.
    */
   readText(id: string, range?: { offset?: number; maxBytes?: number }): Promise<TextPart | undefined>
@@ -78,13 +79,15 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** How many bytes the character has that starts with `byte`. */
+const characterBytes = (byte: number): number => (byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1)
+
 /** How many bytes at the end of `data` belong to a character that is cut off there. */
 function cutCharacter(data: Buffer): number {
   for (let back = 1; back <= Math.min(4, data.length); back++) {
     const byte = data[data.length - back]!
     if ((byte & 0xc0) === 0x80) continue
-    const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1
-    return length > back ? back : 0
+    return characterBytes(byte) > back ? back : 0
   }
   return 0
 }
@@ -126,13 +129,15 @@ export async function apply(ctx: Context): Promise<void> {
       if (!stored) return undefined
       const offset = Math.min(range.offset ?? 0, stored.bytes)
       const end = Math.min(offset + (range.maxBytes ?? stored.bytes), stored.bytes)
+      // Room for one whole character, however few bytes were asked for.
+      const readTo = Math.max(end, offset + 4)
       const chunks: Buffer[] = []
       let position = 0
       try {
         // The attachment store verifies the whole object against its address, so it is read to the end.
         for await (const chunk of attachments.readFileStream(ref(stored))) {
           const from = Math.max(offset - position, 0)
-          const to = Math.min(end - position, chunk.length)
+          const to = Math.min(readTo - position, chunk.length)
           if (from < to) chunks.push(Buffer.from(chunk.subarray(from, to)))
           position += chunk.length
         }
@@ -140,9 +145,11 @@ export async function apply(ctx: Context): Promise<void> {
         if (isAttachmentError(error) && error.code === 'ATTACHMENT_NOT_FOUND') throw new Error(`the bytes of Artifact ${id} are missing from the attachment store`)
         throw error
       }
-      let data = Buffer.concat(chunks)
+      const read = Buffer.concat(chunks)
+      let data = read.subarray(0, end - offset)
       // A part that stops before the end of the Artifact gives up the character it would have cut in two.
       if (end < stored.bytes) data = data.subarray(0, data.length - cutCharacter(data))
+      if (data.length === 0 && read.length > 0) data = read.subarray(0, characterBytes(read[0]!))
       const next = offset + data.length
       const more = next < stored.bytes
       return { id, kind: stored.kind, bytes: stored.bytes, offset, text: data.toString('utf8'), more, ...(more ? { next } : {}) }

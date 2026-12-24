@@ -30,6 +30,8 @@ function handlers(seen: unknown[]): Handlers {
     'work.wait': ({ work }) => ({ id: work, status: 'running' }),
     'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
+    'research.list': () => ({ results: [] }),
+    'research.show': () => { throw new ApiError('refused', 'not asked here') },
     'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
     'worker.list': () => ({ workers: [] }),
     'account.list': () => ({ accounts: [] }),
@@ -81,10 +83,14 @@ test('flags reach the Host with the types its parameters have, a value of - come
   assert.equal(fromFile.status, 0, fromFile.stderr)
   const read = await system(home, ['artifact.read', '--artifact', 'x', '--offset', '10', '--maxBytes', '20'])
   assert.equal(read.status, 0, read.stderr)
+  const piped = await system(home, ['artifact.read', '--artifact', '-'], 'x\n\n')
+  assert.equal(piped.status, 0, piped.stderr)
   assert.deepEqual(seen, [
     { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
     { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
     { artifact: 'x', offset: 10, maxBytes: 20 },
+    // Only the final newline goes.
+    { artifact: 'x\n', offset: 0, maxBytes: 65536 },
   ])
 })
 

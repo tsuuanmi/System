@@ -4,9 +4,10 @@
  */
 const SHORTEST_SECRET = 20
 
-/** A website Account's secrets: the whole Cookie header, each cookie value of 20 characters or more and any other value given, longest first. */
+/** A website Account's secrets: the whole Cookie header, each cookie value of 20 characters or more, one in double quotes also without them, and any other value given, longest first. */
 export function cookieSecrets(cookie: string, ...others: string[]): string[] {
-  const values = cookie.split(';').map(pair => pair.slice(pair.indexOf('=') + 1).trim()).filter(value => value.length >= SHORTEST_SECRET)
+  const values = cookie.split(';').map(pair => pair.slice(pair.indexOf('=') + 1).trim())
+    .flatMap(value => [value, value.replace(/^"(.*)"$/, '$1')]).filter(value => value.length >= SHORTEST_SECRET)
   const all = [cookie, ...values, ...others.filter(Boolean)]
   return [...new Set(all)].sort((a, b) => b.length - a.length)
 }

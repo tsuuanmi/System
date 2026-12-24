@@ -17,10 +17,11 @@ import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, everyWork, operations, workView, type Input, type WorkView } from '@system/api'
 import { canonicalJson } from '@system/artifacts'
-import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
+import { addWorktree, captureTree, git, removeWorktree, resolve, snapshot, type GitTree } from '@system/git'
 import { citationWorkers } from '../../verification/src/index.ts'
 import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundComment } from '../src/publish.ts'
-import { fold } from '../src/record.ts'
+import { fold, type WorkEvent, type WorkRecord } from '../src/record.ts'
+import { workIdOf } from '../src/index.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
 import { readState, updateState, writeState } from './fixtures/ghstate.ts'
 import { status } from '../../host/src/status.ts'
@@ -127,6 +128,21 @@ after(async () => {
 /** Has the controller look again without waiting for a timer: a Worker that offers nothing asked for comes and goes. */
 const wakeLane = () => registerWorker('passing/1', ['other'])()
 
+/** The ledger's disk fails: the first writes of an event of each type, as many as named. */
+function failWrites(t: TestContext, failures: Partial<Record<WorkEvent['type'], number>>): void {
+  const ledger = ctx.storageDomain.get('system_work')!.table('work') as any
+  const update = ledger.update.bind(ledger)
+  t.mock.method(ledger, 'update', async (id: string, next: (record: { events: WorkEvent[] }) => { events: WorkEvent[] }) => {
+    const { type } = next({ events: [] }).events.at(-1)!
+    if (failures[type]) {
+      failures[type]--
+      throw new Error('disk I/O error')
+    }
+    return update(id, next)
+  })
+}
+const eventsOf = (id: string) => (ctx.storageDomain.get('system_work')!.table('work').get(id) as WorkRecord).events.map(event => event.type)
+
 const taskObject = (goal: string) => ({ title: 'Test Task', goal, acceptance: [{ id: 'add-file', requirement: 'Add the file.' }] })
 const report = { status: 'done' as const, reason: 'done', criteria: [{ id: 'add-file', status: 'met' as const, evidence: 'added.txt:1' }] }
 let serial = 0
@@ -169,7 +185,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 6 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 7 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -189,7 +205,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.deepEqual(seen.worker.map(({ work: id, attempt, step, instructions, base: from, check }) => ({ id, attempt, step, instructions, from, check })), [
     { id: view.id, attempt: `${view.id}.implement.1`, step: 'implement', instructions: 'title:\nTest Task\n\ngoal:\nAdd added.txt with a test.\n\nconstraints:\n- First constraint.\n- Second constraint.\n\nacceptance:\n- add-file: Add the file.\n', from: receipt.base, check: CHECK },
   ])
-  assert.match(seen.worker[0]!.stepInstructions ?? '', /^Write the test first/, 'what the Workflow says of the step reaches the Worker with the Task')
+  assert.match(seen.worker[0]!.stepInstructions ?? '', /^Before you change anything, read the skills of the repository whose description fits your Task.*, and follow them\. Where a skill says otherwise, everything else you were told wins\b.*\nWrite the test first/, 'what the Workflow says of the step reaches the Worker with the Task: its skills before its test')
   assert.deepEqual(seen.check.map(({ work: id, attempt, subject, check }) => ({ id, attempt, subject, check })), [{ id: view.id, attempt: `${view.id}.check.1`, subject: candidate, check: CHECK }])
 
   assert.deepEqual(JSON.parse((await read(view.task))!), { ...taskObject('Add added.txt with a test.'), constraints: ['First constraint.', 'Second constraint.'] })
@@ -289,6 +305,7 @@ test('the same request finds its Work instead of admitting another, and one key 
   const later = await submit({ task: taskObject('Sent twice.') })
   assert.deepEqual(later, { ...first, status: 'succeeded', duplicate: true }, 'a finished Work is still found by its request')
   assert.equal(seen.worker.length, 1, 'the Worker ran once')
+  assert.equal('submittedFrom' in work.facts().works.find(({ view }) => view.id === first.work)!.events[0]!, false, 'an earlier release, which refuses a field it does not know, reads the record')
 
   const [one, two] = await Promise.all([submit({ task: taskObject('Raced.'), key: 'race' }), submit({ task: taskObject('Raced.'), key: 'race' })])
   assert.equal(one.work, two.work)
@@ -393,6 +410,106 @@ test('a Check that could not be run, or that ran on another commit, gives no Ver
   assert.equal(elsewhere.check, undefined)
   assert.match(elsewhere.reason ?? '', /the Check ran on [0-9a-f]{40}, not on the candidate/)
   assert.equal(await branch(elsewhere.id), undefined)
+})
+
+test('a Work whose own branch is already there fails with the branch and its commit, before any Attempt or at the integrate move, unless the branch is at its Candidate', async () => {
+  const at = (await head())!
+  const reason = (name: string) => `the branch ${name} already exists at ${at}, and the record of this Host does not say how it was made, as after a backup is restored: read the result on that branch, or send the Task again under another key`
+
+  const early = workIdOf('branch-there/early')
+  await git(repo, ['branch', `system/${early}`, at])
+  const before = await finished((await submit({ key: 'branch-there/early' })).work)
+  assert.deepEqual([before.id, before.status, before.reason], [early, 'failed', reason(`system/${early}`)])
+  assert.deepEqual([before.steps[0]!.attempts, seen.worker.length], [[], 0], 'no Worker was started')
+  assert.equal(await branch(early), at, 'the branch is not moved')
+
+  const name = `fix/there-w${workIdOf('branch-there/late').slice(2, 10)}`
+  behave.check = async (request) => {
+    await git(repo, ['branch', name, at])
+    return passing(request)
+  }
+  const late = await finished((await submit({ key: 'branch-there/late', task: { ...taskObject('Its branch appears during the Check.'), branch: 'fix/there' } })).work)
+  assert.deepEqual([late.status, late.check?.verdict, late.reason], ['failed', 'pass', reason(name)])
+  assert.deepEqual(late.integration, { state: 'pending' }, 'the Work claims no branch it did not make')
+  assert.equal(await resolve(repo, `refs/heads/${name}`), at, 'the branch is not moved')
+
+  // What a Host leaves that died between making the branch and recording it.
+  behave.check = async (request) => {
+    await git(repo, ['branch', `system/${request.work}`, request.subject.commit])
+    return passing(request)
+  }
+  const made = await finished((await submit()).work)
+  assert.equal(made.status, 'succeeded', made.reason)
+  assert.deepEqual(made.integration, { state: 'done', branch: `system/${made.id}` })
+})
+
+test('a ledger write that fails for a moment costs a retry: no outcome is lost, no Work ends for it, and stderr says it once', { timeout: 300_000 }, async t => {
+  const written: string[] = []
+  const write = process.stderr.write.bind(process.stderr)
+  t.mock.method(process.stderr, 'write', ((chunk: string) => (written.push(String(chunk)), write(chunk))) as typeof process.stderr.write)
+  failWrites(t, { dispatched: 1, observed: 2, verified: 1, integrated: 1, terminal: 1 })
+  const view = await finished((await submit()).work)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.deepEqual(eventsOf(view.id), ['admitted', 'dispatched', 'observed', 'dispatched', 'verified', 'integrated', 'terminal'])
+  assert.equal(view.steps[0]!.attempts[0]!.summary, 'done')
+  assert.equal(await branch(view.id), view.candidate!.commit)
+  assert.deepEqual([seen.worker.length, seen.check.length], [1, 1], 'nothing runs again')
+  assert.deepEqual(written.filter(line => line.includes('disk I/O error')), Array(5).fill(`work: a write to the ledger for Work ${view.id} failed: disk I/O error\n`), 'six failed writes in five places')
+  assert.equal((await finished((await submit()).work)).status, 'succeeded', 'the only slot and Account are free')
+
+  // An error of the move itself still ends the Work, also when that end is written at the second try.
+  t.mock.restoreAll()
+  failWrites(t, { terminal: 1 })
+  behave.check = async request => (await git(repo, ['branch', `system/${request.work}/below`, request.subject.parent!]), passing(request))
+  const blocked = await finished((await submit()).work)
+  assert.equal(blocked.status, 'failed')
+  assert.match(blocked.reason!, /^the Host could not carry out the integrate move: git update-ref .*exists; cannot create/)
+})
+
+test('an outcome that does not fit the ledger ends its Attempt failed and is not written again', { timeout: 300_000 }, async t => {
+  const putText = ctx.artifacts.putText.bind(ctx.artifacts)
+  t.mock.method(ctx.artifacts, 'putText', async (input: Parameters<typeof putText>[0]) => ({ ...await putText(input), ...(input.kind === 'worker-log' ? { id: '' } : {}) }))
+  const view = await finished((await submit()).work)
+  assert.equal(view.status, 'failed')
+  assert.match(view.reason!, /^step implement failed: the outcome of the Attempt could not be recorded: the ledger refuses what does not fit its schema: log: /)
+  assert.deepEqual(eventsOf(view.id), ['admitted', 'dispatched', 'observed', 'terminal'])
+})
+
+test('a stop while the ledger cannot be written leaves the event loop free, and records every outcome once it can', async () => {
+  // In a process of its own, because a stop that starves the timers would also starve those of this test.
+  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+    import { boot } from '@deepseek-ai/dsh-app-boot'
+    const ctx = await boot('work-test', ${JSON.stringify(profile)}, [])
+    const work = ctx.get('work')
+    const ledger = ctx.storageDomain.get('system_work').table('work')
+    const update = ledger.update.bind(ledger)
+    let broken = false, tries = 0
+    ledger.update = async (...args) => {
+      if (!broken) return update(...args)
+      tries++
+      throw new Error('disk I/O error')
+    }
+    const started = Promise.withResolvers()
+    work.registerWorker({ ref: 'fake/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: request => new Promise(settle => {
+      request.signal.addEventListener('abort', () => settle({ status: 'cancelled', reason: 'the Host is stopping' }))
+      started.resolve()
+    }) })
+    work.rowsMounted()
+    const { work: id } = await work.submit({ workflow: 'brainstorm', task: { title: 'Stop', goal: 'Stop.' } })
+    await started.promise
+    broken = true
+    let stopped = false
+    const stop = work.stop().then(() => { stopped = true })
+    await new Promise(done => setTimeout(done, 1500))
+    const during = { stopped, few: tries > 0 && tries < 5 }
+    broken = false
+    await stop
+    console.log(JSON.stringify({ during, attempt: work.show(id).steps[0].attempts[0].status }))
+    await ctx.fiber.dispose()
+  `], { cwd: import.meta.dirname, env: { ...process.env, DSH_HOME: mkdtempSync(join(scratch, 'stop-')) }, encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+  assert.equal(child.signal, null, `the stop starved the timers: ${child.stderr}`)
+  assert.equal(child.status, 0, child.stderr)
+  assert.deepEqual(JSON.parse(child.stdout), { during: { stopped: false, few: true }, attempt: 'cancelled' })
 })
 
 test('Works take their turn one at a time, and each says what it is waiting for', { timeout: 300_000 }, async t => {
@@ -778,7 +895,7 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
   }
 })
 
-test('stopping the Host records cancellation without finishing, and the same Work goes on with another Worker', { timeout: 300_000 }, async (t) => {
+test('stopping the Host records cancellation without finishing, also when its git is killed in a move, and the same Work goes on', { timeout: 300_000 }, async (t) => {
   await ctx.fiber.dispose()
   await start(2)
   const done = await finished((await submit({ task: taskObject('Finished before the restart.') })).work)
@@ -892,6 +1009,31 @@ test('stopping the Host records cancellation without finishing, and the same Wor
   await ctx.fiber.dispose()
   await start()
   await finished(admitted)
+
+  // A service stop signals the git child of a move too. This `git` does what it is asked, then waits to be killed.
+  const bin = join(scratch, 'killed-git')
+  const pid = join(bin, 'pid')
+  const path = process.env.PATH
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  mkdirSync(bin)
+  t.after(() => { process.env.PATH = path })
+  for (const call of ['rev-parse --verify --quiet', 'update-ref']) {
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *'${call} refs/heads/system/'*) '${realGit}' "$@"; echo $$ > '${pid}.new'; mv '${pid}.new' '${pid}'; while [ -d '${bin}' ]; do sleep 0.05; done;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 })
+    process.env.PATH = `${bin}:${path}`
+    const { work: cut } = await submit()
+    await until(() => existsSync(pid))
+    const stopped = work.stop()
+    process.kill(Number(readFileSync(pid, 'utf8')), 'SIGTERM')
+    await stopped
+    const left = work.show(cut)!
+    assert.deepEqual([left.status, left.reason], ['running', undefined], `git ${call} killed by the stop ends no Work`)
+    await ctx.fiber.dispose()
+    process.env.PATH = path
+    rmSync(pid)
+    await start()
+    const carried = await finished(cut)
+    assert.deepEqual([carried.status, carried.integration, carried.steps.map(step => step.attempts.length)], ['succeeded', { state: 'done', branch: `system/${cut}` }, [1, 1]], carried.reason)
+  }
 })
 
 test('the controller refuses wrong criterion IDs and keeps failed changes with unmet criteria before the Check', async () => {
@@ -952,7 +1094,7 @@ test('the controller refuses wrong criterion IDs and keeps failed changes with u
   assert.equal(seen.check.length, 0)
 })
 
-test('an earlier Host keeps its Attempt and resources until its port confirms stopped', { timeout: 300_000 }, async () => {
+test('an earlier Host keeps its Attempt and resources until its port confirms stopped', { timeout: 300_000 }, async t => {
   const baseline = await finished((await submit()).work)
   const stored = ctx.storageDomain.get('system_work')!.table('work')
   const admission = (stored.get(baseline.id)! as import('../src/record.ts').WorkRecord).events[0]
@@ -1012,8 +1154,10 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
     const before = asked
     // One more ask than there are Attempts: an Attempt was asked about again after it had answered nothing.
     await until(() => asked > before + held.length)
+    if (slots === 1) failWrites(t, { 'attempt-lost': 2 })
     mode = 'true'
     const lost = await finished(orphan)
+    assert.equal(eventsOf(orphan).filter(type => type === 'attempt-lost').length, 1, 'a confirmation that is written late is recorded once')
     assert.equal(lost.status, 'succeeded', lost.reason)
     assert.deepEqual(lost.steps[0]!.attempts.map(one => [one.id, one.worker, one.status]), [
       [attempt, 'missing', 'lost'], [`${orphan}.implement.2`, 'fake/1', 'succeeded'],
@@ -1794,6 +1938,28 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   end = await together('roomy/1', 2)
   assert.deepEqual(await end(0, { unavailable: 'quota', quota: reading(100, 30) }), ['over', 30])
   assert.deepEqual(await end(1, { unavailable: 'quota', quota: reading(5) }), ['over', 30], 'a reading without a full window does not end the return that is known')
+  minutes(30)
+  end = await together('roomy/1', 2)
+  const stale = reading(5)
+  minutes(1)
+  assert.deepEqual(await end(0, { unavailable: 'quota', quota: reading(100, 300) }), ['over', 300])
+  assert.deepEqual(await end(1, { status: 'succeeded', quota: stale }), ['over', 300], 'a reading taken before the failure does not end the return the service named')
+  minutes(300)
+  end = await together('roomy/1', 2)
+  assert.deepEqual(await end(0, { unavailable: 'quota', quota: reading(100, 300) }), ['over', 300])
+  minutes(1)
+  assert.deepEqual(await end(1, { status: 'succeeded', quota: reading(5) }), ['headroom'])
+  remove()
+
+  // Where no return is known, an older reading is the best there is.
+  remove = add('older/1', { concurrency: 2 })
+  end = await together('older/1', 2)
+  const high = reading(90, 300)
+  minutes(1)
+  assert.deepEqual(await end(0, { unavailable: 'overloaded' }), ['resting', 10])
+  await end(1, { status: 'succeeded', quota: high })
+  minutes(10)
+  assert.deepEqual(marked('older/1'), ['over', 289])
   remove()
 
   // An Account that can be asked is asked every thirty minutes of a rest after quota, and a reading with room ends the
@@ -2414,6 +2580,60 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(github().prs.length, prs)
     assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false)
   })
+  // The Work starts from a commit that the destination does not hold; the Worker's own change is safe.
+  for (const [from, location] of [['one commit', 'changes'], ['a commit that a later one undoes', 'changes'], ['the message of a commit', 'commit message'], ['a merge', 'changes'], ['a commit with a local replacement', 'changes']] as const) await t.test(`refuses a credential in ${from} before the Worker's change`, async t => {
+    const held = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
+    const clean = await change(held, 'clean.txt')
+    let added = await change(held, 'from.txt', location === 'changes' ? credential : 'safe', location === 'commit message' ? credential : 'safe')
+    if (from === 'a commit that a later one undoes') added = await change(added, 'from.txt', 'safe')
+    let ref = added.commit
+    if (from === 'a merge') {
+      const other = await change(held, 'other.txt')
+      const tree = (await change(clean, 'merged.bin', '\0' + credential)).tree
+      ref = (await git(repo, ['commit-tree', tree, '-p', clean.commit, '-p', other.commit, '-m', 'merge'])).trim()
+    }
+    if (from === 'a commit with a local replacement') {
+      await git(repo, ['replace', ref, clean.commit])
+      t.after(() => git(repo, ['replace', '-d', ref]))
+    }
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    const refused = await publication((await work.submit({ workflow: 'development', repository: repo, ref, task: taskObject(`Start from ${from}.`) })).work)
+    assert.equal(refused.publication!.attempts[0]!.outcome, 'failed')
+    assert.match(refused.publication!.attempts[0]!.reason!, new RegExp(`${location}.*other/login.*replace`))
+    assert.equal(JSON.stringify(refused.publication).includes(credential), false)
+    assert.equal(await resolve(remote, `refs/heads/system/${refused.id}`), undefined)
+  })
+  await t.test('does not read a commit again that the destination holds, also one behind a branch that moved there or only behind a tag', async t => {
+    const dev = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
+    const held = await change(dev, 'old.txt', credential, credential)
+    const tagged = await change(dev, 'tagged.txt', credential, credential)
+    await git(repo, ['push', 'origin', `${tagged.commit}:refs/tags/kept`])
+    // Each parent brings the merge a line that only the other parent lacks.
+    const tree = (await change(await change(dev, 'old.txt', credential), 'tagged.txt', credential)).tree
+    const merged = (await git(repo, ['commit-tree', tree, '-p', tagged.commit, '-p', held.commit, '-m', 'merge'])).trim()
+    await git(repo, ['push', 'origin', `${held.commit}:refs/heads/old`])
+    // Only the destination has the new tip of the branch.
+    const tip = (await git(remote, ['commit-tree', held.tree, '-p', held.commit, '-m', 'moved there'])).trim()
+    await git(remote, ['update-ref', 'refs/heads/old', tip])
+    await git(repo, ['tag', '-a', '-m', credential, 'local-note', held.commit])
+    const settings = ['push.followTags', 'fetch.prune', 'fetch.pruneTags']
+    for (const setting of settings) await git(repo, ['config', setting, 'true'])
+    const before = github().prs
+    t.after(async () => {
+      // The tests after this one count the pull requests.
+      setGithub(s => { s.prs = before })
+      for (const setting of settings) await git(repo, ['config', '--unset', setting])
+      await git(repo, ['tag', '-d', 'local-note'])
+      await git(remote, ['update-ref', '-d', 'refs/heads/old'])
+      await git(remote, ['update-ref', '-d', 'refs/tags/kept'])
+    })
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    const published = await publication((await work.submit({ workflow: 'development', repository: repo, ref: merged, task: taskObject('Start from a held commit.') })).work)
+    assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
+    assert.equal(await resolve(remote, 'refs/tags/local-note', 'tree'), undefined, 'the push sends the commits only')
+    assert.equal(await resolve(repo, 'refs/tags/local-note'), held.commit, 'the fetch removes no tag')
+    await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
+  })
   await t.test('refuses a credential of an Account that was removed', async () => {
     const removed = 'made-up-removed-login-value-1234567890'
     const remove = work.registerWorker({ ref: 'removed/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [removed], run: async () => ({ status: 'failed' }) })
@@ -2421,7 +2641,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`, removed) })
     assert.match((await publication((await submit()).work)).publication!.attempts.at(-1)!.reason!, /changes.*removed\/login.*replace/)
   })
-  await t.test('refuses an unreadable candidate diff without retaining git output', async () => {
+  for (const [unreadable, argument, reason] of [['candidate diff', '-p', /diff.*could not be read/], ['list of what the destination holds', 'ls-remote', /destination holds could not be read/]] as const) await t.test(`refuses an unreadable ${unreadable} without retaining git output`, async () => {
     const executable = join(home, 'bin', 'git')
     const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
     const checks = behave.check
@@ -2431,7 +2651,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
       writeFileSync(executable, `#!${process.execPath}
 import { spawnSync } from 'node:child_process'
 const args = process.argv.slice(2)
-if (args.includes('diff')) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
+if (args.includes(${JSON.stringify(argument)})) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
 const result = spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit' })
 process.exit(result.status ?? 1)
 `, { mode: 0o755 })
@@ -2441,17 +2661,22 @@ process.exit(result.status ?? 1)
       const refused = await publication((await submit()).work)
       for (const view of [refused, await work.publish(refused.id)]) {
         assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
-        assert.match(view.publication!.attempts.at(-1)!.reason!, /diff.*could not be read/)
+        assert.match(view.publication!.attempts.at(-1)!.reason!, reason)
         assert.equal(JSON.stringify(work.show(view.id)).includes(credential), false)
         assert.equal(await resolve(remote, `refs/heads/system/${view.id}`), undefined)
       }
       assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false)
     } finally { rmSync(executable, { force: true }); behave.check = checks }
   })
-  for (const location of ['title', "Worker's statement"]) await t.test(`refuses a credential in the ${location}`, async () => {
+  // A table cell holds a requirement on one line with its pipes escaped: the value is looked for in the requirement itself.
+  const split = 'made-up|login\nvalue-1234567890'
+  // A Worker's long line is broken at a space, here one inside the value.
+  const spaced = 'session=made-up; other=login-value'
+  loginValues = [credential, split, spaced]
+  for (const location of ['title', "Worker's statement", 'Task']) await t.test(`refuses a credential in the ${location}`, async () => {
     const before = github()
-    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: location === "Worker's statement" ? credential : 'safe' } })
-    const refused = await publication((await submit({ task: { ...taskObject(`Refuse ${location}`), title: location === 'title' ? credential : 'Safe title' } })).work)
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: location === "Worker's statement" ? `${'x'.repeat(80)} ${spaced}` : 'safe' } })
+    const refused = await publication((await submit({ task: { ...taskObject(`Refuse ${location}`), title: location === 'title' ? credential : 'Safe title', acceptance: [{ id: 'add-file', requirement: location === 'Task' ? `Add ${split}.` : 'Add the file.' }] } })).work)
     for (const view of [refused, await work.publish(refused.id)]) {
       assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
       assert.match(view.publication!.attempts.at(-1)!.reason!, new RegExp(`${location}.*other/login.*replace`))
@@ -2465,35 +2690,34 @@ process.exit(result.status ?? 1)
   t.after(() => { removeLogin(); removeEmpty() })
   const oldPath = process.env.PATH!.slice(join(home, 'bin').length + 1)
   const attemptRoot = '/tmp/publication-attempt'
-  const statement = `${attemptRoot}/added.txt:1 ${repo}/tracked.txt /private/elsewhere @someone #12 fixes #12 [link](https://example.com/path) <b>hello</b>\n\`\`\`\nfixes #12`
-  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: statement, criteria: [{ ...report.criteria[0]!, evidence: statement }] }, prompt: `PRIVATE MEMORY NEVER PUBLISHED\nYour working directory is ${attemptRoot}.\n`, usage: { inputTokens: 10, outputTokens: 20, durationMs: 120000, costUsd: 0.25 } })
+  const statement = `${attemptRoot}/added.txt:1 ${repo}/tracked.txt /private/elsewhere @someone #12 fixes #12 [link](https://example.com/path) <b>hello</b> | </details>\n\`\`\`\nfixes #12`
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: statement, criteria: [{ ...report.criteria[0]!, evidence: statement }] }, prompt: `PRIVATE MEMORY NEVER PUBLISHED\nYour working directory is ${attemptRoot}.\n`, usage: { inputTokens: 10, outputTokens: 20, durationMs: 1520600, costUsd: 0.25 } })
   const instructions = { ...taskObject('Publish paragraphs.'), context: `First paragraph.\n\nSecond paragraph: /proc/<pid>/environ ${attemptRoot}/file @someone #12`, constraints: ['First constraint.', 'Second constraint.'] }
   const view = await publication((await submit({ task: instructions })).work)
   assert.equal(view.publication!.attempts[0]!.outcome, 'opened', view.publication!.attempts[0]!.reason)
   const body: string = github().prs[0].body
-  const taskPart = body.split("## Worker's report")[0]!
-  assert.ok(body.startsWith(`System Host: Work ${view.id}\n\n## Task\n`))
-  assert.ok(taskPart.includes(`**context**\n\n${instructions.context}`), body)
-  assert.ok(taskPart.includes('**constraints**\n\n- First constraint.\n- Second constraint.'))
-  assert.ok(taskPart.includes(`**goal**\n\n${instructions.goal}`))
-  assert.ok(taskPart.includes('- `add-file`: Add the file.'))
-  assert.ok(!taskPart.includes('**title**'))
-  assert.ok(taskPart.indexOf('**goal**') < taskPart.indexOf('**context**'))
-  const workerPart = body.split("## Worker's report")[1]!.split('## Check')[0]!
-  const mapped = statement.replaceAll(`${attemptRoot}/`, '').replaceAll(`${repo}/`, '').replace('/private/elsewhere', '[path outside repository]')
-  assert.equal(workerPart.split(`\n\`\`\`\`\n${mapped}\n\`\`\`\`\n`).length - 1, 2, 'both the reason and evidence are mapped and fenced')
-  assert.ok(workerPart.includes('`add-file` — met'))
-  assert.match(workerPart, /Worker.*own statement.*not a Verdict/)
-  assert.ok(!workerPart.includes(attemptRoot) && !workerPart.includes(repo))
+  assert.ok(body.startsWith(`System Host: Work ${view.id}\n\n## What changes\n\n**goal**\n\n${instructions.goal}\n\n`), body)
+  assert.deepEqual(outline(body), ['## What changes', '## Acceptance criteria', '## Check', '## Details', ...folded('The other fields of the Task: context, constraints'), ...folded("The Worker's evidence for each criterion"), ...folded('The record of the Work: Workflow, base commit, Attempts, Check')])
+  const [changes, criteriaPart, checkPart, details] = body.split(/^## .*$/m).slice(1) as [string, string, string, string]
+  const mapped = statement.replaceAll(`${attemptRoot}/`, '').replaceAll(`${repo}/`, '').replace('/private/elsewhere', '[path outside repository]').replace(' [link]', '\n[link]')
+  const inert = `\n\n\`\`\`\`\n${mapped}\n\`\`\`\`\n`
+  assert.ok(changes.endsWith(`**Worker's summary**: the Worker's own statement, not a Verdict.${inert}\n`), changes)
+  assert.equal(criteriaPart.trim(), '| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `add-file` | met | Add the file. |')
+  assert.equal(checkPart.trim(), `**${view.check!.name}** — ${view.check!.verdict} on commit \`${view.check!.subject}\` in 0.0 min`)
+  // `<pid>` would be a tag, so this one field is fenced; the other is rendered.
+  assert.ok(details.includes(`**context**\n\n\`\`\`\n${instructions.context}\n\`\`\`\n\n**constraints**\n\n- First constraint.\n- Second constraint.\n\n</details>`), details)
+  assert.ok(details.includes(`The Worker's own statement, not a Verdict.\n\n\`add-file\` — met${inert}`), details)
+  assert.ok(!body.includes('**title**'))
+  assert.ok(!body.replace(instructions.context, '').includes(attemptRoot) && !body.includes(repo))
   assert.ok(!body.includes('PRIVATE MEMORY'))
   for (const value of [
-    `**${view.check!.name}** — ${view.check!.verdict}`, `Commit: \`${view.check!.subject}\``,
+    `Check: ${view.check!.name}, ${view.check!.verdict}`, `Commit: \`${view.check!.subject}\``,
     `Command: \`${view.check!.run}\``, 'Duration: 0.005 s', 'Exit status: 0; timed out: false',
     ...(['stdout', 'stderr'] as const).flatMap(key => view.check![key] ? [view.check![key]!] : []),
     `Work: \`${view.id}\``, `Workflow: development, version ${view.workflow.version}`, 'Tier: standard',
     `Base commit: \`${view.base!.commit}\``,
-    `${view.steps[0]!.id}, ${view.steps[0]!.attempts[0]!.id}: fake/1; input tokens: 10; output tokens: 20; 2 min; $0.25`,
-  ]) assert.ok(body.includes(value), value)
+    `${view.steps[0]!.id}, ${view.steps[0]!.attempts[0]!.id}: fake/1; input tokens: 10; output tokens: 20; 25.3 min; $0.25`,
+  ]) assert.ok(details.includes(value), value)
 
   // A Work whose status is `succeeded` is counted as running while its publication try is in flight: the stand-in `gh` waits for its state lock.
   const lock = `${join(home, 'github.json')}.lock`
@@ -2515,8 +2739,8 @@ process.exit(result.status ?? 1)
 
   // A Task that names a user, outside a code span, is posted with its fields fenced; a failed rendering posts nothing.
   const rendered = () => github().calls.filter((c: any) => c.args[0] === 'api').length
-  const sentence = 'The fields are shown as written, because rendered they would notify a user or a team.'
-  const naming = { ...taskObject('Name a user.'), goal: 'Ask @alice to look, with ```` inside.' }
+  const sentence = 'The fields of the Task are shown as written, because rendered they would notify a user or a team.'
+  const naming = { ...taskObject('Name a user.'), goal: 'Ask @alice to look, with ```` inside.', acceptance: [{ id: 'add-file', requirement: 'Tell @alice: a|b.' }] }
   const noMention = (text: string) => assert.ok(!/user-mention/.test(spawnSync(process.execPath, [resolvePath(import.meta.dirname, 'fixtures/gh.mjs'), 'api', 'markdown', '--input', '-'], { encoding: 'utf8', input: JSON.stringify({ text }), env: process.env }).stdout), text)
   setGithub(s => { s.users = ['alice']; s.mode = 'fail-render' })
   const prs = github().prs.length
@@ -2528,9 +2752,8 @@ process.exit(result.status ?? 1)
   await work.publish(unrendered.id)
   assert.equal(github().prs.length, prs + 1)
   const fencedBody: string = github().prs.at(-1).body
-  const fencedTask = fencedBody.split("## Worker's report")[0]!
-  assert.ok(fencedTask.includes(`## Task\n\n${sentence}\n\n**goal**\n\n\`\`\`\`\`\n${naming.goal}\n\`\`\`\`\`\n`), fencedTask)
-  assert.ok(fencedTask.includes('**acceptance**\n\n```\n- `add-file`: Add the file.\n```'), fencedTask)
+  assert.ok(fencedBody.includes(`\n\n${sentence}\n\n## What changes\n\n**goal**\n\n\`\`\`\`\`\n${naming.goal}\n\`\`\`\`\`\n`), fencedBody)
+  assert.ok(fencedBody.includes('| `add-file` | met | `Tell @alice: a\\|b.` |'), fencedBody)
   noMention(fencedBody)
   const asked = rendered()
   await work.publish(unrendered.id)
@@ -2615,7 +2838,7 @@ process.exit(result.status ?? 1)
   await work.publish(repaired.id)
   const pr = github().prs.find((p: any) => p.number === original.publication!.number)
   assert.equal(pr.comments.length, 1)
-  assert.ok(pr.comments[0].body.includes('**title**\n\nRepair with lost comment.'))
+  assert.ok(pr.comments[0].body.startsWith(`System Host: Work ${repaired.id}\n\n## What changes\n\n**title**\n\nRepair with lost comment.\n\n**goal**\n\n`))
   const restoreWorker = behave.worker
   const removeRepairLogin = work.registerWorker({ ref: 'repair/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [credential], run: async () => ({ status: 'failed' }) })
   for (const location of ['changes', 'title', "Worker's statement"]) await t.test(`refuses a repair credential in ${location}`, async () => {
@@ -2650,7 +2873,7 @@ process.exit(result.status ?? 1)
   await work.publish(naming2.id)
   const comments = github().prs.find((p: any) => p.number === pr.number).comments
   assert.equal(comments.length, 2)
-  assert.ok(comments[1].body.includes('## Task\n\nThe fields are shown as written, because rendered they would notify a user or a team.\n\n**title**\n\n```\nRepair with lost comment.\n```\n\n**goal**\n\n```\nAsk @alice to look.\n```'), comments[1].body)
+  assert.ok(comments[1].body.includes(`\n\n${sentence}\n\n## What changes\n\n**title**\n\n\`\`\`\nRepair with lost comment.\n\`\`\`\n\n**goal**\n\n\`\`\`\nAsk @alice to look.\n\`\`\``), comments[1].body)
   noMention(comments[1].body)
   const askedRepair = rendered()
   await work.publish(naming2.id)
@@ -2680,9 +2903,8 @@ process.exit(result.status ?? 1)
   behave.check = async request => passing(request)
   const quoted = await publication((await submit({ task: { ...taskObject('Never push to main directly.'), title: `Fix ${homedir()}/secret now` } })).work)
   const quotedPr = github().prs.find((p: any) => p.headRefName === `system/${quoted.id}`)
-  const quotedReport = quotedPr.body.split("## Worker's report")[1].split('## Check')[0]
-  assert.ok(quotedReport.includes('I recall: [line of the Memory]') && quotedReport.includes('[line of the Memory] at added.txt:1'), quotedReport)
-  assert.ok(!quotedReport.includes('Never push'))
+  assert.ok(quotedPr.body.includes('I recall: [line of the Memory]') && quotedPr.body.includes('[line of the Memory] at added.txt:1'), quotedPr.body)
+  assert.equal(quotedPr.body.split('Never push').length, 2, 'only the goal says it')
   assert.ok(quotedPr.body.includes('**goal**\n\nNever push to main directly.'), 'a Task field is posted as written')
   assert.equal(quotedPr.title, 'Fix [path outside repository] now')
   const quotedRepair = await publication((await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, goal: 'Never push to main directly.' } })).work)
@@ -2705,6 +2927,7 @@ process.exit(result.status ?? 1)
   await t.test('publishes a candidate that only removes a login value', async () => {
     loginValues = [credential, 'Task']
     const base = await change(view.base!, 'login.txt', `${credential}\n`)
+    await git(repo, ['push', 'origin', `${base.commit}:refs/heads/login`])
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'login.txt', '') })
     behave.check = async request => passing(request)
     const published = await publication((await submit({ ref: base.commit })).work)
@@ -2749,6 +2972,9 @@ test('inertMentions puts a mention in running text in a code span and leaves cod
     ['inline code span after a space', 'run `git log --author @alice` now, @bob', 'run `git log --author @alice` now, `@bob`'],
     ['after a ~~~ block holding a line of three backticks', '~~~\n```\n@alice\n~~~\n@bob', '~~~\n```\n@alice\n~~~\n`@bob`'],
     ['inside a four-backtick block holding a line of three', '````\n```\n@alice\n````\n@bob', '````\n```\n@alice\n````\n`@bob`'],
+    ['after a block with CRLF line ends', '```\r\n@alice\r\n```\r\n@bob', '```\r\n@alice\r\n```\r\n`@bob`'],
+    ['after a fence line that a non-breaking space keeps from closing', '```\n```\u00a0\n```\n@bob', '```\n```\u00a0\n```\n`@bob`'],
+    ['after a fence line that a non-breaking space keeps from opening', '\u00a0```\n@bob', '\u00a0```\n`@bob`'],
   ]
   for (const [name, text, expected] of cases) assert.equal(inertMentions(text), expected, name)
 })
@@ -2759,7 +2985,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   const shape = workflows.review!
   assert.deepEqual(shape.steps.map(({ id, kind, capability, produces, repository }: any) => ({ id, kind, capability, produces, repository })), [{ id: 'review', kind: 'worker', capability: 'review.finding', produces: 'text', repository: 'read' }])
   const asked = (shape.steps[0] as { instructions: string }).instructions
-  for (const part of [/Read the Task, then the change, then the reports/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /Run things for real/, /break the code/, /what it printed/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /published on the pull request/, /path in the repository/, /nothing of the Memory/, /Do not push, comment or open/, /last line[^]*`Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`/, /`credentials`[^]*`permissions`[^]*`check`[^]*`dependency`[^]*`none`/]) assert.match(asked, part)
+  for (const part of [/Read the Task, then the change, then the reports/, /Leave out only what a merge of the base branch brought in without a conflict: a line resolved or edited in the merge is read/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /each rule of the architecture[^.]*change touches and that no test already proves[^.]*`broken`, `kept` or `cannot be judged from what was read`[^.]*document and line[^.]*passage that only describes or proposes is no rule[^.]*passage that requires or forbids is one whatever the status of its document[^.]*change itself rewrites is judged as it stood before[^.]*rewriting is named[^.]*written none/, /read what changed since that head[^.]*answer about the written rules that this newer part touches/, /broken written rule[^]*`important`[^]*no written rule[^]*at most `minor`/, /Run things for real/, /break the code/, /what it printed/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /published on the pull request/, /path in the repository/, /nothing of the Memory/, /Do not push, comment or open/, /last line[^]*`Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`/, /`credentials`[^]*`permissions`[^]*`check`[^]*`dependency`[^]*`none`/]) assert.match(asked, part)
 
   // A pull request the Host recorded, written by fake/1; a human then pushes one more commit to its branch.
   const original = await publication((await submit({ task: { ...taskObject('Make the change under review.'), context: 'Context of the reviewed Work.' } })).work)
@@ -2950,7 +3176,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.deepEqual(written.steps[0]!.attempts.map(attempt => [attempt.worker, attempt.change !== undefined]), [['cut/1', true], ['first/1', false]])
   cutWriter()
   firstWriter()
-  const secondWriter = registerWorker('second/1', both)
+  let secondWriter = registerWorker('second/1', both)
   behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'second.txt'), report: { ...report, criteria: [{ id: 'fix-it', status: 'met', evidence: 'fixed.txt:1' }] } })
   const repairTask = { title: 'Repair it.', goal: 'Repair what the review found.', acceptance: [{ id: 'fix-it', requirement: 'Fix what the review found.' }], repairs: written.id }
   const repaired = await publication((await work.submit({ workflow: 'development', repository: repo, task: repairTask })).work)
@@ -2974,6 +3200,42 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.ok(!order.includes(-1))
   reader()
   cutAgain()
+
+  // A repair goes back to the login that changed the pull request last, before one that runs as little and was used longer ago.
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'fix-it', status: 'met', evidence: 'fixed.txt:1' }] } })
+  const repairAgain = async (title: string, tier?: 'economy') => {
+    const view = await publication((await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, title }, ...(tier ? { tier } : {}) })).work)
+    return [view, seen.worker.findLast(r => r.work === view.id)!.continues] as const
+  }
+  const [back, carried] = await repairAgain('Repair it again.')
+  assert.equal(back.steps[0]!.attempts[0]!.worker, 'second/1')
+  assert.deepEqual(carried, { attempt: repaired.steps[0]!.attempts[0]!.id, commit: repaired.candidate!.commit }, 'it goes on from the last change, not from the first')
+  assert.equal(seen.worker.find(r => r.work === repaired.id)!.continues, undefined, 'another login has nothing to go on from')
+  secondWriter()
+  secondWriter = registerWorker('second/1', [...both, 'tier.economy'])
+  const [cheap, otherModel] = await repairAgain('Repair it at another tier.', 'economy')
+  assert.deepEqual([cheap.steps[0]!.attempts[0]!.worker, otherModel], ['second/1', undefined], 'another tier reads the session anew')
+  const [warm, fresh] = await repairAgain('Repair it after the tier.')
+  assert.deepEqual([warm.steps[0]!.attempts[0]!.worker, fresh], ['second/1', undefined])
+  // Somebody else pushes while the first login repairs, so its change never reaches the pull request.
+  secondWriter()
+  const repairs = behave.worker
+  behave.worker = async (request, ref) => {
+    const human = await change(request.base!, 'human-late.txt')
+    await git(repo, ['push', 'origin', `${human.commit}:system/${written.id}`])
+    return repairs(request, ref)
+  }
+  const [unlanded] = await repairAgain('Repair a branch that moves.')
+  behave.worker = repairs
+  secondWriter = registerWorker('second/1', both)
+  assert.deepEqual([unlanded.steps[0]!.attempts[0]!.worker, unlanded.status, unlanded.publication!.attempts.at(-1)!.outcome], ['first/1', 'succeeded', 'failed'])
+  const [landed, from] = await repairAgain('Repair the moved branch.')
+  assert.deepEqual([landed.steps[0]!.attempts[0]!.worker, from?.commit], ['second/1', warm.candidate!.commit], 'only a change that is on the pull request counts')
+  const hour = Date.now() + 60 * 60_000
+  const clock = t.mock.method(Date, 'now', () => hour)
+  const [late, cold] = await repairAgain('Repair it an hour later.')
+  clock.mock.restore()
+  assert.deepEqual([late.steps[0]!.attempts[0]!.worker, cold], ['second/1', undefined], 'after an hour the session costs more than reading again')
 
   // An Account that is recorded to have left nothing of the change may review it. Any other ending of its Attempt bars it.
   behave.worker = async request => request.attempt.endsWith('.1')
@@ -3244,15 +3506,58 @@ test('a replay is never published, whatever the workspace names, and a review or
   await assert.rejects(work.submit({ workflow: 'review', task: { title: 'Review.', reviews: control.id }, replay: 'x' }), refused(/replay:.*review/))
 })
 
-test('publication renders a summary without criteria as inert text', () => {
+/** The headings and the raw tags of a body that stand outside its fences and code spans, in order. */
+const outline = (body: string): string[] => body.replace(/^(`{3,}).*\n[^]*?\n\1$/gm, '').replace(/(`+)[^`].*?\1/g, '').match(/^## .*|<summary>.*|<\/?(?!summary)[a-z]+>/gm) ?? []
+const folded = (summary: string) => ['<details>', `<summary>${summary}</summary>`, '</details>']
+
+test('a publication leaves an empty part out, names the step of each of several statements, and keeps what would break out of its place inside', async t => {
   const at = '2026-12-20T00:00:00.000Z'
-  const state = fold({ id: 'w-summary', events: [
-    { type: 'admitted', at, key: 'key', request: 'request', workflow: expandPools(workflows.brainstorm!, () => []), task: 'task' },
-    { type: 'dispatched', at, step: 'idea-a', attempt: 'attempt', worker: 'fake/1' },
-    { type: 'observed', at, step: 'idea-a', attempt: 'attempt', status: 'succeeded', summary: '@someone fixes #12 <b>summary</b>' },
-  ] })
-  const body = publicationBody(state, { title: 'A summary', goal: 'Choose a course.' }, [])
-  assert.ok(body.includes('\n```\n@someone fixes #12 <b>summary</b>\n```\n'))
+  const observed = (step: string, extra: object) => [
+    { type: 'dispatched', at, step, attempt: `${step}-1`, worker: 'fake/1' },
+    { type: 'observed', at, step, attempt: `${step}-1`, status: 'succeeded', ...extra },
+  ]
+  const state = (workflow: string, ...events: object[]) => fold({ id: 'w-summary', events: [{ type: 'admitted', at, key: 'key', request: 'request', workflow: expandPools(workflows[workflow]!, () => []), task: 'task' }, ...events] as any })
+  const record = folded('The record of the Work: Workflow, base commit, Attempts, Check').map(line => line.replace(', base commit, Attempts, Check', ', Attempts'))
+
+  await t.test('without criteria and Check, with two steps', () => {
+    const body = publicationBody(state('brainstorm', ...observed('idea-a', { summary: '@someone fixes #12 <b>summary</b>' }), ...observed('idea-b', { summary: 'Another.' })), { title: 'A summary', goal: 'Choose a course.' }, [])
+    assert.deepEqual(outline(body), ['## What changes', '## Details', ...record])
+    assert.ok(body.includes('(idea-a, idea-a-1)\n\n```\n@someone fixes #12 <b>summary</b>\n```\n') && body.includes('(idea-b, idea-b-1)\n\n```\nAnother.\n```\n'), body)
+    assert.ok(!body.includes('undefined'), body)
+  })
+  await t.test('a long line of a statement is broken at spaces, and nothing else in it changes', () => {
+    const word = 'w'.repeat(120)
+    const summary = `${'a'.repeat(49)} ${'b'.repeat(50)} c  d\n\n- ${word} \`\`\` e\n${'f'.repeat(50)} ${'g'.repeat(50)}`
+    const body = publicationBody(state('brainstorm', ...observed('idea-a', { summary })), { title: 'T', goal: 'G' }, [])
+    assert.ok(body.includes(`\n\n\`\`\`\`\n${'a'.repeat(49)} ${'b'.repeat(50)}\nc  d\n\n-\n${word}\n\`\`\` e\n${'f'.repeat(50)}\n${'g'.repeat(50)}\n\`\`\`\`\n`), body)
+  })
+  await t.test('without a goal and a statement', () => {
+    assert.deepEqual(outline(publicationBody(state('brainstorm', ...observed('idea-a', {})), { title: 'Nothing said' }, [])), ['## Details', ...record])
+  })
+  await t.test('a criterion no report names, and a requirement that would leave its cell', () => {
+    const body = publicationBody(state('development'), { title: 'T', goal: 'G', acceptance: [{ id: 'plain', requirement: 'Keep `a|b`\nand **c**.' }, { id: 'raw', requirement: 'Close </details> |\n```\nnow' }] }, [])
+    assert.ok(body.includes('\n| `plain` | not reported | Keep `a\\|b` and **c**. |\n| `raw` | not reported | ```` Close </details> \\| ``` now ```` |\n\n'), body)
+  })
+  for (const [name, text, inside] of [
+    ['a tag', 'Close </details> here.', false],
+    ['a comment', 'Open <!-- here.', false],
+    ['a fence left open', '~~~\n```', false],
+    ['a fence that opens beside a list marker', '- ~~~\n  ```\n  ~~~\n  </details>\n  ```', false],
+    ['a fence too far in to be one', 'a\n    ~~~\n    </details>\n    ~~~', false],
+    ['a fence its list item ends', '- a\n  ```\n</details>\n  ```', false],
+    ['a fence line too far in to end the fence', '```\n    ```\n```\n</details>\n```', false],
+    ['a fence line that a non-breaking space keeps from closing', '```\n```\u00a0', false],
+    ['a fence whose list item ends at a line of a non-breaking space', '- a\n\n  ```\n\u00a0\n  ```', false],
+    ['a code span over two lines', '`a\nb` </details> `c`', false],
+    ['a backtick that opens no code span', '\\` </details> `', false],
+    ['a cell that ends in a code span', 'a | b\n--- | ---\n` | </details> `', false],
+    ['a tag in a code span', 'Keep `</details>` *here*.', true],
+    ['a tag in a whole fence', 'See:\n\n```html\n</details>\n```\n\n*Then* go.', true],
+  ] as const) await t.test(`a Task field with ${name} is ${inside ? 'rendered' : 'fenced'}`, () => {
+    const body = publicationBody(state('development'), { title: 'T', goal: 'G', context: text, constraints: ['*Last.*'] }, [])
+    const fence = text.includes('```') ? '````' : '```'
+    assert.ok(body.includes(`\n\n**context**\n\n${inside ? text : `${fence}\n${text}\n${fence}`}\n\n**constraints**\n\n- *Last.*\n\n</details>\n`), body)
+  })
 })
 
 test('the report asks the git host once for a repository, stores nothing, and gives a pull request it cannot read as unknown', { timeout: 300_000 }, async t => {
@@ -3288,6 +3593,10 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   assert.equal(result.works.total, 3)
   assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.timeToMerge.count], [1, 7, 1])
+  const ledger = ctx.storageDomain.get('system_work')!.table('work')
+  // From the ledger: each Work dispatched its Worker step first and its Check later.
+  const waits = [first, second, repair].map(one => Date.parse((ledger.get(one.id) as import('../src/record.ts').WorkRecord).events.filter(event => event.type === 'dispatched')[0]!.at) - Date.parse(one.admittedAt)).sort((a, b) => a - b)
+  assert.deepEqual(result.projects?.map((one) => [one.direct.works, one.direct.toFirstDispatch, one.providers.map((spent) => spent.inputTokens)]), [[3, { count: 3, medianMs: waits[1], p95Ms: waits[2], longestMs: waits[2] }, [21]]], 'the Host gives the report the time of each first dispatch')
   assert.deepEqual(result.criteria, { declared: 2, met: 2, worksWithoutReport: 0 }, 'the two first Works; the repair is no first Work')
   assert.equal(result.timeToMerge.longestMs, Date.parse('2026-12-05T00:00:00Z') - Date.parse(second.admittedAt))
   // Bounds: a Work is in the period by its admission time.
@@ -3348,7 +3657,6 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   const unread = await work.report(period)
   assert.deepEqual([unread.pullRequests.recorded, unread.pullRequests.merged, unread.acceptedOutcomes.count, unread.pullRequests.unknown.map(one => one.work).sort()], [2, 0, 0, [first.id, second.id].sort()])
   assert.match(unread.pullRequests.unknown[0]!.reason, /gh auth login/)
-  const ledger = ctx.storageDomain.get('system_work')!.table('work')
   const record = ledger.get(first.id)! as import('../src/record.ts').WorkRecord
   const terminal = record.events.findLast(event => event.type === 'terminal')!
   await ledger.put(first.id, { ...record, events: [
@@ -3634,7 +3942,9 @@ test('research asks by default one report for each provider at once, each from a
   seen.worker.length = 0
   const failed = await finished((await work.submit({ workflow: 'research', task: { ...question, title: 'Another question' } })).work)
   assert.equal(failed.status, 'failed', 'one report is fewer than the pool needs')
-  assert.match(failed.reason!, /^step reports-\d\.report failed: .+; the pool reports needs 2 reports and has 1$/)
+  // Which lane has no Worker left decides whether the citations step of the one that wrote its report still ran.
+  const whole = lanes.filter(lane => failed.steps.filter(step => step.id.startsWith(`${lane}.`)).every(step => step.state === 'succeeded')).length
+  assert.match(failed.reason!, new RegExp(`^step reports-\\d\\.report failed: .+; the pool reports needs 2 reports and has ${whole}$`))
   assert.deepEqual(failed.steps.filter(step => step.id.endsWith('.report')).map(step => step.state).sort(), ['failed', 'failed', 'succeeded'], 'the Work ends once the reports still running have ended')
   const left = failed.steps.find(step => step.id.endsWith('.report') && step.reason)!
   assert.match(left.reason!, /no Worker is left for research\.investigate: pages-c\/1 \((?:out of quota|over the 80% ceiling(?: until [^)]+)?)\), pages-a\/1 \(asked by reports-\d\.report\), pages-a\/2 \([^)]+\), pages-b\/1 \(asked by reports-\d\.report\)/)

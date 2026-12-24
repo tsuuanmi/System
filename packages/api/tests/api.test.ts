@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, operationNames, operations, perform, type Handlers, type Result } from '../src/index.ts'
 import { call, request, serve, socketPath } from '../src/socket.ts'
@@ -44,6 +44,8 @@ function handlers(seen: unknown[] = []): Handlers {
     'work.wait': ({ work }) => ({ id: work, status: 'running' }),
     'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
+    'research.list': () => ({ results: [] }),
+    'research.show': () => { throw new ApiError('refused', 'not asked here') },
     'work.report': (params) => {
       seen.push(params)
       return { works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }
@@ -94,6 +96,16 @@ test('a call reaches its handler with the defaults filled in, and the result com
   assert.deepEqual(receipt, { work: 'work:1', status: 'running', base, key: 'derived', duplicate: false })
   assert.deepEqual(seen, [{ repository: '/repo', task: { title: 'Do it', goal: 'do it' }, workflow: 'development' }])
   assert.deepEqual(await call(path, 'work.show', { work: 'work:1' }), view)
+
+  // The name of a machine travels beside the parameters. One that is no text is refused, never taken for none.
+  const asked: unknown[] = []
+  const machines = join(mkdtempSync(join(tmpdir(), 'system-api-')), 'host.sock')
+  const served = await serve(machines, async (name, params, _signal, machine) => void asked.push([name, params, machine]))
+  t.after(async () => { await served.close(); rmSync(dirname(machines), { recursive: true, force: true }) })
+  await request(machines, 'status', { hours: 1 }, undefined, 'laptop')
+  await request(machines, 'status', { hours: 1 })
+  for (const machine of [null, 5, ['laptop']]) assert.deepEqual(await send(machines, JSON.stringify({ id: 1, method: 'status', machine })), { jsonrpc: '2.0', id: 1, error: { code: -32600, message: 'the machine of a request is a text' } })
+  assert.deepEqual(asked, [['status', { hours: 1 }, 'laptop'], ['status', { hours: 1 }, undefined]])
 })
 
 test('prose submission and views carry text Artifacts without repository fields', async (t) => {
@@ -147,6 +159,33 @@ test('parameters that do not fit the contract never reach the handler', async (t
     assert.deepEqual(await send(path, line), { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'a request needs an id and a method' } }, line)
   }
   await call(path, 'host.status', {})
+})
+
+test('a request line over 1 MiB is refused as invalid_params however it is cut, and neither it nor what follows it runs', async (t) => {
+  const seen: unknown[] = []
+  const path = await host(t, handlers(seen))
+  const params = (goal: string) => ({ repository: '/repo', task: { title: 'Long', goal } })
+  const line = (goal: string) => JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'work.submit', params: params(goal) })
+  const MiB = 1024 * 1024
+  const over = (bytes: number) => 'x'.repeat(MiB + bytes - line('').length)
+  // One byte over, the newline comes with the byte that is too many; 40,000 over, in a later chunk.
+  for (const bytes of [1, 40_000]) {
+    await assert.rejects(request(path, 'work.submit', params(over(bytes))), (error: unknown) => code('invalid_params')(error) && /longer than 1 MiB/.test((error as Error).message), `${bytes} over`)
+    for (const cut of [0, 1000, MiB + bytes]) {
+      const sent = `${line(over(bytes))}\n${line('short')}\n`
+      const replies = await new Promise<string>((resolve, reject) => {
+        const socket = connect(path)
+        let text = ''
+        socket.setEncoding('utf8').on('data', (chunk: string) => { text += chunk }).on('error', reject).on('close', () => resolve(text))
+        socket.write(sent.slice(0, cut), () => setImmediate(() => socket.write(sent.slice(cut))))
+      })
+      assert.deepEqual(replies.trim().split('\n').map((reply) => JSON.parse(reply).error?.code), [-32602], `${bytes} over, cut at ${cut}`)
+    }
+  }
+  await call(path, 'host.status', {})
+  assert.deepEqual(seen, [])
+  await request(path, 'work.submit', params(over(0)))
+  assert.equal(seen.length, 1, 'a line of 1 MiB runs')
 })
 
 test('an unexpected error while a request is answered is written to stderr, closes only that connection and leaves the Host serving', async (t) => {
@@ -286,7 +325,7 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
-  assert.deepEqual(operationNames, ['status', 'host.status', 'todo.add', 'todo.change', 'work.submit', 'work.show', 'work.wait', 'work.publish', 'work.list', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
+  assert.deepEqual(operationNames, ['status', 'host.status', 'todo.add', 'todo.change', 'work.submit', 'work.show', 'work.wait', 'work.publish', 'work.list', 'research.list', 'research.show', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)

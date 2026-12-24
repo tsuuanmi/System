@@ -1,0 +1,62 @@
+/**
+ * The `machines` row: the other machines whose sessions may submit Works, by the names the operator gave them. The row
+ * only refuses settings that do not fit. What a machine may do is decided here at each of its calls, from the settings
+ * file as it is then, so a name taken out is refused at the next call, also over a connection that is open.
+ */
+import type { Context } from '@deepseek-ai/cordis'
+import { ApiError, machineName, machineOperations, type Handlers } from '@system/api'
+import type { WorkService } from '@system/work'
+import { z } from 'zod'
+import { readList } from './todo.ts'
+
+export const name = 'machines'
+
+const configSchema = z
+  .object({
+    names: z.array(machineName).default([]),
+    /** The most Works of one machine that may run or wait at once. */
+    works: z.number().int().min(1).default(3),
+  })
+  .strict()
+export type Config = z.output<typeof configSchema>
+
+export function machinesConfig(raw: unknown): Config {
+  const parsed = configSchema.safeParse(raw ?? {})
+  if (!parsed.success) throw new Error(`the config of the machines row is not valid: ${z.prettifyError(parsed.error)}`)
+  return parsed.data
+}
+
+export function apply(_ctx: Context, raw: unknown): void {
+  machinesConfig(raw)
+}
+
+const refused = (why: string) => new ApiError('refused', why)
+
+export interface Answers {
+  handlers: Handlers
+  work: Pick<WorkService, 'submit'>
+  /** The Host home. */
+  home: string
+  /** The config of the row in the settings file as it is now; undefined when the row is disabled. It throws when it cannot be told. */
+  config(): unknown
+}
+
+/** The handlers that answer this one request of a machine, or the refusal of it. */
+export function handlersFor(machine: string, operation: string, { handlers, work, home, config }: Answers): Handlers {
+  let settings: Config
+  try {
+    settings = machinesConfig(config() ?? {})
+  } catch {
+    // The fault is in `host.status`, for a client this Host answers.
+    throw refused('the settings of this Host cannot be read, so it answers no other machine until the operator has mended them')
+  }
+  if (!settings.names.includes(machine)) throw refused(`the settings of this Host do not list the machine ${machine}; only the operator can allow it`)
+  if (!(machineOperations as readonly string[]).includes(operation)) throw refused(`a session on another machine may not ask for ${operation}; it may ask for ${machineOperations.join(', ')}`)
+  const requireItem = (project: string, item: string) => {
+    const list = readList(home, project)
+    if ('unknown' in list) throw refused(`key: the work list of the Project ${project} cannot be read: ${list.unknown}`)
+    if ('none' in list) throw refused(`key: the Project ${project} has no TODO.yml, so no item ${item}; the operator makes it on the Host's machine`)
+    if (!list.items.some(({ id }) => id === item)) throw refused(`key: the TODO.yml of the Project ${project} has no item ${item}; add it with todo.add, then send this request again`)
+  }
+  return { ...handlers, 'work.submit': (params) => work.submit(params, { machine, works: settings.works, requireItem }) }
+}
