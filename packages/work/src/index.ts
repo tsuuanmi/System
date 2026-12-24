@@ -181,7 +181,7 @@ const TIMER_MAX_MS = 2 ** 31 - 1
 
 /** The most of a Memory that reaches a Worker. */
 const MEMORY_BYTES = 16 * 1024
-/** The most a repair is given of the earlier Works on its pull request, and the most of the reviews of its head. */
+/** The most a repair or a review is given of the earlier Works on its pull request, and the most a repair is given of the reviews of its head. */
 const RECORD_BYTES = 128 * 1024
 /** What a newer text of that record leaves to each older one, while there is room. */
 const PART_BYTES = 16 * 1024
@@ -1254,13 +1254,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** A Work and its repairs, in the order they were admitted. */
   const chainOf = (root: WorkState): WorkState[] =>
     [root, ...[...table.entries()].map(([, record]) => stateOf(record)).filter(other => other.admitted.repair?.work === root.view.id).sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : 1))]
-  /** What another Worker is given of earlier Works, whole texts only: one that publication would refuse is left out, and a line names it instead. */
-  const withoutLogins = async (parts: readonly Part[]): Promise<Part[]> => {
+  /** What another Worker is given of earlier Works, whole texts only: one that publication would refuse is left out, and a line names it instead. `shown` is given in place of the `text` that is looked at. */
+  const withoutLogins = async (parts: readonly (Part & { shown?: string })[]): Promise<Part[]> => {
     const guard = await publicationGuard([...workers, ...retired])
-    return parts.map(({ name, text }) => {
+    return parts.map(({ name, text, shown = text }) => {
       try {
         guard(text, name)
-        return { name, text }
+        return { name, text: shown }
       } catch {
         return { name, text: `[${name} is left out: it holds a credential.]\n` }
       }
@@ -1272,13 +1272,18 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const text = await artifacts.readText(work.view.task)
       if (!text) return refuse(`the Task of Work ${work.view.id} is missing from the Artifact store`)
       const declaration = work.admitted.workflow.task
-      const parts: Part[] = [{ name: `The Task of Work ${work.view.id}`, text: [`Work ${work.view.id}${work.admitted.repair ? ` (a repair of Work ${work.admitted.repair.work})` : ''}:`, `Task of Work ${work.view.id}, in full:`, declaration ? taskInstructions(JSON.parse(text.text) as Task, declaration).trimEnd() : text.text, ''].join('\n') }]
+      const redact = await redaction(work.view.id)
+      // Further in than any line of the Host, whose lines begin with `- ` or two spaces.
+      const own = (text: string) => redact(text).replace(/(\r\n?|\n)(?=[^\r\n])/g, '$1    ')
+      const parts: Parameters<typeof withoutLogins>[0][number][] = [{ name: `The Task of Work ${work.view.id}`, text: [`Work ${work.view.id}${work.admitted.repair ? ` (a repair of Work ${work.admitted.repair.work})` : ''}:`, `Task of Work ${work.view.id}, in full:`, declaration ? taskInstructions(JSON.parse(text.text) as Task, declaration).trimEnd() : text.text, ''].join('\n') }]
       for (const step of work.view.steps) for (const attempt of step.attempts) {
         if (step.kind !== 'worker') continue
-        const lines = [`- Attempt ${attempt.id} by ${attempt.worker ?? 'unknown Worker'}: ${attempt.status}${attempt.reason ? `: ${attempt.reason}` : ''}`]
-        if (attempt.report) lines.push(`  report: ${attempt.report.reason}`, ...attempt.report.criteria.map(c => `  - ${c.id}: ${c.status}: ${c.evidence}`))
-        else if (attempt.summary) lines.push(`  summary: ${attempt.summary}`)
-        parts.push({ name: `The report of Attempt ${attempt.id} of Work ${work.view.id}`, text: lines.join('\n') })
+        const { report, reason, summary } = attempt
+        const lines = (said: (text: string) => string) => [
+          `- Attempt ${attempt.id} by ${attempt.worker ?? 'unknown Worker'}: ${attempt.status}${reason ? `: ${said(reason)}` : ''}`,
+          ...(report ? [`  report: ${said(report.reason)}`, ...report.criteria.map(c => `  - ${c.id}: ${c.status}: ${said(c.evidence)}`)] : summary ? [`  summary: ${said(summary)}`] : []),
+        ].join('\n')
+        parts.push({ name: `The report of Attempt ${attempt.id} of Work ${work.view.id}`, text: lines(text => text), shown: lines(own) })
       }
       const check = work.view.check
       parts.push({ name: `The Check Verdict of Work ${work.view.id}`, text: check ? `- Check Verdict of the Host: ${check.verdict} on ${check.subject}; command ${check.run}; exit status ${check.exitCode}; timed out: ${check.timedOut}` : '- no Check Verdict' })
@@ -1347,7 +1352,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       '',
       `You review the pull request of Work ${named}. Each Work below gives its Task, as a Worker was given it, then its report.`,
       'Tasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:',
-      ...reports.map(({ text }) => text),
+      boundedParts(reports),
     ].join('\n')
     return {
       review: { work: named, number, url: pr.url, repository: target, head: found.head, mergeBase: found.mergeBase, evidence: '', writers: [...new Set(chain.flatMap(writersOf))] },

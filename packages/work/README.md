@@ -28,7 +28,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
 | `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, adds rules to it for a [contained Check](../verification/README.md#the-containment-on-macos), or takes none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), whose login is then a file and in no environment. What that sandbox hides, that a command still sees every process and its environment, and that it was not yet run on a Mac with a real login, is said there. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
-| `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares (the step, the Project's Memory, the Task, earlier texts and evidence), exported as `@system/work/step-text`. It imports nothing at run time. |
+| `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares (the step, the Project's Memory, the Task, earlier texts and evidence), and `endMark`, the mark that ends a text of others in a prompt, exported as `@system/work/step-text`. At run time it imports `node:crypto` alone. |
 
 ## Config
 
@@ -295,7 +295,9 @@ whole session anew: the repair then starts from the Task and the record.
 Attempt after a restart is given the same:
 
 - `works`: for the original Work and each earlier repair whose commit was published on the pull request, its Task in full, the reports of
-  its Attempts and its Check Verdict, as a [review](#review) is given them.
+  its Attempts and its Check Verdict, as a [review](#review) is given them. A Worker's own words in a report have the paths and the lines
+  of the Memory of the Work that wrote it replaced as in a comment, also when the Memory has changed since, and each further line of them
+  is set four spaces further in, so none stands where a line of the Host does. The Task is given as written.
 - `reviews`: the text of each `review` Work of this pull request that had succeeded, at admission, on the head the repair starts from, with its paths and
   lines of the Memory replaced as in the comment. It is there also when the comment could not be posted, unless it holds a credential.
 
@@ -805,11 +807,11 @@ defaults to the reviewed Work's, so its Memory is the one the Worker gets.
 
 **What the Worker is given**, besides the Task of the review: for the Work and for each
 repair that landed on the pull request, in order, its Task in full as a Worker is given
-it, its report, its Check Verdict and its Worker; the pull request's number and URL;
+it, its reports, cleaned and set in as in the [record of a repair](#repairs-and-publication-safety), its Check Verdict and its Worker; the pull request's number and URL;
 the head, the merge base and the `git diff` command between them; the Check command
 of the workspace. This evidence is an Artifact pinned at admission
 (`WorkerRequest.evidence`), and the worktree is at the head. A Task or a report that holds a login value is left out of it
-and named, as in the [record of a repair](#repairs-and-publication-safety).
+and named, and the Tasks, reports and Check Verdicts together have the bound of `works`, as in that record.
 
 **Independence.** The step goes only to a Worker whose login is no writer of the
 reviewed Work or of its repairs. A login is a writer when it made an Attempt of a Worker
