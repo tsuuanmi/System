@@ -1472,6 +1472,8 @@ add `schedules: true` beside `allow` and `serve`: it needs `serve`, as `approve`
 goes when the page goes ([why](../../packages/ui/README.md#what-can-still-reach-it)); a proxy of your
 own that serves or served this address asks for the same steps as for `approve`. Whoever the page answers can then edit them. A paused or
 deleted entry is kept in `~/.system/ui/schedules-aside.yml`; a backup does not copy it.
+The same setting lets them [ask a research question](../../packages/ui/README.md#ask-and-rest-questions-on-the-page),
+in a Schedule or with a new one, and rest and wake Questions. What they ask goes to outside websites.
 
 **Turn it off.** With a proxy of your own (below), turn its address off first. Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
 and the address with it. When they were the only ones, delete the file or leave `[]` in it: an

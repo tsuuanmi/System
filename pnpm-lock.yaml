@@ -540,6 +540,9 @@ importers:
       '@system/schedule':
         specifier: workspace:*
         version: link:../schedule
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
