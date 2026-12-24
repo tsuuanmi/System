@@ -195,29 +195,35 @@ export function containRules(policy: Policy): string {
   const place = (path: string): string => {
     try {
       return realpathSync.native(path)
-    } catch {
-      return dirname(path) === path ? path : join(place(dirname(path)), basename(path))
+    } catch (error) {
+      if (dirname(path) === path) return path
+      const directory = place(dirname(path))
+      const missing = (error as NodeJS.ErrnoException).code === 'ENOENT'
+      return missing && lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ? place(resolve(directory, readlinkSync(path))) : join(directory, basename(path))
     }
   }
-  const hidden = policy.hidden.map((path) => place(resolve(path)))
+  const hidden = policy.hidden.map(place)
   const readable = policy.readable.map(opened)
   const writable = policy.writable.map(opened)
   // Who writes a directory can rename what is in it, and no rule names a hidden path under its new name.
   for (const path of hidden) for (const root of writable) {
-    if (path !== root && within(path, root)) throw new ContainmentError(`containment is not available: ${path} cannot be hidden in ${root}, which the Check can write; the Check was not run`)
+    if (![...readable, ...writable].includes(path) && within(path, root)) throw new ContainmentError(`containment is not available: ${path} cannot be hidden in ${root}, which the Check can write; the Check was not run`)
   }
   const sockets = [...readable.filter(isSocket), ...(policy.network ? ['/private/var/run/mDNSResponder'] : [])]
-  // What leads to an opened path, under the name it was given too: a program that resolves a path looks at each part of it.
-  const leading = new Set<string>()
-  const lead = (path: string): void => {
-    if (leading.has(path)) return
-    leading.add(path)
-    if (path === '/') return
-    lead(dirname(path))
-    // The way goes on where a link leads, as often as there is one.
-    if (lstatSync(path).isSymbolicLink()) lead(resolve(real(dirname(path)), readlinkSync(path)))
+  // What leads to an opened path, through every link on the way: a program that resolves a path looks at each part of it.
+  const leading = new Set(['/'])
+  for (const path of [...policy.readable, ...policy.writable]) {
+    const parts = path.split(sep)
+    for (let at = '/'; parts.length;) {
+      const next = join(at, parts.shift()!)
+      leading.add(next)
+      if (lstatSync(next).isSymbolicLink()) {
+        const target = readlinkSync(next)
+        if (isAbsolute(target)) at = '/'
+        parts.unshift(...target.split(sep))
+      } else at = realpathSync.native(next)
+    }
   }
-  for (const path of [...policy.readable, ...policy.writable]) for (const name of [resolve(path), opened(path)]) lead(name)
   const paths = [
     ...hidden.map((path) => ({ path, rule: `(deny ${FILES} ${subpath(path)})` })),
     ...readable.map((path) => ({ path, rule: `(allow file-read* file-map-executable process-exec* ${subpath(path)})` })),
