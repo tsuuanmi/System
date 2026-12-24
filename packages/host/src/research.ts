@@ -11,7 +11,7 @@ type Work = Facts['works'][number]
 type Shown = Result<'research.show'>
 type Texts = Pick<Artifacts, 'readText'>
 
-/** The most characters of a conclusion in the list. */
+/** The most characters of a conclusion, and of a missing point, in the list. */
 const CONCLUSION = 400
 /** How many final texts are read at once. */
 const AT_ONCE = 32
@@ -20,6 +20,11 @@ const isQuotation = (line: string) => line.trimStart().startsWith('>')
 const isHeading = (line: string) => /^#{1,6}\s/.test(line)
 /** The label, the verdict or both can stand in emphasis or backticks. */
 const EVIDENCE = /^[*_`]*Evidence[*_`]*:[*_`]*\s*[*_`]*(partly found|not found|found)(?![a-z])[*_`]*[.,:;]?[*_`]*[\s—–:;,.-]*(.*)$/i
+/** The first version of the Workflow that asks for an outcome and a count in place of the label. */
+const COUNTED = 11
+// In both, one class takes marks and spaces together: a long run of them is then read once.
+const OUTCOME = /^[*_`]*Decision[*_`\s]*:[*_`\s]*(change needed|no change needed|cannot tell)[*_`\s.]*$/i
+const POINTS = /^[*_`]*Evidence[*_`\s]*:[*_`\s]*(\d{1,3}) of (\d{1,3})(?: points)? found(?:[*_`\s;:,.—–-]*missing[*_`\s]*:(.*)|[*_`\s.]*)$/i
 /** What the Host writes in place of a statement or a quotation that no check found, as an item of a list or alone. */
 const LEFT_OUT = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?Left out: a (?:statement|passage|quotation)\b/
 
@@ -95,23 +100,40 @@ function findingsOf(lines: string[]): string[] {
   }).map((finding) => finding.replace(/\s+/g, ' ').trim()).filter(Boolean)
 }
 
-/** What a final text says, field by field. */
-export function readResult(text: string): Pick<Shown, 'conclusion' | 'evidence' | 'missing' | 'findings' | 'citations'> {
+/** The points a line counts; none where it does not name each missing one, or counts more found than asked. */
+function pointsOf(line: string): Shown['points'] {
+  const [, found, asked, rest = ''] = POINTS.exec(line) ?? []
+  if (found === undefined) return undefined
+  // Emphasis that opens before the label can close after the last point, or after `missing:`.
+  const named = rest.split('**').length % 2 === 0 ? rest.replace(/^\s*\*\*|\*\*\s*$/, '') : rest
+  const missing = named.split(';').map((point) => point.trim().replace(/\.$/, '')).filter((point) => point && !/^none$/i.test(point))
+  const points = { found: Number(found), asked: Number(asked), missing }
+  return points.asked > 0 && points.found + missing.length === points.asked ? points : undefined
+}
+
+/** What a final text says, field by field, in the form that this version of the Workflow asks for. */
+export function readResult(text: string, version: number): Pick<Shown, 'outcome' | 'points' | 'conclusion' | 'evidence' | 'missing' | 'findings' | 'citations'> {
   const at = text.lastIndexOf('\n\n---\nCitation check (')
   const body = (at < 0 ? text : text.slice(0, at)).replaceAll('\r\n', '\n')
   const lines = body.split('\n')
-  const evidence = lines.findIndex((line) => EVIDENCE.test(line.trim()))
+  const counted = version >= COUNTED
+  const evidence = lines.findIndex((line) => (counted ? pointsOf(line.trim()) !== undefined : EVIDENCE.test(line.trim())))
+  const points = counted && evidence >= 0 ? pointsOf(lines[evidence]!.trim()) : undefined
   // A title may stand first.
-  const start = lines.findIndex((line) => line.trim() && !isHeading(line))
+  const first = lines.findIndex((line) => line.trim() && !isHeading(line))
+  const outcome = counted && first >= 0 ? OUTCOME.exec(lines[first]!.trim())?.[1] : undefined
+  const start = outcome === undefined ? first : lines.findIndex((line, i) => i > first && line.trim() && !isHeading(line))
   const end = lines.findIndex((line, i) => i > start && start >= 0 && (i === evidence || isHeading(line)))
   const conclusion = start < 0 || start === evidence ? '' : joined(lines.slice(start, end < 0 ? undefined : end))
-  const [, found, missing] = evidence < 0 ? [] : EVIDENCE.exec(lines[evidence]!.trim())!
+  const [, found, missing] = counted || evidence < 0 ? [] : EVIDENCE.exec(lines[evidence]!.trim())!
   const heading = lines.findLastIndex((line) => /^#{1,6}\s+(?:\d+[.)]\s+)?[*_]*Findings\b/i.test(line))
   const after = heading < 0 ? [] : lines.slice(heading + 1)
   const depth = (line: string) => /^#*/.exec(line)![0].length
   const next = after.findIndex((line) => isHeading(line) && depth(line) <= depth(lines[heading]!))
   const findings = heading < 0 ? [] : findingsOf(next < 0 ? after : after.slice(0, next))
   return {
+    ...(outcome === undefined ? {} : { outcome: outcome.toLowerCase() as NonNullable<Shown['outcome']> }),
+    ...(points === undefined ? {} : { points }),
     ...(conclusion ? { conclusion } : {}),
     ...(found === undefined ? {} : { evidence: found.toLowerCase() as NonNullable<Shown['evidence']> }),
     ...(missing ? { missing } : {}),
@@ -142,6 +164,11 @@ function recorded(work: Work) {
   }
 }
 
+const cut = (text: string) => {
+  const characters = [...text]
+  return characters.length > CONCLUSION ? `${characters.slice(0, CONCLUSION - 1).join('')}…` : text
+}
+
 const isResearch = ({ view }: Work) => view.workflow.id === 'research'
 
 export async function listResearch(works: readonly Work[], artifacts: Texts, { project, topic, status, since, until, text, after, limit }: Params<'research.list'>): Promise<Result<'research.list'>> {
@@ -166,11 +193,11 @@ export async function listResearch(works: readonly Work[], artifacts: Texts, { p
     fits.push(...read.filter(({ title, result }) => words === undefined || `${title ?? ''}\n${result ?? ''}`.toLowerCase().includes(words)))
   }
   const results = fits.slice(0, limit).map(({ work, title, result }) => {
-    const { conclusion, evidence, findings, citations } = readResult(result ?? '')
-    const characters = [...(conclusion ?? '')]
+    const { outcome, points, conclusion, evidence, findings, citations } = readResult(result ?? '', work.view.workflow.version)
     return {
       ...recorded(work), ...(title === undefined ? {} : { title }),
-      ...(conclusion === undefined ? {} : { conclusion: characters.length > CONCLUSION ? `${characters.slice(0, CONCLUSION - 1).join('')}…` : conclusion }),
+      ...(outcome === undefined ? {} : { outcome }), ...(points === undefined ? {} : { points: { ...points, missing: points.missing.map(cut) } }),
+      ...(conclusion === undefined ? {} : { conclusion: cut(conclusion) }),
       ...(evidence === undefined ? {} : { evidence }),
       findings: findings.length, citations: { found: citations.filter(({ state }) => state === 'found').length, total: citations.length },
     }
@@ -190,7 +217,7 @@ export async function showResearch(works: readonly Work[], artifacts: Texts, id:
   return {
     ...recorded(work), ...(title === undefined ? {} : { title }),
     question: { ...field('goal'), ...field('decides'), ...field('evidence') },
-    ...readResult(result === undefined ? '' : (await artifacts.readText(result))?.text ?? ''),
+    ...readResult(result === undefined ? '' : (await artifacts.readText(result))?.text ?? '', work.view.workflow.version),
     task, ...(result === undefined ? {} : { result }),
   }
 }

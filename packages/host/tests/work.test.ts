@@ -606,6 +606,9 @@ test('a scratch Host adds the installed home to what its Workers may not read, f
   assert.deepEqual(await given({ allowLocalSockets: true }), [hidden, denyRead], 'the sandbox is off')
 })
 
+/** The first line and the count that both kinds of research ask for. */
+const asksForm = /first line, with an empty line after it[^]*`Decision: change needed`,\s`Decision: no change needed` or `Decision: cannot tell`[^]*`decides`[^]*equally good[^]*`Evidence: <n> of <m> found`[^]*`evidence`[^]*`; missing: `[^]*names each[^]*`;` between two[^]*Findings/
+
 test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 300_000 }, async (t) => {
   const { home, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis', 'findings.sort'] }])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
@@ -733,7 +736,7 @@ test('brainstorm and research Works store their final texts and supply the earli
     for (const text of [prompt, lane]) {
       assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))
     }
-    assert.match(prompt, /Open it with[^]*`decides`[^]*Evidence:[^]*found[^]*partly found[^]*not found[^]*Findings/)
+    assert.match(prompt, asksForm)
     const shown = JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout)
     assert.deepEqual([shown.title, shown.question.decides, shown.answeredBy, shown.result], [asked.title, asked.decides, [first, second], done.result])
     const { results } = JSON.parse(system(home, 'research', 'list', '--text', 'left out').stdout)
@@ -767,6 +770,7 @@ test('investigate reads the pinned repository and Project Memory, returns text a
   const seen = JSON.parse(readFileSync(out, 'utf8'))
   assert.equal(seen.git, true)
   assert.match(seen.prompt, /The Project Memory for this question/)
+  assert.match(seen.prompt, asksForm)
   assert.ok(seen.prompt.includes(`git checkout of commit ${pinned}`))
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)

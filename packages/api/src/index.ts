@@ -289,7 +289,11 @@ const researchFields = {
   /** The Workers whose reports the result was written from. */
   answeredBy: z.array(z.string()),
   conclusion: z.string().optional(),
-  /** Whether the reports found the evidence the Task asked for, as the synthesis states it. */
+  /** Whether what the Task's `decides` names has to change, as the first line of the synthesis states it. */
+  outcome: z.enum(['change needed', 'no change needed', 'cannot tell']).optional(),
+  /** How many of the points of the Task's `evidence` were found, and the name of each other one. */
+  points: z.object({ found: count, asked: count, missing: z.array(z.string()) }).strict().optional(),
+  /** Of a result of the Workflow up to version 10, in place of `outcome` and `points`: whether the evidence was found. */
   evidence: z.enum(['found', 'partly found', 'not found']).optional(),
   reason: z.string().optional(),
 }
@@ -471,7 +475,7 @@ export const operations = {
       .strict(),
   }),
   'research.list': operation({
-    summary: 'List the results of research Works, newest first, by Project, topic, time, status or words, each with its conclusion, whether the evidence was found, and how many findings and checked quotations it has. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
+    summary: 'List the results of research Works, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many findings and checked quotations it has. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
     read: true,
     params: z
       .object({
@@ -487,7 +491,7 @@ export const operations = {
       .strict(),
     result: z
       .object({
-        /** `conclusion` is cut to 400 characters here. */
+        /** `conclusion` and each missing point are cut to 400 characters here. */
         results: z.array(z.object({ ...researchFields, findings: count, citations: z.object({ found: count, total: count }).strict() }).strict()),
         /** Set when there are more results: what to pass as `after`. */
         next: id.optional(),
@@ -495,14 +499,14 @@ export const operations = {
       .strict(),
   }),
   'research.show': operation({
-    summary: 'See one research result field by field: the question and what it decides, the conclusion, the findings, and every quotation with its source and whether the citation check found it there. The findings are proposals of a Worker, not facts.',
+    summary: 'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the findings, and every quotation with its source and whether the citation check found it there. The findings are proposals of a Worker, not facts.',
     read: true,
     params: z.object({ work: id.describe('The Work ID, as research.list gives it.') }).strict(),
     result: z
       .object({
         ...researchFields,
         question: z.object({ goal: z.string().optional(), decides: z.string().optional(), evidence: z.string().optional() }).strict(),
-        /** What the synthesis says beside `evidence`, mostly what is missing. */
+        /** What the synthesis says beside `evidence`, mostly what is missing; absent where `evidence` is. */
         missing: z.string().optional(),
         findings: z.array(z.string()),
         /** One for each passage. `reason` says why a page was `not opened`; `unchecked` is a passage no check speaks of. */
