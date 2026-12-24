@@ -15,12 +15,16 @@ disagrees.
 ## 1. Take over
 
 As `system` says in [First, the project's notes](../../../packages/mcp/skills/system/SKILL.md#first-the-projects-notes).
+The live state wins over the notes.
 When a takeover is complete is in [Reopen and decide](../../../docs/operations/work-and-clients.md#reopen-and-decide).
 
 ## 2. Choose who does it
 
 Which Workflow takes which work is in the instructions of the `system` MCP server and in
 [Look something up](../../../packages/mcp/skills/system/SKILL.md#look-something-up).
+Without the MCP server, for what `system` does not list: a change to an approved repository is
+a `development` Work, whether a running system keeps its written limits `engineering`, research
+results to sort `sort`, the pull request of a Work `review`.
 
 Outside a Work, every kind of work with a fitting Workflow goes to System as a Work,
 a repair too: you write the Task, prove the result and ask the operator for the approvals
@@ -45,7 +49,9 @@ A fix for a defect in System that stops the kind of Work which would carry the f
 may also be made by hand, even if other Works still run, and so may work the operator
 agrees to after [repeated failure](#4-follow-it). Its pull request, if any, says so.
 
-Keep no more changes in flight than are being reviewed.
+One Worker carries a whole Task. Split it only for a
+[stated reason](../../../docs/requirements/philosophy.md#whole-tasks-first), and
+keep no more changes in flight than are being reviewed.
 
 At most 6 pull requests to `dev` are open that wait for a review, a repair or the
 merge. At the cap, finish those first and submit no new Work that opens one; Works
@@ -65,6 +71,8 @@ writes another section of it.
 
 As `system` says in [Write the Task](../../../packages/mcp/skills/system/SKILL.md#write-the-task) and
 [Submit once, then follow the ID](../../../packages/mcp/skills/system/SKILL.md#submit-once-then-follow-the-id).
+Read the Task as the Worker will: it has the Task, the Memory and its checkout, and a website
+Worker has only the first two.
 
 ## 4. Follow it
 
@@ -210,3 +218,5 @@ when it is given, and read there what a refusal holds.
 Write the notes and record each answer as `system` says, and tell the operator what
 [a handover](../../../docs/operations/work-and-clients.md#reopen-and-decide) tells.
 A correction that was needed twice goes into the repository by a pull request.
+
+Done when a new session could continue from [the notes](../../../docs/operations/coordinator-notes.md) alone.
