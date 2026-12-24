@@ -132,7 +132,7 @@ function findLogins(path: string, found: Logins, visited = new Set<string>()): v
   const stat = reach(() => statSync(path, { bigint: true }))
   const real = reach(() => realpathSync(path))
   if (real !== undefined) found.paths.add(real)
-  if (stat !== undefined && stat.birthtimeNs !== stat.ctimeNs) found.births.add(stat.dev)
+  if (stat !== undefined && stat.birthtimeNs !== 0n && stat.birthtimeNs !== stat.ctimeNs) found.births.add(stat.dev)
   if (stat?.isFile()) found.files.set(identity(stat), stat.birthtimeNs)
   if (!stat?.isDirectory() || visited.has(identity(stat))) return
   visited.add(identity(stat))
@@ -211,8 +211,8 @@ function copy(state: Copy, path: string, real: string): void {
       flush(target)
       return
     }
-    // With its time of birth: a new file may get the number of one that was copied and deleted.
-    const file = stat.nlink > 1n ? `${identity(stat)}:${stat.birthtimeNs}` : undefined
+    // With its last change, which every file system tells: a new file may get the number of one that was copied and deleted.
+    const file = stat.nlink > 1n ? `${identity(stat)}:${stat.ctimeNs}` : undefined
     const twin = file === undefined ? undefined : state.copied.get(file)
     if (twin !== undefined) return linkSync(twin, target)
     const earlier = state.previous !== undefined && within('attachments', path) ? join(state.previous, path) : undefined

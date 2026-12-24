@@ -1544,11 +1544,13 @@ test('a backup keeps each file its own when others are saved by rename meanwhile
   for (const name of ['moved', 'later']) writeFileSync(join(home, 'accounts', 'codex', '1', name), 'a login')
   // As in a home in use, a path of the logins has changed after it was made, and a file made from now on is younger than the
   // login it replaces: the clock of a file system moves in steps, of no fixed length.
-  const { birthtimeNs: born } = statSync(join(home, 'accounts', 'codex', '1', 'auth.json'), { bigint: true })
+  // The memory file system in which a contained Check runs tells 0 for the time of birth: there the number of a login is enough.
+  const { birthtimeNs: born, ctimeNs: made } = statSync(join(home, 'accounts', 'codex', '1', 'auth.json'), { bigint: true })
+  const birthsKnown = born !== 0n
   for (const deadline = Date.now() + 60_000; ;) {
     chmodSync(join(home, 'accounts'), 0o700)
     const { birthtimeNs, ctimeNs } = statSync(join(home, 'accounts'), { bigint: true })
-    if (ctimeNs !== birthtimeNs && ctimeNs > born) break
+    if (ctimeNs !== birthtimeNs && ctimeNs > made) break
     assert.ok(Date.now() < deadline, 'the file system tells no time of birth, or its clock stands still')
     await new Promise((done) => setTimeout(done, 5))
   }
@@ -1586,7 +1588,7 @@ ${first}
 syncBuiltinESMExports()`
     const run = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(saves)}`, launcher, 'backup'], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
     assert.equal(run.status, 0, run.stderr)
-    // A file system that gives no number twice (tmpfs, APFS) shows nothing of this fault.
+    // A file system that gives no number twice (APFS) shows nothing of this fault.
     if (run.stderr) t.diagnostic(run.stderr)
     return JSON.parse(run.stdout) as { path: string; leftOut: string[] }
   }
@@ -1604,8 +1606,9 @@ syncBuiltinESMExports()`
   fs.renameSync(notes + '/secret', home + '/schedules/secret.bak')
   save(notes + '/secret', 'a login')`)
   const copied = (name: string) => readFileSync(join(report.path, 'projects', 'repo', name), 'utf8')
-  assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', 'projects/signed/auth.json', 'schedules/key', 'schedules/moved', 'schedules/secret.bak'], 'the logins, and no note')
-  assert.deepEqual(['a.txt', 'b-1', 'm.txt', 'x-1', 'y.txt', 'z.txt'].map(copied), ['a old', 'b old', 'm old', 'x new', 'y new', 'z new'])
+  assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', ...(birthsKnown ? [] : ['projects/repo/y.txt']), 'projects/signed/auth.json', 'schedules/key', 'schedules/moved', 'schedules/secret.bak'], 'the logins, and no note')
+  assert.deepEqual(['a.txt', 'b-1', 'm.txt', 'x-1', 'z.txt'].map(copied), ['a old', 'b old', 'm old', 'x new', 'z new'])
+  if (birthsKnown) assert.equal(copied('y.txt'), 'y new')
   const pair = ['pair-1', 'pair-2'].map((name) => statSync(join(report.path, 'projects', 'repo', name)).ino)
   assert.equal(pair[0], pair[1], 'two names of one file stay one')
 
