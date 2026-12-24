@@ -126,13 +126,14 @@ test('a command that outlives its limit times out, with the limit and the kill d
     // A background command of a non-interactive shell ignores the interrupt, so it holds the output until the kill delay.
     // Neither sleep ends by itself, and the backstop, which also ends a run, gives another status than the limit: 124 says
     // that the limit ended the command and the kill delay the background one.
-    // Contained, the row has the delay that the runner itself sets.
-    const result = await runner({ sandbox }, { platform, ...(sandbox ? {} : { killAfterMs: 1_000 }), backstopMs: 240_000 }).run(request(trees[0]!, check(`ps -o args= -p $PPID; ${nap(7)} & ${nap(7)}`, 1)))
+    // Contained, the row has the delay that the runner itself sets; without the sandbox another one. On Linux it is long:
+    // `timeout` says 124 only when its command is gone before the delay is over, however slow the machine is.
+    const result = await runner({ sandbox }, { platform, ...(sandbox ? {} : { killAfterMs: platform === 'linux' ? 11_000 : 1_000 }), backstopMs: 240_000 }).run(request(trees[0]!, check(`ps -o args= -p $PPID; ${nap(7)} & ${nap(7)}`, 1)))
     assert.deepEqual([result.timedOut, result.exitCode], [true, 124])
     // The command prints its parent, the `timeout` that holds it to both: seconds, whatever the machine takes to run it.
-    if (platform === 'linux') assert.match(result.stdout, sandbox ? /^timeout -s INT -k 10 1 / : /^timeout -s INT -k 1 1 /)
-    // The wait for the background sleep has the same delay, and only its length shows it: 11 s with the limit where it
-    // is 10 s. A tenfold delay is over the bound there, and a slow machine has 49 s to spare.
+    if (platform === 'linux') assert.match(result.stdout, sandbox ? /^timeout -s INT -k 10 1 / : /^timeout -s INT -k 11 1 /)
+    // The wait for the background sleep has the same delay, and only its length shows it: 12 s with the limit where it
+    // is 11 s. A tenfold delay is over the bound there, and a slow machine has 48 s to spare.
     assert.ok(result.durationMs < 60_000, `the background child was ended after the kill delay: the run took ${result.durationMs} ms`)
     assert.equal(spawnPgrep(nap(7)), '', 'no sleep of the Check is left on the machine')
     await assertCleaned(repository, 'after a time-out')

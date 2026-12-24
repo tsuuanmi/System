@@ -96,8 +96,8 @@ function elsewhere(t: TestContext) {
       assert.equal(run.status, 0, run.stderr)
       return JSON.parse(run.stdout)
     },
-    /** Nothing of any Attempt stays there: no directory, no worktree and no process. A result does not wait long for the removal, so it is asked for until it is done. */
-    async assertClean(when: string) {
+    /** Nothing of any Attempt stays there: no directory, no worktree and no process. A result does not wait long for the removal, so it is asked for until it is done; `at once` where the caller had to wait for it. */
+    async assertClean(when: string, how: 'at once' | 'in time' = 'in time') {
       const paths = (place: string) => (existsSync(join(kept, place)) ? readdirSync(join(kept, place)).map((name) => join(kept, place, name)) : [])
       const left = async () => [
         ...['attempts', 'tmp'].flatMap(paths),
@@ -106,7 +106,7 @@ function elsewhere(t: TestContext) {
         ...marked().map((pid) => `process ${pid}`),
       ]
       let found = await left()
-      for (const end = Date.now() + 120_000; found.length && Date.now() < end; found = await left()) await delay(50)
+      for (const end = Date.now() + 120_000; how === 'in time' && found.length && Date.now() < end; found = await left()) await delay(50)
       assert.deepEqual(found, [], `${when}: something is left`)
     },
   }
@@ -150,7 +150,7 @@ test('a start sent twice at the same moment, and again later, runs the command o
   const other = elsewhere(t)
   const ran = join(other.dir, 'ran')
   const release = join(other.dir, 'release')
-  const start = await startRequest(other.dir, trees[0]!, check(`${where(ran)}; until [ -e ${release} ]; do sleep 0.1; done; cat a.txt; mkdir locked && touch locked/f && chmod 555 locked; exit 3`))
+  const start = await startRequest(other.dir, trees[0]!, check(`${where(ran)}; until [ -e ${release} ]; do sleep 0.1; done; cat a.txt; mkdir locked && touch locked/f && chmod 555 locked; exit 3`, 600))
   // The pair is for a commit that is there already: without a bundle to wait for, nothing but the claim keeps the second
   // runner from the Check. It would find the scratch directory of the first, and leave that refusal as the outcome.
   const { bundle: _, ...pair } = { ...start, attempt: `${start.attempt}.pair` }
@@ -497,7 +497,7 @@ test('an abort stops the Check elsewhere; after a restart the settlement does to
   await until(() => runs(ran) === 1, 'the Check')
   controller.abort()
   await assert.rejects(pending, (error: Error) => error.name === 'AbortError')
-  await other.assertClean('after an abort')
+  await other.assertClean('after an abort', 'at once')
 
   const start = await startRequest(other.dir, trees[0]!, check(`${where(ran)}; sleep 600`, 600))
   other.ask(start)
@@ -507,7 +507,7 @@ test('an abort stops the Check elsewhere; after a restart the settlement does to
   assert.equal(other.ask({ request: 'status', attempt: start.attempt }).state, 'running')
   other.faults()
   assert.equal(await runner([other.machine]).settle!(start.attempt), true)
-  await other.assertClean('after a settlement')
+  await other.assertClean('after a settlement', 'at once')
   let given: unknown[] = []
   const local: Checker = { run: () => assert.fail('no Check'), settle: async (...asked) => (given = asked, false) }
   assert.equal(await withMachines(local, [], { env: {}, sandbox: undefined }).settle!('an Attempt', '/a repository'), false, "the Attempt is not settled while the Host's own runner says so")
