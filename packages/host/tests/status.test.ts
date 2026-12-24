@@ -405,7 +405,7 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
     // The Host's clone holds nothing of a commit merged after its last fetch.
     state.prs = [merged(1, inside), merged(2, ahead), merged(3, commit), merged(4, inside, 7 * DAY - HOUR), merged(5, inside, 7 * DAY + HOUR), { ...merged(6, ''), mergeCommit: null }]
   })
-  const items = ['has, pulls: [1]', 'ahead, pulls: [1, 2]', 'ahead-at-least, pulls: [2, 6]', 'not-known, pulls: [6]', 'unfetched, pulls: [3]', 'recent, pulls: [5, 4]', 'old, pulls: [5]', `by-date, done: ${day(6 * DAY)}`, `by-old-date, done: ${day(8 * DAY)}`, `merged-later, done: ${day(8 * DAY)}, pulls: [1]`, `failed-later, done: ${day(8 * DAY)}, works: [${failed.view.id}]`]
+  const items = ['has, pulls: [1]', 'ahead, pulls: [1, 2]', 'ahead-at-least, pulls: [2, 6]', 'not-known, pulls: [6]', 'unfetched, pulls: [3]', 'recent, pulls: [5, 4]', 'old, pulls: [5]', `by-date, done: ${day(5 * DAY)}`, `by-old-date, done: ${day(8 * DAY)}`, `merged-later, done: ${day(8 * DAY)}, pulls: [1]`, `failed-later, done: ${day(8 * DAY)}, works: [${failed.view.id}]`]
   /** Two answers, since one shows five done items of a list. */
   const seen = async () => {
     const all: unknown[] = []
@@ -452,7 +452,7 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
   // Seven done items before 40 open ones: every open one is shown, and then the five done last.
   const title = 'Cho người vận hành thấy mọi việc còn phải làm trước ngày phát hành'
   const item = (id: string, fields = '') => `  - { id: ${id}, title: ${title}, when: before-30-december${fields} }\n`
-  const done = [3, 1, 6, 0, 5, 2, 4].map((ago) => item(`done-${ago}`, `, done: ${day(ago * DAY)}`))
+  const done = [3, 1, 6, 0, 5, 2, 4].map((ago) => item(`done-${ago}`, `, done: ${day(Math.min(ago, 5) * DAY)}`))
   const open = (name: string) => Array.from({ length: 38 }, (_, n) => item(`${name}-${n}`))
   todo(home, 'repo', `items:\n${[...done, ...open('open'), item('doing', ', doing: By hand'), item('waits', ', waiting: Which machine?')].join('')}`)
   const shown = async (project = 'repo') => {
