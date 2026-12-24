@@ -373,15 +373,14 @@ becomes `[path outside repository]` when its first slash stands at the start of 
 
 - a space, a quote, a backtick, `(`, `[`, `{`, `=`, `:`, `,`, `;`, `|`, `&`, an opening typographic quote or a dash (`–`, `—`);
 - an opening HTML tag, when the closing tag of the same name comes before any other tag;
-- marks of bold, italic or struck text (`*`, `_`, `~~`) outside a code span; the marks and the punctuation at the end of the word stay.
+- marks of bold, italic or struck text (`*`, `_`, `~~`), unless they begin a glob; the marks and the punctuation at the end of the word stay.
 
 After any other character, such as a letter, `.`, `~`, `-`, `)`, `]`, `}`, `<` or `>`, what follows stays, as in
 `src/a.ts`, `~/x`, `packages/{work,host}/src` and `2>/dev/null`. So do a tag such as `</details>`, an address with `//` up to a path
 after `=` or `:` in it (so `file:///srv/x` stays) and a brace that starts empty as in `packages/work{,/tests}`.
 
-A glob belongs in a code span, where a slash after a mark begins no path. Outside one a glob stays only when its first
-name shows it, as in `**/*.ts`, `**/dir/**`, `*/src/**` and `src/**/x/**`; any other, such as `**/tests/a.ts`, is replaced as a path.
-A code span ends within its paragraph, heading, list item or table row, and an escaped backtick opens none.
+A glob stays anywhere when its first name shows it, as in `**/*.ts`, `**/dir/**`, `*/src/**` and `src/**/x/**`. One that begins with `*/` or `**/`, such as `**/tests/a.ts`, stays only right after
+backticks that have the start of a line, white space, `(` or `[` before them; any other, such as a second one in a code span or one in a fenced block, is replaced as a path. Whether those backticks open or close a code span is not read.
 
 A path under the home or the temporary directory is replaced also after most of these characters. Only that last
 rule holds for the comment of a [research Work](#investigate-and-research) on its round's pull request.

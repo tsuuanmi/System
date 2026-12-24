@@ -3319,11 +3319,12 @@ test('repositoryPaths maps a path of the machine wherever it stands and leaves a
     ['**/srv/data (old)/**', `**${out} (old)/**`], ['**/srv/a and /srv/b/**', `**${out} and ${out}`],
     ['**/srv/a holds the `**/*.ts` files**', `**${out} holds the \`**/*.ts\` files**`], ['**/srv/a: `src/**/x` is read**', `**${out}: \`src/**/x\` is read**`], ['*/srv/a and `*.ts`*', `*${out} and \`*.ts\`*`],
     ['***/srv/***', `***${out}***`], ['_/srv/*.ts_', `_${out}_`], ['**/srv/a*/b_/x**.', `**${out}**.`],
-    // A glob outside a code span that the word itself does not show.
-    ['**/tests/a.ts', `**${out}`], ['**/a.ts,**/b.ts', `**${out},**${out}`],
-    // No code span: a backtick with none after it in its block, one that is escaped, and runs of other lengths.
-    ...['a `\n\n', 'a `\r\n\r\n', '- a `\n  - ', '1. a `\n2. ', '# a `\n# ', '| a ` |\n|', 'a \\` ', 'a `` '].map((before) => [`${before}**/srv/a** \`b\``, `${before}**${out}** \`b\``]),
-    ['`a` **/srv/a** `b`', `\`a\` **${out}** \`b\``],
+    // A glob that neither the word itself nor an opening backtick right before it shows.
+    ['**/tests/a.ts', `**${out}`], ['**/a.ts,**/b.ts', `**${out},**${out}`], ['`src/a **/tests/b.ts`', `\`src/a **${out}\``], ['`_/a`', `\`_${out}\``], ['`***/a`', `\`***${out}\``],
+    ['`*-*-* */2:00`', `\`*-*-* *${out}\``], ['``a ` **/b.ts``', `\`\`a \` **${out}\`\``], ['```\n**/a.ts\n```', `\`\`\`\n**${out}\n\`\`\``],
+    // The text around the word decides nothing: a stray or closing backtick, or a block of code on either side.
+    ...['a `\n\n', 'a `\r\n\r\n', '- a `\n  - ', '1. a `\n2. ', '# a `\n# ', '| a ` |\n|', '| a ` | ', '> a `\n> ', '> a `\n\n', 'a `\n---\n', '```\nx\n```\na `\n', 'a \\` ', 'a \\`', 'a `` ', '`a` ', '`a`', '(`a`',
+      ...['# x', 'x\n\ny', '- x'].map((inside) => `\`\`\`\n${inside}\n\`\`\`\n`)].flatMap((before) => ['**', '*', '_', '~~'].map((mark) => [`${before}${mark}/srv/a${mark} \`b\`\n\`\`\`\nx\n\`\`\``, `${before}${mark}${out}${mark} \`b\`\n\`\`\`\nx\n\`\`\``])),
     ['|/srv/data/x|/srv/y|', `|${out}|${out}|`], ['|**/srv/data/x**|', `|**${out}**|`], ['<td>/srv/data/x</td>', `<td>${out}</td>`],
     ['a,/srv/data/x', `a,${out}`], ['https://example.org|/srv/data/x', `https://example.org|${out}`], ['ran;/srv/data/x', `ran;${out}`],
     ['{/srv/data/x}', `{${out}}`], ['{/srv/data/x,/srv/y}', `{${out},${out}}`],
@@ -3334,12 +3335,11 @@ test('repositoryPaths maps a path of the machine wherever it stands and leaves a
     '<details>a</details>', '<b>a</b>/c', 'a <br/> b', 'https://example.org/a,/b;/c', 'https://example.org/*/b', 'https://example.org/a{/b}', '//example.org/a,/b',
     'src/a.ts', './src/a.ts', '../a.ts', '~/a and **~/b**', 'packages/*/src', 'packages/<name>/src', 'packages/{work,host}/src', 'packages/work{,/tests}/a', 'app/[id]/page.ts', '@/a',
     '"**/dist/**"', '*/src/*.ts', '**/*.ts', '**/dir/**', '**/tests/**/a.ts', 'src/**/x/**', '*/src/**', '{/* a */}', '~/notes~ b', 'a 2>/dev/null </dev/null',
-    '`**/tests/a.ts` and `src/**`', '`**/src/dir/**`', '`*-*-* */2:00`, `*-*-1`', '``a ` **/b.ts``', '```\n**/a.ts\n```',
+    '`**/tests/a.ts` and `src/**`', '`**/src/dir/**`', 'a `*/a.ts` (`*/a.ts`), [``**/a.ts``]',
   ]) assert.equal(repositoryPaths(text, []), text)
   // Neither many openers nor one long line may hold the Host's one thread: work that is not linear in these takes minutes.
   const began = performance.now()
-  for (const part of ['**/a ', '*/a ', '_/a', '|/a', '{,/a', '<a>/b', '//', '*', '**/a\n', ',/a', '*/', '/*', '(**/a', '[**/a', '=**/a', '*/a(', '`**/a', '`(**/a']) repositoryPaths(part.repeat(300_000), [])
-  repositoryPaths(Array.from({ length: 2_000 }, (_, length) => '`'.repeat(length + 1)).join(' '), [])
+  for (const part of ['**/a ', '*/a ', '_/a', '|/a', '{,/a', '<a>/b', '//', '*', '**/a\n', ',/a', '*/', '/*', '(**/a', '[**/a', '=**/a', '*/a(', '`**/a', '`(**/a', '\n']) repositoryPaths(part.repeat(300_000), [])
   assert.ok(performance.now() - began < 30_000, 'the time grows with the text and no faster')
 })
 

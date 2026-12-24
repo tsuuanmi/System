@@ -397,34 +397,11 @@ const PATHS = new RegExp([
     /[,;|{&“‘«„—–]/,
     // An element, told by its closing tag from a name to fill in, as in `releases/<commit>/x`.
     /<(?<tag>[A-Za-z]\w*)(?:\s[^<>]*)?>(?=\/[^<>]*<\/\k<tag>\s*>)/,
-    // Emphasis, but not a glob that shows itself in its first name, as `**/dir/**` does.
-    /(?<![\w/.)\]}\\*~-])(?!\*{1,2}\/[^\s/*]+\/\*)(?:[*_]|~~)+/,
+    // Emphasis, but not a glob: `**/dir/**` shows itself in its first name, any other by an opening backtick right before it.
+    /(?<![\w/.)\]}\\*~-])(?!\*{1,2}\/(?:[^\s/*]+\/\*|(?<=(?:^|[\s(\[])`+\*+\/)))(?:[*_]|~~)+/,
     // The path is the word without the marks and the punctuation at its end.
   ].map(({ source }) => source).join('|')})\\/(?![/*])[^\\s"'\`<>)\\],}|]*[^\\s"'\`<>)\\],}|*_~.:;!?]`),
 ].map(({ source }) => source).join('|'), 'gm')
-
-/** The text with an `x` for the slash after a mark in a code span: there it is a glob, and begins no path. A span ends at the next run of as many backticks in its paragraph, list item, heading or table row. */
-function withoutGlobs(text: string): string {
-  const runs = [...text.matchAll(/`+|\n(?=[ \t]*(?:[\r\n|]|(?:[-*+]|#+|\d+[.)])[ \t]))/g)]
-  const next = new Map<string, number>()
-  const closes = runs.map(() => 0)
-  for (let at = runs.length - 1; at >= 0; at--) {
-    const run = runs[at]![0]
-    if (run === '\n') next.clear()
-    closes[at] = next.get(run) ?? 0
-    next.set(run, at)
-  }
-  let shown = ''
-  let from = 0
-  for (let at = 0; at < runs.length; at++) {
-    const start = runs[at]!.index
-    if (!closes[at] || text[start - 1] === '\\') continue
-    at = closes[at]!
-    shown += text.slice(from, start) + text.slice(start, runs[at]!.index).replace(/(?<=[*_~])\//g, 'x')
-    from = runs[at]!.index
-  }
-  return shown + text.slice(from)
-}
 
 /** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path (`PATHS`) becomes `[path outside repository]`. */
 export function repositoryPaths(text: string, prompts: string[], repository?: string): string {
@@ -433,7 +410,7 @@ export function repositoryPaths(text: string, prompts: string[], repository?: st
   text = machinePaths(text)
   const shown: string[] = []
   let from = 0
-  for (const { 0: found, index, groups } of withoutGlobs(text).matchAll(PATHS)) {
+  for (const { 0: found, index, groups } of text.matchAll(PATHS)) {
     const before = groups!.plain ?? groups!.before
     if (before === undefined) continue
     shown.push(text.slice(from, index + before.length))
