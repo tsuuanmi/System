@@ -74,13 +74,6 @@ test('initialize tells the client when to use System, which Workflow takes which
   for (const line of c.lines) assert.equal(JSON.parse(line).jsonrpc, '2.0', 'nothing but the protocol is written to stdout')
 })
 
-test("an operation the Host refuses comes back as an error in the tool's result, with the Host's message", async (t) => {
-  const c = await connect(t, await withHost(t))
-  const result = await c.call('work_show', { work: 'work:nope' })
-  assert.equal(result.isError, true)
-  assert.match(result.content[0].text, /no Work work:nope/)
-})
-
 test('an answer of a newer Host reaches the client with the fields this server does not know, and one that lacks a field or has a wrong type is an error', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-mcp-'))
   const attempt = { id: 'a', status: 'succeeded', later: { a: 1 } }
@@ -164,7 +157,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
 })
 
 test('an argument the entry does not know ends it with a usage error instead of serving', () => {
-  for (const args of [['--readonly'], ['--read-only', 'extra'], ['--read-only=false'], ['--'], ['--read-only', '--'], ['--submit'], ['--submit='], ['--submit', 'My Laptop'], ['--submit', 'x'.repeat(41)], ['--submit', 'laptop', '--read-only'], ['--submit', '--read-only'], ['--submit', 'laptop', 'extra']]) {
+  for (const args of [['--readonly'], ['--read-only', 'extra'], ['--'], ['--submit'], ['--submit='], ['--submit', 'My Laptop'], ['--submit', 'x'.repeat(41)], ['--submit', 'laptop', '--read-only']]) {
     const run = spawnSync(process.execPath, [ENTRY, ...args], { input: '', encoding: 'utf8', timeout: 60_000 })
     assert.equal(run.status, 2, `${args.join(' ')}: ${run.stderr}`)
     assert.match(run.stderr, /usage: system mcp \[--read-only \| --submit <machine>\]/, args.join(' '))

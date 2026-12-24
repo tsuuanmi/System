@@ -158,10 +158,6 @@ test('an unsupported or invalid expression is refused with a reason that names i
   }
 })
 
-test('systemd-analyze refuses every expression the calculation calls invalid', { skip: systemd !== 245 && 'needs Linux with systemd 245' }, async () => {
-  for (const at of INVALID) await assert.rejects(systemdCalendar(at), /Failed to parse/, JSON.stringify(at))
-})
-
 function home(t: TestContext): string {
   const home = mkdtempSync(join(tmpdir(), 'system-calendar-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))

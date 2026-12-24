@@ -7,17 +7,19 @@
  * home and switches the Host to it, and `backup` copies what the Host knows out of the home. `scratch` serves like
  * `serve`, on a temporary home and repository it removes when it stops.
  */
-import { mkdirSync, realpathSync } from 'node:fs'
+import { realpathSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { perform } from '@system/api'
 import { hostHome, serve, socketPath } from '@system/api/socket'
+import type { Dashboard } from '@system/ui/row'
 import { namespaceRemedy, probeNamespace } from '@system/work/processes'
 import { keepAwake } from '../src/awake.ts'
 import { backupHome, BackupFailed } from '../src/backup.ts'
 import { handlers } from '../src/handlers.ts'
+import { openHome } from '../src/home.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
 import { acquireLock, LockHeld } from '../src/lock.ts'
 import { handlersFor } from '../src/machines.ts'
@@ -87,11 +89,21 @@ if (command === 'unit') {
   process.stdout.write(process.platform === 'darwin' ? plistText({ ...input, user: userInfo().username, logs: join(canonical, 'logs') }) : unitText(input))
   process.exit(0)
 }
-if (command === 'update') {
-  const target = hostHome()
-  mkdirSync(target, { recursive: true, mode: 0o700 })
+/** The real path of the Host home, closed to other users, or the end of this process with the reason. */
+function closedHome(): string {
+  const say = (line: string) => process.stderr.write(`host: ${line}\n`)
   try {
-    process.stdout.write(`${JSON.stringify(await update({ home: realpathSync(target), root: ROOT, ...(to ? { to } : {}) }))}\n`)
+    return openHome(hostHome(), say)
+  } catch (error) {
+    say((error as Error).message)
+    process.exit(1)
+  }
+}
+
+if (command === 'update') {
+  const target = closedHome()
+  try {
+    process.stdout.write(`${JSON.stringify(await update({ home: target, root: ROOT, ...(to ? { to } : {}) }))}\n`)
     process.exit(0)
   } catch (error) {
     if (error instanceof LockHeld) {
@@ -105,7 +117,7 @@ if (command === 'update') {
 
 if (copying) {
   try {
-    process.stdout.write(`${JSON.stringify(await backupHome({ home: hostHome(), ...copying }))}\n`)
+    process.stdout.write(`${JSON.stringify(await backupHome({ home: hostHome(), ...copying, say: (line) => process.stderr.write(`host backup: ${line}\n`) }))}\n`)
     process.exit(0)
   } catch (error) {
     if (error instanceof LockHeld) {
@@ -143,9 +155,12 @@ if (trial) {
 
 // Never DSH's default home, which another DSH installation may own.
 const home = hostHome()
-mkdirSync(home, { recursive: true, mode: 0o700 })
+closedHome()
 // DSH's plugins place their files through DSH_HOME. One inherited from the environment is never the Host home.
 process.env.DSH_HOME = home
+// The loader of DSH's native modules then loads each from the release itself, not from a copy in the temporary directory.
+// A Worker and a Check are given a list of variables that does not have this one, and only that loader reads it.
+process.env.NARB_DISABLE_NATIVE_CACHE = '1'
 
 // One Host per home: a second boot would open the same store and take a running Attempt for a lost one.
 const lock = await acquireLock(home, 'Host').catch((error: unknown) => {
@@ -174,6 +189,8 @@ if (!report.ready) {
 ctx.work.rowsMounted()
 ctx.get('schedule')?.start()
 ctx.get('evolution')?.start()
+// The dashboard too: `check` above, the trial of an update among them, starts no page.
+;(ctx.get('dashboard') as Dashboard | undefined)?.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.
 const settings = scratch ? undefined : followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides)
 const answers = handlers(ctx, ROOT, settings?.status ?? (() => ({ pendingRestart: [] })))

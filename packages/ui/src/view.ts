@@ -17,9 +17,20 @@ export interface Answers {
   works: Answer<'work.list'>
   /** `work.show` of running Works, with the ID each was asked for. */
   shown: [id: string, answer: Answer<'work.show'>][]
+  /** For each Project that `status` gives a list of, the pages of `todo.list` joined; absent where none was asked. */
+  lists?: [project: string, answer: Answer<'todo.list'>][]
   /** What the operator's names file holds; absent when none was given. */
   names?: Names
 }
+
+type ListItem = NonNullable<Result<'todo.list'>['items']>[number]
+
+/** An Attempt that the Host cannot tell has ended, as it names it in what a Work waits for. */
+const UNSTOPPED = /Attempt (\S+) of an earlier Host is not confirmed stopped/
+/** What a reason begins with when the last Work of its item stopped short of its result. */
+const STOPPED = /^(?:its last Work w-[0-9a-f]{16} failed|the result of its last Work w-[0-9a-f]{16} was not published)$/
+/** A further part of such a reason that tells of nothing that goes on. */
+const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged)$/
 
 /** The runtimes whose Workers are programs of the Host, not Accounts. */
 const PROGRAMS = ['citations', 'engineering']
@@ -36,46 +47,57 @@ export function view(answers: Answers) {
   const workers = got('worker.list', answers.workers)?.workers ?? []
   const research = got('research.list', answers.research)?.results ?? []
   const works = new Map(got('work.list', answers.works)?.works.map((work) => [work.id, work]))
+  /** The Attempts that are not confirmed stopped, as far as `status` lists them. */
+  const unconfirmed = new Set(status.host.unconfirmed.items)
 
-  /** For each running Work that was shown: the step that runs, whether an Attempt does, and their Workers. */
+  /** For each running Work that was shown: the step that runs, its Attempts that are at work, and the steps that ended. */
   const shown = new Map(answers.shown.flatMap(([id, answer]) => {
     const work = got(`work.show ${id}`, answer)
     if (!work) return []
-    const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running'))
-    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, busy: running.length > 0, workers: [...new Set(running.flatMap(({ worker }) => worker ?? []))] }] as const]
+    const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running' && !unconfirmed.has(attempt.id)))
+    const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
+    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended }] as const]
   }))
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
   if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
+  // Notes that do not tell are named here and are nothing asked.
+  for (const one of status.operator.asked.items) if (one.unknown !== undefined) unknown.push(`notes of ${one.project}: ${one.unknown}`)
+  if (status.operator.asked.unknown !== undefined) unknown.push(`notes: ${status.operator.asked.unknown}`)
   const pulls = status.pullRequests.items.flatMap((one) => (one.open?.items ?? []).map((pull) => ({ repository: one.repository, ...pull })))
 
   // `status` does not say which repository a Project has, so a number alone is sure only when there is just one.
   const sole = status.pullRequests.items.length === 1 && !status.pullRequests.omitted
 
-  /** The pull requests a `because` names: `#41`, or `owner/name#41` for one of another repository than the Project's. */
-  const pullsIn = (because: string) => {
+  /** A pull request of an item, with its address: that of `status` while it is open, else the one of GitHub. */
+  const prOf = ({ repository, number, state, unknown: why }: ListItem['pulls'][number]) => {
+    const url = pulls.find((pull) => pull.number === number && pull.repository === repository)?.url
+      ?? (state && /^[\w.-]+\/[\w.-]+$/.test(repository ?? '') ? `https://github.com/${repository}/pull/${number}` : undefined)
+    return { number, state, unknown: why, url }
+  }
+
+  /**
+   * The pull requests a `because` names: `#41`, or `owner/name#41` for one of another repository than the Project's.
+   * One that the item has (`own`, of `todo.list`) links to its address, and `#41` only when the item has one of that
+   * number. Else the address is that of `status` while it is open.
+   */
+  const pullsIn = (because: string, own: ListItem['pulls'] = []) => {
+    // Once for an item: it may have very many.
+    const byNumber = new Map<number, ListItem['pulls']>()
+    for (const pull of own) {
+      const same = byNumber.get(pull.number)
+      if (same) same.push(pull)
+      else byNumber.set(pull.number, [pull])
+    }
     // Not `item#41`, and not a number that `status` cut, which ends with "…". The page splits a `because` by the same rule.
     const named = new Map([...because.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)?#(\d+)(?![\d…])/g)].map(([text, repository, number]) => [text, { repository, number: Number(number) }]))
     return [...named].map(([ref, { repository, number }]) => {
-      const open = pulls.filter((pull) => pull.number === number && (repository === undefined ? sole : pull.repository === repository))
-      return { ref, number, ...(open.length === 1 ? { url: open[0]!.url } : {}) }
+      const mine = byNumber.get(number)?.filter((pull) => repository === undefined || pull.repository === repository) ?? []
+      const open = mine.length ? [] : pulls.filter((pull) => pull.number === number && (repository !== undefined ? pull.repository === repository : sole))
+      const url = mine.length ? (mine.length === 1 ? prOf(mine[0]!).url : undefined) : open.length === 1 ? open[0]!.url : undefined
+      return { ref, number, ...(url === undefined ? {} : { url }) }
     })
   }
-
-  const tasks = status.todo.items.flatMap(({ project, list }) => (list?.items ?? []).map(({ id, title, when, state, because }) => ({
-    project, id, title, when, because,
-    // Words of the list, not of a Work or a pull request.
-    byHand: state === 'waiting' || /^done on [^,]+, says the list/.test(because) || undefined,
-    column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
-    workers: [...new Set((because.match(/w-[0-9a-f]{16}/g) ?? []).flatMap((work) => shown.get(work)?.workers ?? []))],
-    pulls: pullsIn(because),
-  })))
-
-  const signedOutSince = new Map(status.accounts.items.flatMap((one) => (one.signedOutSince === undefined ? [] : [[one.account, one.signedOutSince] as const])))
-  const reasonOf = (id: string) => works.get(id)?.reason ?? status.ended.failures.items.find((group) => group.works.items.includes(id))?.reason
-  const { asked } = status.operator
-  const { submitted, schedules: scheduled } = status.ended
-  const named = answers.names && 'result' in answers.names ? answers.names.result : new Map<string, Named>()
 
   const running = status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
     const read = shown.get(id)
@@ -83,26 +105,79 @@ export function view(answers: Answers) {
     const [, worker, step] = (!read && /^the Worker (?:(\S+) )?on step (\S+)$/.exec(waiting ?? '')) || []
     // Or for the Check by its name, which may be running: only a Work read one by one tells.
     const atCheck = !read && waiting?.startsWith('the Check "')
-    return { id, title, project, since: admittedAt, step: atCheck ? 'check' : read?.step ?? step, workers: read?.workers ?? (worker ? [worker] : []), waiting: read?.busy || step || atCheck ? undefined : waiting, atCheck: atCheck || undefined }
+    // An Attempt that is not confirmed stopped still reads as running, and its Worker is not at work. The one that the
+    // Work waits for counts also where `status` cut it off its list.
+    const stuck = UNSTOPPED.exec(waiting ?? '')?.[1]
+    const workers = read ? [...new Set(read.running.flatMap((attempt) => (attempt.id === stuck ? [] : attempt.worker ?? [])))] : worker ? [worker] : []
+    // The step was read after `status`, and may have ended since.
+    const gone = read?.ended.has(/^the Worker (?:\S+ )?on step (\S+)$/.exec(waiting ?? '')?.[1] ?? '')
+    return { id, title, project, since: admittedAt, step: atCheck ? 'check' : read?.step ?? step, workers, waiting: stuck === undefined && (read?.running.length || gone || step || atCheck) ? undefined : waiting, atCheck: atCheck || undefined }
   })
+  const runningBy = new Map(running.map((one) => [one.id, one]))
+
+  /** The list of each Project that `todo.list` gave whole. */
+  const lists = new Map((answers.lists ?? []).flatMap(([project, answer]) => {
+    const list = got(`todo.list ${project}`, answer)
+    if (list && !list.items) unknown.push(`todo.list ${project}: ${list.unknown ?? 'it has no list'}`)
+    return list?.items ? [[project, { items: list.items, doneEarlier: list.doneEarlier ?? 0 }] as const] : []
+  }))
+  const left = status.running.omitted > 0
+
+  const tasks = status.todo.items.flatMap(({ project, list }) => (lists.get(project)?.items ?? list?.items ?? []).map((item) => {
+    const { id, title, when, state, because } = item
+    // Only `todo.list` gives these; an item of `status` has neither.
+    const { works: made, pulls: own, byHand } = item as Partial<ListItem>
+    const named = because.match(/w-[0-9a-f]{16}/g) ?? []
+    const busy = made ? made.filter((work) => work.status === 'running').map((work) => work.id) : named.filter((work) => runningBy.has(work) || (left && /\bruns?\b/.test(because)))
+    // A Work that was not read one by one, or that `status` left out, may have a Worker the page does not know.
+    const unsure = busy.some((work) => {
+      const one = runningBy.get(work)
+      return one ? !shown.has(work) && !one.workers.length && !one.waiting && !one.atCheck : left
+    })
+    // With `todo.list` the Works and pull requests tell what goes on; without it, the words of the reason do.
+    const [first, ...others] = because.split('; ')
+    const merged = own?.filter((pull) => pull.state === 'merged') ?? []
+    const stopped = STOPPED.test(first!) && others.every((part) => IDLE.test(part) || isMergedList(part, merged)) && byHand !== 'doing' && !busy.length
+      && (own ?? []).every((pull) => pull.state === 'merged' || pull.state === 'closed')
+    return {
+      project, id, title, when, because,
+      // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
+      byHand: (made ? byHand !== undefined : state === 'waiting' || /^done on [^,]+, says the list/.test(because)) || undefined,
+      column: state === 'to do' ? 'todo' as const : state !== 'in progress' ? state : stopped || because.endsWith('nothing further is linked') ? 'stalled' as const : 'progress' as const,
+      workers: [...new Set([...named, ...busy].flatMap((work) => runningBy.get(work)?.workers ?? shown.get(work)?.running.flatMap(({ worker }) => worker ?? []) ?? []))],
+      unsure: unsure || undefined,
+      pulls: pullsIn(because, own),
+      prs: own?.map(prOf),
+      works: made?.map((work) => ({ ...work, title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
+    }
+  }))
+
+  const signedOutSince = new Map(status.accounts.items.flatMap((one) => (one.signedOutSince === undefined ? [] : [[one.account, one.signedOutSince] as const])))
+  const reasonOf = (id: string) => works.get(id)?.reason ?? status.ended.failures.items.find((group) => group.works.items.includes(id))?.reason
+  const { asked } = status.operator
+  const { submitted, schedules: scheduled } = status.ended
+  const named = answers.names && 'result' in answers.names ? answers.names.result : new Map<string, Named>()
+
   const accounts = workers.filter(({ runtime }) => !PROGRAMS.includes(runtime))
   // A label stands for an Account only: another key of the names file, such as a branch name, rewrites no text.
   const refs = new Set([...accounts.map(({ ref }) => ref), ...signedOutSince.keys(), ...status.operator.signedOut.items.map(({ account }) => account), ...running.flatMap((one) => one.workers)])
 
   return {
     at: status.at,
+    /** Kept for the dialog of a task, whose Works are read apart. */
+    unconfirmed: [...unconfirmed],
     host: {
       ready: status.host.ready,
       release: /^[0-9a-f]{40}$/.test(status.host.release) ? status.host.release.slice(0, 7) : status.host.release,
       problems: problemsOf(status.host),
     },
     projects: [...new Set([...status.todo.items, ...asked.items, ...status.running.items].flatMap(({ project }) => project ?? []))],
-    asked: [
-      ...asked.items.flatMap(({ project, text, omitted, changedAt, unknown }) =>
-        text !== undefined && !omitted && NOTHING.test(text) ? [] : [{ project, ...askedIn(text), omitted: omitted || undefined, changedAt, unknown }]),
-      ...(asked.unknown === undefined ? [] : [{ project: 'All projects', unknown: asked.unknown }]),
-    ],
+    // Questions newest first; after them the items that tell no time, in the order of `status`.
+    asked: asked.items.flatMap(askedIn).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')),
     askedLeft: asked.omitted,
+    askedUnknown: asked.unknown !== undefined || undefined,
+    // A missing file or heading says that nothing is asked there; every other cause may hide a question.
+    askedUnread: asked.items.flatMap(({ project, unknown }) => (unknown === undefined || /there is no HANDOFF\.md$|has no heading "/.test(unknown) ? [] : [project])),
     signedOut: status.operator.signedOut.items,
     running,
     runningLeft: status.running.omitted,
@@ -115,7 +190,15 @@ export function view(answers: Answers) {
       latest: status.ended.latest.items.flatMap(({ id, title, project, status: how, endedAt, reason }) => (how === 'succeeded' ? [] : [{ id, title, project, at: endedAt, status: how, reason: reason ?? reasonOf(id) }])),
     },
     tasks,
-    tasksLeft: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => (list?.omitted ? [[project, list.omitted]] : []))),
+    tasksLeft: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => (list?.omitted && !lists.has(project) ? [[project, list.omitted]] : []))),
+    doneEarlier: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => {
+      const count = (lists.get(project) ?? list)?.doneEarlier
+      return count ? [[project, count]] : []
+    })),
+    /** The Projects whose tasks are all here, so that a task that is not among them is in none. */
+    tasksWhole: status.todo.items.flatMap((one) => (lists.has(one.project) || one.none || (one.list && !one.list.omitted) ? [one.project] : [])),
+    /** Where `work.list` has more than the page that was read, what to ask it for after. */
+    worksNext: answers.works && 'result' in answers.works ? answers.works.result.next : undefined,
     tasksUnknown: Object.fromEntries(status.todo.items.flatMap((one) => (one.unknown === undefined ? [] : [[one.project, one.unknown]]))),
     accounts: accounts.map(({ ref, state, until, quota, quotaCeilingPercent: ceiling }) => ({
       ref,
@@ -133,7 +216,7 @@ export function view(answers: Answers) {
     })),
     schedules: (host?.schedules ?? []).map(({ name, nextAt, last, reason, trouble }) => {
       const work = last && works.get(last.work)
-      return { name, title: work?.title, project: work?.project, nextAt, reason, last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
+      return { name, title: work?.title, project: work?.project, nextAt, reason: short(reason), last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
     }),
     results: research.map(({ work, title, project, admittedAt, status, outcome, points, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, outcome, points: points && { found: points.found, asked: points.asked }, evidence, conclusion })),
     pulls: pulls.map(({ repository: _, ...pull }) => pull),
@@ -159,18 +242,257 @@ export function view(answers: Answers) {
 
 export type View = ReturnType<typeof view>
 
+/**
+ * Whether a part of a reason is what the Host says of the merged pull requests of an item, whole or cut at its end:
+ * `#1, owner/name#2, #3 and 1 more are merged`.
+ */
+function isMergedList(part: string, merged: ListItem['pulls']): boolean {
+  if (!merged.length) return false
+  let rest = part.replace(/;?…$/, '')
+  const cut = rest !== part
+  for (const [n, { repository, number }] of merged.slice(0, 3).entries()) {
+    const names = [`#${number}`, `${repository}#${number}`].map((name) => (n ? `, ${name}` : name))
+    const name = names.find((one) => rest.startsWith(one))
+    if (name === undefined) return cut && names.some((one) => one.startsWith(rest))
+    rest = rest.slice(name.length)
+  }
+  const tail = `${merged.length > 3 ? ` and ${merged.length - 3} more` : ''} ${merged.length === 1 ? 'is' : 'are'} merged`
+  return cut ? tail.startsWith(rest) : rest === tail
+}
+
+/** The text, cut to `most` characters and "…". */
+const cut = (text: string, most: number) => (text.length <= most ? text : `${text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')}…`)
+const short = (text: string | undefined, most = 600) => (text === undefined ? undefined : cut(text, most))
+
+/** The most Attempts of a step and criteria of a report that a dialog holds; the newest Attempts stay. */
+const ATTEMPTS = 20
+const CRITERIA = 50
+
+/**
+ * One Work of a task, as its dialog shows it, with its long texts cut. A time that `work.show` does not give is absent.
+ * A running Attempt that is in `unconfirmed`, or that the Work waits for as not confirmed stopped, does not read as
+ * running.
+ */
+export function detail(work: Result<'work.show'>, title?: string, unconfirmed: string[] = []) {
+  const { id, status, workflow, publication, check } = work
+  const stopping = new Set([...unconfirmed, UNSTOPPED.exec(work.waiting ?? '')?.[1]])
+  const tried = publication?.attempts ?? []
+  const last = tried.at(-1)
+  const url = publication?.url
+  const comment = publication?.comment
+  return {
+    id, status, workflow: workflow.id, title: short(title, 300), repairs: work.repairs, reviews: work.reviews?.work,
+    admittedAt: work.admittedAt,
+    // A publication that was tried again moved the last event past the end.
+    took: status === 'running' || tried.length > 1 ? undefined : Date.parse(work.updatedAt) - Date.parse(work.admittedAt),
+    reason: short(work.reason), waiting: status === 'running' ? short(work.waiting) : undefined,
+    check: check && { verdict: check.verdict, ms: check.durationMs },
+    pr: publication?.number ?? work.reviews?.number,
+    published: url || comment ? { number: publication!.number, url, comment } : undefined,
+    notPublished: last?.outcome === 'failed' ? short(last.reason ?? 'no reason was given') : undefined,
+    steps: work.steps.map((step) => ({
+      id: step.id, kind: step.kind, state: step.state, reason: short(step.reason),
+      earlier: Math.max(0, step.attempts.length - ATTEMPTS) || undefined,
+      attempts: step.attempts.slice(-ATTEMPTS).map(({ id, status, worker, model, reason, unavailable, usage, report }) => ({
+        status: status === 'running' && stopping.has(id) ? 'not confirmed stopped' : status, worker, model, unavailable, reason: short(reason),
+        ms: usage?.durationMs, inputTokens: usage?.inputTokens, outputTokens: usage?.outputTokens,
+        criteria: report?.criteria.slice(0, CRITERIA).map((one) => ({ id: cut(one.id, 100), status: one.status, evidence: cut(one.evidence, 1500) })),
+        criteriaLeft: Math.max(0, (report?.criteria.length ?? 0) - CRITERIA) || undefined,
+      })),
+    })),
+  }
+}
+export type Work = ReturnType<typeof detail>
+
 /** A text that says only that nothing is asked, or says nothing. */
 const NOTHING = /^\s*(?:(?:- )?(?:nothing|none)\.?|-)?\s*$/i
 
+/** One thing asked of the operator: a `question`, or a `note` in another form. */
+export interface Asked {
+  project: string
+  /** When the item says it was asked. */
+  at?: string
+  question?: string
+  /** The numbered options after a question in prose, which the page shows with it. */
+  options?: string
+  recommend?: string
+  /** `status` cut the recommendation, which is then in `rest` and not in `recommend`. */
+  recommendCut?: true
+  /** The first sentence of the note. */
+  note?: string
+  /** When the notes changed, for a note that says no time. */
+  changedAt?: string
+  /** What the page folds out. */
+  rest?: string
+  /** `status` left out what comes after this item. */
+  cut?: true
+}
+
 /**
- * An asked text as the items of its list, each with the lines that belong to it, and what stands before the first. A
- * text without a list is one item.
+ * The items of the list of an asked text, each with the lines that belong to it; what stands before the first is left
+ * out, save a question before numbered options. A text without a list is one item.
  */
-function askedIn(text: string | undefined): { intro?: string; items?: string[] } {
-  if (text === undefined) return {}
-  const [before, ...items] = text.split(/^- /m).map((part) => part.trim())
-  if (!items.length) return { items: [before!] }
-  return { ...(before ? { intro: before } : {}), items }
+function askedIn({ project, text, omitted, changedAt }: Result<'status'>['operator']['asked']['items'][number]): Asked[] {
+  if (text === undefined) return []
+  // A number of over three digits, such as a year at the start of a wrapped line, begins no item.
+  const [before, ...parts] = text.split(/^([-*]|\d{1,3}[.)])(?:[ \t]+|$)/m)
+  const listed = parts.filter((_, n) => n % 2)
+  const items = listed.length ? listed : [before!]
+  // A cut just after a marker leaves an item with nothing in it.
+  const bare = omitted && listed.length > 0 && !unmarked(listed.at(-1)!).trim()
+  const asked = optionsAsked(project, before!, parts, omitted, changedAt)
+  const rows: Asked[] = asked ? [asked.row] : []
+  for (const [n, raw] of items.entries()) {
+    const last = n === items.length - 1
+    if (n < (asked?.count ?? 0) || (bare && last)) continue
+    const item = unmarked(raw).trim()
+    const cut = omitted && last ? true : undefined
+    if (!NOTHING.test(item) || cut) rows.push({ project, ...formOf(item, cut, changedAt), cut })
+  }
+  // What stands before the cut is whole. With nothing there, a "…" still says that there is more.
+  if (bare) {
+    if (rows.length) rows.at(-1)!.cut = true
+    else rows.push({ project, ...formOf('', true, changedAt), cut: true })
+  }
+  return rows
+}
+
+/** A question in the prose directly before a list, with the numbered entries after it as its options. */
+function optionsAsked(project: string, before: string, parts: string[], omitted: number | undefined, changedAt: string | undefined): { count: number; row: Asked } | undefined {
+  const { at, text } = timed(unmarked(before).trim().split(/\n[ \t]*\n/).at(-1)!.trim())
+  if (!text.endsWith('?')) return
+  const options: string[] = []
+  let count = 0
+  // A numbered entry that says when it was asked is a question of its own.
+  for (; /^\d/.test(parts[2 * count] ?? ''); count++) {
+    const option = unmarked(parts[2 * count + 1]!).trim()
+    if (timed(option).at !== undefined) break
+    if (option) options.push(`${parts[2 * count]} ${option}`)
+  }
+  if (!count) return
+  const cut = omitted && 2 * count === parts.length ? true : undefined
+  // An empty last entry says that the cut is after the last option, not in it.
+  if (cut && unmarked(parts.at(-1)!).trim()) options.push(ended(options.pop()!))
+  return { count, row: { project, ...(at === undefined ? { changedAt } : { at }), question: oneLine(text), options: options.join('\n') || undefined, cut } }
+}
+
+/** The time a text says it was asked, and what follows it. */
+function timed(item: string): { at?: string; text: string } {
+  const [, day, time, after] = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC: ([\s\S]*)$/.exec(item) ?? []
+  const date = new Date(`${day}T${time}:00.000Z`)
+  // A day the calendar does not have, such as 30 February, is no time.
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${day}T${time}`) ? { at: date.toISOString(), text: after! } : { text: item }
+}
+
+/**
+ * Without the backticks, the `**`, the marks of headings and the boxes of Markdown; the `**` of a path such as `src/**`
+ * stays. A heading begins a paragraph.
+ */
+const unmarked = (text: string) => text
+  .replace(/`|(?<![/*])\*\*(?![/*])/g, '')
+  .replace(/^[ \t]*#{1,6}[ \t]+/gm, '\n')
+  .replace(/^([ \t]*(?:(?:[-*]|\d{1,3}[.)])[ \t]+)?)\[[ xX]\](?=\s|$)[ \t]*/gm, '$1')
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+
+/** With the "…" that says the text goes on. */
+const ended = (text: string) => (text.endsWith('…') ? text : /[.?!:]$/.test(text) ? `${text} …` : `${text}…`)
+
+/** A dot after one of these ends no sentence: a number, an abbreviation, or "no." before a number. */
+const ABBREVIATION = String.raw`(?<!\p{L})(?:e\.g|i\.e|vs|cf|approx|incl|fig|Mr|Mrs|Ms|Dr|[Nn]os?(?=\.\s*[\d#]))`
+/**
+ * Where a sentence ends before more text; else it ends with the paragraph. Before a small letter it ends none, so
+ * "etc. and" goes on.
+ */
+const STOP = String.raw`(?:(?:[?!]|(?<!\d|${ABBREVIATION})\.)(?=\s(?!\s*\p{Ll})))`
+/** Where a sentence ends a line, which a number may do. */
+const LINE_END = new RegExp(String.raw`(?:[?!]|(?<!${ABBREVIATION})\.)["')\]]?(?=\n)`, 'u')
+const MARKED = /^[ \t]+(?:[-*]|\d{1,3}[.)])[ \t]/
+const NUMBERED = /^[ \t]+(\d{1,3})[.)][ \t]/
+/** A line that begins with a small letter goes on with the sentence above. */
+const GOES_ON = /^[ \t]*["'([]*\p{Ll}/u
+
+/**
+ * Where the detail of an item begins: at an empty line, or at an indented line that follows the end of a sentence or
+ * begins a list. A line that begins with a small letter is none. Inside an unfinished sentence a number begins a list
+ * only as 1 with a 2 after it, so a wrapped number is none. A question and its `Recommend:` that come later are no detail.
+ */
+function detailOf(text: string): number {
+  const blank = text.search(/\n[ \t]*\n/)
+  const lines = (blank < 0 ? text : text.slice(0, blank)).split('\n')
+  const lastQuestion = lines.findLastIndex((line) => /\?(?:\s|$)/.test(line))
+  const lastRecommend = lines.findLastIndex((line) => line.includes('Recommend:'))
+  let asked = false
+  let advised = false
+  let length = 0
+  for (const [n, line] of lines.entries()) {
+    if (n && /^[ \t]/.test(line) && (advised || lastRecommend < n)) {
+      const above = lines[n - 1]!.trimEnd()
+      const over = LINE_END.test(`${above}\n${line.trim()}`)
+      const stopped = over && !GOES_ON.test(line) && (asked || lastQuestion < n)
+      const number = NUMBERED.exec(line)?.[1]
+      const listBegins = number === undefined
+        ? MARKED.test(line)
+        : over || above.endsWith(':') || (number === '1' && lines.slice(n + 1).some((next) => NUMBERED.exec(next)?.[1] === '2'))
+      if (stopped || listBegins) return length - 1
+    }
+    asked ||= /\?(?:\s|$)/.test(line)
+    advised ||= line.includes('Recommend:')
+    length += line.length + 1
+  }
+  return length - 1
+}
+
+/** `<date> <time> UTC: <question?> Recommend: <answer>.` as `docs/operations/coordinator-notes.md` gives it. */
+function formOf(item: string, cut: true | undefined, changedAt: string | undefined): Omit<Asked, 'project' | 'cut'> {
+  const { at, text } = timed(item)
+  const end = detailOf(text)
+  const detail = text.slice(end).trim()
+  const note = () => {
+    const { note, rest } = noteOf(text, end)
+    // With detail after it, what stands unfolded is whole: the cut is in the detail.
+    return cut ? { note: detail ? note : ended(note), rest: rest && ended(rest) } : { note, rest }
+  }
+  if (at === undefined) return { ...note(), changedAt }
+  const line = oneLine(text.slice(0, end))
+  if (cut && !detail) {
+    // The last line of what `status` gave: no recommendation in it is known to be whole.
+    const [, question, recommend] = /^(.+?\?) (Recommend:.*)$/.exec(line) ?? /^(.+\?) (R\S*)$/.exec(line) ?? []
+    if (question !== undefined && ('Recommend:'.startsWith(recommend!) || recommend!.startsWith('Recommend:'))) return { at, question, recommendCut: true, rest: ended(recommend!) }
+    return /\?(?: |$)/.test(line) ? { at, question: ended(line) } : { at, ...note() }
+  }
+  const [, question, recommend] = /^(.+?\?)(?: Recommend: (.+))?$/.exec(line) ?? []
+  return question === undefined ? { at, ...note() } : { at, question, recommend, rest: detail ? (cut ? ended(detail) : detail) : undefined }
+}
+
+/** The most characters of a note that stand unfolded. */
+const SHORT = 160
+
+/** The first sentence of the first `head` characters of a text, within `SHORT` characters, and the rest of the text. */
+function noteOf(text: string, head: number): { note: string; rest?: string } {
+  const first = text.slice(0, head)
+  const sentence = new RegExp(String.raw`^[\s\S]*?${STOP}`, 'u').exec(first)?.[0] ?? first
+  let note = oneLine(sentence)
+  let end = sentence.length
+  if ([...note].length > SHORT) {
+    note = ''
+    end = 0
+    // Whole words, with room for "…"; a word that alone is longer is cut.
+    for (const { 0: word, index } of sentence.matchAll(/\S+/g)) {
+      const more = note ? `${note} ${word}` : word
+      if ([...more].length >= SHORT) {
+        if (!note) {
+          note = [...word].slice(0, SHORT - 1).join('')
+          end = index + note.length
+        }
+        break
+      }
+      note = more
+      end = index + word.length
+    }
+    note += '…'
+  }
+  return { note, rest: text.slice(end).trim() || undefined }
 }
 
 function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'status'>['host']): string[] {

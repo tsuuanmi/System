@@ -1,9 +1,9 @@
 ---
 id: ADR-0003
 type: decision
-status: proposed
-date: 2026-12-23
-summary: "Keep Work recovery in the Host and Item selection in the Coordinator."
+status: accepted
+date: 2026-12-24
+summary: "Keep Work recovery in the Host and selection of work in the Coordinator."
 related: [architecture/system-architecture, operations/recovery-and-releases]
 ---
 
@@ -23,9 +23,9 @@ Recover through the same exact Work and its Artifacts. Keep an uncertain Worker 
 
 ### Bounded schedules and reflection
 
-For recurring research, the operator declares one Schedule per Topic and Project in the Host's settings, with its Workflow, cadence and ordered Questions. The Host fires it itself and asks `systemd-analyze calendar` when its expression next elapses; it does no calendar arithmetic. Keep the next time, last Question and last Work durably. A Host returning after a stored time fires once for what it missed, then asks for the next time. A first start waits for its first time. Skip a Firing while the last Work, including a retry, runs, without queuing it.
+For recurring research, the operator declares Schedules in the Host's settings, each for one Project, with a Workflow, a cadence and ordered Questions of one Topic or several. The Host fires them itself. On Linux systemd says when the cadence next elapses; on macOS the row computes it. A Host that was down at a due time fires once for all it missed. A Firing is skipped, not queued, while the last Work runs, a retry included. A failed Work's Question is asked once more at once; after a failed retry the next Firing asks the next Question. No planner, queue or ledger is added. State, keys and trouble are in the [schedule package](../../packages/schedule/README.md#time-and-state).
 
-Admit each Question under an idempotent firing key with its request written first. A refused admission leaves the position. A Firing whose Work failed has the same Question asked once more at once, under a retry key, including a failure while the Host was down. A failed retry starts nothing further; the next Firing asks the next Question. Produce a report Artifact, not an automatic new Item. The Coordinator may propose follow-up against evidence but cannot expand Intent, accept a finding, or authorize effects; here too the one exception is the findings loop, and it covers the Works and the pull request that [The findings loop](#the-findings-loop) describes, with its check, review and repairs, and nothing else: Intent and acceptance stay as they were. No planner, queue or ledger is added.
+A Firing's Work produces a report Artifact; the report starts no further Work by itself. The Coordinator may propose follow-up against evidence but cannot expand Intent, accept a finding or authorize effects. Here too the one exception is the [findings loop](#the-findings-loop): it covers the Works and the pull request described there, with its check, review and repairs, and nothing else. Intent and acceptance stay as they were.
 
 Before a trial that removes model scaffolding, set a sample size and acceptance thresholds. Compare first-Work completion, escaped defects and operator effort on matched authorized Work. Split Work only when dependencies, independent judgment or measurable value justify it.
 
@@ -61,14 +61,13 @@ After the release that carries such a change, the loop reads the number again in
 
 ## Consequences
 
-The Host fires declared Schedules and asks systemd only for the next elapse of their calendar expressions. It retries a failed Work's Question once, without adding a planner, queue or ledger. A run of a finding adds none either: what it did is read from its Works. A Schedule's reason is visible in `host.status`; its trouble leaves the Host serving and other Schedules firing. The [findings loop](#the-findings-loop) can put a draft pull request before the operator that nobody asked for, so it is bounded, can be turned off and has to earn its place.
+A Schedule's trouble leaves the Host serving and other Schedules firing. The [findings loop](#the-findings-loop) can put a draft pull request before the operator that nobody asked for, so it is bounded, can be turned off and has to earn its place.
 
 ## Changes
 
 - 2026-12-24: the operator decided that the findings loop has no limit on the size of a change nor on the number of new changes a day, because its first run was stopped for a change that needed more lines than the limit gave; that a file which another open pull request changes makes a run wait instead of ending it; and that one failed Work is enough evidence when the check shows the gap in the code with its file and line. At most three open at once, two repairs and all that is never under the grant stay.
 - 2026-12-24: the operator decided that the Host carries a finding through its check, change, review and repairs as one run, which the loop's program or a Coordinator starts, because a program outside the Host waited up to three hours between two steps and nobody saw them as one thing; the grant, limits, exclusions and stops stay, and the Host still chooses no finding.
-- 2026-12-23: the operator decided that a finding of the findings loop also qualifies when research names the gap, the code confirms it and a number from before the change is recorded, because an improvement that no failure announced could never qualify and nothing read after a release whether a change had helped; the number is read again after the release, and a miss goes to the Coordinator; the limits, exclusions and stops stay.
-- 2026-12-23: the operator decided that the findings loop may start as soon as this decision is in `dev`, instead of after the release candidate of 2027-01-03, so that what it learns is used sooner; its limits stay, and while `dev` takes only bug fixes its pull requests stay drafts.
-- 2026-12-22: the operator decided that the findings loop may start a Work and have a draft pull request opened before asking, within fixed limits, as the one explicit grant beside the rule that a proposal carries no authority.
-- 2026-12-21: the operator decided that the Host fires Schedules declared in its settings, uses systemd for their next elapse, catches up once and asks a failed Question once more, without a planner, queue or ledger.
-- 2026-12-20: aligned role and client wording with the glossary; no decision changed.
+- 2026-12-24: the operator accepted this record.
+- 2026-12-23: the operator decided the third way for a finding to qualify, because an improvement that no failure announced could never qualify; and that the loop may start once this decision is in `dev`, so that what it learns is used sooner.
+- 2026-12-22: the operator decided that the findings loop may start a Work and have a draft pull request opened before asking, within fixed limits, as the one grant beside the rule that a proposal carries no authority.
+- 2026-12-21: the operator decided that the Host fires Schedules declared in its settings, catches up once and asks a failed Question once more, without a planner, queue or ledger.

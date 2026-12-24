@@ -173,7 +173,7 @@ to that home before starting.
    | `check` | Yes | The repository's one Check. |
    | `check.name` | Yes | Nonempty name recorded with the Check Verdict. |
    | `check.run` | Yes | Nonempty shell command run on the exact candidate. Choose the repository's own Check; the example is System's. |
-   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out; default 600. |
+   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out, at most 2147463 (some 24 days); default 600. The `work` row refuses a longer one and names the field. |
 
    Publishing needs the Host's environment to let `git` fetch and push branches,
    and a signed-in `gh` on its `PATH` to list, view and create draft pull requests
@@ -274,12 +274,12 @@ and [Add an Account](#add-an-account).
      }
      trap clean EXIT
      trap 'exit 130' HUP INT TERM
-     GIT_LFS_SKIP_SMUDGE=1 git -C "$repo" -c core.hooksPath=/dev/null worktree add --detach --quiet "$scratch/work" "$ref" || exit 125
+     GIT_NO_REPLACE_OBJECTS=1 GIT_LFS_SKIP_SMUDGE=1 git -C "$repo" -c core.hooksPath=/dev/null worktree add --detach --quiet "$scratch/work" "$ref" || exit 125
 
      status=0
      cd "$scratch/work" || exit 125
      # `timeout` leads a process group: what the Check leaves in it is killed.
-     timeout -s INT -k 10 "$limit" env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME="$name" \
+     timeout -s INT -k 10 "$limit" env -i PATH="${host_path:-$PATH}" HOME="$HOME" ${LANG:+"LANG=$LANG"} CI=1 SYSTEM_CHECK_NAME="$name" GIT_NO_REPLACE_OBJECTS=1 \
        /bin/sh -c "$run" </dev/null & group=$!
      wait "$group" || status=$?
      kill -s KILL -- "-$group" 2>/dev/null
@@ -428,6 +428,18 @@ is read only below its anchor, so keep the `checks` row above them.
    says. Without the directory every Attempt fails and names `commandHome`; a boot does
    not look for it. [On macOS](#the-sandbox-on-macos) the rows are others.
 
+   Make the `root` of both rows too, a directory of your own:
+
+   ```sh
+   mkdir -m 700 ~/.sw
+   printf %s "$(realpath ~/.sw)" | wc -c    # its length in bytes
+   ```
+
+   Claude Code [needs a short one](../../packages/runtime/README.md#temporary-directories): at most
+   26 bytes less one for each digit of your user ID (`id -u`), so 22 for an ID of four digits. When
+   your home is too long for that, make one elsewhere:
+   `sudo install -d -m 700 -o "$USER" /srv/sw`.
+
 2. **The rows.** These settings carry this repository's own Works and Check, although
    [the whole suite does not pass in the Codex sandbox](../../packages/runtime/README.md#work-on-this-repository-in-the-sandbox). A patch's
    `config` replaces the whole row config, so keep the `accounts` and the other fields
@@ -441,7 +453,7 @@ is read only below its anchor, so keep the `checks` row above them.
    - id: claude-code
      config:
        sandbox: *sandbox
-       root: /tmp/sw
+       root: /home/me/.sw
        allowLocalSockets: true
        allowNestedNamespaces: true
        allowWrite: [/var/tmp]
@@ -450,19 +462,21 @@ is read only below its anchor, so keep the `checks` row above them.
    - id: codex
      config:
        sandbox: *sandbox
-       root: /var/tmp/sw
+       root: /home/me/.sw
        allowLocalSockets: true
        allowWrite: [/var/tmp, /tmp/pnpm-store-operation-locks-<uid>]
        commandHome: /home/me/system-worker
    ```
 
-   Put your user ID (`id -u`) for `<uid>`: pnpm keeps its lock in that directory. Make it
-   when it is not there, as after `/tmp` was emptied: the row does not.
+   Put your user ID (`id -u`) for `<uid>`: pnpm keeps its lock in that directory, and makes it
+   with mode 700. When it is not there, as after `/tmp` was emptied, run an install outside the
+   sandbox, in a checkout: `env -u XDG_RUNTIME_DIR corepack pnpm install --frozen-lockfile`.
    `readable` is for a `git` installed in the home; leave it out for one in `/usr`.
-   The `root` of `claude-code` [must be short](../../packages/runtime/README.md#temporary-directories).
-   That of `codex` is outside `/tmp`, which is hidden from its commands: a store under
-   a root there cannot sync its parent directory. `allowWrite` opens `/var/tmp` to both
-   CLIs, so a command of either can write the directories of Codex Attempts there.
+   Keep the `root` of `codex` out of `/tmp`, which is hidden from its commands: a store under
+   a root there cannot sync its parent directory. Keep both out of the paths of `allowWrite`, which
+   a command of any Attempt can write. A command can read the directories of other Attempts under
+   a root in your home, as it can most of the disk. These rows with this `root` have not been run
+   with the real CLIs.
    The fields are in the tables of the
    [`claude-code`](../../packages/runtime/README.md#the-row),
    [`codex`](../../packages/runtime/README.md#the-codex-row) and
@@ -505,7 +519,7 @@ containment of a Check refuses there, and what was tried on a Mac, is in
 - id: claude-code
   config:
     sandbox: true
-    root: /tmp/sw
+    root: /Users/me/.sw
     allowedDomains: [registry.npmjs.org]
     commandHome: /Users/me/system-worker
     accounts:
@@ -600,7 +614,7 @@ command, so an Account has no `tokenRef`. In place of steps 1 to 3 above:
    ([authentication](https://code.claude.com/docs/en/authentication)):
 
    ```sh
-   mkdir -p -m 700 ~/.system/accounts/claude-code/2
+   mkdir -p -m 700 ~/.system ~/.system/accounts/claude-code/2
    CLAUDE_CONFIG_DIR=~/.system/accounts/claude-code/2 claude auth login
    ls -l ~/.system/accounts/claude-code/2/.credentials.json
    ```
@@ -624,7 +638,7 @@ uses your own `~/.codex`.
    example through `ssh -t <host>`:
 
    ```sh
-   mkdir -p -m 700 ~/.system/accounts/codex/1
+   mkdir -p -m 700 ~/.system ~/.system/accounts/codex/1
    CODEX_HOME=~/.system/accounts/codex/1 codex login --device-auth
    ```
 
@@ -792,7 +806,7 @@ A Project's Memory is one file in the Host home, under the name chosen in
 [Add a Project](#add-a-project) (`System` in this example):
 
 ```sh
-mkdir -p ~/.system/projects/System
+mkdir -p -m 700 ~/.system ~/.system/projects/System
 $EDITOR ~/.system/projects/System/memory.md
 ```
 
@@ -946,6 +960,24 @@ A release without the row opens the same store: it reads the Works of the runs, 
 runs themselves as they are, and prints `patch: entry "evolution" not found` when the row is
 still in the settings. The runs continue when a release with the row serves again.
 
+## On a machine that others use
+
+First, as the user the Host is for:
+
+```sh
+chmod go-w ~
+umask 077    # in your shell profile too
+mkdir -p -m 700 ~/.system
+```
+
+- **Roots and caches.** Give each [`root`](#turn-the-sandbox-on-or-off), the `commandHome` and a
+  [cache of the Check](../../packages/verification/README.md#what-a-repositorys-check-needs-from-the-operator) a directory of your own with mode 700.
+- **Command lines.** Every account can read them, so put no secret in the command of a Check.
+- **The dashboard.** Serve it [over its socket](../../packages/ui/README.md#over-a-socket).
+- **Exit 3 without a Host of your own.** Another account may hold the
+  [lock](../../packages/host/README.md#locks). `ss -xlp | grep @system-host:` shows it, and names the
+  process only when it is yours.
+
 ## Install with one command
 
 ```sh
@@ -1026,9 +1058,11 @@ The block stops at the first command that fails:
   unit=~/.config/systemd/user/system-host.service
   pnpm --silent host update
   mkdir -p ~/.local/bin ~/.config/systemd/user
+  chmod go-w ~/.config/systemd/user
   ln -sf "$system" ~/.local/bin/system
   "$system" unit > "$unit.new"
   mv "$unit.new" "$unit"
+  chmod go-w "$unit"
   systemctl --user daemon-reload
   systemctl --user enable --now system-host    # `restart` when a unit of that name already runs
   loginctl enable-linger "$USER"    # when refused, the Host runs already: run this line with `sudo`, then step 4
@@ -1045,7 +1079,7 @@ What to know about the unit:
 | A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on a scratch home, not for the Host that carries Works. |
 | Moving or changing | Write the unit again after changing Node or `PATH`, then run `daemon-reload` and restart. |
 | Stop | A stop or restart sends SIGTERM to the Host alone (`KillMode=mixed`), which cancels its Attempts, keeps their changes and records them. systemd kills what is left of the service when the Host has ended or after 30 s. |
-| A unit without `KillMode=mixed` | No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the line only when it is written again. After `system update`, in a shell as in step 3 and with no Work running: `system unit > ~/.config/systemd/user/system-host.service`, `systemctl --user daemon-reload`, `systemctl --user restart system-host`. |
+| A unit without `KillMode=mixed` | No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the line only when it is written again. After `system update`, in a shell as in step 3 and with no Work running: `system unit > ~/.config/systemd/user/system-host.service`, `chmod go-w ~/.config/systemd/user ~/.config/systemd/user/system-host.service`, `systemctl --user daemon-reload`, `systemctl --user restart system-host`. |
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
 | Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker, or the Check runs again on the same candidate; the Work fails only when no other Worker can take it or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again after a crash, 5 times in 5 minutes at most. It does not after a usage error (exit 2) or when a Host already serves the home (exit 3). |
@@ -1443,11 +1477,83 @@ or in place of it. The steps there hold here, with these differences:
 Tried with a real Host in a temporary home and the real `system mcp --submit`, without
 SSH, on 2026-12-23. Not tried: such a key over SSH, and the three registrations.
 
+## Open the dashboard
+
+The Host runs the [dashboard](../../packages/ui/README.md) itself, and with one setting gives it an
+HTTPS address inside your tailnet, with [Tailscale Serve](https://tailscale.com/kb/1312/serve).
+
+**First, on a shared machine.** The page needs Linux there
+([what can still reach it](../../packages/ui/README.md#the-guard-of-a-port)). Where `tailscaled`
+runs as your own user without root, see to these before you add the setting:
+
+- The folder of its socket is yours alone: `chmod 700 <folder>`. The socket itself is open to
+  everyone, and through it any account of the machine reaches your tailnet as this machine. A
+  folder that was deleted comes back with mode 0755, so look again after that.
+- It offers no SOCKS5 or HTTP proxy: through one, other users act on your tailnet as this machine.
+- In userspace networking, a device of your tailnet reaches each port of this machine's 127.0.0.1
+  directly, with a login of its choosing, the page's port among them. Your tailnet's access rules
+  narrow which devices can.
+
+**Turn it on.** First, on the Host's machine, run `tailscale serve status`, with the `--socket`
+you use if any, and turn off each entry that points at the page, such as one to
+`http://127.0.0.1:8787` that you made with `--bg`: `tailscale serve --https=<its port> off`.
+Once nothing of yours listens on that port, another user of the machine can, and is then handed
+your requests with your login.
+
+Then add to `~/.system/cordis.patch.yml`, in place of a `[]` that stands there:
+
+```yaml
+- id: ui
+  config:
+    allow: you@example.com
+    serve:
+      https: 8443
+```
+
+Where `tailscale` is not on the Host's `PATH`, or its `tailscaled` has a socket of its own, name
+the program and its options, each as one text:
+
+```yaml
+      command: [/home/me/.local/bin/tailscale, --socket=/home/me/run/tailscaled.sock]
+```
+
+A serving Host applies it without a restart. Where `tailscaled` runs as your own user, this needs
+no administrator and opens no port of the machine to its network. Never use `tailscale funnel`.
+
+**See that it is on.** The Host's log says `ui: the page runs at …`, then
+`ui: the address is served on port 8443 …` with what `tailscale serve` printed, which holds the
+address. Open it from a device signed in with that login. The second line is also written for a
+command that still runs and serves nothing yet, such as one that waits for something: when the
+address does not open, read what the command printed, at the end of that line. `ui: … is not served` or
+`… does not run` gives the reason; a port of the address that something else serves, also one an
+earlier `--bg` left, is such a reason: `tailscale serve --https=8443 off`, with the `--socket` you
+use if any, frees it.
+
+To put labels and emails on Accounts, edit `~/.system/ui/names.json`
+([format](../../packages/ui/README.md#names-of-accounts)).
+
+**Turn it off.** With a proxy of your own (below), turn its address off first. Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
+and the address with it. When they were the only ones, delete the file or leave `[]` in it: an
+empty file is refused, so the page and its address stay, and the next start of the Host fails.
+The address is gone when `pgrep -u "$(id -u)" -f 'serve --https=8443'` prints nothing, `tailscale serve status`
+lists nothing for the port and the address no longer opens.
+
+**With a proxy of your own.** Without `serve`, give the row `port` and `allow` and run the proxy
+yourself, such as `tailscale serve --bg --https=8443 http://127.0.0.1:8787`. It must send a `Host`
+of `localhost`, `127.0.0.1` or a name ending in `.ts.net`. Such a config stays when the page is
+gone: run `tailscale serve --https=8443 off`, with the `--socket` you use if any, before you turn the page off, stop the Host or change
+the port. While
+nothing listens on the port, also during a restart or an update of the Host, another user of the
+machine can, and is then handed your requests with your login and shows their page at your address.
+
 ## Update and go back
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
 
-Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
+A release from before the `ui` row runs no page. For its entry, which can stay, it prints
+`patch: entry "ui" not found`. Before going back to one while you use
+[a proxy of your own](#open-the-dashboard) for the page, turn the address off
+(`tailscale serve --https=8443 off`, with the `--socket` you use if any): nothing of yours listens on its port afterwards. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
 ```sh
 # Once no Work runs, to the head of origin/main; a backup that fails starts no update:
@@ -1600,8 +1706,9 @@ or reads. Submit nothing until the last step is done. The steps of a restore are
 3. Move the store aside and copy the backup, with the block in step 2 of a restore. For the
    backup made before an update, `<time>` there is `before-update/<time>`. The logins stay in
    the home, so there is nothing to sign in to.
-4. The settings are now those of the backup, with the Schedules it held. Set these aside in
-   `cordis.patch.yml` before the start, as in
+4. The settings are now those of the backup, with the Schedules it held, but for a `reports.yml`
+   that the backup does not hold ([the note under that block](recovery-and-releases.md#back-up-and-restore)).
+   Set the Schedules aside in `cordis.patch.yml` before the start, as in
    [step 3 of a move](recovery-and-releases.md#move-the-host-to-another-machine): one whose
    time has passed would fire at the start.
 5. Read step 4 of a restore, on what happened outside after the backup, then start and look
@@ -1617,7 +1724,8 @@ or reads. Submit nothing until the last step is done. The steps of a restore are
 [What the copy holds](../../packages/host/README.md#backup) and
 [how to restore one](recovery-and-releases.md#back-up-and-restore) have their own
 places. A copy on the same disk does not survive the loss of that disk: add
-`--to <directory>` on another one. It holds no login.
+`--to <directory>` on another one, a directory of yours in which nobody else may write
+([what is refused](../../packages/host/README.md#backup)). It holds no login.
 
 A systemd user timer runs it every day. Write
 `~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`

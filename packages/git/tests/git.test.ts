@@ -42,24 +42,28 @@ test('snapshot pins a ref to its exact commit and tree, and an unknown ref is an
   assert.equal(await resolve(repo, 'no-such-branch'), undefined)
 })
 
-test('a capture is one commit on the base holding the working tree: edits, new files and the Worker\'s own commits, not ignored files', async (t) => {
+test('a capture is one commit on the base holding the working tree: edits, new files and the Worker\'s own commits, and of ignored files those that it committed or staged', async (t) => {
   const { repo, base } = await repository(t)
   const work = await worktree(t, repo, base)
   writeFileSync(join(work, 'tracked.txt'), 'two\n')
+  for (const name of ['committed.log', 'staged.log', 'debug.log']) writeFileSync(join(work, name), 'ignored\n')
+  await git(work, ['add', '--force', 'committed.log'])
   await git(work, ['commit', '--quiet', '-am', "the Worker's own commit"])
+  // One is then in the Worker's commit alone, the other in its index alone.
+  await git(work, ['rm', '--quiet', '--cached', 'committed.log'])
+  await git(work, ['add', '--force', 'staged.log'])
   writeFileSync(join(work, 'new.txt'), 'new\n')
-  writeFileSync(join(work, 'debug.log'), 'ignored\n')
 
   const captured = await captureTree(repo, work, base, 'system: capture')
 
   assert.equal(captured.parent, base)
   assert.notEqual(captured.commit, base)
   assert.equal((await git(repo, ['rev-list', '--parents', '-n', '1', captured.commit])).trim(), `${captured.commit} ${base}`, 'one commit, directly on the base')
-  assert.deepEqual(await files(repo, captured.commit), ['.gitignore', 'new.txt', 'tracked.txt'])
+  assert.deepEqual(await files(repo, captured.commit), ['.gitignore', 'committed.log', 'new.txt', 'staged.log', 'tracked.txt'])
   assert.equal(await git(repo, ['show', `${captured.commit}:tracked.txt`]), 'two\n')
   assert.equal((await git(repo, ['show', '-s', '--format=%an <%ae>|%s', captured.commit])).trim(), 'System <system@localhost>|system: capture')
   assert.equal((await git(repo, ['rev-parse', `${captured.commit}^{tree}`])).trim(), captured.tree)
-  assert.equal(await git(work, ['status', '--porcelain']), '?? new.txt\n', "the Worker's own index is left as it was: the new file is still untracked")
+  assert.equal(await git(work, ['status', '--porcelain', '--no-renames']), 'D  committed.log\nA  staged.log\n?? new.txt\n', "the Worker's own index is left as it was: the new file is still untracked")
 })
 
 test('a capture of an unchanged worktree is the base itself', async (t) => {
@@ -239,6 +243,11 @@ test('a worktree is detached at the commit, survives a prune while its directory
   await assert.rejects(git(work, ['symbolic-ref', '--quiet', 'HEAD']), GitError, 'HEAD names no branch')
   assert.equal((await git(repo, ['branch', '--show-current'])).trim(), 'main', "the repository's own checkout is untouched")
 
+  renameSync(work, `${work}-hidden`)
+  await git(repo, ['worktree', 'prune'])
+  renameSync(`${work}-hidden`, work)
+  assert.equal(await hasWorktree(repo, work), true, 'still registered after a prune')
+
   await removeWorktree(repo, work)
   assert.equal(existsSync(work), false)
   assert.equal((await git(repo, ['worktree', 'list', '--porcelain'])).includes(work), false)
@@ -312,15 +321,106 @@ test('an empty directory argument is refused instead of running in the caller\'s
   await assert.rejects(git('', ['status']), /empty working directory/)
 })
 
-test('removals of worktrees and a look for one, asked for at once in one repository and in a linked checkout of it, do not meet, also after one that fails', { timeout: 120_000 }, async (t) => {
+/**
+ * From now on a checkout of `slow.txt` in `repo` hangs in a filter until `go` is called, at the latest until the test ends.
+ * `begun` waits until one does; `commit` holds the file.
+ */
+async function slowCheckout(t: TestContext, repo: string) {
+  const marks = scratch(t)
+  writeFileSync(join(repo, 'slow.txt'), 'slow\n')
+  await git(repo, ['add', 'slow.txt'])
+  await git(repo, ['commit', '--quiet', '-m', 'slow'])
+  writeFileSync(join(repo, '.git', 'info', 'attributes'), 'slow.txt filter=slow\n')
+  await git(repo, ['config', 'filter.slow.smudge', `touch '${marks}/begun'; until [ -e '${marks}/go' ] || [ ! -e '${marks}' ]; do sleep 0.05; done; cat`])
+  return {
+    commit: (await git(repo, ['rev-parse', 'HEAD'])).trim(),
+    go: () => writeFileSync(join(marks, 'go'), ''),
+    async begun() {
+      for (; !existsSync(join(marks, 'begun')); await new Promise((wake) => setImmediate(wake))) t.signal.throwIfAborted()
+    },
+  }
+}
+
+test('adds and removals of worktrees and a look for one, asked for at once in one repository and in a linked checkout of it, do not meet, also after one that fails and while a checkout goes on', { timeout: 120_000 }, async (t) => {
   const { repo, base } = await repository(t)
   const [linked, first, second] = [await worktree(t, repo, base), await worktree(t, repo, base), await worktree(t, repo, base)]
+  const { commit, begun, go } = await slowCheckout(t, repo)
+  const [slow, third, fourth] = [join(scratch(t), 'work'), join(scratch(t), 'work'), join(scratch(t), 'work')]
   crowdedGit(t)
+  const checkout = addWorktree(repo, slow, commit)
+  await Promise.race([begun(), checkout])
   const failed = inTurn(repo, {}, () => Promise.reject(new Error('git failed')))
-  const [, , , found] = await Promise.all([assert.rejects(failed, /git failed/), removeWorktree(repo, first), removeWorktree(linked, second), hasWorktree(repo, linked)])
-  assert.equal(found, true)
+  let ended = false
+  const others = Promise.all([assert.rejects(failed, /git failed/), removeWorktree(repo, first), addWorktree(repo, third, base), removeWorktree(linked, second), addWorktree(linked, fourth, base), hasWorktree(repo, linked)]).finally(() => { ended = true })
+  try {
+    // The clock of a turn stands, so a call that waited for the checkout would wait until it ends.
+    for (const until = Date.now() + 60_000; !ended && Date.now() < until;) await new Promise((wake) => setImmediate(wake))
+    assert.ok(ended, 'no call waited for the checkout')
+    assert.equal((await others)[5], true)
+  } finally {
+    go()
+  }
+  await checkout
+  assert.deepEqual([slow, third, fourth].map((path) => existsSync(join(path, 'tracked.txt'))), [true, true, true])
+  assert.equal(readFileSync(join(slow, 'slow.txt'), 'utf8'), 'slow\n')
+  assert.equal(await git(slow, ['status', '--porcelain']), '')
   const left = (await git(repo, ['worktree', 'list', '--porcelain'])).split('\n').filter((line) => line.startsWith('worktree '))
-  assert.deepEqual(left, [`worktree ${repo}`, `worktree ${linked}`])
+  assert.deepEqual(left.sort(), [repo, linked, slow, third, fourth].map((path) => `worktree ${path}`).sort())
+})
+
+test('a checkout that fails, is aborted or passes its limit leaves neither the worktree nor its registration', { timeout: 120_000 }, async (t) => {
+  const { repo, base } = await repository(t)
+  const other = await worktree(t, repo, base)
+  const { commit, begun } = await slowCheckout(t, repo)
+  const path = join(scratch(t), 'work')
+  const left = async () => [existsSync(path), await hasWorktree(repo, path)]
+  const controller = new AbortController()
+  const aborted = assert.rejects(addWorktree(repo, path, commit, {}, { signal: controller.signal }), GitError)
+  await begun()
+  controller.abort()
+  await aborted
+  assert.deepEqual(await left(), [false, false], 'aborted')
+  await assert.rejects(addWorktree(repo, path, base, {}, { signal: controller.signal }), { name: 'AbortError' })
+  assert.deepEqual(await left(), [false, false], 'aborted before it began')
+  await assert.rejects(addWorktree(repo, path, commit, {}, { timeoutMs: 3_000 }), /took longer than 3 s/)
+  assert.deepEqual(await left(), [false, false], 'past its limit')
+  await git(repo, ['config', 'filter.slow.smudge', 'false'])
+  await git(repo, ['config', 'filter.slow.required', 'true'])
+  await assert.rejects(addWorktree(repo, path, commit), GitError)
+  assert.deepEqual(await left(), [false, false], 'failed')
+
+  // Its `.git` goes between the registration and the files: git takes no repository around it for the worktree. Then a registration that hangs.
+  const bin = scratch(t)
+  const saved = process.env.PATH
+  t.after(() => { process.env.PATH = saved })
+  const after = (what: string, call = 'add') => writeFileSync(join(bin, 'git'), `#!/bin/sh\nPATH="\${PATH#*:}"\ncase " $* " in *' worktree ${call} '*) ;; *) exec git "$@" ;; esac\ngit "$@"\n${what}\n`, { mode: 0o755 })
+  rmSync(join(repo, '.git', 'info', 'attributes'))
+  const inner = join(repo, 'inner')
+  after(`rm '${inner}/.git'`)
+  process.env.PATH = `${bin}:${saved}`
+  writeFileSync(join(repo, 'tracked.txt'), 'not committed\n')
+  await assert.rejects(addWorktree(repo, inner, base), GitError)
+  assert.equal(readFileSync(join(repo, 'tracked.txt'), 'utf8'), 'not committed\n')
+  after('exec sleep 30')
+  await assert.rejects(addWorktree(repo, path, base, {}, { timeoutMs: 3_000 }), /worktree .*took longer than 3 s/)
+  assert.deepEqual(await left(), [false, false], 'a registration past its limit')
+  // The worktree of another caller at that path is not the call's to remove, also when git did not say so in time.
+  await assert.rejects(addWorktree(repo, other, base, {}, { timeoutMs: 3_000 }), /worktree .*took longer than 3 s/)
+  assert.ok(existsSync(join(other, 'tracked.txt')))
+  // A removal that hangs has a limit too.
+  after('exec sleep 60', 'remove')
+  await git(repo, ['config', 'filter.slow.smudge', 'false'])
+  writeFileSync(join(repo, '.git', 'info', 'attributes'), 'slow.txt filter=slow\n')
+  const since = Date.now()
+  await assert.rejects(addWorktree(repo, path, commit, {}, { timeoutMs: 3_000 }), GitError)
+  assert.ok(Date.now() - since < 45_000, `the call ended after ${Date.now() - since} ms`)
+  process.env.PATH = saved
+
+  // Nor is a path that is taken.
+  mkdirSync(path)
+  writeFileSync(join(path, 'kept'), '')
+  await assert.rejects(addWorktree(repo, path, base), GitError)
+  assert.ok(existsSync(join(path, 'kept')))
 })
 
 test('a removal does not wait for ever for one that hangs', { timeout: 60_000 }, async (t) => {

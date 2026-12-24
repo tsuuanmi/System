@@ -109,7 +109,8 @@ async function marked(mark: string): Promise<number[] | undefined> {
  * End what a previous Host left behind. Confirm only after a fresh scan finds no marked process. Answer false only when
  * the processes cannot be listed, or one outlives its KILL, cannot be signalled, or keeps being replaced. A scan can take
  * longer than either wait, so the grace starts at the first TERM, and the wait after the first KILL is over only for a
- * scan that starts after it.
+ * scan that starts after it. The process that asks is passed over: it may carry the mark itself, as the program that runs a
+ * Check on another machine does.
  */
 export async function settleAttempt(attempt: string, platform: Platform = here): Promise<boolean> {
   if (!attempt) return false
@@ -120,7 +121,7 @@ export async function settleAttempt(attempt: string, platform: Platform = here):
   let giveUp = false
   for (;;) {
     const scanned = Date.now()
-    const pids = await platform.processes(attempt, `${ATTEMPT_ENV}=${attempt}`)
+    const pids = (await platform.processes(attempt, `${ATTEMPT_ENV}=${attempt}`))?.filter(pid => pid !== process.pid)
     if (!pids) return false
     if (!pids.length) return platform.clear ? await platform.clear(attempt) : true
     if (killedAt !== undefined && scanned - killedAt >= KILL_WAIT_MS) {

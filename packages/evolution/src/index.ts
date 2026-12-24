@@ -86,12 +86,14 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   const changeOf = (run: Run) => stepsOf(run).findLast(({ step }) => step.startsWith('change-'))?.view
 
   async function moveOf(run: Run): Promise<Move> {
-    for (const { view: { id, status, result } } of stepsOf(run)) {
+    // Read once: a step that ends while a text below is read has its text only at the next turn.
+    const steps = stepsOf(run)
+    for (const { view: { id, status, result } } of steps) {
       if (status === 'succeeded' && result !== undefined && !texts.has(id)) texts.set(id, { text: (await artifacts.readText(result))?.text ?? '', clean: await work.redaction(id) })
     }
     const proposal = run.proposedBy === undefined ? undefined : work.show(run.proposedBy)
     return next(run, (step) => {
-      const view = viewOf(run, step)
+      const view = steps.find((one) => one.step === step)?.view
       return view && stepOf(view, texts.get(view.id)?.text)
     }, (id, text) => texts.get(id)!.clean(text), proposal && providerOfWork(proposal))
   }

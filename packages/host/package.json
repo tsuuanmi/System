@@ -27,6 +27,7 @@
     "@system/research": "workspace:*",
     "@system/runtime": "workspace:*",
     "@system/schedule": "workspace:*",
+    "@system/ui": "workspace:*",
     "@system/verification": "workspace:*",
     "@system/website": "workspace:*",
     "@system/work": "workspace:*",

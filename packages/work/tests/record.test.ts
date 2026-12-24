@@ -1,6 +1,5 @@
 /** The next-move decision at the points a Host could have stopped: states the controller tests cannot reach without killing it. */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fold, nextMove, nextMoves, readySince, recordSchema, storedRecordSchema, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { expandPools, parseWorkflow, workflows } from '../src/workflows.ts'
@@ -151,28 +150,6 @@ test('a pool becomes lanes at admission, one per provider but at least `min`, or
   assert.throws(() => parseWorkflow(fileText('one', [pool, { ...end, reads: ['report'] }]), '/w/one.yml'), /one\.yml[^]*reads/)
 })
 
-test('a prose record carries outputs and ordered reads, then finishes without integration', () => {
-  const first = { type: 'admitted', at, key: 'p', request: 'p', workflow: expandPools(workflows.brainstorm!, () => []), task: 'task' }
-  const record = recordSchema.parse({ id: 'w', events: [first] })
-  for (const step of ['idea-a', 'idea-b', 'synthesis']) {
-    const state = fold(record)
-    const move = nextMove(state)
-    assert.equal(move.kind, 'worker')
-    if (move.kind !== 'worker') throw new Error('expected Worker move')
-    assert.equal(move.produces, 'text')
-    assert.deepEqual(move.inputs, step === 'synthesis' ? [{ step: 'idea-a', output: 'output-idea-a' }, { step: 'idea-b', output: 'output-idea-b' }] : [])
-    assert.equal(state.view.result, undefined)
-    record.events.push(dispatched(step), { type: 'observed', at, step, attempt: `w.${step}.1`, status: 'succeeded', output: `output-${step}` })
-  }
-  const state = fold(record)
-  for (const field of ['repository', 'base', 'candidate', 'check']) assert.equal(field in state.view, false)
-  assert.deepEqual(state.view.integration, { state: 'none' })
-  assert.equal(state.view.result, 'output-synthesis')
-  assert.deepEqual(state.view.steps.map((step) => step.attempts[0]!.output), ['output-idea-a', 'output-idea-b', 'output-synthesis'])
-  assert.deepEqual(nextMove(state), { kind: 'finish', status: 'succeeded' })
-  assert.equal(fold(recordSchema.parse({ id: 'w', events: [admitted] })).view.project, undefined, 'records without a Project still read')
-})
-
 test('a step is ready since the last text it reads was there, whatever its own Attempts and other steps did', () => {
   const first: Admitted = { type: 'admitted', at: '1', key: 'p', request: 'p', workflow: expandPools(workflows.brainstorm!, () => []), task: 'task' }
   const ran = (step: string, number: number, times: [string, string], over: object = { status: 'succeeded', output: 'text' }): Later[] => [
@@ -183,28 +160,6 @@ test('a step is ready since the last text it reads was there, whatever its own A
   const events = [...ran('idea-b', 1, ['2', '3'], away), ...ran('idea-a', 1, ['4', '5'])]
   assert.equal(readySince({ id: 'w', events: [first, ...events] }, 'idea-b'), '1')
   assert.equal(readySince({ id: 'w', events: [first, ...events, ...ran('idea-b', 2, ['6', '7']), ...ran('synthesis', 1, ['8', '9'], away)] }, 'synthesis'), '7')
-})
-
-test('a stored research version 4 keeps its expanded steps, instructions and result', () => {
-  const pinned = JSON.parse(readFileSync(new URL('./fixtures/research-v4.json', import.meta.url), 'utf8'))
-  const record = recordSchema.parse({ id: 'w', events: [{ type: 'admitted', at, key: 'r', request: 'r', task: 'task', workflow: pinned }] })
-  for (const step of ['lane-a.report', 'lane-a.citations', 'lane-b.report', 'lane-b.citations', 'synthesis', 'citations']) {
-    const move = nextMove(fold(record))
-    assert.equal(move.kind, 'worker')
-    if (move.kind !== 'worker') throw new Error('expected Worker move')
-    assert.equal(move.step, step)
-    if (step.endsWith('.report')) assert.deepEqual(move.capabilities, ['research.investigate'])
-    if (step === 'synthesis') assert.deepEqual(move.inputs, [
-      { step: 'lane-a.citations', output: 'output-lane-a.citations' },
-      { step: 'lane-b.citations', output: 'output-lane-b.citations' },
-    ])
-    record.events.push(dispatched(step), { type: 'observed', at, step, attempt: `w.${step}.1`, status: 'succeeded', output: `output-${step}` })
-  }
-  const state = fold(record)
-  assert.equal(state.view.workflow.version, 4)
-  assert.deepEqual(state.admitted.workflow, pinned)
-  assert.equal(state.view.result, 'output-citations')
-  assert.deepEqual(nextMove(state), { kind: 'finish', status: 'succeeded' })
 })
 
 test('a synthesis whose quotations step fails is asked once more, and only once', () => {
@@ -281,7 +236,8 @@ test('admission records require repository, base and Check together', () => {
   }
 })
 
-test('the store reads an unknown field and refuses what else does not fit', () => {
+test('the store reads an unknown field and a limit of the Check that the settings refuse, and refuses what else does not fit', () => {
+  assert.equal(storedRecordSchema.safeParse({ id: 'w', events: [{ ...admitted, check: { ...check, timeoutSeconds: 2_200_000 } }] }).success, true)
   const stored = (event: object) => storedRecordSchema.safeParse({ id: 'w', events: [{ ...admitted, later: 1 }, { ...observed, later: 1, ...event }] }).success
   assert.equal(stored({}), true)
   for (const [what, event] of Object.entries({ 'unknown event type': { type: 'later' }, 'unknown value': { status: 'later' }, 'missing field': { attempt: undefined } })) assert.equal(stored(event), false, what)

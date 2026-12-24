@@ -1,7 +1,6 @@
 /** The gemini-website Profile row: one text Worker per explicitly listed website Account. */
 import { isNoReport, oneLine } from '../../answer.ts'
 import { WebsiteError } from '../../errors.ts'
-import { emptyAnswer } from './protocol.ts'
 import { chatHttp, signedInEmail } from './http.ts'
 import { websiteRow } from '../../row.ts'
 import { z } from 'zod'
@@ -18,12 +17,7 @@ const row = websiteRow({
   defaultCapabilities: ['brainstorm.idea', 'brainstorm.synthesis'],
   email: o => signedInEmail({ http: o.http, cookie: o.credential, signal: o.signal }),
   async turn(o, kept) {
-    const transcript = { answer: emptyAnswer(), raw: '' }
-    try {
-      await chatHttp({ http: o.http, cookie: o.credential, text: o.text, mode: 'auto', signal: o.signal }, transcript)
-    } finally {
-      Object.assign(kept, { model: transcript.answer.model, conversation: transcript.answer.conversationId, text: transcript.answer.text, raw: transcript.raw })
-    }
+    await chatHttp({ http: o.http, cookie: o.credential, text: o.text, mode: 'auto', signal: o.signal }, kept)
     const besides = kept.text.replace(ACTION_CARD, '')
     if (besides !== kept.text && isNoReport(besides)) throw new WebsiteError(`Gemini answered only with a card with a button and a short text: "${oneLine(kept.text)}"; the request was not repeated`, 'overloaded')
   },

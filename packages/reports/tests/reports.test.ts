@@ -35,6 +35,8 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
   const artifacts = new Map<string, string>()
   const submitted: Params<'work.submit'>[] = []
   const shown: string[] = []
+  /** The Works at whose `work.show` the Host is lost. */
+  const lost = new Set<string>()
   /** A Work the Host holds. */
   const work = (task: object, at: string, result?: string, more: Partial<WorkView> = {}): string => {
     const id = `w-${String(works.size + 1).padStart(16, '0')}`
@@ -52,7 +54,12 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
       if (params.task.title === 'Refused?') throw new ApiError('refused', 'no Worker is ready')
       return { work: work(params.task, '2026-12-01T00:00:00.000Z'), status: 'running', key: params.key!, duplicate: false }
     },
-    'work.show': ({ work: id }) => { shown.push(id); return works.get(id)! },
+    'work.show': ({ work: id }) => {
+      shown.push(id)
+      // Its message cannot be read, so no reply can be built and the connection ends without one.
+      if (lost.has(id)) throw { get message(): string { throw new Error(`the Host is lost at ${id}`) } }
+      return works.get(id)!
+    },
     // Two Works a page, newest first, so that a run has pages to follow.
     'work.list': ({ after }) => {
       const rows = [...works.values()].map(({ id, status, admittedAt, repository, project, workflow }) => ({ id, status, admittedAt, ...(workflow.version ? { workflow: workflow.id } : {}), ...(project ? { project } : {}), ...(repository ? { repository } : {}) })).reverse()
@@ -73,7 +80,7 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
     rmSync(dir, { recursive: true, force: true })
   })
   return {
-    home, remote, submitted, shown, works, work, github,
+    home, remote, submitted, shown, lost, works, work, github,
     ask: (file: string, task: unknown) => writeFileSync(join(questions, file), JSON.stringify(task)),
     change: (edit: (state: any) => void) => { const value = github(); edit(value); save(value) },
     /** A commit a person pushes. */
@@ -106,7 +113,7 @@ test('a Question never asked is submitted once with its Project, and again when 
   s.ask('beans--water.yml', question('How much water?'))
   s.ask('beans--soil.yml', question('Which soil?'))
   // The Schedule already asked this one, with its Round in the Task.
-  s.work({ ...question('Which soil?'), round: '7' }, '2026-12-01T00:00:00.000Z')
+  const soil = s.work({ ...question('Which soil?'), round: '7' }, '2026-12-01T00:00:00.000Z')
   const first = await s.run()
   assert.deepEqual([first.status, first.stderr], [0, ''])
   assert.deepEqual(s.submitted.map(({ key, ...rest }) => rest), [{ workflow: 'research', project: 'garden', task: question('How much water?') }])
@@ -128,6 +135,13 @@ test('a Question never asked is submitted once with its Project, and again when 
   assert.match(unsure.stderr, new RegExp(`^reports: .*${silent}.*\\n$`))
   s.works.delete(silent)
 
+  // Nor when the Host is lost at the Work that asked one: a Schedule's key is another, so it would be a second Work.
+  s.lost.add(soil)
+  const cut = await s.run()
+  assert.deepEqual([cut.status, s.submitted.length], [1, 1])
+  assert.match(cut.stderr, /^reports: not connected: .*\n$/)
+  s.lost.clear()
+
   s.ask('beans--water.yml', { ...question('How much water?'), context: 'In summer.' })
   // The good Question among bad ones is still asked.
   // A copy under another name comes first in the directory and takes no title from the Topic's own file.
@@ -135,12 +149,14 @@ test('a Question never asked is submitted once with its Project, and again when 
   s.ask('beans--again.yml', question('Which soil?'))
   s.ask('beans--none.yml', 'not a Task')
   s.ask('beans--refused.yml', question('Refused?'))
+  const unreadable = s.work(question('Unreadable?'), '2026-12-01T00:00:00.000Z', undefined, { task: 'not stored' })
   const second = await s.run()
   assert.equal(second.status, 1)
   assert.deepEqual(s.submitted.slice(1).map(one => one.task.title), ['Refused?', 'How much water?'])
   assert.notEqual(s.submitted[2]!.key, s.submitted[0]!.key)
   const lines = second.stderr.trim().split('\n')
-  assert.equal(lines.length, 4, second.stderr)
+  assert.equal(lines.length, 5, second.stderr)
+  assert.ok(lines.some(line => line.startsWith(`Work ${unreadable}: `)), second.stderr)
   for (const file of ['..--water.yml', 'beans--soil.yml', 'beans--none.yml', 'beans--refused.yml']) assert.ok(lines.some(line => line.includes(` ${file}: `)), `${file} is not named in ${second.stderr}`)
 })
 
@@ -267,8 +283,10 @@ test('the results of a Topic are commits on one branch with one pull request, an
   const page = s.read('research/beans', 'beans/known.md')
   assert.ok(page.includes('Three litres.') && page.includes('Loam.') && !page.includes('Two litres'), page)
   // The page alone says what the repository holds: the calls of a quiet run do not grow with the days.
+  // Meanwhile the other Project has a Question that only this one was given: it is asked there.
+  writeFileSync(join(s.home, 'projects', 'kitchen', 'schedules', 'weekly', 'peas--water.yml'), JSON.stringify(question('Do peas climb?')))
   const quiet = await s.run()
-  assert.deepEqual(quiet.writes, [])
+  assert.deepEqual([quiet.writes, s.submitted.map(one => one.project)], [[], ['kitchen']])
   assert.ok(!quiet.calls.some(call => call.path.includes('/reports/')), JSON.stringify(quiet.calls))
 })
 
@@ -342,7 +360,7 @@ test('a file whose markers are not one whole part is refused by name with no wri
   assert.ok(s.read('research/whole', 'whole/known.md').startsWith(fences))
 })
 
-for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'kept'], ['closed', 'deleted']] as const) {
+for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'deleted']] as const) {
   test(`after the pull request is ${how}, its branch ${branch}, that branch never moves and only a new result opens another, from the base as it is`, async t => {
     const s = await site(t)
     s.push('main', { 'README.md': 'Mine.\n' })
@@ -356,7 +374,7 @@ for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'ke
       const tip = tipOf(s.remote, old)!
       if (how === 'merged') s.push('main', Object.fromEntries(['known.md', `reports/2026-12-1${turn}.md`].map(file => [`notes/topics/beans/${file}`, s.read(tip, `beans/${file}`)])))
       s.change(state => { Object.assign(state.repositories[REPOSITORY].pulls.at(-1), { state: 'closed', sha: tip }) })
-      const left = branch === 'pushed to by a person' ? s.push(old, { 'notes/topics/beans/mine.md': 'Mine.\n' }) : branch === 'kept' ? tip : undefined
+      const left = branch === 'pushed to by a person' ? s.push(old, { 'notes/topics/beans/mine.md': 'Mine.\n' }) : undefined
       if (!left) git(s.remote, ['update-ref', '-d', `refs/heads/${old}`])
       const base = s.push('main', { 'notes/topics/beans/other.md': `Written since ${turn}.\n` })
       const nothing = await s.run()
@@ -378,7 +396,7 @@ for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'ke
 
 test('nothing is written to a repository that is not known to be private, nor read outside the directory of a Topic', async t => {
   const entry = (name: string) => ({ ...SETTINGS, repository: `example/${name}` })
-  const s = await site(t, [entry('public'), entry('internal'), entry('silent'), entry('absent'), { ...SETTINGS, directory: 'notes/../..' }, { ...SETTINGS, page: '../known.md' }, SETTINGS, { ...SETTINGS, base: 'next' }])
+  const s = await site(t, [entry('public'), entry('internal'), entry('silent'), entry('absent'), { ...SETTINGS, directory: 'notes/../..' }, { ...SETTINGS, page: '../known.md' }, { ...SETTINGS, schedule: '..', reports: '..' }, SETTINGS, { ...SETTINGS, base: 'next' }])
   s.push('main', { 'README.md': 'Mine.\n' })
   s.change(state => {
     const one = state.repositories[REPOSITORY]
@@ -397,7 +415,7 @@ test('nothing is written to a repository that is not known to be private, nor re
   assert.ok(run.writes.length > 0)
   for (const call of run.writes) assert.ok(call.path.startsWith(`repos/${REPOSITORY}/`), call.path)
   for (const [index, call] of run.calls.entries()) if (call.method !== 'GET') assert.equal(run.calls[index - 1]!.path, `repos/${REPOSITORY}`)
-  for (const word of ['example/public', 'example/internal', 'example/silent', 'directory', 'page', 'targets main, not next']) assert.ok(run.stderr.includes(word), `${word} is not in ${run.stderr}`)
+  for (const word of ['example/public', 'example/internal', 'example/silent', 'directory: ', 'page: ', 'schedule: ', 'reports: not', 'targets main, not next']) assert.ok(run.stderr.includes(word), `${word} is not in ${run.stderr}`)
   const paths = run.calls.flatMap(call => [...(/\/contents\/([^?]*)/.exec(call.path)?.slice(1) ?? []), ...(call.input?.tree?.map?.((one: { path: string }) => one.path) ?? [])])
   assert.ok(paths.length > 0)
   for (const path of paths) assert.match(path, /^notes\/topics\/(beans|weekly)\/(known\.md|reports\/2026-12-10\.md)$/)

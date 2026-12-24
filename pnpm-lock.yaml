@@ -419,6 +419,9 @@ importers:
       '@system/schedule':
         specifier: workspace:*
         version: link:../schedule
+      '@system/ui':
+        specifier: workspace:*
+        version: link:../ui
       '@system/verification':
         specifier: workspace:*
         version: link:../verification

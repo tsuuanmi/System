@@ -312,8 +312,10 @@ const researchFields = {
   reason: z.string().optional(),
   /** What became of the result, as `research.change` recorded it. */
   handled: z.object({ at: z.string(), to: handledTo, note: z.string().optional() }).strict().optional(),
-  /** It succeeded, has no such mark, and ended longer ago than the `overdueDays` of the `research` row. */
+  /** It succeeded, has no such mark, is no replay, and ended longer ago than the `overdueDays` of the `research` row. */
   overdue: z.literal(true).optional(),
+  /** That it succeeded without a finding that could be read, or that a text of it could not be read or searched, and why. */
+  note: z.string().optional(),
 }
 const workId = z.string().regex(/^w-[0-9a-f]{16}$/, 'not a Work ID')
 const findingId = z.string().regex(/^[a-z0-9-]+\/F[1-9][0-9]*$/, 'a finding ID is <topic>/F<number>')
@@ -591,14 +593,14 @@ export const operations = {
       .strict(),
     result: z
       .object({
-        works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
+        works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), reviews: z.object({ number: count, url: z.string() }).strict().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
         /** Set when there are more Works: what to pass as `after`. */
         next: id.optional(),
       })
       .strict(),
   }),
   'research.list': operation({
-    summary: 'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many findings and checked quotations it has. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
+    summary: 'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many findings and checked quotations it has. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result gives no finding or could not be read. Replays are left out. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
     read: true,
     params: z
       .object({
@@ -608,7 +610,7 @@ export const operations = {
         handled: z.enum(['yes', 'no', 'overdue']).optional().describe('yes: only results marked as handled. no: only those that succeeded and are not marked. overdue: of these, the ones that have waited too long.'),
         since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'),
         until: time.optional().describe('Include Works admitted before this time, written as since is.'),
-        text: z.string().trim().min(1).optional().describe('Only results whose title or final text holds these words, whatever their case.'),
+        text: z.string().trim().min(1).optional().describe('Only results whose title or final text holds these words, whatever their case, and those whose final text cannot be read, with a note.'),
         after: id.optional().describe('The next of the answer before: list the results that follow it.'),
         limit: z.number().int().min(1).max(100).default(20).describe('The most results to give.'),
       })
@@ -623,7 +625,7 @@ export const operations = {
       .strict(),
   }),
   'research.show': operation({
-    summary: 'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the findings, and every quotation with its source and whether the citation check found it there. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. The findings are proposals of a Worker, not facts.',
+    summary: 'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the findings, and every quotation with its source and whether the citation check found it there. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result gives no finding or could not be read. The findings are proposals of a Worker, not facts.',
     read: true,
     params: z.object({ work: id.describe('The Work ID, as research.list gives it.') }).strict(),
     result: z
