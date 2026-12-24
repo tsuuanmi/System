@@ -21,6 +21,10 @@ export interface UnitInput {
 // Node's own directory first: the Host, its Workers and the Check then use one Node, corepack and pnpm.
 const searchPath = (node: string, path: string) => [...new Set([dirname(node), ...path.split(':')].filter((dir) => dir !== ''))].join(':')
 
+/**
+ * `KillMode=mixed`: a stop signals the Host alone, which ends its Attempts itself. A child that died at the same signal
+ * would look like one that failed by itself. systemd kills what is left when the Host has ended or its time is over.
+ */
 export function unitText({ node, launcher, path, home }: UnitInput): string {
   return `[Unit]
 Description=System Host
@@ -33,6 +37,7 @@ Environment=${word(`PATH=${searchPath(node, path)}`)}
 ${home === undefined ? '' : `Environment=${word(`SYSTEM_HOME=${home}`)}\n`}Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=2 3
+KillMode=mixed
 TimeoutStopSec=30
 
 [Install]

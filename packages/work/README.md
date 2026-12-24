@@ -438,8 +438,9 @@ and never keeps an Attempt unconfirmed. Stopping the Host cancels every active A
 has 3 seconds to keep its change ([the Attempt](../runtime/README.md#the-attempt)),
 waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
 While the ledger cannot be written that wait goes on, and the Host's stop limit ends it.
-From the signal on, before the Host has closed its calls, a move that fails ends no Work: a service stop
-also kills the git a move runs, and the next Host decides that move again.
+From the signal on, before the Host has closed its calls, a move that fails ends no Work, and the next Host
+decides that move again: the signal can reach the git a move runs too, as Ctrl-C does, or a stop of a service
+that signals every process of it. The unit that [`host unit`](../host/README.md) prints signals the Host alone.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
