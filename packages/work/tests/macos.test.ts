@@ -474,7 +474,7 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.deepEqual([naming.exitCode, naming.signalCode], [null, null])
 })
 
-test('a trial run says which program fails where no such job can be made, and a command whose caller names no profile needs no sandbox-exec', BOUND, async t => {
+test('a trial run says which program fails where no such job can be made, and a command whose caller names the profile `none` needs no sandbox-exec', BOUND, async t => {
   const here = macosHere(t)
   await probeNamespace({}, here.platform)
   for (const [tool, path, reason] of [['launchctl', '/usr/bin/false', /bootstrap failed: exit status 1/], ['sandboxExec', '/no/sandbox-exec', /\/no\/sandbox-exec/], ['perl', '/usr/bin/false', /\/usr\/bin\/false failed/]] as const) {

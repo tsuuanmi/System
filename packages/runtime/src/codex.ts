@@ -10,7 +10,7 @@ import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginDirectories, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -138,7 +138,7 @@ function sandboxArgs(config: Settled, home: string, machine: Machine): string[] 
     return ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...roots, ...env]
   }
   const tmp = resolved('/tmp')
-  const hidden = [tmp, ...[...hostHomes(), home, ...(onMac ? loginDirectories() : SOCKET_DIRECTORIES)].map(resolved), ...config.denyRead.map((entry) => placesOf(entry).at(-1)!)]
+  const hidden = [tmp, ...[...hostHomes(), home, ...(onMac ? loginPaths() : SOCKET_DIRECTORIES)].map(resolved), ...config.denyRead.map((entry) => placesOf(entry).at(-1)!)]
   const denied = onMac ? hidden : [...hidden, ...listeningDirectories(hidden, writable)]
   const opened = writable.filter((path) => !denied.includes(path))
   const covers = (outer: string, path: string) => outer !== path && within(path, outer) && !opened.some((open) => within(path, open) && within(open, outer))

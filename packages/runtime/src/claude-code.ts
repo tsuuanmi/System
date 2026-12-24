@@ -13,7 +13,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { accountDirectory, clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginDirectories, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, removeDirectory, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { accountDirectory, clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, removeDirectory, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -573,12 +573,14 @@ async function turnOf(
   const session = [...(earlier ? ['--resume', earlier.id, '--fork-session'] : []), ...(sessionFile(configDirOf(account), own) ? [] : ['--session-id', own])]
   const text = prompt(request, worktree)
   const onMac = seatbelt(config, deps)
-  const signed = account ? await signIn(deps, account) : { env: {} }
+  // The operator's own login may be in the Keychain, which no setting here hides.
+  const inFile = !onMac || existsSync(join(configDirOf(), LOGIN_FILE))
+  const signed = account ? await signIn(deps, account) : inFile ? { env: {} } : { signedOut: `the claude-code row lists no Account and there is no ${LOGIN_FILE} in ${configDirOf()}: list an Account` }
   if ('signedOut' in signed) return { failure: signed.signedOut, unavailable: 'signed-out', prompt: text }
   const model = account ? ((request.tier ? account.models[request.tier] : account.models.standard) ?? config.model) : config.model
   const named = [...hostPaths(), ...(account ? [account.configDir] : []), ...config.denyRead]
   // Seatbelt compares the path a file really has.
-  const denied = [...new Set(onMac ? [...named, ...loginDirectories()].flatMap((path) => [path, resolved(path)]) : named)]
+  const denied = [...new Set(onMac ? [...named, ...loginPaths()].flatMap((path) => [path, resolved(path)]) : named)]
   const inside = denied.find((p) => worktree === p || worktree.startsWith(`${p}/`))
   if (inside !== undefined) return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }
   const shared = sharedDirectory(onMac)

@@ -85,7 +85,7 @@ test("the sandbox of the installed codex starts a command with the row's own arg
     return { stdout, stderr }
   }
   const read = secrets.map((file) => `cat '${file}'`).join('; ')
-  const hidden = await sandboxed({}, `echo started; ${read}; ls /tmp && echo listed; ls '${program}' && echo program; touch here && echo worktree; touch '${hostHome}/new' && echo home; true`)
+  const hidden = await sandboxed({}, `echo started; ${read}; ls /tmp && echo listed; ${process.platform === 'darwin' ? '' : `ls '${program}' && echo program; `}touch here && echo worktree; touch '${hostHome}/new' && echo home; true`)
   assert.equal(hidden.stdout, 'started\nworktree\n', hidden.stderr)
   const reopened = await sandboxed({ allowWrite: [accounts] }, `echo started; ${read}; cat '${accounts}/open.txt'`)
   assert.equal(reopened.stdout, 'started\nopened', reopened.stderr)

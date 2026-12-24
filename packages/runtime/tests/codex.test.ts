@@ -6,7 +6,7 @@ import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
-import { abandoned, bootTree, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
+import { abandoned, bootTree, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the arguments of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -214,7 +214,6 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
   assert.throws(() => codexWorkers({ accounts: [{ ...standing, standby: [] }] }, { subprocess }), /standby/)
   assert.throws(() => codexWorkers({ sandbox: true, allowLocalSockets: true }, { subprocess, platform: 'darwin' }), /macOS[^]*allowLocalSockets/)
-  // A denial that nothing would hold is not taken in silence.
   if (!sandbox) return t.diagnostic('the options of the sandbox need Linux')
   const { run, seen } = await setup(t, { sandbox: true, allowWrite: ['/store'], commandHome: alias })
   await run({ mode: 'noop' })
@@ -330,10 +329,13 @@ test('on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
   assert.deepEqual([selected, rest], ['default_permissions="system"', [`shell_environment_policy.set={HOME="${commandHome}"}`]])
   assert.match(profile!, /^permissions\.system=\{extends=":workspace",.*,network=\{enabled=false\}\}$/)
   const paths = access(argv)
-  for (const path of [':slash_tmp', ...homes, home, other, configDir, secret]) assert.equal(paths[path], 'deny', path)
+  for (const path of [':slash_tmp', ...homes, ...operatorLogins(), home, other, configDir, secret]) assert.equal(paths[path], 'deny', path)
   assert.deepEqual([paths[commandHome], paths['/run']], ['write', undefined])
   assert.deepEqual([env.CODEX_HOME, env.TMPDIR], [home, join(dirname(cwd), 'tmp')])
   assert.doesNotMatch(JSON.stringify(env), /made-up/)
+
+  const [refusing] = codexWorkers({ command: fakeCodex, root, commandHome, sandbox: true, denyRead: [join(commandHome, 'notes')], accounts: [{ ref: 'codex/1', home }] }, { subprocess, ...machine })
+  assert.match((await refusing!.run(await makeRequest(repo))).reason!, /denyRead names .*which commands may write in/, 'what the sandbox cannot hide is refused there too')
 
   const off = await run({})
   assert.deepEqual([confined(), off.argv[off.argv.indexOf('-s') + 1], overrides(off.argv)], [1, 'danger-full-access', []])

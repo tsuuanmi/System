@@ -14,7 +14,7 @@ import { removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { codexWorkers } from '../src/codex.ts'
-import { abandoned, bootTree, datagram, fakeClaude, git, listening, mac, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
+import { abandoned, bootTree, datagram, fakeClaude, git, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, shortRoot } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the settings of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -718,7 +718,7 @@ test("on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
   const { filesystem, ...rest } = settings.sandbox
   assert.deepEqual(rest, { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, network: { allowedDomains: ['registry.npmjs.org'], allowAllUnixSockets: false, allowLocalBinding: false } })
   // Seatbelt compares resolved paths.
-  for (const path of [...homes, dir, elsewhere, codexHome, linked, secret]) {
+  for (const path of [...homes, ...operatorLogins(), dir, elsewhere, codexHome, linked, secret]) {
     assert.ok(filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
     assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
   }
@@ -731,6 +731,11 @@ test("on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
   assert.deepEqual([seen().prompt, seen().env.CLAUDE_CONFIG_DIR], ['Reply with the single word: ok', dir])
   assert.doesNotMatch(JSON.stringify(seen().env), /made-up|OAUTH/)
 
+  const [operator] = claudeCodeWorkers({ ...options, sandbox: true }, { subprocess, ...machine })
+  const keychain = await run(operator!)
+  assert.deepEqual([keychain.status, keychain.unavailable], ['failed', 'signed-out'], 'a login of the operator that may be in the Keychain does not count')
+  mkdirSync(join(process.env.HOME!, '.claude'))
+  writeFileSync(operatorLogins()[0]!, '{}')
   // A socket's path is 4 bytes shorter there than on Linux.
   const long = claudeCodeWorkers({ ...options, sandbox: true, root: scratch(t, 'a-root-that-is-too-long-for-it-') }, { subprocess, ...machine })[0]!
   assert.match((await run(long)).reason!, /the CLI takes at most 40: /)

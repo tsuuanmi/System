@@ -403,8 +403,8 @@ const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 export const accountDirectory = (given: string) => (isAbsolute(given) ? given : join(hostHome(), 'accounts', given))
 
 const known = new Set<string>()
-/** The login directories of every Account that a row of this process has listed, of both CLIs: a Worker of one is denied the others too. */
-export const loginDirectories = (): string[] => [...known]
+/** Every login a command on macOS is denied: the directories of each Account that a row of this process has listed, of both CLIs, and the files of the operator's own. */
+export const loginPaths = (): string[] => [...known, join(homedir(), '.claude', '.credentials.json'), join(homedir(), '.codex', 'auth.json')]
 
 /** Makes the login directory of an Account and returns its real path. */
 export function openLogin(given: string): string {

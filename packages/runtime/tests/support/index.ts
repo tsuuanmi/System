@@ -55,6 +55,9 @@ export function quietHostHomes(t: TestContext): string[] {
   return [process.env.DSH_HOME!, named, join(home, '.system'), join(home, '.dsh')]
 }
 
+/** Where the operator's own CLIs keep their logins. */
+export const operatorLogins = () => [join(process.env.HOME!, '.claude', '.credentials.json'), join(process.env.HOME!, '.codex', 'auth.json')]
+
 /** The directory, outside `/tmp`, of a socket that listens until the test ends: one the operator's programs could hold. */
 export async function listening(t: TestContext): Promise<string> {
   const dir = realpathSync(mkdtempSync('/var/tmp/system-runtime-socket-'))

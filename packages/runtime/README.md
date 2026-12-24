@@ -451,14 +451,14 @@ sandboxed or not.
   the Account is `signed-out` before the CLI starts. The CLI puts a login in the Keychain where it
   can and in the file where the Keychain refuses, as over SSH
   ([authentication](https://code.claude.com/docs/en/authentication)); a login in the Keychain does not count,
-  because no setting here hides it.
+  because no setting here hides it. The same holds for a row without Accounts, on the operator's own login.
 - **Codex**: the login is `auth.json` in `home`, as on Linux.
 
 What the settings of each CLI deny its commands:
 
 | | Claude Code | Codex |
 | --- | --- | --- |
-| Reads | The Host homes, the login directory of every Account of both rows, the operator's `~/.claude/.credentials.json` and `denyRead`, each as written and by its real path | The same homes and login directories, `denyRead` and `/tmp`, by their real paths. It takes a permission profile on every run, because `-s workspace-write` denies no read |
+| Reads | The Host homes, the login directory of every Account of both rows, the operator's `~/.claude/.credentials.json` and `~/.codex/auth.json`, and `denyRead`, each as written and by its real path | The same homes and logins, `denyRead` and `/tmp`, by their real paths. It takes a permission profile on every run, because `-s workspace-write` denies no read |
 | Writes | All but the worktree, `allowWrite`, `commandHome`, the Attempt's temporary directory and the git directory [as on Linux](#confinement). `/private/tmp/claude-<uid>`, which all sessions share, is always denied | All but the worktree, `allowWrite`, `commandHome` and a `TMPDIR` of the Attempt |
 | Network | All but `allowedDomains` | All |
 | Sockets | Unix sockets and listening on a loopback port | All |
@@ -474,7 +474,11 @@ What the settings of each CLI deny its commands:
 
 **What it does not hide**: every process of the machine and its environment, so a token that another program of the
 user has there, or a Check or a row with the sandbox off, can be read; most of the disk, as on Linux; and the
-Keychain, of which it is not known what a command can ask.
+Keychain, of which it is not known what a command can ask. **A hook in the repository's own `.claude/settings.json`** is
+no command of the CLI's sandbox, on Linux neither: by the CLI's documentation it runs with the CLI's own access, so it could read a login
+file, and on macOS signal other processes of the user. Work only on repositories you trust. **A login directory must not lie in a
+path that commands may write** (`allowWrite`, `commandHome`), where one could rename a directory around it: `denyRead` is
+checked for that, a login directory is not.
 
 - **`mktemp` without a template ignores `TMPDIR` on macOS** and takes a directory under `/var/folders`: refused in the
   sandbox of Claude Code. A script writes `mktemp "$TMPDIR/x.XXXXXX"`.
