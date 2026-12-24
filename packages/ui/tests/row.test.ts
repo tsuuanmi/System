@@ -504,6 +504,8 @@ test('with serve the port answers a request only under the path of the target th
   const press = { method: 'POST', headers: PAGE, body: JSON.stringify({ token: page.approve!.token, do: 'read', number: 41 }) }
   const refused: [string, RequestInit][] = [
     ...['/', '/view.json', '/approve?number=41', `/${'0'.repeat(32)}/view.json`, `//${secret}/view.json`].map((path): [string, RequestInit] => [`${bare}${path}`, { headers: PAGE }]),
+    // The path ends at a slash: a first segment that only begins with it is another.
+    ...[`${under}x/view.json`, `${under}view.json`, under].map((url): [string, RequestInit] => [url, { headers: PAGE }]),
     [`${bare}/approve`, press],
     // The path alone is not enough: the login is asked for as before.
     [`${under}/view.json`, {}],
@@ -535,6 +537,16 @@ test('what the command of serve prints of its target reaches the log without the
   const cut = new URL(await target(1)).pathname.slice(1)
   await until('the reason is said', () => /^ui: the address is not served.*bye$/m.test(said()))
   for (const secret of [stays, cut]) assert.ok(!said().includes(secret.slice(-16)), said())
+})
+
+test('a target that the command of serve prints in two pieces reaches the log without any part of the path', { timeout: 180_000 }, async (t) => {
+  // The clock stands, so the line of a command that serves is not said between the pieces.
+  clock(t)
+  const { mount, serve, target, said } = site(t)
+  mount({ allow: LOGIN, serve: serve('pieces') })
+  const secret = new URL(await target(0)).pathname.slice(1)
+  await until('the reason is said', () => /^ui: the address is not served.*proxy http:\/\/127\.0\.0\.1:\d+\/<path> \| bye$/m.test(said()))
+  for (const part of [secret.slice(0, 16), secret.slice(-16)]) assert.ok(!said().includes(part), said())
 })
 
 test('approve.ts run by the row tells a PATH without gh as the reason of the read', linux, async (t) => {

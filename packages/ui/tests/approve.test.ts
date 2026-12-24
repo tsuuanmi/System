@@ -46,6 +46,8 @@ interface State {
   onChecks?: Partial<State['pull']>
   onMerge?: Partial<State['pull']>
   onComment?: Partial<State['pull']>
+  /** What changes of the pull request as the call that `fail` names fails. */
+  onFail?: Partial<State['pull']>
   /** `gh pr merge` succeeds and merges nothing, as into a merge queue. */
   queued?: boolean
   /** How many reads of the merged pull request fail before one answers. */
@@ -546,9 +548,39 @@ describe('merge', LINUX, () => {
     const here = site(t, state => { state.fail = 'comment' })
     const got = await here.run()
     assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, false], got.out)
-    assert.match(got.reply.reason, /^the comment that records the approval could not be written, so no merge was sent: gh pr comment failed: could not comment$/)
+    assert.match(got.reply.reason, /^the comment that records the approval was not seen to be written, so no merge was sent: gh pr comment failed: could not comment$/)
     assert.deepEqual(here.writes(), ['ready', 'comment'])
     assert.equal(here.state().pull.state, 'OPEN')
+  })
+
+  test('an older comment of the command is not taken for this one: a second press does not merge on the first', async t => {
+    const older = `**Dashboard (approve command)**\n\nThe operator approved on the dashboard, at 2026-01-01 00:00:00 UTC, the merge of head \`${HEAD}\`. The approval holds for that head alone. This comment does not say that the pull request was merged.\n`
+    const here = site(t, state => { state.comments = [older]; state.fail = 'comment' })
+    const got = await here.run()
+    assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, false], got.out)
+    assert.match(got.reply.reason, /so no merge was sent: gh pr comment failed/)
+    assert.deepEqual(here.writes(), ['ready', 'comment'])
+    assert.ok(here.calls().some(args => args.at(-1)!.includes('/issues/7/comments?')), 'the comments were read')
+  })
+
+  test('merged by someone else while the comment fails: the answer says that it failed, and why', async t => {
+    const cases: [(state: State) => void, RegExp][] = [
+      [() => {}, /^it was merged already; only `gh pr ready` and the comment were sent\. .*; the comment that records the approval was not seen to be written, so no merge was sent: gh pr comment failed: could not comment$/],
+      [state => { state.lost = 'comment'; state.fail = 'comments' }, /^it was merged already; .*; whether the comment that records the approval was written is not known, so no merge was sent: gh pr comment failed: the answer was lost; .*could not comments$/],
+    ]
+    for (const [change, reason] of cases) {
+      const here = site(t, state => {
+        state.fail = 'comment'
+        state.onFail = { state: 'MERGED' }
+        change(state)
+        // The reply of the comment is lost after someone else merged.
+        if (state.lost) { delete state.onFail; state.onComment = { state: 'MERGED' } }
+      })
+      const got = await here.run()
+      assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [0, true, true], got.out)
+      assert.match(got.reply.reason, reason)
+      assert.deepEqual(here.writes(), ['ready', 'comment'])
+    }
   })
 
   test('a comment of which it is not known whether it was written stops the merge, with that said and why', async t => {
@@ -563,15 +595,21 @@ describe('merge', LINUX, () => {
 
 /**
  * Run the command with no file descriptor to spare at the moment it starts the program whose arguments hold `program`: a
- * preload takes them all for that one start. With `missing`, that program is not there instead.
+ * preload takes them all for that one start. With `missing`, that program is not there instead. `meanwhile` is what
+ * someone else did to the pull request by that moment.
  */
-function starved(here: Site, program: string, missing = false): Promise<Run> {
+function starved(here: Site, program: string, missing = false, meanwhile?: Partial<State['pull']>): Promise<Run> {
   const preload = join(here.dir, 'starves.mjs')
   writeFileSync(preload, `import { ChildProcess } from 'node:child_process'
-import { closeSync, openSync } from 'node:fs'
+import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 const spawn = ChildProcess.prototype.spawn
 ChildProcess.prototype.spawn = function (options) {
   if (!options.args.join(' ').includes(${JSON.stringify(program)})) return spawn.call(this, options)
+  if (${meanwhile !== undefined}) {
+    const state = JSON.parse(readFileSync(${JSON.stringify(here.file)}, 'utf8'))
+    Object.assign(state.pull, ${JSON.stringify(meanwhile ?? {})})
+    writeFileSync(${JSON.stringify(here.file)}, JSON.stringify(state))
+  }
   // A program that is not there: the child has its pipes, and says so later.
   if (${missing}) return spawn.call(this, { ...options, file: '/nonexistent' })
   const held = []
@@ -616,6 +654,21 @@ describe('a program that cannot be started for want of file descriptors', LINUX,
     const got = await starved(here, 'pr merge', true)
     assert.deepEqual([got.status, got.reply.merged], [1, false], got.out + got.err)
     assert.match(got.reply.reason, /^gh pr merge could not start: .*ENOENT$/)
+  })
+
+  test('a head that moved since the comment is told when the merge call could not start', async t => {
+    const here = site(t)
+    const got = await starved(here, 'pr merge', true, { headRefOid: OTHER })
+    assert.deepEqual([got.status, got.reply.merged], [1, false], got.out + got.err)
+    assert.match(got.reply.reason, new RegExp(`^gh pr merge could not start: .*ENOENT; the head is now ${OTHER}; the approval was written for the earlier head ${HEAD}$`))
+  })
+
+  test('a comment that did not start is not told as sent, when someone else merged meanwhile', async t => {
+    const here = site(t)
+    const got = await starved(here, 'pr comment', true, { state: 'MERGED' })
+    assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [0, true, true], got.out + got.err)
+    assert.match(got.reply.reason, /^it was merged already; only `gh pr ready` was sent\. .*; the comment that records the approval could not be written, so no merge was sent: gh pr comment could not start: .*ENOENT$/)
+    assert.deepEqual(here.writes(), ['ready'])
   })
 })
 
@@ -808,7 +861,8 @@ describe('what never answers', LINUX, () => {
     const here = site(t, state => { state.hang = 'comment' })
     const got = await here.run(MERGE, { limit })
     assert.deepEqual([got.status, got.reply.merged], [1, false], got.out)
-    assert.match(got.reply.reason, /so no merge was sent: gh pr comment did not answer within 8 s/)
+    // It may still arrive.
+    assert.match(got.reply.reason, /^the comment that records the approval was not seen to be written, so no merge was sent: gh pr comment did not answer within 8 s$/)
     assert.deepEqual(here.writes(), ['ready', 'comment'])
     await allEnded(here, 2)
   })

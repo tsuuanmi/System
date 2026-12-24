@@ -75,7 +75,7 @@ open dialog says that the dashboard could not be asked while no page answers, an
 again it says that the outcome of the merge is not known, or, from a page without `approve`, that it
 cannot approve now, and that the outcome is not known. Look at the pull request on GitHub before you
 do anything else: it can be merged, still merge after a moment, or be open, then perhaps no longer
-a draft, and [with the comment that records the approval](#merge-what-the-operator-approved).
+a draft, and perhaps [with the comment that records the approval](#merge-what-the-operator-approved).
 "Review" reads it again.
 
 ### The address of the row
@@ -1076,9 +1076,12 @@ pull request ready, not a draft again.
 **A comment without a merge** says that the operator approved the merge of the head it names,
 and when. It does not say that the pull request was merged, and it holds for that head alone:
 whether it was merged is what GitHub shows. It is left when a step after it refused or failed,
-or the command was ended there. When the head has moved since, the reason says that the
-approval was written for the earlier head. A second press on the same head writes a second
-comment.
+or the command was ended there. When the head has moved since and the command reads the pull
+request, the reason says that the approval was written for the earlier head, where the command saw
+the comment written. It cannot say so where that read fails. A
+[signal](#after-something-goes-wrong) leaves no time to read, so the answer after one does not say
+whether the head moved, and a command killed with SIGKILL gives none. A second press on the same
+head writes a second comment.
 
 ### After something goes wrong
 
@@ -1086,7 +1089,9 @@ comment.
   request once more and tells what is there: `merged` is `unknown` when it cannot be read.
 - When the comment fails or gets no reply, it reads the comments of the pull request. Where the
   comment is there, it goes on. Where it is not, or the comments cannot be read, no merge is
-  sent, and the reason says which of the two it is and why.
+  sent, and the reason says which of the two it is and why: that the comment was not seen to be
+  written, since it may still arrive, or that it is not known whether it was. A comment that did
+  not start could not be written.
 - After the merge call, and when `ready` or the comment fails or gets no reply, it reads
   GitHub and tells what is there. It sends none of them twice. With the pull request still
   open after the merge call, `merged` is `false` only when what `gh` says shows clearly that
@@ -1104,9 +1109,9 @@ comment.
 - A pull request that is merged already is told as merged, also when its comment is missing.
   So is one that someone else merged while the gate ran, whether the gate then answered,
   failed or hit its time limit. Nothing more is sent, and the reason says when
-  `ready` or the comment was sent before. A merge that the read after the merge call shows in another base
-  than `dev`, or one made already into another base, is told with `ok` false, `merged` true
-  and the name of that branch.
+  `ready` or the comment was sent before, and, when the comment failed, that it did and why. A
+  merge that the read after the merge call shows in another base than `dev`, or one made already
+  into another base, is told with `ok` false, `merged` true and the name of that branch.
 - Two merges of one repository by this command on one machine never run at once: the
   second waits for the first and then reads the state it left, and gives up after 15 minutes
   of waiting. It then sends nothing and reads the pull request once: `merged` is `true` when

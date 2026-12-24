@@ -32,7 +32,11 @@ if (state.hang === step) {
   appendFileSync(`${file}.pids`, `${process.pid}\n${child.pid}\n`)
   await new Promise(done => setTimeout(done, 600_000))
 }
-if (state.fail === step) fail(state.error ?? `could not ${step}`)
+if (state.fail === step) {
+  // What someone else did while the call failed.
+  if (state.onFail) updateState(file, now => { Object.assign(now.pull, now.onFail) })
+  fail(state.error ?? `could not ${step}`)
+}
 // It is ended by a signal from outside, with nothing said.
 if (state.dies === step) process.kill(process.pid, 'SIGKILL')
 

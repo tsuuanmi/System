@@ -238,6 +238,8 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
   /** Whether `gh pr comment` was sent, also when it failed, and whether the comment is seen to be written. */
   let commentSent = false
   let recorded = false
+  /** Why the comment is not seen to be written, once that stopped the merge. */
+  let uncommented: string | undefined
   /** What to add where the head is another than the one the written comment names. */
   const earlier = (now: string): string => (recorded && now !== head ? `; the approval was written for the earlier head ${head}` : '')
   /** The answer for a pull request that is merged already, when nothing more is to be sent. */
@@ -267,7 +269,11 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
     } catch (error) {
       return no(`${reason}; and whether it was merged cannot be read: ${(error as Error).message}`, { merged: 'unknown' })
     }
-    return already(pull) ?? no(reason)
+    const done = already(pull)
+    // Merged by someone else: the answer is `ok`, and still says that the comment failed.
+    if (done) return uncommented ? { ...done, reason: `${done.reason}; ${uncommented}` } : done
+    const added = earlier(pull.headRefOid)
+    return no(added ? `${reason}; the head is now ${pull.headRefOid}${added}` : reason)
   }
 
   /** Write the comment that records the approval: nothing when it is seen to be written, else why no merge may be sent. */
@@ -279,17 +285,19 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
       await gh('gh pr comment', ['pr', 'comment', ...of, '--body-file', '-'], body)
     } catch (error) {
       const failure = (error as Error).message
-      const unwritten = `the comment that records the approval could not be written, so no merge was sent: ${failure}`
+      const unwritten = (how: string) => `the comment that records the approval ${how}, so no merge was sent: ${failure}`
       if (error instanceof NotStarted) {
         commentSent = false
-        return unwritten
+        return unwritten('could not be written')
       }
+      // A comment that was sent may still arrive.
+      const unseen = unwritten('was not seen to be written')
       // The reply may be lost after the comment was written. An hour back, for a clock that differs from GitHub's. One
       // page: the first 100 comments changed since then.
       const since = new Date(at.getTime() - 3_600_000).toISOString()
       try {
         const found = JSON.parse(await gh('the read of the comments', ['api', '--method', 'GET', `repos/${repository}/issues/${number}/comments?per_page=100&since=${since}`])) as { body: string }[]
-        if (!found.some(one => one.body.replace(/\r\n/g, '\n').trim() === body.trim())) return unwritten
+        if (!found.some(one => one.body.replace(/\r\n/g, '\n').trim() === body.trim())) return unseen
       } catch (unread) {
         return `whether the comment that records the approval was written is not known, so no merge was sent: ${failure}; ${(unread as Error).message}`
       }
@@ -357,8 +365,8 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
     const before = await still()
     if ('reply' in before) return before
     // Before the merge call, so that no merge of this command is without its record.
-    const unrecorded = await record()
-    if (unrecorded) return { reply: await stopped(unrecorded) }
+    uncommented = await record()
+    if (uncommented) return { reply: await stopped(uncommented) }
     // The last look, right before the merge: the base has no condition in the call.
     return still()
   }
