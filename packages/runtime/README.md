@@ -815,7 +815,7 @@ What a Worker starts with, Claude Code 2.1.353, `--model sonnet`, the sandbox of
 `development` Task that asked the Worker to list the skills, instruction files and
 tools it was given at its start, on a scratch Host, 2026-12-20:
 
-- It has the Skill tool and is offered the repository's skills (`test`, `verify`, `lean`,
+- It had the Skill tool and was offered the repository's skills of that day (`test`, `verify`, `lean`,
   `dsh-doc`, through `.claude/skills/<name>`) and sixteen skills built into the command line,
   and none of the operator's plugins or personal skills: `--setting-sources project`
   and the Account's own directory keep those out.
@@ -1056,8 +1056,8 @@ those of the machine's other programs, so the limit in the second cannot decide 
 What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,
 the same Task on a scratch Host, 2026-12-20:
 
-- `codex exec` is passed `--disable apps --disable plugins`. It is offered the
-  repository's skills `test`, `verify`, `lean` and `dsh-doc`, four skills built into the command line,
+- `codex exec` is passed `--disable apps --disable plugins`. It was offered the
+  repository's skills of that day, `test`, `verify`, `lean` and `dsh-doc`, four skills built into the command line,
   one personal skill from `.agents/skills` of the home directory (`HOME` stays the
   operator's), the web tool and image generation.
 - It is offered no app connector of the login, no skill of a plugin and no tool that

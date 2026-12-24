@@ -40,8 +40,8 @@ How to submit either Work, its fields and how to read its result:
   address.
 - The project's own documentation, changelog, source and license come first. A
   forum post or a summary does not establish a fact of a release.
-- A fact about DSH or Cordis comes from the installed packages through
-  [`dsh-doc`](../dsh-doc/SKILL.md).
+- A fact about DSH or Cordis comes from the installed packages, as
+  [DSH and Cordis](../../../docs/architecture/dsh-and-cordis.md) says.
 - When the question is whether to reuse a project, compare its approach,
   architecture, license and trade-offs with what System needs
   ([Reuse before building](../../../AGENTS.md#reuse-before-building)).
