@@ -1,13 +1,16 @@
 /**
  * The server of the dashboard: the page and the view it shows. It has no route that changes System, and keeps the last
- * good view in memory. Its one write is the label of an Account in the operator's names file, which it takes only on a
- * Unix socket, with a login to allow and that file. The command starts no socket without a login to allow.
+ * good view in memory. Its one write is the label of an Account in the operator's names file, which it takes only with
+ * that file, a login to allow, and a Unix socket or, on Linux, a port: with a login to allow, a port there answers only
+ * connections of the page's own user. The command starts no socket without a login to allow.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
+import type { Socket } from 'node:net'
 import { join } from 'node:path'
 import { readNames, writeLabel } from './names.ts'
+import { ownConnections } from './peer.ts'
 import { read, type Session } from './read.ts'
 import type { View } from './view.ts'
 
@@ -20,6 +23,9 @@ export interface Options {
   names?: string
   now?: () => number
   readMs?: number
+  /** The system the page runs on, and the file that names the user of a connection; for tests. */
+  platform?: NodeJS.Platform
+  table?: string
 }
 
 /** A view older than this is read again when it is asked for. */
@@ -90,15 +96,20 @@ function policyOf(page: string): string {
   return `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 }
 
+/** A name of this machine by itself, and one that a tailnet gives. */
+const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
+const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
+
 /**
- * Whether a request is answered. With a login, `tailscale serve` must have named it. Without one, which is on a port
- * alone, the request must name this machine, so that a website whose name resolves here reads nothing, and must not carry
- * a login.
+ * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
+ * name this machine or one of a tailnet, so that a website whose name resolves here reads nothing; without a login to
+ * allow, which is on a port alone, it must name this machine and carry no login.
  */
-function allowed({ headers }: IncomingMessage, allow: string | undefined): boolean {
+function allowed({ headers }: IncomingMessage, allow: string | undefined, onPort: boolean): boolean {
   const login = headers['tailscale-user-login']
-  if (allow !== undefined) return login === allow
-  return login === undefined && /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(headers.host ?? '')
+  const host = headers.host ?? ''
+  if (allow !== undefined) return login === allow && (!onPort || HERE.test(host) || TAILNET.test(host))
+  return login === undefined && HERE.test(host)
 }
 
 export function createUi(options: Options): Server {
@@ -107,16 +118,18 @@ export function createUi(options: Options): Server {
   const view = keeper(options)
   /** Given only in the view, so that a write comes from a page that could read it. */
   const token = randomBytes(32).toString('hex')
+  /** On Linux a port with a login to allow answers only connections of this user: any other could send that header. */
+  const guarded = options.allow !== undefined && (options.platform ?? process.platform) === 'linux'
+  /** May this server write: only behind a login that no other user of the machine can send. A socket has a path for address. */
+  const mayWrite = () => options.allow !== undefined && (typeof server.address() === 'string' || guarded)
   const server = createServer(async (request, response) => {
     const send = (status: number, type: string, body: string) => {
       response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
       response.end(body)
     }
-    if (!allowed(request, options.allow)) return send(403, 'text/plain', 'Not allowed.\n')
+    if (!allowed(request, options.allow, typeof server.address() !== 'string')) return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = (request.url ?? '').split('?')
-    // On a port any process could send the login, so there the page writes nothing. A socket has a path for address.
-    const { allow, names } = options
-    const writes = allow !== undefined && typeof server.address() === 'string' ? names : undefined
+    const writes = mayWrite() ? options.names : undefined
     if (writes !== undefined && request.method === 'POST' && path === '/label') {
       const [status, body] = await save(request, writes)
       return send(status, 'application/json', JSON.stringify(body))
@@ -155,5 +168,22 @@ export function createUi(options: Options): Server {
     }
     return [200, label === '' ? {} : { label: label.trim() }]
   }
+  if (guarded) guard(server, ownConnections(options.table ?? '/proc/net/tcp', process.getuid!()))
   return server
+}
+
+/** Closes a connection to a port that `own` does not answer for, before the server reads anything of it. */
+function guard(server: Server, own: (socket: Socket) => Promise<boolean>): void {
+  const [serve] = server.listeners('connection') as ((socket: Socket) => void)[]
+  server.removeAllListeners('connection')
+  server.on('connection', (socket: Socket) => {
+    if (typeof server.address() === 'string') return serve!.call(server, socket)
+    // Until the server takes it, nothing else hears that the other end is gone.
+    const gone = () => {}
+    socket.on('error', gone)
+    void own(socket).then((yes) => {
+      if (!yes || socket.destroyed) return socket.destroy()
+      serve!.call(server, socket)
+    })
+  })
 }
