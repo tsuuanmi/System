@@ -572,8 +572,13 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   const seen = join(dir, 'seen.json')
   const mode = join(dir, 'mode')
   const looks = { out: seen, run: [process.execPath, '-e', `fs.writeFileSync(${JSON.stringify(mode)}, (fs.statSync('../..').mode & 0o7777).toString(8))`], ran: `${mode}.ran` }
-  const first = { repository: scratch.repository, task: task('Add sum with a test.', { ...adds, ...looks }) }
-  const { work } = await call(socket, 'work.submit', first)
+  // Two at once: the second is asked while the first is being admitted.
+  const asked = await Promise.allSettled(['Add sum with a test.', 'Add sum in another way.'].map((words) => call(socket, 'work.submit', { repository: scratch.repository, task: task(words, { ...adds, ...looks }) })))
+  const admitted = asked.flatMap((answer) => (answer.status === 'fulfilled' ? [answer.value] : []))
+  const turnedAway = asked.flatMap((answer) => (answer.status === 'rejected' ? [String(answer.reason)] : []))
+  assert.deepEqual([admitted.length, turnedAway.length], [1, 1], `one of two takes the one place: ${JSON.stringify(asked)}`)
+  assert.match(turnedAway[0]!, /this scratch Host admits 1 Work/)
+  const { work } = admitted[0]!
   const view = await finished(scratch.home, work)
   assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.worker, view.check?.verdict], ['succeeded', 'claude-code/2', 'pass'], view.reason)
   const { cwd, env, settings: given } = JSON.parse(readFileSync(seen, 'utf8'))
@@ -582,7 +587,7 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   assert.equal(scratch.attempts, root, 'the line that names the home names the root of the Attempts')
   assert.equal(readFileSync(mode, 'utf8'), '700', 'the root of the Attempts is for this user alone')
   assert.deepEqual([given.sandbox.enabled, env.CLAUDE_CODE_TMPDIR && dirname(env.CLAUDE_CODE_TMPDIR)], sandbox ? [true, root] : [false, undefined], 'the sandbox is as set, its temporary directory in that root')
-  await assert.rejects(call(socket, 'work.submit', { ...first, task: task('Add another.', adds) }), /this scratch Host admits 1 Work/)
+  await assert.rejects(call(socket, 'work.submit', { repository: scratch.repository, task: task('Add another.', adds) }), /this scratch Host admits 1 Work/)
 
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)
@@ -1289,6 +1294,11 @@ test('a machine the settings name submits Works for items of the work list throu
   for (const key of [undefined, 'sum', 'sum/one', 'schedule/sum/1']) assert.match(await refusal('work_submit', asked(key)), /key: .*<item>\/<n>.*todo\.add/, String(key))
   assert.match(await refusal('work_submit', asked('more/1')), /key: .*TODO\.yml of the Project repo has no item more; add it with todo\.add/)
   assert.match(await refusal('work_submit', { workflow: 'brainstorm', task: { title: 'T', goal: 'G' }, key: 'sum/1' }), /project: /)
+  const list = join(home, 'projects', 'repo', 'TODO.yml')
+  const whole = readFileSync(list, 'utf8')
+  writeFileSync(list, 'items: [\n')
+  assert.match(await refusal('work_submit', asked('sum/1')), /key: the work list of the Project repo cannot be read: TODO\.yml is not YAML/)
+  writeFileSync(list, whole)
   await accepted('todo_add', { project: 'repo', id: 'more', title: 'More', when: 'now' })
   // A connection that may only submit reads the whole list too.
   const unchanged = tree(join(home, 'projects'))
@@ -1824,7 +1834,7 @@ test('a Host opens the store of the previous release: its Works, Attempts, Verdi
   await assert.rejects(serve(t, home), new RegExp(`the Host exited with 1: [^]*domain 'system_work': stored record '${running.id}' in table 'work' does not match its schema`))
 })
 
-test('a backup refuses a damaged attachment, a second run and a destination that is not closed to others, keeps the newest n, and removes only what it made and can', { timeout: 300_000 }, async (t) => {
+test('a backup refuses a damaged attachment, a damaged store, a second run of its home or into its destination and a destination that is not closed to others, keeps the newest n, and removes only what it made and can', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t)
   const host = await serve(t, home)
   const view = await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })).work)
@@ -1938,6 +1948,18 @@ syncBuiltinESMExports()`)}`, launcher, 'backup', '--to', to, '--keep', String(ke
   assert.match(refused.stderr, /a Host backup is already running on /)
   assert.equal(existsSync(join(dir, 'elsewhere')), false)
 
+  // Another home's backup into this destination, with its partial copy.
+  const theirPartial = join(to, '.system-backup-partial-2000-01-03T00-00-00.000Z')
+  mkdirSync(theirPartial)
+  const lying = tree(to)
+  const destinationLock = await acquireLock(to, 'Host backup')
+  const rival = backup(home, '--to', to, '--keep', '1')
+  await destinationLock.release()
+  assert.equal(rival.status, 3, rival.stderr)
+  assert.ok(rival.stderr.includes(`a Host backup is already running on ${to}`), rival.stderr)
+  assert.deepEqual(tree(to), lying, 'what lies in the destination stays, the partial copy of the other run too')
+  rmSync(theirPartial, { recursive: true })
+
   const kept = tree(to)
   // Disks that do not keep what a backup needs: the modes, given up in silence or refused, and both kinds of link.
   for (const change of [
@@ -1948,18 +1970,22 @@ syncBuiltinESMExports()`)}`, launcher, 'backup', '--to', to, '--keep', String(ke
     assert.deepEqual([failed.status, failed.stdout, tree(to)], [1, '', kept], failed.stderr)
     assert.match(failed.stderr, /^host backup: the disk of .* does not keep .*: name a directory on another disk with --to.*\n$/, change)
   }
+  const store = (sql: string) => inStore(home, (database) => database.exec(sql))
   const file = join(home, attachment(text))
-  const damage = [
-    () => (chmodSync(file, 0o600), writeFileSync(file, text.replace('Add', 'add'))),
-    () => rmSync(file),
+  const damage: { harm(): void; says: string; mend?(): void }[] = [
+    // Every record can still be read: only SQLite's own check finds the row that breaks its table's rule.
+    { harm: () => store('PRAGMA ignore_check_constraints = ON; CREATE TABLE harmed (n CHECK (n > 0)); INSERT INTO harmed VALUES (0)'), says: "fails SQLite's integrity check", mend: () => store('DROP TABLE harmed') },
+    { harm: () => (chmodSync(file, 0o600), writeFileSync(file, text.replace('Add', 'add'))), says: view.task },
+    { harm: () => rmSync(file), says: view.task },
   ]
-  for (const harm of damage) {
+  for (const { harm, says, mend } of damage) {
     harm()
     const failed = backup(home, '--to', to, '--keep', '1')
     assert.equal(failed.status, 1, failed.stderr)
-    assert.ok(failed.stderr.includes(view.task), failed.stderr)
+    assert.ok(failed.stderr.includes(says), failed.stderr)
     assert.equal(failed.stdout, '')
     assert.deepEqual(tree(to), kept, 'nothing is added, and every older backup stays')
+    mend?.()
   }
   const left = altered(`fs.rmSync = () => fail('EBUSY', 'rm')`, 1)
   assert.equal(left.status, 1)
