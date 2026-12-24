@@ -407,6 +407,10 @@ must inspect current state. A handoff does not by itself transfer authorization:
 only a [recorded answer](#record-an-operators-answer) holds for the next
 Coordinator, for its subject alone.
 
+A takeover is complete when the Coordinator can name each Work in flight, each pull request and what it waits for.
+At a handover, tell the operator what changed for them and what needs their decision, each decision once, with your
+recommendation.
+
 ## Record an operator's answer
 
 A Coordinator writes an operator's answer down when it is given, with the time (date,
@@ -416,7 +420,7 @@ dashboard is recorded by the command instead, without the operator's words.
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
 | A merge, also of a batch approved at once | A signed comment on each pull request the answer covers: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit of that pull request |
-| A merge approved on the dashboard, whose button is not there yet | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes after the merge. It starts `**Dashboard (approve command)**`, says "approved on the dashboard" with the time in UTC, and holds no login, name or words of the operator | The head commit of that pull request |
+| A merge [approved on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes after the merge. It starts `**Dashboard (approve command)**`, says "approved on the dashboard" with the time in UTC, and holds no login, name or words of the operator | The head commit of that pull request |
 | A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged. This line does not replace the comment on each pull request |
 | A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
 | Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
@@ -571,9 +575,10 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
    or edits or closes a pull request.
 
    The operator's approval can also be carried out without a Coordinator, by the
-   [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved), for
-   which the dashboard has no button yet. A Coordinator does not run it: it merges
-   as above.
+   [button of the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page),
+   which calls the
+   [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved). A
+   Coordinator does not run it: it merges as above.
 
 A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft
@@ -739,8 +744,12 @@ not its own commit reached the pull request: a repair that failed is still a rep
   reset time after a reading of 0 percent, read before the old one had passed, is the same week that has not started (a
   provider that starts a week at its first use moves the reset time until then): the old time gives no entry and no
   loss. Any other new reset time read before the old one has passed means the week was reset early: the week ends then,
-  `resetEarlyBy` is the time of that reading, and no loss is counted. An Account of which no week is known has one entry, whatever the
-  period, with `account` and `unknown`: its provider gives no quota reading, none of it is kept, none names the reset of
+  `resetEarlyBy` is the time that reading counts from, and no loss is counted. A reading can be dated earlier than it
+  was taken ([Quota](../../packages/runtime/README.md#accounts)). One dated before the week it names could begin, 7 days before
+  that week's reset, therefore counts from an hour after that beginning, or from the end of its Attempt, or two minutes
+  after its date for one an asked Account gave, where that is sooner. So a reset less than an hour early can be told as
+  one on time. Of readings of one week that count from the same time, the one with the most used
+  is the last. An Account of which no week is known has one entry, whatever the period, with `account` and `unknown`: its provider gives no quota reading, none of it is kept, none names the reset of
   a week, or the kept readings cannot be read.
   It cannot tell what one Attempt cost, because several run at once and the operator uses the same Accounts; what was
   used after the last reading; a week in which no reading was taken, which is not listed; or a week whose readings are

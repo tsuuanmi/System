@@ -188,6 +188,7 @@ if (!report.ready) {
 // Every Worker is mounted before a step fails for want of one, and before an overdue Schedule asks admission.
 ctx.work.rowsMounted()
 ctx.get('schedule')?.start()
+ctx.get('evolution')?.start()
 // The dashboard too: `check` above, the trial of an update among them, starts no page.
 ;(ctx.get('dashboard') as Dashboard | undefined)?.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.

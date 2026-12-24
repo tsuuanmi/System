@@ -105,8 +105,9 @@ approved workspace. The Host records the version of the schema itself.
   does.** The [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved)
   merges only the head the Operator approved, after it has read the pull request,
   the [gate's](../../packages/gate/README.md) answer and the run of `check` on `dev`
-  again. It never merges what the gate answers `not-yet`. The dashboard's button
-  that is to call it is not there yet. GitHub protects `dev`: the
+  again. It never merges what the gate answers `not-yet`. The
+  [dashboard's button](../../packages/ui/README.md#approve-a-merge-on-the-page)
+  calls it. GitHub protects `dev`: the
   check named `check` must pass, every conversation must be resolved, and the rule
   holds for administrators too. So an open comment of any reader holds the merge.
   CI tests the join with `dev`, not the Coordinator.

@@ -120,7 +120,7 @@ test('the page gets the Host, the ended Works, the asked, the results and the op
   research.results = [{ ...asked, outcome: 'no change needed', points: { found: 2, asked: 3, missing: ['the cost'] } }]
   const [{ outcome, points, evidence }] = made({ research: { result: research } }).results
   assert.deepEqual([outcome, points, evidence], ['no change needed', { found: 2, asked: 3 }, undefined], 'a result of a Workflow that counts its points')
-  assert.deepEqual(all.pulls, [{ number: 41, title: 'A receipt shows the tax', url: 'https://example.com/shop/pull/41', draft: false, checks: 'passed' }])
+  assert.deepEqual(all.pulls, [{ repository: 'example/shop', number: 41, title: 'A receipt shows the tax', url: 'https://example.com/shop/pull/41', draft: false, checks: 'passed' }])
   assert.deepEqual(all.unknown, [NOTES])
 })
 

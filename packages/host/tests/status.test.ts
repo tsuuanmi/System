@@ -161,10 +161,15 @@ test('a publication that failed or goes on is not read as fine, failures that di
     record(10, { status: 'failed', reason: 'ops1@example.com was refused' }), record(11, { status: 'failed', reason: 'ops2@example.com was refused' }),
     publishing,
     record(9, { status: 'failed', reason: 'long ago' }, { ago: 25 * HOUR }),
+    // The first Work of a list item with the ID `schedule`, and the Works of two Firings.
+    record(12, { status: 'succeeded' }, { admitted: { key: 'schedule/1' } }),
+    record(13, { status: 'succeeded' }, { admitted: { key: 'schedule/watch/1' } }), record(14, { status: 'succeeded' }, { admitted: { key: 'schedule/watch/2/retry' } }),
   ]
   const sources = sourcesOf(t, works)
   const { ended, running } = await answerOf(sources)
-  assert.deepEqual(ended.submitted, { succeeded: 1, failed: 6, notPublished: 2 }, 'a Work that ended before the period is not counted')
+  assert.deepEqual(ended.submitted, { succeeded: 2, failed: 6, notPublished: 2 }, 'a Work that ended before the period is not counted')
+  assert.deepEqual(ended.schedules, { succeeded: 2, failed: 0, notPublished: 0 })
+  assert.deepEqual(ended.latest.items.map(({ id }) => id).filter((id) => works.slice(-3).some(({ view }) => view.id === id)), [works.at(-3)!.view.id], 'a Work of a list item is listed, one of a Firing is not')
   assert.equal((await answerOf(sources, 48)).ended.submitted.failed, 7)
   // The time of a group is that of its newest one, in either order; a publication counts from its failed attempt, not from the end of the Work.
   for (const answer of [ended, (await answerOf(sourcesOf(t, works.toReversed()))).ended]) assert.deepEqual(answer.failures.items.map(({ reason, lastAt }) => [reason.slice(0, 7), lastAt]).sort(), [['[email]', at(10 * 60_000)], ['gh said', at(0)], ['step id', at(4 * 60_000)], ['the tex', at(6 * 60_000)]])
