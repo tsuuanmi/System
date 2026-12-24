@@ -64,12 +64,11 @@ Every later `tailscale` command takes that `--socket`. To reach another device o
 - **Keep the state directory closed too:** the state file holds the machine's key of the network.
 - **Use no proxy option.** `--socks5-server` and `--outbound-http-proxy-listen` open a port that every account of
   the machine can use.
-- **Know what your devices reach.** A connection from a device of your network arrives at the loopback address. So
-  that device reaches **every port of 127.0.0.1**, those of other accounts included, and your own: SSH, and a
-  dashboard on a port, even without `tailscale serve`. Sign in only your devices, narrow them in the
-  [policy](#the-policy-of-the-network-and-key-expiry), and run the dashboard
-  [over a socket](../../packages/ui/README.md#over-a-socket), not on a port. Serving that socket needs `sudo`;
-  without it, read from the other device with an SSH key instead.
+- **Know what your devices reach.** A connection from a device of your network arrives at the loopback address: that
+  device reaches **every port of 127.0.0.1**, your own (SSH among them) and other accounts', even without `tailscale
+  serve`. Sign in only your devices and narrow them in the [policy](#the-policy-of-the-network-and-key-expiry) to the
+  ports you mean. For the dashboard, see [its README](../../packages/ui/README.md).
+- **A login of the network names the owner of a device,** not who uses it: every account on it passes as that login.
 - The machine's administrator (root) can read all of it.
 
 ## What System listens on
@@ -77,7 +76,7 @@ Every later `tailscale` command takes that `--socket`. To reach another device o
 | What | Where | Who reaches it |
 | --- | --- | --- |
 | The Host | [`host.sock` in the Host home](../../packages/host/README.md#use), no port | Who can open the Host home: keep it 0700. |
-| The dashboard, when you start it | [127.0.0.1 only](../../packages/ui/README.md#run-it), or a [socket](../../packages/ui/README.md#over-a-socket) | On a port, every process of the machine, and in userspace networking your devices too. |
+| The dashboard | [The dashboard's README](../../packages/ui/README.md) | As it says; in userspace networking your devices reach every port of 127.0.0.1. |
 
 Put nothing of System on `0.0.0.0`, and never use `tailscale funnel`, which
 [serves the public internet](https://tailscale.com/docs/features/tailscale-funnel).
@@ -90,8 +89,8 @@ Each job over SSH needs the Host's machine to run `sshd`.
 | --- | --- | --- |
 | Read the Host from a session | Operator makes the key, Coordinator allows it | [Read from another device](setup.md#read-from-another-device) |
 | Submit Works | Operator decides, Coordinator sets up | [Submit from another device](setup.md#submit-from-another-device) |
-| Dashboard on a computer | Operator | [On another device](../../packages/ui/README.md#on-another-device), with the read-only key |
-| Dashboard on a phone | Operator | [On a phone](../../packages/ui/README.md#on-a-phone); on a shared machine [over a socket](../../packages/ui/README.md#over-a-socket). [`tailscale serve`](https://tailscale.com/docs/features/tailscale-serve) gives an address inside the network only. |
+| Dashboard on a computer | Operator | [The dashboard's README](../../packages/ui/README.md), with the read-only key |
+| Dashboard on a phone | Operator | [The dashboard's README](../../packages/ui/README.md); [`tailscale serve`](https://tailscale.com/docs/features/tailscale-serve) gives an address inside the network only. |
 | Another machine for Checks or a Host | Both | [Add another machine](add-a-machine.md) |
 
 ## Keys
@@ -148,8 +147,8 @@ echo '== 6 devices'; ts status
 | --- | --- | --- |
 | 1 | `700` and your user for each directory. With the package install the first two do not exist. | `chmod 700 <directory>`; for another owner, stop and ask the operator. |
 | 2 | Your `tailscaled` with `--tun=userspace-networking` on a shared machine, and no `--socks5-server` or `--outbound-http-proxy-listen`. | Take the option out of the unit and restart it. |
-| 3 | `No serve config`, or only what you meant to serve, marked `tailnet only`. Nothing says `Funnel on`. | **Operator:** turn off what was not meant ([serve](https://tailscale.com/docs/features/tailscale-serve), [funnel](https://tailscale.com/docs/features/tailscale-funnel)). |
-| 4 | No process of System: no line names `.system/` or a `packages/` program such as `packages/ui`. | Stop that process by its number and start it on 127.0.0.1 or a socket. |
+| 3 | `No serve config`, or only what you meant to serve, marked `tailnet only`, with something listening behind each address. Nothing says `Funnel on`. | **Operator:** turn off what was not meant, and an address with nothing behind it ([serve](https://tailscale.com/docs/features/tailscale-serve), [funnel](https://tailscale.com/docs/features/tailscale-funnel)). |
+| 4 | No process of System: no line names `.system/` or a `packages/` program such as `packages/ui`. `tailscaled` is expected: it listens on its own port. The whole local network can reach each other process. | Stop a process of System by its number and start it on this machine only. Tell the operator of another one that they do not know or do not mean to share. |
 | 5 | Every key for System has `command="… system mcp --read-only"` or `… --submit <machine>"`. Each `NO-COMMAND` line is a login key you know. | [Revoke](setup.md#revoke-a-key) a key you do not know, or whose command is missing or wider. |
 | 6 | Only devices you know. | [Take it away](#take-a-device-away). |
 
@@ -159,7 +158,8 @@ listeners. The rest of the Mac form has not been worked out.
 ## What has been tried
 
 The facts on `tailscaled` come from the source of version 1.102.4 and one Linux machine where it runs as an ordinary
-user, with that unit but for its `ExecStartPre` line. What is said of Tailscale's policy, key expiry, `serve`,
-`funnel`, static binaries and device removal was read on its pages (2026-12-24), not tried. That a network interface
-lets every account reach the network, and the answers of line 3, were not tried either. Neither install was carried
-out from this text, and `tailscale serve` of a socket by a daemon that runs as an ordinary user was not tried.
+user, with that unit but for its `ExecStartPre` line; that line, run under systemd as a user, closed a directory of
+mode 0755. The whole check, run on a shared Linux machine with `tailscaled` 1.102.4 as an ordinary user, a read-only
+SSH key and a served address, answered all six lines as the table says. Tailscale's policy, key expiry, `serve`,
+`funnel`, static binaries and device removal were read on its pages (2026-12-24), not tried. Neither was that a network
+interface lets every account reach the network. Neither install was carried out from this text.
