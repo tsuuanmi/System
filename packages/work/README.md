@@ -258,6 +258,19 @@ The passed repair is pushed plainly to the original branch. A moved branch is
 refused and asks for a new repair. Its Task and evidence are posted as one comment,
 identified by the first line `System Host: Work <id>`; retry looks for it first.
 
+A repair goes back to the login that changed the pull request last (by the original Work or
+its latest repair whose commit is in the head this one starts from), when one of its Workers can take the step now: it is
+among those that [Routing](#routing) allows and is not busy. It comes before the login
+that runs fewer Attempts, so a pull request has fewer writers and more Accounts may
+[review](#review) it. A repair never waits for that login: any other Worker does it from the Task.
+
+Within 55 minutes of that Attempt, and at the same tier, the request also names the Attempt
+and its commit (`WorkerRequest.continues`), so that a Worker that still holds the session
+goes on in it ([Claude Code](../runtime/README.md#going-on-in-a-session)). Later, or at
+another tier, reading the long session again costs more than starting from the Task. No process, Slot or Account is
+held while the pull request is reviewed. Only the Task reaches the Worker: no comment of
+the pull request is read or passed on.
+
 Before a push, render request, pull request or comment, the Host asks every registered
 Worker's optional `secrets()` port member for its current login values. The member
 never throws; values it cannot read are omitted. Values shorter than 20 characters
@@ -357,8 +370,8 @@ submitted it.
 
 Steps of one Work run in sequence, except text steps that read nothing of each other
 ([Workflows](#workflows)). Among available capable Workers the controller
-chooses the one whose login runs the fewest Attempts, then by [Routing](#routing)'s
-order; it does not wait for a better busy Worker. `Worker.login` names the
+chooses by [Routing](#routing)'s order, where a repair prefers the login that wrote the
+change and else the login running the fewest Attempts goes first; it does not wait for a better busy Worker. `Worker.login` names the
 login, defaulting to the Worker's `ref`. `Worker.concurrency` limits its running
 Attempts, defaulting to 1. Workers sharing a login share the smallest of their
 limits. A full login is not asked for quota. The Runtime rows and the website rows
@@ -740,7 +753,8 @@ one registered first. A reading with no `seven_day` window, or whose `seven_day`
 window has no reset time or one that has passed, gives no preference for its week.
 
 One thing comes before all of this: of the idle regular Workers that can take the step, one never asked for it
-comes before one already asked, whatever each runs and whatever headroom each has.
+comes before one already asked, whatever each runs and whatever headroom each has. Among those, a repair prefers
+[the login that wrote the change](#repairs-and-publication-safety).
 
 A Worker may offer a capability only as a **stand-by** (`standby` on the Worker port, beside
 `capabilities`; the Accounts of the [Runtime rows](../runtime/README.md#accounts), `claude-code` and `codex`, and of the

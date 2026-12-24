@@ -3176,7 +3176,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.deepEqual(written.steps[0]!.attempts.map(attempt => [attempt.worker, attempt.change !== undefined]), [['cut/1', true], ['first/1', false]])
   cutWriter()
   firstWriter()
-  const secondWriter = registerWorker('second/1', both)
+  let secondWriter = registerWorker('second/1', both)
   behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'second.txt'), report: { ...report, criteria: [{ id: 'fix-it', status: 'met', evidence: 'fixed.txt:1' }] } })
   const repairTask = { title: 'Repair it.', goal: 'Repair what the review found.', acceptance: [{ id: 'fix-it', requirement: 'Fix what the review found.' }], repairs: written.id }
   const repaired = await publication((await work.submit({ workflow: 'development', repository: repo, task: repairTask })).work)
@@ -3200,6 +3200,42 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.ok(!order.includes(-1))
   reader()
   cutAgain()
+
+  // A repair goes back to the login that changed the pull request last, before one that runs as little and was used longer ago.
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'fix-it', status: 'met', evidence: 'fixed.txt:1' }] } })
+  const repairAgain = async (title: string, tier?: 'economy') => {
+    const view = await publication((await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, title }, ...(tier ? { tier } : {}) })).work)
+    return [view, seen.worker.findLast(r => r.work === view.id)!.continues] as const
+  }
+  const [back, carried] = await repairAgain('Repair it again.')
+  assert.equal(back.steps[0]!.attempts[0]!.worker, 'second/1')
+  assert.deepEqual(carried, { attempt: repaired.steps[0]!.attempts[0]!.id, commit: repaired.candidate!.commit }, 'it goes on from the last change, not from the first')
+  assert.equal(seen.worker.find(r => r.work === repaired.id)!.continues, undefined, 'another login has nothing to go on from')
+  secondWriter()
+  secondWriter = registerWorker('second/1', [...both, 'tier.economy'])
+  const [cheap, otherModel] = await repairAgain('Repair it at another tier.', 'economy')
+  assert.deepEqual([cheap.steps[0]!.attempts[0]!.worker, otherModel], ['second/1', undefined], 'another tier reads the session anew')
+  const [warm, fresh] = await repairAgain('Repair it after the tier.')
+  assert.deepEqual([warm.steps[0]!.attempts[0]!.worker, fresh], ['second/1', undefined])
+  // Somebody else pushes while the first login repairs, so its change never reaches the pull request.
+  secondWriter()
+  const repairs = behave.worker
+  behave.worker = async (request, ref) => {
+    const human = await change(request.base!, 'human-late.txt')
+    await git(repo, ['push', 'origin', `${human.commit}:system/${written.id}`])
+    return repairs(request, ref)
+  }
+  const [unlanded] = await repairAgain('Repair a branch that moves.')
+  behave.worker = repairs
+  secondWriter = registerWorker('second/1', both)
+  assert.deepEqual([unlanded.steps[0]!.attempts[0]!.worker, unlanded.status, unlanded.publication!.attempts.at(-1)!.outcome], ['first/1', 'succeeded', 'failed'])
+  const [landed, from] = await repairAgain('Repair the moved branch.')
+  assert.deepEqual([landed.steps[0]!.attempts[0]!.worker, from?.commit], ['second/1', warm.candidate!.commit], 'only a change that is on the pull request counts')
+  const hour = Date.now() + 60 * 60_000
+  const clock = t.mock.method(Date, 'now', () => hour)
+  const [late, cold] = await repairAgain('Repair it an hour later.')
+  clock.mock.restore()
+  assert.deepEqual([late.steps[0]!.attempts[0]!.worker, cold], ['second/1', undefined], 'after an hour the session costs more than reading again')
 
   // An Account that is recorded to have left nothing of the change may review it. Any other ending of its Attempt bars it.
   behave.worker = async request => request.attempt.endsWith('.1')
