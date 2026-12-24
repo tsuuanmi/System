@@ -28,7 +28,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
 | `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, adds rules to it for a [contained Check](../verification/README.md#the-containment-on-macos), or takes none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), whose login is then a file and in no environment. What that sandbox hides, that a command still sees every process and its environment, and that it was not yet run on a Mac with a real login, is said there. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
-| `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares (the step, the Project's Memory, the Task, earlier texts and evidence), exported as `@system/work/step-text`. It imports nothing at run time. |
+| `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares (the step, the Project's Memory, the Task, earlier texts and evidence), and `endMark`, the mark that ends a text of others in a prompt, exported as `@system/work/step-text`. At run time it imports `node:crypto` alone. |
 
 ## Config
 
@@ -260,18 +260,57 @@ The passed repair is pushed plainly to the original branch. A moved branch is
 refused and asks for a new repair. Its Task and evidence are posted as one comment,
 identified by the first line `System Host: Work <id>`; retry looks for it first.
 
-A repair goes back to the login that changed the pull request last (by the original Work or
-its latest repair whose commit is in the head this one starts from), when one of its Workers can take the step now: it is
-among those that [Routing](#routing) allows and is not busy. It comes before the login
-that runs fewer Attempts, so a pull request has fewer writers and more Accounts may
-[review](#review) it. A repair never waits for that login: any other Worker does it from the Task.
+**Who takes a repair.** The login that changed the pull request last: by the original Work or
+its latest repair whose commit is in the head this one starts from. So its session can go on, and a pull request has fewer
+writers and more Accounts may [review](#review) it. The repair waits for that login, however many others are idle, while one
+of its Workers offers the capability and the tier (also only as a stand-by), may still be [asked](#waiting-for-a-worker-to-be-back)
+for this step, and is neither `over` nor `signed-out`:
 
-Within 55 minutes of that Attempt, and at the same tier, the request also names the Attempt
+- When the login is full, the repair waits for a place of it, without a bound in time. `waiting` says
+  `an Account: <login> runs 3 of 3 Attempts, and wrote the change`, also while every Slot is taken.
+- When it is `resting`, the repair waits for its return if that is within 60 minutes of the time the step became ready.
+  `waiting` names the Worker and the time, and says that it wrote the change.
+- Otherwise (out of quota, signed out, no longer registered, resting for longer, or no such login known) the repair is routed like any step.
+
+When git fails while the Host reads which change is in that head, the answer is not known: the repair is given to nobody, `waiting` says
+`the Host to read which Account wrote the change` with what git said, and the Host asks git again about a second later, for as long as it fails.
+Other Works go on meanwhile. A commit that the repository no longer holds is not in the head.
+
+A repair that waits holds no Slot. The lane looks at it before every other Work, so it takes a freed place of that login, and
+the Slot for it, before an earlier Work. The record and the Attempts say who wrote the change, so a restart keeps the wait.
+
+**A place kept.** While a `review` has not ended, the login that changed its pull request last keeps its last place: only a
+repair of a pull request which that login changed last takes it. Every other step sees the login as busy, and `waiting` says
+`<login> runs 2 of 3 Attempts, and keeps its last place for a repair of pull request #7`. It is one place for a login,
+however many reviews there are. A login with a limit of 1 keeps none, so every login has a place that any step may take, and
+no two logins wait for each other's kept places. When another login's repair was published on the pull request meanwhile, the review
+keeps a place at that login instead. No process, session or Slot is held for it.
+
+**The session.** At the tier of that Attempt, whatever its age, the request also names the Attempt
 and its commit (`WorkerRequest.continues`), so that a Worker that still holds the session
-goes on in it ([Claude Code](../runtime/README.md#going-on-in-a-session)). Later, or at
-another tier, reading the long session again costs more than starting from the Task. No process, Slot or Account is
-held while the pull request is reviewed. Only the Task reaches the Worker: no comment of
-the pull request is read or passed on.
+goes on in it ([Claude Code](../runtime/README.md#going-on-in-a-session)). Another tier is another model, which would read the
+whole session anew: the repair then starts from the Task and the record.
+
+**The record.** At admission the Host pins as one Artifact what the pull request is about (`WorkerRequest.record`), so an
+Attempt after a restart is given the same:
+
+- `works`: for the original Work and each earlier repair whose commit was published on the pull request, its Task in full, the reports of
+  its Attempts and its Check Verdict, as a [review](#review) is given them. A Worker's own words in a report have the paths and the lines
+  of the Memory of the Work that wrote it replaced as in a comment, also when the Memory has changed since, and each further line of them
+  is set four spaces further in, so none stands where a line of the Host does. The Task is given as written.
+- `reviews`: the text of each `review` Work of this pull request that had succeeded, at admission, on the head the repair starts from, with its paths and
+  lines of the Memory replaced as in the comment. It is there also when the comment could not be posted, unless it holds a credential.
+
+Each Task, the report of each Attempt, each Check Verdict and each review is one text of the record. The Host looks at each, before
+it cuts any, for the same login values as [before a post](#repairs-and-publication-safety), as the Workers hold them at admission. A text that holds one is
+left out, and a line in its place names its Work and says that it holds a credential, never the value.
+
+`works` and `reviews` hold about 128 KiB each. The newest text takes its room first and leaves up to 16 KiB to each older one, so
+short texts stay whole beside a long one. A text that does not fit is cut at its end, and a line names it with its Work
+and says how many bytes were left out. A Worker that goes on in its session is shown
+`reviews` only, any other both ([prompt](../runtime/README.md#the-attempt)). No comment is read from the git host: what a
+person wrote on the pull request reaches the Worker only in the Task. A repair is refused when a Task or a review text of its record is missing
+from the Artifact store. A repair admitted by a release that pinned no record gets the Task alone.
 
 Before a push, render request, pull request or comment, the Host asks every registered
 Worker's optional `secrets()` port member for its current login values. The member
@@ -395,7 +434,7 @@ an earlier Host.
 
 The controller's lane starts every move that can start now; a blocked Work waits and
 the lane goes on. Direct Works come before Works of Schedules, oldest first in each
-group. This decides who takes the next free Slot, Check or Account; it interrupts no
+group. A repair that [waits for its writer](#repairs-and-publication-safety) comes before them all. This decides who takes the next free Slot, Check or Account; it interrupts no
 running Attempt. A Schedule's Works can wait as long as direct Works fill every Slot.
 The admission key `schedule/<name>/<firing>`, with or without `/retry`, marks a
 Schedule's Work; a replay counts as direct. The key proves nothing about who
@@ -403,8 +442,8 @@ submitted it.
 
 Steps of one Work run in sequence, except text steps that read nothing of each other
 ([Workflows](#workflows)). Among available capable Workers the controller
-chooses by [Routing](#routing)'s order, where a repair prefers the login that wrote the
-change and else the login running the fewest Attempts goes first; it does not wait for a better busy Worker. `Worker.login` names the
+chooses by [Routing](#routing)'s order, where the login running the fewest Attempts goes first; it does not wait for a
+better busy Worker. A repair [waits for the login that wrote the change](#repairs-and-publication-safety). `Worker.login` names the
 login, defaulting to the Worker's `ref`. `Worker.concurrency` limits its running
 Attempts, defaulting to 1. Workers sharing a login share the smallest of their
 limits. A full login is not asked for quota. The Runtime rows and the website rows
@@ -768,10 +807,11 @@ defaults to the reviewed Work's, so its Memory is the one the Worker gets.
 
 **What the Worker is given**, besides the Task of the review: for the Work and for each
 repair that landed on the pull request, in order, its Task in full as a Worker is given
-it, its report, its Check Verdict and its Worker; the pull request's number and URL;
+it, its reports, cleaned and set in as in the [record of a repair](#repairs-and-publication-safety), its Check Verdict and its Worker; the pull request's number and URL;
 the head, the merge base and the `git diff` command between them; the Check command
 of the workspace. This evidence is an Artifact pinned at admission
-(`WorkerRequest.evidence`), and the worktree is at the head.
+(`WorkerRequest.evidence`), and the worktree is at the head. A Task or a report that holds a login value is left out of it
+and named, and the Tasks, reports and Check Verdicts together have the bound of `works`, as in that record.
 
 **Independence.** The step goes only to a Worker whose login is no writer of the
 reviewed Work or of its repairs. A login is a writer when it made an Attempt of a Worker
@@ -821,8 +861,9 @@ one registered first. A reading with no `seven_day` window, or whose `seven_day`
 window has no reset time or one that has passed, gives no preference for its week.
 
 One thing comes before all of this: of the idle regular Workers that can take the step, one never asked for it
-comes before one already asked, whatever each runs and whatever headroom each has. Among those, a repair prefers
-[the login that wrote the change](#repairs-and-publication-safety).
+comes before one already asked, whatever each runs and whatever headroom each has. A repair is not routed so while
+[the login that wrote the change](#repairs-and-publication-safety) can take it, and the last place of a login can be
+[kept for one](#repairs-and-publication-safety).
 
 A Worker may offer a capability only as a **stand-by** (`standby` on the Worker port, beside
 `capabilities`; the Accounts of the [Runtime rows](../runtime/README.md#accounts), `claude-code` and `codex`, and of the
@@ -976,7 +1017,8 @@ the same home and leaves the domain alone. Routing does not read the kept readin
 When no Worker a step may go to can take it now, regular or stand-by, and one of them is known to be back within
 60 minutes of the time the step became ready, the Work stays `running` and waits for the first one back. An `over`
 Worker is back when its windows have reset or, when no reset is known, when its rest has ended; a `resting` one when its
-rest has ended, and one that is both when both have. The Work holds no Slot and no Account meanwhile, and `waiting` names the Worker, the step and the
+rest has ended, and one that is both when both have. A [repair](#repairs-and-publication-safety) waits so for the `resting` login that
+wrote the change also when others can take it now. The Work holds no Slot and no Account meanwhile, and `waiting` names the Worker, the step and the
 time, also while every Slot is taken. A timer
 wakes the controller then. A Worker that can take the step sooner, a stand-by included, gets it at the controller's next pass.
 

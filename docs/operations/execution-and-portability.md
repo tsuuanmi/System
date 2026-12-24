@@ -79,6 +79,9 @@ With `schedules: true` of the row `ui`, which needs its `serve`
 these entries on the dashboard, without a terminal. It edits only the entry asked for, so hand
 edits and the page work on the same file. A paused or deleted entry is not in this list: it is kept
 in `<Host home>/ui/schedules-aside.yml` until it is taken up again or put back there.
+There the operator can also
+[ask a new `research` question](../../packages/ui/README.md#ask-and-rest-questions-on-the-page), in a Schedule or
+with a new one, and rest and wake Questions. The page writes the same Question files as a hand does, below.
 
 The Project must be an approved workspace of this Host. `round`, `tier` and `reports` are
 optional; a Round needs the Project's pull request destination, and `reports` is [how many reports](work-and-clients.md#ask-for-research)
