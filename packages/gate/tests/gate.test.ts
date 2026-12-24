@@ -73,7 +73,7 @@ const merging = (head: string, base: string) => `HEAD is now at 1a2b3c4 Merge ${
 /** The part of the log that `actions/checkout` writes for a pull request, with a group of its own, and the last line it writes there. */
 const checkout = (last: string) => logged('##[group]Run actions/checkout@v7', '##[endgroup]', '##[group]Checking out the ref', "Note: switching to 'refs/remotes/pull/7/merge'.", last, '##[endgroup]')
 /** The part of a later step, whose command the runner colours. */
-const step = (...lines: string[]) => logged('##[group]Run pnpm check', '\u001b[36;1mpnpm check\u001b[0m', '##[endgroup]', ...lines)
+const step = (...lines: string[]) => logged('##[group]Run test "$TESTS $REST" = \'success success\'', '\u001b[36;1mtest "$TESTS $REST" = \'success success\'\u001b[0m', '##[endgroup]', ...lines)
 /** The log of a job that tested the merge of `head` into `base`. */
 const checkedOut = (head: string, base: string) => checkout(merging(head, base)) + step()
 

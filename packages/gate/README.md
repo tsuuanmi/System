@@ -101,9 +101,12 @@ which begins with the first `##[group]Run actions/checkout@<version>` and ends b
 `##[group]Run `, where the next step begins; other groups between them are the checkout's own.
 The checkout runs before any code of the repository, so no test or script can write the line
 there. So the command reads the commit the run had, not one guessed from a time, also when a
-finished run was run again. It cannot be told, and the answer is `not-yet` with that reason,
-when the log cannot be read (GitHub removes old logs), has no such part, has no such line in
-it, names another head, or names a base that is not a commit of `dev`. A head that holds the
+finished run was run again. The jobs that `check` stands for tested the same merge: GitHub gives
+all jobs of a run one commit, and each checks out that one.
+
+The commit cannot be told, and the answer is `not-yet` with that reason, when the log cannot be
+read (GitHub removes old logs), has no such part, has no such line in it, names another head, or
+names a base that is not a commit of `dev`. A head that holds the
 newest `dev` needs no log.
 
 A real log holds terminal escape sequences, and `gh` 2.102.0, with which this was seen,
@@ -186,3 +189,9 @@ from git, it runs the real entry as a child process in a checkout of a bare git 
 with a stand-in Host on a real socket and a stand-in `gh` that refuses a write and gives the
 job logs. No test calls
 GitHub.
+
+`tests/workflow.test.ts` holds [`check.yml`](../../.github/workflows/check.yml) to what the gate
+takes from it: `check` succeeds only when every other job of the workflow did and begins with
+the same checkout as they, the jobs run every part of `pnpm check`, and each test file is in
+one shard. It runs the command of the shards over small files of its own and the last step of
+`check` with each result; no test runs the workflow on GitHub.
