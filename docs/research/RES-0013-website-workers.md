@@ -3,7 +3,7 @@ id: RES-0013
 type: research
 status: active
 date: 2026-12-20
-summary: What was seen of website Workers before they were built - account risk, ChatGPT's token requirements and the counts of an earlier runtime.
+summary: What was seen of website Workers - account risk, ChatGPT's token requirements, single live runs of the rows and the counts of an earlier runtime.
 related: [ADR-0001, ADR-0006, architecture/component-boundaries]
 ---
 
@@ -14,7 +14,7 @@ related: [ADR-0001, ADR-0006, architecture/component-boundaries]
 Can a Worker spend the operator's ChatGPT and Gemini website subscription quota with
 dependable readback and recovery? The decision is in
 [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers); the rows
-that carry it, and what was seen live since, are in the
+that carry it are in the
 [`website` package](../../packages/website/README.md).
 
 ## Sources
@@ -43,6 +43,29 @@ proof-of-work answer, without Turnstile or an `so` token, and was answered.
 Turnstile and `so` were requested but not enforced on that turn. One turn is one
 observation: the site can start enforcing them at any time.
 
+## Live runs of the rows
+
+Single runs on operator Accounts, not continuous qualification; nothing else was measured
+in them.
+
+- **Gemini, 2026-12-20, three Accounts:** each answered and returned a conversation ID.
+  Node's default response-header limit rejected the first request
+  (`UND_ERR_HEADERS_OVERFLOW`); allowing 128 KiB passed. The prompt of the coding CLIs gave an
+  answer wrapped in a JSON block, hence the website's own prompt. Requested `thinking` was
+  reported as `MODE_CATEGORY_FLASH_LITE` and `auto` as `MODE_CATEGORY_FAST`; `pro` did not
+  complete within 3 minutes. Only `auto` was seen working on all three. Other modes, Deep
+  Research included, wait until `auto` is stable and they pass qualification.
+- **ChatGPT, 2026-12-20, two Accounts:** each answered in `auto` as `gpt-6` with a conversation
+  ID, with the proof-of-work token alone; a later turn ended with a finished message and
+  `[DONE]`. Two turns in `gpt-6-thinking` with `thinking_effort: extended` were served as asked
+  in 3.6 and 6.6 seconds, with a `reasoning_recap` message before the answer.
+- **DeepSeek, 2026-12-21:** `chat` in 4.2 seconds, `think-search` in 11.2 with citations as
+  addresses, and `search` in 7.2 as a Work on a scratch Host. The session was deleted.
+- **Kimi, 2026-12-21:** `k28-instant` in 2.3 seconds, `k28-instant:low` with search in 44 with
+  citations as addresses. The chat was deleted. A Work on a scratch Host then failed as `quota`
+  before any chat was made (`REASON_SERVER_OVERLOADED_FOR_FREE_USER`): the paywall named a
+  five-hour credit limit (`credit_5h_limit`). What a turn spends of it was not measured.
+
 ## Observations of an earlier website runtime
 
 Counts from the Attempt records of an earlier website runtime of this operator, covering
@@ -58,7 +81,9 @@ runtime, not the direct route.
 If Turnstile or `so` become enforced, the candidate route is a hybrid: a browser holds the
 session and supplies tokens while HTTP carries the turn. That needs an
 [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers) amendment
-first. It is a condition for considering the optional browser transport, not planned work.
+first. A browser transport is optional, not planned work: add it only if a provider's route
+needs a token, a challenge or a feature with no known protocol, because it costs a browser
+per Account and reads completion, mode and errors from a screen that redesigns change.
 
 ## Limits
 
