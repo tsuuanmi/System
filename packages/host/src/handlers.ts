@@ -8,7 +8,7 @@ import type {} from '@system/research'
 import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
 import { acquireLock, LockHeld } from './lock.ts'
-import { itemState, status } from './status.ts'
+import { itemState, status, todoList } from './status.ts'
 import { addItem, changeItem, type Edited } from './todo-edit.ts'
 
 /** `root` is the directory the Host's code runs from: a checkout, or a release of the install. */
@@ -24,6 +24,7 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
   return {
     status: ({ hours }) => status({ home: hostHome(), root, readiness: readiness(loader()), sandbox: sandboxes(loader()), settings: settings(), schedules: ctx.get('schedule')?.status() ?? [], work }, hours),
     'host.status': () => ({ ...readiness(loader()), root, pid: process.pid, works: work.counts(), schedules: ctx.get('schedule')?.status() ?? [], settings: settings(), ...work.capacity() }),
+    'todo.list': (params) => todoList({ home: hostHome(), root, work }, params),
     'todo.add': (params) => stated(params.project, addItem(hostHome(), params)),
     'todo.change': (params) => stated(params.project, changeItem(hostHome(), params)),
     'work.submit': (params) => work.submit(params),
