@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http'
+import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -44,17 +45,17 @@ function standIn(t: TestContext) {
   }
 }
 
-async function until<T>(what: () => T | undefined | false): Promise<T> {
+async function until<T>(what: () => T | undefined | false | Promise<T | undefined | false>): Promise<T> {
   for (const end = Date.now() + 20_000; Date.now() < end; await sleep(20)) {
-    const found = what()
+    const found = await what()
     if (found) return found
   }
   throw new Error('it did not come')
 }
 const alive = (pid: number) => {
   try {
-    // A process that ended and was not collected still takes a signal.
-    return !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, 'utf8'))
+    // On Linux a process that ended and was not collected still takes a signal.
+    return process.platform === 'linux' ? !/^\d+ \(.*\) Z/s.test(readFileSync(`/proc/${pid}/stat`, 'utf8')) : process.kill(pid, 0)
   } catch {
     return false
   }
@@ -132,25 +133,72 @@ test('a read or a merge is started only with the allowed login, the Origin of th
   assert.deepEqual(page.asked(), [{ do: 'read', number: 41 }])
 })
 
-test('without --approve there is no token and every request of the button is refused; on a port too', { timeout: 60_000 }, async (t) => {
+/** A page on a port, with a client of it; `uid` makes every connection to it one of that user. */
+async function onPort(t: TestContext, stand: ReturnType<typeof standIn>, options: Partial<Parameters<typeof createUi>[0]> = {}, uid?: number) {
+  const approve = approvals(stand.setup)
+  const table = join(stand.dir, 'tcp')
+  const server = createUi({ open: () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} }), allow: LOGIN, approve, ...(uid === undefined ? {} : { table }), ...options })
+  const end = (port: number) => `0100007F:${port.toString(16).toUpperCase().padStart(4, '0')}`
+  if (uid !== undefined) server.prependListener('connection', (socket: Socket) => writeFileSync(table, `heading\n 1: ${end(socket.remotePort!)} ${end(socket.localPort!)} 01 0:0 0:0 0 ${uid} 0 4711 1\n`))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(async () => { await approve.stop(); server.closeAllConnections(); server.close() })
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  const { 'X-Forwarded-Host': name, Origin, 'content-type': type, 'Tailscale-User-Login': login } = WRITER
+  const headers = { 'X-Forwarded-Host': name, Origin, 'content-type': type, 'Tailscale-User-Login': login }
+  const view = async (sent: Record<string, string> = headers) => (await (await fetch(`${at}/view.json`, { headers: sent })).json()) as { approve?: { token: string } }
+  const press = (body: object, sent: Record<string, string> = headers) => fetch(`${at}/approve`, { method: 'POST', headers: sent, body: JSON.stringify(body) })
+  const state = async (number = 41) => (await (await fetch(`${at}/approve?number=${number}`, { headers })).json()) as State
+  return { at, headers, view, press, state }
+}
+
+test('on a port of Linux with a login to allow, a read and then a merge go through /approve', { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 60_000 }, async (t) => {
+  const stand = standIn(t)
+  const page = await onPort(t, stand)
+  const token = (await page.view()).approve!.token
+  const { 'Tailscale-User-Login': _, ...nobody } = page.headers
+  assert.equal((await page.press({ token, do: 'read', number: 41 }, nobody)).status, 403)
+  assert.equal((await page.press({ token, do: 'read', number: 41 }, { ...page.headers, Origin: page.at })).status, 403)
+  assert.deepEqual(stand.asked(), [])
+  assert.equal((await page.press({ token, do: 'read', number: 41 })).status, 200)
+  await until(async () => (await page.state()).read)
+  assert.equal((await page.press({ token, do: 'merge', number: 41, head: HEAD })).status, 200)
+  await until(async () => (await page.state()).merge?.merged)
+  assert.deepEqual(stand.asked(), [{ do: 'read', number: 41 }, { do: 'merge', number: 41, head: HEAD }])
+
+  const other = await onPort(t, stand, {}, process.getuid!() + 1)
+  await assert.rejects(other.press({ token, do: 'read', number: 41 }))
+  assert.equal(stand.asked().length, 2)
+})
+
+test('without --approve or a login to allow there is no token and every request of the button is refused; so on a port without the guard', { timeout: 60_000 }, async (t) => {
   const stand = standIn(t)
   const body = JSON.stringify({ do: 'read', number: 41 })
   const open = () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} })
   const path = join(stand.dir, 'ui.sock')
   const plain = createUi({ open, allow: LOGIN, names: join(stand.dir, 'names.json') })
   await listenOn(plain, path)
-  const port = createUi({ open, allow: LOGIN, approve: approvals(stand.setup) })
-  await new Promise<void>((resolve) => port.listen(0, '127.0.0.1', resolve))
-  t.after(() => { plain.close(); port.close() })
-  const at = `http://127.0.0.1:${(port.address() as { port: number }).port}`
+  const anybody = createUi({ open, approve: approvals(stand.setup) })
+  const loose = join(stand.dir, 'any.sock')
+  await listenOn(anybody, loose)
+  t.after(() => { plain.close(); anybody.close() })
+  // Without a login to allow, the page is given to whoever is on this machine.
+  const local = { 'X-Forwarded-Host': 'localhost', Origin: 'https://localhost', 'content-type': 'application/json' }
+  for (const [one, reader, writer] of [[path, READER, WRITER], [loose, { Host: 'localhost' }, { Host: 'localhost', ...local }]] as const) {
+    const view = await over(one, '/view.json', reader)
+    assert.deepEqual([view.status, view.body.approve], [200, undefined])
+    assert.equal((await over(one, '/approve', writer, 'POST', body)).status, 405)
+    assert.equal((await over(one, '/approve?number=41', reader)).status, 404)
+  }
 
-  assert.equal((await over(path, '/view.json', READER)).body.approve, undefined)
-  assert.equal((await over(path, '/approve', WRITER, 'POST', body)).status, 405)
-  assert.equal((await over(path, '/approve?number=41', READER)).status, 404)
-  const headers = { ...WRITER, Origin: `https://${new URL(at).host}` }
-  assert.equal((await (await fetch(`${at}/view.json`, { headers })).json() as { approve?: object }).approve, undefined)
-  assert.equal((await fetch(`${at}/approve`, { method: 'POST', headers, body })).status, 405)
-  assert.equal((await fetch(`${at}/approve?number=41`, { headers })).status, 404)
+  // Another system than Linux has no guard, and without a login to allow there is none either.
+  for (const [options, login] of [[{ platform: 'darwin' }, true], [{ allow: undefined }, false]] as const) {
+    const page = await onPort(t, stand, options as Partial<Parameters<typeof createUi>[0]>)
+    const { 'Tailscale-User-Login': _, ...nobody } = page.headers
+    const headers = login ? page.headers : nobody
+    assert.equal((await page.view(headers)).approve, undefined)
+    assert.equal((await page.press({ do: 'read', number: 41 }, headers)).status, 405)
+    assert.equal((await fetch(`${page.at}/approve?number=41`, { headers })).status, 404)
+  }
   assert.deepEqual(stand.asked(), [])
 })
 
@@ -333,7 +381,11 @@ test('each answer of the command, and each way to have none, is kept as what is 
   assert.deepEqual(await read({ out: line({ ok: false, reason: 'gh failed' }), status: 1 }), { failed: 'gh failed' })
   assert.deepEqual(await read({ out: 'hello' }), { failed: 'the command\'s answer is not the one JSON line that was expected' })
   assert.deepEqual(await read({ err: 'Permission\ndenied\n', status: 255 }), { failed: 'the command ended without an answer (status 255): Permission denied' })
-  assert.deepEqual(await read(readAnswer('merge', 7)), { failed: 'the command\'s answer is not one to this read' })
+  // Another number, a head that is no whole commit, and reasons that are no list of texts.
+  const good = readAnswer('merge').out
+  for (const part of [readAnswer('merge', 7), ...[HEAD.slice(1), `${HEAD}a`, 'g'.repeat(40)].map((head) => ({ out: good.replace(HEAD, head) })), { out: good.replace('"met: all"', '1') }]) {
+    assert.deepEqual(await read(part), { failed: 'the command\'s answer is not one to this read' })
+  }
 
   const told = { ok: false, number: 41, head: HEAD, merged: false, reason: 'the gate answers not-yet', answer: 'not-yet', reasons: ['missing: x'] }
   assert.deepEqual(await merge({ out: line(told), status: 1 }), { ok: false, merged: false, reason: told.reason, answer: 'not-yet', reasons: told.reasons })
@@ -414,17 +466,17 @@ test('what the command leaves in its group is ended, one that left holds up no a
 })
 
 /** The command `ui`, on a socket. */
-async function ui(t: TestContext, args: string[], home: string, node: string[] = []) {
-  const child = spawn(process.execPath, [...node, UI, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] })
+async function ui(t: TestContext, args: string[], home: string, node: string[] = [], env: NodeJS.ProcessEnv = {}, channel = false) {
+  const child = spawn(process.execPath, [...node, UI, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home, ...env }, stdio: ['ignore', 'pipe', 'pipe', ...(channel ? ['ipc' as const] : [])] })
   const exited = new Promise<NodeJS.Signals | number | null>((resolve) => child.once('exit', (code, signal) => resolve(signal ?? code)))
   t.after(() => void child.kill('SIGKILL'))
   let errors = ''
-  child.stderr.on('data', (chunk) => (errors += chunk))
-  await new Promise<void>((resolve, reject) => {
-    createInterface({ input: child.stdout }).once('line', () => resolve())
+  child.stderr!.on('data', (chunk) => (errors += chunk))
+  const line = await new Promise<string>((resolve, reject) => {
+    createInterface({ input: child.stdout! }).once('line', resolve)
     child.once('exit', (code) => reject(new Error(`ui ended with ${code}: ${errors}`)))
   })
-  return { child, exited }
+  return { child, exited, line }
 }
 
 test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its process group, and then ends by that signal', { timeout: 60_000 }, async (t) => {
@@ -470,13 +522,30 @@ test('a server that ends on an error after it listens first ends the command and
   await gone(stand.pids())
 })
 
-test('--approve needs --socket, --allow and a file that is right, else the page does not start and says why', { timeout: 90_000 }, async (t) => {
+test('--approve needs --socket, --allow and a file that is right, and the row\'s command a login and a socket or a port of Linux, else the page does not start and says why', { timeout: 90_000 }, async (t) => {
   const stand = standIn(t)
   const file = join(stand.dir, 'approve.json')
   writeFileSync(file, JSON.stringify(stand.setup))
   const path = join(stand.dir, 'ui.sock')
   const start = (args: string[]) => ui(t, args, stand.dir)
-  await assert.rejects(start(['--port', '0', '--allow', LOGIN, '--approve', file]), /ended with 2: ui: --approve needs --socket and --allow/)
+  const refused = /ended with 2: ui: --approve needs --socket and --allow/
+  await assert.rejects(start(['--port', '0', '--approve', file]), refused)
+  // Also on Linux: by hand the address does not go with the page.
+  await assert.rejects(start(['--port', '0', '--allow', LOGIN, '--approve', file]), refused)
+
+  // The row gives its command in the environment, with a channel to the page.
+  const given = { SYSTEM_UI_APPROVE: JSON.stringify(stand.setup) }
+  const row = (args: string[], node: string[] = []) => ui(t, args, stand.dir, node, given, true)
+  const unfit = /ended with 2: ui: the command of the row needs --allow, and --socket or a port on Linux/
+  await assert.rejects(row(['--port', '0']), unfit)
+  const darwin = `data:text/javascript,${encodeURIComponent("Object.defineProperty(process, 'platform', { value: 'darwin' })")}`
+  await assert.rejects(row(['--port', '0', '--allow', LOGIN], ['--import', darwin]), unfit)
+  if (process.platform === 'linux') {
+    const button = async ({ line }: { line: string }) => ((await (await fetch(`${line.slice('ui: '.length)}view.json`, { headers: { 'Tailscale-User-Login': LOGIN } })).json()) as { approve?: object }).approve !== undefined
+    assert.equal(await button(await row(['--port', '0', '--allow', LOGIN])), true)
+    // Without a channel no row gave it, and the page has no button.
+    assert.equal(await button(await ui(t, ['--port', '0', '--allow', LOGIN], stand.dir, [], given)), false)
+  }
   await assert.rejects(start(['--socket', path, '--approve', file]), /ended with 2: ui: --socket needs --allow/)
   await assert.rejects(start(['--socket', path, '--allow', LOGIN, '--approve', '']), /ended with 2: ui: --approve needs a file/)
   writeFileSync(file, '{}')

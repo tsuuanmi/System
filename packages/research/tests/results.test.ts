@@ -96,16 +96,16 @@ Citation check (citations, version 5) of step quotations, sha256 ab: fail
 const artifacts = { readText: async (id: string) => (texts.has(id) ? { id, kind: 'text', bytes: 0, offset: 0, text: texts.get(id)!, more: false } : undefined) }
 
 /** A Work with the parts that are read; `at` is a minute of one hour. */
-function work(id: string, at: number, { key = id, workflow = 'research', status = 'succeeded', project = 'garden', result = 'full', version = 10 }: { key?: string; workflow?: string; status?: string; project?: string; result?: string; version?: number } = {}): Work {
+function work(id: string, at: number, { key = id, workflow = 'research', status = 'succeeded', project = 'garden', result = 'full', version = 10, replay }: { key?: string; workflow?: string; status?: string; project?: string; result?: string; version?: number; replay?: string } = {}): Work {
   const time = `2026-12-01T10:${String(at).padStart(2, '0')}:00.000Z`
   const attempts = (worker: string) => [{ id: 'a', status: 'failed', worker: 'web/9' }, { id: 'b', status: 'succeeded', worker }]
   return {
     view: {
-      id, status, project, workflow: { id: workflow, version }, task: 'task', admittedAt: time, ...(status === 'succeeded' ? { result } : { reason: 'no Worker is left' }),
+      id, status, project, workflow: { id: workflow, version }, task: 'task', admittedAt: time, ...(replay === undefined ? {} : { replay }), ...(status === 'succeeded' ? { result } : { reason: 'no Worker is left' }),
       steps: [{ id: 'reports-1.report', attempts: attempts('web/1') }, { id: 'reports-2.report', attempts: attempts('web/2') }, { id: 'synthesis', attempts: attempts('web/3') }],
     },
     events: [
-      { type: 'admitted', key, workflow: { task: {}, steps: [{ id: 'reports-1.report', kind: 'worker', capability: 'research.investigate' }, { id: 'reports-2.report', kind: 'worker', capability: 'research.investigate' }, { id: 'synthesis', kind: 'worker', capability: 'research.synthesis' }] } },
+      { type: 'admitted', key, ...(replay === undefined ? {} : { replay }), workflow: { task: {}, steps: [{ id: 'reports-1.report', kind: 'worker', capability: 'research.investigate' }, { id: 'reports-2.report', kind: 'worker', capability: 'research.investigate' }, { id: 'synthesis', kind: 'worker', capability: 'research.synthesis' }] } },
       { type: 'terminal', at: time, status },
     ],
     publishing: false,
@@ -116,7 +116,8 @@ function work(id: string, at: number, { key = id, workflow = 'research', status 
 const works = [
   work('w-1', 1, { key: 'schedule/daily/7/retry', result: 'plain' }),
   work('w-2', 2, { key: 'reports/garden/soil--which-lime.yml/ab' }),
-  work('w-3', 3, { workflow: 'brainstorm', key: 'findings-judge-1' }),
+  // Asked for by hand, as the first Work of a list item with the ID `schedule`.
+  work('w-3', 3, { workflow: 'brainstorm', key: 'schedule/1' }),
   work('w-4', 4, { status: 'failed', project: 'other' }),
   work('w-5', 5),
 ]
@@ -173,6 +174,21 @@ test('research.show gives each field of a result, and each passage with its sour
     const read = readResult(`Use A.\n\n${line}`, false)
     assert.deepEqual([read.conclusion, read.evidence, read.missing], ['Use A.', 'not found', undefined], line)
   }
+  assert.deepEqual(section('Do A:\n\n```sh\n# a comment\n\n- a\n```\n\nDo B.\n\n- Do C:\n  ~~~\n## not a heading\n```\n  ~~~\n- Do D.'), ['Do A:', '```sh # a comment - a ```', 'Do B.', 'Do C: ~~~ ## not a heading ``` ~~~', 'Do D.'], 'a code fence holds no heading, item or paragraph of its own')
+  assert.deepEqual(section('- ```sh\n  # a comment\n  ```\n- Do B.\n\n## Annex\n\n```\nNo proposal.\n```'), ['```sh # a comment ```', 'Do B.'], 'a fence that opens in an item')
+  assert.deepEqual(section('- Do A.\n\n```\n\n- Do B.\n\n## Annex\n\nNo proposal.'), ['Do A. ```', 'Do B.'], 'a fence that nothing closes hides no heading')
+  assert.deepEqual(section('```\n- a\n````\n\nDo B.\n\n````\n```\n- b\n````'), ['``` - a ````', 'Do B.', '```` ``` - b ````'], 'only a line of as many marks closes a fence')
+  assert.deepEqual(section('```a``` is a word.\n\n- Do A.\n\n```\n- b\n```'), ['```a``` is a word.', 'Do A. ``` - b ```'], 'code within a line opens none')
+  assert.deepEqual(section('Three changes.\n\n## 1. Do A\n\nIt is cheap.\n\n## **3) Do B**\n\n- It is safe.\n\n## 4. Do C\n\nLeft out: a statement, as no citation check lists its passage as found ([r:9]).\n\n## Annex\n\n## 1. No proposal'), ['Three changes.', '1. Do A It is cheap.', '**3) Do B**', 'It is safe.'], 'numbered headings of the same level are proposals, also over a list')
+  assert.deepEqual(section('## 1. Do A\n\n- Left out: a statement, as it rests on a quotation no citation check found.\n- It is safe.\n\n# 2. Annex\n\n- No proposal.'), ['1. Do A', 'It is safe.'], 'but none above that level')
+  assert.deepEqual(readResult('Yes.\n\n## 1. Findings\n\n- Do A.\n\n## 2. Annex\n\n- No proposal.', false).findings, ['Do A.'], 'the next of numbered sections is no proposal')
+  assert.deepEqual(section('- Do A.\n\n### Findings left out\n\n- Do B.\n\n## Findings again\n\n- Do C.'), ['Do A.', 'Do B.'], 'the first of the shallowest level is the section')
+  assert.deepEqual(readResult('Yes.\n\n### Findings of one report\n\n- No proposal.\n\n## Findings on the queue\n\n- Do A.\n\n### Findings\n\n- Do B.', false).findings, ['Do A.', 'Do B.'], 'also when a deeper one stands above it')
+  assert.deepEqual(readResult('# Findings\n\n- Do A.\n\n## Findings\n\n- Do B.', false).findings, ['Do A.', 'Do B.'])
+  for (const title of ['# Findings on the queue', '# Findings: which number first?']) assert.deepEqual(readResult(`${title}\n\nYes.\n\n## Findings\n\n- Do A.`, false).findings, ['Do A.'], 'the title is no section')
+  assert.deepEqual(readResult('Yes.\n\n## Findings from the reports\n\n- No proposal.\n\n## Findings\n\n- Do A.\n\n## Findings left out\n\n- No proposal.', false).findings, ['Do A.'], 'of one level, the heading with no further words is the section')
+  assert.deepEqual(readResult('# Findings of the day\n\n- Do A.\n\n## Findings left out\n\n- Do B.', false).findings, ['Do A.', 'Do B.'], 'unless no other heading says it')
+  assert.equal(readResult('Yes:\n\n```\n# a comment\nEvidence: found\n```\n\nSo it is.\n\n## Why', false).conclusion, 'Yes:\n\n```\n# a comment\nEvidence: found\n```\n\nSo it is.', 'nor does a fence end the conclusion')
   await assert.rejects(showResearch(works, artifacts, store, 'w-3'), /refused|not research/)
   await assert.rejects(showResearch(works, artifacts, store, 'w-9'), /holds no Work w-9/)
 })
@@ -198,6 +214,18 @@ test('a result of research from version 11 on gives its outcome and points, one 
   assert.deepEqual((await listResearch([work('w-8', 8, { result: 'edge', version: 11 })], artifacts, own, operations['research.list'].params.parse({}))).results[0]!.points, { found: 0, asked: 2, missing: ['x'.repeat(398)] }, 'no name is only the mark of the cut')
   texts.set('mark', 'Decision: cannot tell\n\nUse A.\n\nEvidence: 0 of 1 found; missing: …')
   assert.deepEqual((await listResearch([work('w-9', 9, { result: 'mark', version: 11 })], artifacts, own, operations['research.list'].params.parse({}))).results[0]!.points!.missing, ['…'], 'a name that was written so stays')
+})
+
+test('evidence is found only where nothing qualifies it: a line of either form that says more gives none', () => {
+  const plain = (tail: string) => readResult(`Use A.\n\nEvidence: found${tail}`, false)
+  const form = (tail: string) => readResult(`Use A.\n\nEvidence: 2 of 2 found${tail}`, true)
+  for (const tail of ['', '\n\nMore.']) assert.deepEqual([plain(tail).evidence, form(tail).points?.missing], ['found', []], tail)
+  for (const line of ['**Evidence:** `found`.', '_Evidence: found_ —']) assert.equal(readResult(`Use A.\n\n${line}`, false).evidence, 'found', line)
+  for (const tail of [' for A, not found for B', ' in part; the cost is missing', ' no measurements', ' (mostly)', '?', '\nfor A alone', ': 不足']) {
+    assert.deepEqual([plain(tail).evidence, plain(tail).missing, form(tail).points], [undefined, undefined, undefined], tail)
+    assert.equal(plain(tail).conclusion, `Use A.\n\nEvidence: found${tail}`, 'where a reader sees it')
+  }
+  assert.equal(plain(' in part\n\n## Cost\n\nEvidence: found').evidence, undefined, 'no other line is taken in its place')
 })
 
 test('only the first line and the one summary line of the opening, each whole and in the plain form, give an outcome and points', () => {
@@ -245,19 +273,29 @@ test('a missing point is named as it was written, and a line with a mark of emph
     ['_the cost_'], ['the cost_'], ['_the cost'], ['`the cost', 'the age`'],
   ]) assert.equal(missing(...names), undefined, names.join('; '))
   const started = performance.now()
-  for (const part of ['*', '/*', '*/', ' *', '_', '`', ' ', ';', 'a;', 'Evidence:']) {
+  for (const part of ['*', '/*', '*/', ' *', '_', '`', '~', ' ', ';', 'a;', 'Evidence:']) {
     for (const start of ['Decision: ', 'Evidence: ', 'Evidence: 1 of 2 found; missing: ']) readResult(`Use A.\n\n${start}${part.repeat(200_000)}x`, true)
     readResult(`${part.repeat(200_000)}x`, true)
+    for (const start of ['', 'Evidence:', 'Evidence: found', '## Findings']) readResult(`Use A.\n\n${start}${part.repeat(100_000)}\u2028x`, false)
   }
   assert.ok(performance.now() - started < 5_000, 'a very long line is read in linear time')
   const sourceOf = (address: string) => readResult(`Use A.\n\n> Words.\n\nSource: ${address}`, true).citations[0]!.source
   assert.equal(sourceOf('https://a.example/b;c.,;:!?'), 'https://a.example/b;c', 'only the marks at the end go')
-  const address = `https://a.example/${';'.repeat(200_000)}x`
-  const before = process.cpuUsage()
-  assert.equal(sourceOf(`${address}.`), address)
+  for (const [written, address] of [['[T](https://a.example/x)', 'https://a.example/x'], ['(https://a.example/b_(c).).', 'https://a.example/b_(c)'], ['https://a.example/b_(c)', 'https://a.example/b_(c)']] as const) assert.equal(sourceOf(written), address, 'a bracket that the address does not open is none of it')
   // The time of this process alone, which other processes on the machine do not lengthen.
-  const { user, system } = process.cpuUsage(before)
-  assert.ok(user + system < 1_000_000, `a long address took ${user + system} microseconds`)
+  const quick = (what: string, run: () => void) => {
+    const before = process.cpuUsage()
+    run()
+    const { user, system } = process.cpuUsage(before)
+    assert.ok(user + system < 1_000_000, `${what} took ${user + system} microseconds`)
+  }
+  const address = `https://a.example/${';'.repeat(200_000)}x`
+  quick('a long address', () => assert.equal(sourceOf(`${address}.`), address))
+  quick('an address with many brackets', () => assert.equal(sourceOf(`https://a.example/x${')'.repeat(200_000)}`), 'https://a.example/x'))
+  const count = (text: string) => readResult(`Yes.\n\n## Findings\n\n${text}`, false).findings.length
+  quick('many leads', () => assert.equal(count('a:\n\n'.repeat(60_000)), 60_000))
+  quick('a paragraph of many lines', () => assert.equal(count('a\n'.repeat(200_000)), 1))
+  quick('many fences that nothing closes', () => assert.equal(count(`${'```a\n\n'.repeat(20_000)}${'~~~\n\n'.repeat(20_001)}`), 30_001))
 })
 
 test('research.list gives the research Works alone, newest first, by every filter and in pages', async () => {
@@ -303,4 +341,54 @@ test('a result waits until it is marked, is overdue once it waited longer than t
   await by()
   assert.deepEqual([...own.kept.keys()].sort(), ['w-1', 'w-2', 'w-4', 'w-5', 'w-8'], 'a running Work is not kept')
   assert.equal(read, 1, 'only the Task of the running Work is read again')
+})
+
+test('a result that succeeded without a proposal that can be read says so in research.show and in the list', async () => {
+  texts.set('empty', 'Yes.\n\n## Findings\n\n- Left out: a statement, as no citation check lists its passage as found ([r:9]).')
+  const all = [work('none', 3, { result: 'short' }), work('empty', 2, { result: 'empty' }), work('some', 1), work('failed', 0, { status: 'failed' })]
+  const own = keeping()
+  const { results } = operations['research.list'].result.parse(await listResearch(all, artifacts, own, operations['research.list'].params.parse({})))
+  const notes = ['the final text has no section Findings', 'the section Findings of the final text gives no proposal', undefined, undefined]
+  assert.deepEqual(results.map(({ note }) => note), notes)
+  assert.deepEqual(await Promise.all(all.map(async ({ view }) => operations['research.show'].result.parse(await showResearch(all, artifacts, own, view.id)).note)), notes)
+})
+
+test('a Work whose text cannot be read is listed with what its record says and a note, beside the others, and nothing of it is kept', async (t) => {
+  const broken = { readText: async (id: string) => { if (id === 'gone') throw new Error('the bytes are missing'); return artifacts.readText(id) } }
+  const task = work('task', 1)
+  task.view.task = 'gone'
+  const all = [work('w-5', 5), work('gone', 4, { result: 'gone' }), work('unknown', 3, { result: 'nowhere' }), task]
+  const own = keeping()
+  const listed = async (params: object) => operations['research.list'].result.parse(await listResearch(all, broken, own, operations['research.list'].params.parse(params), NOW + DAY)).results
+  const results = await listed({})
+  assert.deepEqual(results.map(({ work, note }) => [work, note]), [['w-5', undefined], ['gone', 'a text of this Work could not be read: the bytes are missing'], ['unknown', 'a text of this Work could not be read: this Host holds no Artifact nowhere'], ['task', 'a text of this Work could not be read: the bytes are missing']])
+  assert.deepEqual(results[1], { work: 'gone', status: 'succeeded', title: 'Title of gone', project: 'garden', admittedAt: all[1]!.view.admittedAt, endedAt: all[1]!.view.admittedAt, answeredBy: ['web/1', 'web/2'], findings: 0, citations: { found: 0, total: 0 }, overdue: true, note: results[1]!.note })
+  assert.equal(operations['research.show'].result.parse(await showResearch(all, broken, own, 'gone')).note, results[1]!.note)
+  assert.deepEqual([...own.kept.keys()], ['w-5'])
+  assert.deepEqual((await listed({ text: 'nobody has' })).map(({ work }) => work), ['w-5', 'gone', 'unknown', 'task'], 'a text that cannot be searched is no text without the words')
+  // Kept while it could be read.
+  own.kept.set('gone', { ...await showResearch(works, artifacts, keeping(), 'w-5'), work: 'gone', result: 'gone' })
+  const [, kept] = await listed({ text: 'nobody has' })
+  assert.deepEqual([kept!.findings, kept!.note], [2, 'the final text could not be searched: the bytes are missing'])
+  assert.equal(own.kept.get('gone')!.note, undefined)
+
+  const said: string[] = []
+  t.mock.method(process.stderr, 'write', (text: string) => { said.push(text); return true })
+  let full = true
+  const disk = keeping()
+  const store = { ...disk, keep: async (fields: Fields, reader: number) => { if (full) throw new Error('disk full'); return disk.keep(fields, reader) } }
+  const shown = await showResearch(works, artifacts, store, 'w-5')
+  assert.deepEqual([shown.findings.length, said], [2, ['research: what the result w-5 says could not be kept: disk full\n']], 'a store that cannot write refuses no read')
+  full = false
+  await showResearch(works, artifacts, store, 'w-5')
+  assert.ok(disk.kept.has('w-5'), 'the next read tries again')
+})
+
+test('a replay of a research, or of a brainstorm of a Schedule, is neither listed nor overdue, and can be read', async () => {
+  const all = [work('w-1', 1, { replay: 'cheap' }), work('w-2', 0), work('w-3', 2, { replay: 'cheap', workflow: 'brainstorm', key: 'schedule/daily/7' })]
+  for (const handled of [undefined, 'no', 'overdue']) assert.deepEqual((await listResearch(all, artifacts, keeping(), operations['research.list'].params.parse({ handled }), NOW + DAY)).results.map(({ work }) => work), ['w-2'])
+  for (const id of ['w-1', 'w-3']) {
+    const { conclusion, overdue } = await showResearch(all, artifacts, keeping(), id, NOW + DAY)
+    assert.deepEqual([conclusion, overdue], ['Use the oldest waiting age first.\nIt beats depth.', undefined], id)
+  }
 })

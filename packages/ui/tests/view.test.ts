@@ -230,6 +230,10 @@ test('only the key of an Account of System gives a label', () => {
   assert.deepEqual(made({ names, workers: { failed: 'no' } }).labels, { 'claude-code/1': 'Night work' })
 })
 
+test('a failed status means System could not be read', () => {
+  assert.throws(() => view(answers({ status: { failed: 'not connected: no Host' } })), /not connected: no Host/)
+})
+
 test('any other operation that fails leaves its part empty and adds one line to unknown', () => {
   const parts = { host: ['host.status', 'schedules'], workers: ['worker.list', 'accounts'], research: ['research.list', 'results'] } as const
   for (const [answer, [operation, part]] of Object.entries(parts)) {

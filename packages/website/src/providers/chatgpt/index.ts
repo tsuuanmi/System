@@ -1,6 +1,5 @@
 /** The chatgpt-website Profile row: one text Worker per explicitly listed website Account. */
 import { chatgptSession, chatgptTurn } from './http.ts'
-import { emptyChatAnswer } from './protocol.ts'
 import { websiteRow } from '../../row.ts'
 import { z } from 'zod'
 
@@ -20,14 +19,8 @@ const row = websiteRow({
   account: { userAgent: z.string().min(1, 'an Account needs the browser User-Agent its cf_clearance is bound to') },
   email: async o => (await chatgptSession({ http: o.http, cookie: o.credential, userAgent: o.account.userAgent, signal: o.signal })).email,
   async turn(o, kept) {
-    // The turn adds the secrets it learns, such as the access token, to `kept.secrets`.
-    const transcript = { answer: emptyChatAnswer(), raw: '', secrets: kept.secrets }
     const [model, effort] = o.mode.split(':')
-    try {
-      await chatgptTurn({ http: o.http, cookie: o.credential, userAgent: o.account.userAgent, text: o.text, model: model!, ...(effort ? { effort } : {}), signal: o.signal }, transcript)
-    } finally {
-      Object.assign(kept, { model: transcript.answer.model, conversation: transcript.answer.conversationId, text: transcript.answer.text, raw: transcript.raw })
-    }
+    await chatgptTurn({ http: o.http, cookie: o.credential, userAgent: o.account.userAgent, text: o.text, model: model!, ...(effort ? { effort } : {}), signal: o.signal }, kept)
   },
 })
 export type ChatgptConfig = z.input<typeof row.schema>

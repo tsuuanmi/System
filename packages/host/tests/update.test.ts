@@ -74,9 +74,12 @@ const pid = (home: string) => Number(readFileSync(join(home, 'host.pid'), 'utf8'
 
 test('a first update installs a release and writes a launcher that runs it; one that cannot write it says which release current names', async (t) => {
   const s = site(t)
+  chmodSync(s.home, 0o775)
   const run = await update(s).done
   assert.equal(run.status, 0, run.stderr)
   assert.deepEqual(JSON.parse(run.stdout), { release: s.first, previous: null, restarted: false })
+  assert.equal(statSync(s.home).mode & 0o777, 0o700, 'a home that was open to others is closed')
+  assert.equal(run.stderr.split('open to other users').length, 2, run.stderr)
 
   const release = join(s.home, 'releases', s.first)
   assert.equal(current(s.home), `releases/${s.first}`, 'current is a relative symlink')
@@ -344,7 +347,7 @@ syncBuiltinESMExports()`
   }
 })
 
-test('a release that does not boot is not switched to, and one that boots but does not serve is switched back from', { timeout: 300_000, skip: systemd }, async (t) => {
+test('a release that does not boot is not switched to, nor one whose install fails or that refuses the settings, and one that boots but does not serve is switched back from', { timeout: 300_000, skip: systemd }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const started = spawn(process.execPath, [join(s.home, 'current', 'packages', 'host', 'bin', 'host.ts'), 'serve'], { env: s.env, detached: true, stdio: 'ignore' })
@@ -359,6 +362,22 @@ test('a release that does not boot is not switched to, and one that boots but do
   assert.match(trial.stderr, /does not boot/)
   assert.equal(current(s.home), `releases/${s.first}`)
   assert.equal(pid(s.home), before, 'the Host was not restarted')
+  assert.deepEqual(readdirSync(s.tmp), [], 'neither the trial that passed nor the one that failed leaves its directory')
+
+  commit(s.origin, 'fail-install')
+  const uninstalled = await update(s).done
+  assert.equal(uninstalled.status, 1, uninstalled.stderr)
+  assert.match(uninstalled.stderr, /the install in .* failed \(exit 1\)/)
+  assert.equal(current(s.home), `releases/${s.first}`)
+
+  // The release boots, but not with the settings of this home.
+  writeFileSync(join(s.home, 'cordis.patch.yml'), '# refused-setting\n')
+  commit(s.origin)
+  const unfit = await update(s).done
+  assert.equal(unfit.status, 1, unfit.stderr)
+  assert.match(unfit.stderr, /does not boot.*refuses the settings/)
+  assert.equal(current(s.home), `releases/${s.first}`)
+  rmSync(join(s.home, 'cordis.patch.yml'))
 
   commit(s.origin, 'unmounted-check')
   const rows = await update(s).done

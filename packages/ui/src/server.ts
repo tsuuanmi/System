@@ -1,9 +1,12 @@
 /**
- * The server of the dashboard: the page and the view it shows. It has no route of its own that changes System, and keeps
- * the last good view in memory. It writes the label of an Account in the operator's names file, which it takes only with
- * that file, a login to allow, and a Unix socket or, on Linux, a port: with a login to allow, a port there answers only
- * connections of the page's own user. And it starts the operator's command that reads and merges a pull request, only
- * with `--approve`, a login to allow and a Unix socket. The command starts no socket without a login to allow.
+ * The server of the dashboard: the page and the view it shows. It asks System for no change, and keeps
+ * the last good view in memory. It writes in three cases, and takes both only with a login to allow and a Unix socket or, on
+ * Linux, a port: with a login to allow, a port there answers only connections of the page's own user. It writes the label
+ * of an Account in the operator's names file, when it has that file; and it starts the command that reads and merges a
+ * pull request, when it was given one; and it edits the Schedules in the settings file of its Host home, when it was given
+ * them. `bin/ui.ts` gives it either of these two on a port only for the row, which does so with `serve`
+ * alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
+ * to allow.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -15,6 +18,8 @@ import { HOME_SCREEN } from './icons.ts'
 import { readNames, writeLabel } from './names.ts'
 import { ownConnections } from './peer.ts'
 import { read, readWorks, type Session } from './read.ts'
+import type { Schedules } from './schedules.ts'
+import { pressSchedule } from './schedules-press.ts'
 import type { View } from './view.ts'
 
 export interface Options {
@@ -26,6 +31,8 @@ export interface Options {
   names?: string
   /** Reads and merges for the operator. */
   approve?: Approvals
+  /** The Schedules of the page's own Host home, which it shows and, where it may write, edits. */
+  schedules?: Schedules
   now?: () => number
   readMs?: number
   /** The system the page runs on, and the file that names the user of a connection; for tests. */
@@ -52,7 +59,12 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   /** When the last read that ended failed; nothing after a good one. */
   let failedAt: number | undefined
   let reading: Promise<void> | undefined
-  /** The last good view, at once: a read that is wanted goes on, and `reading` says so. Without a view the read is waited for. */
+  /** The writes of the settings so far. */
+  let writes = 0
+  /**
+   * The last good view, at once: a read that is wanted goes on, and `reading` says so. Without a view the read is waited for.
+   * A read that began before a write does not show it, so the next ask begins another.
+   */
   const view = async (refresh: boolean): Promise<Partial<View> & { error?: string; reading?: true }> => {
     const at = now()
     // A time before that of the last read says that the clock was set back: how long ago it was is not known.
@@ -60,8 +72,9 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     const wanted = refresh || !good || (past(good.began, STALE_MS) && (failedAt === undefined || past(failedAt, RETRY_MS)))
     if (!reading && wanted && (began === undefined || past(began, FLOOR_MS))) {
       began = at
+      const after = writes
       reading = read(open(), readMs, names)
-        .then((view) => { good = { view, began: at }; error = failedAt = undefined }, (failure: Error) => { error = failure.message; failedAt = now() })
+        .then((view) => { good = { view, began: after === writes ? at : -Infinity }; error = failedAt = undefined }, (failure: Error) => { error = failure.message; failedAt = after === writes ? now() : undefined })
         .finally(() => (reading = undefined))
     }
     if (!good) await reading
@@ -97,8 +110,10 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
       return { failed: (failure as Error).message }
     }
   }
+  // After a write of the settings the next ask reads System again, however soon.
+  const written = () => { writes++; began = failedAt = undefined; if (good) good.began = -Infinity }
   /** The Accounts of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts, item, failed })
+  return Object.assign(view, { accounts: () => good?.view.accounts, item, failed, written })
 }
 
 /**
@@ -174,11 +189,12 @@ export function createUi(options: Options): Server {
     if (!allowed(request, options.allow, typeof server.address() !== 'string')) return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = (request.url ?? '').split('?')
     const writes = mayWrite() ? options.names : undefined
-    // A socket has a path for address.
-    const approve = options.allow !== undefined && typeof server.address() === 'string' ? options.approve : undefined
+    const approve = mayWrite() ? options.approve : undefined
     const json = ([status, body]: [number, object]) => send(status, 'application/json', JSON.stringify(body))
     if (writes !== undefined && request.method === 'POST' && path === '/label') return json(await save(request, writes))
     if (approve && request.method === 'POST' && path === '/approve') return json(await press(request, approve))
+    const schedules = mayWrite() ? options.schedules : undefined
+    if (schedules && request.method === 'POST' && path === '/schedule') return json(await pressSchedule(await written(request), schedules, view.written))
     if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)
     const file = HOME_SCREEN.get(path!)
@@ -186,7 +202,8 @@ export function createUi(options: Options): Server {
     if (path === '/view.json') {
       const answer = await view(query === 'refresh')
       const labelled = writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }
-      return json([200, approve ? { ...labelled, approve: { repository: approve.repository, token } } : labelled])
+      const scheduled = options.schedules ? { ...labelled, settings: { ...options.schedules.view(), ...(schedules ? { token } : {}) } } : labelled
+      return json([200, approve ? { ...scheduled, approve: { repository: approve.repository, token } } : scheduled])
     }
     if (path === '/item.json' || path === '/failed.json') {
       const answer = await (path === '/item.json' ? view.item : view.failed)(query)

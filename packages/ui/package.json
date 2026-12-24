@@ -8,6 +8,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/client": "catalog:",
-    "@system/api": "workspace:*"
+    "@system/api": "workspace:*",
+    "@system/schedule": "workspace:*",
+    "yaml": "catalog:"
   }
 }

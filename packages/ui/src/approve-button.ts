@@ -6,11 +6,16 @@
 import { spawn } from 'node:child_process'
 import { literalsIn, stringsIn, textOf } from './names.ts'
 
-/** The operator's file: the one repository, and the command that reads and merges its pull requests. */
+/** The one repository, and the command that reads and merges its pull requests: the operator's file, or what the row gives. */
 export interface Setup {
   repository: string
   command: [string, ...string[]]
+  /** The whole environment of the command; without it, that of this process. */
+  env?: NodeJS.ProcessEnv
 }
+
+/** A repository by its name, `owner/name`. */
+export const REPOSITORY = /^[\w.-]+\/[\w.-]+$/
 
 export interface Read {
   title?: string
@@ -66,7 +71,7 @@ export function readSetup(path: string): Setup {
   if (typeof file !== 'object' || file === null || Array.isArray(file)) throw new Error('it is not an object')
   if (Object.keys(file).some((key) => key !== 'repository' && key !== 'command')) throw new Error('it has a field that is not repository or command')
   const { repository, command } = file as Record<string, unknown>
-  if (typeof repository !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('repository is not a text of the form owner/name')
+  if (typeof repository !== 'string' || !REPOSITORY.test(repository)) throw new Error('repository is not a text of the form owner/name')
   if (!Array.isArray(command) || !command.every((one) => typeof one === 'string' && !one.includes('\0')) || !command[0]) throw new Error('command is not a list of texts that starts with a program')
   return { repository, command: command as [string, ...string[]] }
 }
@@ -81,6 +86,9 @@ interface Ran {
   stopped?: string
 }
 
+/** Told of the process group of each command when it starts and when it has ended. */
+export type Watch = (group: number, running: boolean) => void
+
 const signal = (group: number, name: NodeJS.Signals) => {
   try {
     process.kill(-group, name)
@@ -93,18 +101,19 @@ const signal = (group: number, name: NodeJS.Signals) => {
  * Start the command with one line on its input. It leads a process group of its own, which is ended at the time limit, by
  * `stop`, and when the command itself has ended.
  */
-function run([file, ...args]: Setup['command'], line: string, ms: number): { ran: Promise<Ran>; stop(why: string): void } {
+function run({ command: [file, ...args], env }: Setup, line: string, ms: number, watch: Watch): { ran: Promise<Ran>; stop(why: string): void } {
   let stop: (why: string) => void = () => {}
   const ran = new Promise<Ran>((resolve) => {
     let child: ReturnType<typeof spawn>
     try {
-      child = spawn(file, args, { detached: true, stdio: 'pipe' })
+      child = spawn(file, args, { detached: true, stdio: 'pipe', ...(env ? { env } : {}) })
     } catch (error) {
       return resolve({ out: '', err: '', status: null, unstarted: (error as Error).message })
     }
     // Without the file descriptors for its pipes there are none, and the reason comes as an event.
     if (!child.stdout) return void child.on('error', (error) => resolve({ out: '', err: '', status: null, unstarted: error.message }))
     const group = child.pid
+    if (group) watch(group, true)
     const out: Buffer[] = []
     let size = 0
     let err = ''
@@ -132,7 +141,10 @@ function run([file, ...args]: Setup['command'], line: string, ms: number): { ran
     child.stdin!.end(`${line}\n`)
     child.on('error', (error) => { if (!group) unstarted = error.message })
     child.on('exit', () => {
-      if (group) signal(group, 'SIGKILL')
+      if (group) {
+        signal(group, 'SIGKILL')
+        watch(group, false)
+      }
       drain = setTimeout(close, 1000)
     })
     child.on('close', (status) => {
@@ -182,7 +194,8 @@ function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | '
   return { ok: ok as boolean, merged, ...(commented === false ? { commented } : {}), ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}) }
 }
 
-export function approvals({ repository, command }: Setup, { now = Date.now, readMs = READ_MS, mergeMs = MERGE_MS } = {}) {
+export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, mergeMs = MERGE_MS, watch = (() => {}) as Watch } = {}) {
+  const { repository } = setup
   /** The last read of each number, the heads that may be merged, and the last merge of each. */
   const reads = new Map<number, { read?: Read; at?: number }>()
   const grants = new Map<number, { head: string; url: string; at: number }>()
@@ -192,7 +205,7 @@ export function approvals({ repository, command }: Setup, { now = Date.now, read
   let stopping: Promise<unknown> | undefined
 
   const start = (line: object, ms: number) => {
-    const one = run(command, JSON.stringify(line), ms)
+    const one = run(setup, JSON.stringify(line), ms, watch)
     running.add(one)
     return one.ran.finally(() => running.delete(one))
   }

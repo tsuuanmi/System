@@ -312,8 +312,10 @@ const researchFields = {
   reason: z.string().optional(),
   /** What became of the result, as `research.change` recorded it. */
   handled: z.object({ at: z.string(), to: handledTo, note: z.string().optional() }).strict().optional(),
-  /** It succeeded, has no such mark, and ended longer ago than the `overdueDays` of the `research` row. */
+  /** It succeeded, has no such mark, is no replay, and ended longer ago than the `overdueDays` of the `research` row. */
   overdue: z.literal(true).optional(),
+  /** That it succeeded without a finding that could be read, or that a text of it could not be read or searched, and why. */
+  note: z.string().optional(),
 }
 const workId = z.string().regex(/^w-[0-9a-f]{16}$/, 'not a Work ID')
 const findingId = z.string().regex(/^[a-z0-9-]+\/F[1-9][0-9]*$/, 'a finding ID is <topic>/F<number>')
@@ -404,6 +406,7 @@ export const operations = {
     summary:
       'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, what waits for the operator, and todo: the work each Project lists in its TODO.yml as to do, in progress, waiting or done, a state that follows from the Works and pull requests of the item. ' +
       'The items of a list that wait or are in progress stand first, then those to do or unknown, then at most 5 done, the last done first. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
+      'A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. ' +
       'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names the running Works and open pull requests that belong to no item. ' +
       'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked at most twice for each repository, both at once, for at most 10 seconds; nothing is stored and no Account is asked.',
     read: true,
@@ -591,14 +594,14 @@ export const operations = {
       .strict(),
     result: z
       .object({
-        works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
+        works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), reviews: z.object({ number: count, url: z.string() }).strict().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
         /** Set when there are more Works: what to pass as `after`. */
         next: id.optional(),
       })
       .strict(),
   }),
   'research.list': operation({
-    summary: 'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many findings and checked quotations it has. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
+    summary: 'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many findings and checked quotations it has. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result gives no finding or could not be read. Replays are left out. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
     read: true,
     params: z
       .object({
@@ -608,7 +611,7 @@ export const operations = {
         handled: z.enum(['yes', 'no', 'overdue']).optional().describe('yes: only results marked as handled. no: only those that succeeded and are not marked. overdue: of these, the ones that have waited too long.'),
         since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'),
         until: time.optional().describe('Include Works admitted before this time, written as since is.'),
-        text: z.string().trim().min(1).optional().describe('Only results whose title or final text holds these words, whatever their case.'),
+        text: z.string().trim().min(1).optional().describe('Only results whose title or final text holds these words, whatever their case, and those whose final text cannot be read, with a note.'),
         after: id.optional().describe('The next of the answer before: list the results that follow it.'),
         limit: z.number().int().min(1).max(100).default(20).describe('The most results to give.'),
       })
@@ -623,7 +626,7 @@ export const operations = {
       .strict(),
   }),
   'research.show': operation({
-    summary: 'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the findings, and every quotation with its source and whether the citation check found it there. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. The findings are proposals of a Worker, not facts.',
+    summary: 'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the findings, and every quotation with its source and whether the citation check found it there. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result gives no finding or could not be read. The findings are proposals of a Worker, not facts.',
     read: true,
     params: z.object({ work: id.describe('The Work ID, as research.list gives it.') }).strict(),
     result: z
@@ -702,6 +705,46 @@ export const operations = {
     }).strict(),
     result: cleaning,
   }),
+  'evolution.start': operation({
+    summary:
+      'Start the run that carries one finding through its check, change, review and repairs, up to a draft pull request that waits for the operator. The same finding with the same Task finds its run. ' +
+      'Refused while the operator has the row evolution off, and while three runs are open. It merges nothing.',
+    read: false,
+    params: z.object({
+      project,
+      finding: findingId.describe('The ID of the finding, <topic>/F<number>.'),
+      task: z.record(z.string(), z.unknown()).describe('The Task of the check: the fields of the Workflow investigate.'),
+      proposedBy: workId.optional().describe('The Work that proposed the finding: a check by the same provider is then asked again.'),
+    }).strict(),
+    result: z.object({ run: id, duplicate: z.boolean() }).strict(),
+  }),
+  'evolution.list': operation({
+    summary: 'List the runs of findings, newest first: of each its state, the reason, the pull request, and every step with its Work. A run that is ready waits for the operator. next, sent as after, gives those that follow.',
+    read: true,
+    params: z.object({
+      run: id.optional().describe('Only this run.'),
+      after: id.optional().describe('The run after which the page starts.'),
+      limit: z.number().int().min(1).max(100).default(20).describe('The most runs to return, at most 100.'),
+    }).strict(),
+    result: z.object({
+      /** Whether the operator has the row on. While it is off, no run goes on. */
+      on: z.boolean(),
+      runs: z.array(z.object({
+        run: id,
+        finding: z.string(),
+        project: z.string(),
+        proposedBy: id.optional(),
+        state: z.enum(['running', 'waiting', 'ready', 'merged', 'closed', 'stopped']),
+        /** Why it waits or how it ended. */
+        reason: z.string().optional(),
+        began: z.string(),
+        ended: z.string().optional(),
+        pullRequest: z.string().optional(),
+        steps: z.array(z.object({ step: z.string(), work: id, status: workStatus }).strict()),
+      }).strict()),
+      next: id.optional(),
+    }).strict(),
+  }),
   'work.report': operation({
     summary:
       'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, why Works failed, what each Project ran, has waiting and used, and which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
@@ -764,7 +807,8 @@ export const operations = {
          * One entry for each Account and each week (`seven_day`) that ended in the period, from the kept quota readings,
          * and one with only `unknown` for an Account of which no week is known. `percentUsed` and `observedAt` are of the
          * last reading before the reset, and `lost` is what was left then, in points. `unknown` stands in place of `lost`
-         * and says why. A week reset early has `resetEarlyBy`, the time of the reading that showed it, and no `lost`.
+         * and says why. A week reset early has no `lost`, and `resetEarlyBy` is the
+         * time that the reading which showed it counts from: its date or an estimate, which can lie before it was taken.
          * Absent from a Host that does not report them.
          */
         weeks: z.array(z.object({
