@@ -411,7 +411,7 @@ describe('merge', LINUX, () => {
     const here = site(t, state => { state.lost = 'merge'; state.fail = 'view-after-merge' })
     const got = await here.run()
     assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, 'unknown'], got.out)
-    assert.match(got.reply.reason, /could not reach github.com/)
+    assert.match(got.reply.reason, /the answer was lost.*cannot be read.*no comment records the approval: .*could not reach github\.com.*; look at https:\/\/github\.com\/example\/system\/pull\/7$/)
     assert.deepEqual(here.writes(), ['ready', 'merge'])
   })
 
@@ -427,13 +427,15 @@ describe('merge', LINUX, () => {
     assert.ok(second - first >= 900 && third - second >= 900, `${[first, second, third]}`)
   })
 
-  test('one failed read after the merge, followed by a good one, gives the answer of the good one', async t => {
-    const here = site(t, state => { state.unread = 1 })
-    const got = await here.run()
-    assert.deepEqual([got.status, got.reply], [0, { ok: true, number: 7, head: HEAD, url: URL, merged: true, commented: true }], got.out)
-    assert.equal(here.unread().length, 1)
-    assert.deepEqual(here.writes(), ['ready', 'merge', 'comment'])
-  })
+  for (const [call, lost] of [['that `gh` confirmed', undefined], ['whose reply is lost', 'merge']] as const) {
+    test(`one failed read after a merge ${call}, followed by a good one, gives the answer of the good one`, async t => {
+      const here = site(t, state => { state.unread = 1; if (lost) state.lost = lost })
+      const got = await here.run()
+      assert.deepEqual([got.status, got.reply], [0, { ok: true, number: 7, head: HEAD, url: URL, merged: true, commented: true }], got.out)
+      assert.equal(here.unread().length, 1)
+      assert.deepEqual(here.writes(), ['ready', 'merge', 'comment'])
+    })
+  }
 
   test('a merge that `gh` confirmed and GitHub does not show is not told as merged, and not commented', async t => {
     const here = site(t, state => { state.queued = true })

@@ -357,8 +357,8 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
           continue
         }
         const unread = (error as Error).message
-        if (failure) return no(`${failure}; and whether it was merged cannot be read: ${unread}`, { merged: 'unknown' })
-        return no(`the merge was sent and could not be read back, so no comment records the approval: ${unread}; look at ${first.url}`, { merged: 'unknown' })
+        const what = failure ? `${failure}; and whether it was merged cannot be read` : 'the merge was sent and could not be read back'
+        return no(`${what}, so no comment records the approval: ${unread}; look at ${first.url}`, { merged: 'unknown' })
       }
     }
     if (after.state !== 'MERGED' || after.headRefOid !== head) {
