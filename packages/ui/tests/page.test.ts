@@ -790,7 +790,7 @@ test('the filters for status, Worker and due work alone and together on the tabl
     at.press({ mode })
     const see = (count: number, ...names: string[]) => {
       assert.deepEqual(titles(at('#tasks')).sort(), names.sort(), mode)
-      assert.match(text(at('#tasks')), new RegExp(`${count} of 5 tasks shown`), mode)
+      assert.match(text(at('#tasks')), new RegExp(count === 5 ? '5 tasks' : `${count} of 5 tasks shown`), mode)
     }
     see(5, 'Ask', 'Bake', 'Cut', 'Dig', 'Sort')
     set('status', 'progress')
@@ -820,7 +820,6 @@ test('the filters for status, Worker and due work alone and together on the tabl
     assert.deepEqual(titles(at('#tasks')), ['Sort'])
     at.press({ clear: '1' })
     see(5, 'Ask', 'Bake', 'Cut', 'Dig', 'Sort')
-    assert.match(at('#tasks'), /<button data-clear="1">Clear filters<\/button>/)
   }
 })
 
@@ -835,7 +834,8 @@ test('a status or Worker filter whose value is gone at a read falls back to all'
   at.press({ now: '1' })
   await at.settle()
   assert.deepEqual(titles(at('#tasks')), ['Cut'])
-  assert.match(text(at('#tasks')), /1 of 1 task shown/)
+  assert.match(text(at('#tasks')), / 1 task /)
+  assert.doesNotMatch(at('#tasks'), /data-clear/)
 })
 
 test('a filtered list and an empty one still say how many tasks status left out', async () => {
@@ -897,4 +897,42 @@ test('the free resets of a reading replace those of the names file, none left in
   assert.doesNotMatch(none, /Limit reset|Of the file/)
   assert.match(without, /Limit resets Of the file expires 09:00, 16 Jan 1 available/)
   assert.deepEqual([...at().matchAll(/<a id="reset-[^>]*>([^<]*)</g)].map(([, line]) => line), ['codex/1: Weekly reset expires 09:00, 16 Jan', 'codex/3: Of the file expires 09:00, 16 Jan'])
+})
+
+test('the table breaks a word only under Task and Why; a Status, a word of a Worker and a Due stay whole', async () => {
+  const at = await page(made((answer) => {
+    answer.todo.items[0].list.items = [item('Cut', { state: 'in progress', because: `${RUNNING} runs` })]
+  }, { shown: RUNS, ...names({ 'codex/1': { label: 'Night-shift <two>' } }) }))
+  at.press({ mode: 'table' })
+  // Each word of a Worker is apart, so a label breaks between words and a ref or a word with "-" or "/" never.
+  assert.match(at('#tasks'), /<span class="tag"><span class="word">Night-shift<\/span> <span class="word">&#60;two&#62;<\/span><\/span>/)
+  const [wide, narrow] = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8').split('@media(max-width:820px)') as [string, string]
+  // A cell that may break anywhere gives its column less than its longest word.
+  assert.doesNotMatch(/[}]th,td\{[^}]*\}/.exec(wide)![0], /overflow-wrap|word-break/)
+  assert.match(wide, /\.stack td:nth-child\(1\),\.stack td:nth-child\(3\)\{overflow-wrap:anywhere\}/)
+  assert.match(wide, /th,\.stack td:nth-child\(2\)\{white-space:nowrap\}/)
+  // A word of a Worker takes its whole width, up to one that would push the table off the page.
+  assert.match(wide, /\.stack \.word\{display:inline-block;width:max-content;max-width:24em;overflow-wrap:break-word\}/)
+  assert.match(wide, /\.stack td:last-child\{white-space:nowrap\}/)
+  // A phone has no columns: there a word longer than the screen still breaks, and nothing scrolls sideways.
+  assert.match(narrow, /\.stack \.word\{width:auto;overflow-wrap:anywhere\}/)
+})
+
+test('Clear filters is there only while a filter is on, and after a press the focus is on a filter', async () => {
+  const at = await page(filtered())
+  const bar = (hash: string) => [/data-clear/.test(at(hash)), /\d+(?: of \d+)? tasks?(?: shown)?/.exec(text(at(hash)))![0]]
+  assert.deepEqual(bar('#tasks'), [false, '5 tasks'])
+  assert.deepEqual(bar('#project-shop'), [false, '4 tasks'])
+  for (const [id, value, count] of [['status', 'progress', 2], ['worker', '-', 3], ['when', 'later', 2], ['project', 'library', 1]] as const) {
+    at.emit('change', { id, value })
+    assert.deepEqual(bar('#tasks'), [true, `${count} of 5 tasks shown`], id)
+    // The Project filter is of Tasks alone.
+    assert.equal(bar('#project-shop')[0], id !== 'project', id)
+    at('#tasks')
+    const focused: string[] = []
+    at.byId('view').querySelector = (selector: string) => (selector === 'h1' ? null : { focus: () => focused.push(selector) })
+    at.press({ clear: '1' })
+    assert.deepEqual(focused, ['.bar select'], id)
+    assert.deepEqual(bar('#tasks'), [false, '5 tasks'], id)
+  }
 })

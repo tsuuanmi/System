@@ -210,14 +210,18 @@ shows that part, and the address bar is not part of the page.
   them) and due date, beside the Project filter of Tasks. Each lists only the values that
   occur, and they hold for the board and the table and stay when the page reads again. One
   whose value no task of the page has, and the Project filter while its Project is not
-  there, hold nothing back. The page says how many of how many tasks are shown, and "Clear
-  filters" clears the filters that the page has.
+  there, hold nothing back. While a filter holds, the page says how many of how many tasks
+  are shown and has "Clear filters", which clears the filters that the page has and leaves
+  the focus on the first of them; else it says how many tasks there are.
 - The table starts in the order of the columns of the board. The heading of a column sorts
   by it and a second press turns the order round: Status in the order of the board, Worker
   by the labels or refs it shows, Why by the reason without the words of the next point, Due with "now" first, then the `before-` and `after-`
   days from January to December, then other words. Empty cells stay last both ways, and
   equal rows keep their order. At 820 px and narrower the table is a stack without
-  headings, and "Sort" above it does the same.
+  headings, and "Sort" above it does the same. With headings, only Task and Why break a
+  word that is longer than its cell; a status stands on one line, and no word of a Worker
+  or a due date is broken. A word of a Worker wider than 24em is the exception: it wraps, so
+  that the table stays on the page.
 - The reason of a task that waits, or that the list says is done, is marked "Written by
   hand". One whose state is not known reads "Could not be checked:" and why.
 - Health lists the failed and unpublished Works among the newest ended ones that `status`
