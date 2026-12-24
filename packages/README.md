@@ -136,7 +136,7 @@ the table above.
   `kimi-website` and `muse-website` are built, each with no Worker until an
   Account is listed, with session isolation and readback tested under
   [ADR-0006](../docs/decisions/ADR-0006-replaceable-worker-runtimes.md); a browser
-  transport comes later. [RES-0013](../docs/research/RES-0013-website-workers.md)
+  transport is [optional, not planned](website/README.md#direct-protocol-and-browser-automation). [RES-0013](../docs/research/RES-0013-website-workers.md)
   gives the `website` package's qualification: a TypeScript port of AGX's MIT
   protocol code, no Python at run time, retaining source, revision and license.
   A scheduled probe of the real site is still required before unattended use.

@@ -61,8 +61,6 @@ to adding on evidence is a decision of the operator, written here. One is made:
 within its grant, the [findings loop](../decisions/ADR-0003-host-and-caller.md#the-findings-loop)
 may also start from a gap that research names, the code confirms and a number measures.
 
-Each release reports its size beside its changes: source lines, test lines, packages and documents, plus counts of the operations of the client contract, the kinds of event of a Work's record and the Workflows distributed with the Host. There is no ceiling; a Task that raises one of these three counts says so in its goal. Growth that nobody decided is then seen.
-
 ## Get simpler as AI gets better
 
 System should be able to get simpler as AI gets better, instead of accumulating scaffolding. Remove scaffolding when a matched trial shows an existing tool meets the same criteria with less cost or operator effort. Preserve recovery, authority, the Work record and its evidence. The executor may change without rewriting the task or grandfathering an earlier result.
