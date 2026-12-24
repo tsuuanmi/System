@@ -240,11 +240,11 @@ const real = (path: string): string => realpathSync(path)
  * The roots to hide, by their real path: the data of the machine (`roots`), on Linux `/run` with the sockets of the
  * machine's services among it (whoever reaches the container daemon's can write anywhere); the operator's home, the Host
  * home and the operator's runtime directory, wherever they are; then the config's own. The config adds to these and cannot
- * take one away, only bind paths back.
+ * take one away, only bind paths back. One that is not there is left out, unless `missing` keeps it.
  */
-function hiddenRoots(config: ChecksConfig, roots: string[]): string[] {
+function hiddenRoots(config: ChecksConfig, roots: string[], missing = false): string[] {
   const all = [...roots, userInfo().homedir, process.env.DSH_HOME, process.env.XDG_RUNTIME_DIR, ...(config.hide ?? [])]
-  return [...new Set(all.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && existsSync(p)).map(real))]
+  return [...new Set(all.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && (missing || existsSync(p))).map((p) => (existsSync(p) ? real(p) : p)))]
 }
 
 /** What the Check itself needs in view besides what the config opens. */
@@ -292,7 +292,7 @@ const MACOS: Platform = {
     ['/bin/sh', '-c', SUPERVISE_MACOS, 'system-check', String(killAfterMs / 1000), String(limitSeconds), run, begun, String(Math.min(killAfterMs, graceMs * 0.8) / 1000), LIMIT],
   async contain(config, needs, env, { namespace = inNamespace, logins = () => [] }) {
     // A login can lie outside the homes, and in a directory that is opened.
-    const hidden = hiddenRoots(config, [...dataRootsMacos(), ...logins()])
+    const hidden = hiddenRoots(config, [...dataRootsMacos(), ...logins()], true)
     const rules = containRules({
       hidden,
       readable: [...toolchainRoots(process.env.PATH, hidden), ...needs.readable, ...(config.readable ?? [])],
@@ -396,9 +396,10 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
   return { run, settle: (attempt, repository) => settleScratch('check', attempt, repository) }
 }
 
-export function apply(ctx: Context, config: unknown): void {
-  const { machines, own, everywhere } = splitMachines(config, process.platform)
-  const local = checkRunner(own, { subprocess: ctx.subprocess, logins: () => ctx.work.facts().accounts.map(({ login }) => login) })
+/** `deps` is for the tests: a platform other than this one, and its jobs. */
+export function apply(ctx: Context, config: unknown, deps: Pick<CheckRunnerDeps, 'platform' | 'namespace'> = {}): void {
+  const { machines, own, everywhere } = splitMachines(config, deps.platform ?? process.platform)
+  const local = checkRunner(own, { ...deps, subprocess: ctx.subprocess, logins: () => ctx.work.facts().accounts.map(({ login }) => login) })
   const port = machines.length ? withMachines(local, machines, everywhere) : local
   ctx.effect(() => ctx.work.registerCheck(port))
 }

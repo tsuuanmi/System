@@ -496,7 +496,7 @@ What stays reachable is in the known limits of the
 
 The fields of the rows differ there. The `checks` row takes `sandbox: true` too, for a Check that itself makes
 no sandbox and no launchd job: this repository's own does, so leave the row without it here. What the
-containment of a Check refuses there, and that it was not yet tried on a Mac, is in
+containment of a Check refuses there, and what was tried on a Mac, is in
 [its README](../../packages/verification/README.md#the-containment-on-macos).
 
 ```yaml

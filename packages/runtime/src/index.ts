@@ -422,7 +422,8 @@ export const loginPaths = (): string[] => [...known, join(homedir(), '.claude', 
 export function openLogin(given: string): string {
   const dir = accountDirectory(given)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const real = realpathSync(dir)
+  // Native, because macOS compares names in the case the disk has.
+  const real = realpathSync.native(dir)
   known.add(real)
   return real
 }
@@ -456,10 +457,10 @@ export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), jo
 /** Whether `path` is `directory` or lies in it, as written. */
 export const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
 
-/** The path without symlinks; as written where nothing can be resolved, such as a directory that does not exist. */
+/** The path without symlinks and in the case the disk has; as written where nothing can be resolved, such as a directory that does not exist. */
 export function resolved(path: string): string {
   try {
-    return realpathSync(path)
+    return realpathSync.native(path)
   } catch {
     return path
   }

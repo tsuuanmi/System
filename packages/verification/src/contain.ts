@@ -191,22 +191,33 @@ export function containRules(policy: Policy): string {
       throw new ContainmentError(`containment is not available: ${path} cannot be opened to the Check (${(error as Error).message}); the Check was not run`)
     }
   }
-  const hidden = policy.hidden.map((path) => {
+  // One that is not there can be made while the Check runs, so it is refused where it would be.
+  const place = (path: string): string => {
     try {
       return realpathSync.native(path)
     } catch {
-      return path
+      return dirname(path) === path ? path : join(place(dirname(path)), basename(path))
     }
-  })
+  }
+  const hidden = policy.hidden.map((path) => place(resolve(path)))
   const readable = policy.readable.map(opened)
   const writable = policy.writable.map(opened)
+  // Who writes a directory can rename what is in it, and no rule names a hidden path under its new name.
+  for (const path of hidden) for (const root of writable) {
+    if (path !== root && within(path, root)) throw new ContainmentError(`containment is not available: ${path} cannot be hidden in ${root}, which the Check can write; the Check was not run`)
+  }
   const sockets = [...readable.filter(isSocket), ...(policy.network ? ['/private/var/run/mDNSResponder'] : [])]
   // What leads to an opened path, under the name it was given too: a program that resolves a path looks at each part of it.
-  const leading = new Set([...policy.readable, ...policy.writable].flatMap((path) => [resolve(path), opened(path)]).flatMap((path) => {
-    const parts = [path]
-    while (parts.at(-1) !== '/') parts.push(dirname(parts.at(-1)!))
-    return parts
-  }))
+  const leading = new Set<string>()
+  const lead = (path: string): void => {
+    if (leading.has(path)) return
+    leading.add(path)
+    if (path === '/') return
+    lead(dirname(path))
+    // The way goes on where a link leads, as often as there is one.
+    if (lstatSync(path).isSymbolicLink()) lead(resolve(real(dirname(path)), readlinkSync(path)))
+  }
+  for (const path of [...policy.readable, ...policy.writable]) for (const name of [resolve(path), opened(path)]) lead(name)
   const paths = [
     ...hidden.map((path) => ({ path, rule: `(deny ${FILES} ${subpath(path)})` })),
     ...readable.map((path) => ({ path, rule: `(allow file-read* file-map-executable process-exec* ${subpath(path)})` })),
@@ -222,7 +233,9 @@ export function containRules(policy: Policy): string {
     `(allow file-read-metadata ${[...leading].map((path) => `(literal ${quoted(path)})`).join(' ')})`,
     policy.network ? '(deny network-outbound (remote unix-socket))' : '(deny network*)',
     ...[...writable, ...sockets].map((path) => `(allow network-outbound (remote unix-socket ${subpath(path)}))`),
-    ...writable.map((path) => `(allow network-bind (local unix-socket ${subpath(path)}))`),
+    ...writable.map((path) => `(allow network-bind network-inbound (local unix-socket ${subpath(path)}))`),
+    // A debugger reads and steers what it is attached to: only a process of the Check.
+    '(deny mach-priv-task-port)(allow mach-priv-task-port (target same-sandbox))',
     // Another program would act for the Check, outside these rules; and top, which a job runs outside its sandbox, writes a file.
     '(deny lsopen)(deny appleevent-send)(deny process-exec (literal "/usr/bin/top"))',
   ].join('')

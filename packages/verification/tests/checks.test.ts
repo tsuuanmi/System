@@ -18,8 +18,8 @@ import { after, before, test, type TestContext } from 'node:test'
 import { text } from 'node:stream/consumers'
 import { setTimeout as delay } from 'node:timers/promises'
 import { addWorktree, git } from '@system/git'
-import type { Check, CheckRequest } from '@system/work'
-import { checkRunner } from '../src/checks.ts'
+import type { Check, Checker, CheckRequest } from '@system/work'
+import { apply, checkRunner } from '../src/checks.ts'
 import { ContainmentError, toolchainRoots } from '../src/contain.ts'
 import { macos } from '../../work/src/macos.ts'
 import { macosHere } from '../../work/tests/support/macos.ts'
@@ -664,8 +664,12 @@ printf %s "$2" > '${calls}'/$n
 exec '${tools.sandboxExec}' "$@"
 `, { mode: 0o755 })
   const { argv } = macos({ tools: { ...tools, sandboxExec }, records })
+  let runner!: Checker
+  const work = { registerCheck: (checker: Checker) => void (runner = checker), facts: () => ({ accounts: logins.map((login) => ({ login })) }) }
+  const ctx = { subprocess: tree.subprocess, work, effect: (register: () => void) => register() }
+  apply(ctx as never, { sandbox: true, ...config }, { platform: 'darwin', namespace: (command, ...options) => argv(command, options) })
   return {
-    runner: checkRunner({ sandbox: true, ...config }, { subprocess: tree.subprocess, platform: 'darwin', namespace: (command, ...options) => argv(command, options), logins: () => logins }),
+    runner,
     profiles: () => readdirSync(calls).sort().map((name) => readFileSync(join(calls, name), 'utf8')),
   }
 }
@@ -689,25 +693,28 @@ test("macOS: a contained Check runs in its job under a profile that hides the op
   const script = [
     ...secrets.map((path) => `cat '${path}' > /dev/null 2>&1 && echo read || echo refused`),
     `{ echo x > '${dir}/open/made'; } 2> /dev/null && echo wrote || echo refused`,
+    `ln '${repository}/.git/HEAD' "$TMPDIR/link" 2> /dev/null && echo linked || echo refused`,
     `perl -MIO::Socket::INET -e 'print IO::Socket::INET->new("127.0.0.1:${(server.address() as AddressInfo).port}") ? "connected\\n" : "refused\\n"'`,
     `cat '${dir}/open/ok' && echo`,
+    // By a short name: the address of a socket has room for about 100 bytes.
+    `(cd "$TMPDIR" && perl -MIO::Socket::UNIX -e 'alarm 20; $s = IO::Socket::UNIX->new(Local => "s", Listen => 1) or die; if (!fork) { $c = IO::Socket::UNIX->new(Peer => "s") or die; print $c "talked\n"; exit } print $s->accept->getline')`,
     'echo x > "$TMPDIR/f" && echo x > "$HOME/f" && echo x > made && git status --porcelain',
     'echo "$PWD"; echo "$HOME"; echo "$TMPDIR"',
   ].join('\n')
-  const { runner, profiles } = contained(t, { hide: [dir], readable: [join(dir, 'open')], network: false }, Infinity, ['claude-code/credential/TOKEN', login])
+  const { runner, profiles } = contained(t, { hide: [dir, '/usr/share/dict'], readable: [join(dir, 'open')], network: false }, Infinity, ['claude-code/credential/TOKEN', login])
   const result = await runner.run(request(trees[0]!, check(script)))
   assert.equal(result.exitCode, 0, result.stderr)
   const enforced = process.platform === 'darwin'
   const lines = result.stdout.trim().split('\n')
-  assert.deepEqual(lines.slice(0, 7), [...(enforced ? Array(5).fill('refused') : ['read', 'read', 'read', 'wrote', 'connected']), 'readable-text', '?? made'])
-  const [work, home, temporary] = lines.slice(7).map((path) => join(realpathSync(tmp), basename(dirname(path)), basename(path)))
+  assert.deepEqual(lines.slice(0, 9), [...(enforced ? Array(6).fill('refused') : ['read', 'read', 'read', 'wrote', 'linked', 'connected']), 'readable-text', 'talked', '?? made'])
+  const [work, home, temporary] = lines.slice(9).map((path) => join(realpathSync(tmp), basename(dirname(path)), basename(path)))
   assert.deepEqual([work, home, temporary].map((path) => basename(path!)), ['work', 'home', 'tmp'])
   assert.match(basename(dirname(work!)), /^system-check-/)
 
   const [trial, profile, ...more] = profiles()
   assert.deepEqual([trial, more], [profile, []], 'the trial has the profile of the run')
   const says = (operation: string, path: string) => allows(profile!, operation, path)
-  for (const path of [...secrets, join(realpathSync(homedir()), 'f'), '/dev/ttys001']) assert.equal(says('file-read-data', path), false, path)
+  for (const path of [...secrets, join(realpathSync(homedir()), 'f'), '/dev/ttys001', '/usr/share/dict/words', '/private/tmp/f', '/private/var/tmp/f', '/private/var/folders/f', '/System/Volumes/Data/f']) assert.equal(says('file-read-data', path), false, path)
   for (const path of [work, home, temporary, join(realpathSync(dir), 'open')]) assert.equal(says('file-read-data', join(path!, 'f')), true, path)
   assert.equal(says('file-read-data', join(realpathSync(repository), '.git', 'HEAD')), true, 'git works in the checkout')
   for (const path of [work, home, temporary]) assert.equal(says('file-write-create', join(path!, 'f')), true, path)

@@ -29,14 +29,15 @@ test('the profile of macOS follows the policy by real paths: hidden paths are re
   const odd = 'a "b" \\c'
   for (const dir of ['home/node/bin', 'home/tools/login', 'home/scratch', 'home-2', odd, 'cache']) mkdirSync(at(dir), { recursive: true })
   symlinkSync(at('home', 'node'), at('home', 'link'))
+  symlinkSync(at('home', 'link'), at('home', 'step'))
   symlinkSync(at('home'), at('alias'))
   writeFileSync(at('home', 'secret'), 'x')
   const server = createServer().listen(at('home', 'socket'))
   await once(server, 'listening')
   t.after(() => server.close())
   const policy = {
-    hidden: [at('alias'), at('home', 'tools', 'login'), at(odd)],
-    readable: [at('home', 'link', 'bin'), at('home', 'tools'), at('home', 'socket')],
+    hidden: [at('alias'), at('home', 'tools', 'login'), at(odd), at('alias', '..', 'later')],
+    readable: [at('home', 'step', 'bin'), at('home', 'tools'), at('home', 'socket')],
     writable: [at('home', 'scratch'), at('cache')],
     network: true,
     cwd: '/',
@@ -46,13 +47,13 @@ test('the profile of macOS follows the policy by real paths: hidden paths are re
   const writes = (path: string) => allows(rules, 'file-write-create', path)
   const connects = (path: string, text = rules) => allows(text, 'network-outbound', path, true)
 
-  for (const path of [at('home'), at('home', 'secret'), at('home', 'node', 'other'), at(odd, 'f')]) assert.equal(reads(path), false, `${path} is hidden`)
+  for (const path of [at('home'), at('home', 'secret'), at('home', 'node', 'other'), at(odd, 'f'), at('later', 'f')]) assert.equal(reads(path), false, `${path} is hidden`)
   assert.equal(allows(rules, 'process-exec', at('home', 'secret')), false, 'a hidden program is not run')
   assert.equal(reads(at('home', 'tools', 'login', 'auth.json')), false, 'a hidden path in a directory that is opened again stays hidden')
   for (const path of [at('home', 'node', 'bin', 'node'), at('home', 'tools', 'x'), at('home', 'scratch', 'f'), at('home-2', 'f'), '/usr/lib/x']) assert.equal(reads(path), true, `${path} is read`)
   assert.equal(allows(rules, 'process-exec', at('home', 'node', 'bin', 'node')), true)
   // Without it no program finds the real path of what is opened again. It lists nothing.
-  for (const path of [at('home'), at('home', 'link'), at('home', 'node')]) assert.equal(allows(rules, 'file-read-metadata', path), true, `${path} is on the way`)
+  for (const path of [at('home'), at('home', 'step'), at('home', 'link'), at('home', 'node')]) assert.equal(allows(rules, 'file-read-metadata', path), true, `${path} is on the way`)
   assert.equal(allows(rules, 'file-read-metadata', at('home', 'secret')), false)
 
   for (const path of [at('home', 'scratch', 'f'), at('cache', 'f'), '/dev/null']) assert.equal(writes(path), true, `${path} is written`)
@@ -66,8 +67,12 @@ test('the profile of macOS follows the policy by real paths: hidden paths are re
   const closed = `(version 1)(allow default)${containRules({ ...policy, network: false })}`
   assert.deepEqual(['network-outbound', 'network-bind', 'network-inbound'].map((one) => allows(closed, one, '*:443')), [false, false, false])
   assert.deepEqual([at('home', 'scratch', 's'), '/private/var/run/mDNSResponder'].map((path) => connects(path, closed)), [true, false], 'a socket of its own is no network')
+  assert.deepEqual(['network-bind', 'network-inbound'].map((one) => allows(closed, one, at('home', 'scratch', 's'), true)), [true, true])
   // What would have another program act for the Check.
-  for (const operation of ['lsopen', 'appleevent-send']) assert.equal(allows(rules, operation, ''), false)
+  for (const operation of ['lsopen', 'appleevent-send', 'mach-priv-task-port']) assert.equal(allows(rules, operation, ''), false)
 
   assert.throws(() => containRules({ ...policy, writable: [at('missing')] }), (error: Error) => error instanceof ContainmentError && error.message.includes(at('missing')))
+  // Who writes a directory renames what is in it, and no rule names the new path.
+  assert.throws(() => containRules({ ...policy, writable: [at('home', 'tools')] }), (error: Error) => error instanceof ContainmentError && error.message.includes(at('home', 'tools', 'login')))
+  assert.doesNotThrow(() => containRules({ ...policy, writable: [at('home', 'tools', 'login')] }), 'one named both ways is open')
 })

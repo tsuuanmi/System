@@ -583,32 +583,38 @@ Not enforced:
 macOS has no bubblewrap and starts no sandbox inside another. With `sandbox: true` the Check runs in
 [its launchd job](../runtime/README.md#in-place-of-the-namespace-on-macos) under one `sandbox-exec` profile: the rules that hold the signals of
 every job, then those that `containRules` writes from the policy. The command `true` is run under the same profile first. When
-the profile cannot be applied, then or at the run itself, or a path in `readable` or `writable` is not there, the run rejects
-with `containment is not available`, the command does not run and there is no Verdict.
+the profile cannot be applied, then or at the run itself, or a path in `readable` or `writable` is not there, or a hidden path lies in a `writable` one, the run rejects
+with `containment is not available`, the command does not run and there is no Verdict. A command that writes a directory could
+rename what is in it, and no rule names the hidden path under its new name.
 
 Enforced, on the real path of a file, so also through a symlink:
 
 - **Refused**, to read, write, run or link: every directory in `/` that is not of the installed system, `/Users` and
   `/Volumes` among them; `/private/tmp`, `/private/var/tmp` and `/private/var/folders`, the temporary directories; the operator's
-  home, the Host home, the login directory of every Account whose CLI signs in from a file, wherever they are; and `hide`. On
+  home, the Host home, the login directory of every Account whose CLI signs in from a file, wherever they are; and `hide`, also
+  a path that is made while the Check runs. The preferences (`defaults`) of a hidden home are closed with it. On
   Linux such a directory is empty, here an access fails with `Operation not permitted`.
 - **Read again:** the toolchain directories of `PATH` in a hidden one, the repository's git common directory and `readable`. Of
   the directories that lead there, a program can ask for the type, owner and mode, and not list them. A hidden path inside
-  an opened one stays hidden, unlike on Linux; one named in both is open.
+  a `readable` one stays hidden, unlike on Linux; one named in both is open.
 - **Written:** the scratch directory (the checkout, `HOME` and `TMPDIR`), `writable`, and `/dev/null`, `/dev/zero` and what a process has open.
   A hard link to a file outside them is refused, because it would be a second name that can be written.
 - **Network:** `network: false` refuses every address, also the loopback one, which on Linux the Check has for itself. Unix
   sockets: only those in the scratch directory and `writable`, one that `readable` names itself, and with `network: true`
   the one that resolves names.
-- The Check may not ask another application to open something or send it an Apple event, and may not run `top`.
+- The Check may not ask another application to open something or send it an Apple event, may not attach a debugger to a process
+  that is not its own, and may not run `top`.
 
 There is no private `/tmp`, so `TMPDIR` is `<scratch>/tmp`, unless `env` sets another. `mktemp` without a template does not
 read `TMPDIR` on macOS and is refused; a script writes `mktemp "$TMPDIR/x.XXXXXX"`.
+The path is long, and the address of a Unix socket has room for about 100 bytes: a Check that listens on a socket in `TMPDIR` names
+it by a relative path, or is given a short directory in `writable`.
 
 Not enforced:
 
 - **Every process of the machine and its environment can be seen**: no rule stops a command from reading the environment of
-  another process of the same user (`sysctl` `kern.procargs2`). So keep tokens out of the environment of your programs.
+  another process of the same user (`sysctl` `kern.procargs2`). So keep tokens out of the environment of your programs, and turn
+  the sandbox of the `claude-code` row on too: with it off, an Account's token stands in the environment of its CLI.
 - `/System`, `/Library`, `/Applications`, `/usr`, `/opt` and the rest of `/private`, `/etc` among it, are readable. Add secret
   locations in them to `hide`.
 - The `configDir` of a Claude Code Account with a `tokenRef` stays readable where it is outside every directory above. Its token is in the
@@ -624,9 +630,11 @@ Not enforced:
 Tried on GitHub's macOS 15 and 26 on 2026-12-23, with profiles written by hand: one profile limits reads and writes, also through
 symlinks, and the network; `launchctl` from inside is refused; so is a second sandbox; and the environment of another process
 is read whatever the rules. A rule for a wider class of operations does not go over an earlier one for a narrower class in it:
-after `(deny file-write*)`, `(allow file* ...)` allows no write.
+after `(deny file-write*)`, `(allow file* ...)` allows no write. A command that wrote a directory took a login out of it by a rename,
+and `lldb` attached to a process outside until a rule refused it.
 
-The profile that `containRules` writes, and a Check in its job under it, passed the tests there on 2026-12-24. On Linux the
+The profile that `containRules` writes, and a Check in its job under it, passed the tests there on 2026-12-24: reads of three
+secrets, a write, a hard link and a connection were refused, and what is opened was read and written. On Linux the
 rules are read by the tests (`allows` in `tests/support/`), and a Check runs in a job of stand-ins that enforce nothing.
 **Not tried:** the Check of a real project on a Mac.
 
@@ -703,8 +711,7 @@ On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4,
 - Bubblewrap inside bubblewrap works here: the tests that start `bwrap` themselves passed in that Check.
 
 Not verified: other bubblewrap versions, other kernels, a setuid bubblewrap, a Check that uses a display server or Docker.
-The macOS script was run on Linux only, with `dash` and `bash --posix` 5.0 as the shell: not on macOS, its bash 3.2,
-its `perl` or its signals.
+The macOS script was run on Linux with `dash` and `bash --posix` 5.0 as the shell, and by its tests on GitHub's macOS 15 and 26.
 
 ## Settlement after a restart
 
