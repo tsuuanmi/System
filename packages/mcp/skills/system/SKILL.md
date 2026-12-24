@@ -127,10 +127,11 @@ Owner, with an example Task: `docs/operations/work-and-clients.md`, "Ask for res
 
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
   as a cloud session, cannot call it. If the tools are missing, try `system host status`. If a call says
-  `not connected`, tell the operator and stop.
+  `not connected`, tell the operator and stop; a Host that was just started can say so for up to a minute.
 - **The repository is approved.** `development`, `investigate` and `engineering` run only in a repository the
-  operator listed on the Host; any other is refused by name. Commands of a Worker run without a sandbox, with
-  the operator's own access, so an approved repository holds no sensitive data. If this one does, do not ask
+  operator listed on the Host; any other is refused by name. Unless the operator turned the sandbox on, the
+  commands of a Worker run with the operator's own access (`host.sandbox` of `status` says `on` or `off` for each
+  row), and with it on most of the disk stays readable: an approved repository holds no sensitive data. If this one does, do not ask
   for its approval: do the work without System.
 - **The Check passes before the first Task.** For a repository's first `development` Task, first run the block
   of [`docs/operations/setup.md`, "Add a Project"](../../../../docs/operations/setup.md#add-a-project), step
