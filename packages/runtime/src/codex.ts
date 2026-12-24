@@ -10,7 +10,7 @@ import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { checkCeilings, clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
+import { checkCeilings, clip, finalResult, FINAL_RESULT_SCHEMA, gitMounts, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -364,6 +364,7 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   config = resolveWritable(config)
   const refusal = unhidden(config, deps, worktree)
   if (refusal !== undefined) return { failure: refusal, prompt: text }
+  const mounts = config.sandbox && !seatbelt(config, deps) && request.base !== undefined ? await gitMounts(request.base.repository, worktree) : []
   const model = (request.tier ? account.models[request.tier] : account.models.standard) ?? undefined
   const schemaFile = join(dir, 'result-schema.json')
   const resultFile = join(dir, 'result.json')
@@ -380,6 +381,7 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
         env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, CODEX_HOME: account.home, ...temporary },
         stdin: text,
         signal,
+        mounts,
         profile: config.sandbox ? 'none' : 'signals',
         namespace: deps.namespace,
       })

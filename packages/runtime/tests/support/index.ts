@@ -94,6 +94,16 @@ export function interpose(t: TestContext, name: 'readFileSync' | 'realpathSync',
   put(Object.assign(make(real as never), real))
 }
 
+/** Puts a shell script in the place of a program of the `PATH` until the test ends; `script` is given the path of the real one. */
+export function onPath(t: TestContext, program: string, script: (real: string) => string): void {
+  const bin = scratch(t)
+  const path = process.env.PATH
+  const real = execFileSync('sh', ['-c', `command -v ${program}`], { encoding: 'utf8' }).trim()
+  writeFileSync(join(bin, program), `#!/bin/sh\n${script(real)}\n`, { mode: 0o755 })
+  t.after(() => { process.env.PATH = path })
+  process.env.PATH = `${bin}:${path}`
+}
+
 /** A Mac for a row: its launchd jobs, with stand-ins for the programs of macOS elsewhere. `confined` counts the commands started under `sandbox-exec`. */
 export function mac(t: TestContext): { machine: Machine; confined(): number } {
   const { root, records, tools } = macosHere(t)

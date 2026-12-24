@@ -18,8 +18,8 @@ const LATE_SCANS = 5
  * `rules` are the caller's own, after those of `signals`: the last rule that matches wins.
  */
 export type Profile = 'signals' | 'none' | { rules: string }
-/** `profile` means nothing on Linux, whose namespace holds the signals. */
-export type NamespaceOption = '--die-with-parent' | { profile: Profile }
+/** A text is an option of bubblewrap. `profile` means nothing on Linux, whose namespace holds the signals. */
+export type NamespaceOption = string | { profile: Profile }
 
 /** What differs between Linux, below, and macOS, in `macos.ts`. */
 export interface Platform {
@@ -61,7 +61,8 @@ export const namespaceRemedy = here.remedy
  * bubblewrap stays outside as the parent. A signal to the process group or the systemd scope ends that parent at once
  * and gives the command its grace, so on an abort the end of the group is the end of the command. A caller that signals
  * only the process it started passes `--die-with-parent`, and the command has no grace. It starts the result itself, with
- * no process between: on macOS the parent is the process that called this.
+ * no process between: on macOS the parent is the process that called this. Any other option is one of bubblewrap, such as a
+ * mount, and is for Linux only.
  */
 export const inNamespace = (argv: readonly string[], ...options: NamespaceOption[]): string[] => here.argv(argv, options)
 

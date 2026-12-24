@@ -275,8 +275,11 @@ true because no local process outlives an Attempt.
 Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
 Accounts are explicit, each has at most `maxConcurrentAttempts` active requests,
 one by default, and an uncertain send is never repeated. Non-website errors include the error class, message and cause code
-when present, with credential redaction. Requests use a package-local Undici
-dispatcher accepting up to 128 KiB of response headers, without a Node flag.
+when present, with credential redaction. The requests of the four rows that use `fetch` share one Undici
+[dispatcher](src/transport.ts), which accepts up to 128 KiB of response headers without a Node flag and
+ends no request for silence: a website that says nothing, before its answer or within it, is waited for until the
+Attempt time limit. The calls outside a turn have limits of their own: 20 seconds to
+[ask for an email](#which-login-an-account-holds), 10 to delete a chat.
 Cancellation aborts the in-flight HTTP request and returns `cancelled`; the
 Attempt time limit aborts it and returns `failed`. Neither repeats the turn.
 A failed turn ends the Attempt, and why it failed says what happens to the step, in every row:
@@ -284,12 +287,14 @@ A failed turn ends the Attempt, and why it failed says what happens to the step,
 - **`signed-out`**: missing cookies, 401/403, a redirect, a Gemini token answer that is no XSRF token (empty, beginning with `<`,
   holding a line break or longer than 512 characters) and an HTML or Cloudflare (`cf-mitigated`) challenge. A person
   must sign in again.
-- **`quota`**: HTTP 429 (but for a connection [Muse](#muse) refuses) and a usage-limit error.
+- **`quota`**: HTTP 429 (but for a connection [Muse](#muse) refuses) and an error that names a usage limit. One that names
+  only the website's usage policies is not of this kind.
 - **`too-long`**: HTTP 413 and an error that says the text is longer than the website takes. Another provider may take the step.
 - **`overloaded`**: nothing says the Account is at fault or the request is wrong. A 5xx or 408 from the website, the Attempt
   time limit, a connection that failed or broke off (Node's `fetch failed` and `terminated`), a stream that ends before
   the turn completed, an error the website reports on the turn (a content filter included, since another provider may
-  answer), a completed turn without text, a refused fresh XSRF token, and the
+  answer), a completed turn without text or, on Gemini, with nothing but one of the
+  [error sentences](#protocol-and-qualification) it is known to write, a refused fresh XSRF token, and the
   [Muse](#muse) failures that say the service did not answer. The Worker does not repeat the turn; the controller may
   give the step to another Worker while this one rests. That is safe even when the website may have accepted the turn,
   since a website step only writes a text.
@@ -313,6 +318,11 @@ HTTP route is `chat_http_mode`, not WebChannel. Its subscription endpoint is
 on `gemini.google.com`; AGX's `DEFAULT_PA_HOST` and SAPISIDHASH authorization
 belong to its other transport and are not sent by `chat_http_mode`.
 
+Gemini reports some faults as the text of its answer, such as "I seem to be encountering an error. Can I try something
+else for you?". The sentences known from AGX are in [`protocol.ts`](src/providers/gemini/protocol.ts) (`CANNED`). They are
+dropped from the start of a text. When the last text of a completed turn is nothing else, the turn has no text, also when an
+earlier frame had some. Other text beside such a sentence, or a text that quotes it, is an answer.
+
 AGX's mode table remains ported protocol data, not a list of qualified Profile
 settings. Provider wire identifiers retain their original spelling.
 
@@ -330,7 +340,8 @@ The `chatgpt-website` row replays the ChatGPT web client's own request flow on
 4. The streamed answer, its `conversation_id` and its `model_slug` (`auto`
    resolves to the website's default, `gpt-6` on 2026-12-20) are read from the
    event stream. The stream sends whole messages or deltas against the message
-   it last added; only an assistant message's text is the answer. When the
+   it last added; only the text of an assistant message with text parts is the
+   answer, so what extends a thinking message is not. When the
    website searched the web, the text marks each citation (`<Cite ref="…"/>`)
    and the message metadata holds the reference's address. The Worker writes
    each marker as its address in parentheses, without `utm_source`, and drops
@@ -339,7 +350,9 @@ The `chatgpt-website` row replays the ChatGPT web client's own request flow on
 The turn is complete when the stream ends with `[DONE]`. Without it, the last
 assistant message with text parts must be finished and no assistant message after
 it unfinished, whether the stream says so in the message or by a later patch. A
-stream that ends otherwise fails, even with partial text.
+stream that ends otherwise fails, even with partial text. An error in the stream
+may be a sentence or an object; an object is read by its `message`, `code`, `type`,
+`detail` and `error`, for the kinds [every row](#one-attempt) has.
 A proof-of-work challenge without a seed or a hex difficulty fails
 before the turn is sent. An HTTP 5xx is a server fault: its body is not read for
 a sign-in or usage-limit state. The access token is redacted from every recorded
