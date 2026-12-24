@@ -200,8 +200,8 @@ outside the wait. See [waiting through a client](../../docs/operations/work-and-
    never changes how the Work ended.
 
 `work.publish` (`system work publish --work <id>`) uses the same code as the one
-Host try. No timed retry runs. An interrupted try without an outcome is recovered
-on startup; a recorded failure needs the command. A restart that stops a try in
+Host try. No timed retry runs. An interrupted try without an outcome is made again
+by the next Host that [serves](#routing); a recorded failure needs the command. A restart that stops a try in
 flight leaves such a failure, so `works.running` of `host.status` counts a Work
 whose publication try is in flight, whatever its status. One Work's concurrent
 calls share one try. Before pushing or creating, the Host lists all states of the head
@@ -423,8 +423,8 @@ The controller asks the
 Worker with the recorded `ref` to `settle(attempt, ended)`, with the Work, the step and the commit the
 Attempt was made on, or the Check runner to `settle(attempt, repository)`, with the repository its
 record names as the one the Work changes, or else as the one its text steps read, if any. A missing
-port or method, `false` or any other answer not named below, or an exception leaves it unconfirmed. It asks at startup,
-port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
+port or method, `false` or any other answer not named below, or an exception leaves it unconfirmed. It asks once every row is mounted, and from then on at
+port registration and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
 Attempt remains. There is no manual release. Only two answers record it lost and release
 its resources: `true`, or what the Attempt left, which a Worker captures and removes once
 no process remains. Its `change` is recorded on `attempt-lost`, for a change step only; its `reason` says
@@ -439,7 +439,10 @@ has 3 seconds to keep its change ([the Attempt](../runtime/README.md#the-attempt
 waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
 While the ledger cannot be written that wait goes on, and the Host's stop limit ends it.
 From the signal on, before the Host has closed its calls, a move that fails ends no Work: a service stop
-also kills the git a move runs, and the next Host decides that move again.
+also kills the git a move runs, and the next Host decides that move again. It kills what an Attempt or a Check runs
+too, so an Attempt that fails from then on is recorded `cancelled` with its reason, and a Check that does not pass is
+`cancelled` and gives no Verdict, whatever made it fail. A success, a pass and an Attempt that ended
+[`unavailable`](#routing) are recorded as they are.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
@@ -827,12 +830,11 @@ An Attempt that ended `too-long` is the Worker's own reason in the parentheses, 
 `muse-website/1 (the text is too long for Muse: 70102 bytes as muse-cli sends it (68626 bytes of UTF-8), at most 64511; nothing was sent)`,
 and another Worker of that provider is `muse-website/2 (the text is too long for muse-website, as muse-website/1 said)`.
 With no capable Worker registered the step waits for one.
-Rows mount one after another when the Host starts, so no step fails or drops out of its pool for want of a Worker
-before `rowsMounted()`, which the Host calls once every row is mounted and which starts a pass of the lane. Until
-then a step that passes over no provider goes to a Worker already registered as at any other time, and one that
-[passes over a provider](#routing) for its sibling's answer goes on doing so, also when no other is registered yet: the
-other may be of a row still to mount. The same holds for a [lane](#lanes) that would go to a used provider. A Host with a row that did not mount
-[does not serve](../host/README.md#use), and leaves such a step as it is for the next start.
+Rows mount one after another when the Host starts. The lane starts no move before `rowsMounted()`, which `serve` and
+`scratch` call once every row is mounted: until then no Worker is asked for its quota or for a step, no Check runs, no
+branch is made, no Work ends, no Attempt of an earlier Host is settled and nothing is published. So a boot that
+[does not serve](../host/README.md#use), `host check` or a start with a row that did not mount, adds no event to the
+record of a Work, and the next Host that serves goes on from there.
 A `review` step passes over any Worker whose login wrote the change under review.
 
 Steps of one Work that ask for the same capability are answered by Workers of
@@ -843,7 +845,7 @@ the same capability (its latest Attempt runs or succeeded) are taken, read from
 the Work's own Attempts each time, so a restart or a step routed again after
 `unavailable` follows the same rule. A Worker of a taken provider is passed over as
 long as a Worker of a provider that is not taken is registered with everything the
-step asks for; when every such provider is taken, nobody is passed over, once every row is mounted. There is no
+step asks for; when every such provider is taken, nobody is passed over. There is no
 fallback: whether such a Worker is registered decides, not whether it is free. While
 one is busy, or [back within the hour](#waiting-for-a-worker-to-be-back), the step waits for it and `waiting` names it; when none is left the Work
 fails and its reason lists the passed-over Workers as the provider of the step that

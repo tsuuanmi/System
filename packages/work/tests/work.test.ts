@@ -895,7 +895,7 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
   }
 })
 
-test('stopping the Host records cancellation without finishing, also when its git is killed in a move, and the same Work goes on', { timeout: 300_000 }, async (t) => {
+test('stopping the Host records cancellation without finishing, also when what it runs is killed by the same stop, and the same Work goes on', { timeout: 300_000 }, async (t) => {
   await ctx.fiber.dispose()
   await start(2)
   const done = await finished((await submit({ task: taskObject('Finished before the restart.') })).work)
@@ -1033,6 +1033,45 @@ test('stopping the Host records cancellation without finishing, also when its gi
     await start()
     const carried = await finished(cut)
     assert.deepEqual([carried.status, carried.integration, carried.steps.map(step => step.attempts.length)], ['succeeded', { state: 'done', branch: `system/${cut}` }, [1, 1]], carried.reason)
+  }
+
+  // It signals the children of an Attempt and of a Check as well, before the Host has cancelled either.
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *'commit-tree '*) echo $$ > '${pid}.new'; mv '${pid}.new' '${pid}'; while [ -d '${bin}' ]; do sleep 0.05; done;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 })
+  const terminate = () => { process.kill(Number(readFileSync(pid, 'utf8')), 'SIGTERM'); rmSync(pid) }
+  const succeeds = behave.worker
+  const passes = behave.check
+  const later = <T>(result: T) => { const { promise, resolve } = Promise.withResolvers<T>(); return { run: () => promise, end: () => resolve(result) } }
+  const quota = later<WorkerResult>({ status: 'failed', reason: 'out of quota', unavailable: 'quota' })
+  const verdict = later(undefined)
+  const cases: { name: string; step: number; begin(): void; end(): void; left: [status: string, unavailable: string | undefined]; attempts: number[] }[] = [
+    { name: 'the git that captures a finished change is killed', step: 0, begin: () => { process.env.PATH = `${bin}:${path}` }, end: terminate, left: ['cancelled', undefined], attempts: [2, 1] },
+    { name: 'the command of the Check is killed', step: 1, begin: () => {
+      behave.check = (request) => new Promise((done) => {
+        const command = spawn('sleep', ['600'])
+        command.once('exit', (exitCode, signal) => done(passing(request, { exitCode, signal })))
+        writeFileSync(pid, String(command.pid))
+      })
+    }, end: terminate, left: ['cancelled', undefined], attempts: [1, 2] },
+    { name: 'an Account runs out of quota', step: 0, begin: () => { behave.worker = quota.run }, end: quota.end, left: ['failed', 'quota'], attempts: [2, 1] },
+    { name: 'a Check passes', step: 1, begin: () => { behave.check = (request) => verdict.run().then(() => passing(request)) }, end: verdict.end, left: ['succeeded', undefined], attempts: [1, 1] },
+  ]
+  for (const { name, step, begin, end, left, attempts } of cases) {
+    begin()
+    const { work: id } = await submit()
+    await until(() => work.show(id)!.steps[step]!.state === 'running' && (end !== terminate || existsSync(pid)))
+    work.holdMoves()
+    end()
+    const attempt = () => work.show(id)!.steps[step]!.attempts[0]!
+    await until(() => attempt().status !== 'running')
+    assert.deepEqual([work.show(id)!.status, work.show(id)!.check?.verdict, attempt().status, attempt().unavailable], ['running', left[0] === 'succeeded' ? 'pass' : undefined, ...left], `${name}: ${attempt().reason}`)
+    await ctx.fiber.dispose()
+    process.env.PATH = path
+    Object.assign(behave, { worker: succeeds, check: passes })
+    await start(1, [], false, undefined, 'fake/2')
+    const carried = await finished(id)
+    assert.deepEqual([carried.status, carried.steps.map((one) => one.attempts.length)], ['succeeded', attempts], `${name}: ${carried.reason}`)
+    await ctx.fiber.dispose()
+    await start()
   }
 })
 
@@ -1239,9 +1278,12 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
     { type: 'dispatched', at: '2020-01-01T00:00:01.000Z', step: 'idea-a', attempt: textAttempt, worker: 'prose' },
   ] })
   await ctx.fiber.dispose()
-  await start(2)
+  await start(2, [], false, undefined, 'fake/1', undefined, false)
   let told: unknown
   work.registerWorker({ ref: 'prose', runtime: 'fake', capabilities: [], run: async () => { throw new Error('never redispatch') }, settle: async (_, ended) => { told = ended; return { change: baseline.candidate! } } })
+  await new Promise((done) => setTimeout(done, 100))
+  assert.equal(told, undefined, 'before every row is mounted no port is asked')
+  work.rowsMounted()
   await until(() => work.show('orphan-text')?.steps[0]?.attempts[0]?.status === 'lost')
   assert.deepEqual([told, work.show('orphan-text')!.steps[0]!.attempts[0]!.change], [{ work: 'orphan-text', step: 'idea-a', produces: 'text' }, undefined])
   await ctx.fiber.dispose()
@@ -1771,8 +1813,8 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   assert.deepEqual([resumed.status, attempts(resumed)], ['succeeded', [['rests/1', 'overloaded'], ['rests/1', undefined]]], resumed.reason)
   unregister.worker()
 
-  // So does one that waits for a Worker over its ceiling: a restarted Host asks it its quota again. The Worker that
-  // already failed the step registers first, and the lane has looked at the step before the awaited one registers.
+  // So does one that waits for a Worker over its ceiling: a restarted Host asks it its quota again, once every row is
+  // mounted. The Worker that already failed the step registers first.
   const full = inMs(20 * 60_000)
   const signedOut = async (): Promise<WorkerResult> => ({ status: 'failed', reason: 'HTTP 401', unavailable: 'signed-out' })
   behave.worker = (request, ref) => ref === 'signed/1' ? signedOut() : succeed(request, ref)
@@ -1785,6 +1827,7 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   const passed = () => new Promise((done) => setTimeout(done, 100))
   await passed()
   const awaited = port('asked/1', reading(90, full))
+  work.rowsMounted()
   await waitsFor(asked, 'asked/1', full)
   quotas['asked/1'] = reading(5)
   minutes(15)
@@ -1792,20 +1835,25 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   const answered = await finished(asked)
   assert.deepEqual([answered.status, attempts(answered)], ['succeeded', [['signed/1', 'signed-out'], ['asked/1', undefined]]], answered.reason)
 
-  // While rows are still mounting a registered Worker is asked, and the step it leaves open fails only once all are mounted.
+  // While rows are still mounting no Worker is asked, neither for its quota nor for a step, and no step fails for want of
+  // one: a boot that does not serve ends here. Both happen once every row is mounted.
   awaited()
+  await ctx.fiber.dispose()
+  await start(undefined, [], false, undefined, 'signed/1', undefined, false)
+  const unasked = port('unasked/1', reading(90, inMs(120 * 60_000)))
+  delete asks['unasked/1']
   const alone = (await submit()).work
-  await until(() => work.show(alone)!.steps[0]!.attempts[0]?.unavailable !== undefined)
   await passed()
-  assert.equal(work.show(alone)!.status, 'running', work.show(alone)!.reason)
+  assert.deepEqual([work.show(alone)!.status, attempts(work.show(alone)!), asks['unasked/1']], ['running', [], undefined], work.show(alone)!.reason)
+  unasked()
   work.rowsMounted()
   assert.equal((await finished(alone)).reason, 'step implement failed: no Worker is left for develop.implement: signed/1 (signed out)')
 
-  // A step that passes over the provider that answered its sibling keeps passing over it while the one it waits for may
-  // still mount, whichever registers first; once all are mounted and no other is there, it goes to that provider.
+  // A step that passes over the provider that answered its sibling keeps passing over it when the one it waits for registers
+  // after it; when every row is mounted and no other is there, it goes to that provider.
   behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
   const idea = (ref: string, quota: ReturnType<typeof reading>) => port(ref, quota, 1, ['brainstorm.idea', 'brainstorm.synthesis'])
-  for (const order of [['x/1', 'y/1'], ['y/1', 'x/1'], ['x/1']]) {
+  for (const order of [['x/1', 'y/1'], ['x/1']]) {
     const reset = inMs(20 * 60_000)
     remove = [idea('x/1', reading(5)), idea('y/1', reading(90, reset))]
     const { work: id } = await work.submit({ task: { title: 'Idea', goal: `Back in the order ${order.join(', ')}.` }, workflow: 'brainstorm' })
@@ -1817,14 +1865,15 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
     for (const ref of order) {
       idea(ref, quotas[ref]!)
       await passed()
-      assert.deepEqual(ideas(), [['x/1'], []], `${ref} registered, of ${order.join(', ')}`)
     }
+    assert.deepEqual(ideas(), [['x/1'], []], `${order.join(', ')} registered`)
+    work.rowsMounted()
     if (order.includes('y/1')) {
       await waits()
       quotas['y/1'] = reading(5)
       minutes(20)
       wakeLane()
-    } else work.rowsMounted()
+    }
     assert.equal((await finished(id)).status, 'succeeded')
     assert.deepEqual(ideas(), [['x/1'], [order.at(1) === undefined ? 'x/1' : 'y/1']])
     await ctx.fiber.dispose()
@@ -3812,7 +3861,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     assert.equal((await finished(receipt.work)).status, 'succeeded')
     assert.equal(work.show(held)!.steps[0]!.state, 'running', 'the third provider never became free')
   })
-  for (const standby of [false, true]) await t.test(`after a restart a lane still waits for a second provider that has not registered yet${standby ? ', also beside a stand-by' : ''}`, async () => {
+  await t.test('after a restart a lane goes to a second provider that registers last', async () => {
     const investigates = ['research.investigate']
     const steps = () => registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate'])
     await ctx.fiber.dispose()
@@ -3825,22 +3874,19 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     const second = () => work.registerWorker({ ref: 'b/1', login: 'b', runtime: 'fake', capabilities: investigates, run: request => behave.worker(request, 'b/1') })
     second()
     steps()
-    const { work: id } = await work.submit({ workflow: 'research', task: task(`Restarted, ${standby}`), reports: 2 })
+    const { work: id } = await work.submit({ workflow: 'research', task: task('Restarted'), reports: 2 })
     const wrote = () => work.show(id)!.steps.filter(step => step.id.endsWith('.report')).flatMap(step => step.attempts.map(one => one.worker!.split('/')[0]))
     await until(() => work.show(id)!.steps.some(step => step.id.endsWith('.report') && step.state === 'succeeded'))
     assert.deepEqual(wrote(), ['a'], 'the other lane waits for the busy Account of b')
     await ctx.fiber.dispose()
     await start(6, [], false, undefined, 'a/1', investigates, false)
     registerWorker('a/2', investigates)
-    if (standby) registerWorker('z/1', ['other'], investigates)
     await new Promise(done => setTimeout(done, 100))
-    assert.deepEqual(wrote(), ['a'], 'b may still register')
     second()
-    await until(() => wrote().length === 2)
-    assert.deepEqual(wrote(), ['a', 'b'])
     steps()
     work.rowsMounted()
     assert.equal((await finished(id)).status, 'succeeded')
+    assert.deepEqual(wrote(), ['a', 'b'])
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!) })
     registerWorker('b/holder')
     await finished(held)
