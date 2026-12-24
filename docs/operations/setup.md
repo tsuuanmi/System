@@ -955,7 +955,8 @@ the script says that `--to` is ignored and names `system update --to`.
 | Running it again | It never updates or moves an install, replaces a unit file or restarts a serving Host; [update](#update-and-go-back) does the first. A run cut short is finished by the next, or the script says what it found and exits 1. Before you start a stopped Host with a command it prints, be sure that the Host was not moved to another machine: two Hosts would run on copies of one store. |
 
 It ran on a clean x86_64 virtual machine with Ubuntu 24.04, a reboot included, after which, with linger
-on, the unit started before any login. Not tried: aarch64, other distributions and real Accounts.
+on, the unit started before any login. Not tried: aarch64, other distributions, real Accounts, and most of
+what the script does when it finds something unexpected (its tests use stand-ins).
 
 ## Install the Host
 
@@ -1009,7 +1010,7 @@ What to know about the unit:
 | Topic | Behaviour |
 | --- | --- |
 | Which code runs | The release `current` names when the unit starts. `system unit` and `host unit` boot nothing and write only to stdout. |
-| A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on a scratch home, not for the Host that carries Works. |
+| A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on [a scratch home](recovery-and-releases.md#rehearse-a-release-on-a-machine), not for the Host that carries Works. |
 | Moving or changing | Write the unit again after changing Node or `PATH`, then run `daemon-reload` and restart. |
 | Stop | A stop or restart sends SIGTERM to the Host alone (`KillMode=mixed`), which cancels its Attempts, keeps their changes and records them. systemd kills what is left of the service when the Host has ended or after 30 s. |
 | A unit without `KillMode=mixed` | No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the line only when it is written again. After `system update`, in a shell as in step 3 and with no Work running: `system unit > ~/.config/systemd/user/system-host.service`, `chmod go-w ~/.config/systemd/user ~/.config/systemd/user/system-host.service`, `systemctl --user daemon-reload`, `systemctl --user restart system-host`. |
@@ -1520,7 +1521,7 @@ no way to force it, until the Host has no unfinished Work; one that waits for a 
 Then it switches and restarts the unit `system-host`, and goes back by itself when the Host does not
 come up on the new release. It keeps the release before, for `--to`. It switches code only and never
 reads or rewrites the store, so it does not make it safe to go back to a release that cannot read what
-a newer one wrote. Interrupting it is safe: running it again finishes it.
+a newer one wrote. Interrupting it while it waits is safe: running it again finishes it.
 The [host package](../../packages/host/README.md#the-install) has each step, the layout of the install
 and the exit statuses; what to do when an update fails is [below](#when-something-fails).
 
@@ -1751,7 +1752,7 @@ uses in this repository and the one plugin to install.
 | `system update` exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, such as one started by `cron` or `sudo -u`, so the update cannot tell whether the unit runs the Host. Nothing was switched. Run it from a login session of the user, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)`. |
 | `system update` exits 1 with "listens and does not answer" | A Host serves the home and left three asks in a row unanswered. Nothing was switched. Run the update again once the Host answers or is stopped. |
 | `system update` exits 3 | Another update of this home is running. |
-| `system update` says that the Host is not the unit, or runs from a checkout | It switched `current` and restarted nothing: whoever started that Host restarts it. |
+| `system update` says that the Host is not the unit, or runs from a checkout | It switched `current` and restarted nothing. A Host that runs from the install is restarted by whoever started it; one from a checkout moves to the install when you stop it, [write the unit](#install-the-host) and restart the unit. |
 | `system`: "No such file or directory" under `current` | No install yet, or `current` was removed. Run the first update from a checkout: `pnpm --silent host update`. |
 
 An older Node only warns outside the install: a Host was seen to boot on
