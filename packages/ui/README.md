@@ -187,8 +187,8 @@ tailnet narrow who can. A SOCKS5 or HTTP proxy that such a `tailscaled` offers
 on this machine lets other users of it act on your tailnet as this machine; do not run one on a
 shared machine.
 
-Where the page can [approve a merge](#approve-a-merge-on-the-page), each process that reaches it
-can do that too.
+Where the page can [approve a merge](#approve-a-merge-on-the-page) or
+[change the Schedules](#change-the-schedules-on-the-page), each process that reaches it can do that too.
 
 On another system than Linux there is no such guard: any process of any user can connect and send
 the header, and the page on a port writes nothing and approves nothing.
@@ -297,16 +297,19 @@ halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
 
 With the setting `schedules: true` of [the row](#the-row-of-the-host), which needs `serve`, or `--schedules` with
 `--socket` and `--allow` by hand, Research shows each
-Schedule's cadence (`every 15 minutes`, `every 5 hours`, `daily at 08:00`, else the `at` as it is
-written; a step of hours counts from the start of each day), and the dialog of a Schedule has:
+Schedule's cadence (`every 15 minutes`, `every 6 hours`, `daily at 08:00`, in the time zone of the
+Host), and the `at` as it is written where such words would not be true, as for `*:0/45`, which runs
+once an hour. The dialog of a Schedule has:
 
 - **Pause** takes its entry out of the [settings](../schedule/README.md#settings-and-questions) and
   keeps it. It stands in the list as "Paused", with "Take up again".
 - **Change** sets `at`, by a picked cadence (every 15 or 30 minutes, every 1, 2, 3, 6 or 12 hours,
   daily at a time) or a typed expression, and for a `research` Schedule `reports`; an empty
-  "Reports" takes the field out. A picked cadence keeps the minutes at which the Schedule runs
-  today where it can. "Show the next times" checks the expression as the Host would read it on this
-  machine and shows the next three; "Save" then writes what was checked.
+  "Reports" takes the field out. A picked cadence keeps the minutes at which the Schedule runs today
+  where it can. "Show the next times" checks the expression as the Host would read it on this
+  machine and shows the next three, in the time zone of the browser; "Save" then writes what was
+  checked, unless `at` or `reports` was changed in the file since the dialog was opened: then
+  nothing is written.
 - **Delete** asks once more, takes the entry out and keeps it. Deleted ones are folded at the end
   of their Project's list, with "Put back".
 
@@ -326,14 +329,17 @@ refused.
 byte stays, comments and order included. The new file replaces the old one in one step with its
 mode, and a link stays a link. Nothing is written, and the page says why without quoting the file,
 when the file does not hold one row `schedule` with a list of `schedules`, when it changed since it
-was read, when the change cannot be made to that entry alone (such as one that another entry
-refers to by an anchor), when `at` never elapses or is not valid, or when the Host would not take
-the `reports` (2 to 100, of a `research` Schedule alone). Nor is it when an entry to be kept does not stand alone,
-such as with an alias of another, when an empty list holds a comment inside its brackets, or when a
-file that would be made is a link to nothing. Taking `reports` out removes its
-line with the comment on it; where it is the first field, the comments behind it stay. An entry that is put back is as it was kept; should
-the Host refuse it, the page shows the Host's reason. Pausing, deleting and putting back need the list written as lines that begin with `- `.
-An edit by another program in the instant between the last look and the replacement is lost.
+was read, when the change cannot be made to that entry alone (such as one that another entry refers
+to by an anchor, or a value with a tag such as `!!js`), when `at` never elapses or is not valid, or
+when the Host would not take the `reports` (2 to 100, of a `research` Schedule alone). Nor is it
+when an entry to be kept does not stand alone, such as with an alias of another, when an empty list
+holds a comment inside its brackets, or when a file that would be made is a link to nothing. Taking
+`reports` out removes its line with the comment on it; where it is the first field, the comments
+behind it stay. An entry that is put back is as it was kept, and stands where it stood, on the same
+side of the comments around it, unless those lines or the entry before it changed meanwhile; should
+the Host refuse it, the page shows the Host's reason. Pausing, deleting and putting back need the
+list written as lines that begin with `- `. An edit by another program in the instant between the
+last look and the replacement is lost.
 
 A paused or deleted entry is kept as it was written, with the time and which of the two it was, in
 `<Host home>/ui/schedules-aside.yml` (mode 0600, JSON, which is YAML). It is written there before

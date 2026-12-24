@@ -38,6 +38,9 @@ interface Aside {
   /** The empty lines that went with it, before and behind. */
   lead: string
   trail: string
+  /** Lines that belong to no entry and stayed: those between the entry before and this one, or for the first between it and the next. */
+  above: string
+  below: string
   indent: number
   block: string
 }
@@ -201,23 +204,24 @@ function blocksOf(text: string, { pair }: Settings): Block[] {
 const indented = (block: string, from: number, to: number) => block.replace(new RegExp(`^ {${from}}`, 'gm'), ' '.repeat(to))
 
 /** The list without entry `n`, and what was taken, as it is kept. */
-function take(text: string, settings: Settings, n: number): { text: string; kept: Pick<Aside, 'after' | 'lead' | 'trail' | 'indent' | 'block'> } {
+function take(text: string, settings: Settings, n: number): { text: string; kept: Pick<Aside, 'after' | 'lead' | 'trail' | 'above' | 'below' | 'indent' | 'block'> } {
   const blocks = blocksOf(text, settings)
   const { start, end, indent } = blocks[n]!
-  const kept = { after: n === 0 ? null : String(settings.entries[n - 1]!.name), lead: '', trail: '', indent, block: text.slice(start, end) }
+  const kept = { after: n === 0 ? null : String(settings.entries[n - 1]!.name), lead: '', trail: '', above: '', below: '', indent, block: text.slice(start, end) }
   if (blocks.length === 1) {
     const colon = (settings.pair as { srcToken?: CST.CollectionItem }).srcToken!.sep!.find(({ type }) => type === 'map-value-ind')!.offset + 1
     // Directly under the key the brackets stand beside it, and else where the entry stood.
     const without = start === lineEnd(text, colon) ? splice(splice(text, start, end, ''), colon, colon, ' []') : splice(text, start, end, `${' '.repeat(indent)}[]${eolOf(text)}`)
     return { text: without, kept }
   }
-  if (n > 0 && isBlank(text.slice(blocks[n - 1]!.end, start))) {
-    kept.lead = text.slice(blocks[n - 1]!.end, start)
-    return { text: splice(text, blocks[n - 1]!.end, end, ''), kept }
-  }
-  if (n === 0 && isBlank(text.slice(end, blocks[1]!.start))) {
-    kept.trail = text.slice(end, blocks[1]!.start)
+  const between = n === 0 ? text.slice(end, blocks[1]!.start) : text.slice(blocks[n - 1]!.end, start)
+  if (!isBlank(between)) kept[n === 0 ? 'below' : 'above'] = between
+  else if (n === 0) {
+    kept.trail = between
     return { text: splice(text, start, blocks[1]!.start, ''), kept }
+  } else {
+    kept.lead = between
+    return { text: splice(text, blocks[n - 1]!.end, end, ''), kept }
   }
   return { text: splice(text, start, end, ''), kept }
 }
@@ -239,10 +243,15 @@ function put(text: string, settings: Settings, kept: Aside): { text: string; n: 
     return { text: splice(without, at, at, kept.block), n: 0 }
   }
   const block = indented(kept.block, kept.indent, blocks[0]!.indent)
-  if (kept.after === null) return { text: splice(text, blocks[0]!.start, blocks[0]!.start, block + kept.trail), n: 0 }
+  // Lines that belong to no entry and still stand there stay on the side of the entry they were on.
+  if (kept.after === null) {
+    const at = blocks[0]!.start - (text.endsWith(kept.below, blocks[0]!.start) ? kept.below.length : 0)
+    return { text: splice(text, at, at, block + kept.trail), n: 0 }
+  }
   const found = settings.entries.findIndex((entry) => entry?.name === kept.after)
   const n = found === -1 ? blocks.length - 1 : found
-  return { text: splice(text, blocks[n]!.end, blocks[n]!.end, kept.lead + block), n: n + 1 }
+  const at = blocks[n]!.end + (found !== -1 && text.startsWith(kept.above, blocks[n]!.end) ? kept.above.length : 0)
+  return { text: splice(text, at, at, kept.lead + block), n: n + 1 }
 }
 
 /** Set `at` or `reports` of the entry `n` where it stands; `reports` null takes it out. */
@@ -268,7 +277,8 @@ function setField(text: string, settings: Settings, n: number, key: 'at' | 'repo
   }
   if (pair) {
     const scalar = pair.value as Scalar
-    if (!isScalar(scalar) || scalar.type === 'BLOCK_FOLDED' || scalar.type === 'BLOCK_LITERAL') throw refused(`${key} of this entry is written in a way that is changed by hand only`)
+    // A tag may give the text another meaning, as `!!js` does for the Host.
+    if (!isScalar(scalar) || scalar.tag || scalar.type === 'BLOCK_FOLDED' || scalar.type === 'BLOCK_LITERAL') throw refused(`${key} of this entry is written in a way that is changed by hand only`)
     const written = typeof value === 'number' ? String(value) : scalar.type === 'QUOTE_SINGLE' ? `'${value.replaceAll("'", "''")}'` : JSON.stringify(value)
     return splice(text, scalar.range![0], scalar.range![1], written)
   }
@@ -294,7 +304,7 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
     const before = read(asideFile, what)
     if (!before) return { before, kept: [] }
     const value = parsed(before.bytes.toString(), what).value as { aside?: Aside[] } | null
-    const texts = ['id', 'name', 'as', 'since', 'lead', 'trail', 'block'] as const
+    const texts = ['id', 'name', 'as', 'since', 'lead', 'trail', 'above', 'below', 'block'] as const
     if (!Array.isArray(value?.aside) || !value.aside.every((one) => texts.every((key) => typeof one?.[key] === 'string') && Number.isInteger(one.indent))) throw refused(`${what} is not as the dashboard wrote it`)
     return { before, kept: value.aside }
   }
@@ -387,12 +397,14 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       return { entries, aside, ...(failed === undefined ? {} : { failed }) }
     },
 
-    /** Change `at`, and `reports` when it is given: a number sets it, and null takes it out. */
-    async change(name: unknown, at: unknown, reports?: unknown): Promise<void> {
+    /** Change `at`, and `reports` when it is given: a number sets it, and null takes it out. `was` is what the operator saw of the two. */
+    async change(name: unknown, at: unknown, reports?: unknown, was?: { at?: unknown; reports?: unknown }): Promise<void> {
       // Before the file is read, so that nothing gives way between its read and its write.
       await check(at)
       const opened = open()
       const n = place(opened.settings, name)
+      const now = fieldsOf(opened.settings.entries[n]!)
+      if (was && (was.at !== now.at || was.reports !== now.reports)) throw refused('this Schedule was changed in the settings since this dialog was opened: open it again')
       const entry: Record<string, unknown> = { ...opened.settings.entries[n]!, at }
       if (reports === null) delete entry.reports
       else if (reports !== undefined) {

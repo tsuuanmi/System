@@ -76,8 +76,20 @@ test('a change of at and reports rewrites those values alone, in every form of a
     .replace('at: daily }', 'at: "hourly" }'))
 })
 
+test('a change is refused when the entry is no longer as the dialog showed it', async (t) => {
+  const { schedules, text } = site(t)
+  await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/30', reports: 4 }), /changed in the settings since/)
+  await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/15' }), /changed in the settings since/)
+  assert.equal(text(), SETTINGS)
+  await schedules.change('often', 'hourly', 4, { at: '*:0/15', reports: 4 })
+  await schedules.change('braces', 'hourly', undefined, { at: 'daily' })
+  assert.equal(text().match(/"hourly"/g)?.length, 2)
+})
+
 test('pausing or deleting an entry and putting it back gives the file it was, byte by byte', (t) => {
-  for (const settings of [SETTINGS, SETTINGS.replaceAll('\n', '\r\n'), SETTINGS.replace(/- id: ui[\s\S]*/, '').slice(0, -1)]) {
+  // Comments that belong to no entry, set off by an empty line or by a tab.
+  const headed = SETTINGS.replace('\n      # Often.\n', '\n      # The frequent ones.\n\n').replace('      - { name: braces', '\t# In one line.\n\n      - { name: braces').replace('schedules:\n', 'schedules:\n      # Ours.\n\n')
+  for (const settings of [SETTINGS, SETTINGS.replaceAll('\n', '\r\n'), SETTINGS.replace(/- id: ui[\s\S]*/, '').slice(0, -1), headed]) {
     for (const name of ['daily-look', 'often', 'braces']) {
       const { schedules, text, aside } = site(t, settings)
       schedules.setAside(name, 'paused')
@@ -212,7 +224,7 @@ test('an at that is not valid or never elapses is refused before a write; a chec
 test('nothing is written that could not be read again', (t) => {
   const { schedules, aside, text } = site(t)
   mkdirSync(join(aside, '..'))
-  const one = { id: 'i', name: 'big', as: 'deleted', since: '2026-01-15T08:00:00.000Z', after: null, lead: '', trail: '', indent: 0, block: `- { name: big, at: ${'x'.repeat(1024 * 1024 - 300)} }\n` }
+  const one = { id: 'i', name: 'big', as: 'deleted', since: '2026-01-15T08:00:00.000Z', after: null, lead: '', trail: '', above: '', below: '', indent: 0, block: `- { name: big, at: ${'x'.repeat(1024 * 1024 - 300)} }\n` }
   writeFileSync(aside, JSON.stringify({ aside: [one] }))
   assert.throws(() => schedules.setAside('often', 'deleted'), /would be over 1 MiB/)
   assert.equal(text(), SETTINGS)
@@ -226,6 +238,8 @@ test('a file that is no file or no UTF-8, and a file aside that the dashboard di
   writeFileSync(aside, '{"aside":[{"id":1}]}')
   assert.match(schedules.view().failed!, /not as the dashboard wrote it/)
   assert.equal(text(), without)
+  writeFileSync(aside, ' '.repeat(1024 * 1024 + 1))
+  assert.match(schedules.view().failed!, /over 1 MiB/)
 
   writeFileSync(file, Buffer.concat([Buffer.from(without), Buffer.from([0x23, 0xff, 0x0a])]))
   assert.throws(() => schedules.setAside('braces', 'paused'), /not UTF-8/)
@@ -244,6 +258,24 @@ test('an entry whose lines do not stand alone, such as with an alias of another,
   assert.throws(() => schedules.setAside('b', 'paused'), /by hand/)
   assert.equal(text(), before)
   assert.equal(existsSync(aside), false)
+})
+
+test('an at in a form whose change would lose something or mean another thing is changed by hand', async (t) => {
+  for (const at of ['|-\n          daily\n\n', '!!js "daily"\n']) {
+    const settings = LIST + ENTRY('a').replace('daily\n', at)
+    const { schedules, text } = site(t, settings)
+    await assert.rejects(schedules.change('a', 'hourly'), /by hand/)
+    assert.equal(text(), settings)
+  }
+})
+
+test('an entry goes back as far in as the list is by then', (t) => {
+  const { schedules, file, text } = site(t, LIST + ENTRY('a') + ENTRY('b'))
+  schedules.setAside('a', 'paused')
+  const shallow = (entry: string) => entry.replace(/^ {2}/gm, '')
+  writeFileSync(file, LIST + shallow(ENTRY('b')))
+  schedules.restore(idOf(schedules, 'a'))
+  assert.equal(text(), LIST + shallow(ENTRY('a') + ENTRY('b')))
 })
 
 test('a comment of a list in brackets, and one beside or between the fields that are left, is not lost', async (t) => {
@@ -351,7 +383,10 @@ test('the server writes only with the setting, the login, the origin and the tok
   await ask(port, '/view.json?refresh', READER)
   assert.equal(reads, before)
 
-  const both = await Promise.all([press({ do: 'change', name: 'often', at: 'hourly' }), press({ do: 'delete', name: 'braces' }), press({ do: 'change', name: 'daily-look', at: 'weekly' })])
+  // A press that does not say what it was shown changes nothing.
+  assert.equal((await press({ do: 'change', name: 'often', at: 'hourly' })).status, 422)
+  assert.equal(text(), SETTINGS)
+  const both = await Promise.all([press({ do: 'change', name: 'often', at: 'hourly', was: { at: '*:0/15', reports: 4 } }), press({ do: 'delete', name: 'braces' }), press({ do: 'change', name: 'daily-look', at: 'weekly', was: { at: '*-*-* 08:00:00' } })])
   assert.deepEqual(both.map((one) => one.status), [200, 200, 200])
   assert.match(text(), /at: '\*-\*-\* 08:00:00'|at: 'weekly'/)
   assert.match(text(), /at: "hourly"/)

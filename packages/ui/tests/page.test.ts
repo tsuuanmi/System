@@ -2014,7 +2014,7 @@ const scheduled = (more: object = {}) => ({
     token: 't1',
     entries: [
       { name: 'often', project: 'shop', workflow: 'research', at: '*:5/15', reports: 4 },
-      { name: 'five', project: 'shop', workflow: 'sort', at: '*-*-* 0/5:00:00' },
+      { name: 'five', project: 'shop', workflow: 'sort', at: '*-*-* 2/6:00:00' },
       { name: 'morning', project: 'library', workflow: 'research', at: '*-*-* 08:00:00' },
       { name: 'odd', project: 'library', workflow: 'research', at: 'Mon *-*-* <b>:00' },
     ],
@@ -2030,7 +2030,7 @@ test('Research shows the cadence of each Schedule, the paused ones as such and t
   const at = await page(scheduled())
   const html = at('#research')
   const shown = text(html)
-  for (const said of ['resting Paused since 09:00. every hour', 'often every 15 minutes', 'five every 5 hours', 'morning daily at 08:00', 'odd Mon *-*-* <b>:00', 'resting Paused', 'Take up again']) assert.ok(shown.includes(said), `${said}: ${shown}`)
+  for (const said of ['resting Paused since 09:00. every hour', 'often every 15 minutes', 'five every 6 hours', 'morning daily at 08:00', 'odd Mon *-*-* <b>:00', 'resting Paused', 'Take up again']) assert.ok(shown.includes(said), `${said}: ${shown}`)
   assert.ok(!html.includes('<b>:'), html)
   // The one the Host still reports after it was deleted stands among the deleted alone.
   assert.equal(html.match(/data-sch="gone"/), null)
@@ -2038,6 +2038,21 @@ test('Research shows the cadence of each Schedule, the paused ones as such and t
   // A Project of the settings, also of one the Host has not read yet.
   assert.match(shown, /library .*morning daily at 08:00.*Not read by the Host yet/)
   assert.match(text(at('#project-shop')), /often every 15 minutes/)
+  // An expression of the file is text in the dialog and in its field, and so is the name of an entry kept aside.
+  assert.match(text(at.press({ sch: 'odd' })), /Mon \*-\*-\* <b>:00/)
+  at.press({ sedit: '1' })
+  assert.doesNotMatch(at.dialog().innerHTML + at.byId('sact').innerHTML, /<b>:/)
+  const aside = ['paused', 'deleted'].map((as) => ({ id: as, name: `<img ${as}>`, project: 'shop', at: 'daily', as, since: AT }))
+  assert.doesNotMatch((await page(scheduled({ aside })))('#research'), /<img/)
+})
+
+test('a cadence is said in words only where the expression runs in even steps, and else as it is written', async () => {
+  const entries = Object.entries({
+    '*:0/20': 'every 20 minutes', '*:0/45': '*:0/45', '*:0/40': '*:0/40', '*:20/15': '*:20/15',
+    '1/6:30': 'every 6 hours', '*-*-* 0/13:00:00': '*-*-* 0/13:00:00', '0/5:00': '0/5:00', '5/3:00': '5/3:00', '25:00': '25:00',
+  }).map(([at, said], n) => ({ name: `s${n}`, project: 'shop', workflow: 'sort', at, said }))
+  const shown = text((await page(scheduled({ entries, aside: [] })))('#project-shop'))
+  for (const { name, said } of entries) assert.ok(shown.includes(`${name} ${said}. `), `${said}: ${shown}`)
 })
 
 test('without the token there is no button, and why the settings were not read or were refused is said', async () => {
@@ -2107,9 +2122,28 @@ test('the dialog changes to a picked cadence at the minutes of today, after the 
   set({ cad: 'h12' })
   at.press({ ssave: '1' })
   await at.settle()
-  assert.deepEqual(sent.at(-1), { token: 't1', do: 'change', name: 'often', at: '*:5/15', reports: null })
+  assert.deepEqual(sent.at(-1), { token: 't1', do: 'change', name: 'often', at: '*:5/15', reports: null, was: { at: '*:5/15', reports: 4 } })
   assert.equal(at.dialog().open, false)
   assert.match(text(at('#research')), /Saved\. The Host takes it over within seconds\./)
+
+  // A step of hours that begins later than midnight goes on from the same hour, as far as the new step can hold it.
+  at.press({ sch: 'five' })
+  at.press({ sedit: '1' })
+  for (const [cad, expected] of [['h3', '*-*-* 2/3:00:00'], ['h12', '*-*-* 2/12:00:00'], ['h2', '*-*-* 0/2:00:00']] as const) {
+    set({ cad })
+    at.press({ scheck: '1' })
+    await at.settle()
+    assert.equal(sent.at(-1).at, expected)
+  }
+  // What the browser cannot read as a number is not an empty field.
+  at.press({ sch: 'often' })
+  at.press({ sedit: '1' })
+  const before = sent.length
+  Object.assign(at.byId('reports'), { value: '', validity: { badInput: true } })
+  at.press({ scheck: '1' })
+  await at.settle()
+  assert.equal(sent.length, before)
+  assert.match(text(at.byId('next').innerHTML), /Reports is not a number/)
 })
 
 test('the dialog pauses at once and deletes after a second press; a row takes up and puts back; System is read again', async () => {
@@ -2147,6 +2181,16 @@ test('the dialog pauses at once and deletes after a second press; a row takes up
   await at.settle()
   assert.match(text(at.byId('swhy').textContent), /Not done: the name has an entry again\./)
   assert.equal(at.dialog().open, true)
+
+  // A check that the server refuses after it was started again: the page reads the new token by itself.
+  Object.assign(view.settings, { token: 't2' })
+  answer = { status: 403, body: { refused: 'this page was started again' } }
+  at.press({ sedit: '1' })
+  for (const [id, value] of Object.entries({ cad: 'm30', time: '', reports: '4' })) at.byId(id).value = value
+  at.press({ scheck: '1' })
+  await at.settle()
+  at.press({ scheck: '1' })
+  assert.equal(sent.at(-1)!.token, 't2')
 })
 
 test('the line of a saved press goes once a later read shows what the Host took over or why it refused', async () => {

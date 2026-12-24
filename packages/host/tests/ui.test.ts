@@ -289,7 +289,7 @@ test('a Schedule paused, changed and taken up again on the page is so in the run
     assert.equal(answer.status, 200, await answer.text())
   }
 
-  await press({ do: 'change', name: 'rare', at: '2098-01-01 00:00:00' })
+  await press({ do: 'change', name: 'rare', at: '2098-01-01 00:00:00', was: { at: "2099-01-01 00:00:00" } })
   await until('the changed at is used', async () => (await of('rare'))?.nextAt?.startsWith('209') && (await of('rare'))!.nextAt! < '2098-06')
 
   await press({ do: 'pause', name: 'often' })
