@@ -39,7 +39,7 @@ const move = (...events: Later[]) => nextMove(fold(work(...events)))
 test('each point of a development Work has exactly one next move', () => {
   // The step carries what its Workflow says of it, for the Worker.
   const instructions = workflows.development!.steps[0]!.kind === 'worker' ? workflows.development!.steps[0]!.instructions : undefined
-  assert.match(instructions ?? '', /^Write the test first/)
+  assert.match(instructions ?? '', /^Write the test first/m)
   const implement = { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], instructions }
   assert.deepEqual(move(), { ...implement, attempt: 'w.implement.1', tried: [] })
   // A Worker that was out of quota leaves the step open, for another one or for itself once more; any other failure ends the Work.

@@ -39,6 +39,10 @@ edit a generated block by hand: `python3 scripts/docs.py sync` writes it.
 A new skill is a directory `.agents/skills/<name>/` with a `SKILL.md`, a link of
 the same name in `.claude/skills/` and a row in
 [which skill when](../../README.md#which-skill-when).
+A new or changed skill is tried before it is merged: recorded Tasks whose later findings
+are known ([the replay set](../../replay/README.md) holds such Tasks) are replayed on a
+commit that holds the skill, among them Tasks nobody looked at while writing it. Read each
+log for whether the skill was opened. A skill or change that makes no result better is not added.
 
 ## 3. Check
 
