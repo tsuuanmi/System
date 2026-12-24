@@ -615,6 +615,7 @@ export const operations = {
               standby: z.array(z.string()).optional().describe('Capabilities it offers only as a stand-by, when no regular Worker is left.'),
               state: workerState,
               quota: quota.optional(),
+              quotaCeilingPercent: z.number().optional().describe('The ceiling in force, in percent used: its own, else that of the `work` row. Absent for a Worker with no reading that cannot be asked for one.'),
               until: z.string().optional(),
             })
             .strict(),
