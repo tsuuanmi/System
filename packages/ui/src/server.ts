@@ -1,9 +1,11 @@
 /**
  * The server of the dashboard: the page and the view it shows. It has no route of its own that changes System, and keeps
- * the last good view in memory. It writes the label of an Account in the operator's names file, which it takes only with
- * that file, a login to allow, and a Unix socket or, on Linux, a port: with a login to allow, a port there answers only
- * connections of the page's own user. And it starts the operator's command that reads and merges a pull request, only
- * with `--approve`, a login to allow and a Unix socket. The command starts no socket without a login to allow.
+ * the last good view in memory. It writes in two cases, and takes both only with a login to allow and a Unix socket or, on
+ * Linux, a port: with a login to allow, a port there answers only connections of the page's own user. It writes the label
+ * of an Account in the operator's names file, when it has that file; and it starts the command that reads and merges a
+ * pull request, when it was given one. `bin/ui.ts` gives it one on a port only for the row, which does so with `serve`
+ * alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
+ * to allow.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -169,8 +171,7 @@ export function createUi(options: Options): Server {
     if (!allowed(request, options.allow, typeof server.address() !== 'string')) return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = (request.url ?? '').split('?')
     const writes = mayWrite() ? options.names : undefined
-    // A socket has a path for address.
-    const approve = options.allow !== undefined && typeof server.address() === 'string' ? options.approve : undefined
+    const approve = mayWrite() ? options.approve : undefined
     const json = ([status, body]: [number, object]) => send(status, 'application/json', JSON.stringify(body))
     if (writes !== undefined && request.method === 'POST' && path === '/label') return json(await save(request, writes))
     if (approve && request.method === 'POST' && path === '/approve') return json(await press(request, approve))

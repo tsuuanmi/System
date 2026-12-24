@@ -24,12 +24,15 @@ release beside the Host, so a new release brings its new page. The
 | `serve` | Has the row give the page its address, with [`tailscale serve`](#the-address-of-the-row). |
 | `serve.https` | The port of the address, such as 8443. |
 | `serve.command` | `tailscale` and its options, as a list; default `[tailscale]`. |
+| `approve` | Turns on the page's [button that merges](#approve-a-merge-on-the-page), on Linux. It needs `allow` and `serve`, [with which the address goes when the page goes](#what-can-still-reach-it). |
+| `approve.repository` | `owner/name`: where the buttons stand. |
+| `approve.checkout` | The full path of the checkout that [`bin/approve.ts`](#merge-what-the-operator-approved) acts in; its `origin` is to name the same repository. |
 
-Without `port`, `allow` and `serve` the row starts nothing. Else it needs `allow`, and `port` or
-`serve`. A config that does not fit, or has a setting the row does not know, is wrong: the reason
-is given without the values, a Host does not boot with it, and a running Host that reads it from
-`cordis.patch.yml` keeps the page it has and says the reason in `host.status`. A change that fits
-is applied by the running Host.
+Without `port`, `allow`, `serve` and `approve` the row starts nothing. Else it needs `allow`, and
+`port` or `serve`; with `approve` it needs `serve`. A config that does not fit, or has a setting the
+row does not know, is wrong: the reason is given without the values, a Host does not boot with it,
+and a running Host that reads it from `cordis.patch.yml` keeps the page it has and says the reason in
+`host.status`. A change that fits is applied by the running Host.
 
 The page starts when the Host serves. `host check`, also the one an update makes of a new release,
 checks the config and starts nothing. The page is a process of its own, run by the Host's Node, so
@@ -37,7 +40,13 @@ it never holds the Host's thread, and in a process group of its own, so that Ctr
 reaches the Host alone, which then ends the page. It reads the Host through its socket like every
 client. Its environment is `SYSTEM_HOME` and the login, in `SYSTEM_UI_ALLOW`, beside what Node
 adds for the channel between them, and nothing of the Host's own environment: the login is not in
-its arguments, which other users of the machine can list. A names file that is not there is made
+its arguments, which other users of the machine can list. With `approve` it also has the Host's
+`HOME` and `PATH`, and the command to run in `SYSTEM_UI_APPROVE`: the Host's Node, `bin/approve.ts`
+of the same release and the checkout, started without a shell or SSH. No file holds that command,
+and another user of the machine cannot change it. The command gets `HOME`, `PATH` and `SYSTEM_HOME`
+and no other variable, so `gh` has to find its sign-in under `HOME`: a `GH_TOKEN`, `GH_CONFIG_DIR`
+or `XDG_CONFIG_HOME` of the Host does not reach it. A `PATH` of the Host without `gh` makes each
+read fail, and the dialog says that `gh pr view` could not start. A names file that is not there is made
 as `{}` with mode 0600, and a directory that is not there with mode 0700; what is there is left as
 it is.
 
@@ -49,6 +58,18 @@ same, and a reason that changed, such as one with a time or an ID in it, at most
 first line is not its address is killed and counts as one that did not start. When the row is
 disposed or the Host stops, the page gets SIGTERM, then SIGKILL after 2 seconds, and the Host waits
 for its end. A page whose Host was killed ends by itself.
+
+A read or a merge that runs then is ended too: **a change of the row, a restart of the Host and an
+update cut a merge off.** The page ends the command, and the row ends the process group of one that
+the page left, as after a page that did not answer: SIGTERM, then SIGKILL after 1 second, and waits
+up to 1 second more for it to be gone, so a page that does not answer and such a command take about
+4 seconds to end. The same happens when the page ends by itself or is killed. When the
+Host and the page are both killed, a command can be left, which then runs to its own end. An
+open dialog says that the dashboard could not be asked while no page answers, and keeps asking; once a page answers
+again it says that the outcome of the merge is not known, or, from a page without `approve`, that it
+cannot approve now, and that the outcome is not known. Look at the pull request on GitHub before you
+do anything else: it can be merged, also without the comment that records the approval, still merge
+after a moment, or be open, then perhaps no longer a draft. "Review" reads it again.
 
 ### The address of the row
 
@@ -160,8 +181,11 @@ tailnet narrow who can. A SOCKS5 or HTTP proxy that such a `tailscaled` offers
 on this machine lets other users of it act on your tailnet as this machine; do not run one on a
 shared machine.
 
+Where the page can [approve a merge](#approve-a-merge-on-the-page), each process that reaches it
+can do that too.
+
 On another system than Linux there is no such guard: any process of any user can connect and send
-the header, and the page on a port writes nothing.
+the header, and the page on a port writes nothing and approves nothing.
 
 ### Over a socket
 
@@ -265,14 +289,39 @@ halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
 
 ## Approve a merge on the page
 
-With `--socket`, `--allow` and `--approve` together, "Review" stands on each open pull
+With `--socket`, `--allow` and `--approve` together, or on Linux with the setting `approve` of
+[the row](#the-row-of-the-host), which needs `serve`, "Review" stands on each open pull
 request of one repository: in the list on Health, and on an asked item of Home that names
 one, by its address, as `owner/name#41`, or as `#41` under the rule of
-[a task's reason](#what-it-shows). Without `--approve` the page has no such button and
-every such request is refused. `--approve` without `--socket` and `--allow`, or with a
-file that is not right, stops the start with the reason.
+[a task's reason](#what-it-shows). Otherwise the page has no such button and
+every such request is refused. `--approve` without `--socket` and `--allow`, or with a file that
+is not right, stops the start with the reason: a proxy to a port can stay when the page has ended,
+and [then serves whoever listens there](#on-a-phone). The row's page on another system than Linux
+does not run with `approve`, and the Host's log says why.
 
-The file is the operator's, is read once at the start, and holds nothing but these two:
+A repository named for the buttons says where they stand; which repository is merged in is decided
+by the checkout that `approve.ts` is set up with, so name the same one. A read whose answer gives
+an address other than `https://github.com/<repository>/pull/<number>`, the cases of the name
+aside, is a read that failed, and its head cannot be merged.
+
+### Set it up beside the Host
+
+On the Host's machine, where `gh` on the Host's `PATH` is signed in to an account that may merge and
+comment, add `approve` to the row's config, as the
+[setup guide](../../docs/operations/setup.md#open-the-dashboard) shows:
+
+```yaml
+    approve:
+      repository: owner/name
+      checkout: /home/me/name
+```
+
+It needs no file of its own and no SSH key.
+
+### Set it up with a bound SSH key
+
+For a page run by hand on another device, `--approve <file>` names the command. The file is the
+operator's, is read once at the start, and holds nothing but these two:
 
 ```json
 {"repository": "owner/name", "command": ["ssh", "-T", "-o", "BatchMode=yes", "system-approve"]}
@@ -281,12 +330,6 @@ The file is the operator's, is read once at the start, and holds nothing but the
 `command` is a program and its arguments, started without a shell. It gets one line of JSON
 on its input and answers one on its output, as
 [`bin/approve.ts`](#merge-what-the-operator-approved) does, which it is to reach.
-`repository` says where the buttons stand; which repository is merged in is decided by the
-checkout that `approve.ts` is set up with, so name the same one. A read whose answer gives
-an address other than `https://github.com/<repository>/pull/<number>`, the cases of the name
-aside, is a read that failed, and its head cannot be merged.
-
-### Set it up with a bound SSH key
 
 1. On the dashboard's machine, make a key for this alone, not the one that reads the Host:
    `ssh-keygen -t ed25519 -N '' -f ~/.ssh/system-approve`.
@@ -303,7 +346,8 @@ aside, is a read that failed, and its head cannot be merged.
      IdentitiesOnly yes
    ```
 
-4. Write the file above, with mode 0600, and start the page with `--approve <file>`.
+4. Write the file above, with mode 0600, and start the page
+   [over a socket](#over-a-socket) with `--approve <file>` beside `--socket` and `--allow`.
 
 On the Host's machine itself the command can name `node`, `approve.ts` and the checkout
 with no SSH.
@@ -338,23 +382,49 @@ says that it is merged, gives the reason and says to look at it on GitHub, where
 that records the approval may be missing. Only a refusal of the server says that a press
 started nothing: after any other failure of one, the dialog says that this is not known and
 asks for the state, with no button until it has it. A refusal in plain text, with status
-403, 404 or 405, as of a server that was started again without `--approve`, ends the asking:
+403, 404 or 405, as of a server that was started again without the button, ends the asking:
 the dialog says that the dashboard cannot approve now, and, where it was watching a merge or
 had an unanswered press of one, that the outcome is not known. An end of a merge is kept
 until the server stops or the pull request is read again. Opening the dialog on an end that
 is over 30 minutes old starts a new read. After a server that was started again with
-`--approve`, the state is gone: a dialog
+the button, the state is gone: a dialog
 that was watching a merge says that the outcome is not known. After a merge ends, the page
 reads System again when the dialog shows it.
 
 ### What can still reach it
 
 A press needs what a [save of a label](#save-a-label-on-the-page) needs: the allowed login
-over the socket, the page's own `Origin` and the token of this start. Past the page:
+over the socket or the guarded port, the page's own `Origin` and the token of this start.
 
-- Every process of the dashboard's user and of root can read the key and run the command,
-  which merges with no login, no token and no 30 minutes; it can also send any header to
-  the socket, or change the file of `--approve` before the next start.
+Another user of the machine who listens on a port after the page can serve a page of the same
+origin, whose script, or service worker, lives on when the real page is back, takes its token and
+merges. So the row approves only with [`serve`](#the-address-of-the-row), and a page run by hand
+only over a socket. With `serve` this is left:
+
+- the moment between the end of the page and the end of the `tailscale serve` that serves it, and the
+  two cases in which [that one stays](#the-address-of-the-row): a kill of its guard and the Host
+  together, and a program that leaves the group;
+- a proxy of your own, such as one made with `--bg`, that still serves the same address, wherever it
+  points, or that points at the page's port from any other address. Behind one that points at the
+  page's port the page runs with the button; where one points elsewhere, another user can listen. The
+  log says only of one at the same address that the address is not served. Turn each of them off;
+- a script that somebody left in a browser earlier, while the same address (its name and port) was
+  served by such a proxy. Turning the proxy off does not take it away: give `serve.https` a port that
+  no proxy of yours ever served. Or, in each browser that opened it, first close every tab and
+  installed app of that address, whose script would run on, and then clear its data
+  and cached files.
+
+Past the page:
+
+- Every process of the dashboard's user and of root can send any header to the socket or the
+  port, take the token from `/view.json`, and so read and approve. With a port, as the row has,
+  those include the Workers of the Host while their sandbox is off, and its Checks, also a
+  sandboxed one without [`network: false`](../verification/README.md#checks-config): code under
+  review can then approve a merge, its own among them, that the gate answers `merge` or `ask`.
+- What [the guard of a port](#the-guard-of-a-port) says of `tailscaled` run as your user holds
+  here: in userspace networking a device of your tailnet can approve with a login of its choosing.
+- With `--approve`, every such process can read the key and run the command, which merges with no
+  login, no token and no 30 minutes, or change the file before the next start.
 - Whoever holds a device signed in to the allowed Tailscale login, or controls that account
   or the tailnet's administration.
 - On the Host's machine, whoever can run `approve.ts` or `gh` as that user.
@@ -649,7 +719,8 @@ answer "Tool research_list not found" of a server without that tool.
   changed there. A merge it starts is made on GitHub, by
   [`approve.ts`](#merge-what-the-operator-approved).
 - What the server knows of reads and merges is lost when it stops. A server that is killed
-  with SIGKILL ends no command.
+  with SIGKILL ends no command, but for the [page of the row](#the-row-of-the-host), whose row
+  ends it.
 
 ## Tests
 
@@ -658,19 +729,19 @@ answer "Tool research_list not found" of a server without that tool.
 refused. `tests/page.test.ts` runs the script of the page against a stand-in DOM.
 `tests/socket.test.ts` runs the command on a socket: where it starts, what a write needs
 and what it leaves in the names file, over a port of Linux too. `tests/peer.test.ts` holds the guard
-of a port, `tests/row.test.ts` the row's page and the command of `serve`, with a stand-in for
-`tailscale`, and
+of a port, `tests/row.test.ts` the row's page, the command of `serve`, with a stand-in for
+`tailscale`, and that of `approve`, with the stand-in of the approval, and
 [`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a real Host with the row. `tests/server.test.ts` runs the command and the server against a stand-in
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
 `tests/approve-button.test.ts` holds what the server starts for an approval, with a
-stand-in for the command of `--approve`. No test uses a browser.
+stand-in for the command, over a socket and a port. No test uses a browser.
 
 ## Merge what the operator approved
 
 `bin/approve.ts` reads the evidence of one pull request into `dev` again and merges only
 the head it is given. The page's [button](#approve-a-merge-on-the-page) reaches it through
-the command of `--approve`.
+the command of `--approve`, or as the row runs it.
 
 It runs on the Host's machine, from a checkout or an install, and needs what the
 [gate](../gate/README.md#run-it) needs: a serving Host in `SYSTEM_HOME` (default
