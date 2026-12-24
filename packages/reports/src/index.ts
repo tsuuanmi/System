@@ -34,6 +34,8 @@ type Entry = z.infer<typeof entrySchema>
 type Task = Record<string, unknown>
 interface Question { topic: string; question: string; title: string; file: string }
 interface Asked { id: string; project: string; at: string; task: Task; result?: string }
+/** What the Host holds of the Projects. Of those in `unsure` a Work's Task could not be read, so what was asked is not known. */
+interface Past { works: Asked[]; unsure: Set<string> }
 /** The newest result of a Question on one day. */
 interface Answer extends Question { day: string; at: string; work: string; result: string }
 
@@ -71,25 +73,42 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   }
 
   /** The research Works of these Projects, with the Task each was asked. */
-  const asked = async (projects: Set<string>): Promise<Asked[]> => {
+  const asked = async (projects: Set<string>): Promise<Past> => {
     const found: Asked[] = []
+    const unsure = new Set<string>()
     for (const { id, workflow, project } of await everyWork(params => call('work.list', params))) {
       if (workflow === undefined) throw new Error(`the Host does not say the Workflow of ${id}, so what was asked is not known`)
       if (workflow !== 'research' || project === undefined || !projects.has(project)) continue
       try {
         const work = await call('work.show', { work: id })
         if (work.replay !== undefined) continue
-        found.push({ id, project, at: work.admittedAt, task: JSON.parse(await artifact(work.task)) as Task, ...(work.status === 'succeeded' && work.result !== undefined ? { result: work.result } : {}) })
+        found.push({ id, project, at: work.admittedAt, task: z.record(z.string(), z.unknown()).parse(JSON.parse(await artifact(work.task))), ...(work.status === 'succeeded' && work.result !== undefined ? { result: work.result } : {}) })
       } catch (error) {
         if (error instanceof ApiError && (error.code === 'not_connected' || error.code === 'not_answering')) throw error
-        fail(`Work ${id}`, error)
+        unsure.add(project)
+        fail(`Work ${id}`, `${message(error)}; what it was asked is not known, so nothing is asked for ${project} in this run`)
       }
     }
-    return found
+    return { works: found, unsure }
   }
 
-  /** The Questions of a Schedule's directory. One that no Work ever asked is submitted now. */
-  const questions = async (entry: Entry, works: Asked[]): Promise<Question[]> => {
+  /** The Question that has each title of a Project. */
+  const titles = new Map<string, { schedule: string; file: string }>()
+  /** The directory of Questions that each place for an answer belongs to: a page or a directory of reports, and the Question's part there. */
+  const holders = new Map<string, string>()
+
+  /** The other directory of Questions whose answer goes where this one would. The first one asked about holds the place. */
+  const holderOf = (entry: Entry, own: string, { topic, question }: Pick<Question, 'topic' | 'question'>): string | undefined => {
+    // GitHub takes the name of a repository in either case.
+    const places = [entry.page, entry.reports].map(name => `${entry.repository.toLowerCase()}/${entry.directory}/${topic}/${name} ${question}`)
+    const other = places.map(one => holders.get(one)).find(holder => holder !== undefined && holder !== own)
+    if (other === undefined) for (const one of places) holders.set(one, own)
+    return other
+  }
+
+  /** The Questions of a Schedule's directory. One that no Work ever asked is submitted now, unless that is not known. */
+  const questions = async (entry: Entry, { works, unsure }: Past): Promise<Question[]> => {
+    const own = `${entry.project}/${entry.schedule}`
     const directory = join(home, 'projects', entry.project, 'schedules', entry.schedule)
     const found: Question[] = []
     const files: (QuestionEntry & ReturnType<typeof namesOf>)[] = []
@@ -98,12 +117,18 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     for (const one of files.sort((a, b) => Number(b.paired) - Number(a.paired))) {
       const { file, topic, question, paired } = one
       try {
+        // Before its text is looked at: a file that is broken for a while does not lose its place.
+        const holder = holderOf(entry, own, one)
         if (one.refusal !== undefined) throw new Error(one.refusal)
         const { text, task } = one
         const title = task.title as string
-        const same = found.find(one => one.title === title)
-        if (same) throw new Error(`has the title of ${same.file}, so a result could belong to either`)
+        const same = titles.get(`${entry.project} ${title}`) ?? { schedule: entry.schedule, file }
+        titles.set(`${entry.project} ${title}`, same)
+        // Another entry may name this directory again: that is the same Question.
+        if (same.schedule !== entry.schedule || same.file !== file) throw new Error(`has the title of ${same.schedule === entry.schedule ? '' : `${entry.project}/${same.schedule} `}${same.file}, so a result could belong to either`)
+        if (holder !== undefined) throw new Error(`its answers would overwrite those of ${holder} ${file} in ${entry.repository}, ${entry.directory}/${topic}`)
         found.push({ topic, question, title, file })
+        if (unsure.has(entry.project)) continue
         // A Schedule writes its Round into the Task, which leaves the Question the same.
         const present = JSON.parse(JSON.stringify(task)) as Task
         if (works.some(work => work.project === entry.project && isDeepStrictEqual('round' in present ? work.task : { ...work.task, round: undefined }, 'round' in present ? present : { ...present, round: undefined }))) continue
@@ -112,7 +137,7 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
         const receipt = await call('work.submit', { workflow: 'research', project: entry.project, task, key })
         stdout(`asked ${file}: Work ${receipt.work}`)
       } catch (error) {
-        fail(`${entry.project}/${entry.schedule} ${file}`, error)
+        fail(`${own} ${file}`, error)
       }
     }
     return found
@@ -161,6 +186,8 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     if (open) branch = open.head.ref
     const tip = await repository.tip(branch)
     let from: string
+    /** The answers that a pull request is opened for. */
+    let fresh: Answer[] = []
     if (open) {
       if (!tip) throw new Error(`${open.html_url} is open and its branch ${branch} is gone`)
       from = tip
@@ -170,7 +197,7 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
       // What any closed pull request held is not new, merged or not, nor when a person spoilt its markers: that page is never written again.
       // Their pages are asked first and the base only for the rest, so that a quiet run reads no day's report.
       const closedAt = (commit: string) => async (path: string) => named(await file(commit, path))
-      let fresh = answers
+      fresh = answers
       for (const { head } of own) {
         if (!fresh.length) break
         const listed = await closedAt(head.sha)(pagePath)
@@ -183,13 +210,25 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
       from = tip ?? base
     }
 
-    const due = await lacking(answers, worksAt(from))
+    const texts = new Map<string, Promise<string | undefined>>()
+    /** The result of an answer. One that cannot be read is named, and left out of this run. */
+    const textOf = ({ work, file, result }: Answer): Promise<string | undefined> => {
+      if (!texts.has(work)) texts.set(work, artifact(result).catch(error => void fail(`${entry.repository}, Topic ${topic}, Question ${file}, Work ${work}: its result cannot be read and is left out`, error)))
+      return texts.get(work)!
+    }
+    const put = async (parts: Held['parts'], answer: Answer): Promise<boolean> => {
+      const text = await textOf(answer)
+      if (text !== undefined) parts.set(answer.question, partOf(answer.question, answer.work, answer.title, answer.day, text))
+      return text !== undefined
+    }
+
+    const lacks = await lacking(answers, worksAt(from))
+    const left = new Set<Answer>()
+    for (const answer of lacks) if (await textOf(answer) === undefined) left.add(answer)
+    const due = lacks.filter(answer => !left.has(answer))
+    // The branch would hold nothing that a pull request is for.
+    if (!open && fresh.every(answer => left.has(answer))) return
     if (due.length) {
-      const texts = new Map<string, Promise<string>>()
-      const put = async (parts: Held['parts'], { question, work, title, day, result }: Answer) => {
-        if (!texts.has(result)) texts.set(result, artifact(result))
-        parts.set(question, partOf(question, work, title, day, await texts.get(result)!))
-      }
       const writes = new Map<string, string>()
       for (const day of new Set(due.map(answer => answer.day))) {
         const present = await file(from, dayPath(day))
@@ -199,9 +238,16 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
       }
       const present = await file(from, pagePath)
       const { parts, works } = await held(from, pagePath)
-      // The answers are in order of time, so the last one of a Question is its newest.
-      for (const answer of new Map(answers.map(answer => [answer.question, answer])).values()) if (parts.get(answer.question)?.work !== answer.work) await put(parts, answer)
-      for (const answer of answers) works.add(answer.work)
+      const settled = new Set<string>()
+      // The answers are in order of time, so the last one of a Question that can be read is its newest.
+      for (const answer of answers.toReversed()) {
+        if (settled.has(answer.question)) continue
+        const shown = parts.get(answer.question)?.work
+        // With a later result left out, the page can show one that is newer than this answer.
+        const newer = past.works.some(one => one.id === shown && one.task.title === answer.title && Date.parse(one.at) > Date.parse(answer.at))
+        if (shown === answer.work || newer || await put(parts, answer)) settled.add(answer.question)
+      }
+      for (const answer of answers) if (!left.has(answer)) works.add(answer.work)
       writes.set(pagePath, place(present, topic, parts, works))
       const commit = await repository.commit(from, writes, `Research results: ${topic}`)
       if (open && !await repository.isOpen(open)) throw new Error(`${open.html_url} was closed during the run, and the next run opens another`)
@@ -216,7 +262,7 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   }
 
   const entries: Entry[] = []
-  let works: Asked[]
+  let past: Past
   try {
     const path = join(home, 'reports.yml')
     const settings: unknown = parse(readFileSync(path, 'utf8'))
@@ -226,7 +272,7 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
       if (entry.success) entries.push(entry.data)
       else fail(`reports.yml, entry ${index + 1}`, entry.error)
     }
-    works = await asked(new Set(entries.map(entry => entry.project)))
+    past = await asked(new Set(entries.map(entry => entry.project)))
   } catch (error) {
     fail('reports', error)
     return status
@@ -234,8 +280,8 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   for (const entry of entries) {
     try {
       const topics = new Map<string, Map<string, Answer>>()
-      const known = await questions(entry, works)
-      for (const { id, project, at, task, result } of works.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+      const known = await questions(entry, past)
+      for (const { id, project, at, task, result } of past.works.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
         const question = known.find(one => one.title === task.title)
         if (project !== entry.project || !question || result === undefined) continue
         const day = dayOf(at)

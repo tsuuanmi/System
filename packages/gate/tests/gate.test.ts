@@ -466,6 +466,25 @@ describe('the command', () => {
     await answers(here, 'not-yet', /changed \.github\/workflows\/check\.yml, \.nvmrc, package\.json, packages\/api, pnpm-lock\.yaml, pnpm-workspace\.yaml, scripts\/docs\.py, tsconfig\.json$/)
   })
 
+  test('a head that conflicts with dev outside packages is `not-yet`, with nothing written, and a git that cannot tell is a failure', { timeout: LIMIT }, async t => {
+    const here = await site(t, { change: { 'README.md': 'Mine\n' } })
+    here.github.logs['2'] = checkedOut(here.head, here.base)
+    here.save()
+    const dev = here.advance({ 'README.md': 'Theirs\n' })
+    const held = () => [here.local('for-each-ref'), here.local('count-objects', '-v'), here.local('status', '--porcelain'), git(here.remote, ['for-each-ref'])]
+    const before = held()
+    await answers(here, 'not-yet', new RegExp(`missing: the head conflicts with the newest dev, ${dev}$`))
+    assert.deepEqual(held(), before)
+
+    // As git before 2.38 answers: it takes the option for the first of three trees.
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+    writeFileSync(join(here.dir, 'bin', 'git'), `#!/bin/sh\ncase " $* " in *" merge-tree "*) echo 'fatal: unknown rev --write-tree' >&2; exit 128;; esac\nexec '${real}' "$@"\n`)
+    chmodSync(join(here.dir, 'bin', 'git'), 0o755)
+    const got = await here.run()
+    assert.deepEqual([got.status, got.out], [1, ''], got.err)
+    assert.match(got.err, /conflict cannot be told, which needs git 2\.38 or later: .*unknown rev --write-tree/)
+  })
+
   test('when which dev `check` tested cannot be told, the answer is `not-yet` and says so', { timeout: LIMIT }, async t => {
     const here = await site(t)
     here.advance({ 'other.md': 'x\n' })
