@@ -1,6 +1,9 @@
 /** The script of the page, run against a stand-in DOM, on views made from made-up answers. No browser. */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createContext, runInContext } from 'node:vm'
@@ -15,7 +18,7 @@ const made = (statusChange?: (answer: any) => void, change: Partial<Answers> = {
   view({ status: { result: status(statusChange) }, host: { result: hostStatus() }, workers: { result: workerList() }, research: { result: researchList() }, works: { result: workList() }, shown: [], ...change })
 
 /** Open the page on `shown` at the time of the answers; `at` goes to another of its views and gives its HTML. */
-async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> }, hash = '', item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }) } = {}) {
+async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> }, approve = async (_url: string, _body?: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), hash = '', item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }) } = {}) {
   const element = () => ({ id: '', value: '', hidden: false, dataset: {} as Record<string, string>, innerHTML: '', textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {}, querySelector: (_selector: string): object | null => null })
   const elements = new Map<string, ReturnType<typeof element>>()
   const listeners = new Map<string, (event?: object) => void>()
@@ -41,6 +44,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   }
   const asked: string[] = []
   const placed = new Map<string, { style: Record<string, string> }[]>()
+  const timers: (() => void)[] = []
   const context = createContext({
     location, history, URLSearchParams, CSS: { escape: (s: string) => s }, document: { getElementById: byId, querySelector: (selector: string) => (selector === 'main' ? byId('main') : null), querySelectorAll: (selector: string) => {
       // Only `tag[data-name]`, found in what the view holds; what the page sets on each is kept.
@@ -57,6 +61,10 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
         const answer = await item(new URLSearchParams(url.slice(url.indexOf('?'))))
         return { ok: answer.status === 200, status: answer.status, json: async () => JSON.parse(JSON.stringify(answer.body)) }
       }
+      if (url.startsWith('approve')) {
+        const answer = await approve(url, options?.body === undefined ? undefined : JSON.parse(options.body))
+        return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
+      }
       if (options?.method !== 'POST') {
         const then = JSON.stringify(shown)
         await gate.held
@@ -68,6 +76,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value) },
     setInterval: () => {}, scrollTo: () => {},
+    setTimeout: (run: () => void) => void timers.push(run),
   })
   runInContext(`Date = class extends Date { constructor(...a) { super(...(a.length ? a : ['${AT}'])) } }`, context)
   runInContext(SCRIPT, context)
@@ -96,13 +105,19 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   const emit = (name: string, target: object, event: object = {}) => listeners.get(name)!({ target, ...event })
   const settle = async () => { for (let n = 0; n < 5; n++) await settled() }
   const chrome = () => ['nav', 'view', 'sync', 'old'].map((id) => byId(id).innerHTML + byId(id).textContent).join(' ') + context.document.title
+  /** Let the time pass that the page waits for. */
+  const later = async () => {
+    for (const run of timers.splice(0)) run()
+    await settle()
+  }
+  const focus = (active: object) => void (context.document.activeElement = active)
   /** Follow a link of the page. */
   const go = (to: string) => {
     entries.splice(++entry, Infinity, { hash: to, state: null })
     moved(to)
   }
   const dialog = () => byId('dlg') as ReturnType<typeof element> & { open: boolean; close(): void }
-  return Object.assign(at, { go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
+  return Object.assign(at, { focus, later, timers, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
 }
 
 const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', ...more })
@@ -1462,4 +1477,327 @@ test('a reason of a failure that was not read is not said to be none', async () 
   const at = await page(made((answer) => { answer.ended.latest.items[0].id = 'w-00000000000000aa'; answer.ended.failures.items = [] }))
   at('#health')
   assert.match(text(at.press({ fail: 'w-00000000000000aa' })), /Why The reason was not read\./)
+})
+
+const HEAD = '0123456789ab'.padEnd(40, 'c')
+const PULL = 'https://github.com/example/shop/pull/41'
+
+/** A page that may approve in example/shop, whose dashboard answers a press or a question with the next of `replies`. */
+async function approving(replies: ({ status?: number; body: object } | 'lost' | Promise<{ status?: number; body: object }>)[], shown: object = made()) {
+  const sent: unknown[] = []
+  const view = { ...shown, approve: { repository: 'Example/Shop', token: 'made-up' } }
+  const at = await page(view, { approve: async (url, body) => {
+    sent.push(body ?? url)
+    const next = await replies.shift()
+    if (!next) throw new Error(`nothing more to answer: ${url}`)
+    if (next === 'lost') throw new TypeError('no connection')
+    return { status: next.status ?? 200, body: next.body }
+  } })
+  const open = async () => {
+    at.press({ review: '41' })
+    await at.settle()
+    return at.byId('appr').innerHTML
+  }
+  const press = async (dataset: Record<string, string>) => {
+    at.press(dataset)
+    await at.settle()
+    return at.byId('appr').innerHTML
+  }
+  /** After the time the page waits, what the dialog shows. */
+  const next = async () => {
+    await at.later()
+    return at.byId('appr').innerHTML
+  }
+  return { at, sent, open, press, next }
+}
+
+const read = (answer = 'ask', more: object = {}) => ({ title: 'A <img src=x onerror="a()"> receipt', head: HEAD, url: PULL, answer, reasons: ['met: <b>one</b>', 'ask: a test file', 'missing: a review'], ...more })
+const is = (state: object) => ({ body: { number: 41, ...state } })
+
+test('Review stands on each open pull request of the repository, on Health and on the asked items of Home that link one', async () => {
+  const shown = made((answer) => {
+    answer.pullRequests.items.push({ repository: 'example/other', open: { items: [{ number: 7, title: 'Other', url: 'https://github.com/example/other/pull/7', draft: false, checks: 'passed' }], omitted: 0 } })
+    answer.operator.asked.items = [{ project: 'Shop', text: 'Look:\n- merge example/shop#41?\n- and https://example.com/shop/pull/41.\n- not example/other#7, #41, item#41, https://example.com/shop/pull/410 or example/shop#99', omitted: 0 }]
+  })
+  const { at } = await approving([], shown)
+  const buttons = (html: string) => html.match(/<button[^>]*data-review="\d+"/g) ?? []
+  assert.equal(buttons(at('#health')).length, 1)
+  assert.match(at('#health'), /data-review="41" aria-label="Review PR 41">Review<\/button>/)
+  assert.equal(buttons(at('')).length, 2, at(''))
+  for (const hash of ['#tasks', '#research', '#accounts', '#project-Shop']) assert.deepEqual(buttons(at(hash)), [], hash)
+  const none = await page(shown)
+  for (const hash of ['', '#health']) assert.deepEqual(buttons(none(hash)), [], hash)
+})
+
+test('the dialog shows what the read says as text, the missing first, and has the button only for merge and ask', async () => {
+  for (const [answer, words, button] of [['merge', 'Everything is there', true], ['ask', 'Yours to decide', true], ['not-yet', 'Evidence is missing', false]] as const) {
+    const { at, sent, open, next } = await approving([is({}), is({ reading: true }), is({ read: read(answer) })])
+    at('#health')
+    assert.match(text(await open()), /Reading the pull request/)
+    const html = await next()
+    assert.deepEqual(sent, ['approve?number=41', { token: 'made-up', do: 'read', number: 41 }, 'approve?number=41'])
+    assert.ok(!html.includes('<img') && !html.includes('<b>one'), html)
+    assert.match(text(html), /A <img src=x onerror="a\(\)"> receipt PR #41 , head 0123456789ab /)
+    assert.match(html, /<a href="https:\/\/github\.com\/example\/shop\/pull\/41">PR #41<\/a>/)
+    assert.match(html, new RegExp(`<a href="https://github\\.com/example/shop/commit/${HEAD}"><code>0123456789ab</code></a>`))
+    assert.match(text(html), new RegExp(`${words} missing: a review met: <b>one</b> ask: a test file`))
+    assert.equal(html.includes(`<button data-merge="${HEAD}">Approve and merge</button>`), button, answer)
+    assert.equal(/merges this commit into dev/.test(text(html)), button, answer)
+    // The read has ended: nothing more is asked.
+    assert.equal(at.timers.length, 0)
+  }
+})
+
+test('the dialog of a pull request shows where it is, asks on while it goes, and stops asking when it is closed', async () => {
+  const merge = { head: HEAD, url: PULL }
+  // A second opening shows the merge that is under way, and starts nothing.
+  const { at, sent, open, press, next } = await approving([is({ read: read() }), is({ read: read(), merge }), is({ read: read(), merge }), 'lost', is({ merge: { ...merge, ok: true, merged: true } })])
+  assert.match(await open(), /data-merge/)
+  assert.equal(sent.length, 1)
+  let html = await press({ merge: HEAD })
+  assert.deepEqual(sent.at(-1), { token: 'made-up', do: 'merge', number: 41, head: HEAD })
+  assert.ok(!html.includes('data-merge') && !html.includes('data-reread'), html)
+  assert.match(text(html), /Merging into dev.*Closing this stops nothing/)
+  at.press({ close: '1' })
+  await next()
+  assert.equal(sent.length, 2)
+  assert.match(text(await open()), /Merging into dev/)
+  assert.match(text(await next()), /The dashboard could not be asked; asking again/)
+  html = await next()
+  assert.match(text(html), /Merged into dev\./)
+  assert.equal(at.timers.length, 0)
+  assert.equal(sent.length, 5)
+})
+
+test('each end of a merge has its own sentence, none says merged or failed when that is not known, and System is read again', async () => {
+  const merge = { head: HEAD, url: PULL }
+  const ends: [object, RegExp][] = [
+    [{ ok: true, merged: true, commented: true }, /^Merged into dev\.$/],
+    [{ ok: true, merged: true, reason: 'it was merged already' }, /^Merged into dev\. it was merged already$/],
+    [{ ok: true, merged: true, commented: false, reason: 'no comment' }, /^Merged into dev, but the record of your approval failed\. no comment$/],
+    // A signal or the time limit after its own merge, and a pull request that was merged before at another head.
+    [{ ok: false, merged: true, reason: 'stopped by SIGTERM during gh pr comment' }, /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: stopped by SIGTERM during gh pr comment$/],
+    [{ ok: false, merged: true, reason: 'it was merged already, at the head <i>other</i>' }, /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: it was merged already, at the head <i>other<\/i>$/],
+    [{ ok: false, merged: false, reason: 'the gate answers <i>not-yet</i>', reasons: ['missing: a review'] }, /^Not merged\. the gate answers <i>not-yet<\/i> missing: a review$/],
+    [{ ok: false, merged: 'unknown', reason: 'gh pr merge <i>failed</i>' }, /^The outcome is not known\. Look at PR #41 before you do anything else\. The command said: gh pr merge <i>failed<\/i>$/],
+    [{ ok: false, merged: 'unknown', reason: 'the command\'s answer is not the one JSON line that was expected' }, /^The outcome is not known\./],
+    [{ ok: false, merged: 'unknown', reason: 'the command ended without an answer (status 1)' }, /^The outcome is not known\./],
+    [{ ok: false, merged: 'unknown', reason: 'the command did not answer within 35 min' }, /^The outcome is not known\..*did not answer within 35 min$/],
+  ]
+  for (const [end, sentence] of ends) {
+    const { at, open } = await approving([is({ merge: { ...merge, ...end } })])
+    let loaded = 0
+    const fetched = at.byId('sync')
+    Object.defineProperty(fetched, 'textContent', { get: () => '', set: (value: string) => void (value === 'Reading…' && loaded++) })
+    const html = await open()
+    assert.equal(loaded, 1, 'System is read again')
+    const said = text(/<div id="end">([\s\S]*?)<\/div>/.exec(html)![1]!)
+    assert.match(said, sentence)
+    assert.doesNotMatch(said, /merged nothing/)
+    assert.match(html, /data-reread/)
+  }
+})
+
+test('a read that failed, a press that was refused and a dashboard that forgot are each said for what they are', async () => {
+  const failed = await approving([is({ read: { failed: 'gh <failed>' } }), is({ reading: true })])
+  assert.match(text(await failed.open()), /The pull request could not be read: gh <failed>/)
+  await failed.press({ reread: '1' })
+  assert.deepEqual(failed.sent.at(-1), { token: 'made-up', do: 'read', number: 41 })
+
+  const refused = await approving([is({ read: read() }), { status: 409, body: { refused: 'another merge is under way, of pull request <i>#7</i>' } }, is({ read: read() })])
+  await refused.open()
+  assert.match(text(await refused.press({ merge: HEAD })), /Nothing was started: another merge is under way, of pull request <i>#7<\/i>\./)
+
+  // An answer to an earlier question that comes after a press is dropped: it is not what the press began.
+  for (const [button, began, shows] of [
+    [{ merge: HEAD }, is({ merge: { head: HEAD, url: PULL } }), /Merging into dev/], [{ reread: '1' }, is({ reading: true }), /Reading the pull request/],
+  ] as const) {
+    let late!: (answer: ReturnType<typeof is>) => void
+    const again = await approving([is({ read: read() }), { status: 409, body: { refused: 'busy' } }, { status: 500, body: {} }, new Promise((resolve) => (late = resolve)), began])
+    await again.open()
+    await again.press({ merge: HEAD })
+    await again.next()
+    assert.match(text(await again.press(button)), shows)
+    late(is({}))
+    await again.at.settle()
+    assert.match(text(again.at.byId('appr').innerHTML), shows)
+  }
+
+  // A proxy may fail after the server took the press: only a refusal of the server says that nothing was started.
+  const proxied = await approving([is({ read: read() }), { status: 502, body: {} }, is({ read: read(), merge: { head: HEAD, url: PULL } })])
+  await proxied.open()
+  const unknown = text(await proxied.press({ merge: HEAD }))
+  assert.match(unknown, /Whether anything was started is not known\. Asking the dashboard for the state\./)
+  assert.doesNotMatch(unknown, /Nothing was started/)
+  assert.match(text(await proxied.next()), /Merging into dev/)
+  assert.equal(proxied.sent.at(-1), 'approve?number=41')
+
+  // The dashboard was started again during a merge: what became of it is not known.
+  const forgot = await approving([is({ read: read() }), is({ merge: { head: HEAD, url: PULL } }), is({})])
+  await forgot.open()
+  await forgot.press({ merge: HEAD })
+  const html = await forgot.next()
+  assert.match(text(html), /The dashboard no longer knows of this merge\. The outcome is not known\./)
+  assert.match(html, /<a href="https:\/\/github\.com\/example\/shop\/pull\/41">/)
+  assert.doesNotMatch(text(html), /Merged into|Not merged|failed/)
+
+  // The press may not have arrived: then the page says so, and the server's state decides.
+  const lost = await approving([is({ read: read() }), 'lost', is({ read: read() })])
+  await lost.open()
+  assert.match(text(await lost.press({ merge: HEAD })), /Whether anything was started is not known\./)
+  assert.match(await lost.next(), /data-merge/)
+})
+
+test('the dialog is worked by buttons, and closing it puts the focus back on the one that opened it', async () => {
+  const { at, open } = await approving([is({ read: read() })])
+  at('#health')
+  Object.assign(at.byId('review-h-41'), { focus: () => focused.push('review-h-41') })
+  const focused: string[] = []
+  at.focus({ id: 'review-h-41' })
+  assert.match(await open(), /<button data-merge="[0-9a-f]{40}">Approve and merge<\/button>.*<button data-reread="1">/)
+  assert.match(at.byId('dlg').innerHTML, /<h2>Review pull request #41<\/h2><div id="appr" aria-live="polite">.*<button data-close="1">Close<\/button>/)
+  at.emit('close', at.byId('dlg'))
+  assert.deepEqual(focused, ['review-h-41'])
+})
+
+test('a merge gone from the state is not known also beside a new read; a first question that failed still starts the read; only https is a link', async () => {
+  const merge = { head: HEAD, url: PULL }
+  const gone = await approving([is({ merge }), is({ reading: true })])
+  await gone.open()
+  assert.match(text(await gone.next()), /no longer knows of this merge/)
+
+  const first = await approving(['lost', is({}), is({ read: read('merge', { url: 'javascript:alert(1)' }) })])
+  assert.match(text(await first.open()), /could not be asked; asking again/)
+  const html = await first.next()
+  assert.deepEqual(first.sent.at(-1), { token: 'made-up', do: 'read', number: 41 })
+  assert.ok(html.includes('PR #41') && !html.includes('<a '), html)
+
+  // A token of an earlier start: the view is read again, which gives the new one.
+  const stale = await approving([is({ read: read() }), { status: 403, body: { refused: 'this page was started again' } }, is({})])
+  await stale.open()
+  let loaded = 0
+  Object.defineProperty(stale.at.byId('sync'), 'textContent', { get: () => '', set: (value: string) => void (value === 'Reading…' && loaded++) })
+  assert.match(text(await stale.press({ merge: HEAD })), /Nothing was started: this page was started again\./)
+  assert.equal(loaded, 1)
+})
+
+test('with Hide emails on, the dialog of a pull request holds no email', async () => {
+  const { at, open } = await approving([is({ read: read('ask', { title: 'By night@example.com', reasons: ['ask: day@example.com'] }) })])
+  at.press({ hide: '1' })
+  assert.doesNotMatch(await open(), /@example\.com/)
+})
+
+test('a late answer for one pull request does not reach the dialog of another', async () => {
+  // The late one is the answer to a question, or to a press.
+  for (const pressed of [false, true]) {
+    let arrive = (_: { body: object }) => {}
+    const late = new Promise<{ body: object }>((resolve) => (arrive = resolve))
+    const other = is({ read: read('ask', { title: 'The other one' }) })
+    const { at, open, press } = await approving(pressed ? [is({ read: read() }), late, other] : [late, other])
+    await open()
+    if (pressed) await press({ merge: HEAD })
+    const shown = await press({ review: '42' })
+    assert.match(text(shown), /The other one/)
+    arrive(is({ merge: { head: HEAD, url: PULL, ok: true, merged: true } }))
+    await at.settle()
+    assert.equal(at.byId('appr').innerHTML, shown, String(pressed))
+  }
+})
+
+test('the dialog is not written again while nothing changed, also when the browser gives its quotes back as plain signs', async () => {
+  const state = is({ read: read('ask', { title: 'The "new" receipt\'s total' }), merge: { head: HEAD, url: PULL } })
+  const { at, open, next } = await approving([state, state, state])
+  let html = ''
+  let written = 0
+  let focused = 0
+  // A browser writes these two as signs in the HTML of a text.
+  Object.defineProperty(at.byId('appr'), 'innerHTML', { get: () => html.replace(/&#34;/g, '"').replace(/&#39;/g, "'"), set: (value: string) => void (written++, (html = value)) })
+  Object.assign(at.byId('appr'), { contains: () => true })
+  Object.assign(at.byId('dh'), { focus: () => focused++ })
+  assert.match(text(await open()), /The "new" receipt's total/)
+  const before = [written, focused]
+  await next()
+  await next()
+  assert.deepEqual([written, focused], before)
+})
+
+test('of a pull request that was merged already into another branch, the page says where, and not that it is in dev', { skip: process.platform !== 'linux' && 'merging needs Linux' }, async (t) => {
+  // The command itself, with the stand-in `gh` of its own tests, so that the page is given what it really answers.
+  const dir = mkdtempSync(join(tmpdir(), 'system-ui-base-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const [bin, checkout, file] = [join(dir, 'bin'), join(dir, 'checkout'), join(dir, 'gh.json')]
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\nexec '${process.execPath}' '${join(import.meta.dirname, 'support', 'approve-gh.ts')}' "$@"\n`, { mode: 0o755 })
+  symlinkSync(realpathSync(execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()), join(bin, 'git'))
+  const env = { HOME: dir, PATH: bin, GH_STATE: file }
+  const repository = `example/shop-${randomUUID()}`
+  execFileSync(join(bin, 'git'), ['init', '--quiet', checkout], { env })
+  execFileSync(join(bin, 'git'), ['-C', checkout, 'remote', 'add', 'origin', `https://github.com/${repository}.git`], { env })
+  writeFileSync(file, JSON.stringify({ repository, pull: { number: 41, title: 'A change', url: PULL, state: 'MERGED', isDraft: false, baseRefName: 'release', headRefOid: HEAD } }))
+  const { stdout } = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'bin', 'approve.ts'), checkout], { env, input: `${JSON.stringify({ do: 'merge', number: 41, head: HEAD })}\n`, encoding: 'utf8', timeout: 60_000 })
+  const { ok, merged, reason } = JSON.parse(stdout) as { ok: boolean; merged: boolean; reason: string }
+  const { open } = await approving([is({ merge: { head: HEAD, url: PULL, ok, merged, reason } })])
+  const said = text(await open())
+  assert.doesNotMatch(said, /Merged into dev/)
+  assert.match(said, /The pull request is merged\..*it was merged already, into release, not dev/)
+})
+
+test('an end of a merge names its commit and its time, and an old one makes a new read as the dialog opens', async () => {
+  const end = { head: HEAD, url: PULL, ok: true, merged: true, commented: true, ended: '2026-10-01T03:04:00Z' }
+  const recent = await approving([is({ merge: end })])
+  const html = text(await recent.open())
+  assert.match(html, new RegExp(`The merge of commit ${HEAD.slice(0, 12)} ended at [^.]*\\d\\d:04`))
+  assert.match(html, /Merged into dev\./)
+  assert.equal(recent.sent.length, 1)
+
+  const old = await approving([is({ merge: { ...end, old: true } }), is({ reading: true })])
+  assert.match(text(await old.open()), /Reading the pull request/)
+  assert.deepEqual(old.sent.at(-1), { token: 'made-up', do: 'read', number: 41 })
+  // A dialog that only watches keeps an old end: nothing is read over it.
+  const watched = await approving([is({ merge: { ...end, ok: undefined, merged: undefined, ended: undefined } }), is({ merge: { ...end, old: true } })])
+  await watched.open()
+  assert.match(text(await watched.next()), /Merged into dev\./)
+  assert.equal(watched.sent.length, 2)
+})
+
+test('after a press whose answer is not known there is no button until the state is read', async () => {
+  for (const press of [{ merge: HEAD }, { reread: '1' }] as Record<string, string>[]) {
+    const at = await approving([is({ read: read() }), 'lost', 'lost', is({ read: read() })])
+    await at.open()
+    assert.doesNotMatch(await at.press(press), /<button/)
+    assert.doesNotMatch(await at.next(), /<button/)
+    assert.match(await at.next(), /data-merge/)
+  }
+})
+
+test('after a refusal in plain text the page says that the dashboard cannot approve now, and stops asking', async () => {
+  // Such a refusal has no JSON to read.
+  const plain = (status: number) => ({ status, body: undefined as unknown as object })
+  const cannot = async (at: Awaited<ReturnType<typeof approving>>, html: string, unknown: boolean) => {
+    assert.match(text(html), /The dashboard cannot approve now/)
+    assert.equal(/The outcome of the merge is not known\. Look at PR #41/.test(text(html)), unknown, html)
+    assert.doesNotMatch(html, /<button/)
+    assert.equal(at.at.timers.length, 0)
+  }
+  for (const status of [403, 404]) {
+    const asked = await approving([plain(status)])
+    await cannot(asked, await asked.open(), false)
+  }
+  for (const status of [403, 405]) {
+    const pressed = await approving([is({ read: read() }), plain(status)])
+    await pressed.open()
+    await cannot(pressed, await pressed.press({ merge: HEAD }), false)
+  }
+  // While a merge was watched, or after a press that was not answered, what became of it is not known.
+  const watching = await approving([is({ merge: { head: HEAD, url: PULL } }), plain(404)])
+  await watching.open()
+  await cannot(watching, await watching.next(), true)
+  const unanswered = await approving([is({ read: read() }), 'lost', plain(404)])
+  await unanswered.open()
+  await unanswered.press({ merge: HEAD })
+  await cannot(unanswered, await unanswered.next(), true)
+  // A refusal of another press, after a read that was refused too.
+  const refused = await approving([is({ read: read() }), { status: 409, body: { refused: 'busy' } }, plain(404)])
+  await refused.open()
+  await cannot(refused, await refused.press({ merge: HEAD }), false)
 })

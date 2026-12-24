@@ -99,6 +99,14 @@ export function view(answers: Answers) {
     })
   }
 
+  /** The open pull requests a text names, by number as above or by address. */
+  const linkedIn = (text: string) => {
+    const refs = pullsIn(text, [])
+    // Not an address that only starts another, such as that of 41 in that of 410.
+    return pulls.filter((pull) => refs.some(({ url }) => url === pull.url) || text.split(pull.url).slice(1).some((after) => !/^[\d…]/.test(after)))
+      .map(({ repository, number }) => ({ repository, number }))
+  }
+
   const running = status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
     const read = shown.get(id)
     // A Work that was not read one by one may "wait" for the Worker that runs it: then that is its step and Worker.
@@ -173,7 +181,7 @@ export function view(answers: Answers) {
     },
     projects: [...new Set([...status.todo.items, ...asked.items, ...status.running.items].flatMap(({ project }) => project ?? []))],
     // Questions newest first; after them the items that tell no time, in the order of `status`.
-    asked: asked.items.flatMap(askedIn).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')),
+    asked: asked.items.flatMap(askedIn).map((row) => linked(row, linkedIn)).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')),
     askedLeft: asked.omitted,
     askedUnknown: asked.unknown !== undefined || undefined,
     // A missing file or heading says that nothing is asked there; every other cause may hide a question.
@@ -219,7 +227,7 @@ export function view(answers: Answers) {
       return { name, title: work?.title, project: work?.project, nextAt, reason: short(reason), last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
     }),
     results: research.map(({ work, title, project, admittedAt, status, outcome, points, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, outcome, points: points && { found: points.found, asked: points.asked }, evidence, conclusion })),
-    pulls: pulls.map(({ repository: _, ...pull }) => pull),
+    pulls,
     /** What `status` left out of the open pull requests and of the Projects' task lists. */
     pullsLeft: {
       count: status.pullRequests.items.reduce((sum, one) => sum + (one.open?.omitted ?? 0), 0),
@@ -493,6 +501,12 @@ function noteOf(text: string, head: number): { note: string; rest?: string } {
     note += '…'
   }
   return { note, rest: text.slice(end).trim() || undefined }
+}
+
+/** With the open pull requests that its texts name; without, when they name none. */
+function linked(asked: Asked, linkedIn: (text: string) => { repository: string; number: number }[]) {
+  const found = linkedIn([asked.question, asked.options, asked.recommend, asked.note, asked.rest].filter(Boolean).join('\n'))
+  return found.length ? { ...asked, linked: found } : asked
 }
 
 function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'status'>['host']): string[] {
