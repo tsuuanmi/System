@@ -136,8 +136,10 @@ bounding fetch and parsing cost; larger pages are refused rather than increasing
 
 A PDF (`application/pdf`) is turned into text by `pdftotext` of Poppler, when the Host finds it on its `PATH`. A PDF of the
 web is untrusted input, so the program runs under bubblewrap: it has the PDF on its standard input, the system directories
-read-only, no home, no network and no variable of the Host, 1 GiB of address space, 20 seconds of its own and an output of
-at most 8 MiB. Without the program or bubblewrap the PDF is not opened, with reason `no PDF reader`; one that gives no text,
+read-only, nothing to write to, no home, no network and no variable of the Host, 1 GiB of address space for each process,
+20 seconds of its own and an output of at most 8 MiB. bubblewrap can outlive a stop that comes while it starts; the 20 seconds
+are counted inside, so they end that too. Without the program, or when it or bubblewrap cannot start, the PDF is not opened,
+with reason `no PDF reader`; one that gives no text,
 fails or passes a limit has reason `unreadable PDF`, a scan or one with a password included. The text can lack words that
 the page shows, in a table or a formula for example, so it can prove a passage found, never absent: a quotation with a
 passage that is not in it counts as not opened, with reason `words not in the text of the PDF`, and its other passages
@@ -193,7 +195,7 @@ match in full in one of these forms; words between its parts cannot be dropped. 
 passage is reported as written. The HTML page text omits MathML `annotation` and
 `annotation-xml` elements so machine-readable formula sources do not repeat the drawn formula.
 A match in either the page text or the body as served counts as found. A quotation empty after
-this removal is not found on an opened page. Case, dashes and all other characters
+this removal is not found on an opened page, a PDF aside. Case, dashes and all other characters
 count exactly. An absent quotation on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
 or any without a source, not opened or beyond limits and none absent, there is `no verdict`.
 HTTP errors, timeout, size, complexity, content-type, address or redirect refusals are not opened, with a short
@@ -220,7 +222,7 @@ This check shows the words are on the page, not that the report's claim follows 
 
 A passage's label is `[<step id>:<n>]`: `n` counts passages from 1 over all quotations of the
 checked text in reading order. Every passage found on an opened page has a `found` line, including
-those of a quotation with another passage absent; every absent one has a `not found` line.
+those of a quotation with another passage absent; every absent one has a `not found` line, but those of a PDF.
 For the first 40 absent passages of a check, that line also shows the nearest words of the page text when a place there
 has at least 70% of the passage's words (of a longer passage, its first 200) in the same order, marks and case aside.
 The search takes the first stretch of the page, as long as those words, that shares most words with them in any order, and

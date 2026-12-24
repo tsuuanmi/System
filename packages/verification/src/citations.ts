@@ -316,7 +316,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           chunks.push(Buffer.from(chunk))
         }
         if (pdf) {
-          const read = await pdfText(Buffer.concat(chunks), { signal: AbortSignal.any([attempt, AbortSignal.timeout(pageTimeLimit)]), characters: pageSizeLimit })
+          const read = await pdfText(Buffer.concat(chunks), { signal: attempt, seconds: pageTimeLimit / 1000, characters: pageSizeLimit })
           attempt.throwIfAborted()
           return 'text' in read ? { body: '', text: read.text, pdf } : read
         }
