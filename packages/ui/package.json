@@ -1,0 +1,11 @@
+{
+  "name": "@system/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/client": "catalog:",
+    "@system/api": "workspace:*",
+    "zod": "catalog:"
+  }
+}
