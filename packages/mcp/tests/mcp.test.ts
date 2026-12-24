@@ -15,6 +15,7 @@ const base = { repository: '/repo', commit: SHA, tree: SHA }
 const handlers: Handlers = {
   status: () => { throw new ApiError('refused', 'not asked here') },
   'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
+  'todo.list': () => { throw new ApiError('refused', 'not asked here') },
   'todo.add': () => { throw new ApiError('refused', 'not asked here') },
   'todo.change': () => { throw new ApiError('refused', 'not asked here') },
   'work.submit': () => ({ work: 'work:1', status: 'running', base, key: 'k', duplicate: false }),
@@ -113,7 +114,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
   const reached: unknown[] = []
   const c = await connect(t, await withHost(t, reached), ['--submit', 'laptop-1'])
   const { tools } = (await c.rpc('tools/list')).result
-  assert.deepEqual(tools.map((tool: any) => tool.name).sort(), ['artifact_read', 'host_status', 'research_list', 'research_show', 'status', 'todo_add', 'todo_change', 'work_list', 'work_report', 'work_show', 'work_submit', 'work_wait', 'worker_list'])
+  assert.deepEqual(tools.map((tool: any) => tool.name).sort(), ['artifact_read', 'host_status', 'research_list', 'research_show', 'status', 'todo_add', 'todo_change', 'todo_list', 'work_list', 'work_report', 'work_show', 'work_submit', 'work_wait', 'worker_list'])
   await c.call('work_submit', { task: {}, machine: 'another' })
   await c.call('work_list', {})
   assert.deepEqual(reached, [['work.submit', 'laptop-1'], ['work.list', 'laptop-1']], 'the name is the one of the command, whatever the client sends')

@@ -1118,6 +1118,27 @@ test('a Coordinator adds, changes, moves and removes items of the work list thro
   assert.equal(statSync(file).mode & 0o777, 0o640)
   assert.deepEqual(readdirSync(notes), ['TODO.yml'], 'no other file is left')
 
+  // A list longer than `status` has room for is whole over the pages of `todo list`, which a read-only connection may ask and which writes nothing.
+  const ids = Array.from({ length: 130 }, (_, n) => `item-${n}`)
+  const kept = readFileSync(file)
+  writeFileSync(file, `items:\n${ids.map((id) => `  - { id: ${id}, title: T, when: soon }\n`).join('')}`)
+  assert.ok((await listed()).length < ids.length, 'status leaves some out')
+  const unchanged = tree(join(home, 'projects'))
+  const pages: string[] = []
+  let after: string | undefined
+  do {
+    const page = viaCommand('list', ...(after === undefined ? [] : ['--after', after]))
+    pages.push(...page.items.map(({ id }: { id: string }) => id))
+    after = page.next
+  } while (after !== undefined)
+  assert.deepEqual(pages, ids)
+  const readOnly = await connect(t, home, ['--read-only'])
+  const read = await readOnly.call('todo_list', { project: 'repo', limit: 200 })
+  assert.equal(read.isError, undefined, JSON.stringify(read.content))
+  assert.deepEqual(read.structuredContent.items.map(({ id }: { id: string }) => id), ids)
+  assert.deepEqual(tree(join(home, 'projects')), unchanged)
+  writeFileSync(file, kept)
+
   const outside = join(dir, 'outside')
   for (const path of [outside, join(home, 'projects', 'none'), join(home, 'projects', 'link'), join(home, 'projects', 'broken')]) mkdirSync(path)
   for (const path of [outside, join(home, 'projects', 'broken')]) writeFileSync(join(path, 'TODO.yml'), 'items: [{ id: a }]\n')
@@ -1193,6 +1214,10 @@ test('a machine the settings name submits Works for items of the work list throu
   assert.match(await refusal('work_submit', asked('more/1')), /key: .*TODO\.yml of the Project repo has no item more; add it with todo\.add/)
   assert.match(await refusal('work_submit', { workflow: 'brainstorm', task: { title: 'T', goal: 'G' }, key: 'sum/1' }), /project: /)
   await accepted('todo_add', { project: 'repo', id: 'more', title: 'More', when: 'now' })
+  // A connection that may only submit reads the whole list too.
+  const unchanged = tree(join(home, 'projects'))
+  assert.deepEqual((await accepted('todo_list', { project: 'repo' })).items.map(({ id }: { id: string }) => id), ['sum', 'more'])
+  assert.deepEqual(tree(join(home, 'projects')), unchanged)
   const works = [(await accepted('work_submit', asked('more/1'))).work, (await accepted('work_submit', asked('sum/1'))).work]
   const last = await Promise.all(['sum/2', 'sum/3'].map((key) => client.call('work_submit', asked(key))))
   const [taken] = last.filter(({ isError }) => !isError)

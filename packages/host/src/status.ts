@@ -1,15 +1,16 @@
 /**
  * The answer of `status`: how this System is doing, computed when asked from what the rows hold, the notes in the Host
  * home and at most two questions to the git host for each repository. It stores nothing and asks no Account.
+ * `todo.list` is answered here too, so that it and `status` derive the state of an item with the same code.
  */
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import type { Result } from '@system/api'
+import { ApiError, type Params, type Result } from '@system/api'
 import { git } from '@system/git'
 import { countingWindows, destinationRepository, failureClass, openPullRequests, pullRequestStates, type Facts, type PullRequestState, type WorkService } from '@system/work'
 import type { Readiness } from './index.ts'
 import { inRelease } from './release.ts'
-import { linkedTo, nameOf, readList, runs, stateOf, type Item, type Linked, type Lookup, type Stated } from './todo.ts'
+import { linker, nameOf, readList, runs, stateOf, type Item, type Linked, type Lookup, type Stated } from './todo.ts'
 
 type Status = Result<'status'>
 type Work = Facts['works'][number]
@@ -186,15 +187,15 @@ async function destinationsOf(projects: Facts['projects']): Promise<Map<string, 
 type Unknown = { unknown: string }
 const orUnknown = <T>(asked: Promise<T>): Promise<T | Unknown> => asked.catch((error) => ({ unknown: line(message(error)) }))
 
-/** The open pull requests of each destination, and the state of each one an item needs: `wanted` has their numbers. */
-async function gitHostOf(destinations: Awaited<ReturnType<typeof destinationsOf>>, wanted: Map<string, Set<number>>) {
+/** The open pull requests of each destination, unless `listed` is false, and the state of each one an item needs: `wanted` has their numbers. */
+async function gitHostOf(destinations: Awaited<ReturnType<typeof destinationsOf>>, wanted: Map<string, Set<number>>, listed = true) {
   const repositories = new Map([...destinations.values()].map(({ repository, unknown }) => [repository, unknown]))
   const { items, omitted } = cut([...repositories], MOST.repositories)
   const most = Math.min(MOST.pullRequests, Math.floor(PULL_REQUESTS / items.length))
   const read = new Map(await Promise.all(items.map(async ([repository, unknown]) => {
     const numbers = [...(wanted.get(repository) ?? [])]
     const [open, states] = unknown !== undefined ? [{ unknown }, { unknown }] : await Promise.all([
-      orUnknown(openPullRequests(repository)),
+      listed ? orUnknown(openPullRequests(repository)) : { read: [], more: false },
       numbers.length === 0 ? new Map<number, PullRequestState>() : orUnknown(pullRequestStates(repository, numbers)),
     ])
     return [repository, { open, states }] as const
@@ -231,6 +232,19 @@ async function containsOf(root: string): Promise<(repository: string, commit: st
   }
 }
 
+/** Whether the commit the Host runs contains what was merged for a done item. */
+const releasedOf = ({ merged }: Stated, contains: Awaited<ReturnType<typeof containsOf>>): { released?: 'yes' | 'no' | 'unknown' } => {
+  if (!merged?.length) return {}
+  const answers = merged.map(({ repository, commit }) => (commit === undefined ? 'unknown' : contains(repository, commit)))
+  return { released: answers.includes('no') ? 'no' : answers.includes('unknown') ? 'unknown' : 'yes' }
+}
+/** Done so long ago that it is only counted. */
+const isEarlier = ({ doneAt }: Stated, now: number) => doneAt !== undefined && now - Date.parse(doneAt) > DONE_MS
+/** What an item and its state say, as every answer gives them. */
+const rowOf = (item: Item, stated: Stated, contains: Awaited<ReturnType<typeof containsOf>>) =>
+  ({ id: line(item.id, SLUG), title: line(item.title, TITLE), when: line(item.when, SLUG), state: stated.state, because: line(stated.because, BECAUSE), ...releasedOf(stated, contains) })
+const containedBy = async (root: string, linked: readonly Linked[]) => (linked.some(({ pulls }) => pulls.length > 0) ? containsOf(root) : () => 'unknown' as const)
+
 const oldestFirst = ({ works }: Facts) => works.toSorted((a, b) => Date.parse(a.view.admittedAt) - Date.parse(b.view.admittedAt))
 /** Where the pull request numbers of a list count; without a destination, a text that names the Project. */
 const repositoryOf = (destinations: Awaited<ReturnType<typeof destinationsOf>>, project: string) => destinations.get(project)?.repository ?? `the Project ${project}, which has no destination,`
@@ -244,7 +258,7 @@ const wantedOf = (pulls: Linked['pulls']) => {
 export async function itemState(facts: Facts, project: string, item: Item): Promise<Pick<Stated, 'state' | 'because'>> {
   const destinations = await destinationsOf(facts.projects.filter(({ name }) => name === project))
   const repository = repositoryOf(destinations, project)
-  const linked = linkedTo(item, project, oldestFirst(facts), repository)
+  const linked = linker(project, oldestFirst(facts))(item, repository)
   const { lookup } = await gitHostOf(linked.pulls.length === 0 ? new Map() : destinations, wantedOf(linked.pulls))
   const { state, because } = stateOf(item, linked, repository, lookup)
   return { state, because }
@@ -286,16 +300,11 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
   const lists = names.map((project) => {
     const read = readList(home, project)
     const repository = repositoryOf(destinations, project)
-    return { project, repository, ...('items' in read ? { items: read.items.map((item) => ({ item, linked: linkedTo(item, project, works, repository) })) } : read) }
+    const link = linker(project, works)
+    return { project, repository, ...('items' in read ? { items: read.items.map((item) => ({ item, linked: link(item, repository) })) } : read) }
   })
   const linked = lists.flatMap((one) => ('items' in one ? one.items.map((item) => item.linked) : []))
-  const [host, contains] = await Promise.all([gitHostOf(destinations, wantedOf(linked.flatMap(({ pulls }) => pulls))), linked.some(({ pulls }) => pulls.length > 0) ? containsOf(root) : () => 'unknown' as const])
-
-  const releasedOf = ({ merged }: Stated): { released?: 'yes' | 'no' | 'unknown' } => {
-    if (!merged?.length) return {}
-    const answers = merged.map(({ repository, commit }) => (commit === undefined ? 'unknown' : contains(repository, commit)))
-    return { released: answers.includes('no') ? 'no' : answers.includes('unknown') ? 'unknown' : 'yes' }
-  }
+  const [host, contains] = await Promise.all([gitHostOf(destinations, wantedOf(linked.flatMap(({ pulls }) => pulls))), containedBy(root, linked)])
   // The Projects that have something to say first.
   const shown = cut(lists.toSorted((a, b) => Number('none' in a) - Number('none' in b)), MOST.lists)
   const queues: Queue[] = []
@@ -303,11 +312,11 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
     const { project, repository } = one
     if (!('items' in one)) return 'none' in one ? { project, none: true } : { project, unknown: line(one.unknown) }
     const stated = one.items.map(({ item, linked }) => ({ item, stated: stateOf(item, linked, repository, host.lookup) }))
-    const current = stated.filter(({ stated: { doneAt } }) => doneAt === undefined || now - Date.parse(doneAt) <= DONE_MS)
+    const current = stated.filter(({ stated }) => !isEarlier(stated, now))
     const rank = ({ stated: { state } }: (typeof stated)[number]) => (state === 'waiting' || state === 'in progress' ? 0 : state === 'done' ? 2 : 1)
     const doneAt = (one: (typeof stated)[number]) => Date.parse(one.stated.doneAt ?? '') || 0
     const sorted = current.toSorted((a, b) => rank(a) - rank(b) || doneAt(b) - doneAt(a))
-    const rows = sorted.map(({ item, stated }): Row => ({ id: line(item.id, SLUG), title: line(item.title, TITLE), when: line(item.when, SLUG), state: stated.state, because: line(stated.because, BECAUSE), ...releasedOf(stated) }))
+    const rows = sorted.map(({ item, stated }): Row => rowOf(item, stated, contains))
     const open = rows.filter(({ state }) => state !== 'done')
     const list = { items: [] as Row[], omitted: rows.length, omittedNotDone: open.length, doneEarlier: stated.length - current.length }
     queues.push({ list, open, done: rows.slice(open.length, open.length + DONE_ITEMS) })
@@ -332,6 +341,55 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
         ...(host.unread.length === 0 ? {} : { unknown: line(`the open pull requests of ${host.unread.join(', ')} were not read`) }),
       },
     },
+  }
+}
+
+/**
+ * One page of the work list of a Project, in the order of the file, with what is behind each state. The git host is
+ * asked only for the pull requests of the page. Every destination is read as `status` reads them, so that both give a
+ * pull request the same answer.
+ */
+export async function todoList({ home, root, work }: Pick<Sources, 'home' | 'root' | 'work'>, { project, after, limit, earlier }: Params<'todo.list'>): Promise<Result<'todo.list'>> {
+  const now = Date.now()
+  const facts = work.facts()
+  const read = readList(home, project)
+  if ('none' in read && !facts.projects.some(({ name }) => name === project) && !existsSync(join(home, 'projects', project))) throw new ApiError('not_found', `project: this Host knows no Project ${project}`)
+  if (!('items' in read)) return 'none' in read ? { project, none: true } : { project, unknown: line(read.unknown) }
+  const from = after === undefined ? 0 : read.items.findIndex(({ id }) => id === after) + 1
+  if (after !== undefined && from === 0) throw new ApiError('not_found', `after: the TODO.yml of the Project ${project} has no item ${after}; list it again from the start`)
+  const page = read.items.slice(from, from + limit)
+
+  const destinations = await destinationsOf(facts.projects)
+  const repository = repositoryOf(destinations, project)
+  const destination = destinations.get(project)
+  /** False where `repository` is a text in place of one. */
+  const named = destination !== undefined && destination.unknown === undefined
+  const link = linker(project, oldestFirst(facts))
+  const linked = page.map((item) => ({ item, linked: link(item, repository) }))
+  const all = linked.map((one) => one.linked)
+  const [host, contains] = await Promise.all([gitHostOf(destinations, wantedOf(all.flatMap(({ pulls }) => pulls)), false), containedBy(root, all)])
+
+  const stated = linked.map((one) => ({ ...one, stated: stateOf(one.item, one.linked, repository, host.lookup) }))
+  const shown = stated.filter((one) => earlier || !isEarlier(one.stated, now))
+  return {
+    project,
+    items: shown.map(({ item, linked: { works, pulls }, stated }) => ({
+      ...rowOf(item, stated, contains),
+      ...(stated.byHand === undefined ? {} : { byHand: stated.byHand }),
+      works: works.toReversed().map((one) => {
+        const { id, workflow, status, repairs, reviews } = one.view
+        return { id, workflow: workflow.id, status: runs(one) ? 'running' as const : status, ...(repairs === undefined ? {} : { repairs }), ...(reviews === undefined ? {} : { reviews: reviews.work }) }
+      }),
+      pulls: pulls.map((pull) => {
+        const answer = host.lookup(pull)
+        return {
+          ...(named || pull.repository !== repository ? { repository: pull.repository } : {}), number: pull.number,
+          ...('unknown' in answer ? { unknown: line(answer.unknown) } : { state: answer.state }),
+        }
+      }),
+    })),
+    ...(from + limit < read.items.length ? { next: page.at(-1)!.id } : {}),
+    doneEarlier: stated.length - shown.length,
   }
 }
 

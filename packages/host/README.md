@@ -18,8 +18,8 @@ only the plugins the Profile names are installed.
 | `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit`, `update`, `backup` and `scratch`. |
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted; and which rows run with their sandbox on. |
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
-| `src/status.ts` | The answer of [`status`](../api/README.md#the-status): from the rows' services, the notes in the Host home and the git host. |
-| `src/todo.ts` | Reads the [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) of a Project for `status`, and gives each item its state. |
+| `src/status.ts` | The answers of [`status`](../api/README.md#the-status), from the rows' services, the notes in the Host home and the git host, and of [`todo.list`](../api/README.md#the-whole-work-list). |
+| `src/todo.ts` | Reads the [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) of a Project for `status` and `todo.list`, finds what belongs to each item and gives it its state. |
 | `src/research.ts` | The answers of [`research.list` and `research.show`](../api/README.md#a-research-result): the fields read off the records and the final texts. |
 | `src/todo-edit.ts` | Changes that file for [`todo.add` and `todo.change`](../api/README.md#the-operations-of-the-work-list). |
 | `src/machines.ts` | The `machines` row, and what the Host allows a [machine](#other-machines) at each of its calls. |
