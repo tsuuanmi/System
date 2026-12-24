@@ -438,8 +438,9 @@ and never keeps an Attempt unconfirmed. Stopping the Host cancels every active A
 has 3 seconds to keep its change ([the Attempt](../runtime/README.md#the-attempt)),
 waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
 While the ledger cannot be written that wait goes on, and the Host's stop limit ends it.
-From the signal on, before the Host has closed its calls, a move that fails ends no Work: a service stop
-also kills the git a move runs, and the next Host decides that move again.
+From the signal on, before the Host has closed its calls, a move that fails ends no Work, and the next Host
+decides that move again: the signal can reach the git a move runs too, as Ctrl-C does, or a stop of a service
+that signals every process of it. The unit that [`host unit`](../host/README.md) prints signals the Host alone.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
@@ -763,7 +764,7 @@ Among those, a Worker under the ceiling whose weekly window (`seven_day` in the 
 Quota reading) resets within the next 48 hours comes first, the soonest reset first:
 what is left of a week is lost when it resets, and choosing by what is left alone
 would prefer a week that has just begun. The others, and equal resets, go by the most
-**headroom**: 100 minus the share used of the fullest window in the reading, so the
+**headroom**: the Account's ceiling minus the share used of the fullest window in the reading, so the
 worse window decides. Equal headroom goes to the one used least recently, then to the
 one registered first. A reading with no `seven_day` window, or whose `seven_day`
 window has no reset time or one that has passed, gives no preference for its week.
@@ -790,7 +791,9 @@ out of quota, `signed-out` when its login was refused. `blind`: no reading. A wi
 whose reset has passed no longer counts, and a reading with no window left is no
 reading. Blind Workers come after every Worker with headroom, the one used least
 recently first. A Worker that is `over`, `signed-out` or `resting` is never chosen. The ceiling
-is `quotaCeilingPercent` on the `work` row: 1 to 100, default 80.
+is `quotaCeilingPercent` on the `work` row, in percent used: 1 to 100, default 80. An Account of the
+[Runtime rows](../runtime/README.md#accounts) `claude-code` and `codex` can name its own (`quotaCeilingPercent` on the
+Worker port), lower or higher, which then takes the place of the row's in everything said here of a ceiling.
 
 Routing keeps what it last learned of each Worker: from every Attempt's result
 and from asking the Worker (`quota` on the Worker port). Before a step is routed,
@@ -858,7 +861,7 @@ overloaded answer are read back, from the Attempts in the records, by the Worker
 once after a restart, because its login may be new.
 The records do not say whether a failure after `quota` had a named end, so after a restart it rests nobody, and an overloaded
 answer of an Attempt that ran beside it rests the Account.
-`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading and, when `over`, `resting` or `signed-out`, `until` if the end is known.
+`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading, the ceiling in force (`quotaCeilingPercent`) of a Worker that has a reading or can be asked for one and, when `over`, `resting` or `signed-out`, `until` if the end is known.
 `account.list` says which login each website Account holds; routing does not use it.
 
 ### How long an Account rests

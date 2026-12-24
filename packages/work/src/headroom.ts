@@ -1,5 +1,5 @@
 /**
- * Which Account a step goes to first: one whose week is about to reset, then the one with the most quota left.
+ * Which Account a step goes to first: one whose week is about to reset, then the one furthest below its ceiling.
  * Pure: a reading, a ceiling and the clock in, an order and a state of each Worker out.
  */
 import type { Quota, WorkerState } from '@system/api'
@@ -9,6 +9,8 @@ export interface Candidate {
   reading?: Quota
   /** The rest after its last failure: the state it shows and when it ends, in milliseconds since the epoch. */
   rest?: { state: WorkerState; until: number }
+  /** The Account's own ceiling; absent, the one given for all. */
+  ceiling?: number | undefined
   /** The use counter: higher is more recent. */
   used: number
 }
@@ -29,7 +31,7 @@ export function countingWindows(reading: Quota | undefined, now: number): { name
 /** A week that resets this soon is used first: what is left of it is lost at the reset. */
 const EXPIRING_MS = 48 * 60 * 60 * 1000
 
-export function rankByHeadroom(candidates: readonly Candidate[], ceiling: number, now: number): Ranking {
+export function rankByHeadroom(candidates: readonly Candidate[], sharedCeiling: number, now: number): Ranking {
   const states: Ranking['states'] = {}
   const withRoom: { ref: string; expires: number; headroom: number; used: number; index: number }[] = []
   const blind: { ref: string; used: number; index: number }[] = []
@@ -44,6 +46,7 @@ export function rankByHeadroom(candidates: readonly Candidate[], ceiling: number
       blind.push({ ref: candidate.ref, used: candidate.used, index })
       return
     }
+    const ceiling = candidate.ceiling ?? sharedCeiling
     const over = windows.filter((window) => window.percentUsed >= ceiling)
     if (over.length > 0) {
       const resets = over.flatMap((window) => (window.resetsAt === undefined ? [] : [window.resetsAt]))
@@ -55,7 +58,7 @@ export function rankByHeadroom(candidates: readonly Candidate[], ceiling: number
     const weekReset = Date.parse(windows.find((window) => window.name === 'seven_day')?.resetsAt ?? '')
     // Every week that is not about to reset compares equal, so the order below decides among them.
     const expires = weekReset - now <= EXPIRING_MS ? weekReset : Number.MAX_SAFE_INTEGER
-    withRoom.push({ ref: candidate.ref, expires, headroom: 100 - Math.max(...windows.map((window) => window.percentUsed)), used: candidate.used, index })
+    withRoom.push({ ref: candidate.ref, expires, headroom: ceiling - Math.max(...windows.map((window) => window.percentUsed)), used: candidate.used, index })
   })
   withRoom.sort((a, b) => a.expires - b.expires || b.headroom - a.headroom || a.used - b.used || a.index - b.index)
   blind.sort((a, b) => a.used - b.used || a.index - b.index)
