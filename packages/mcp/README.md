@@ -76,7 +76,8 @@ Leave `env` out when the Host home is `~/.system`. Node 24 must be the `node` on
 ## Read-only mode
 
 With `--read-only` (`system mcp --read-only` on an [installed Host](../../docs/operations/setup.md#install-the-host))
-the server registers only the operations the table marks `read`, and not
+the server registers only the operations the table marks `read`, `todo.list` (the
+[whole work list](../api/README.md#the-whole-work-list)) among them, and not
 `account.list`, which shows the emails of Accounts. A call of another tool is
 answered as a tool that does not exist and does not reach the Host. The server
 `instructions` say that the session can read but not submit, and to call `status`

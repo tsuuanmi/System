@@ -184,9 +184,15 @@ opened files by repository path and lines with verbatim passages, says what it d
 not find and changes nothing that lasts. No citation Verifier checks these passages.
 
 Read either kind's last text Artifact through `work.show`'s `result` and `artifact.read`.
-Both reports open with what the sources support for `decides`, then an `Evidence:`
-line (`found`, `partly found` or `not found`), and close with `Findings`: proposals
-resting on supporting passages, or that no change is suggested. No program reads these lines.
+Both are asked to say in the first line whether what `decides` names has to change: `Decision: change needed`,
+`Decision: no change needed` or `Decision: cannot tell`. Then come the support for it and a line such as
+`Evidence: 2 of 3 found; missing: the cost`, which counts the points that `evidence` asks for. They close with
+`Findings`: proposals resting on supporting passages, or that no change is suggested. A Worker states all of
+this; no program judges it. Name the points one by one in `evidence`, so that they can be counted.
+For `research`, `system research list` and `system research show --work <id>` give the first line as `outcome` and the
+count as `points`, and leave out one that they cannot read ([fields](../../packages/api/README.md#a-research-result)).
+`research` up to version 10 and `investigate` up to version 3 ask for no such first line, and for an `Evidence:` line that says
+`found`, `partly found` or `not found`; for `research` the two commands show that as `evidence`, and `show` adds `missing`.
 For research, the synthesis reads every report, named by the Account that wrote it, with its citation block and
 keeps the found passages of the claims it keeps by label; a deterministic `quotations` step writes each
 passage and its address in its place. The deterministic
@@ -363,10 +369,12 @@ reported; and under Check the Verdict, commit and minutes. Details holds the res
 folded: the other fields of the Task, the Worker's evidence for each criterion, and the
 record of the Work with the Check's command and output hashes, the Workflow, tier,
 base commit, and each Attempt's Worker and usage. A part with nothing in it is left out.
-A repair comment has the same order, with its Task's title first.
+A repair comment has the same order, with its Task's title first. Each Task field outside the
+table, and the Worker's summary, stands under a smaller heading of its own.
 
 Worker statements are inert fenced text: mentions, issue references and markup
-cannot act on GitHub. A Task field that could reach past its place is fenced too.
+cannot act on GitHub. A Task field that could reach past its place, or that holds a
+heading of its own, is fenced too.
 Only Worker statements have paths mapped to repository
 paths or redacted for other absolute paths; a path under the home or the temporary
 directory is redacted wherever it stands, and so is one in the title. Memory is excluded:

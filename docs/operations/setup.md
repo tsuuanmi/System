@@ -2,7 +2,7 @@
 type: operations
 status: active
 summary: Install the toolchain and the workspace, run the Check, boot a Host from a checkout, carry one Work through it, then install the Host in its home, keep it serving and update it.
-related: [operations/execution-and-portability, architecture/component-boundaries, RES-0010, governance/bootstrap]
+related: [operations/execution-and-portability, architecture/component-boundaries, RES-0010, governance/documentation]
 ---
 
 # Set up a development workspace
@@ -27,7 +27,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
 | `pdftotext` | of Poppler, in Ubuntu's package `poppler-utils`; tried with 0.86.1 | Optional: without it, the [citation check](../../packages/verification/README.md#citation-workers) opens no PDF. |
 | Git | 2.31 or later | With an older one the first `system update` works, and a second one to the release `current` names refuses that good release: it says the directory "is not what the commit holds". One to another release already there installs it anew. |
-| Python | 3.8 or later | For the [documentation checks](../governance/bootstrap.md#check-a-change), two of which the Check runs. |
+| Python | 3.8 or later | For the [documentation checks](../governance/documentation.md#check-a-change), two of which the Check runs. |
 
 ## Steps
 
@@ -496,8 +496,10 @@ What stays reachable is in the known limits of the
 
 ### The sandbox on macOS
 
-The Checks refuse the sandbox on macOS, so the three rows do not share one line: leave
-`checks` without it and write `sandbox: true` in the other two.
+The fields of the rows differ there. The `checks` row takes `sandbox: true` too, for a Check that itself makes
+no sandbox and no launchd job: this repository's own does, so leave the row without it here. What the
+containment of a Check refuses there, and what was tried on a Mac, is in
+[its README](../../packages/verification/README.md#the-containment-on-macos).
 
 ```yaml
 - id: claude-code
@@ -517,12 +519,13 @@ The Checks refuse the sandbox on macOS, so the three rows do not share one line:
 
 `allowLocalSockets`, `allowNestedNamespaces` and an Account's `tokenRef` are refused there
 and named. Every Claude Code Account needs [a login of its own kind](#a-claude-code-account-for-the-sandbox-on-macos)
-first; a Codex Account stays as it is.
+first; a Codex Account stays as it is. A Claude Code row without Accounts is `signed-out` there unless your own login is in
+`~/.claude/.credentials.json`.
 
 - **Hidden from a Worker's command**: the Host home, the login directory of every Account
-  of both rows and `denyRead`, and from Codex `/tmp` too.
+  of both rows, your own `~/.claude/.credentials.json` and `~/.codex/auth.json`, and `denyRead`, and from Codex `/tmp` too.
 - **Not hidden**: every process of the machine and its environment, most of the disk, and
-  perhaps the Keychain. A Check, and a row with the sandbox off, run without this
+  perhaps the Keychain. A Check or a row with the sandbox off runs without this
   confinement, and a token in the environment of such a CLI can be read. So turn it on in
   both rows, and keep tokens out of the environment of your other programs.
 - **Not yet run on a Mac with a real login**: [what was tried](../../packages/runtime/README.md#the-sandbox-on-macos).
@@ -1491,6 +1494,7 @@ for its entry, which can stay. Before going back to one while you use
 system backup --to ~/.system-backups/before-update && system update
 # Instead, to <commit>, one that is not on main yet:
 #   system backup --to ~/.system-backups/before-update && system update --to <commit>
+# With --to <branch> it is the head of that branch on origin.
 # Back to <commit>, an earlier release, without a backup:
 #   system update --to <commit>
 ```
@@ -1772,7 +1776,7 @@ uses in this repository and the one plugin to install.
 | The Host does not start, a Check is not run or a step of a case fails, with "no process namespace can be made"; with `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
 | `not connected` from the command line or an MCP tool | No Host is serving this home, or one is still starting, which can take a minute or longer. Run `systemctl --user is-active system-host`: when it prints `active` or `activating`, start nothing and ask again; `journalctl --user -u system-host` says why when no answer comes. Otherwise start the service, or `pnpm host serve` where no unit runs the Host; do not submit a new Work to recover an old one. |
 | `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
-| `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before. `journalctl --user -u system-host` has the reason. |
+| `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before; when the release was installed already, `current` stays on it. `journalctl --user -u system-host` has the reason. |
 | `system update` exits 1 with "the launcher bin/system could not be written" | The update did switch: `current` names the new release. Fix what the message names under `bin/` in the Host home and run the update again to write the launcher. |
 | `system update` exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, so the update cannot tell whether the unit runs the Host. Nothing was switched. Run it from a login session of the user, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)`. |
 | `system`: "No such file or directory" under `current` | No install yet, or `current` was removed. Run the first update from a checkout: `pnpm --silent host update`. |

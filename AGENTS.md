@@ -63,4 +63,4 @@ A worktree made by hand is beside the checkout, named `<repository>-<branch with
 
 Documents, code, comments and commit messages describe System as it is. Keep one canonical home per fact. Update it with behavior changes, link related docs, and never hand-edit generated blocks. Research and proposals do not establish requirements. Add a documentation area or ID prefix only with real content. Report what was verified and what was not.
 
-Before opening or updating a PR, run the checks that [The Check](#work-in-the-workspace) asks of you, and `docs.py impact` as in the [bootstrap guide](docs/governance/bootstrap.md#check-a-change).
+Before opening or updating a PR, run the checks that [The Check](#work-in-the-workspace) asks of you, and `docs.py impact` as in the [documentation profile](docs/governance/documentation.md#check-a-change).

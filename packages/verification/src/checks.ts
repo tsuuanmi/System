@@ -1,9 +1,9 @@
 import { ATTEMPT_ENV, inNamespace, probeNamespace } from '@system/work/processes'
 /**
  * The `checks` row: the Check runner. It checks one exact commit out into a scratch directory and runs the repository's
- * Check on it in a process namespace of its own, with the sandbox on under bubblewrap's whole containment, then removes
+ * Check on it in a process namespace of its own, with the sandbox on under the whole containment of the platform, then removes
  * the checkout and the scratch directory, whatever happened. The process is run by DSH's subprocess service. How the
- * Check is held to its limit, and whether it can be contained, depends on the platform (`Platform`).
+ * Check is held to its limit and how it is contained depend on the platform (`Platform`).
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { splitMachines, withMachines } from './remote.ts'
-import { ContainmentError, containArgs, dataRoots, probe, resolveBwrap, toolchainRoots } from './contain.ts'
+import { ContainmentError, containArgs, containRules, dataRoots, dataRootsMacos, probe, resolveBwrap, toolchainRoots } from './contain.ts'
 import { makeScratch, removeScratch, settleScratch } from './scratch.ts'
 
 export const name = 'checks'
@@ -21,7 +21,7 @@ export const inject = ['work', 'subprocess']
 
 /** What the operator may set on the row. Every field is optional. */
 export interface ChecksConfig {
-  /** Run the Check under bubblewrap. Default false: off in the Development phase (ADR-0009). The fields below it take effect only when it is on, except `env`. */
+  /** Run the Check contained: under bubblewrap, on macOS under a `sandbox-exec` profile. Default false: off in the Development phase (ADR-0009). The fields below it take effect only when it is on, except `env`. */
   sandbox?: boolean
   /** Extra variables for the Check. It may not set HOME, PATH or CI. */
   env?: Record<string, string>
@@ -33,7 +33,7 @@ export interface ChecksConfig {
   network?: boolean
   /** More roots to replace by an empty directory, besides those `hiddenRoots` always hides. */
   hide?: string[]
-  /** The bubblewrap executable. Default `bwrap`. */
+  /** The bubblewrap executable. Default `bwrap`. Refused on macOS. */
   bwrap?: string
 }
 
@@ -93,6 +93,10 @@ export interface CheckRunnerDeps extends Partial<typeof CLOCKS> {
   subprocess: SubprocessRuntime
   /** Default `process.platform`. */
   platform?: NodeJS.Platform
+  /** What runs a contained Check in its launchd job on macOS. Default `inNamespace`. */
+  namespace?: typeof inNamespace
+  /** The login behind each Worker, asked at each contained Check on macOS. One that is an absolute path is a directory, and hidden. */
+  logins?(): string[]
 }
 
 /**
@@ -230,83 +234,104 @@ kill -s KILL -- "-$p" 2>/dev/null
 exit "$rc"
 `
 
-/** What a platform decides about a Check: the command that holds it to its limit, and whether it can be contained. */
+const real = (path: string): string => realpathSync(path)
+
+/**
+ * The roots to hide, by their real path: the data of the machine (`roots`), on Linux `/run` with the sockets of the
+ * machine's services among it (whoever reaches the container daemon's can write anywhere); the operator's home, the Host
+ * home and the operator's runtime directory, wherever they are; then the config's own. The config adds to these and cannot
+ * take one away, only bind paths back. With `asWritten` nothing is resolved, and one that is not there
+ * is kept; else it is left out.
+ */
+function hiddenRoots(config: ChecksConfig, roots: string[], asWritten = false): string[] {
+  const all = [...roots, userInfo().homedir, process.env.DSH_HOME, process.env.XDG_RUNTIME_DIR, ...(config.hide ?? [])]
+  return [...new Set(all.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && (asWritten || existsSync(p))).map((p) => (asWritten ? p : real(p))))]
+}
+
+/** What the Check itself needs in view besides what the config opens. */
+interface Needs { readable: string[]; writable: string[]; cwd: string }
+type Around = Pick<CheckRunnerDeps, 'namespace' | 'logins'>
+
+/** What a platform decides about a Check: the command that holds it to its limit, and its containment. */
 interface Platform {
   /** The argv that runs `run` under the limit, and makes the file `begun` just before. */
   supervise(check: { run: string; limitSeconds: number; killAfterMs: number; graceMs: number; begun: string }): string[]
-  /** Why `sandbox: true` is refused here. */
-  uncontainable?: string
+  /**
+   * The command of the containment, up to the command it runs. Nothing runs in it unless the same arguments have just
+   * worked on a command that does nothing; else it rejects.
+   */
+  contain(config: ChecksConfig, needs: Needs, env: Record<string, string>, around: Around): Promise<string[]>
+  /** Whether a contained Check needs a `TMPDIR`: there is no private `/tmp`. */
+  ownTemporary?: boolean
 }
 
 /** Linux, and whatever is not macOS. */
 const LINUX: Platform = {
   supervise: ({ run, limitSeconds, killAfterMs, begun }) =>
     ['/bin/sh', '-c', SUPERVISE, 'system-check', String(killAfterMs / 1000), String(limitSeconds), run, begun],
+  async contain(config, needs, env) {
+    const bwrap = config.bwrap ?? 'bwrap'
+    const hidden = hiddenRoots(config, dataRoots())
+    // Often a symlink into /run; without it no name resolves.
+    const resolver = existsSync('/etc/resolv.conf') ? [real('/etc/resolv.conf')] : []
+    const args = containArgs({
+      hidden,
+      readable: [...toolchainRoots(process.env.PATH, [...hidden, '/tmp']), ...needs.readable, ...resolver, ...(config.readable ?? [])],
+      writable: [...needs.writable, ...(config.writable ?? [])],
+      network: config.network ?? true,
+      cwd: needs.cwd,
+    })
+    const contained = [resolveBwrap(bwrap), ...args]
+    await probe(bwrap, [...contained, '/bin/true'], env)
+    return contained
+  },
 }
 
 const MACOS: Platform = {
   // After an abort the kill comes within the grace of the subprocess service.
   supervise: ({ run, limitSeconds, killAfterMs, graceMs, begun }) =>
     ['/bin/sh', '-c', SUPERVISE_MACOS, 'system-check', String(killAfterMs / 1000), String(limitSeconds), run, begun, String(Math.min(killAfterMs, graceMs * 0.8) / 1000), LIMIT],
-  uncontainable: 'sandbox needs bubblewrap, which macOS does not have',
+  async contain(config, needs, env, { namespace = inNamespace, logins = () => [] }) {
+    // A login can lie outside the homes, and in a directory that is opened.
+    const hidden = hiddenRoots(config, [...dataRootsMacos(), ...logins()], true)
+    const rules = containRules({
+      hidden,
+      readable: [...toolchainRoots(process.env.PATH, hidden), ...needs.readable, ...(config.readable ?? [])],
+      writable: [...needs.writable, ...(config.writable ?? [])],
+      network: config.network ?? true,
+      cwd: needs.cwd,
+    })
+    // macOS has no /bin/true; the shell of the job has its own.
+    await probe('sandbox-exec in a launchd job', namespace(['true'], { profile: { rules } }), { PATH: process.env.PATH, ...env }, needs.cwd)
+    return namespace([], { profile: { rules } })
+  },
+  ownTemporary: true,
 }
 
-const real = (path: string): string => realpathSync(path)
-
-/**
- * The roots to hide, by their real path: what the root holds besides the installed system, `/run` with the sockets of the
- * machine's services among it (whoever reaches the container daemon's can write anywhere); the operator's home, the Host
- * home and the operator's runtime directory, wherever they are; then the config's own. The config adds to these and cannot
- * take one away, only bind paths back.
- */
-function hiddenRoots(config: ChecksConfig): string[] {
-  const roots = [...dataRoots(), userInfo().homedir, process.env.DSH_HOME, process.env.XDG_RUNTIME_DIR, ...(config.hide ?? [])]
-  return [...new Set(roots.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && existsSync(p)).map(real))]
-}
-
-/**
- * The bubblewrap command of the containment, up to the command it runs. Nothing runs in it unless the same arguments have
- * just worked on /bin/true. `needs` is what the Check itself needs in view besides what the config opens.
- */
-async function contain(config: ChecksConfig, needs: { readable: string[]; writable: string[]; cwd: string }, env: Record<string, string> = {}): Promise<string[]> {
-  const bwrap = config.bwrap ?? 'bwrap'
-  const hidden = hiddenRoots(config)
-  // Often a symlink into /run; without it no name resolves.
-  const resolver = existsSync('/etc/resolv.conf') ? [real('/etc/resolv.conf')] : []
-  const args = containArgs({
-    hidden,
-    readable: [...toolchainRoots(process.env.PATH, [...hidden, '/tmp']), ...needs.readable, ...resolver, ...(config.readable ?? [])],
-    writable: [...needs.writable, ...(config.writable ?? [])],
-    network: config.network ?? true,
-    cwd: needs.cwd,
-  })
-  await probe(bwrap, args, env)
-  return [resolveBwrap(bwrap), ...args]
-}
-
-/** Rejects with the reason when this machine cannot contain a Check under `config`. */
+/** Rejects with the reason when this machine, a Linux one, cannot contain a Check under `config`. */
 export async function probeContainment(config: ChecksConfig): Promise<void> {
-  await contain(config, { readable: [], writable: [], cwd: '/' })
+  await LINUX.contain(config, { readable: [], writable: [], cwd: '/' }, {}, {})
 }
 
 /** The Check runner of one row. Its config is validated here, so a mistake fails when the row is mounted. */
 export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker {
   const config = parseConfig(rawConfig)
   const clocks = { ...CLOCKS, ...deps }
-  const bwrap = config.bwrap ?? 'bwrap'
   const platform = (deps.platform ?? process.platform) === 'darwin' ? MACOS : LINUX
+  if (platform === MACOS && config.bwrap !== undefined) throw new Error('checks: bwrap means nothing on macOS, where sandbox-exec contains a Check: leave it out')
 
   async function run(request: CheckRequest): Promise<CheckResult> {
     const { subject, check, signal } = request
     const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
     signal.throwIfAborted()
-    if (config.sandbox && platform.uncontainable) throw new ContainmentError(`containment is not available: ${platform.uncontainable}; the Check was not run`)
     const scratch = makeScratch('check', request.attempt)
     const worktree = join(scratch, 'work')
     const home = join(scratch, 'home')
     const begun = join(scratch, 'begun')
+    const temporary = config.sandbox && platform.ownTemporary ? join(scratch, 'tmp') : undefined
     try {
       mkdirSync(home)
+      if (temporary !== undefined) mkdirSync(temporary)
       await addWorktree(subject.repository, worktree, subject.commit, attemptEnv)
       const commit = (await git(worktree, ['rev-parse', 'HEAD'], attemptEnv)).trim()
       if (commit !== subject.commit) throw new Error(`checked out ${commit}, not ${subject.commit}`)
@@ -317,7 +342,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
       // processes are its own either way: a kill by name in another Attempt must not decide its Verdict.
       let contained = inNamespace([])
       if (config.sandbox) {
-        contained = await contain(config, { readable: [common], writable: [scratch], cwd: worktree }, attemptEnv)
+        contained = await platform.contain(config, { readable: [common], writable: [scratch], cwd: worktree }, attemptEnv, deps)
         signal.throwIfAborted()
       } else {
         // Without it bubblewrap itself would fail as the Check's command, and that would be a Verdict.
@@ -333,6 +358,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
         LANG: process.env.LANG,
         CI: '1',
         SYSTEM_CHECK_NAME: check.name,
+        ...(temporary === undefined ? {} : { TMPDIR: temporary }),
         ...config.env,
         [ATTEMPT_ENV]: request.attempt,
       }
@@ -350,8 +376,8 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
       if (!(await handle.waitForExit(AbortSignal.timeout(clocks.drainMs)).catch(() => false))) handle.terminate()
       signal.throwIfAborted()
       const stderr = handle.collected.stderr?.readFrom(0).text ?? ''
-      // What the policy binds may have changed since the trial.
-      if (config.sandbox && !existsSync(begun)) throw new ContainmentError(`containment is not available: ${bwrap} failed after a trial run that worked (${stderr.trim()}); the Check was not run`)
+      // The policy or the machine may have changed since the trial.
+      if (config.sandbox && !existsSync(begun)) throw new ContainmentError(`containment is not available: it failed after a trial run that worked (${stderr.trim()}); the Check was not run`)
       return {
         name: check.name,
         run: check.run,
@@ -371,9 +397,10 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
   return { run, settle: (attempt, repository) => settleScratch('check', attempt, repository) }
 }
 
-export function apply(ctx: Context, config: unknown): void {
-  const { machines, own, everywhere } = splitMachines(config)
-  const local = checkRunner(own, { subprocess: ctx.subprocess })
+/** `deps` is for the tests: a platform other than this one, and its jobs. */
+export function apply(ctx: Context, config: unknown, deps: Pick<CheckRunnerDeps, 'platform' | 'namespace'> = {}): void {
+  const { machines, own, everywhere } = splitMachines(config, deps.platform ?? process.platform)
+  const local = checkRunner(own, { ...deps, subprocess: ctx.subprocess, logins: () => ctx.work.facts().accounts.map(({ login }) => login) })
   const port = machines.length ? withMachines(local, machines, everywhere) : local
   ctx.effect(() => ctx.work.registerCheck(port))
 }

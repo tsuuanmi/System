@@ -476,5 +476,6 @@ test('a mistake in the machines of the checks row is refused with the name of th
     [{ machines: [machine, machine] }, /machines must have distinct names/],
     [{ machines: [{ ...machine, readable: ['/data', 'templates'] }] }, /machines\.0\.readable\.1: must be an absolute path/],
   ]
-  for (const [config, message] of bad) assert.throws(() => splitMachines(config), message)
+  for (const [config, message] of bad) assert.throws(() => splitMachines(config, 'linux'), message)
+  assert.throws(() => splitMachines({ machines: [machine] }, 'darwin'), /checks: machines .*macOS/)
 })

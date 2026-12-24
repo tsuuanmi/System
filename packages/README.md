@@ -49,7 +49,7 @@ someone else. The last column is the part System writes itself.
 | `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; the DSH credentials service for the token of each Account; `git` | The lifecycle of one Attempt and the settings of one run |
 | `schedule` | Cordis lifecycle; the Work service; `yaml`; on Linux only, `systemd-analyze calendar` for the next elapse, which the row computes itself on macOS | Schedule settings, state and Firing rules, including one retry. No planner, queue, ledger or unit generator |
 | `ui` | The operations of `api`; `node:http`; the official MCP SDK, [`@modelcontextprotocol/client`](https://github.com/modelcontextprotocol/typescript-sdk), for a Host behind a command; for the merge command, the `gh` and `git` commands and the `gate`, run as processes; `/proc/net/tcp` of Linux for the user of a connection | The view made of the answers, the page, who it answers and the row that runs it beside the Host; what must hold before a merge. No framework, bundler or build step |
-| `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git`; `undici`, Node `net.BlockList` and `html-to-text` for citations; `yaml` and zod for a case | The containment policy, the record of a run, quotation Verdicts and the Verdict on each limit of a case |
+| `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment, on macOS `sandbox-exec`; `timeout` of coreutils for the limit; the DSH subprocess service; `git`; `undici`, Node `net.BlockList` and `html-to-text` for citations; `yaml` and zod for a case | The containment policy, the record of a run, quotation Verdicts and the Verdict on each limit of a case |
 | `website` | [AGX's MIT HTTP protocol](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0) for Gemini and [chat2api's MIT proof-of-work](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) for ChatGPT, ported to TypeScript; DeepSeek's and Kimi's web protocols read from their own traffic; the [muse-cli](https://github.com/nikships/muse-cli) command (MIT) for Muse, run as a process; Node's `fetch`; the DSH credentials service; zod | Text-only website Workers and their Account configuration; [source, revision, license and limits](website/README.md#protocol-and-qualification) |
 | `work` | DSH storage domains for durable records and quota readings; zod for the record's schema; the `yaml` parser, which DSH's boot library also reads the Profile with, for Workflow files; `artifacts` and `git` | Admission, the event record with its fold, and the controller |
 
@@ -156,8 +156,8 @@ the table above.
   and asks a failed Question once more. Its request is durable before admission;
   a refused admission leaves the position and a running Work skips a Firing.
   On Linux only, systemd supplies the next calendar elapse. The operator declares the Schedules
-  and Questions after the independent review and statistics of the [Plan](../PLAN.md),
-  so that unattended Work is judged from its record. No planner, queue or ledger
-  is added.
+  and Questions after the [independent review](work/README.md#review) and the
+  [report](../docs/operations/work-and-clients.md#read-the-report) exist, so that
+  unattended Work is judged from its record. No planner, queue or ledger is added.
 - **Effects:** exact-subject Approval enforced; a lost mutation reply and an unknown
   outcome reconciled without a repeated external change.

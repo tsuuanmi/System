@@ -16,22 +16,31 @@ export type Handled = NonNullable<Shown['handled']>
 
 /** What is kept of the results, by Work. */
 export interface Store {
-  fields(work: string): Fields | undefined
-  keep(fields: Fields): Promise<void>
+  /** Only what this reader wrote. */
+  fields(work: string, reader: number): Fields | undefined
+  keep(fields: Fields, reader: number): Promise<void>
   handled(work: string): Handled | undefined
   /** A result that succeeded and has no mark this long after its end is overdue. */
   overdueMs: number
 }
 
-/** The most characters of a conclusion in the list. */
+/** The most characters of a conclusion, and of the missing points together, in the list. */
 const CONCLUSION = 400
 /** How many final texts are read at once. */
 const AT_ONCE = 32
 
 const isQuotation = (line: string) => line.trimStart().startsWith('>')
 const isHeading = (line: string) => /^#{1,6}\s/.test(line)
+/** The other forms of a heading: spaces before the `#`, or a line of `=` or `-` right below its text. */
+const isOtherHeading = (line: string, above = '') => /^ {1,3}#{1,6}\s/.test(line) || (above.trim() !== '' && /^ {0,3}(?:=+|-+)\s*$/.test(line))
 /** The label, the verdict or both can stand in emphasis or backticks. */
 const EVIDENCE = /^[*_`]*Evidence[*_`]*:[*_`]*\s*[*_`]*(partly found|not found|found)(?![a-z])[*_`]*[.,:;]?[*_`]*[\s—–:;,.-]*(.*)$/i
+const OUTCOME = /^Decision: (change needed|no change needed|cannot tell)$/
+const POINTS = /^Evidence: (\d+) of ([1-9]\d{0,2}) found(?:; missing: (.+))?$/
+/** A line that means to be the summary, in the plain form or not. */
+const SUMMARY = /^[\W_]*Evidence[\W_]*:/i
+/** A `*` that is no part of a path pattern such as `src/**` or `*.ts`, or a `_` that is not inside a word. */
+const EMPHASIS = /(?<=[^\s/*])\*|\*(?![\s/*]|\.\w|$)|(?<!\w)_|_(?!\w)/
 /** What the Host writes in place of a statement or a quotation that no check found, as an item of a list or alone. */
 const LEFT_OUT = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?Left out: a (?:statement|passage|quotation)\b/
 
@@ -69,7 +78,7 @@ function passagesOf(lines: string[]): { quote: string; source?: string }[] {
         all.push(passage)
       }
     } else if (line.startsWith('Source:')) {
-      const source = /https?:\/\/[^\s<>[\]"]+/.exec(line)?.[0].replace(/[.,;:!?]+$/, '')
+      const source = /https?:\/\/[^\s<>[\]"]+/.exec(line)?.[0].replace(/(?<![.,;:!?])[.,;:!?]+$/, '')
       if (source !== undefined) for (const passage of open) passage.source = source
       open = []
     } else if (line) open = []
@@ -137,23 +146,59 @@ function findingsOf(lines: string[]): string[] {
   }).map((finding) => finding.replace(/\s+/g, ' ').trim()).filter(Boolean)
 }
 
-/** What a final text says, field by field. */
-export function readResult(text: string): Pick<Shown, 'conclusion' | 'evidence' | 'missing' | 'findings' | 'citations'> {
+/** The names of the missing points as they were written; none when one is empty or a mark in them can be emphasis. */
+function namesOf(list: string): string[] | undefined {
+  const names = list.split(';').map((name) => name.trim())
+  if (names.some((name) => !name || EMPHASIS.test(name) || name.split('`').length % 2 === 0)) return undefined
+  // `**` before one path and after the same or a later one is two patterns or one emphasis: nothing here tells which.
+  const all = names.join(' ')
+  const [, ...after] = all.split(/(?<!\S)\*/)
+  return after.some((rest) => /\/\*+(?!\S)/.test(rest)) ? undefined : names
+}
+
+/** The points that a line counts, when each one asked for is found or named. */
+function pointsOf(line: string): Shown['points'] {
+  const [, found, asked, list] = POINTS.exec(line) ?? []
+  const missing = list === undefined ? [] : namesOf(list)
+  return missing && Number(found) + missing.length === Number(asked) ? { found: Number(found), asked: Number(asked), missing } : undefined
+}
+
+/**
+ * The opening that `research` asks for from version 11 on: where its prose begins, where its summary line is, and what
+ * both lines say. A line that is not whole and in the plain form gives nothing, and no other line is taken in its place.
+ */
+function openingOf(lines: string[]): { start: number; summary: number } & Pick<Shown, 'outcome' | 'points'> {
+  const wordsFrom = (from: number) => lines.findIndex((line, i) => i >= from && line.trim() && !isHeading(line))
+  const whole = (i: number) => !lines[i + 1]?.trim()
+  const first = wordsFrom(0)
+  const outcome = whole(first) ? OUTCOME.exec(lines[first]!)?.[1] as Shown['outcome'] : undefined
+  const start = outcome === undefined ? first : wordsFrom(first + 1)
+  const end = lines.findIndex((line, i) => i >= start && (isHeading(line) || isOtherHeading(line, lines[i - 1])))
+  const summaries = lines.flatMap((line, i) => (i >= start && (end < 0 || i < end) && SUMMARY.test(line) ? [i] : []))
+  const [summary] = summaries
+  const points = summaries.length === 1 && summary! > start && whole(summary!) ? pointsOf(lines[summary!]!) : undefined
+  return { start, summary: points ? summary! : -1, ...(outcome === undefined ? {} : { outcome }), ...(points ? { points } : {}) }
+}
+
+/** What a final text says, field by field; `counted` when its Workflow asks for an outcome and a count. */
+export function readResult(text: string, counted: boolean): Pick<Shown, 'outcome' | 'points' | 'conclusion' | 'evidence' | 'missing' | 'findings' | 'citations'> {
   const at = text.lastIndexOf('\n\n---\nCitation check (')
   const body = (at < 0 ? text : text.slice(0, at)).replaceAll('\r\n', '\n')
   const lines = body.split('\n')
-  const evidence = lines.findIndex((line) => EVIDENCE.test(line.trim()))
   // A title may stand first.
-  const start = lines.findIndex((line) => line.trim() && !isHeading(line))
+  const { start, summary: evidence, ...opening } = counted ? openingOf(lines) : {
+    start: lines.findIndex((line) => line.trim() && !isHeading(line)), summary: lines.findIndex((line) => EVIDENCE.test(line.trim())),
+  }
   const end = lines.findIndex((line, i) => i > start && start >= 0 && (i === evidence || isHeading(line)))
   const conclusion = start < 0 || start === evidence ? '' : joined(lines.slice(start, end < 0 ? undefined : end))
-  const [, found, missing] = evidence < 0 ? [] : EVIDENCE.exec(lines[evidence]!.trim())!
+  const [, found, missing] = counted || evidence < 0 ? [] : EVIDENCE.exec(lines[evidence]!.trim())!
   const heading = lines.findLastIndex((line) => /^#{1,6}\s+(?:\d+[.)]\s+)?[*_]*Findings\b/i.test(line))
   const after = heading < 0 ? [] : lines.slice(heading + 1)
   const depth = (line: string) => /^#*/.exec(line)![0].length
   const next = after.findIndex((line) => isHeading(line) && depth(line) <= depth(lines[heading]!))
   const findings = heading < 0 ? [] : findingsOf(next < 0 ? after : after.slice(0, next))
   return {
+    ...opening,
     ...(conclusion ? { conclusion } : {}),
     ...(found === undefined ? {} : { evidence: found.toLowerCase() as NonNullable<Shown['evidence']> }),
     ...(missing ? { missing } : {}),
@@ -188,13 +233,26 @@ function recorded(work: Work) {
   }
 }
 
+const cut = (text: string) => {
+  const characters = [...text]
+  return characters.length > CONCLUSION ? `${characters.slice(0, CONCLUSION - 1).join('')}…` : text
+}
+
+/** The names cut together; one of which only the mark of the cut is left goes. */
+const cutNames = (names: string[]) => (names.length ? cut(names.join('\n')).split('\n').filter((name, i) => name !== '…' || names[i] === name) : [])
+
 const isResearch = ({ view }: Work) => view.workflow.id === 'research'
 /** Ideas that a Schedule asks for are sorted as the results of research are; one brainstorm asked for by hand is not. */
 const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 'brainstorm' && admission(work)?.key.startsWith('schedule/') === true)
 
+/** Whether the Workflow asks for an outcome and a count of points, in place of the label that says whether evidence was found. */
+const isCounted = (work: Work) => isResearch(work) && work.view.workflow.version >= 11
+/** Which reader takes a result. Raise a number when that form is read differently, so that what is kept of it is read again. */
+const readerOf = (work: Work) => (isCounted(work) ? 2 : 1)
+
 /** What a Work gave, from the store once it has ended. */
 async function fieldsOf(work: Work, artifacts: Texts, store: Store): Promise<Fields> {
-  const known = store.fields(work.view.id)
+  const known = store.fields(work.view.id, readerOf(work))
   if (known) return known
   const { task, result } = work.view
   // The Task of a Work admitted before Tasks had fields is plain text.
@@ -204,10 +262,10 @@ async function fieldsOf(work: Work, artifacts: Texts, store: Store): Promise<Fie
   const fields: Fields = {
     ...recorded(work), ...(title === undefined ? {} : { title }),
     question: { ...field('goal'), ...field('decides'), ...field('evidence') },
-    ...readResult(result === undefined ? '' : (await artifacts.readText(result))?.text ?? ''),
+    ...readResult(result === undefined ? '' : (await artifacts.readText(result))?.text ?? '', isCounted(work)),
     task, ...(result === undefined ? {} : { result }),
   }
-  if (fields.endedAt !== undefined) await store.keep(fields)
+  if (fields.endedAt !== undefined) await store.keep(fields, readerOf(work))
   return fields
 }
 
@@ -248,11 +306,11 @@ export async function listResearch(works: readonly Work[], artifacts: Texts, sto
     }))
     fits.push(...read.filter(({ fits }) => fits))
   }
-  const results = fits.slice(0, limit).map(({ work, fields: { question: _question, missing: _missing, task: _task, result: _result, conclusion, findings, citations, ...fields } }) => {
-    const characters = [...(conclusion ?? '')]
+  const results = fits.slice(0, limit).map(({ work, fields: { question: _question, missing: _missing, task: _task, result: _result, conclusion, points, findings, citations, ...fields } }) => {
     return {
       ...fields, ...became(work, store, now),
-      ...(conclusion === undefined ? {} : { conclusion: characters.length > CONCLUSION ? `${characters.slice(0, CONCLUSION - 1).join('')}…` : conclusion }),
+      ...(conclusion === undefined ? {} : { conclusion: cut(conclusion) }),
+      ...(points === undefined ? {} : { points: { ...points, missing: cutNames(points.missing) } }),
       findings: findings.length, citations: { found: citations.filter(({ state }) => state === 'found').length, total: citations.length },
     }
   })

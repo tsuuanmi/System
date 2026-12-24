@@ -1,6 +1,6 @@
 # The replay set
 
-Recorded Tasks, each with the commit it started from, that a Coordinator runs again as a [Replay](../../GLOSSARY.md): a Work that is never published and is counted apart, by label, in `system work report`. A replay serves the three uses the [Plan](../../PLAN.md) names:
+Recorded Tasks, each with the commit it started from, that a Coordinator runs again as a [Replay](../../GLOSSARY.md): a Work that is never published and is counted apart, by label, in `system work report`. A replay serves three uses:
 
 - **Rehearse a release**: a Host booted from the commit to release, on a home of its own, carries an entry. Its settings must approve a checkout of this repository: the `host scratch` of [the rehearsal](../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine) approves only the repository it made and refuses an entry.
 - **Compare** when a Worker's instructions or model change: the same entries under two labels, side by side in `replays`.
