@@ -2,7 +2,8 @@
 /**
  * Stands in for the `codex` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
  * `mode` is what to do (edit, text, noop, blocked, failed, errorthendone, exit3), `text` or `texts` (by step) the text, `message` the text of a failure, `out` a file to
- * write what the CLI saw (argv, environment, prompt, working directory, whether `auth.json` was in `CODEX_HOME`), `run` a command run before the mode. It prints
+ * write what the CLI saw (argv, environment, prompt, working directory, whether `auth.json` was in `CODEX_HOME`), `run` a command run before the mode,
+ * `cached` the cached input of each completed turn, null for a turn that does not say. It prints
  * the event lines of `codex exec --json` and writes the file of `-o`, as CLI 0.171.0 did.
  */
 import { spawnSync } from 'node:child_process'
@@ -61,7 +62,8 @@ const final = (status, reason, extra = {}) => {
   writeFileSync(flag('-o'), text)
   say({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text } })
 }
-const turn = () => say({ type: 'turn.completed', usage: { input_tokens: 13463, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 19, reasoning_output_tokens: 0 } })
+// JSON leaves an undefined figure out.
+const turn = () => (plan.cached ?? [9000]).forEach((cached) => say({ type: 'turn.completed', usage: { input_tokens: 13463, cached_input_tokens: cached ?? undefined, cache_write_input_tokens: 0, output_tokens: 19, reasoning_output_tokens: 0 } }))
 
 say({ type: 'thread.started', thread_id: '01a2' })
 say({ type: 'turn.started' })
