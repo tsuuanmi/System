@@ -431,6 +431,7 @@ starts none.
    cause and run `system work publish --work <id>`; it posts one comment only.
 
 A review informs whoever merges: it says whether each criterion's evidence holds,
+whether the change [keeps the written architecture](../../packages/work/README.md#review),
 what was run for real, what was broken and what went red, which tests were deleted,
 skipped, loosened or isolated, ranked findings and, apart from them, the faults it judges
 older than the change and not made worse by it. It never runs the whole Check, whose
