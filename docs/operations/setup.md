@@ -1603,8 +1603,9 @@ or reads. Submit nothing until the last step is done. The steps of a restore are
 3. Move the store aside and copy the backup, with the block in step 2 of a restore. For the
    backup made before an update, `<time>` there is `before-update/<time>`. The logins stay in
    the home, so there is nothing to sign in to.
-4. The settings are now those of the backup, with the Schedules it held. Set these aside in
-   `cordis.patch.yml` before the start, as in
+4. The settings are now those of the backup, with the Schedules it held, but for a `reports.yml`
+   that the backup does not hold ([the note under that block](recovery-and-releases.md#back-up-and-restore)).
+   Set the Schedules aside in `cordis.patch.yml` before the start, as in
    [step 3 of a move](recovery-and-releases.md#move-the-host-to-another-machine): one whose
    time has passed would fire at the start.
 5. Read step 4 of a restore, on what happened outside after the backup, then start and look
@@ -1620,7 +1621,8 @@ or reads. Submit nothing until the last step is done. The steps of a restore are
 [What the copy holds](../../packages/host/README.md#backup) and
 [how to restore one](recovery-and-releases.md#back-up-and-restore) have their own
 places. A copy on the same disk does not survive the loss of that disk: add
-`--to <directory>` on another one. It holds no login.
+`--to <directory>` on another one, a directory of yours in which nobody else may write
+([what is refused](../../packages/host/README.md#backup)). It holds no login.
 
 A systemd user timer runs it every day. Write
 `~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
