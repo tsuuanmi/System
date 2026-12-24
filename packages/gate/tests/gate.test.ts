@@ -382,6 +382,7 @@ describe('what the change itself asks', () => {
     ['a script of a package, which an install may run', { 'packages/api/package.json': '{ "scripts": { "postinstall": "x" } }\n' }, /install script/],
     ['a dependency added to the catalog', { 'pnpm-workspace.yaml': catalog('  left-pad: 1.0.0\n') }, /catalog.*left-pad/],
     ['a version raised in the catalog', { 'pnpm-workspace.yaml': catalog().replace('~4.6.6', '~4.7.0') }, /catalog.*zod/],
+    ['an `allowBuilds` answer that is changed', { 'pnpm-workspace.yaml': catalog().replace('koffi: false', 'koffi: true') }, /allowBuilds changes$/],
     ['an `allowBuilds` answer that is removed', { 'pnpm-workspace.yaml': catalog().replace('allowBuilds:\n  koffi: false\n', '') }, /allowBuilds changes$/],
     ['a package added to the lock file', { 'pnpm-lock.yaml': lock({ packages: ['left-pad@1.0.0'] }) }, /^pnpm-lock\.yaml.*left-pad@1\.0\.0/],
     ['a version a package moves to', { 'pnpm-lock.yaml': lock({ zod: '2.9.1' }) }, /^pnpm-lock\.yaml: moves zod of packages\/api/],
