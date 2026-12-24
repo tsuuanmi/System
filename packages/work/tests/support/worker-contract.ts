@@ -49,7 +49,7 @@ const CANCEL_MS = 30_000
 const BOUND = { timeout: 300_000 }
 
 /** The live processes of the subject's Attempt: those that carry its mark, and those of its command. */
-function processes({ request, command }: Subject): number[] {
+export function processes({ request, command }: { request: Pick<WorkerRequest, 'attempt'>; command?: string }): number[] {
   const mark = `${ATTEMPT_ENV}=${request.attempt}`
   if (process.platform === 'darwin') {
     // The environment follows the command line, but is not shown for the programs of macOS itself: those that Node or Python runs are seen.

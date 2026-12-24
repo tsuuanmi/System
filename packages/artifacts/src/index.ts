@@ -5,7 +5,12 @@
  *
  * An ID is the hash of what the Artifact is, so producing equal content again adds an occurrence instead of a second
  * Artifact.
+ *
+ * The bytes of an Artifact can be removed; its record stays. What was removed, when and by which rule is in a storage
+ * domain of its own, `system_artifacts_removed`, so that a release that knows nothing of it still opens the store.
  */
+import { rm } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { isAttachmentError, type FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
@@ -37,6 +42,14 @@ export type ArtifactRecord = z.infer<typeof record>
 
 const domainSpec = defineDomain({ name: 'system_artifacts', version: 1, tables: { artifacts: domainTable<string, ArtifactRecord>(record) } })
 
+const removal = z.object({
+  id: contentId, at: z.string(), rule: z.string().min(1),
+  /** Set from before the files are deleted until they are gone. */
+  unfinished: z.literal(true).optional(),
+}).strict()
+export type Removal = z.infer<typeof removal>
+const removedSpec = defineDomain({ name: 'system_artifacts_removed', version: 1, tables: { removed: domainTable<string, Removal>(removal) } })
+
 /** Every Artifact's bytes are stored under this display name, so one bytes object has one alias. */
 const BLOB_NAME = 'artifact'
 const ID_DOMAIN = 'system.artifact/v1'
@@ -65,10 +78,21 @@ export interface Artifacts {
   /** Store text as an Artifact. Putting equal text of the same kind again returns the same ID. */
   putText(input: PutText): Promise<ArtifactRecord>
   get(id: string): ArtifactRecord | undefined
+  /** Every record whose bytes are kept, and each whose removal began and did not end. */
+  list(): ArtifactRecord[]
+  /** When and by which rule the bytes of an Artifact were removed; `undefined` for one that is kept or not known. */
+  removed(id: string): Removal | undefined
+  /**
+   * Remove the bytes of these Artifacts, given as they were chosen, for good, and say which are gone. Each
+   * record stays, marked with the rule. Bytes that a kept Artifact also has stay, and so does an Artifact that was
+   * produced again since it was chosen. A text that cannot be deleted holds up no other and is
+   * in `failed` with its error. Any call also ends the removals that a failure or a stop broke off, each under its own rule.
+   */
+  remove(chosen: readonly { artifact: ArtifactRecord; rule: string }[]): Promise<{ removed: string[]; failed: Map<string, unknown> }>
   /**
    * Read part of an Artifact as text, from byte `offset`, at most `maxBytes` long. A part never ends inside a character,
    * and one that would be empty for that holds the one character at `offset`, so that reading always moves on.
-   * `undefined` when the store holds no such Artifact.
+   * `undefined` when the store holds no such Artifact; one whose bytes were removed is an error that says so.
    */
   readText(id: string, range?: { offset?: number; maxBytes?: number }): Promise<TextPart | undefined>
 }
@@ -94,32 +118,93 @@ function cutCharacter(data: Buffer): number {
 
 export async function apply(ctx: Context): Promise<void> {
   const attachments = ctx.attachments
-  const domain = await ctx.storageDomain.open(domainSpec)
-  const close = () =>
-    domain.close().catch((error: unknown) => {
-      process.stderr.write(`artifacts: closing the store failed: ${error instanceof Error ? error.message : String(error)}\n`)
-    })
-  // A dispose requested during the open has already disabled new effects on this fiber.
-  if (ctx.fiber.uid === null) return close()
-  ctx.effect(() => close, 'system_artifacts domain')
+  /** Open one domain for as long as the row is mounted; `undefined` when the row was disposed meanwhile. */
+  const opened = async <S extends Parameters<typeof ctx.storageDomain.open>[0]>(spec: S) => {
+    const domain = await ctx.storageDomain.open(spec)
+    const close = () =>
+      domain.close().catch((error: unknown) => {
+        process.stderr.write(`artifacts: closing the store failed: ${error instanceof Error ? error.message : String(error)}\n`)
+      })
+    // A dispose requested during the open has already disabled new effects on this fiber.
+    if (ctx.fiber.uid === null) return void (await close())
+    ctx.effect(() => close, `${spec.name} domain`)
+    return domain
+  }
+  const domain = await opened(domainSpec)
+  const removals = domain && (await opened(removedSpec))
+  if (!domain || !removals) return
+  const removed = removals.table('removed')
   const table = domain.table('artifacts')
   const ref = (stored: ArtifactRecord) => ({ attachmentId: stored.content, name: BLOB_NAME, bytes: stored.bytes }) as unknown as FileAttachmentRef
 
-  const artifacts: Artifacts = {
-    async putText({ kind, text, work, attempt }) {
-      if (!kind) throw new TypeError('an Artifact needs a kind')
-      const saved = await attachments.saveFile({ data: Buffer.from(text, 'utf8'), name: BLOB_NAME })
-      const content = saved.attachmentId as string
-      const id = hashDomain(ID_DOMAIN, { kind, content })
-      const at = new Date().toISOString()
-      const seen = { ...(work === undefined ? {} : { work }), ...(attempt === undefined ? {} : { attempt }), at }
-      if (!table.get(id)) {
-        await table.put(id, { id, kind, content, bytes: saved.bytes, occurrences: [seen], createdAt: at })
-        return table.get(id)!
+  // Putting stores the bytes before the record that names them, so a removal between the two would take them away.
+  const puts = new Set<Promise<unknown>>()
+  let removing: Promise<unknown> = Promise.resolve()
+  let waiting = 0
+
+  const store = async ({ kind, text, work, attempt }: PutText): Promise<ArtifactRecord> => {
+    const saved = await attachments.saveFile({ data: Buffer.from(text, 'utf8'), name: BLOB_NAME })
+    const content = saved.attachmentId as string
+    const id = hashDomain(ID_DOMAIN, { kind, content })
+    const at = new Date().toISOString()
+    const seen = { ...(work === undefined ? {} : { work }), ...(attempt === undefined ? {} : { attempt }), at }
+    if (removed.get(id)) await removed.delete(id)
+    if (!table.get(id)) {
+      await table.put(id, { id, kind, content, bytes: saved.bytes, occurrences: [seen], createdAt: at })
+      return table.get(id)!
+    }
+    return table.update(id, (current) =>
+      current.occurrences.some((known) => known.work === work && known.attempt === attempt) ? current : { ...current, occurrences: [...current.occurrences, seen] },
+    )
+  }
+
+  const take = async (chosen: Parameters<Artifacts['remove']>[0]): ReturnType<Artifacts['remove']> => {
+    await Promise.allSettled(puts)
+    const at = new Date().toISOString()
+    const begun = [...removed.entries()].flatMap(([id, { unfinished }]) => (unfinished ? [[id, table.get(id)!] as const] : []))
+    const taken = new Map([...begun, ...chosen.flatMap(({ artifact: { id, occurrences } }) => {
+      const now = table.get(id)
+      const mark = removed.get(id)
+      return !now || (mark && !mark.unfinished) || now.occurrences.length !== occurrences.length ? [] : [[id, now] as const]
+    })])
+    const kept = new Set([...table.entries()].flatMap(([id, { content }]) => (taken.has(id) || removed.get(id) ? [] : content)))
+    const rules = new Map(chosen.map(({ artifact, rule }) => [artifact.id, rule]))
+    const mark = (id: string): Removal => { const { unfinished: _unfinished, ...known } = removed.get(id) ?? { id, at, rule: rules.get(id)! }; return known }
+    const failed = new Map<string, unknown>()
+    const removeText = async (content: string, all: readonly ArtifactRecord[]) => {
+      if (!kept.has(content)) {
+        // Marked first: a stop in between never leaves a record that says its bytes are there when they are not.
+        for (const { id } of all) await removed.put(id, { ...mark(id), unfinished: true })
+        // DSH's store has no removal: it keeps an object and, hard-linked to it, the file under its display name.
+        const hex = content.slice('sha256:'.length)
+        const path = attachments.fileHostPath(ref(all[0]!))
+        if (path === undefined) throw new Error('the attachment store keeps its files where this Host cannot remove them')
+        await rm(dirname(path), { recursive: true, force: true })
+        await rm(join(dirname(path), '..', '..', '..', 'file-objects', hex.slice(0, 2), hex), { force: true })
       }
-      return table.update(id, (current) =>
-        current.occurrences.some((known) => known.work === work && known.attempt === attempt) ? current : { ...current, occurrences: [...current.occurrences, seen] },
-      )
+      for (const { id } of all) await removed.put(id, mark(id))
+    }
+    for (const [content, all] of Map.groupBy(taken.values(), (one) => one.content)) await removeText(content, all).catch((error: unknown) => { for (const { id } of all) failed.set(id, error) })
+    return { removed: [...taken.keys()].filter((id) => !failed.has(id)), failed }
+  }
+
+  const artifacts: Artifacts = {
+    async putText(input) {
+      if (!input.kind) throw new TypeError('an Artifact needs a kind')
+      while (waiting > 0) await removing
+      const put = store(input)
+      puts.add(put)
+      return put.finally(() => puts.delete(put))
+    },
+
+    list: () => [...table.entries()].flatMap(([id, one]) => (removed.get(id) && !removed.get(id)!.unfinished ? [] : one)),
+    removed: (id) => removed.get(id),
+
+    remove(chosen) {
+      waiting++
+      const removal = removing.then(() => take(chosen)).finally(() => waiting--)
+      removing = removal.catch(() => {})
+      return removal
     },
 
     get: (id) => table.get(id),
@@ -127,6 +212,8 @@ export async function apply(ctx: Context): Promise<void> {
     async readText(id, range = {}) {
       const stored = table.get(id)
       if (!stored) return undefined
+      const gone = removed.get(id)
+      if (gone) throw new Error(`the bytes of Artifact ${id} (${stored.kind}) were removed at ${gone.at}: ${gone.rule}`)
       const offset = Math.min(range.offset ?? 0, stored.bytes)
       const end = Math.min(offset + (range.maxBytes ?? stored.bytes), stored.bytes)
       // Room for one whole character, however few bytes were asked for.

@@ -94,7 +94,7 @@ test('a reading of a Worker result and one of an asked Account are in the report
 
   // The way back: the release before declares the two domains below, and opens them on this home.
   const db = new DatabaseSync(join(site.dir, 'state.sqlite'), { readOnly: true })
-  assert.deepEqual(db.prepare('SELECT name, version FROM units ORDER BY name').all().map((row) => ({ ...row })), [{ name: 'system_artifacts', version: 1 }, { name: 'system_quota', version: 1 }, { name: 'system_work', version: 1 }])
+  assert.deepEqual(db.prepare('SELECT name, version FROM units ORDER BY name').all().map((row) => ({ ...row })), [{ name: 'system_artifacts', version: 1 }, { name: 'system_artifacts_removed', version: 1 }, { name: 'system_quota', version: 1 }, { name: 'system_work', version: 1 }])
   db.close()
   const { storageDomain } = await site.start(withoutWork)
   const before = await storageDomain.open(defineDomain({ name: 'system_work', version: 1, tables: { work: domainTable(recordSchema) } }))
