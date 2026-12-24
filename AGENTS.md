@@ -8,8 +8,8 @@ one Check gates a merge, and System carries new changes to itself as Works
 ## Read first
 
 1. [README.md](README.md), then the [documentation router](docs/README.md). [GLOSSARY.md](GLOSSARY.md) is the vocabulary: use its terms in code, tests and documents.
-2. The [local profile](docs/governance/documentation.md) and the governing document of what you change; `python3 scripts/docs.py trace <path-or-ID>` finds the connected docs.
-3. For source: the package's README, the implementation and its tests. Distinguish verified implementation from design intent.
+2. The [local profile](docs/governance/documentation.md) and the governing document of what you change; for a document under `docs/` other than an index `README.md`, `python3 scripts/docs.py trace <path-or-ID>` lists the connected ones.
+3. For source: of the package's README the opening, the file table and the sections the change touches, found by its headings; then the implementation and its tests. Distinguish verified implementation from design intent.
 4. Coordinating the work, or taking it over from another session: the [coordinator notes](#coordinator-notes).
 
 ## Work in the workspace

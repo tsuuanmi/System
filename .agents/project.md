@@ -45,6 +45,12 @@ From the repository root.
 | A change at a boundary with the outside works: an agent CLI, the processes of the machine, the git host, the update path | One real run on a Host booted on its own `SYSTEM_HOME`, with its output in the pull request. A test with a stand-in is not this evidence |
 | A commit is fit to release | A Host booted from that commit on its own `SYSTEM_HOME` carried one Work on each enabled Runtime ([steps](../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)). When the update path changed: `system update` and the way back ran on a scratch home |
 
+## Escaped faults
+
+A fault that reached `dev` is recorded in the summary of the change that mends it: a Worker's final message, or What changes
+in the body of a pull request made by a session. It names the pull request that brought the fault in, found with `git log`
+or `git blame`, or says "not known". There is no other list.
+
 ## The run on macOS
 
 `.github/workflows/macos.yml` runs the typecheck and every test file but `packages/host/tests/install.test.ts`
