@@ -4,12 +4,13 @@
  * subprocess service, and the environment every Worker is started with.
  */
 import { spawn as start } from 'node:child_process'
-import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, pin, removeWorktree, resolve, worktreeGitDirectory } from '@system/git'
+import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, inTurn, pin, resolve, worktreeGitDirectory } from '@system/git'
 import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/work'
 import { ATTEMPT_ENV, inNamespace, settleAttempt, type Profile } from '@system/work/processes'
 import { workerReport, type WorkerReport } from '@system/api'
@@ -203,12 +204,16 @@ type Place = ReturnType<typeof placeOf>
 
 const commitMessage = ({ work, step }: EndedAttempt, attempt: string) => `system: ${step} of ${work}\n\nWork: ${work}\nAttempt: ${attempt}`
 
-/** The ref that keeps the change of an Attempt stopped with its Host, named by the Attempt so that a later Host finds a change no Host recorded. */
-const stoppedRef = (attempt: string) => `refs/system/attempts/${pathSafe(attempt)}`
+/** The ref that keeps the change of an Attempt, finished or stopped, named by the Attempt so that a later Host finds a change no Host recorded. */
+const attemptRef = (attempt: string) => `refs/system/attempts/${pathSafe(attempt)}`
+
+/** Keep the change of an Attempt under its ref, before the removal of its files starts: from then on they cannot give it again. */
+const keepChange = (attempt: string, { repository, commit }: GitTree, env: Record<string, string>, signal?: AbortSignal) =>
+  git(repository, ['update-ref', attemptRef(attempt), commit], env, { signal })
 
 /** The change kept before under the ref of the Attempt, if any. */
 async function keptChange(attempt: string, { repository, commit: base }: GitTree): Promise<GitTree | undefined> {
-  const ref = stoppedRef(attempt)
+  const ref = attemptRef(attempt)
   const commit = await resolve(repository, ref)
   const tree = commit && (await resolve(repository, commit, 'tree'))
   return commit && tree && (await resolve(repository, `${commit}^`)) === base ? { repository, commit, tree, parent: base } : undefined
@@ -219,7 +224,7 @@ async function keptChange(attempt: string, { repository, commit: base }: GitTree
  * it: a restored store, or one that no longer holds the Work, gives an ID again.
  */
 async function setEarlierAside(attempt: string, repository: string, env: Record<string, string>): Promise<void> {
-  const ref = stoppedRef(attempt)
+  const ref = attemptRef(attempt)
   const commit = await resolve(repository, ref)
   if (commit) await git(repository, ['update-ref', '--stdin'], env, { input: `update refs/system/earlier/${pathSafe(attempt)} ${commit}\ndelete ${ref}\n` })
 }
@@ -237,7 +242,7 @@ async function captureStopped(attempt: string, ended: EndedAttempt, place: Place
   if (resolved(worktree) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
   const change = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal)
   if (change.commit === base) return undefined
-  await git(repository, ['update-ref', stoppedRef(attempt), change.commit], env, { signal })
+  await keepChange(attempt, change, env, signal)
   return change
 }
 
@@ -256,18 +261,37 @@ function openOwn(dir: string, worktree: string): boolean {
   }
 }
 
-/** Remove what an Attempt left: its worktree, the registration of it in the repository, and its directory. It never throws. */
-async function clear({ dir, worktree, turn, env }: Place, attempt: string, base: GitTree | undefined): Promise<void> {
-  const own = openOwn(dir, worktree)
-  if (own) {
-    // First: from here on the worktree is not whole.
-    try { rmSync(turn, { force: true }) } catch { /* What took its place is no mark, and goes with the directory. */ }
-    if (base) await removeWorktree(base.repository, worktree, env)
-  }
+/**
+ * Take the registration of the worktree of an Attempt out of the repository, whether or not files of it stayed. Git deletes
+ * none: it refuses a worktree that lost its `.git` file, and would hold its turn as long as it deletes. So what stayed is
+ * moved aside while git runs. It never throws.
+ */
+async function unregister(repository: string, { dir, worktree, env }: Place, own: boolean): Promise<void> {
+  await inTurn(repository, env, async () => {
+    if (!own && existsSync(dir)) return
+    const aside = join(dir, `left-${randomUUID()}`)
+    const stayed = lstatSync(worktree, { throwIfNoEntry: false }) !== undefined
+    if (stayed) renameSync(worktree, aside)
+    try {
+      // `--force` twice: the registration is locked.
+      await git(repository, ['worktree', 'remove', '--force', '--force', worktree], env)
+    } finally {
+      if (stayed) renameSync(aside, worktree)
+    }
+  }).catch(() => undefined)
+}
+
+/**
+ * Remove what an Attempt left: its files, then the registration of its worktree in the repository. Only the registration
+ * waits for the calls of others in the repository, so the files of Attempts that end together go side by side. It never throws.
+ */
+async function clear(place: Place, attempt: string, base: GitTree | undefined): Promise<void> {
+  const own = openOwn(place.dir, place.worktree)
+  // First: from here on the worktree is not whole.
+  if (own) try { rmSync(place.turn, { force: true }) } catch { /* What took its place is no mark, and goes with the directory. */ }
   // A link goes with the directory, itself and not what it leads to.
-  await removeDirectory(dir, attempt, 'runtime', 'directory')
-  // git keeps the registration of a worktree it may not look into or that lost its `.git` file; with the directory gone it takes it out.
-  if (base && (own || !existsSync(dir))) await removeWorktree(base.repository, worktree, env)
+  await removeDirectory(place.dir, attempt, 'runtime', 'directory')
+  if (base) await unregister(base.repository, place, own)
 }
 
 /**
@@ -413,6 +437,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       const { repository, commit } = request.base!
       const change = await captureTree(repository, worktree, commit, commitMessage(request, request.attempt), attemptEnv)
       await pin(repository, change.commit, attemptEnv)
+      if (change.commit !== commit) await keepChange(request.attempt, change, attemptEnv)
       if (failure !== undefined) return { ...failed(failure), change }
       return { ...carry(outcome), status: 'succeeded', change }
     } catch (error) {
