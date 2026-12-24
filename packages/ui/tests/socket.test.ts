@@ -21,13 +21,13 @@ function closed(t: TestContext): string {
 }
 
 /** A stand-in Host of a temporary home; `reads` counts the reads of System that reach it. */
-async function host(t: TestContext) {
+async function host(t: TestContext, workers = workerList()) {
   const home = closed(t)
   let reads = 0
   const handlers = {
     status: () => (reads++, status()),
     'host.status': () => hostStatus(),
-    'worker.list': () => workerList(),
+    'worker.list': () => workers,
     'research.list': () => researchList(),
     'work.list': () => workList(),
     'work.show': ({ work }: { work: string }) => workShow(work, []),
@@ -133,8 +133,8 @@ const NAMES = {
 }
 
 /** A page on a socket that may write, with its names file; `write` sends one write, `token` is what this start gives. */
-async function writable(t: TestContext, { absent = false } = {}) {
-  const stand = await host(t)
+async function writable(t: TestContext, { absent = false, workers = workerList() } = {}) {
+  const stand = await host(t, workers)
   const dir = closed(t)
   const path = join(dir, 'ui.sock')
   const names = join(dir, 'names.json')
@@ -306,4 +306,15 @@ test('a refused names file that is repaired by hand shows its labels with its em
     ['claude-code/1', 'night@example.com', [{ name: 'Full reset', until: '2026-12-25T07:59:00.000Z' }]],
     ['codex/1', 'day@example.com', undefined],
   ])
+})
+
+test('after a label was saved, an Account keeps the free resets of its reading beside those of the names file', { timeout: 90_000 }, async (t) => {
+  const workers = workerList()
+  const resets = { available: 0, known: [] }
+  workers.workers[0]!.quota!.resets = resets
+  const page = await writable(t, { workers })
+  await page.write({ token: page.token, ref: 'claude-code/1', label: 'New' })
+  const { accounts, labels } = await page.view()
+  assert.equal(labels['claude-code/1'], 'New')
+  assert.deepEqual(accounts[0].freeResets, resets)
 })

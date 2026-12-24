@@ -97,7 +97,8 @@ among them, which can send any header; and the people and devices of your tailne
 ## Names of Accounts
 
 `--names <file>` gives the page a label and an email for an Account, and the free limit
-resets the operator knows of. The file is JSON, by Account ref:
+resets the operator knows of, which the page shows where a reading
+[tells of none](#what-it-shows). The file is JSON, by Account ref:
 
 ```json
 {"claude-code/3": {"label": "Night work", "email": "someone@example.com", "resets": [{"name": "Full reset", "until": "2026-12-25T07:59:00Z"}]}}
@@ -187,21 +188,44 @@ shows that part, and the address bar is not part of the page.
   ("5-hour limit", "Weekly limit" or the Provider's own), when it resets, a bar and the
   percent used. A `blind` Account's row says when it was read. A `headroom` or `blind`
   Account without such a window reads "Gives no number".
+- Where `worker.list` gives an Account a ceiling under 100 (the percent used at which
+  System gives it no new Work), each of its meters has a mark there and the words "System
+  stops at N%". Without one, as from an older Host, or at 100 there is neither.
 - An `over` Account is judged by its windows that had not reset when System was read. With
   such a window and none of them used up, it is stopped by System's ceiling and reads "Kept
   in reserve". A window that has reset since the read still counts.
-- Limit resets of the names file that have not expired are listed under their Account, with
-  when they expire and how many are available: entries with the same name and expiry share
-  a row. Home has a line for each entry that expires within 48 hours; it is nothing System
-  waits for. Both need `worker.list`: without it no Account is listed, and no reset.
+- Free limit resets that have not expired are listed under their Account, with when they
+  expire and how many are available: entries with the same name and expiry share a row.
+  Where the quota reading in `worker.list` tells of resets, they come from it, also when it
+  says that none is left, and those of the names file are not shown for that Account: the
+  ones its Provider named, each with its expiry or "does not expire", and the number it
+  says are available beyond those, with "expiry not known". Else they are those of the
+  names file. Home has a line for each entry that expires within 48 hours; it is nothing
+  System waits for. Both need `worker.list`: without it no Account is listed, and no reset.
 - A date that is not today's has its day and month, and one in another year its year.
 - A label stands for the ref of an Account that the answers name, in running Works, the tags
   of tasks, the Account's dialog, Home, and where the text of what a Work waits for names
   the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
 - Under "Asked of you" on Home each Project has a heading, with when its notes changed.
-- The Due filter narrows the tasks of a page only when one of them has its value, and the
-  Project filter of Tasks only while its Project is there.
+- The tasks of Tasks and of a Project page have filters for status, Worker ("Nobody" among
+  them) and due date, beside the Project filter of Tasks. Each lists only the values that
+  occur, and they hold for the board and the table and stay when the page reads again. One
+  whose value no task of the page has, and the Project filter while its Project is not
+  there, hold nothing back. While a filter holds, the page says how many of how many tasks
+  are shown and has "Clear filters", which clears the filters that the page has and leaves
+  the focus on the first of them; else it says how many tasks there are.
+- The table starts in the order of the columns of the board. The heading of a column sorts
+  by it and a second press turns the order round: Status in the order of the board, Worker
+  by the labels or refs it shows, Why by the reason without the words of the next point, Due with "now" first, then the `before-` and `after-`
+  days from January to December, then other words. Empty cells stay last both ways, and
+  equal rows keep their order. At 820 px and narrower the table is a stack without
+  headings, and "Sort" above it does the same. With headings, only Task and Why break a
+  word that is longer than its cell; a status stands on one line, and no word of a Worker
+  or a due date is broken. A word of a Worker wider than 24em is the exception: it wraps, so
+  that the table stays on the page.
+- The reason of a task that waits, or that the list says is done, is marked "Written by
+  hand". One whose state is not known reads "Could not be checked:" and why.
 - Health lists the failed and unpublished Works among the newest ended ones that `status`
   gives, none of them of a Schedule, and says how many more the period has.
 - What could not be read is said to be not known, not to be none: the schedules when
