@@ -87,6 +87,8 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
   assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|account_list/, 'no line sends the session to a tool it does not have')
   assert.match(c.initialized.instructions, /asks how System is doing, call status first/)
+  for (const phrase of ['what waits for them first', 'unless they ask for more', 'lastAt is before host.servingSince', 'not as a present fault', 'a note that the live state can contradict']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
+  assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
   const { tools } = (await c.rpc('tools/list')).result
   assert.deepEqual(
     tools.map((tool: any) => tool.name).sort(),
