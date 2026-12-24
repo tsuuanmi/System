@@ -209,6 +209,7 @@ refuse_to_start_again() {
 To write the unit and start it, in a shell whose PATH finds claude, git and Node 24 ($SETUP#install-the-host):
   mkdir -p $(printf %q "$unit")
   $bin unit > $(printf %q "$unit/system-host.service")
+  chmod go-w $(printf %q "$unit") $(printf %q "$unit/system-host.service")
   systemctl --user daemon-reload
   systemctl --user enable --now system-host
 Do not run these if the Host was moved to another machine: two Hosts would then run on copies of one store."
@@ -234,9 +235,9 @@ Do not run that if the Host was moved to another machine: two Hosts would then r
   fi
   [[ :$path: == *":$HOME/.local/bin:"* ]] || path=$path:$HOME/.local/bin
   mkdir -p "${unit%/*}"
+  chmod go-w "${unit%/*}"
   new=$(mktemp "$unit.XXXXXX")
   TEMPORARY+=("$new")
-  chmod =rw "$new" # as the umask has it, not mktemp's 600
   PATH=$path "$HOME_DIR/bin/system" unit >"$new"
   mv "$new" "$unit"
   systemctl --user daemon-reload
