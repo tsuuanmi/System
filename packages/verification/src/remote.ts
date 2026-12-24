@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { absolute, answers, BUNDLE_REF, PROTOCOL, refusal, type Request } from './protocol.ts'
+import { absolute, answers, BUNDLE_REF, LEFT, PROTOCOL, refusal, type Request } from './protocol.ts'
 
 const machineSchema = z
   .object({
@@ -89,6 +89,9 @@ class Returned extends Error {
   }
 }
 
+/** The machine keeps files of the Attempt that it cannot delete. The message names them. */
+class Left extends Error {}
+
 const OPTIONS = {
   BatchMode: 'yes',
   StrictHostKeyChecking: 'yes',
@@ -143,6 +146,7 @@ function call<Name extends Request['request']>(machine: Machine, request: Extrac
       const refused = refusal.safeParse(answer)
       // A program of an earlier protocol may know no field that the sandbox adds, and then it does not say which protocol it speaks.
       if (refused.success && request.request === 'hello' && refused.data.refused.startsWith('the request is not valid')) return fail(new Returned(`it does not take the hello of protocol ${PROTOCOL}: ${refused.data.refused.slice(0, 500)}`))
+      if (refused.success && request.request === 'stop' && refused.data.refused.startsWith(LEFT)) return fail(new Left(refused.data.refused.slice(0, 1000)))
       if (refused.success) return fail(new Returned(`it refused ${request.request}: ${refused.data.refused.slice(0, 500)}`))
       const spoken = (answer as { protocol?: unknown } | null)?.protocol
       if (request.request === 'hello' && spoken !== PROTOCOL) return fail(new Returned(`it speaks protocol ${String(spoken).slice(0, 20)}, and this Host ${PROTOCOL}`))
@@ -156,21 +160,24 @@ function call<Name extends Request['request']>(machine: Machine, request: Extrac
   })
 }
 
+/** Replacement refs (`git replace`) change what a commit seems to reach, and the other machine has none. */
+const AS_IT_IS = { GIT_NO_REPLACE_OBJECTS: '1' }
+
 /** `commit` as a git bundle without what `has` reaches, or undefined when that is all of it. Nothing is written to the repository. */
 async function bundle(repository: string, commit: string, has: string[]): Promise<Buffer | undefined> {
-  const listed = await git(repository, ['cat-file', '--batch-check=%(objecttype) %(objectname)'], {}, { input: has.map((sha) => `${sha}\n`).join('') })
+  const listed = await git(repository, ['cat-file', '--batch-check=%(objecttype) %(objectname)'], AS_IT_IS, { input: has.map((sha) => `${sha}\n`).join('') })
   const known = listed.split('\n').flatMap((line) => (line.startsWith('commit ') ? [`^${line.slice('commit '.length)}`] : []))
-  if (!(await git(repository, ['rev-list', '--max-count=1', commit, ...known])).trim()) return undefined
+  if (!(await git(repository, ['rev-list', '--max-count=1', commit, ...known], AS_IT_IS)).trim()) return undefined
   const scratch = mkdtempSync(join(tmpdir(), 'system-bundle-'))
   try {
     // A bundle needs a ref. It is made in a repository of its own that borrows the objects.
     const borrowing = join(scratch, 'borrowing.git')
-    await git(scratch, ['init', '--quiet', '--bare', borrowing])
-    const objects = resolve(repository, (await git(repository, ['rev-parse', '--git-path', 'objects'])).replace(/\n$/, ''))
+    await git(scratch, ['init', '--quiet', '--bare', borrowing], AS_IT_IS)
+    const objects = resolve(repository, (await git(repository, ['rev-parse', '--git-path', 'objects'], AS_IT_IS)).replace(/\n$/, ''))
     writeFileSync(join(borrowing, 'objects', 'info', 'alternates'), `${objects}\n`)
-    await git(borrowing, ['update-ref', BUNDLE_REF, commit])
+    await git(borrowing, ['update-ref', BUNDLE_REF, commit], AS_IT_IS)
     const file = join(scratch, 'bundle')
-    await git(borrowing, ['bundle', 'create', '--quiet', file, BUNDLE_REF, ...known])
+    await git(borrowing, ['bundle', 'create', '--quiet', file, BUNDLE_REF, ...known], AS_IT_IS)
     const { size } = statSync(file)
     if (size > BUNDLE_BYTES) throw new Returned(`the commit needs ${Math.ceil(size / 1024 / 1024)} MiB sent, over the limit of ${BUNDLE_BYTES / 1024 / 1024}`)
     return readFileSync(file)
@@ -187,11 +194,27 @@ export function withMachines(local: Checker, machines: readonly Machine[], { env
     for (let pause = clocks.askMs; ; pause = Math.min(pause * 2, clocks.askMostMs)) yield pause
   }
 
+  /** The machines and Attempts whose files left there were told: a stop is asked again, and refused again. */
+  const told = new Set<string>()
+  /** Ask the machine once to stop and remove the Attempt. Files it cannot delete are reported on the first refusal. */
+  async function stop(machine: Machine, attempt: string): Promise<void> {
+    try {
+      await call(machine, { request: 'stop', attempt }, { timeoutMs: clocks.callMs })
+    } catch (error) {
+      const which = `${machine.name}: Attempt ${attempt}`
+      if (error instanceof Left && !told.has(which)) {
+        told.add(which)
+        process.stderr.write(`checks: ${which}: ${error.message}\n`)
+      }
+      throw error
+    }
+  }
+
   /** Ask the machine to stop and remove the Attempt until it has, or until the Check has ended there by its own limit. */
   async function clear(machine: Machine, attempt: string, endsAt: number): Promise<void> {
     for (const pause of pauses()) {
       try {
-        await call(machine, { request: 'stop', attempt }, { timeoutMs: clocks.callMs })
+        await stop(machine, attempt)
         return
       } catch {
         // Silence or a refusal: the Check may still run there.
@@ -316,7 +339,7 @@ export function withMachines(local: Checker, machines: readonly Machine[], { env
      */
     async settle(attempt, repository) {
       if (!(await local.settle!(attempt, repository))) return false
-      await Promise.allSettled(machines.map((machine) => call(machine, { request: 'stop', attempt }, { timeoutMs: clocks.callMs })))
+      await Promise.allSettled(machines.map((machine) => stop(machine, attempt)))
       return true
     },
   }

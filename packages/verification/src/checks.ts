@@ -7,14 +7,14 @@ import { ATTEMPT_ENV, inNamespace, probeNamespace } from '@system/work/processes
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, git } from '@system/git'
+import { git } from '@system/git'
 import type { Checker, CheckRequest, CheckResult } from '@system/work'
-import { existsSync, mkdirSync, realpathSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, realpathSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { splitMachines, withMachines } from './remote.ts'
 import { ContainmentError, containArgs, containRules, dataRoots, dataRootsMacos, probe, resolveBwrap, toolchainRoots } from './contain.ts'
-import { makeScratch, removeScratch, settleScratch } from './scratch.ts'
+import { CHECKOUT_MS, checkOut, discardScratch, gitEnv, makeScratch, settleScratch } from './scratch.ts'
 
 export const name = 'checks'
 export const inject = ['work', 'subprocess']
@@ -23,7 +23,7 @@ export const inject = ['work', 'subprocess']
 export interface ChecksConfig {
   /** Run the Check contained: under bubblewrap, on macOS under a `sandbox-exec` profile. Default false: off in the Development phase (ADR-0009). The fields below it take effect only when it is on, except `env`. */
   sandbox?: boolean
-  /** Extra variables for the Check. It may not set HOME, PATH or CI. */
+  /** Extra variables for the Check. It may not set what the runner sets itself (`RESERVED`). */
   env?: Record<string, string>
   /** Read-only paths, bound back after the hidden roots are emptied. A socket is opened by naming it. */
   readable?: string[]
@@ -38,7 +38,7 @@ export interface ChecksConfig {
 }
 
 const FIELDS = ['sandbox', 'env', 'readable', 'writable', 'network', 'hide', 'bwrap']
-const RESERVED = ['HOME', 'PATH', 'CI', ATTEMPT_ENV]
+const RESERVED = ['HOME', 'PATH', 'CI', 'GIT_NO_REPLACE_OBJECTS', ATTEMPT_ENV]
 
 function paths(value: unknown, field: string): string[] {
   if (!Array.isArray(value) || !value.every((p) => typeof p === 'string' && isAbsolute(p))) throw new Error(`checks: ${field} must be a list of absolute paths`)
@@ -75,6 +75,7 @@ function parseConfig(raw: unknown): ChecksConfig {
 
 /** The clocks of a Check: backstops, not budgets. */
 const CLOCKS = {
+  checkoutMs: CHECKOUT_MS,
   /** `timeout -k`: after the interrupt, a command still running is killed. */
   killAfterMs: 10_000,
   /** Past the Check's own limit, the abort signal ends a `timeout` that itself hangs. */
@@ -88,6 +89,8 @@ const CLOCKS = {
   drainMs: 6_000,
 }
 const TAIL = 16 * 1024
+/** The longest a timer of Node lasts. A stored Work may have a limit beyond it, which the settings refuse. */
+const TIMER_MS = 2 ** 31 - 1
 
 export interface CheckRunnerDeps extends Partial<typeof CLOCKS> {
   subprocess: SubprocessRuntime
@@ -111,7 +114,8 @@ exec /bin/sh -c "$1"`
 
 /**
  * How a Check runs: `timeout -s INT -k <kill> <limit> /bin/sh -c <run>`, by way of `START` (`$1` kill, `$2` limit, `$3` run).
- * It makes the file `$4` just before: without that file the containment failed and the Check never started.
+ * It writes a line into the file `$4` just before: while that is empty the Check never started, because bubblewrap or this
+ * script failed.
  * `timeout` returns when its own child dies, but a wrapper (`corepack pnpm`, `uv run`) dies at the interrupt while the
  * test runner it started goes on printing its summary. So the Check's stdout goes through a fifo to a `cat`, which sees
  * end of file only when every process holding it has exited: after `timeout` returns, the shell waits for that `cat`, at
@@ -122,7 +126,7 @@ exec /bin/sh -c "$1"`
  */
 const SUPERVISE = `trap 'exit 143' HUP INT TERM
 d="$4.out"
-mkfifo "$d" && : >"$4" || exit 125
+mkfifo "$d" && echo >"$4" || exit 125
 exec 3>&1
 cat <"$d" >&3 &
 f=$!
@@ -208,7 +212,7 @@ exit($late ? 124 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
  */
 const SUPERVISE_MACOS = `trap 'exit 143' HUP INT TERM
 d="$4.out"
-mkfifo "$d" && : >"$4" || exit 125
+mkfifo "$d" && echo >"$4" || exit 125
 exec 3>&1
 trap ': >"$4.abort"' HUP INT TERM
 cat <"$d" >&3 &
@@ -254,7 +258,7 @@ type Around = Pick<CheckRunnerDeps, 'namespace' | 'logins'>
 
 /** What a platform decides about a Check: the command that holds it to its limit, and its containment. */
 interface Platform {
-  /** The argv that runs `run` under the limit, and makes the file `begun` just before. */
+  /** The argv that runs `run` under the limit, and writes into the file `begun` just before. */
   supervise(check: { run: string; limitSeconds: number; killAfterMs: number; graceMs: number; begun: string }): string[]
   /**
    * The command of the containment, up to the command it runs. Nothing runs in it unless the same arguments have just
@@ -322,17 +326,20 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
 
   async function run(request: CheckRequest): Promise<CheckResult> {
     const { subject, check, signal } = request
-    const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
+    const attemptEnv = gitEnv(request.attempt)
     signal.throwIfAborted()
     const scratch = makeScratch('check', request.attempt)
     const worktree = join(scratch, 'work')
     const home = join(scratch, 'home')
     const begun = join(scratch, 'begun')
     const temporary = config.sandbox && platform.ownTemporary ? join(scratch, 'tmp') : undefined
+    let mark: number | undefined
     try {
       mkdirSync(home)
       if (temporary !== undefined) mkdirSync(temporary)
-      await addWorktree(subject.repository, worktree, subject.commit, attemptEnv)
+      // Held open: what was written into it is still known when the command deleted its scratch directory.
+      mark = openSync(begun, 'wx')
+      await checkOut(subject.repository, worktree, subject.commit, request.attempt, signal, clocks.checkoutMs)
       const commit = (await git(worktree, ['rev-parse', 'HEAD'], attemptEnv)).trim()
       if (commit !== subject.commit) throw new Error(`checked out ${commit}, not ${subject.commit}`)
       const common = resolve(worktree, (await git(worktree, ['rev-parse', '--git-common-dir'], attemptEnv)).trim())
@@ -350,7 +357,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
         signal.throwIfAborted()
       }
 
-      const backstop = AbortSignal.timeout(check.timeoutSeconds * 1000 + clocks.backstopMs)
+      const backstop = AbortSignal.timeout(Math.min(check.timeoutSeconds * 1000 + clocks.backstopMs, TIMER_MS))
       const env: Record<string, string | undefined> = {
         ...Object.fromEntries(Object.keys(process.env).map((key) => [key, undefined])),
         PATH: path,
@@ -360,7 +367,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
         SYSTEM_CHECK_NAME: check.name,
         ...(temporary === undefined ? {} : { TMPDIR: temporary }),
         ...config.env,
-        [ATTEMPT_ENV]: request.attempt,
+        ...attemptEnv,
       }
       const started = performance.now()
       const handle = deps.subprocess.spawn({
@@ -376,8 +383,12 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
       if (!(await handle.waitForExit(AbortSignal.timeout(clocks.drainMs)).catch(() => false))) handle.terminate()
       signal.throwIfAborted()
       const stderr = handle.collected.stderr?.readFrom(0).text ?? ''
-      // The policy or the machine may have changed since the trial.
-      if (config.sandbox && !existsSync(begun)) throw new ContainmentError(`containment is not available: it failed after a trial run that worked (${stderr.trim()}); the Check was not run`)
+      // What the policy binds may have changed since the trial, and the script may have failed to make its fifo.
+      if (fstatSync(mark).size === 0) {
+        const around = platform === MACOS ? 'the launchd job' : config.sandbox ? (config.bwrap ?? 'bwrap') : 'bubblewrap'
+        const why = `${around}, or the script that starts the command in it, failed after a trial run that worked (${stderr.trim() || `exit status ${outcome.exitCode}, signal ${outcome.signal ?? 'none'}`}); the Check was not run`
+        throw config.sandbox ? new ContainmentError(`containment is not available: ${why}`) : new Error(why)
+      }
       return {
         name: check.name,
         run: check.run,
@@ -390,7 +401,8 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
         stderr,
       }
     } finally {
-      await removeScratch('check', request.attempt, subject.repository)
+      if (mark !== undefined) closeSync(mark)
+      await discardScratch('check', request.attempt, subject.repository)
     }
   }
 
