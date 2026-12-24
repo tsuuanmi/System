@@ -27,22 +27,30 @@ const ADAPTER = /invalid model selection/i
 
 /**
  * Codex's words for a service that is overloaded, down or cut the connection: it reports no HTTP status of its own. An
- * incomplete response (a content filter, an output limit) is about the Task. Claude Code is not read for these: its row has the status of a 5xx.
+ * incomplete response (a content filter, an output limit) is about the Task.
  */
 const CODEX_OVERLOADED =
   /selected model is at capacity|we['’]re currently experiencing high demand|stream disconnected before completion(?!.*incomplete response returned)|(?:exceeded retry limit, last status:?|unexpected status) 5\d\d\b|^connection failed:|^request timed out$|^error while reading the server response:/is
+
+/**
+ * How the messages of Claude Code begin when the connection failed, was lost or got no whole answer, as they are in the
+ * installed 2.1.354. No HTTP status comes with them; a 5xx has one, which its row reads.
+ */
+const CLAUDE_UNCONNECTED =
+  /^(?:API Error: )?(?:Unable to connect to API\b|Connection (?:error\.|refused —|lost\b|closed before the response finished)|Request timed out(?:\.|$)|Can['’]t reach the API server|No internet route|Couldn['’]t connect through your proxy|(?:Server error|Your computer went to sleep) (?:mid-response|before a response)|The response (?:stalled|stopped arriving|stream was malformed)|Part of the response never arrived)/
 
 export type VendorFailure = 'quota' | 'signed-out' | 'overloaded' | 'toolchain' | 'adapter'
 
 /** The CLIs whose failures are read here. */
 export type Cli = 'claude' | 'codex'
 
-/** The kind of failure a CLI message states, or undefined when it names none of them. */
+/** The kind of failure a CLI message states, or undefined when it names none of them. `cli` is left out where its words for an overload do not count. */
 export function vendorFailure(text: string | undefined, cli?: Cli): VendorFailure | undefined {
   const message = text ?? ''
   if (QUOTA_LIMITED.test(message)) return 'quota'
   if (SIGNED_OUT.test(message)) return 'signed-out'
   if (cli === 'codex' && CODEX_OVERLOADED.test(message)) return 'overloaded'
+  if (cli === 'claude' && CLAUDE_UNCONNECTED.test(message)) return 'overloaded'
   if (TOOLCHAIN.test(message)) return 'toolchain'
   if (ADAPTER.test(message)) return 'adapter'
   return undefined

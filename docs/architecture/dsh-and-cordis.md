@@ -1,9 +1,16 @@
 ---
-name: dsh-doc
-description: Use when a task needs a fact about DSH or Cordis as System uses them - the shape of a Profile row, the patch dialect of `cordis.yml` and `cordis.patch.yml`, how `boot` starts a tree, or a service a row injects (storage, attachments, subprocess, sandbox) - and when a stack version is raised. Facts come from the installed version, never from memory.
+type: architecture
+status: active
+summary: How to find a fact about DSH or Cordis in the installed packages, where to read, the traps the packages do not confess and how a stack version is raised.
+related: [RES-0010]
 ---
 
 # DSH and Cordis, as installed
+
+Read this when a task needs a fact about DSH or Cordis as System uses them (the shape of a Profile
+row, the patch dialect of `cordis.yml` and `cordis.patch.yml`, how `boot` starts a tree, or a service
+a row injects: storage, attachments, subprocess, sandbox), and when a stack version is raised. Facts
+come from the installed version, never from memory.
 
 System uses DSH as a library of plugins on Cordis: no DSH launcher, profile or bundle is installed, so
 there is no DSH documentation tree either. The installed packages are the documentation: each ships its
@@ -36,7 +43,7 @@ there is no DSH documentation tree either. The installed packages are the docume
 | The `sandbox` row and its policy | `@deepseek-ai/dsh-sandbox-local` | `packages/host` |
 
 What System already found out about this stack, with what was run and what was only read, is in
-[RES-0010](../../../docs/research/RES-0010-dsh-0-3-stack-qualification.md).
+[RES-0010](../research/RES-0010-dsh-0-3-stack-qualification.md).
 
 ## Traps the packages do not confess
 
@@ -50,6 +57,6 @@ What System already found out about this stack, with what was run and what was o
 
 ## Raising a version
 
-Change the catalog, install, run the [checks of a change](../development/SKILL.md#4-fast-checks-then-the-check), then read the diff of each package's `README.md` and
+Change the catalog, install, run the [checks of a change](../../.agents/skills/development/SKILL.md#4-fast-checks-then-the-check), then read the diff of each package's `README.md` and
 `lib/types/` between the two versions for what System calls. A trap above that the new version removes is
 deleted here in the same change.

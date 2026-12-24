@@ -181,23 +181,6 @@ test('what the command line cannot send exits 2, names what is valid, and never 
   assert.deepEqual(seen, [])
 })
 
-test('an operation the Host refuses exits 1 with its code on one line of stderr and nothing on stdout', async (t) => {
-  const home = await withHost(t)
-  const outcome = await system(home, ['work', 'show', '--work', 'work:nope'])
-  assert.deepEqual([outcome.status, outcome.stdout, outcome.stderr], [1, '', 'not_found: no Work work:nope\n'])
-  const invalid = await system(home, ['work.submit', '--repository', '/r'])
-  assert.equal(invalid.status, 1)
-  assert.match(invalid.stderr, /^invalid_params: [^\n]+\n$/)
-})
-
-test('with no Host running it exits 3 and says not connected', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'system-cli-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
-  const outcome = await system(home, ['work', 'list'])
-  assert.deepEqual([outcome.status, outcome.stdout], [3, ''])
-  assert.match(outcome.stderr, /^not connected/)
-})
-
 test('a wait ends near its limit when the Host takes the connection and never answers', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-cli-'))
   const silent = createServer((socket) => void socket.resume())

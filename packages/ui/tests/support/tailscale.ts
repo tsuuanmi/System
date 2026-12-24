@@ -1,0 +1,30 @@
+/**
+ * A stand-in for `tailscale`, as the row runs it: `<node> tailscale.ts <record> <mode> serve --https=<n> <url>`. It adds
+ * a line to `<record>` for each start: its process, its arguments and environment, and whether the address of `<url>`
+ * answered then. It stays until it is ended. `ends` ends at once with an error, as for a port that something else
+ * serves; `ids` with one that differs at each start; `stubborn` takes no SIGTERM.
+ */
+import { appendFileSync } from 'node:fs'
+import { connect } from 'node:net'
+
+const [record, mode, ...args] = process.argv.slice(2)
+const listens = await new Promise<boolean>((done) => {
+  const socket = connect(Number(new URL(args.at(-1)!).port), '127.0.0.1', () => done(true)).on('error', () => done(false))
+  socket.on('connect', () => socket.destroy())
+})
+if (mode === 'stubborn') process.on('SIGTERM', () => {})
+const started = () => appendFileSync(record!, `${JSON.stringify({ pid: process.pid, args, env: Object.keys(process.env).sort(), listens })}\n`)
+if (mode === 'ends') {
+  started()
+  process.stderr.write(`${'long '.repeat(2000)}\n`)
+  process.stderr.write('foreground listener already exists for port; signed in as a@example.com, owner b@example.com\n')
+  process.exit(1)
+}
+if (mode === 'ids') {
+  started()
+  process.stderr.write(`request ${process.pid} failed\n`)
+  process.exit(1)
+}
+process.stdout.write('Available within your tailnet\n')
+started()
+setInterval(() => {}, 60_000)

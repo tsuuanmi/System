@@ -1,8 +1,8 @@
 ---
 id: ADR-0002
 type: decision
-status: proposed
-date: 2026-12-22
+status: accepted
+date: 2026-12-24
 summary: "Resume by exact Work and Artifact identity, not by session or model judgment."
 related: [architecture/system-architecture]
 ---
@@ -36,3 +36,4 @@ Research and software share the evidence contract, not a universal verifier. A q
 - 2026-12-21: a Workflow may hold a pool over the providers that offer its capability, instead of a fixed set of lanes; a pool goes on without a failed lane while `min` are left, on the operator's word.
 - 2026-12-22: `min` counts reports, not providers, on the operator's word: separate sessions of one provider are independent enough. A result with reports of one provider only says so.
 - 2026-12-22: lanes wait for another provider only below `min` providers, and regular Accounts always precede stand-bys, so a busy unused provider cannot hold up an able lane.
+- 2026-12-24: the operator accepted this record.

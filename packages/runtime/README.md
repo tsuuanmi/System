@@ -20,7 +20,7 @@ service, which holds the token of each Account; and on
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
-| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out or a Codex overload from any other failure. |
+| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex or a failed connection of Claude Code from any other failure. |
 | `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. |
 
 ## The root
@@ -43,7 +43,9 @@ one whose files equal the base returns the base as its change, as a success does
 Invalid-result and other CLI failures keep nothing and carry no
 change. If capture fails, the result carries no change either, the reason
 includes both the step failure and the capture failure, and an unavailable
-Worker stays unavailable. Text steps keep no files. The commit's author is `System` and
+Worker stays unavailable. A captured change that differs from the base is also kept under the ref of the
+Attempt before the removal starts, so a Host killed during the removal
+[finds it at its next start](#settlement-after-a-restart). Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
@@ -165,6 +167,10 @@ A command can leave a directory that its owner may not write, as a package cache
   followed, but one that takes the place of a directory after the walk looked at it is, and the
   modes of what it leads to can change. A tree with paths longer than the system takes is not
   opened to its end there. Deleting is left to the `rm` of the system on both.
+- **The files go before the registration.** `git worktree remove` takes
+  [a turn](../git/README.md#calls-that-read-every-registration) in the repository, and the files are deleted
+  before that turn is asked for. So Attempts that end together delete side by side, and only their registrations wait
+  for each other.
 - What still cannot be removed stays in `root`, and the result stands. The Host writes one
   line to its standard error, the journal of an installed Host:
   `runtime: removing <path>, the directory of Attempt <ID>: <error>`, or
@@ -177,10 +183,11 @@ A command can leave a directory that its owner may not write, as a package cache
   or the directory that was not empty.
 - **A Host stopped during a long removal does not wait for its end**: it exits after its stop
   limit of 10 seconds, with status 1, and what is not yet removed can stay, with no line about it.
-- The registration of the worktree in the repository goes whenever the directory is gone, also
-  when the turn deleted the worktree's `.git` file. Where the directory stays without that file,
-  the registration can stay too, locked: `git worktree remove --force --force <path>` takes it
-  out once you deleted the directory.
+  When the Attempt was not recorded yet, the next Host [settles it](#settlement-after-a-restart).
+- The registration of the worktree in the repository goes also when files of it stay, or when the turn deleted its
+  `.git` file: what stayed is moved aside in the Attempt's directory while git runs, and back. Where the Attempt's
+  directory stays and is a link, holds a link in the place of the worktree, or is not the Host's to open, git is not asked and the registration stays,
+  locked: `git worktree remove --force --force <path>` takes it out once you deleted the directory.
 
 ## The row
 
@@ -258,11 +265,30 @@ An Attempt whose login is out of quota, rate limited or refused ends `failed` wi
 [`work`](../work/README.md#routing) to give the step to another Worker. The HTTP
 status the CLI reports (429, 401) decides it; the CLI's wording is read only where
 it reports none. A 5xx status (529 is the Claude API's "overloaded") ends it with
-`unavailable: overloaded`: the step goes to another Worker and this one rests. A
+`unavailable: overloaded`: the step goes to another Worker and this one rests. So does a
+[connection that failed](#claude-code-connection-failures), which has no status. A
 `tokenRef` that holds no value is `signed-out` too. The Codex row has
 [its own reading](#codex-failures).
 
-**Quota.** Every run of the CLI prints one `rate_limit_event` line with the share
+#### Claude Code connection failures
+
+A connection that failed gives a result without an HTTP status, so the message decides (`vendor-text.ts`). It counts as
+`overloaded` where it begins, after `API Error: ` or without it, with one of these; what a change step wrote is then kept:
+
+- `Unable to connect to API`, also with a certificate or a network sign-in as the reason
+- `Connection error.`, `Connection refused —`, `Connection lost`, `Connection closed before the response finished`
+- `Request timed out`, alone or as a whole sentence
+- `Can't reach the API server`, `No internet route`, `Couldn't connect through your proxy`
+- `Server error` or `Your computer went to sleep`, `mid-response` or `before a response`
+- `The response stalled`, `The response stopped arriving`, `The response stream was malformed`, `Part of the response never arrived`
+
+With a 4xx status these words say nothing. A final result that quotes one is read as a final result. The wordings are
+those in the program file of the installed 2.1.354, read on 2026-12-24; **no failed connection of the real CLI was run**, so
+that `API Error: ` stands before each is not known, and both forms count.
+
+#### Quota readings
+
+Every run of the CLI prints one `rate_limit_event` line with the share
 used of each of the Account's windows (`five_hour`, `seven_day`) and when each
 resets. The Worker returns the last one as the Quota reading of the result, on a
 succeeded and on a failed Attempt; a line of another shape gives no reading. Its
@@ -815,7 +841,7 @@ What a Worker starts with, Claude Code 2.1.353, `--model sonnet`, the sandbox of
 `development` Task that asked the Worker to list the skills, instruction files and
 tools it was given at its start, on a scratch Host, 2026-12-20:
 
-- It has the Skill tool and is offered the repository's skills (`test`, `verify`, `lean`,
+- It had the Skill tool and was offered the repository's skills of that day (`test`, `verify`, `lean`,
   `dsh-doc`, through `.claude/skills/<name>`) and sixteen skills built into the command line,
   and none of the operator's plugins or personal skills: `--setting-sources project`
   and the Account's own directory keep those out.
@@ -1056,8 +1082,8 @@ those of the machine's other programs, so the limit in the second cannot decide 
 What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,
 the same Task on a scratch Host, 2026-12-20:
 
-- `codex exec` is passed `--disable apps --disable plugins`. It is offered the
-  repository's skills `test`, `verify`, `lean` and `dsh-doc`, four skills built into the command line,
+- `codex exec` is passed `--disable apps --disable plugins`. It was offered the
+  repository's skills of that day, `test`, `verify`, `lean` and `dsh-doc`, four skills built into the command line,
   one personal skill from `.agents/skills` of the home directory (`HOME` stays the
   operator's), the web tool and image generation.
 - It is offered no app connector of the login, no skill of a plugin and no tool that
@@ -1101,15 +1127,15 @@ of the Attempt, by the name the Runtime gives its directory, `<root>/<attempt>`;
 looks through the root:
 
 1. **Keep.** The worktree of a change step is captured as one commit on the base and kept
-   under `refs/system/attempts/<attempt>`; a cancelled Attempt's change is kept there
-   too. A whole worktree is captured even when the ref already names a change, which the new
+   under `refs/system/attempts/<attempt>`. The change of an Attempt that ended while its Host ran is kept there
+   too, cancelled or [captured at its end](#the-attempt), before its removal starts. A whole worktree is captured even when the ref already names a change, which the new
    capture then replaces; the kept change is the answer only when the worktree is gone or no
    longer whole. So when a Host stops after it kept the change and before it recorded it, the
    next start answers with the kept change if the removal had begun, and captures the worktree
    again if it is still whole. When that capture fails, the Attempt is given nothing, while the
    ref still names the change. A text step keeps nothing, and an unchanged worktree gives no
-   change.
-2. **Remove.** The worktree, its registration in the repository and the Attempt's directory.
+   change: no ref is written for it, so one whose removal had begun reads as one of which nothing was kept.
+2. **Remove.** The Attempt's directory with the worktree, then its registration in the repository.
    This happens also when nothing could be kept. Nothing is removed through a link: git is
    asked to remove the worktree only when it is known that neither it nor the Attempt's directory
    is a link, and a link goes as a link.
