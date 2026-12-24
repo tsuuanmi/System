@@ -90,7 +90,8 @@ To restore one:
    [Open a copy of the store](#open-a-copy-of-the-store) on a second copy.
 5. **Start and look.** `systemctl --user start system-host`, then
    `system host status` is `ready` and `system work list` names the Works; until the
-   Host listens, for up to a minute, they answer `not connected`. Start the timer again.
+   Host listens, which can take a minute or longer, they answer `not connected`: ask
+   again. Then start the timer again.
 
 ## Move the Host to another machine
 

@@ -233,7 +233,7 @@ and [Add an Account](#add-an-account).
    [unit table](#install-the-host). Stop submitting Works while doing this. A
    restart interrupts a running Attempt, so do not use it to try the settings.
    Ask for status again: it must report `ready: true` from the installed release.
-   For up to a minute after its start a Host can answer `not connected`.
+   For a minute or longer after its start a Host can answer `not connected`: ask again.
 
 5. **Prove the Check.** Before the first Task, run the repository's Check on the
    commit it would start from: a red Check, a missing tool or secret or a wrong
@@ -1363,14 +1363,18 @@ Before going back to a release without the read-only or the submit mode, [revoke
 
 ```sh
 # Once no Work runs, to the head of origin/main; a backup that fails starts no update:
-system backup && system update
-# Instead, to <commit>, an earlier release or one that is not on main yet:
-#   system backup && system update --to <commit>
+system backup --to ~/.system-backups/before-update && system update
+# Instead, to <commit>, one that is not on main yet:
+#   system backup --to ~/.system-backups/before-update && system update --to <commit>
+# Back to <commit>, an earlier release, without a backup:
+#   system update --to <commit>
 ```
 
 Submit nothing between the backup and the update, and see that no Schedule is due:
 that backup is the only way back when the new release writes a record that the
 older one [cannot read](#what-closes-the-way-back), and it holds nothing that came after it.
+In a directory of its own it is not among the backups that a [daily one](#back-up-every-day)
+prunes. Make none when you go back to an earlier release: enough of them would remove it.
 
 An update never changes the release that is serving until the new one has shown
 it boots:
@@ -1477,17 +1481,36 @@ with a release that names neither.
 
 - When the update restarts the unit `system-host`, the older release does not
   answer `ready`, so the update goes back to the release the Host ran before and
-  exits 1. Stay on that release or a newer one;
+  exits 1. Stay on that release or a newer one, or [go back with a backup](#go-back-with-a-backup);
   `journalctl --user -u system-host` has the message.
 - When the update restarts nothing, it switches `current`, and the failure shows
   at the next start of the Host. Run `system update --to <commit>` with the commit
   it left, which the update printed as `previous`, and start the Host again.
 
 Nothing converts the store for the older release: go back no further than a
-release that reads what the store holds. To go further all the same, give up what
-came after a backup that the older release made or reads: stop the Host, run
-`system update --to <commit>`, which then only switches `current`, and
-[restore](recovery-and-releases.md#back-up-and-restore) that backup before the start.
+release that reads what the store holds, or go back with a backup.
+
+### Go back with a backup
+
+Only when the older release cannot read the store, which `journalctl --user -u system-host`
+says after `system update --to <commit>` failed: a release that reads it needs no restore.
+This gives up every Work and setting that came after a backup that the older release made
+or reads. Submit nothing until the last step is done. The steps of a restore are those of
+[Back up and restore](recovery-and-releases.md#back-up-and-restore):
+
+1. Stop the Host and the backup timer, as in step 1 of a restore.
+2. Run `system update --to <commit>`: with no Host serving, it only switches `current`.
+3. Move the store aside and copy the backup, with the block in step 2 of a restore. For the
+   backup made before an update, `<time>` there is `before-update/<time>`. The logins stay in
+   the home, so there is nothing to sign in to.
+4. The settings are now those of the backup, with the Schedules it held. Set these aside in
+   `cordis.patch.yml` before the start, as in
+   [step 3 of a move](recovery-and-releases.md#move-the-host-to-another-machine): one whose
+   time has passed would fire at the start.
+5. Read step 4 of a restore, on what happened outside after the backup, then start and look
+   as in its step 5.
+6. Move the [machines that run Checks](#update-and-go-back) to this release, then put the
+   Schedules back and submit again.
 
 ## Back up every day
 
@@ -1613,7 +1636,7 @@ uses in this repository and the one plugin to install.
 | The boot stops on `cordis.patch.yml` | Your settings in the Host home cannot be applied. The message names the file; fix or remove it. |
 | After a run with `sandbox: true`, a new login shell has lost its `PATH` (an older `tmux`, no `claude`) | The CLI's sandbox leaves an empty file in the home for each path it protects and that did not exist, among them `~/.bash_profile`, and bash then skips `~/.profile`. Seen with bubblewrap 0.4.0. Delete the empty `~/.bash_profile`; the other empty files (`~/.zshrc`, `~/.npmrc`, `~/.netrc` and the like) do no harm and can go too. |
 | The Host does not start, a Check is not run or a step of a case fails, with "no process namespace can be made"; with `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
-| `not connected` from the command line or an MCP tool | No Host is serving this home, or it was started less than a minute ago: then ask again. Otherwise start the service or `pnpm host serve`; do not submit a new Work to recover an old one. |
+| `not connected` from the command line or an MCP tool | No Host is serving this home, or one is still starting, which can take a minute or longer. Run `systemctl --user is-active system-host`: when it prints `active` or `activating`, start nothing and ask again; `journalctl --user -u system-host` says why when no answer comes. Otherwise start the service, or `pnpm host serve` where no unit runs the Host; do not submit a new Work to recover an old one. |
 | `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
 | `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before. `journalctl --user -u system-host` has the reason. |
 | `system update` exits 1 with "the launcher bin/system could not be written" | The update did switch: `current` names the new release. Fix what the message names under `bin/` in the Host home and run the update again to write the launcher. |

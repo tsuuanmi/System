@@ -74,18 +74,19 @@ kind, Workflow or setting can close the way back
    shows no `nextAt`, set the Schedules aside until step 9, as
    [steps 3 and 10 of a move](../../../docs/operations/recovery-and-releases.md#move-the-host-to-another-machine)
    do on one Host; one whose time passes meanwhile fires once when it is back.
-4. Wait for `works.running` 0 there, then `system backup`: it can be the only way back
+4. Wait for `works.running` 0 there, then `system backup --to ~/.system-backups/before-update`,
+   where no daily backup removes it: it can be the only way back
    ([why](../../../docs/operations/setup.md#what-closes-the-way-back)). Note the `path` it
-   prints in `HANDOFF.md`; by default later backups, the daily ones too, leave only the
-   newest 7. When it fails, do not update: go to step 9.
+   prints in `HANDOFF.md`. When it fails, do not update: go to step 9.
 5. `system update --to <commit>`, directly after it.
 6. Wait until `system host status` says `ready: true`, after an update that went back too.
+   When no Host answers within some minutes, see [Go back](#6-go-back).
 7. Move the checkout on each machine under `machines` of the `checks` row to the release
    that serves now ([command](../../../docs/operations/setup.md#update-and-go-back)).
 8. Connect the `system` MCP server again in each open session (`/mcp` in Claude
    Code): until then the session keeps the process of the release before.
 9. Submit again: start the timer you stopped in step 3 and put back the Schedules you set aside.
-10. Add a setting that only the new release understands now, not before.
+10. After an update that stayed, add a setting that only the new release understands now, not before.
 
 ## 5. Look, then record
 
@@ -104,11 +105,19 @@ Done when each line holds:
 - The operator has one message: what is running, what it changes for them, and how
   far back they can go.
 
-When the Host does not come up, `system update` has already gone back: report the
-reason it printed. When it runs and misbehaves, go back with
-`system update --to <previous commit>`, after taking out the settings that
-[close the way back](../../../docs/operations/setup.md#what-closes-the-way-back), and
-say so. Steps 3 to 9 of the update hold for the way back too, but the backup made then
-can hold what the older release cannot read: when that release does not open the store,
-[restore](../../../docs/operations/setup.md#what-closes-the-way-back) the one made before
-the update, at the path noted in step 4 of that update.
+## 6. Go back
+
+When the new release does not come up, `system update` has already gone back: go on with
+steps 6 to 9 of the update and report the reason it printed. Only when the older release
+cannot read the store now, so that no Host answers in step 6, begin at step 4 below.
+When the new release runs and misbehaves, go back by hand, and say so:
+
+1. Do step 3 of the update, with every Schedule set aside, and wait for `works.running` 0.
+   Make no backup: it could remove the one made before the update.
+2. Take out the settings that [close the way back](../../../docs/operations/setup.md#what-closes-the-way-back).
+3. `system update --to <previous commit>`. When it prints `"restarted": true`, the older
+   release opened the store: restore nothing and go to step 5.
+4. When it exits 1 because the older release cannot read the store,
+   [go back with the backup](../../../docs/operations/setup.md#go-back-with-a-backup) noted
+   in step 4 of that update. After any other failure restore nothing; report the reason.
+5. Only now steps 6 to 9 of the update: a restore after them would lose what was submitted.
