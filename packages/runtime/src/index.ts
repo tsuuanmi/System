@@ -219,7 +219,7 @@ async function captureStopped(attempt: string, ended: EndedAttempt, { dir, workt
   if (!existsSync(dir)) throw new Error('its directory was gone')
   if (!existsSync(turn)) throw new Error('its worktree was not marked whole: its checkout or removal was under way, or an older release made it')
   // Through a link the files are those of a place somewhere else. The capture itself refuses a `.git` that is not the worktree's own.
-  if (realpathSync(worktree) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
+  if (resolved(worktree) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
   const change = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal)
   if (change.commit === base) return undefined
   await git(repository, ['update-ref', stoppedRef(attempt), change.commit], env, { signal })
@@ -316,7 +316,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
       // The Attempt runs under the real path of the root.
-      place = placeOf(realpathSync(root), request.attempt)
+      place = placeOf(resolved(root), request.attempt)
       ;({ dir, worktree, env: attemptEnv } = place)
       if (text && !request.base) mkdirSync(worktree)
       else {
@@ -422,7 +422,8 @@ export const loginPaths = (): string[] => [...known, join(homedir(), '.claude', 
 export function openLogin(given: string): string {
   const dir = accountDirectory(given)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const real = realpathSync(dir)
+  // Native, because macOS compares names in the case the disk has.
+  const real = realpathSync.native(dir)
   known.add(real)
   return real
 }
@@ -456,10 +457,10 @@ export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), jo
 /** Whether `path` is `directory` or lies in it, as written. */
 export const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
 
-/** The path without symlinks; as written where nothing can be resolved, such as a directory that does not exist. */
+/** The path without symlinks and in the case the disk has; as written where nothing can be resolved, such as a directory that does not exist. */
 export function resolved(path: string): string {
   try {
-    return realpathSync(path)
+    return realpathSync.native(path)
   } catch {
     return path
   }

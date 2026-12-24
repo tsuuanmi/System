@@ -18,10 +18,12 @@ import { after, before, test, type TestContext } from 'node:test'
 import { text } from 'node:stream/consumers'
 import { setTimeout as delay } from 'node:timers/promises'
 import { addWorktree, git } from '@system/git'
-import type { Check, CheckRequest } from '@system/work'
-import { checkRunner } from '../src/checks.ts'
+import type { Check, Checker, CheckRequest } from '@system/work'
+import { apply, checkRunner } from '../src/checks.ts'
 import { ContainmentError, toolchainRoots } from '../src/contain.ts'
-import { bootTree, makeRepo, makeRepoIn, type Tree } from './support/index.ts'
+import { macos } from '../../work/src/macos.ts'
+import { macosHere } from '../../work/tests/support/macos.ts'
+import { allows, bootTree, makeRepo, makeRepoIn, type Tree } from './support/index.ts'
 
 const tmp = mkdtempSync(join('/var/tmp', 'system-verification-tmp-'))
 process.env.TMPDIR = tmp
@@ -44,7 +46,7 @@ const worktrees = async (repository: string) => (await git(repository, ['worktre
 
 /** For what needs bubblewrap's containment, `/proc`, or the `timeout` of coreutils. */
 const onlyLinux = process.platform === 'linux' ? false : `holds on Linux only, not on ${process.platform}`
-/** The implementations this machine can run. macOS has no containment. */
+/** The implementations this machine can run. The containment of macOS has tests of its own. */
 const RUNS = [
   ...(onlyLinux ? [] : [{ platform: 'linux' as const, sandbox: true }, { platform: 'linux' as const, sandbox: false }]),
   { platform: 'darwin' as const, sandbox: false },
@@ -645,16 +647,106 @@ test('macOS: an abort while a Check is starting ends every process of it', async
   assert.deepEqual(scratches(), [])
 })
 
-test('macOS: the sandbox is refused by name, and nothing runs', async (t) => {
+/**
+ * A runner with the sandbox on that runs its Checks in launchd jobs: real ones on macOS, elsewhere those of the stand-ins,
+ * which enforce nothing. `profiles` gives what `sandbox-exec` was asked to apply. From call number `refusedFrom` on it refuses, as macOS
+ * does a profile it cannot apply.
+ */
+function contained(t: TestContext, config: Record<string, unknown> = {}, refusedFrom = Infinity, logins: string[] = []) {
+  asOnMac(t)
+  const { root, records, tools } = macosHere(t)
+  const calls = mkdtempSync(join(root, 'calls-'))
+  const sandboxExec = join(root, 'sandbox-exec')
+  writeFileSync(sandboxExec, `#!/bin/sh
+n=$(($(ls '${calls}' | wc -l) + 1))
+printf %s "$2" > '${calls}'/$n
+[ $n -lt ${refusedFrom === Infinity ? 1000 : refusedFrom} ] || { echo 'sandbox_apply: Operation not permitted' >&2; exit 71; }
+exec '${tools.sandboxExec}' "$@"
+`, { mode: 0o755 })
+  const { argv } = macos({ tools: { ...tools, sandboxExec }, records })
+  let runner!: Checker
+  const work = { registerCheck: (checker: Checker) => void (runner = checker), facts: () => ({ accounts: logins.map((login) => ({ login })) }) }
+  const ctx = { subprocess: tree.subprocess, work, effect: (register: () => void) => register() }
+  apply(ctx as never, { sandbox: true, ...config }, { platform: 'darwin', namespace: (command, ...options) => argv(command, options) })
+  return {
+    runner,
+    profiles: () => readdirSync(calls).sort().map((name) => readFileSync(join(calls, name), 'utf8')),
+  }
+}
+
+test("macOS: a contained Check runs in its job under a profile that hides the operator's home, the Host home, every login and `hide`, and leaves it its own directories", async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const dir = secretDir(t)
+  const hostHome = realpathSync(mkdtempSync(join(tmp, 'host-home-')))
+  writeFileSync(join(hostHome, 'state.sqlite'), 'the-store')
+  const saved = process.env.DSH_HOME
+  process.env.DSH_HOME = hostHome
+  t.after(() => (process.env.DSH_HOME = saved))
+  const tool = join(realpathSync(dir), 'tool', 'bin')
+  mkdirSync(tool, { recursive: true })
+  const path = process.env.PATH
+  process.env.PATH = `${path}:${tool}`
+  t.after(() => (process.env.PATH = path))
+  // An Account keeps its login wherever its row says, here in a directory that is opened to the Check.
+  const login = join(realpathSync(dir), 'open', 'login')
+  mkdirSync(login)
+  writeFileSync(join(login, 'auth.json'), 'the-login')
+  const server = createServer((socket) => socket.end()).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const secrets = [join(hostHome, 'state.sqlite'), join(login, 'auth.json'), join(realpathSync(dir), 'secret')]
+  const script = [
+    ...secrets.map((path) => `cat '${path}' > /dev/null 2>&1 && echo read || echo refused`),
+    `{ echo x > '${dir}/open/made'; } 2> /dev/null && echo wrote || echo refused`,
+    `ln '${repository}/.git/HEAD' "$TMPDIR/link" 2> /dev/null && echo linked || echo refused`,
+    `perl -MIO::Socket::INET -e 'print IO::Socket::INET->new("127.0.0.1:${(server.address() as AddressInfo).port}") ? "connected\\n" : "refused\\n"'`,
+    `cat '${dir}/open/ok' && echo`,
+    // By a short name: the address of a socket has room for about 100 bytes.
+    `(cd "$TMPDIR" && perl -MIO::Socket::UNIX -e 'alarm 20; $s = IO::Socket::UNIX->new(Local => "s", Listen => 1) or die; if (!fork) { $c = IO::Socket::UNIX->new(Peer => "s") or die; print $c "talked\n"; exit } print $s->accept->getline')`,
+    'echo x > "$TMPDIR/f" && echo x > "$HOME/f" && echo x > made && git status --porcelain',
+    'echo "$PWD"; echo "$HOME"; echo "$TMPDIR"',
+  ].join('\n')
+  const { runner, profiles } = contained(t, { hide: [dir, '/usr/share/dict'], readable: [join(dir, 'open')], network: false }, Infinity, ['claude-code/credential/TOKEN', login])
+  const result = await runner.run(request(trees[0]!, check(script)))
+  assert.equal(result.exitCode, 0, result.stderr)
+  const enforced = process.platform === 'darwin'
+  const lines = result.stdout.trim().split('\n')
+  assert.deepEqual(lines.slice(0, 9), [...(enforced ? Array(6).fill('refused') : ['read', 'read', 'read', 'wrote', 'linked', 'connected']), 'readable-text', 'talked', '?? made'])
+  const [work, home, temporary] = lines.slice(9).map((path) => join(realpathSync(tmp), basename(dirname(path)), basename(path)))
+  assert.deepEqual([work, home, temporary].map((path) => basename(path!)), ['work', 'home', 'tmp'])
+  assert.match(basename(dirname(work!)), /^system-check-/)
+
+  const [trial, profile, ...more] = profiles()
+  assert.deepEqual([trial, more], [profile, []], 'the trial has the profile of the run')
+  const says = (operation: string, path: string) => allows(profile!, operation, path)
+  for (const path of [...secrets, join(realpathSync(homedir()), 'f'), '/dev/ttys001', '/usr/share/dict/words', '/private/tmp/f', '/private/var/tmp/f', '/private/var/folders/f', '/System/Volumes/Data/f']) assert.equal(says('file-read-data', path), false, path)
+  for (const path of [work, home, temporary, tool, join(realpathSync(dir), 'open')]) assert.equal(says('file-read-data', join(path!, 'f')), true, path)
+  assert.equal(says('file-read-data', join(realpathSync(repository), '.git', 'HEAD')), true, 'git works in the checkout')
+  for (const path of [work, home, temporary]) assert.equal(says('file-write-create', join(path!, 'f')), true, path)
+  for (const path of [...secrets, join(realpathSync(repository), '.git', 'HEAD'), '/usr/local/f']) assert.equal(says('file-write-create', path), false, path)
+  assert.equal(says('network-outbound', '*:443'), false)
+  assert.deepEqual([says('signal', ''), says('process-exec', '/usr/bin/top')], [false, false], 'the signals of a job are held, and top, which runs outside the profile and writes a file, is refused')
+  await assertCleaned(repository, 'after a contained Check')
+})
+
+test('macOS: a Check never runs without its profile: where it cannot be applied, at the trial or after it, or a path it opens is not there, the run rejects', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const marker = join(tmp, 'ran-on-mac')
-  await assert.rejects(runner({}, { platform: 'darwin' }).run(request(trees[0]!, check(`touch ${marker}`))), (error: Error) => {
-    assert.ok(error instanceof ContainmentError, error.stack)
-    assert.match(error.message, /containment is not available: .*bubblewrap.*macOS/)
-    return true
-  })
-  assert.ok(!existsSync(marker))
-  await assertCleaned(repository, 'after a refusal')
+  const cases: [string, Record<string, unknown>, number, RegExp][] = [
+    ['the trial', {}, 1, /trial run .*sandbox_apply/],
+    ['the run', {}, 2, /after a trial run that worked .*sandbox_apply/],
+    ['a path', { writable: ['/nonexistent/cache'] }, 1000, /\/nonexistent\/cache/],
+  ]
+  for (const [name, config, refusedFrom, why] of cases) {
+    await assert.rejects(contained(t, config, refusedFrom).runner.run(request(trees[0]!, check(`touch ${marker}`))), (error: Error) => {
+      assert.ok(error instanceof ContainmentError, error.stack)
+      assert.match(error.message, /^containment is not available: /)
+      assert.match(error.message, why, name)
+      return true
+    })
+    assert.ok(!existsSync(marker), name)
+    await assertCleaned(repository, name)
+  }
 })
 
 test('the command sees none of the Host environment: its own HOME inside the scratch, the PATH, and the variables the row gives it', { skip: onlyLinux }, async (t) => {
@@ -893,6 +985,7 @@ test('a mistake in the config of the checks row is refused with the name of the 
     [{ nonsense: 1 }, /unknown field nonsense/],
   ]
   for (const [config, message] of bad) assert.throws(() => checkRunner(config, { subprocess: tree.subprocess }), message)
+  assert.throws(() => checkRunner({ bwrap: 'bwrap' }, { subprocess: tree.subprocess, platform: 'darwin' }), /checks: bwrap .*macOS/)
 })
 
 /**
