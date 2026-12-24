@@ -1437,6 +1437,9 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   symlinkSync(join(home, 'attachments', 'v1', 'tmp'), join(home, 'schedules'))
   symlinkSync(join(home, 'schedules', 'watch.json'), join(home, 'projects', 'repo', 'scheduled-watch'))
   writeFileSync(join(home, 'schedules', 'watch.json'), '{"next":3}\n')
+  // The store is a link: SQLite keeps the write-ahead log beside the file it leads to.
+  mkdirSync(join(dir, 'disk'))
+  symlinkSync(join(dir, 'disk', 'state.sqlite'), join(home, 'state.sqlite'))
 
   // With no Host on the home, a backup writes nothing to it but, on macOS, its lock file.
   const host = await serve(t, home)
@@ -1470,6 +1473,9 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   // The second Work adds to the home; what was there before is as it was, with no new hard link to it.
   const after = tree(home)
   assert.deepEqual(before.filter((entry) => !after.includes(entry)), [])
+  const serving = backup(home, '--to', join(dir, 'serving'))
+  assert.equal(serving.status, 0, serving.stderr)
+  assert.equal((JSON.parse(serving.stdout) as { works: number }).works, (await everyWork(params => call(socketPath(home), 'work.list', params))).length, 'the copy has the Works the Host lists')
 
   const copied = tree(report.path)
   assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|login|outside|itself/.test(entry)), [])
@@ -1502,6 +1508,75 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   assert.deepEqual(listed, (await everyWork(params => call(socketPath(home), 'work.list', params))).filter((work) => work.id === first))
   const view = await call(socketPath(restored), 'work.show', { work: first })
   assert.deepEqual(JSON.parse((await call(socketPath(restored), 'artifact.read', { artifact: view.task })).text).title, 'Add sum first.')
+})
+
+test('a backup keeps each file its own when others are saved by rename meanwhile, holds no login they were linked to, and the documented restore puts it back', async (t) => {
+  const user = realpathSync(mkdtempSync(join(tmpdir(), 'system-saved-')))
+  t.after(() => rmSync(user, { recursive: true, force: true }))
+  const home = join(user, '.system')
+  const notes = join(home, 'projects', 'repo')
+  for (const directory of [notes, join(home, 'projects', 'account'), join(home, 'accounts', 'codex', '1')]) mkdirSync(directory, { recursive: true })
+  new DatabaseSync(join(home, 'state.sqlite')).close()
+  for (const name of ['a', 'm', 'y', 'z']) writeFileSync(join(notes, `${name}.txt`), `${name} old`)
+  writeFileSync(join(notes, 'pair-1'), 'two names')
+  linkSync(join(notes, 'pair-1'), join(notes, 'pair-2'))
+  writeFileSync(join(home, 'reports.yml'), '[]\n')
+  writeFileSync(join(home, '.credentials.yaml'), 'a login')
+  writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'a login')
+  // The one hard link of a login that is saved meanwhile, and a login with one name, in an Account directory among the projects.
+  linkSync(join(home, '.credentials.yaml'), join(notes, 'token'))
+  writeFileSync(join(home, 'projects', 'account', 'auth.json'), 'a login')
+  symlinkSync(join(home, 'projects', 'account'), join(home, 'accounts', 'codex', '2'))
+
+  // Once `m.txt` is copied, files are saved by rename: `z.txt` gets the inode number `a.txt` had, and `y.txt` that of a login.
+  const saves = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const [home, notes] = ${JSON.stringify([home, notes])}
+const copy = fs.copyFileSync
+function save(path, text) {
+  fs.writeFileSync(path + '.new', text)
+  fs.renameSync(path + '.new', path)
+}
+function reuse(freed, freedText, path, text) {
+  const { ino } = fs.lstatSync(freed)
+  save(freed, freedText)
+  const made = []
+  do {
+    made.push(freed + '.' + made.length)
+    fs.writeFileSync(made.at(-1), text)
+  } while (fs.lstatSync(made.at(-1)).ino !== ino && made.length < 1000)
+  if (fs.lstatSync(made.at(-1)).ino !== ino) console.error('no inode number was used again')
+  fs.renameSync(made.pop(), path)
+  for (const file of made) fs.rmSync(file)
+}
+fs.copyFileSync = (from, to, mode) => {
+  copy(from, to, mode)
+  if (from !== notes + '/m.txt') return
+  save(home + '/.credentials.yaml', 'a login')
+  reuse(notes + '/a.txt', 'a new', notes + '/z.txt', 'z new')
+  reuse(home + '/accounts/codex/1/auth.json', 'a login', notes + '/y.txt', 'y new')
+}
+syncBuiltinESMExports()`
+  const run = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(saves)}`, launcher, 'backup'], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+  assert.equal(run.status, 0, run.stderr)
+  // A file system that gives no number twice (tmpfs, APFS) shows nothing of this fault.
+  if (run.stderr) t.diagnostic(run.stderr)
+  const report = JSON.parse(run.stdout) as { path: string; leftOut: string[] }
+  const copied = (name: string) => readFileSync(join(report.path, 'projects', 'repo', name), 'utf8')
+  assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/token'], 'the logins, and no note')
+  assert.deepEqual(['a.txt', 'm.txt', 'y.txt', 'z.txt'].map(copied), ['a old', 'm old', 'y new', 'z new'])
+  const pair = ['pair-1', 'pair-2'].map((name) => statSync(join(report.path, 'projects', 'repo', name)).ino)
+  assert.equal(pair[0], pair[1], 'two names of one file stay one')
+
+  // The block of the recovery guide, on this home.
+  const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/recovery-and-releases.md'), 'utf8')
+  const block = /```sh\n(\s*\(\n\s*old=~\/\.system-replaced\/[^]*?)```/.exec(guide)![1]!.replaceAll('<time>', report.path.slice(`${home}-backups/`.length))
+  writeFileSync(join(home, 'reports.yml'), 'later')
+  const restore = spawnSync('sh', ['-c', block], { env: { ...process.env, HOME: user }, encoding: 'utf8', timeout: 60_000 })
+  assert.equal(restore.status, 0, restore.stderr)
+  assert.equal(readFileSync(join(home, 'reports.yml'), 'utf8'), '[]\n')
+  const [replaced] = readdirSync(join(user, '.system-replaced'))
+  assert.equal(readFileSync(join(user, '.system-replaced', replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
 })
 
 type StoredRecord = { events: ({ type: string; at: string } & Record<string, unknown>)[] }

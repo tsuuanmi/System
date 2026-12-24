@@ -57,7 +57,7 @@ To restore one:
    (
      old=~/.system-replaced/$(date -u +%Y-%m-%dT%H-%M-%SZ)
      cd ~/.system && mkdir -p -m 700 ~/.system-replaced && mkdir -m 700 "$old" &&
-     for f in state.sqlite state.sqlite-wal state.sqlite-shm attachments cordis.patch.yml projects schedules; do
+     for f in state.sqlite state.sqlite-wal state.sqlite-shm attachments cordis.patch.yml projects reports.yml schedules; do
        if [ -e "$f" ] || [ -L "$f" ]; then
          mv "$f" "$old"/ || exit 1
        fi
@@ -117,7 +117,7 @@ Schedules.
    the last backup with `system backup` and bring it to `~/.system-backups/` on
    the new machine.
 6. **Bring by hand** what [a backup does not hold](../../packages/host/README.md#backup):
-   `reports.yml`, your units and timers, and anything else you put in the home.
+   your units and timers, and anything else you put in the home.
    Copy the repositories to the **same paths**: Works and the settings name
    absolute paths. The settings also name Accounts' commands (`command`, such as
    a Muse Account's `muse-cli`) and may open directories to Checks (`readable`,

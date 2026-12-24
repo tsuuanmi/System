@@ -1291,6 +1291,7 @@ Before going back to a release without the read-only or the submit mode, [revoke
 ```sh
 system update                  # to the head of origin/main
 system update --to <commit>    # to that commit: an earlier release, or one that is not on main yet
+system update --to <branch>    # to the head of that branch on origin
 ```
 
 An update never changes the release that is serving until the new one has shown
@@ -1503,7 +1504,7 @@ uses in this repository and the one plugin to install.
 | The Host does not start, a Check is not run or a step of a case fails, with "no process namespace can be made"; with `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
 | `not connected` from the command line or an MCP tool | No Host is serving this home. Start the service or `pnpm host serve`; do not submit a new Work to recover an old one. |
 | `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
-| `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before. `journalctl --user -u system-host` has the reason. |
+| `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before; when the release was installed already, `current` stays on it. `journalctl --user -u system-host` has the reason. |
 | `system update` exits 1 with "the launcher bin/system could not be written" | The update did switch: `current` names the new release. Fix what the message names under `bin/` in the Host home and run the update again to write the launcher. |
 | `system update` exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, so the update cannot tell whether the unit runs the Host. Nothing was switched. Run it from a login session of the user, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)`. |
 | `system`: "No such file or directory" under `current` | No install yet, or `current` was removed. Run the first update from a checkout: `pnpm --silent host update`. |

@@ -21,7 +21,7 @@ export const NOT_INCLUDED =
   'no login is in the copy: not .credentials.yaml and not accounts/. After a restore, sign in to every Account again: store each token and website login in .credentials.yaml, and sign in to each Account directory under accounts/'
 
 /** What is copied from the Host home beside the store. `schedules` is the Schedule state. */
-const ENTRIES = ['attachments', 'cordis.patch.yml', 'projects', 'schedules']
+const ENTRIES = ['attachments', 'cordis.patch.yml', 'projects', 'reports.yml', 'schedules']
 /** Where the attachment store stages a file before it publishes it: no record names one. */
 const STAGING = join('attachments', 'v1', 'tmp')
 const STORE = 'state.sqlite'
@@ -82,7 +82,7 @@ async function online(from: string | URL, to: string): Promise<void> {
   }
 }
 
-/** Copy the store with SQLite's online backup. */
+/** Copy the store with SQLite's online backup. `from` is its real path: SQLite keeps the write-ahead log beside that. */
 async function copyStore(from: string, to: string): Promise<void> {
   // Without a write-ahead log no Host has the store open, and reading it the usual way would create one in the home.
   if (!existsSync(`${from}-wal`)) {
@@ -113,14 +113,23 @@ function reach<T>(read: () => T): T | undefined {
   }
 }
 
-/** The identity of `path` and of every file below it, so that a hard link to a login is known as one. */
-function identities(path: string, found: Set<string>, visited = new Set<string>()): Set<string> {
+/**
+ * The files of the logins: the real path of each, and the identity of each that had more than one link. A file with one
+ * link is known by its path alone, because its number goes to another file as soon as it is replaced.
+ */
+interface Logins { paths: Set<string>; linked: Set<string> }
+
+/** Add `path` and every file below it to `found`. */
+function findLogins(path: string, found: Logins, visited = new Set<string>()): void {
   const stat = reach(() => statSync(path))
-  if (stat?.isFile()) found.add(identity(stat))
-  if (!stat?.isDirectory() || visited.has(identity(stat))) return found
+  if (stat?.isFile()) {
+    const real = reach(() => realpathSync(path))
+    if (real !== undefined) found.paths.add(real)
+    if (stat.nlink > 1) found.linked.add(identity(stat))
+  }
+  if (!stat?.isDirectory() || visited.has(identity(stat))) return
   visited.add(identity(stat))
-  for (const entry of readdirSync(path)) identities(join(path, entry), found, visited)
-  return found
+  for (const entry of readdirSync(path)) findLogins(join(path, entry), found, visited)
 }
 
 interface Copy {
@@ -131,10 +140,10 @@ interface Copy {
   /** Real paths that are never copied. */
   excluded: string[]
   /** The files of the logins, which are never copied under another name either. */
-  logins: Set<string>
+  logins: Logins
   /** The copied entries and their real paths: a link that stays within them is made again. */
   roots: { entry: string; real: string }[]
-  /** The copy of each file of the home already made, so that two names of one file stay one. */
+  /** The copy already made of each file of the home with more than one link, so that two names of one file stay one. */
   copied: Map<string, string>
   leftOut: string[]
   bytes: number
@@ -143,7 +152,7 @@ interface Copy {
 /** Whether `real`, which is `path` of the home, is in a copy. */
 const taken = (state: Copy, path: string, real: string, stat: Stats) =>
   !within(STAGING, path) && !state.excluded.some((excluded) => within(excluded, real)) &&
-  (stat.isDirectory() || (stat.isFile() && !state.logins.has(identity(stat))))
+  (stat.isDirectory() || (stat.isFile() && !state.logins.paths.has(real) && !state.logins.linked.has(identity(stat))))
 
 /** Make the link at `path` again, relative and to the same file of the copy, or leave it out. */
 function relink(state: Copy, path: string): void {
@@ -182,8 +191,8 @@ function copy(state: Copy, path: string, real: string): void {
       flush(target)
       return
     }
-    const file = identity(stat)
-    const twin = state.copied.get(file)
+    const file = stat.nlink > 1 ? identity(stat) : undefined
+    const twin = file === undefined ? undefined : state.copied.get(file)
     if (twin !== undefined) return linkSync(twin, target)
     const earlier = state.previous !== undefined && within('attachments', path) ? join(state.previous, path) : undefined
     // Shared with the previous backup only, and only once both hold the same bytes. Never with the live home.
@@ -193,7 +202,7 @@ function copy(state: Copy, path: string, real: string): void {
       copyFileSync(real, target)
       flush(target)
     }
-    state.copied.set(file, target)
+    if (file !== undefined) state.copied.set(file, target)
     state.bytes += stat.size
   } catch (error) {
     if (!unreachable(error)) throw error
@@ -272,14 +281,14 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
     mkdirSync(partial, { mode: 0o700 })
     try {
       // The store first: an attachment is written before the record that names it.
-      await copyStore(join(source, STORE), join(partial, STORE))
+      await copyStore(realpathSync(join(source, STORE)), join(partial, STORE))
       chmodSync(join(partial, STORE), 0o600)
       const excluded = ['.credentials.yaml', 'accounts'].map((login) => realPath(join(source, login)))
       const state: Copy = {
         home: source, into: partial, previous: previous === undefined ? undefined : join(destination, previous),
-        excluded: [...excluded, realpathSync(destination)], logins: new Set(), roots: [], copied: new Map(), leftOut: [], bytes: 0,
+        excluded: [...excluded, realpathSync(destination)], logins: { paths: new Set(), linked: new Set() }, roots: [], copied: new Map(), leftOut: [], bytes: 0,
       }
-      for (const login of excluded) identities(login, state.logins)
+      for (const login of excluded) findLogins(login, state.logins)
       // The entries themselves may be links, and are followed.
       for (const entry of ENTRIES) {
         if (reach(() => lstatSync(join(source, entry))) === undefined) continue

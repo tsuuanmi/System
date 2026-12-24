@@ -67,7 +67,7 @@ const copying = (() => {
     return values.to === '' || !/^[1-9]\d*$/.test(values.keep) ? undefined : { ...(values.to === undefined ? {} : { to: values.to }), keep: Number(values.keep) }
   } catch { return undefined }
 })()
-const shaped = command === 'backup' ? copying !== undefined : command === 'scratch' ? trial !== undefined : command === 'update' ? args.length === 1 || (args.length === 3 && to !== undefined) : args.length === 1
+const shaped = command === 'backup' ? copying !== undefined : command === 'scratch' ? trial !== undefined : command === 'update' ? args.length === 1 || (args.length === 3 && Boolean(to)) : args.length === 1
 if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit' && command !== 'update' && command !== 'scratch' && command !== 'backup')) {
   process.stderr.write(USAGE)
   process.exit(2)
