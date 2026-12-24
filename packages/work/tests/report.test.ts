@@ -23,7 +23,7 @@ const first = (id: string, over: Partial<WorkView> = {}) => view(id, { base: BAS
 const report = ({ views, pullRequests, all }: { views: WorkView[]; pullRequests: Map<string, PullRequestState>; all?: WorkView[] }) => build({ views, all: all ?? views, pullRequests })
 const met = (...statuses: Array<'met' | 'unmet' | 'blocked'>) => ({ status: 'done' as const, reason: '', criteria: statuses.map((status, i) => ({ id: `c${i}`, status, evidence: 'e' })) })
 
-test('pull requests, repairs, accepted outcomes and time to merge come from the groups', () => {
+test('pull requests, repairs, accepted outcomes and time to merge come from the groups, and each Workflow gets what its Works took', () => {
   const views = [
     // A: merged after two repairs; one Attempt reported no usage.
     opened('A', 1, { steps: [worker({ usage: usage(1) }), check('succeeded')] }),
@@ -35,7 +35,7 @@ test('pull requests, repairs, accepted outcomes and time to merge come from the 
     opened('C', 3, { steps: [worker({ usage: usage(100) }), check('succeeded')] }),
     view('R', { workflow: { id: 'review', version: 1 }, reviews: { work: 'A', number: 1, url: 'u', head: SHA, mergeBase: SHA }, publication: { attempts: [], number: 1 }, steps: [worker({ usage: usage(50) })] }),
     // A research Work that posted to a round: a destination and a number, and no candidate. It is counted under its Workflow and holds no pull request.
-    view('Q', { workflow: { id: 'research', version: 4 }, publication: { destination: { remote: 'origin', base: 'dev' }, owner: 'Q', attempts: [], number: 9, url: 'https://github.com/o/r/pull/9', repository: 'o/r' }, steps: [worker({ usage: usage(70) })], integration: { state: 'none' } }),
+    view('Q', { workflow: { id: 'research', version: 4 }, publication: { destination: { remote: 'origin', base: 'dev' }, owner: 'Q', attempts: [], number: 9, url: 'https://github.com/o/r/pull/9', repository: 'o/r' }, steps: [worker({ worker: 'muse-website/1', usage: usage(70) }), { ...worker({ worker: 'citations/quote', usage: usage(9) }), id: 'quote' }], integration: { state: 'none' } }),
     view('P', { workflow: { id: 'brainstorm', version: 1 }, status: 'running', steps: [worker({ usage: usage(60) })], integration: { state: 'none' } }),
   ]
   const states = new Map<string, PullRequestState>([
@@ -48,6 +48,8 @@ test('pull requests, repairs, accepted outcomes and time to merge come from the 
   assert.deepEqual(result.pullRequests, { recorded: 3, open: 1, merged: 2, closed: 0, mergedWithoutRepair: 1, repairWorks: 2, repairsPerPullRequest: 2 / 3, unknown: [] })
   assert.deepEqual(result.acceptedOutcomes, { count: 2, inputTokens: 1 + 2 + 3 + 4, outputTokens: 2 * (1 + 2 + 3 + 4), costUsd: 1, durationMs: 10_000, attempts: 6, attemptsWithoutUsage: 1, attemptsWithoutCost: 1 })
   assert.deepEqual(result.timeToMerge, { count: 2, medianMs: 6 * 3600_000, longestMs: 10 * 3600_000 })
+  const took = (workflow: string, works: number, attempts: number, n: number, without = 0) => ({ workflow, works, attempts, inputTokens: n, outputTokens: 2 * n, costUsd: n / 10, durationMs: 1000 * n, attemptsWithoutUsage: without, attemptsWithoutCost: without })
+  assert.deepEqual(result.workflows, [took('brainstorm', 1, 1, 60), took('development', 5, 7, 1 + 2 + 3 + 4 + 100, 1), took('research', 1, 1, 70), took('review', 1, 1, 50)], 'failed Attempts and repairs are in the sums, and the step the Host did itself is not')
 })
 
 test('a pull request the git host could not give is listed with the reason and is in no count of a state', () => {
@@ -70,7 +72,7 @@ test('a long list of unknown pull requests is cut, its last entry says how many 
     const omitted = recorded - open - merged - closed - unknown.length
     return { unknown, omitted }
   }
-  const reason = 'the git host did not name pull request 1 of o/r among the 1000 newest'
+  const reason = 'the git host did not name pull request 1 of o/r'
   const { unknown, omitted } = unknownFor(reason)
   assert.ok(unknown.length > 200 && omitted > 0, `${unknown.length} entries are shown`)
   assert.deepEqual(unknown.map(({ work }) => work), views.slice(0, unknown.length).map(({ id }) => id))

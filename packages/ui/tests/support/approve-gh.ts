@@ -32,7 +32,11 @@ if (state.hang === step) {
   appendFileSync(`${file}.pids`, `${process.pid}\n${child.pid}\n`)
   await new Promise(done => setTimeout(done, 600_000))
 }
-if (state.fail === step) fail(state.error ?? `could not ${step}`)
+if (state.fail === step) {
+  // What someone else did while the call failed.
+  if (state.onFail) updateState(file, now => { Object.assign(now.pull, now.onFail) })
+  fail(state.error ?? `could not ${step}`)
+}
 // It is ended by a signal from outside, with nothing said.
 if (state.dies === step) process.kill(process.pid, 'SIGKILL')
 
@@ -65,7 +69,8 @@ if (step === 'merge') {
 }
 if (step === 'comment') {
   const body = readFileSync(0, 'utf8')
-  updateState(file, now => { now.comments.push(body) })
+  // What someone else did right after the comment arrived.
+  updateState(file, now => { now.comments.push(body); Object.assign(now.pull, now.onComment) })
 }
 // The change was made, and the reply is lost.
 if (state.lost === step) fail('the answer was lost')

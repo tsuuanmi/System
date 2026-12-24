@@ -7,15 +7,14 @@ import { parse } from 'yaml'
 import { z } from 'zod'
 import { ApiError, everyWork, type Input, type OperationName, type Result } from '@system/api'
 import { questionEntries, type QuestionEntry } from '@system/api/questions'
+import { call, hostHome, socketPath } from '@system/api/socket'
 import { Repository, type PullRequest } from './github.ts'
 import { named, partOf, place, read, type Held } from './page.ts'
 
-export interface Io {
-  home: string
-  call<N extends OperationName>(name: N, params: Input<N>): Promise<Result<N>>
-  stdout(line: string): void
-  stderr(line: string): void
-}
+const home = hostHome()
+const askHost = <N extends OperationName>(name: N, params: Input<N>): Promise<Result<N>> => call(socketPath(home), name, params)
+const stdout = (line: string) => void process.stdout.write(`${line}\n`)
+const stderr = (line: string) => void process.stderr.write(`${line}\n`)
 
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 /** One name of a path. It starts with no dot, so `.`, `..` and `.git` are none. */
@@ -68,14 +67,14 @@ function dayOf(at: string): string {
 }
 
 /** One run. The exit status is 1 when anything failed; each failure is one line. */
-export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
+export async function run(): Promise<number> {
   let status = 0
   const fail = (what: string, error: unknown) => { status = 1; stderr(`${what}: ${message(error)}`) }
 
   const artifact = async (id: string): Promise<string> => {
     let text = ''
     for (let offset: number | undefined = 0; offset !== undefined;) {
-      const read: Result<'artifact.read'> = await call('artifact.read', { artifact: id, offset })
+      const read: Result<'artifact.read'> = await askHost('artifact.read', { artifact: id, offset })
       text += read.text
       offset = read.next
     }
@@ -86,11 +85,11 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   const asked = async (projects: Set<string>): Promise<Past> => {
     const found: Asked[] = []
     const unsure: Past['unsure'] = new Map()
-    for (const { id, workflow, project, admittedAt: at } of await everyWork(params => call('work.list', params))) {
+    for (const { id, workflow, project, admittedAt: at } of await everyWork(params => askHost('work.list', params))) {
       if (workflow === undefined) throw new Error(`the Host does not say the Workflow of ${id}, so what was asked is not known`)
       if (workflow !== 'research' || project === undefined || !projects.has(project)) continue
       try {
-        const work = await call('work.show', { work: id })
+        const work = await askHost('work.show', { work: id })
         if (work.replay !== undefined) continue
         found.push({ id, project, at, task: z.record(z.string(), z.unknown()).parse(JSON.parse(await artifact(work.task))), ...(work.status === 'succeeded' && work.result !== undefined ? { result: work.result } : {}) })
       } catch (error) {
@@ -143,7 +142,7 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
         if (works.some(work => work.project === entry.project && isDeepStrictEqual('round' in present ? work.task : { ...work.task, round: undefined }, 'round' in present ? present : { ...present, round: undefined }))) continue
         // The Host reads the Topic of a Work from its key, before the first `--`.
         const key = `reports/${entry.project}/${paired ? file : `${topic}--${file}`}/${createHash('sha256').update(text).digest('hex')}`
-        const receipt = await call('work.submit', { workflow: 'research', project: entry.project, task, key })
+        const receipt = await askHost('work.submit', { workflow: 'research', project: entry.project, task, key })
         stdout(`asked ${file}: Work ${receipt.work}`)
       } catch (error) {
         fail(`${own} ${file}`, error)
