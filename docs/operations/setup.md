@@ -376,11 +376,12 @@ settings and restarts the Host, so the operator approves it. In this order:
 
 1. **Its Schedules.** In `cordis.patch.yml`, remove from the `schedule` row each
    entry whose `project` is this one; write `schedules: []` when none is left.
-   This applies without a restart. A Schedule left behind is refused at each due
-   time, and `system host status` gives the reason. An entry of
+   This applies without a restart. An entry of
    [`reports.yml`](../../packages/reports/README.md#settings) that names the
-   Project stays able to ask new Questions, which are refused too: remove it
-   once its answers are carried.
+   Project can still ask new Questions: remove it once its answers are carried.
+   Once the Host has restarted without the row, a Schedule left behind is refused
+   at each due time, with the reason in `system host status`, and so are such
+   Questions.
 2. **Its running Works.** Wait until `system status` shows none of them among
    `running`, with `running.omitted` at 0. Removing the row does not stop a Work:
    it goes on with the Check and the destination it was admitted with. While the
@@ -395,25 +396,22 @@ settings and restarts the Host, so the operator approves it. In this order:
 5. **The restart.** Restart as in step 4 there. Until then the Host still has the
    workspace.
 
-Refused afterwards, unless another entry of `workspaces` has the same path or
-name:
+Refused afterwards:
 
-- a Work in the repository: `development`, repairs included, `investigate` and
-  `engineering`;
-- a Work with `project` set to its name, and a review of one of its Works;
-- posting the comment of one of its research rounds.
+- unless another entry of `workspaces` has the same path, a Work in the
+  repository: `development`, repairs included, `investigate` and `engineering`;
+- unless another entry takes its name, a Work with `project` set to it, a review
+  of one of its Works and posting the comment of one of its research rounds.
 
 What stays:
 
-- the repository, its branches and its pull requests;
 - the Works and their Artifacts, which `work show` and `research list` still
   give, and `work publish` still retries a `development` Work's pull request or a
   review's comment;
 - `projects/<name>/` in the Host home, with the notes, the Memory and the
   Questions. `status` still shows what its notes ask of the operator and its
-  `TODO.yml`, but no longer reads the pull requests of its destination unless
-  another Project publishes there, so an item with one can show `unknown`. A
-  workspace added again under the same name uses the directory again.
+  `TODO.yml`, where an item with a pull request can show `unknown`. A workspace
+  added again under the same name uses the directory again.
 
 ## Turn the sandbox on or off
 

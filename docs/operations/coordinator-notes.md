@@ -322,13 +322,13 @@ to `"disable"` and `permissions.defaultMode` to `"default"`; `--settings` there
 needs 2.1.321 or later
 ([Remote Control](https://code.claude.com/docs/en/remote-control.md#start-a-remote-control-session)).
 
-A cloud session of a Claude Project cannot call the Host. Lines for the project
-instructions, so that it sends the work on:
+Lines for the instructions of a Claude Project, so that its cloud sessions send
+the work on:
 
 ```text
 System is a program that runs on the operator's machine; a cloud session cannot call it.
-For work with System, start a thread on that machine, in the project's directory,
-and have it follow the skill `system` there.
+For work with System, such a session starts a thread on that machine, in the
+project's directory, and has it follow the skill `system` there.
 ```
 
 On 2026-12-24 a Claude Code session without the tools and the skill, given four
