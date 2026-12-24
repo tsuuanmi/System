@@ -922,8 +922,9 @@ existing Host's store to this machine, follow
 3. **Write the unit** in a shell whose `PATH` finds `claude`, `git` and Node 24:
    the unit keeps that `PATH`, and a Worker's commands and the Check run with it.
    Reload systemd, enable and start the unit, and let it run without a login.
-4. **Look.** The Host can take a minute until it answers; before that a call says
-   `not connected`. `root` in its status is the release it runs from.
+4. **Look.** The Host can take a minute or longer until it answers; before that a call says
+   `not connected`. The block asks for a minute; when it ends without an answer, ask
+   again with `system host status`. `root` in its status is the release it runs from.
 5. **[Connect a Coordinator](#connect-a-coordinator)**, so that a session of any
    repository can use the Host.
 
@@ -941,8 +942,8 @@ The block stops at the first command that fails:
   mv "$unit.new" "$unit"
   systemctl --user daemon-reload
   systemctl --user enable --now system-host    # `restart` when a unit of that name already runs
+  loginctl enable-linger "$USER"    # when refused, the Host runs already: run this line with `sudo`, then step 4
   timeout 60 sh -c 'until "$0" host status; do sleep 2; done' "$system"
-  loginctl enable-linger "$USER"
 )
 journalctl --user -u system-host
 ```
@@ -1360,9 +1361,10 @@ An update leaves `bin/system` with the launcher text of the release `current` na
 Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
 ```sh
-system backup                  # directly before each update, once no Work runs
-system update                  # to the head of origin/main
-system update --to <commit>    # instead: to that commit, an earlier release or one that is not on main yet
+# Once no Work runs, to the head of origin/main; a backup that fails starts no update:
+system backup && system update
+# Instead, to <commit>, an earlier release or one that is not on main yet:
+#   system backup && system update --to <commit>
 ```
 
 Submit nothing between the backup and the update, and see that no Schedule is due:
@@ -1464,11 +1466,13 @@ with the path `unavailable`, `change` or `reason` of an event. The boot trial do
 it uses an empty store.
 
 The same holds for a store with a Work that [another machine submitted](#submit-from-another-device),
-ended or not, and a release without that mode: the path of the event is then
-`submittedFrom`. Taking the name out of the settings does not change the record. A store
-without such a Work opens there, and a `machines` row left in the settings only prints
-`patch: entry "machines" not found`. Both were tried on 2026-12-23 with the release
-before the mode.
+ended or not, and a release whose `record.ts` names neither `submittedFrom` nor
+`storedRecordSchema`: the path of the event is then `submittedFrom`. A release that names
+only `storedRecordSchema` reads the field and keeps it. Taking the name out of the settings
+does not change the record. A store without such a Work is not refused for this, and a
+`machines` row left in the settings of a release without that mode only prints
+`patch: entry "machines" not found`. The refusal and that line were tried on 2026-12-23
+with a release that names neither.
 
 - When the update restarts the unit `system-host`, the older release does not
   answer `ready`, so the update goes back to the release the Host ran before and

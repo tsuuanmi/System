@@ -244,17 +244,22 @@ Steps, with `<...>` for what differs between machines:
    Host whatever `SYSTEM_HOME` says. The scratch home has a launcher of its own:
 
    ```sh
-   scratch=$(mktemp -d)
-   SYSTEM_HOME="$scratch" pnpm --silent host update --to <installed commit>
-   "$scratch/bin/system" update --to <commit>
-   "$scratch/bin/system" update --to <installed commit>
-   readlink "$scratch/current" ~/.system/current    # both name the installed commit
-   rm -rf "$scratch"
+   (
+     set -e
+     scratch=$(mktemp -d)
+     trap 'rm -rf "$scratch"' EXIT
+     SYSTEM_HOME="$scratch" pnpm --silent host update --to <installed commit>
+     "$scratch/bin/system" update --to <commit>
+     "$scratch/bin/system" update --to <installed commit>
+     [ "$(readlink "$scratch/current")" = "$(readlink ~/.system/current)" ]
+     echo "updated and went back"
+   )
    ```
 
-   Both commits must be on `origin`. To try your settings too, copy `cordis.patch.yml`
-   into `$scratch` first. No Host serves that home, so the restart of the unit is not
-   tried ([what an update does](setup.md#update-and-go-back)).
+   It stops at the first step that fails; only a run whose last line is
+   `updated and went back` did both. Both commits must be on `origin`. To try your settings
+   too, copy `cordis.patch.yml` into `$scratch` in a line after the `trap`. No Host serves that
+   home, so the restart of the unit is not tried ([what an update does](setup.md#update-and-go-back)).
 
 ### Remake the store of the previous release
 
