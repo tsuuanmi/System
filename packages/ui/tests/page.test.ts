@@ -21,8 +21,15 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   const byId = (id: string) => elements.get(id) ?? elements.set(id, element()).get(id)!
   const listeners = new Map<string, (event?: object) => void>()
   const location = { hash: '' }
+  const placed = new Map<string, { style: Record<string, string> }[]>()
   const context = createContext({
-    location, CSS: { escape: (s: string) => s }, document: { getElementById: byId, querySelector: (selector: string) => (selector === 'main' ? byId('main') : null), querySelectorAll: () => [], activeElement: null, title: '', visibilityState: 'visible' },
+    location, CSS: { escape: (s: string) => s }, document: { getElementById: byId, querySelector: (selector: string) => (selector === 'main' ? byId('main') : null), querySelectorAll: (selector: string) => {
+      // Only `tag[data-name]`, found in what the view holds; what the page sets on each is kept.
+      const [, tag, name] = /^(\w+)\[data-(\w+)\]$/.exec(selector)!
+      const found = [...byId('view').innerHTML.matchAll(new RegExp(`<${tag} data-${name}="([^"]*)"`, 'g'))].map(([, value]) => ({ dataset: { [name!]: value! }, style: {} as Record<string, string> }))
+      placed.set(selector, found)
+      return found
+    }, activeElement: null, title: '', visibilityState: 'visible' },
     addEventListener: (name: string, listener: (event?: object) => void) => listeners.set(name, listener),
     // An answer to GET holds what there was when it was asked for.
     fetch: async (url: string, options?: { method?: string; body?: string }) => {
@@ -65,8 +72,13 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   const emit = (name: string, target: object, event: object = {}) => listeners.get(name)!({ target, ...event })
   const settle = async () => { for (let n = 0; n < 5; n++) await settled() }
   const chrome = () => ['nav', 'view', 'sync', 'old'].map((id) => byId(id).innerHTML + byId(id).textContent).join(' ') + context.document.title
-  return Object.assign(at, { press, refresh, emit, settle, byId, chrome, nav: () => byId('nav').innerHTML })
+  return Object.assign(at, { press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
 }
+
+const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', ...more })
+const listed = (items: object[], omitted = 0) => ({ items, omitted, omittedNotDone: omitted, doneEarlier: 0 })
+/** The titles of the tasks a page shows, in their order, on the table or the board. */
+const titles = (html: string) => [...html.matchAll(/(?:<tr><td>|<div class="card">)([\s\S]*?)(?:<\/td>|<br>)/g)].map(([, title]) => text(title!))
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code))).replace(/\s+/g, ' ').trim()
 
@@ -673,4 +685,216 @@ test('with Hide emails on, no email is in the text of any page or dialog, also a
   open('#accounts')
   open.press({ hide: '1' })
   assert.match(text(open('#accounts')), /night@example\.com/)
+})
+
+const RUNS: Answers['shown'] = [
+  [RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['running', 'codex/1']]]]) }],
+  [SECOND, { result: workShow(SECOND, [['implement', 'running', [['running', 'claude-code/1']]]]) }],
+]
+/** Tasks in the order of today; each column has its own order, with equal and empty values. */
+const unsorted = () => made((answer) => {
+  answer.todo.items = [{ project: 'shop', list: listed([
+    item('Cut', { when: 'before-12-30', state: 'in progress', because: `${RUNNING} runs` }),
+    item('Ask', { when: 'before-02-01', state: 'waiting', because: 'zeal' }),
+    item('', { id: 'untitled', when: 'later', state: 'to do', because: 'Bees' }),
+    item('Dig', { when: '', state: 'done', because: '' }),
+    item('Bake', { when: 'now', state: 'in progress', because: `${SECOND} runs` }),
+    item('Eat', { when: 'after-02-01', state: 'unknown', because: 'gh is not signed in' }),
+  ]) }]
+}, { shown: RUNS })
+
+test('the heading of each column sorts the table by it and turns it round, with empty cells last both ways', async () => {
+  const at = await page(unsorted())
+  at.press({ mode: 'table' })
+  const today = titles(at('#tasks'))
+  assert.deepEqual(today, ['Ask', 'Cut', 'Bake', '', 'Dig', 'Eat'])
+  assert.doesNotMatch(at('#tasks'), /aria-sort/)
+  const sorted = (column: string) => {
+    at.press({ sort: column })
+    const html = at('#tasks')
+    const said = [...html.matchAll(/<th( aria-sort="(\w+)")?><button data-sort="(\w+)">(\w+)<\/button>/g)]
+    assert.deepEqual(said.map(([, , , key]) => key), ['task', 'status', 'why', 'worker', 'due'])
+    assert.deepEqual(said.flatMap(([, , way, key]) => (way ? [[key, way]] : [])).map(([key]) => key), [column])
+    return [said.find(([, , way]) => way)![2], titles(html)]
+  }
+  assert.deepEqual(sorted('task'), ['ascending', ['Ask', 'Bake', 'Cut', 'Dig', 'Eat', '']])
+  assert.deepEqual(sorted('task'), ['descending', ['Eat', 'Dig', 'Cut', 'Bake', 'Ask', '']])
+  assert.deepEqual(sorted('task'), ['ascending', ['Ask', 'Bake', 'Cut', 'Dig', 'Eat', '']])
+  // The order of the columns of the board, not of their letters; Cut and Bake keep their order both ways.
+  assert.deepEqual(sorted('status'), ['ascending', ['Ask', 'Cut', 'Bake', '', 'Dig', 'Eat']])
+  assert.deepEqual(sorted('status'), ['descending', ['Eat', 'Dig', '', 'Cut', 'Bake', 'Ask']])
+  // By what is shown: a Work is "a Work", so Cut and Bake are equal.
+  assert.deepEqual(sorted('why'), ['ascending', ['Cut', 'Bake', '', 'Eat', 'Ask', 'Dig']])
+  assert.deepEqual(sorted('why'), ['descending', ['Ask', 'Eat', '', 'Cut', 'Bake', 'Dig']])
+  assert.deepEqual(sorted('worker'), ['ascending', ['Bake', 'Cut', 'Ask', '', 'Dig', 'Eat']])
+  assert.deepEqual(sorted('worker'), ['descending', ['Cut', 'Bake', 'Ask', '', 'Dig', 'Eat']])
+  // Now, then by the date, then other words.
+  assert.deepEqual(sorted('due'), ['ascending', ['Bake', 'Ask', 'Eat', 'Cut', '', 'Dig']])
+  assert.deepEqual(sorted('due'), ['descending', ['', 'Cut', 'Eat', 'Ask', 'Bake', 'Dig']])
+})
+
+test('the Worker filter lists and the Worker column sorts by the labels', async () => {
+  const at = await page(made((answer) => {
+    answer.todo.items[0].list.items = [item('Cut', { state: 'in progress', because: `${RUNNING} runs` }), item('Bake', { state: 'in progress', because: `${SECOND} runs` })]
+  }, { shown: RUNS, ...names({ 'codex/1': { label: 'Amy' }, 'claude-code/1': { label: 'Zed' } }) }))
+  at.press({ mode: 'table' })
+  assert.match(at('#tasks'), /<option value="">All Workers<\/option><option value="codex\/1">Amy<\/option><option value="claude-code\/1">Zed</)
+  at.press({ sort: 'worker' })
+  assert.deepEqual(titles(at('#tasks')), ['Cut', 'Bake'])
+})
+
+test('the sort control of a phone sorts the table as the headings do', async () => {
+  const at = await page(unsorted())
+  assert.doesNotMatch(at('#tasks'), /id="sort"/)
+  at.press({ mode: 'table' })
+  assert.match(at('#tasks'), /<label class="sorter">Sort <select id="sort">/)
+  at.emit('change', { id: 'sort', value: 'task-' })
+  assert.deepEqual(titles(at('#tasks')), ['Eat', 'Dig', 'Cut', 'Bake', 'Ask', ''])
+  assert.match(at('#tasks'), /<option value="task-" selected>Task, reversed</)
+  assert.match(at('#tasks'), /<th aria-sort="descending"><button data-sort="task">/)
+  at.emit('change', { id: 'sort', value: '' })
+  assert.deepEqual(titles(at('#tasks')), ['Ask', 'Cut', 'Bake', '', 'Dig', 'Eat'])
+  // A keyboard stays where it was when the page is drawn again.
+  for (const dataset of [{ sort: 'why' }, { clear: '1' }]) {
+    const [[key, value]] = Object.entries(dataset) as [[string, string]]
+    assert.deepEqual(await at.refresh({ tagName: 'BUTTON', dataset, classList: { contains: () => false } }), [`[data-${key}="${value}"]`])
+  }
+  // Only a phone shows it, where the headings are not there to press or to reach by keyboard.
+  const html = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8')
+  const [wide, narrow] = html.split('@media(max-width:820px)')
+  assert.match(wide!, /\.sorter\{display:none\}/)
+  assert.match(narrow!, /\.sorter\{display:block\}/)
+  assert.match(narrow!, /\.stack thead\{display:none\}/)
+  // A long label in a filter does not widen the page.
+  assert.match(wide!, /\.bar select\{max-width:100%\}/)
+})
+
+const filtered = () => made((answer) => {
+  answer.todo.items = [{ project: 'shop', list: listed([
+    item('Cut', { state: 'in progress', because: `${RUNNING} runs` }),
+    item('Bake', { state: 'in progress', when: 'later', because: `${SECOND} runs` }),
+    item('Ask', { state: 'waiting', because: 'a word' }),
+    item('Dig', { when: 'later' }),
+  ]) }, { project: 'library', list: listed([item('Sort')]) }]
+}, { shown: RUNS })
+
+test('the filters for status, Worker and due work alone and together on the table and the board, are counted and cleared, and stay after a read', async () => {
+  const shown = filtered()
+  const at = await page(shown)
+  const set = (id: string, value: string) => at.emit('change', { id, value })
+  const options = (id: string) => [...new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(at('#tasks'))![1]!.matchAll(/<option[^>]*>([^<]*)/g)].map(([, name]) => name)
+  assert.deepEqual(options('status'), ['All statuses', 'Waiting', 'In progress', 'To do'])
+  assert.deepEqual(options('worker'), ['All Workers', 'claude-code/1', 'codex/1', 'Nobody'])
+  assert.deepEqual(options('when'), ['Any time', 'Now', 'Later'])
+  for (const mode of ['board', 'table']) {
+    at.press({ mode })
+    const see = (count: number, ...names: string[]) => {
+      assert.deepEqual(titles(at('#tasks')).sort(), names.sort(), mode)
+      assert.match(text(at('#tasks')), new RegExp(`${count} of 5 tasks shown`), mode)
+    }
+    see(5, 'Ask', 'Bake', 'Cut', 'Dig', 'Sort')
+    set('status', 'progress')
+    see(2, 'Bake', 'Cut')
+    set('status', '')
+    set('worker', 'codex/1')
+    see(1, 'Cut')
+    set('worker', '-')
+    see(3, 'Ask', 'Dig', 'Sort')
+    set('when', 'later')
+    see(1, 'Dig')
+    set('status', 'progress')
+    see(0)
+    assert.match(text(at('#tasks')), /No task here\./)
+    set('worker', '')
+    see(1, 'Bake')
+    // After a read of System they hold.
+    at.press({ now: '1' })
+    await at.settle()
+    see(1, 'Bake')
+    set('project', 'library')
+    set('when', '')
+    see(1, 'Sort')
+    // A Project page clears what it shows, not the Project filter of Tasks.
+    at('#project-shop')
+    at.press({ clear: '1' })
+    assert.deepEqual(titles(at('#tasks')), ['Sort'])
+    at.press({ clear: '1' })
+    see(5, 'Ask', 'Bake', 'Cut', 'Dig', 'Sort')
+    assert.match(at('#tasks'), /<button data-clear="1">Clear filters<\/button>/)
+  }
+})
+
+test('a status or Worker filter whose value is gone at a read falls back to all', async () => {
+  const shown = filtered()
+  const at = await page(shown)
+  at('#tasks')
+  at.emit('change', { id: 'status', value: 'waiting' })
+  at.emit('change', { id: 'worker', value: '-' })
+  assert.deepEqual(titles(at('#tasks')), ['Ask'])
+  Object.assign(shown, made((answer) => { answer.todo.items[0].list.items = [item('Cut', { state: 'in progress', because: `${RUNNING} runs` })] }, { shown: RUNS }))
+  at.press({ now: '1' })
+  await at.settle()
+  assert.deepEqual(titles(at('#tasks')), ['Cut'])
+  assert.match(text(at('#tasks')), /1 of 1 task shown/)
+})
+
+test('a filtered list and an empty one still say how many tasks status left out', async () => {
+  const at = await page(made((answer) => {
+    answer.todo.items = [{ project: 'shop', list: listed([item('Cut'), item('Ask', { state: 'waiting', when: 'later' })], 4) }]
+  }))
+  at.emit('change', { id: 'status', value: 'waiting' })
+  assert.match(text(at('#tasks')), /1 of 2 tasks shown .*4 more tasks not shown\./)
+  at.emit('change', { id: 'when', value: 'now' })
+  assert.match(text(at('#tasks')), /0 of 2 tasks shown .*No task here\. 4 more tasks not shown\./)
+})
+
+test('a reason written by hand is marked, one from Works or pull requests is not, and an unknown state says it could not be checked', async () => {
+  const at = await page(made((answer) => {
+    answer.todo.items[0].list.items = [
+      item('Ask', { state: 'waiting', because: 'a word from the operator' }),
+      item('Old', { state: 'done', because: 'done on 2026-01-02, says the list; its last Work failed' }),
+      item('Merged', { state: 'done', because: '#12 is merged, the last on 2026-01-02' }),
+      item('Lost', { state: 'unknown', because: 'gh is not signed in' }),
+    ]
+  }))
+  for (const mode of ['board', 'table']) {
+    at.press({ mode })
+    const row = (title: string) => text(at('#tasks').split(/(?=<tr><td>|<div class="card">)/).find((part) => part.includes(`>${title}<`))!.split(/<\/tr>|<\/div>|<\/section>/)[0]!)
+    assert.match(row('Ask'), /a word from the operator Written by hand/, mode)
+    assert.match(row('Old'), /its last Work failed Written by hand/, mode)
+    assert.match(row('Lost'), /Could not be checked: gh is not signed in/, mode)
+    for (const title of ['Merged', 'Lost']) assert.doesNotMatch(row(title), /Written by hand/, mode)
+    for (const title of ['Ask', 'Old', 'Merged']) assert.doesNotMatch(row(title), /Could not be checked/, mode)
+  }
+})
+
+test('each usage meter of an Account with a ceiling under 100 has its mark there and says it', async () => {
+  const windows = { five_hour: { percentUsed: 9 }, seven_day: { percentUsed: 38 } }
+  const at = await page(made((answer) => { answer.accounts.items = []; answer.operator.signedOut.items = [] }, { workers: { result: { workers: [
+    ...[['codex/1', 50], ['codex/2', undefined], ['codex/3', 100]].map(([ref, quotaCeilingPercent]) => ({ ref, runtime: 'codex', capabilities: [], state: 'headroom', quota: { observedAt: AT, windows }, quotaCeilingPercent })),
+  ] } as any } }))
+  const [half, none, whole] = at('#accounts').split('<section class="box ac">').slice(1) as [string, string, string]
+  assert.equal(half.split('<b data-c="50"></b>').length, 3)
+  assert.equal(text(half).split('System stops at 50%').length, 3)
+  for (const html of [none, whole]) assert.doesNotMatch(html, /data-c|System stops/)
+  assert.deepEqual(at.placed('b[data-c]'), [{ left: '50%' }, { left: '50%' }])
+})
+
+test('the free resets of a reading replace those of the names file, none left included, and those not named are counted', async () => {
+  const soon = '2026-01-16T09:00:00.000Z'
+  const account = (ref: string, resets?: object) => ({ ref, runtime: 'codex', capabilities: [], state: 'headroom', quota: { observedAt: AT, windows: {}, resets } })
+  const file = { resets: [{ name: 'Of the file', until: soon }] }
+  const at = await page(made((answer) => { answer.accounts.items = []; answer.operator.signedOut.items = [] }, {
+    workers: { result: { workers: [
+      account('codex/1', { available: 5, known: [{ name: 'Weekly reset', until: soon }, { name: 'Kept' }, { name: 'Past', until: AT }] }),
+      account('codex/2', { available: 0, known: [] }),
+      account('codex/3'),
+    ] } as any },
+    ...names({ 'codex/1': file, 'codex/2': file, 'codex/3': file }),
+  }))
+  const [some, none, without] = at('#accounts').split('<section class="box ac">').slice(1).map(text) as [string, string, string]
+  assert.match(some, /Limit resets Weekly reset expires 09:00, 16 Jan 1 available Kept does not expire 1 available Limit reset expiry not known 2 available$/)
+  assert.doesNotMatch(none, /Limit reset|Of the file/)
+  assert.match(without, /Limit resets Of the file expires 09:00, 16 Jan 1 available/)
+  assert.deepEqual([...at().matchAll(/<a id="reset-[^>]*>([^<]*)</g)].map(([, line]) => line), ['codex/1: Weekly reset expires 09:00, 16 Jan', 'codex/3: Of the file expires 09:00, 16 Jan'])
 })
