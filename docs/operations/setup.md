@@ -797,7 +797,7 @@ $EDITOR ~/.system/projects/System/memory.md
 | --- | --- |
 | Who reads it | The Host, when a Work is admitted. Every Worker of that Work gets the text in its prompt, before the Task. A change to the file reaches the Works admitted afterwards. |
 | What belongs in it, who writes it | [Keep a project's notes](coordinator-notes.md#the-notes), with the other files of that directory. |
-| Size | 16 KiB reach a Worker. A longer file is cut at a line, and the Worker is told that it was cut. |
+| Size | 16 KiB reach a Worker. A longer file is cut after the last line that fits, or inside its first line when that alone is longer, and the Worker is told that it was cut. |
 | Seeing what a Worker was told | `system work show --work <id>` names the `memory` Artifact and each Attempt's `prompt`; `system artifact read --artifact <id>` prints either. |
 
 The [`work`](../../packages/work/README.md#projects-and-memory) package owns the
@@ -1429,6 +1429,10 @@ that backup is the only way back when the new release writes a record that the
 older one [cannot read](#what-closes-the-way-back), and it holds nothing that came after it.
 In a directory of its own it is not among the backups that a [daily one](#back-up-every-day)
 prunes. Make none when you go back to an earlier release: enough of them would remove it.
+
+Before an update to a release whose `development` Workflow is version 8 or later, give an Account
+the capability `review.finding` ([how, and to how many](#ask-for-a-brainstorm)). While no Account offers it, that
+release refuses each `development` submission for a workspace with a pull request destination, except a Task with `repairs` and a replay.
 
 An update never changes the release that is serving until the new one has shown
 it boots:

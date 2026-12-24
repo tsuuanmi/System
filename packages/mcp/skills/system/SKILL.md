@@ -236,8 +236,11 @@ acceptance.
    text, open the sources that carry the decision: the citation check of `research` and `attest` looks for the
    quoted words on the page and does not judge whether they support the claim; nothing checks the quotations
    of `investigate`.
-2. **Ask for a `review` Work** when the Work has an open pull request. An Account that did not write the
-   change reads it, breaks code to try its tests, and posts one comment. Try a new test yourself only when no
+2. **Read the review on the pull request.** A `development` Work that opens a pull request
+   has its change reviewed before it ends, by an Account that did not write it, which breaks code to try its tests
+   and posts one comment; the Work repairs important findings itself, at most twice. Do not ask for a review or a
+   repair while it runs. **Ask for a `review` Work** for what that leaves: a second review of a large change, and
+   a head that a `repairs` Work, a person or a join with the base made. Try a new test yourself only when no
    review did. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
    with the base before the merge. A later push needs a new review, unless it is only a merge of the base that git
    made without a conflict and nobody edited. Once as many reviews, by as many Accounts, as the merge needs have

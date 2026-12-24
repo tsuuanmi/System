@@ -523,7 +523,7 @@ export const operations = {
     result: workView,
   }),
   'work.wait': operation({
-    summary: 'Wait up to 20 seconds for a Work to end; returns only its ID, status and optional reason. If running, call again. Does not wait for publication. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running.',
+    summary: 'Wait up to 20 seconds for a Work to end; returns only its ID, status and optional reason. If running, call again. A development Work that opens a pull request publishes, reviews and repairs its change before it ends; any other Work is published after its end, which this does not wait for. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running.',
     read: true,
     params: z.object({
       work: id.describe('The Work ID from the receipt.'),

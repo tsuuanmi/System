@@ -11,7 +11,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { evidenceOf, importantOf } from '@system/api/evidence'
+import { evidenceOf } from '@system/api/evidence'
 import { ApiError, projectName as projectNameSchema, pullRequestDestination, type Params, type Quota, type Receipt, type Unavailable, type Result, type Tier, type WorkView } from '@system/api'
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, GitError, resolve, snapshot, toplevel, type GitTree } from '@system/git'
@@ -25,7 +25,7 @@ import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } fro
 import { places } from './places.ts'
 import { checkSchema, endingStep, fold, gaveNoReview, hasRounds, inPool, isRepair, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, storedRecordSchema, toPublish, withOpen, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows } from './workflows.ts'
-import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory, type Into } from './publish.ts'
+import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, Refused, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory, type Into, type Tried } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
@@ -702,7 +702,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const begun = { at: Date.now(), login: await loginDigest(worker) }
     let result: WorkerResult
     let output: string | undefined
-    let findings: { important: number; named: string[] } | undefined
+    let findings: { important: number } | undefined
     try {
       const evidence = given !== undefined && readsChange ? (await artifacts.readText(given))?.text : undefined
       if (given !== undefined && readsChange && evidence === undefined) throw new Error(`the evidence ${given} is missing from the Artifact store`)
@@ -738,7 +738,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }
         if (work.rounds && result.status === 'succeeded') {
           const line = evidenceOf(result.text!)
-          if (line) findings = { important: line.important, named: importantOf(result.text!) }
+          if (line) findings = { important: line.important }
           else result = { ...result, status: 'failed', reason: 'the review does not end with its fixed line, so what it found is not known' }
         }
       } else {
@@ -1261,8 +1261,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   })
   /** The Attempt that changed the pull request of a Work last, by the record of the Work alone. */
   const ownChange = (work: WorkState): LastChange | undefined => changesOf(work).at(-1)
-  /** Whether a Work put its commit on its pull request, as its publication says. */
-  const landed = (work: WorkState): boolean => work.view.publication?.attempts.some(attempt => attempt.outcome !== 'failed') === true
+  /** Whether a Work put its commit on its pull request, as its publication says; one that goes on through its review has the pull request that it opened. */
+  const landed = (work: WorkState): boolean => work.rounds ? work.view.publication?.number !== undefined : work.view.publication?.attempts.some(attempt => attempt.outcome !== 'failed') === true
   /** Whether a commit is in the history of a head. One the repository no longer holds is not; any other failure of git is no answer, and thrown. */
   const inHead = async (repository: string, commit: string, head: string): Promise<boolean> => {
     try {
@@ -1473,6 +1473,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (original.admitted.repair) refuse(`Work ${original.view.id} is itself a repair; name Work ${original.admitted.repair.work} instead`)
         if (!original.admitted.repository || await repositoryKey(original.admitted.repository) !== await repositoryKey(repository)) refuse(`Work ${original.view.id} belongs to another repository`)
         if (!original.admitted.destination) refuse(`the Host never published Work ${original.view.id}: it was admitted without a destination`)
+        if (original.view.status === 'running') refuse(`Work ${original.view.id} still runs, and a repair would move its branch: wait for its end, then submit this`)
         destination = original.admitted.destination!
         try {
           const target = original.view.publication!.repository ?? await destinationRepository(repository, destination)
@@ -1584,7 +1585,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   const publishing = new Map<string, Promise<unknown>>()
   /** Post the text of a review as one comment: that of a review Work, or of a step of the Work whose change it read. */
-  const postText = async (work: WorkState, repository: string, number: number, head: string, step?: string) => {
+  const postText = async (work: WorkState, repository: string, number: number, head: string, step?: string): Promise<Tried> => {
     const { attempt, text } = await reviewText(work, step)
     const name = step === undefined ? `review Work ${work.view.id}` : `review Attempt ${attempt.id}`
     return postReview(repository, number, reviewLine(attempt.worker ?? 'unknown Worker', attempt.model, name, head), text, await publicationGuard([...workers, ...retired]))
@@ -1605,8 +1606,19 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory, step), repositoryPaths(String(structured.title), prompts, admitted.repository), guard, into)
     return { ...result, repository: target }
   }
+  /** What a Work records of a try that ends nothing. */
+  const triedOnly = <T extends Tried>({ refused: _, pull: __, ...tried }: T) => tried
   /** When a result whose last try failed is published again. */
   const nextTry = ({ again }: Extract<Move, { kind: 'publish' }>): number => (again ? Date.parse(again.at) + PUBLISH_AGAIN_MS[Math.min(again.tries, PUBLISH_AGAIN_MS.length) - 1]! : 0)
+  /** How a Work ends once its review is posted, when its pull request is not open any more or a clean review read another head than it has. */
+  const endsAfterReview = ({ view, rounds }: WorkState, { state, head }: NonNullable<Tried['pull']>) => {
+    const [name, { commit, important }] = [`pull request #${view.publication!.number}`, rounds!.read!]
+    const said = [
+      ...(state === 'OPEN' ? [] : [`${name} was ${state.toLowerCase()} when its review was posted`]),
+      ...(important || head === commit ? [] : [`the head of ${name} is ${head}, and the review read ${commit}`]),
+    ]
+    return said.length ? { status: important || state === 'CLOSED' ? 'failed' as const : 'succeeded' as const, reason: said.join('; ') } : undefined
+  }
   /**
    * Put the result of one step of a Work on its pull request, by the functions a Work of its own is published with. Each of
    * them finds what an earlier try left, so a Host that stopped before the record says so posts nothing twice.
@@ -1614,26 +1626,34 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const publishStep = (work: WorkState, step: string): Promise<void> => {
     const { id, integration, publication, candidate } = work.view
     const task = Promise.resolve().then(async () => {
-      let outcome: Extract<WorkEvent, { type: 'published' }>
+      let outcome: Extract<WorkEvent, { type: 'published' }> = { type: 'published', at: now(), step, outcome: 'failed' }
+      let refused: boolean | undefined
       try {
         if (!writes(work, step)) {
           const { repository, number } = publication!
           const posted = await postText(work, repository!, number!, candidate!.commit, step)
-          outcome = { type: 'published', at: now(), step, ...posted, commit: candidate!.commit }
+          outcome = { type: 'published', at: now(), step, ...triedOnly(posted), commit: candidate!.commit }
+          refused = posted.refused
+          const ends = posted.pull && endsAfterReview(work, posted.pull)
+          if (ends) outcome.ends = ends
         } else {
-          const { repository, ...result } = await postChange(work, isRepair(work.admitted.workflow, step) ? step : undefined)
-          outcome = { type: 'published', at: now(), step, ...result, repository }
+          const result = await postChange(work, isRepair(work.admitted.workflow, step) ? step : undefined)
+          outcome = { type: 'published', at: now(), step, ...triedOnly(result) }
+          refused = result.refused
           if (result.outcome !== 'failed') {
             const { remote, base } = work.admitted.destination!
             const { head, mergeBase } = await reviewHead(work.admitted.repository!, remote, integration.branch!, base)
-            if (head.commit !== candidate!.commit) throw new Error(`the pull request branch moved to ${head.commit}, which is not the commit that passed the Check`)
+            if (head.commit !== candidate!.commit) throw new Refused(`the pull request branch moved to ${head.commit}, which is not the commit that passed the Check`)
             const text = evidenceFor(id, { number: result.number!, url: result.url!, baseRefName: base }, head.commit, mergeBase, work.admitted.check, await reportsOn([work], missing))
             outcome = { ...outcome, evidence: (await artifacts.putText({ kind: 'review-evidence', text, work: id })).id }
           }
         }
       } catch (error) {
-        outcome = { type: 'published', at: now(), step, outcome: 'failed', reason: message(error) }
+        // What was opened or pushed before that stays in the record.
+        outcome = { ...outcome, at: now(), outcome: 'failed', reason: message(error) }
+        refused = error instanceof Refused
       }
+      if (refused) outcome.ends = { status: 'failed', reason: `the result of step ${step} could not be put on the pull request: ${outcome.reason}` }
       // The stop may have ended what the try ran: the next Host makes it again.
       if (holding && outcome.outcome === 'failed') return
       await inLane(() => append(id, outcome))
@@ -1676,7 +1696,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const posting = Promise.resolve().then(async () => {
         let outcome: Extract<WorkEvent, { type: 'published' }>
         try {
-          outcome = { type: 'published', at: now(), ...await postText(work, reviewed.repository, reviewed.number, reviewed.head.commit), repository: reviewed.repository }
+          outcome = { type: 'published', at: now(), ...triedOnly(await postText(work, reviewed.repository, reviewed.number, reviewed.head.commit)), repository: reviewed.repository }
         } catch (error) {
           outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
         }
@@ -1702,7 +1722,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
           const comment = roundComment(work, String(structured.title), { id: view.result!, text: text.text }, memory)
           const result = await postReview(target, number, comment.line, comment.text, await publicationGuard([...workers, ...retired]), true)
-          outcome = { type: 'published', at: now(), ...result, repository: target }
+          outcome = { type: 'published', at: now(), ...triedOnly(result), repository: target }
         } catch (error) {
           outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
         }
@@ -1720,7 +1740,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const task = Promise.resolve().then(async () => {
       let outcome: Extract<WorkEvent, { type: 'published' }>
       try {
-        outcome = { type: 'published', at: now(), ...await postChange(work) }
+        outcome = { type: 'published', at: now(), ...triedOnly(await postChange(work)) }
       } catch (error) {
         outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
       }

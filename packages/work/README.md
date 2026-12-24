@@ -68,8 +68,8 @@ Artifact's ID in the `admitted` event, beside the Task. A Work keeps what it pin
 when the file changes later. A missing or empty file is no Memory; a file that
 cannot be read refuses the admission, with its path in the message.
 
-At most 16 KiB of UTF-8 is kept. A longer file is cut at the last line that fits,
-and one line is added that says how many bytes were left out. Every Attempt's
+At most 16 KiB of UTF-8 is kept. A longer file is cut after the last line that fits,
+or inside its first line when that alone is longer, and one line is added that says how many bytes were left out. Every Attempt's
 `WorkerRequest` carries the text as `memory`, and the Runtime puts it in the prompt
 after what the Workflow says of the step and before the Task's instructions.
 `work.show` has `memory`, the Artifact ID, absent when the Work has none. Workers
@@ -164,8 +164,8 @@ its text.
 
 `ctx.work.wait` returns only ID, status and optional reason, listening for the
 controller's existing terminal append rather than polling the store. Its listeners
-and timer are removed on completion, expiry, disconnect or stop; publication is
-outside the wait. See [waiting through a client](../../docs/operations/work-and-clients.md#wait-for-a-work).
+and timer are removed on completion, expiry, disconnect or stop. Publication after the
+terminal append is outside the wait; a Work that [goes on through its review](#review-and-repairs-inside-a-work) publishes before it. See [waiting through a client](../../docs/operations/work-and-clients.md#wait-for-a-work).
 
 ## How a Work moves
 
@@ -197,7 +197,8 @@ outside the wait. See [waiting through a client](../../docs/operations/work-and-
    together and pinned at admission. With no setting, `work show` says no destination
    is named, and the branch stays local. Publishing uses no Slot, holds no repository,
    and runs outside the lane; only the lane stores its outcome. Failed publishing
-   never changes how the Work ended.
+   never changes how the Work ended. A Work that [goes on through its review](#review-and-repairs-inside-a-work)
+   publishes while it runs, by the rules of that section.
 
 `work.publish` (`system work publish --work <id>`) uses the same code as the one
 Host try. No timed retry runs. No publication starts before every row is mounted
@@ -254,7 +255,7 @@ Workflows declare no `branch`. Names made by people and sessions follow
 
 A development Task may name `repairs`: an original Work of the same repository
 with an open pull request. Admission refuses `ref` with it, unknown Works, another
-repository, another repair (naming its original Work instead), or no open pull
+repository, another repair (naming its original Work instead), a named Work that still runs (it says to wait for its end), or no open pull
 request. It fetches and pins the remote head, including commits made by others.
 The passed repair is pushed plainly to the original branch. A moved branch is
 refused and asks for a new repair. Its Task and evidence are posted as one comment,
@@ -632,13 +633,22 @@ lists the steps of a repair once a review asked for it. As for any step, the sub
    line `say` and the text of the review. A Worker without that session is given the record as well. A Worker that shows a finding
    wrong may change nothing: its report is posted, no Check runs again on the same commit, and the next review decides.
 5. When the review after the second repair still names an important finding, the Work ends `failed`. Its candidate, branch and pull
-   request stay, and its reason names what is open: the sentences of the lines that begin with `Important <number>:`, up to ten, or their number.
+   request stay.
+
+A Work that ends `failed` after a review with important findings says in its reason how many are open and in the review of which commit, and links the
+comment of that review when it was posted. No text of a review goes into a reason.
+
+When a review is posted, the Host reads the state and the head of the pull request with it. One that is closed or merged by then ends
+the Work before a repair starts, and the reason says so: `succeeded` only after a clean review of a merged one, else `failed`. A clean end
+where the pull request has another head than the review read names both commits in its reason.
 
 A review whose text ends without the line, or that ran out of its time, is no clean review. The step is asked once more, of another
 Account; after a second such answer the Work ends `failed` and says so, everything kept. A text without the line is not posted.
 
 A publication that fails is tried again after one and after five minutes, and then ends the Work as `failed` with its reason; `waiting`
-says when the next try is. A branch that somebody else moved is refused like that, and nothing is forced. `work publish` on the ended Work
+says when the next try is. Three failures end it at the first try that meets one, because the next would meet it too: the pull request is closed or merged,
+somebody else moved the branch, or what would be published holds a login value. Nothing is forced. A failed try keeps the number and address
+of the pull request it found or opened, so a review and a repair of the ended Work can be asked for while that is open. `work publish` on the ended Work
 publishes what is due; it does not start the review.
 
 Everything the next step depends on is in the Work record, so a Host that starts again goes on from there. Between two steps the Work holds no
@@ -767,7 +777,7 @@ and what makes a limit met, broken or not measured.
 
 ### `review`
 
-[`review.yml`](workflows/review.yml), version 5, has one step, `review`, with
+[`review.yml`](workflows/review.yml), version 4, has one step, `review`, with
 capability `review.finding`, that produces a text and reads a repository. Its Task
 declares `title`, `reviews` (required: the ID of the Work whose pull request is
 read) and `context`. A Coordinator submits it. A `development` Work [asks for the same review by itself](#review-and-repairs-inside-a-work), with this step.
@@ -782,7 +792,7 @@ named. A review of what changed since an earlier head answers about the rules th
 part touches. A broken written rule is `important`; a taste in design that no written rule
 states is at most `minor`.
 
-The Worker is asked to begin each important finding with `Important <number>:` and the finding in one sentence, and
+The Worker is asked
 to end its text with one line that the [`gate`](../gate/README.md) command reads:
 `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
 The numbers count its important findings and the tests the change deleted, skipped,

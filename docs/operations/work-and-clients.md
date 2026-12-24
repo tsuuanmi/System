@@ -126,8 +126,10 @@ it again. The optional `limit` can shorten that call. A Work that already ended
 answers at once through either route. Both are read-only and safe to repeat;
 a disconnected client leaves no wait behind, and a Host stop does not await it.
 
-Waiting ends at the Work's terminal status. It does not wait for publication,
-which happens afterwards and can fail separately. Open `work_show` (command:
+Waiting ends at the Work's terminal status. A `development` Work that
+[goes on through its review](#from-a-work-to-dev) publishes its change before that, and a
+publication that fails for good ends it as `failed`. Any other Work is published after its end: the
+wait does not cover that, and it can fail separately. Open `work_show` (command:
 `system work show --work <id>`) for the whole record, result, Check and publication.
 
 ## Ask for research
@@ -380,7 +382,8 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
 A `development` Work does not end there. The Host gives its pull request to a reviewer whose Account wrote none of it, posts the
 review as a comment, and gives an important finding back to the writer, whose repair is checked, pushed and reviewed again, at most
 twice. The Work succeeds when the Check passed and a review of that exact commit names no important finding; else it ends
-`failed`, keeps its candidate, branch and pull request, and its reason names what is open
+`failed`, keeps its candidate, branch and pull request, and its reason says how many important findings are open and links their review.
+A pull request that is closed or merged when a review is posted ends the Work before a repair starts, and a clean end says so when the pull request has another head by then
 ([the steps](../../packages/work/README.md#review-and-repairs-inside-a-work)). Some Account other than the writer's must offer
 `review.finding` ([setup](setup.md#ask-for-a-brainstorm)): when no Account offers it the submission is refused, and when only
 an Account that wrote a part does, the Work ends `failed` after its pull request was opened.
@@ -392,7 +395,7 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
    An unreachable GitHub gives unknown with the reason, leaving the Work readable.
 2. If publishing failed, fix the reported cause and run
    `system work publish --work <id>` (MCP: `work_publish`). While a `development` Work still goes on, the Host
-   tries again by itself, three times in all; once the Work has ended, no timer retries it.
+   tries again by itself, three times in all, and not at all for a closed pull request, a moved branch or a login value; once the Work has ended, no timer retries it.
    The Host finds an existing pull request before creating anything and never
    replaces a closed or merged one. Multiple matches or another base stop the try.
 3. Review on the pull request with a comment review. The first line of a comment
@@ -400,7 +403,7 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
    Post proof of the tests: what ran for real, and each test deleted, skipped,
    loosened or isolated.
 4. To fix what the Work did not repair by itself (a second review, CI, a Work that ended `failed` with findings open), submit a new development Task with `repairs: <work id>`
-   naming the Work that owns the pull request. Omit `ref`: the Host fetches and pins
+   naming the Work that owns the pull request, once that Work has ended: while it runs, the repair is refused. Omit `ref`: the Host fetches and pins
    its remote head, including human commits. A passed repair pushes to that branch
    and posts one comment with its own Task and evidence. It
    [waits for the Account that wrote the change](../../packages/work/README.md#repairs-and-publication-safety), also while others are idle,
@@ -567,7 +570,7 @@ not its own commit reached the pull request: a repair that failed is still a rep
   `direct` and `scheduled` hold the Works submitted directly and the Works of Schedules (the admission keys of
   `schedules`, retries included), each with: `works`, how many; `running`, how many have not ended; `waiting`, how
   many of those have no Attempt running now, of a Worker or of the Check, whether none was dispatched yet or the
-  next step waits (a Work whose publication is pending has ended, so it is in neither `running` nor `waiting`); and
+  next step waits (a Work that is published after its end is then in neither `running` nor `waiting`); and
   `toFirstDispatch`, the time from admission to the first dispatch of a step, over the Works that have one (`count`, `medianMs`, `p95Ms`, `longestMs`, computed as for `duration` above). A Work with no
   dispatch yet is in no median.
   `providers` sums the Project's Worker Attempts, direct and Schedule Works together, by provider (the part of the

@@ -14,6 +14,7 @@ const newerThanTheStore: string[] = [
   'attempt-lost.change',
   'attempt-lost.reason',
   'observed.findings',
+  'published.ends',
   'published.evidence',
   'published.step',
   'verified.machine',

@@ -110,8 +110,11 @@ const admitted = z
   }, 'repository, base and check must be present together or absent together')
 
 export const laterEvent = z.discriminatedUnion('type', [
-  /** With `step`, a try of a Work that goes on through its review; `evidence` is what the review of that change is given. */
-  publicationAttempt.extend({ type: z.literal('published'), repository: z.string().optional(), evidence: id.optional() }).strict(),
+  /**
+   * With `step`, a try of a Work that goes on through its review; `evidence` is what the review of that change is given.
+   * `ends` is how the Work ends after this try, whatever is left of it: its pull request takes nothing more, or has another head.
+   */
+  publicationAttempt.extend({ type: z.literal('published'), repository: z.string().optional(), evidence: id.optional(), ends: z.object({ status: z.enum(['succeeded', 'failed']), reason: z.string() }).strict().optional() }).strict(),
   z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional(), login: z.string().optional() }).strict(),
   z
     .object({
@@ -130,8 +133,8 @@ export const laterEvent = z.discriminatedUnion('type', [
       prompt: id.optional(),
       usage: usage.optional(),
       model: z.string().optional(),
-      /** What the fixed line of a review counts as important, and the names the review gives those findings. */
-      findings: z.object({ important: z.number().int().nonnegative(), named: z.array(z.string()) }).strict().optional(),
+      /** What the fixed line of a review counts as important. */
+      findings: z.object({ important: z.number().int().nonnegative() }).strict().optional(),
     })
     .strict(),
   z
@@ -205,8 +208,10 @@ export interface Rounds {
   integrated?: string
   /** What the next review is given. */
   evidence?: string
-  /** The last review that ended with its fixed line, and the commit it read. */
-  read?: { step: string; commit: string; important: number; named: string[] }
+  /** The last review that ended with its fixed line, the commit it read and, once posted, its comment. */
+  read?: { step: string; commit: string; important: number; comment?: string }
+  /** How the last try to publish ends the Work, if it does. */
+  ends?: { status: 'succeeded' | 'failed'; reason: string }
 }
 
 export interface WorkState {
@@ -316,7 +321,7 @@ export function fold(stored: WorkRecord): WorkState {
           else if (view.check?.verdict === 'pass' && view.check.subject === event.change.commit) steps[steps.indexOf(step) + 1]!.state = 'succeeded'
         }
         if (rounds && text && attempt.status === 'succeeded') {
-          rounds.read = { step: step.id, commit: view.candidate!.commit, ...(event.findings ?? { important: 1, named: [] }) }
+          rounds.read = { step: step.id, commit: view.candidate!.commit, ...(event.findings ?? { important: 1 }) }
           if (rounds.read.important > 0) reached = Math.min(steps.length, steps.indexOf(step) + 4)
         }
         if (!rounds && step === steps.at(-1) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output
@@ -373,7 +378,7 @@ export function fold(stored: WorkRecord): WorkState {
         break
       }
       case 'published': {
-        const { type: _, repository, evidence, ...attempt } = event
+        const { type: _, repository, evidence, ends, ...attempt } = event
         view.publication ??= { attempts: [] }
         view.publication.attempts.push(attempt)
         if (event.number !== undefined) view.publication.number = event.number
@@ -383,6 +388,8 @@ export function fold(stored: WorkRecord): WorkState {
         if (event.reason !== undefined) view.publication.reason = event.reason
         else delete view.publication.reason
         if (!rounds || event.step === undefined) break
+        if (ends !== undefined) rounds.ends = ends
+        if (event.comment !== undefined && rounds.read?.step === event.step) rounds.read.comment = event.comment
         if (event.outcome === 'failed') {
           rounds.failed = { step: event.step, tries: (rounds.failed?.step === event.step ? rounds.failed.tries : 0) + 1, at: event.at, ...(event.reason === undefined ? {} : { reason: event.reason }) }
           break
@@ -526,9 +533,8 @@ export function toPublish({ admitted, view, rounds }: WorkState): string | undef
 export function withOpen({ view, rounds }: WorkState, reason: string): string {
   const number = view.publication?.number
   if (!rounds?.read?.important || number === undefined) return reason
-  const { important, named, commit } = rounds.read
-  const [one, comment] = [important === 1, view.publication?.comment]
-  return `${reason}; ${important} important finding${one ? ' is' : 's are'} open on pull request #${number}, in the review of ${short(commit)}${named.length ? `: ${named.join('; ')}` : ''}${comment === undefined ? '' : `; the review is ${comment}`}`
+  const { important, commit, comment } = rounds.read
+  return `${reason}; ${important} important finding${important === 1 ? ' is' : 's are'} open on pull request #${number}, in the review of ${short(commit)}${comment === undefined ? '' : `; the review is ${comment}`}`
 }
 
 /**
@@ -559,6 +565,7 @@ function movesOf(state: WorkState): Move[] {
     if (failed.kind === 'check') return [{ kind: 'finish', status: 'failed', reason: `the Check gave no Verdict: ${why}` }]
     return [{ kind: 'finish', status: 'failed', reason: last?.status === 'lost' ? why : `step ${failed.id} failed: ${why}` }]
   }
+  if (rounds?.ends) return [{ kind: 'finish', ...rounds.ends }]
   const due = toPublish(state)
   if (due !== undefined && rounds) {
     if (!isText(admitted.workflow.steps.find((step) => step.id === due)) && rounds.integrated !== view.candidate!.commit) return [{ kind: 'integrate', candidate: view.candidate! }]

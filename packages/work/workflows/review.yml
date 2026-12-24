@@ -1,6 +1,6 @@
 # An independent reading of a pull request: a Worker that did not write the change reads it at its head and says whether the evidence holds. The Host posts the text as one comment; it merges nothing and blocks nothing.
 id: review
-version: 5
+version: 4
 task:
   title: { kind: line, required: true }
   reviews: { kind: line, required: true }
@@ -21,7 +21,6 @@ steps:
       Never run the whole Check: its recorded Verdict is in the Evidence, and where that names an earlier commit than the head, CI on the head covers it.
       List every test the change deleted, skipped, loosened or isolated.
       Give findings, each ranked `important` (wrong behaviour, an unmet criterion, a test that proves nothing, a rule of the repository broken) or `minor`, each with file and line and with what would show it.
-      Begin each important finding with a line of its own, `Important <number>: <the finding in one sentence>`, which a program reads too.
       A broken written rule of that architecture is `important`; a taste in design that no written rule states is at most `minor`.
       A fault that is older than the change and that the change does not make worse is not one of them: say so and name it in a list of its own, `Older than the change`. You decide which it is, not the Coordinator.
       Say what you did not look at.

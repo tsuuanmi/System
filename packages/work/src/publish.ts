@@ -17,6 +17,10 @@ const fields = 'number,url,state,isDraft,baseRefName,headRefName,headRefOid'
 const prSchema = z.object({ number: z.number().int().positive(), url: z.string().url(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), isDraft: z.boolean(), mergedAt: z.string().nullable().optional(), baseRefName: z.string(), headRefName: z.string(), headRefOid: z.string().regex(/^[0-9a-f]{40}$/), comments: z.array(z.object({ body: z.string(), url: z.string() })).optional() })
 type PullRequest = z.infer<typeof prSchema>
 type Outcome = NonNullable<WorkView['publication']>['attempts'][number]
+/** A try that the same try made again cannot better: the pull request is closed or merged, its branch moved, or a text holds a login value. */
+export class Refused extends Error {}
+/** What a try gave. Beside its outcome: whether a failure was `refused`, and for a review the state and head of the pull request once its comment is there. */
+export type Tried = Omit<Outcome, 'at'> & { refused?: boolean; pull?: { state: PullRequest['state']; head: string } }
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 const gh = (args: string[]): Promise<string> => ghRun(['pr', ...args])
@@ -227,13 +231,14 @@ export const reviewLine = (worker: string, model: string | undefined, review: st
   `Reviewer: ${worker}, model ${model ?? 'not reported'}; ${review}; head ${head}`
 
 /** Post a review as one comment, unless the pull request already holds it: the answer of an earlier post may have been lost. */
-export async function postReview(repository: string, number: number, line: string, text: string, guard: (text: string, location: string) => void, round = false): Promise<Omit<Outcome, 'at'>> {
+export async function postReview(repository: string, number: number, line: string, text: string, guard: (text: string, location: string) => void, round = false): Promise<Tried> {
   let pr: PullRequest | undefined
   try {
     const found = (current: PullRequest) => current.comments?.find(comment => comment.body.split('\n')[0] === line)
+    const seen = (current: PullRequest) => ({ number, url: current.url, pull: { state: current.state, head: current.headRefOid } })
     pr = await readPullRequest(repository, number, true)
     const earlier = found(pr)
-    if (earlier) return { outcome: 'found', number, url: pr.url, comment: earlier.url }
+    if (earlier) return { outcome: 'found', ...seen(pr), comment: earlier.url }
     if (round && pr.state !== 'OPEN') throw new Error(`the round's pull request is not open: it is ${pr.state.toLowerCase()}`)
     const body = text.trim()
     const usual = `${line}\n\n${inertMentions(body)}\n`
@@ -245,9 +250,9 @@ export async function postReview(repository: string, number: number, line: strin
     pr = await readPullRequest(repository, number, true)
     const posted = found(pr)
     if (!posted) throw new Error('the git host did not return the posted comment')
-    return { outcome: 'opened', number, url: pr.url, comment: posted.url }
+    return { outcome: 'opened', ...seen(pr), comment: posted.url }
   } catch (error) {
-    return { outcome: 'failed', reason: message(error), number, ...(pr ? { url: pr.url } : {}) }
+    return { outcome: 'failed', reason: message(error), refused: error instanceof Refused, number, ...(pr ? { url: pr.url } : {}) }
   }
 }
 
@@ -460,7 +465,7 @@ export async function publicationGuard(workers: readonly Worker[]): Promise<(tex
   return (text, location) => {
     const whole = flat(text)
     for (const { ref, values } of logins) {
-      if (values.some(value => whole.includes(flat(value)))) throw new Error(`${location} holds a credential of Worker ${ref}; replace that credential before publishing`)
+      if (values.some(value => whole.includes(flat(value)))) throw new Refused(`${location} holds a credential of Worker ${ref}; replace that credential before publishing`)
     }
   }
 }
@@ -593,7 +598,7 @@ const firstLine = (work: string, step?: string): string => `System Host: Work ${
 /** The open pull request that a repair goes onto, for a repair inside its Work with the step. */
 export interface Into { branch: string; number: number; step?: string }
 
-export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void, into?: Into): Promise<Omit<Outcome, 'at'>> {
+export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void, into?: Into): Promise<Tried> {
   const { view, admitted } = work
   const destination = admitted.destination!
   const branch = into?.branch ?? view.integration.branch!
@@ -605,20 +610,22 @@ export async function publishCandidate(work: WorkState, repository: string, body
     guard(title, 'the title')
     guard(body(false), "the Task or Worker's statement")
     guard(body(true), "the Task or Worker's statement")
-    if (pr && pr.state !== 'OPEN') throw new Error(`pull request ${pr.url} is ${pr.state.toLowerCase()}; it will not be replaced`)
+    if (pr && pr.state !== 'OPEN') throw new Refused(`pull request ${pr.url} is ${pr.state.toLowerCase()}; it will not be replaced`)
     if (!into && pr) return { outcome: 'found', number: pr.number, url: pr.url }
     const marker = `${firstLine(view.id, into?.step)}\n`
     if (into) {
       if (!pr || pr.number !== into.number) throw new Error('the repair has no matching open pull request')
       const current = await readPullRequest(repository, pr.number, true)
-      if (current.state !== 'OPEN') throw new Error(`pull request ${pr.url} is ${current.state.toLowerCase()}; a new repair is needed`)
+      if (current.state !== 'OPEN') throw new Refused(`pull request ${pr.url} is ${current.state.toLowerCase()}; a new repair is needed`)
       if (current.comments?.some(comment => comment.body.startsWith(marker))) return { outcome: 'found', number: pr.number, url: pr.url }
     }
     try {
       await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
     } catch (error) {
-      if (into && error instanceof GitError && /rejected|non-fast-forward|fetch first/.test(error.stderr)) throw new Error('the pull request branch moved; the push was refused and a new repair is needed')
-      throw error
+      const said = error instanceof GitError ? error.stderr : ''
+      const why = into && /rejected|non-fast-forward|fetch first/.test(said) ? 'the pull request branch moved; the push was refused and a new repair is needed' : message(error)
+      // git says `[rejected]` of a branch at another commit, and `[remote rejected]` of a git host that fails too.
+      throw said.includes('[rejected]') ? new Refused(why) : new Error(why)
     }
     pushed = view.candidate!.commit
     const posting = await chosen(repository, body(false), () => body(true))
@@ -632,7 +639,7 @@ export async function publishCandidate(work: WorkState, repository: string, body
     if (!pr) throw new Error('the git host did not return the created pull request')
     return { outcome: 'opened', commit: pushed, number: pr.number, url: pr.url }
   } catch (error) {
-    return { outcome: 'failed', reason: message(error), ...(pushed ? { commit: pushed } : {}), ...(pr ? { number: pr.number, url: pr.url } : {}) }
+    return { outcome: 'failed', reason: message(error), refused: error instanceof Refused, ...(pushed ? { commit: pushed } : {}), ...(pr ? { number: pr.number, url: pr.url } : {}) }
   }
 }
 
