@@ -27,8 +27,8 @@ The first two rows hold a rule; the others advise.
 The instructions of the `implement` step of the
 [`development` Workflow](../packages/work/README.md#workflows) tell its Worker to read,
 before anything else, the skills of the repository whose description fits its Task and to
-follow them; the step and the Task win where a skill says otherwise. So a skill reaches the
-Workers it is written for when its description says which Tasks it fits.
+follow them; everything else the Worker was told wins where a skill says otherwise. So a
+skill reaches the Workers it is written for when its description says which Tasks it fits.
 
 ## Skills
 

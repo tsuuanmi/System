@@ -526,8 +526,8 @@ steps:
 
 The `implement` step of `development` first tells its Worker to read the skills of the
 repository whose description fits its Task and to follow them, wherever the repository keeps
-them. The step and the Task win where a skill says otherwise, and a repository without
-skills needs nothing.
+them. Everything else the Worker was told wins where a skill says otherwise, and a
+repository without skills needs nothing.
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there. JSON is a part of YAML, so the same reader
