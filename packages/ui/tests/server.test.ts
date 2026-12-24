@@ -487,3 +487,69 @@ test('the route of a task says 404 only for a task that is not listed, and else 
   ui.close()
   assert.deepEqual([reply.status, JSON.parse(reply.body)], [200, { failed: 'not connected' }])
 })
+
+/** `work.list` in pages of one: a failed Work a page, the third admitted before the period. */
+const older = (works: [number, string][]) => (({ after }: { after?: string }) => {
+  const from = after === undefined ? 0 : works.findIndex(([n]) => ID(n) === after) + 1
+  const [n, admittedAt] = works[from]!
+  return { works: [{ id: ID(n), status: 'failed', title: `Work ${n}`, workflow: 'development', admittedAt, reason: 'broke' }], ...(from + 1 < works.length ? { next: ID(n) } : {}) }
+}) as never
+const PAGED: [number, string][] = [[31, '2026-01-15T08:00:00.000Z'], [32, '2026-01-15T07:00:00.000Z'], [33, '2026-01-13T07:00:00.000Z'], [34, '2026-01-12T07:00:00.000Z']]
+
+test('a read follows work.list until a page ends before the period, and only a listed failed Work can be asked for', async (t) => {
+  const stand = await host(t, { 'work.list': older(PAGED) })
+  const port = await server(t, stand.home)
+  const view = await viewOf(port)
+  assert.deepEqual(stand.asked.filter(([name]) => name === 'work.list').map(([, params]) => (params as { after?: string }).after), [undefined, ID(31), ID(32)])
+  // The one of `status` that no page holds is listed by what `status` says.
+  assert.deepEqual(view.failures.rows.map((row: any) => row.id), [ID(31), ID(32), ID(4)])
+  stand.asked.length = 0
+  const ask2 = (query: string) => ask(port, `/failed.json?${query}`)
+  for (const query of [`work=${ID(33)}`, `work=${ID(9)}`, '', `work=${ID(31)}&project=shop`, `work=${ID(31)}&from=-1`]) assert.equal((await ask2(query)).status, 404, query)
+  assert.deepEqual(stand.asked, [])
+  const reply = JSON.parse((await ask2(`work=${ID(32)}`)).body)
+  assert.deepEqual([reply.works.map((one: any) => [one.id, one.title, one.steps.length]), (stand.asked as [string, unknown][]).map(([name]) => name)], [[[ID(32), 'Work 32', 1]], ['work.show']])
+  // Pages with no end, or a page with no Work, do not hold the read.
+  let page = 0
+  const endless = await host(t, { 'work.list': (() => ({ works: [{ id: ID(++page), status: 'succeeded', admittedAt: '2026-01-15T08:00:00.000Z' }], next: ID(page) })) as never })
+  await viewOf(await server(t, endless.home))
+  assert.equal(page, 30)
+})
+
+test('a Host whose further pages of work.list never answer, or fail, still gives the view and says how many failed Works are not listed', { timeout: 60_000 }, async () => {
+  for (const further of [() => new Promise<never>(() => {}), async () => { throw new Error('gone') }]) {
+    const open = (): Session => ({
+      ask: async (name, params) => {
+        if (name === 'work.list' && (params as { after?: string }).after !== undefined) return further()
+        return perform(standIn({ 'work.list': older(PAGED), status: () => status((answer) => { answer.ended.submitted.failed = 5; answer.ended.schedules.failed = 0 }) }), name, params as never)
+      },
+      close: async () => {},
+    })
+    const view = await read(open(), 1_500)
+    assert.deepEqual([view.failures.rows.map((row) => row.id), view.failures.left.failed, view.tasks.length], [[ID(31), ID(4)], 3, 1])
+    assert.ok(view.unknown.some((line) => /^work\.list, further pages: (they were not in within 0\.5 s|gone)$/.test(line)), view.unknown.join())
+  }
+})
+
+test('an operation the Host lacks is told apart from a failure, over MCP and over the socket', { timeout: 60_000 }, async (t) => {
+  const lacks = (name: string) => () => { throw new ApiError('unknown_operation', `unknown operation ${name}`) }
+  const stand = await host(t, { 'research.list': lacks('research.list'), 'todo.list': lacks('todo.list') })
+  const socket = await read(hostSession(stand.home))
+  assert.deepEqual([socket.missing, socket.unknown.filter((line) => /research|todo/.test(line))], [['research.list', 'todo.list'], []])
+  // The real MCP server, told to call tools it does not have: its answer then names them as they were asked.
+  const whole = await host(t)
+  const mcp = (home: string, command: string) => commandSession(['/bin/sh', '-c', command.replace('MCP', `SYSTEM_HOME='${home}' '${process.execPath}' '${MCP}' --read-only`)])
+  const without = await read(mcp(whole.home, `sed -u 's/"research_list"/"x_research_list"/;s/"todo_list"/"x_todo_list"/' | MCP | sed -u 's/x_research_list/research_list/g;s/x_todo_list/todo_list/g'`))
+  assert.deepEqual([without.missing, without.unknown.filter((line) => /research|todo/.test(line))], [['research.list', 'todo.list'], []])
+  // A newer MCP server before an older Host passes on what the Host says.
+  const behind = await read(mcp(stand.home, 'MCP'))
+  assert.deepEqual(behind.missing, ['research.list', 'todo.list'])
+  // Words alone are not it: not of another tool, and not of the Host.
+  const another = await read(mcp(whole.home, `sed -u 's/"research_list"/"x_research_list"/' | MCP`))
+  assert.deepEqual([another.missing, another.unknown.includes('research.list: Tool x_research_list not found')], [[], true])
+  const words = await host(t, { 'research.list': () => { throw new ApiError('internal', 'Tool research_list not found') }, 'todo.list': () => { throw new ApiError('refused', 'unknown operation todo.list; no') } })
+  for (const session of [hostSession(words.home), mcp(words.home, 'MCP')]) {
+    const view = await read(session)
+    assert.deepEqual([view.missing, view.unknown.filter((line) => /research|todo/.test(line)).length], [[], 2])
+  }
+})
