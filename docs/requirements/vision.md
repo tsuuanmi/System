@@ -10,6 +10,8 @@ Give System a goal on your phone or workstation. Agree on scope, constraints and
 
 The advantage is **reliable delegation over days**, measured by outcomes someone can actually accept. More agents do not make a result more trustworthy. Better tools should make execution cheaper or better without forcing the operator to leave their preferred client or lose the Work already recorded.
 
+Two kinds of work matter most. Development is meant to turn a request into a concrete result that keeps the architecture and has clear checks. Research is meant to start from a proposed direction, go on and change with what it finds and with the operator's steering, and end in something that can be put to use (a research result, a development pipeline or a workflow) or in a stated reason to stop.
+
 ```mermaid
 flowchart LR
     Intent["Agree on goal, scope and proof"] --> Run["Run within delegated bounds"]
