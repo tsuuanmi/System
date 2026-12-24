@@ -20,7 +20,7 @@ Put the whole batch to the operator as one question, before the first merge:
   which spares only the question about the merge; name each merged change whose
   stored data an older release cannot read;
 - the trials still to run, with the limit of each (which Account, how many Works);
-- when you stop: a red Check, a failed trial, an update that went back.
+- when you stop: a red Check, a red run on macOS, a failed trial, an update that went back.
 
 A yes covers the merges, `main` and `system update` for exactly that batch, and
 going back when the new release fails. Ask again only when the batch changes: a
@@ -46,10 +46,12 @@ gh api repos/<owner>/<repository>/commits/<commit>/check-runs --jq '.check_runs[
 Start the tests on macOS on that commit too, at once, while it is the head of `dev`:
 `gh workflow run macos.yml --ref dev`. The command above then shows the run as `macos`.
 One that got no runner is started again, not counted as a failure
-([the run on macOS](../../project.md#the-run-on-macos)).
+([the run on macOS](../../project.md#the-run-on-macos)). After three without a runner, or
+while the workflow is not on `main` yet, go on without it and tell the operator that this
+release is not proven on macOS; in the second case start it once `main` has moved.
 
-Done when `check` and `macos` each say `success` for the full hash of the release
-commit. A local `pnpm check` adds nothing to a green run.
+Done when `check` says `success` for the full hash of the release commit, and `macos` too
+unless it could not run. A local `pnpm check` adds nothing to a green run.
 
 ## 3. Rehearse that commit
 

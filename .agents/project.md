@@ -53,7 +53,8 @@ either way, only while the file is on `main`, the default branch.
 
 - **By hand** the run belongs to the commit it tested:
   `gh run list --workflow macos.yml --event workflow_dispatch --commit <full hash>`. `--ref` takes a branch or a tag, no
-  commit: when `dev` has moved past the commit you mean, push a branch `release/<description>` at it and name that.
+  commit: when `dev` has moved past the commit you mean, push a branch `release/<description>` at it, name that, and delete it
+  when the run has ended. Do not start it on the branch of a pull request: a run there that got no runner holds the merge.
 - **The daily run** is listed under the head of `main`, though it tested `dev`: its checkout step prints the commit.
 - **No runner.** A run that is `cancelled` with "The job was not acquired by Runner of type hosted" in
   `gh run view <run>` tested nothing: it is not a failure and not a pass. Start it again with `gh run rerun <run>`; for a
