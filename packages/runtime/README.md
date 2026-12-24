@@ -125,8 +125,9 @@ success, on a cancel and at settlement.
 - **A worktree whose `.git` is not the file that `git worktree add` wrote is refused** before any git reads it: a link, a
   directory, a file of more than 16 KiB, or one that names another git directory, also that of another
   worktree. The change is not kept, and the reason ends with `is not a git repository of its own`.
-- The configuration and `info/attributes` are those of the repository. The worktree's own git directory gives only its
-  `HEAD`, its index and its sparse checkout, all read as data.
+- The configuration and `info/attributes` are those of the repository. The worktree's own git directory gives its
+  `HEAD`, its index and its sparse checkout, all read as data. In a repository with `extensions.worktreeConfig`, the git calls
+  that look there read its `config.worktree` too: they run nothing that it names, and one that git cannot parse fails the capture.
 - **The sparse checkout is the worktree's own**, whatever that of the repository's own checkout is or becomes. A file that is in
   the worktree is captured, wherever it is. One that is left out stays as the worktree's index holds it, and one deleted inside
   the sparse checkout is recorded as deleted.
@@ -134,8 +135,8 @@ success, on a cancel and at settlement.
   left out`): the index and the patterns of the worktree disagree. That is so after the index was removed or read
   anew, for a file marked by hand with `--skip-worktree` and then deleted, and for one left out whose removal is
   staged and not committed. A file deleted before it was left out counts as left out, as it does for `git status`.
-- A worktree with a sparse checkout from which files are missing needs git 2.41 or later, for `git sparse-checkout check-rules`. Its
-  patterns are read from a file of at most 1 MiB.
+- A worktree with a sparse checkout from which files are missing needs git 2.41 or later, for `git sparse-checkout check-rules`. One
+  whose sparse checkout has ended does not. The patterns are read from a file of at most 1 MiB.
 
 ### When a directory cannot be removed
 
@@ -352,7 +353,7 @@ which win over it, take back what the CLI would run itself, outside the sandbox 
 - each variable that its `env` names gets the value it has without that file, or an empty one, because the CLI takes `env` for its
   own environment. `CLAUDE_CODE_OAUTH_TOKEN` always gets an empty one: commands can read the settings of the run.
 
-A file that is not JSON, has an `env` that is no object or is larger than 1 MiB, fails the Attempt before the CLI starts, because the CLI may still read something in it.
+A file that is not JSON, has an `env` that is no object, is larger than 1 MiB or is no regular file, fails the Attempt before the CLI starts, because the CLI may still read something in it.
 These are the settings that were tried ([with the real CLI](#seen-with-the-real-cli)); another one that names a program was not.
 With the sandbox off all of it applies: a command has the operator's access anyway.
 
@@ -772,7 +773,7 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
   projects, other Attempts' worktrees, `~/.claude`. Put secrets in
   [`denyRead`](#paths-of-your-own-denyread).
 - Without `allowLocalSockets`, a sandboxed Codex command can read the Host home.
-- The [objects of the git directory](#the-git-directory-of-the-repository) stay writable.
+- The [objects and the files of Git LFS in the git directory](#the-git-directory-of-the-repository) stay writable for commands.
 - A Codex Worker is still offered a personal skill from `.agents/skills` of the home
   directory: no switch for it was found, and the CLI itself keeps the operator's `HOME`,
   also where `commandHome` gives its commands another.

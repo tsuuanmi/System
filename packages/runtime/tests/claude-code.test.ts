@@ -134,7 +134,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   })
   const store = join(scratch(t), 'pnpm-store')
   const secret = join(scratch(t), 'secrets')
-  const { repo, root, subprocess, worker, instructions, seen } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku', timeoutMinutes: 45 })
+  const { repo, root, subprocess, worker, instructions, seen, out } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku', timeoutMinutes: 45 })
   const { started } = fastClock(t, 45)
   const shared = sharedDirectory(t)
   const projectSettings = (text: string) => {
@@ -217,11 +217,23 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   }
 
   // Settings that the row does not read may still say something to the CLI.
-  for (const text of ['{ "env": { "BASH_ENV": "./env" }, }', `{}${' '.repeat(1024 * 1024)}`]) {
-    projectSettings(text)
+  // The last is a pipe, whose reader gets good JSON: a row that reads it goes on, and does not wait for ever.
+  const pipe = join(scratch(t), 'pipe')
+  spawnSync('mkfifo', [pipe])
+  const writer = startProcess('sh', ['-c', 'echo "{}" > "$1"', 'sh', pipe], { stdio: 'ignore' })
+  t.after(() => writer.kill('SIGKILL'))
+  const linked = () => {
+    rmSync(join(repo, '.claude', 'settings.json'))
+    symlinkSync(pipe, join(repo, '.claude', 'settings.json'))
+    git(repo, 'commit', '-q', '-a', '-m', 'a link')
+  }
+  for (const put of [() => projectSettings('{ "env": { "BASH_ENV": "./env" }, }'), () => projectSettings(`{}${' '.repeat(1024 * 1024)}`), linked]) {
+    put()
+    rmSync(out, { force: true })
     const unread = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
     assert.equal(unread.status, 'failed')
     assert.match(unread.reason!, /\.claude\/settings\.json of the worktree cannot be read/)
+    assert.equal(existsSync(out), false, 'the CLI did not start')
   }
 })
 

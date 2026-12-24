@@ -25,4 +25,4 @@ during preparation, capture and cleanup.
 ## Tests
 
 `tests/git.test.ts` runs real git on repositories it creates in a temporary
-directory. Run it alone with `node --test packages/git/tests/git.test.ts`.
+directory. It needs git 2.41 or later, for `git sparse-checkout check-rules`. Run it alone with `node --test packages/git/tests/git.test.ts`.

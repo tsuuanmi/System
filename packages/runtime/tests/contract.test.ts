@@ -151,10 +151,16 @@ test('with the sandbox on, no command of an Attempt can change or make a part of
       'echo kept > kept.log && git add -f kept.log && git commit -q -m kept && git status --short >> "$made"',
     ].join('\n')
     const [worker] = workers({ ...await config(t, 'succeeds', shortRoot(t)), sandbox: true }, { subprocess })
-    const request = await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ mode: 'edit', run: ['sh', '-c', script, 'sh', common, made, ...parts], ran })}` })
-    const result = await worker!.run(request)
-    assert.equal(readFileSync(made, 'utf8'), '', 'nothing was changed, and the worktree is clean after its commit')
-    assert.equal(result.status, 'succeeded', result.reason)
+    const run = async (plan: Record<string, unknown>, produces: 'change' | 'text') => {
+      rmSync(made, { force: true })
+      const request = await makeRequest(repo, { produces, instructions: `FAKE ${JSON.stringify({ ...plan, run: ['sh', '-c', script, 'sh', common, made, ...parts], ran })}` })
+      const result = await worker!.run(request)
+      assert.equal(readFileSync(made, 'utf8'), '', `${produces}: nothing was changed, and the worktree is clean after its commit`)
+      assert.equal(result.status, 'succeeded', result.reason)
+      return result
+    }
+    const result = await run({ mode: 'edit' }, 'change')
+    await run({ mode: 'text', text: 'A review.' }, 'text')
     assert.equal(git(repo, 'show', `${result.change!.commit}:kept.log`), 'kept\n', 'a command can still stage and commit in its worktree, also a file of Git LFS')
   })
 })

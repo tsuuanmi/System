@@ -188,10 +188,10 @@ function pointer(file: string, prefix = ''): string {
   return resolvePath(dirname(file), text.slice(prefix.length).replace(/\r?\n$/, ''))
 }
 
-/** More than the patterns of a sparse checkout, or the settings beside them, take. */
+/** More than the patterns of a sparse checkout take. */
 const SPARSE_BYTES = 1024 * 1024
 
-/** A file in which the git directory of a worktree describes its sparse checkout; undefined when there is none. */
+/** The patterns of the sparse checkout of a worktree, from the file in its git directory; undefined when there is none. */
 function ofSparseCheckout(file: string): string | undefined {
   try {
     return plain(file, SPARSE_BYTES)
@@ -279,11 +279,11 @@ export async function captureTree(repository: string, worktree: string, base: st
       const kept = new Set((await call(['-c', 'core.sparseCheckout=true', '-c', `core.sparseCheckoutCone=${cone}`, 'sparse-checkout', 'check-rules'], { GIT_DIR: alone, ...index }, `${paths.join('\n')}\n`)).split('\n'))
       return new Set(paths.filter((path) => !kept.has(path)))
     }
-    /** Whether the worktree has its sparse checkout on: its own setting, or else that of the repository. Git parses the text as data. */
+    /** Whether the worktree has its sparse checkout on, as git itself finds it: its own setting, or else that of the repository, with the files they include. */
     const inForce = async () => {
-      const text = `${readFileSync(join(common, 'config'), 'utf8')}\n${ofSparseCheckout(join(own, 'config.worktree')) ?? ''}`
       try {
-        return (await call(['config', '--file', '-', '--type=bool', '--get', 'core.sparseCheckout'], { GIT_DIR: common }, text)) === 'true\n'
+        // Not by `call`, which sets it off.
+        return (await git(top, ['config', '--type=bool', '--get', 'core.sparseCheckout'], { ...places, GIT_DIR: own }, { signal })) === 'true\n'
       } catch (error) {
         if (error instanceof GitError && error.exitCode === 1) return false
         throw error
@@ -310,11 +310,12 @@ export async function captureTree(repository: string, worktree: string, base: st
     }
     if (missing.length > 0) {
       marked ??= await readMarked()
-      const out = patterns === undefined ? new Set<string>() : await outside(patterns, missing)
-      const left = missing.filter((path) => marked!.has(path) && out.has(path))
-      let unsure = missing.filter((path) => marked!.has(path) !== out.has(path))
-      // Patterns that are not in force stay behind when a sparse checkout ends: they leave nothing out.
-      if (unsure.length > 0 && !(await inForce())) unsure = unsure.filter((path) => marked!.has(path))
+      const hidden = missing.filter((path) => marked!.has(path))
+      // Patterns that are not in force stay behind when a sparse checkout ends: they leave out nothing that the index does not mark.
+      const on = patterns !== undefined && hidden.length < missing.length && (await inForce())
+      const out = patterns !== undefined && (on || hidden.length > 0) ? await outside(patterns, missing) : new Set<string>()
+      const left = hidden.filter((path) => out.has(path))
+      const unsure = missing.filter((path) => (marked!.has(path) ? !out.has(path) : on && out.has(path)))
       if (unsure.length > 0) throw new Error(`cannot be told whether ${unsure[0]} was deleted or is left out by the sparse checkout of ${worktree}${unsure.length > 1 ? `, nor ${unsure.length - 1} more` : ''}: its index and its patterns disagree`)
       if (left.length > 0) {
         await inside(['update-index', '--skip-worktree', '--stdin'], `${left.join('\n')}\n`)
