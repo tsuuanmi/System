@@ -330,7 +330,7 @@ test('the inside part ends the command, its job and itself when its socket is re
       return socket.on('error', () => {})
     })
     const tools = { ...here.tools, perl: join(here.root, 'perl'), launchctl: join(here.root, 'launchctl') }
-    const argv = [process.execPath, join(import.meta.dirname, '../bin/macos-namespace.ts'), 'inside', JSON.stringify({ tools, label, directory, record })]
+    const argv = [process.execPath, join(import.meta.dirname, '../bin/macos-namespace.ts'), 'inside', JSON.stringify({ tools, profile: 'signals', label, directory, record })]
     const plist = join(directory, 'job.plist')
     const log = join(here.root, 'log')
     writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>${label}</string><key>ProgramArguments</key><array>${argv.map(one => `<string>${one}</string>`).join('')}</array><key>LimitLoadToSessionType</key><string>Background</string><key>RunAtLoad</key><true/><key>StandardErrorPath</key><string>${join(directory, 'log')}</string></dict></plist>`, { mode: 0o600 })
@@ -446,6 +446,11 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.deepEqual(await left(here, 'w-1.implement.1', one.job), [])
   assert.equal(alive(other.pid), true, 'the other Attempt goes on')
 
+  // An ID longer than a file name can be, and one that differs only at its end.
+  const long = 'w-2.implement.'.padEnd(300, '1')
+  assert.equal((await start(t, here, long, ['/bin/sh', '-c', 'exit 7']).ended).code, 7)
+  assert.notEqual(recordPath(here.records, long, 'x'), recordPath(here.records, `${long}2`, 'x'))
+
   // One process that refuses its KILL keeps no other from getting it.
   const refusing = await orphaned('w-3.implement.1')
   const { pids } = await look(here.tools, [refusing.job.coalition!])
@@ -493,7 +498,7 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.deepEqual([naming.exitCode, naming.signalCode], [null, null])
 })
 
-test('a trial run says which program fails where no such job can be made', BOUND, async t => {
+test('a trial run says which program fails where no such job can be made, and a command whose caller names the profile `none` needs no sandbox-exec', BOUND, async t => {
   const here = macosHere(t)
   await probeNamespace({}, here.platform)
   for (const [tool, path, reason] of [['launchctl', '/usr/bin/false', /bootstrap failed: exit status 1/], ['sandboxExec', '/no/sandbox-exec', /\/no\/sandbox-exec/], ['perl', '/usr/bin/false', /\/usr\/bin\/false failed/]] as const) {
@@ -503,6 +508,8 @@ test('a trial run says which program fails where no such job can be made', BOUND
       return true
     })
   }
+  const without = macosPlatform({ tools: { ...here.tools, sandboxExec: '/no/sandbox-exec' }, records: here.records })
+  await probeNamespace({}, { ...without, argv: argv => without.argv(argv, [{ profile: 'none' }]) })
   assert.equal(existsSync(here.records), false, 'a trial of the Host itself records nothing')
 })
 

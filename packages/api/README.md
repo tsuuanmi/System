@@ -19,8 +19,14 @@ generated from this table, so the two always offer the same operations. Built on
 | `work.wait` | No | A wait of at most 20 seconds for a Work’s ID, status and optional reason; the command line repeats calls up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
 | `work.publish` | Yes | Tries the publication of a finished Work again, returning the Work with its publishing outcome: the draft pull request of a candidate that passed its Check, the comment of a review, or the comment of a research Work on the pull request of its round. |
 | `work.list` | No | The Works, newest first, [in pages](#lists-in-pages): of each its ID, `status`, `title` (of its Task), `workflow` (the ID of its Workflow), `project` when it has one, `repository` when it changes one, `admittedAt`, and the `reason` of one that ended with a reason. |
-| `research.list` | No | The `research` Works, newest first, [in pages](#lists-in-pages) of 20: of each its `work` ID, `status`, `title`, `project`, `topic`, times, the Workers it was `answeredBy`, the start of its `conclusion`, whether the `evidence` was found, and how many `findings` and `citations` it has. `project`, `topic`, `status`, `since`, `until` and `text` (words of the title or the final text) narrow it. See [a research result](#a-research-result). |
+| `research.list` | No | The `research` Works and the [`brainstorm` Works of a Schedule](../research/README.md#what-is-here), newest first, [in pages](#lists-in-pages) of 20: of each its `work` ID, `status`, `title`, `project`, `topic`, times, the Workers it was `answeredBy`, the start of its `conclusion`, whether the `evidence` was found, and how many `findings` and `citations` it has. `project`, `topic`, `status`, `since`, `until`, `text` (words of the title or the final text) and `handled` (`yes`, `no` or `overdue`) narrow it. See [a research result](#a-research-result). |
 | `research.show` | No | One research result field by field: the `question`, the whole `conclusion`, each finding, and each quotation with its source and `state`. See [a research result](#a-research-result). |
+| `research.change` | Yes | Marks research results as handled (`findings`, `repository` or `dropped`, with a `note`) or takes the mark away (`no`). Every Work named is checked before the first is marked; after an `internal` error send the same call again. |
+| `research.findings` | No | The [findings](../research/README.md#findings-and-insights) of a `project` by Topic and number, 50 at a time without a `limit` and at most 100; `next`, sent as `after`, gives those that follow. `topic`, `state` and `text` (words in any field) narrow them. |
+| `research.insights` | No | The insights of a `project` that are not done or closed, or those of a `state`, by `rank` and then by number. |
+| `research.record` | Yes | Writes `findings` and `insights` of a `project`: changes the fields given of a known ID, or adds a whole entry; `handled` marks the results they came from in the same write. All or none. |
+| `research.cleanable` | No | What `research.clean` would remove now, by [rule](../research/README.md#what-cleaning-removes): Artifacts, Works and bytes. `bytes` counts each text whole, also one that stays because a kept Artifact has it too. |
+| `research.clean` | Yes | The same answer; with `delete` it removes those texts for good, at most `limit` a call and for about 15 seconds, beside [those an earlier removal left unfinished](../research/README.md#what-cleaning-removes); `left` says about how many follow and `failed` how many could not be removed, with the first error. Refused until the operator's settings allow it, and while a backup or another cleaning runs. |
 | `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, what became of the due times of each Schedule (`dueTimes`), and what each Account lost of each week at its reset (`weeks`, from the kept [quota readings](../work/README.md#quota-readings)); `since` and `until` (times) bound the period by admission, and the report is not stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `worker.list` | No | The Workers ready on the Host: what each offers, what it offers only as a stand-by (`standby`), its `state` (`headroom`, `blind`, `over` the quota ceiling, `signed-out` or `resting` after an overloaded answer), the last Quota reading, the ceiling in force (`quotaCeilingPercent`) of a Worker with a reading or that can be asked for one, and `until` when it is over, resting or signed out and the end is known. |
 | `account.list` | No | The website Accounts of the Host: the `email` the operator declared, the `reportedEmail` the website gives, the `state` (`signed-in`, `signed-out` or `unknown`) and `warnings`. Each website that can say is asked at the call. See [which login an Account holds](../website/README.md#which-login-an-account-holds). |
@@ -47,12 +53,18 @@ The command line converts a value to a number when the schema says so, reads an
 object parameter such as `task` as a YAML map from a file, takes a list with commas
 between its values (`--pulls 12,15`) and `true` or `false` for a boolean, and reads
 any value given as `-` from standard input, without its final newline unless it is an
-object.
+object. It refuses what it would cut or drop: [the cases](../cli/README.md#use).
+
+The parameters `since` and `until` each take a date alone, which is the start of that day in UTC, or a
+date and a time that ends with `Z` or an offset. A day that its month does not have,
+such as `2026-02-30`, is `invalid_params`.
 
 ### Answers
 
 An answer is the operation's result, the same through both routes: MCP gives it as
 `structuredContent` and as JSON text, the command line prints that text on stdout.
+A Host newer than the client may give fields that the client does not know; both routes
+pass them on.
 
 ### Errors
 
@@ -71,13 +83,17 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 | `not_connected` | No Host is listening, or it closed before it answered. A write sent to it may have been carried out. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. Before another `work.submit`, wait until a Host answers, then do as the row `internal` says: send the same request again only if it stays one Work, and otherwise find the Work with `work.list`. Submit no new Work to recover an old one. |
 | `not_answering` | No reply within 30 seconds. A write may have been carried out. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. For `work.submit` follow the message ([after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)). |
 
+`research.change` and `research.clean` are as safe to send again as `todo.change`. Before another
+`research.record` with an entry that has no `id`, look with `research.findings` or `research.insights` whether the first was
+written: such an entry gets a new number each time. After `internal`, follow the message.
+
 ### Exit statuses
 
 | Status | Meaning |
 | --- | --- |
 | 0 | Done. |
 | 1 | The operation failed with any code but `not_connected`. `work wait` ends with `not_answering` only if no call was answered before its limit. |
-| 2 | Usage: the command line cannot send this (an unknown operation or flag, a missing or unusable value). The message names the valid operations or flags. |
+| 2 | Usage: the command line cannot send this (an unknown operation or flag, a flag given twice, a second `-`, a missing or unusable value, a YAML value cut by a comment). The message names what is wrong, and for an unknown operation or flag the valid ones. |
 | 3 | Not connected. A Host that stops ends a waiting command this way. |
 | 4 | The Work being waited for failed. |
 | 5 | The limit of a wait passed while the Work still ran. |
@@ -110,23 +126,25 @@ parsed. In code, `everyWork` follows the pages for a
 caller that needs every Work.
 
 `research.list` pages the same way, 20 at a time without a `limit` and at most 100.
-Send the same filters with `after`: the ID must be of a result that fits them, `text` aside.
+Send the same filters with `after`. The list goes on from the place of that result, also when it no longer
+fits them, so results can be marked between two pages.
 
 ### A research result
 
 `research.list` and `research.show` read the fields off the Work's record, its Task
-and its final text at the call; nothing more is stored, so they also cover the Works
-that ended before these operations were there. The final text itself is the Artifact
+and its final text. The [`research`](../research/README.md) row keeps those of an ended
+Work, whenever it ended. The final text itself is the Artifact
 `result`.
 
 | Field | Where it comes from |
 | --- | --- |
 | `topic` | The Work's key: the name of the [Schedule](../schedule/README.md) that asked, or the Topic whose Question the [`reports`](../reports/README.md) command asked. Absent for a Work submitted another way. |
-| `answeredBy` | The Workers whose report steps succeeded. |
+| `answeredBy` | The Workers whose report or idea steps succeeded. |
 | `conclusion` | The prose before the `Evidence:` line or the first section. The list cuts it to 400 characters. |
 | `evidence`, `missing` | The `Evidence:` line of the synthesis: `found`, `partly found` or `not found`, and what it says beside. Absent when the text has no such line in English. |
-| `findings` | The items of the last section headed `Findings`. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one; a statement that the Host left out does not. |
+| `findings` | The items and paragraphs of the last section headed `Findings`, without a paragraph that ends in a colon and only leads into a list or a heading. A heading with nothing below it is one. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one; a statement that the Host left out does not. |
 | `citations` | One for each passage of a quotation, in order: `quote`, `source` and `state`, which is what the last citation check says: `found`, `not found`, `not opened` (with the `reason`), or `unchecked` where it does not name the passage, as in the checks up to version 4 of `citations`. `found` says that the words are on the page, not that the claim follows from them. |
+| `handled`, `overdue` | The mark `research.change` recorded; or, on a result that succeeded and has none, that it has waited longer than the row's `overdueDays`. |
 
 ### The status
 
@@ -231,7 +249,7 @@ those of the file. They submit, stop and publish no Work.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
-| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A request made for [another machine](#a-session-on-another-machine) has its name in the field `machine`; one that is no text is refused. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
+| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. The socket has mode 600 from the moment it exists, whatever the umask and the mode of the home, so another user cannot open it (root can). A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A request made for [another machine](#a-session-on-another-machine) has its name in the field `machine`; one that is no text is refused. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 In code an error is an `ApiError` with one of the [codes](#errors); the transport
 raises `not_connected` and `not_answering`.

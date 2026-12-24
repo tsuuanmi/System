@@ -31,7 +31,7 @@ Before a trial that removes model scaffolding, set a sample size and acceptance 
 
 ### The findings loop
 
-The loop that finds gaps in System is the Coordinator's program for the findings lists, outside the Host. It may write a Task from a finding with enough evidence, start its Work and have the Host open a draft pull request before the operator is asked, only within this grant. The Host gets no new code for it and still starts nothing from a finding by itself.
+The loop that finds gaps in System is the Coordinator's program for the findings lists, outside the Host. It may write a Task from a finding with enough evidence, start its Work and have the Host open a draft pull request before the operator is asked, only within this grant. The Host can keep the lists for it and gets no other code for it: it sorts nothing and still starts nothing from a finding by itself.
 
 **Evidence first.** A finding qualifies only with at least two failed Works of one cause in the Host's record, or a recorded act the operator had to do by hand, or in the third way below. An `investigate` Work on another provider than the one that proposed the finding compares it with the newest `dev`, the other findings, the open pull requests and the recorded decisions, and writes the Task. A Task quotes only the Host's record and lines of code: no words of a web page enter it, and it names an outside source by its Work ID.
 

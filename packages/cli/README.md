@@ -35,6 +35,13 @@ object parameter reads a YAML file (for example `--task task.yml`), or YAML from
 standard input with `--task -`; the top level must be a map. Invalid YAML, a non-map
 or an unreadable file is refused by name before calling the Host. Task fields and
 reports follow the [Workflow declaration](../work/README.md#the-task-and-criterion-report).
+In a Task file, a space and `#` begin a comment, and what follows would not reach the
+Host. The CLI therefore refuses a plain value with a comment after it on its line
+(exit 2) and names the field: `goal: The report of PR #252 is wrong` has to be quoted
+or written as a block with `|`. A comment on a line of its own, and one after a quoted
+text or after the `|` of a block, are fine. A flag given twice, and a second `-`, are
+refused too: there is one value for a flag and one standard input.
+
 Only the result is printed on stdout; messages go to stderr. The CLI checks nothing
 but what it cannot send: validating the parameters is the Host's job, so a missing
 `--task` is `invalid_params`. A repeated read is the exception: the CLI validates its

@@ -447,6 +447,46 @@ test('Checks that all come back from a lost machine at once run on the machine o
   assert.ok(!existsSync(overlapped), 'two Checks ran here at once')
 })
 
+async function appears(file: string): Promise<void> {
+  for (let waited = 0; !existsSync(file); waited += 20) {
+    assert.ok(waited < 60_000, `${file} did not appear`)
+    await new Promise((wake) => setTimeout(wake, 20))
+  }
+}
+
+/** Boot this home in every way that does not serve: `check`, and two starts with a row that waits for a service no row provides. */
+function bootsWithoutServing(home: string): void {
+  const checked = host(home, 'check')
+  assert.equal(checked.status, 0, checked.stderr)
+  const settings = join(home, 'cordis.patch.yml')
+  const good = readFileSync(settings, 'utf8')
+  writeFileSync(settings, JSON.stringify([...JSON.parse(good), { insert: [{ id: 'waiting', name: '@deepseek-ai/dsh-attachment-local', inject: ['serviceNobodyProvides'] }] }]))
+  for (let start = 1; start <= 2; start++) {
+    const { status, stderr } = host(home, 'serve')
+    assert.equal(status, 1, stderr)
+    assert.match(stderr, /not ready, so it does not serve: .*"waiting"/)
+  }
+  writeFileSync(settings, good)
+}
+
+test('a Check cut by a stop of the Host runs again at the next start that serves, and a boot that does not serve leaves its record as it is', { timeout: 300_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  const [began, go] = [join(dir, 'began'), join(dir, 'go')]
+  checkWith(home, `: > '${began}'; while [ ! -e '${go}' ]; do sleep 0.1; done`)
+  const first = await serve(t, home)
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
+  await appears(began)
+  first.kill('SIGTERM')
+  assert.equal(await exited(first), 0)
+  const stopped = storedRecord(home, work)
+  bootsWithoutServing(home)
+  assert.deepEqual(storedRecord(home, work), stopped)
+  writeFileSync(go, '')
+  await serve(t, home)
+  const view = await finished(home, work)
+  assert.deepEqual([view.status, view.steps.map((step) => step.attempts.map((attempt) => attempt.status))], ['succeeded', [['succeeded'], ['cancelled', 'succeeded']]], view.reason)
+})
+
 test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can, and carries on a Work whose git the same stop killed', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t)
   // This `git` waits to be killed at the lookup of a Work's branch. A submission after that is answered one second after the kill.
@@ -461,12 +501,6 @@ case "$*" in
 esac
 exec '${realGit}' "$@"
 `, { mode: 0o755 })
-  const appears = async (file: string) => {
-    for (let waited = 0; !existsSync(file); waited += 20) {
-      assert.ok(waited < 60_000, `${file} did not appear`)
-      await new Promise((wake) => setTimeout(wake, 20))
-    }
-  }
   const first = await serve(t, home)
   for (const command of ['serve', 'check']) {
     const second = host(home, command)
@@ -611,7 +645,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   // A second Account, so the research pool has the two it needs.
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, root: join(dir, 'attempts'), accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } }]))
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, root: join(dir, 'attempts'), accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } }, { id: 'research', config: { delete: true, keepDays: { logs: 0 } } }]))
   mkdirSync(join(home, 'accounts', 'codex', '1'), { recursive: true })
   writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), '{}')
   await serve(t, home)
@@ -739,6 +773,29 @@ test('brainstorm and research Works store their final texts and supply the earli
     const { results } = JSON.parse(system(home, 'research', 'list', '--text', 'left out').stdout)
     assert.deepEqual(results.map(({ work }: { work: string }) => work), [done.id])
     assert.deepEqual((await client.call('research_list', { text: 'left out' })).structuredContent, { results })
+    // What it was sorted into is written by one client and read by another.
+    const finding = { finding: 'The queue shows no age.', state: 'waiting', reason: 'No failure yet.', passage: 'README.md:1', change: 'Show it.', done: 'It is shown.', admits: 'A late Work.', seen: [done.id], changed: '2026-12-01' }
+    assert.deepEqual((await client.call('research_record', { project: 'repo', entries: { findings: [{ ...finding, topic: 'queue' }], handled: [done.id] } })).structuredContent, { findings: ['queue/F1'], insights: [] })
+    assert.deepEqual(JSON.parse(system(home, 'research', 'findings', '--project', 'repo').stdout), { findings: [{ ...finding, id: 'queue/F1' }] })
+    assert.deepEqual(JSON.parse(system(home, 'research', 'insights', '--project', 'repo').stdout), { insights: [] })
+    assert.equal(JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout).handled.to, 'findings')
+    // Marked and cleaned: only the raw logs go, for good, and a backup taken afterwards is whole.
+    assert.deepEqual(JSON.parse(system(home, 'research', 'change', '--works', done.id, '--handled', 'repository').stdout), { changed: [done.id] })
+    assert.equal(JSON.parse(system(home, 'research', 'list', '--handled', 'yes').stdout).results[0].handled.to, 'repository')
+    const logs = done.steps.flatMap(({ attempts }) => attempts).flatMap(({ log }) => log ?? [])
+    const cleanable = (await client.call('research_cleanable', {})).structuredContent
+    assert.deepEqual([cleanable.removed, cleanable.rules.length], [false, 1])
+    assert.deepEqual((await client.call('research_clean', {})).structuredContent, cleanable, 'without delete it only says')
+    assert.ok((await call(socketPath(home), 'artifact.read', { artifact: logs[0]! })).text)
+    const lock = await acquireLock(home, 'Host backup')
+    assert.match(system(home, 'research', 'clean', '--delete', 'true').stderr, /a backup or another cleaning of this Host is running/)
+    await lock.release()
+    assert.deepEqual(JSON.parse(system(home, 'research', 'clean', '--delete', 'true').stdout), { ...cleanable, removed: true })
+    for (const artifact of logs) await assert.rejects(call(socketPath(home), 'artifact.read', { artifact }), /was removed at .*: log of any other Attempt, kept 0 days/)
+    assert.equal((await call(socketPath(home), 'artifact.read', { artifact: done.result! })).text, finalText)
+    assert.equal(JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout).conclusion, shown.conclusion)
+    const copy = host(home, 'backup')
+    assert.equal(copy.status, 0, copy.stderr)
   }
   assert.equal(fetched, 0, 'a real Host never connects to the local page')
 })
@@ -920,6 +977,9 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   assert.ok(git(repo, 'ls-remote', 'origin', `refs/heads/system/${receipt.work}`), 'the candidate was pushed before the Host stopped')
   assert.equal(github(home).prs.filter((pr: any) => pr.headRefName === `system/${receipt.work}`).length, 0)
   setGithub(home, s => { delete s.mode })
+  const unpublished = [storedRecord(home, receipt.work), github(home)]
+  bootsWithoutServing(home)
+  assert.deepEqual([storedRecord(home, receipt.work), github(home)], unpublished, 'a boot that does not serve publishes nothing')
   // Change the Profile too: this Work must still use the destination pinned at admission.
   const profile = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   profile[0].config.workspaces[0].pullRequest.base = 'another-base'

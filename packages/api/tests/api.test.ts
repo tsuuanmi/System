@@ -1,6 +1,6 @@
 /** The contract and its socket transport, over a real Unix socket in a temporary directory. */
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -46,6 +46,12 @@ function handlers(seen: unknown[] = []): Handlers {
     'work.list': () => ({ works: [] }),
     'research.list': () => ({ results: [] }),
     'research.show': () => { throw new ApiError('refused', 'not asked here') },
+    'research.change': () => { throw new ApiError('refused', 'not asked here') },
+    'research.cleanable': () => { throw new ApiError('refused', 'not asked here') },
+    'research.clean': () => { throw new ApiError('refused', 'not asked here') },
+    'research.findings': () => { throw new ApiError('refused', 'not asked here') },
+    'research.insights': () => { throw new ApiError('refused', 'not asked here') },
+    'research.record': () => { throw new ApiError('refused', 'not asked here') },
     'work.report': (params) => {
       seen.push(params)
       return { works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }
@@ -146,11 +152,15 @@ test('parameters that do not fit the contract never reach the handler', async (t
   await assert.rejects(request(path, 'work.report', { since: 'yesterday' }), code('invalid_params'))
   await assert.rejects(request(path, 'work.report', { until: '' }), code('invalid_params'))
   for (const bound of ['2026-12-01T00:00:00', '2026-12-01 00:00', '5', 'yesterday']) {
-    for (const key of ['since', 'until']) await assert.rejects(request(path, 'work.report', { [key]: bound }), (error: unknown) => code('invalid_params')(error) && /zone|Z or an offset/.test((error as Error).message))
+    for (const key of ['since', 'until']) await assert.rejects(request(path, 'work.report', { [key]: bound }), (error: unknown) => code('invalid_params')(error) && /zone|Z or an offset/.test((error as Error).message) && !/month/.test((error as Error).message))
+  }
+  for (const bound of ['2026-13-01', '2026-12-32', '2026-12-01T25:00Z']) await assert.rejects(request(path, 'work.report', { since: bound }), (error: unknown) => code('invalid_params')(error) && /not a time/.test((error as Error).message), bound)
+  for (const bound of ['2026-02-30', '2026-02-29T00:00Z', '2026-04-31T08:30:00+07:00', '2026-06-31T00:00:00.000Z']) {
+    for (const key of ['since', 'until']) await assert.rejects(request(path, 'work.report', { [key]: bound }), (error: unknown) => code('invalid_params')(error) && /its month does not have that day/.test((error as Error).message), bound)
   }
   for (const limit of [0, -1, 'long']) await assert.rejects(request(path, 'work.wait', { work: 'work:1', limit }), code('invalid_params'))
   assert.deepEqual(seen, [])
-  const bounds = ['2026-12-01', '2026-12-01T00:00:00Z', '2026-12-01T08:30:00+07:00', '2026-12-01T00:00:00.000Z']
+  const bounds = ['2026-12-01', '2026-12-01T00:00:00Z', '2026-12-01T08:30:00+07:00', '2026-12-01T00:00:00.000Z', '2028-02-29', '2026-12-31T23:30-05:00', '2026-12-31T24:00:00Z']
   for (const bound of bounds) for (const key of ['since', 'until']) await call(path, 'work.report', { [key]: bound })
   assert.deepEqual(seen, bounds.flatMap((bound) => [{ since: bound }, { until: bound }]))
 
@@ -315,6 +325,23 @@ test('serve replaces the socket file of a dead Host, answers several requests on
   await assert.rejects(call(path, 'host.status', {}), code('not_connected'))
 })
 
+test('only the user of the Host can open its socket from the moment it exists, whatever the umask and the mode of the home', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-api-'))
+  chmodSync(home, 0o775)
+  const before = process.umask(0o002)
+  t.after(() => { process.umask(before); rmSync(home, { recursive: true, force: true }) })
+  const path = socketPath(home)
+  const starting = serve(path, (name, params) => perform(handlers(), name, params))
+  // `serve` has bound the socket and waits for `listening`: a mode set only after that would come too late.
+  const mode = statSync(path).mode & 0o777
+  const served = await starting
+  t.after(() => served.close())
+  assert.equal(mode.toString(8), '600')
+  assert.equal((statSync(path).mode & 0o777).toString(8), '600')
+  assert.equal(process.umask(), 0o002, 'the files the Host makes later keep their modes')
+  await call(path, 'host.status', {})
+})
+
 test('a Host home too long for a Unix socket is refused, and a regular file at the socket path is not removed', async (t) => {
   assert.throws(() => socketPath(`/tmp/${'x'.repeat(100)}`), code('refused'))
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
@@ -325,7 +352,7 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
-  assert.deepEqual(operationNames, ['status', 'host.status', 'todo.add', 'todo.change', 'work.submit', 'work.show', 'work.wait', 'work.publish', 'work.list', 'research.list', 'research.show', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
+  assert.deepEqual(operationNames, ['status', 'host.status', 'todo.add', 'todo.change', 'work.submit', 'work.show', 'work.wait', 'work.publish', 'work.list', 'research.list', 'research.show', 'research.change', 'research.findings', 'research.insights', 'research.record', 'research.cleanable', 'research.clean', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)
