@@ -3138,6 +3138,8 @@ test('a question that names two pull requests has both in its row', async () => 
     const two = await asks([words])
     assert.deepEqual(two.buttons, [365, 366], words)
   }
+  const apart = await asks(['Merge pull request 365?', 'Close PR 41?'])
+  assert.deepEqual(apart.buttons.sort(), [365, 41].sort())
 })
 
 test('a question that may be about another repository shows which pull request "Review" reads, and takes none out of the fold', async () => {
