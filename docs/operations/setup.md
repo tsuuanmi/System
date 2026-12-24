@@ -64,10 +64,22 @@ with one entry for each row the
 
 ## Run a Work
 
-1. **Approve a workspace.** Follow [Add a Project](#add-a-project) for the
-   workspace row and its fields. For this first Host from a checkout, write the
-   settings before serving; the trial, restart and proof below are for adding a
-   Project to a Host that already carries Works.
+1. **Approve a workspace.** Create `~/.system/cordis.patch.yml`. The whole file for one workspace is:
+
+   ```yaml
+   - id: work
+     config:
+       workspaces:
+         - path: /home/me/workspaces/System
+           pullRequest: { remote: origin, base: dev }
+           check:
+             name: check
+             run: corepack pnpm install --frozen-lockfile && node --run check
+             timeoutSeconds: 600
+   ```
+
+   [Add a Project](#add-a-project) says what you approve and what each field means.
+   Try the file with `pnpm host check`, then run the Check once by hand (step 5 there).
 
 2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. One Host
    runs per home; a second one exits 3. For a Host that outlives the shell, see
@@ -87,8 +99,7 @@ with one entry for each row the
    ```
 
    `title`, `goal` and `acceptance` are required by development; `context` and
-   `constraints` are optional. Admission refuses all wrong fields at once, naming
-   paths and declared fields. Every object parameter reads a YAML map from its
+   `constraints` are optional. Every object parameter reads a YAML map from its
    file, or from standard input with `-`. MCP takes the same object directly.
 
    ```sh
@@ -97,16 +108,15 @@ with one entry for each row the
    claude mcp add system -- node /home/me/workspaces/System/packages/mcp/bin/mcp.ts
    ```
 
-   A change Worker reports each acceptance criterion as `met`, `unmet` or
-   `blocked`, with nonempty evidence. `work show` includes that report with the
-   Attempt, including blocked ones. Missing, unknown or repeated IDs or empty
-   evidence fail the Attempt; any criterion not met blocks the step before a
-   candidate or Check. The Host matches IDs and presence, not evidence truth.
-   `artifact read` returns the Task's canonical JSON text.
+   A change Worker [reports each acceptance criterion](../../packages/work/README.md#the-task-and-criterion-report)
+   as `met`, `unmet` or `blocked`, with evidence, and `work show` includes the report.
+   Any criterion not met blocks the step before a candidate or Check.
 
    Both routes offer the same operations and neither asks for a confirmation.
    Submit once and keep the Work ID; `work show` reopens the Work from any
-   session. A Work that passes its Check leaves its [recorded branch](../../packages/work/README.md#branch-names)
+   session. The same request on the same commit returns the same Work, a failed one
+   too: to repeat it after repairing the cause, give a new `--key`. A Work that
+   passes its Check leaves its [recorded branch](../../packages/work/README.md#branch-names)
    in the repository at the candidate: the Task's `branch` with its Work suffix,
    or `system/<work id>` without that field. With a destination the Host then pushes it and
    opens a draft pull request. `work show` reports publishing attempts and live
@@ -130,17 +140,15 @@ to that home before starting.
    keep secrets out of both.
 
    With the sandbox on, a Claude Code Worker's commands reach only the hosts of
-   `allowedDomains`, and a Codex Worker's none
-   ([the sandbox](#turn-the-sandbox-on-or-off)). For a repository of another
+   `allowedDomains`, and a Codex Worker's none. For a repository of another
    language, fill its package store or cache under `commandHome` before the first
    Task, or, for Claude Code, have the operator add its registry to
    `allowedDomains`.
 
 2. **The row.** Edit `cordis.patch.yml` in the Host home. Add the workspace to the
-   existing `workspaces` list under the `work` row's `config`; keep every approved
-   workspace and the other settings there. A patch's `config` replaces the whole
-   row config, rather than merging it. For example, the whole `work` entry with
-   an existing workspace and the new `Website` workspace is:
+   existing `workspaces` list under the `work` row's `config`, and keep all else
+   there: a patch's `config` replaces the whole row config. With an existing
+   workspace and the new `Website`, the whole `work` entry is:
 
    ```yaml
    - id: work
@@ -161,40 +169,41 @@ to that home before starting.
              timeoutSeconds: 600
    ```
 
-   The first workspace of a new Host uses the same entry with one workspace.
-
    | Field | Required | Meaning |
    | --- | --- | --- |
    | `path` | Yes | Absolute path to the repository the operator approves. |
    | `name` | No | Project name; defaults to the last segment of `path`. Use letters, digits, `.`, `_` and `-`, without a leading dot. Names must be unique on the Host; duplicate names refuse boot. It also names the Project's directory under `projects/` in the Host home. |
-   | `pullRequest` | No | Explicit destination for draft pull requests. Without it, a passed Work keeps a local branch and reports why no pull request was opened. |
+   | `pullRequest` | No | Explicit destination for draft pull requests. Without it, a passed Work keeps a local branch, and `review` and `repairs` are refused: read the branch's difference and merge it yourself, or give the branch as `ref` to the next Task ([Prove the result](work-and-clients.md#prove-the-result)). |
    | `pullRequest.remote` | Yes, with `pullRequest` | Named git remote with a GitHub URL. Nothing is inferred. |
    | `pullRequest.base` | Yes, with `pullRequest` | Destination branch for the pull request. Nothing is inferred. |
    | `check` | Yes | The repository's one Check. |
    | `check.name` | Yes | Nonempty name recorded with the Check Verdict. |
-   | `check.run` | Yes | Nonempty shell command run on the exact candidate. Choose the repository's own Check; the example is System's. |
-   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out, at most 2147463 (some 24 days); default 600. The `work` row refuses a longer one and names the field. |
+   | `check.run` | Yes | Nonempty shell command run on the exact candidate, chosen as below. |
+   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out, at most 2147463 (some 24 days); default 600. |
+
+   For `check.run`, take the repository's own Check; the example is System's. With no
+   tests, take the smallest command that fails when the project is broken: a syntax
+   check, a build, one run of the program. One that always passes, such as `true`,
+   proves nothing. A Check gets a fresh checkout, without an ignored folder such as
+   `.venv`, so the command builds it:
+   `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python -m pytest`.
+   For an analysis: [Run an analysis again as a Check](check-an-analysis.md).
 
    Publishing needs the Host's environment to let `git` fetch and push branches,
    and a signed-in `gh` on its `PATH` to list, view and create draft pull requests
-   and post comments in the destination repository. The Host passes the repository
-   explicitly to `gh`. Missing or signed-out `gh` fails publishing, without
-   preventing startup. The [`work` package](../../packages/work/README.md#config)
+   and post comments in the destination repository. Missing or signed-out `gh` fails
+   publishing, not startup. The [`work` package](../../packages/work/README.md#config)
    owns the schema.
 
-   The `work` row, which holds the workspaces, needs the trial and restart below, as does
+   The `work` row needs the trial and restart below, as does
    every edit that [does not apply live](../../packages/host/README.md#edits-while-the-host-serves);
    `system host status` names the rows that wait in `settings.pendingRestart`, and a refused
    edit in `settings.reason`.
 
 3. **Try the settings before the restart.** Run the installed release's launcher
-   directly: the installed `system` launcher fixes its Host home, so overriding
-   its environment is not a boot trial. These commands copy only the edited
-   settings into a private temporary home; the
-   [update's boot trial](../../packages/host/README.md#the-install) also copies
-   credentials. This trial needs no credentials, because a row is read without
-   asking a Worker anything. The commands neither open the real store nor start
-   a serving Host:
+   directly: the installed `system` launcher fixes its Host home. These commands
+   copy only the edited settings into a private temporary home, need no
+   credentials, and neither open the real store nor start a serving Host:
 
    ```sh
    project_host=${SYSTEM_HOME:-"$HOME/.system"}
@@ -206,10 +215,9 @@ to that home before starting.
 
    Success is exit 0 and JSON with `"ready": true`. A refused workspace row gives
    exit 1, `"ready": false`, and `"state": "not mounted"` for `work` and rows
-   depending on it; stderr identifies the invalid setting. An unreadable or
-   malformed patch can stop boot before any readiness JSON is printed. Fix the
-   settings and repeat the trial until it succeeds.
-   After either result, remove the trial home:
+   depending on it; stderr identifies the invalid setting. A malformed patch can
+   stop boot before any JSON is printed. Fix the settings and repeat the trial
+   until it succeeds. After either result, remove the trial home:
 
    ```sh
    rm -rf "$project_trial"
@@ -277,6 +285,7 @@ to that home before starting.
      wait "$group" || status=$?
      kill -s KILL -- "-$group" 2>/dev/null
      group=
+     git -C "$scratch/work" status --porcelain >&2
      case $status in
        0) echo "the Check passed" >&2 ;;
        124|137) echo "the Check was ended with status $status: the limit of $limit s, or a kill from outside" >&2 ;;
@@ -306,9 +315,11 @@ to that home before starting.
    )
    ```
 
-   It ends with the Check's status, or 1 when only the destination is wrong. It
-   runs the repository's code with your access: use it only on a repository you
-   would [approve](#add-a-project). The `env` of the `checks` row reaches the
+   Lines such as `?? __pycache__/` before the result name what the Check left behind. A
+   Worker who runs the same tests can leave these files in its change: ignore them in
+   the repository before the first Task. The block ends with the Check's status, or 1
+   when only the destination is wrong. It runs the repository's code with your access:
+   use it only on a repository you would [approve](#add-a-project). The `env` of the `checks` row reaches the
    Check of **every** repository, so put no secret there that one of them should
    not see. **This is not the Host's Check:**
 
@@ -332,34 +343,22 @@ to that home before starting.
      system work submit --workflow brainstorm --project Website --task -
    ```
 
-   `refused: the Project Nowhere is not a workspace of this Host` means the
-   supplied Project name is not an approved workspace name on this Host.
-   `refused: no Worker with brainstorm.idea is ready on this Host` means the
-   Project name is known, but no Worker is ready to take the brainstorm idea
-   step; check the Accounts' capabilities and readiness.
+   `refused: no Worker with brainstorm.idea is ready on this Host` means that the
+   Project is known: check the Accounts' capabilities and readiness.
 
-   Keep the returned Work ID. Reopen it with the command below, replacing the
-   example ID with that ID:
-
-   ```sh
-   system work show --work <work id>
-   ```
-
-   `project` must match the row's name. `memory` names the pinned Memory Artifact
-   when the file is nonempty. Read the Work's status, reason, step Attempts and
+   Reopen the Work with `system work show --work <work id>`. `memory` names the
+   pinned Memory Artifact when the file is nonempty. Read the Work's status, reason, step Attempts and
    `result` Artifact as in [Ask for a brainstorm](#ask-for-a-brainstorm); the
    [Memory section](#give-a-project-its-memory) explains how to read what each
-   Worker received. Admission with the expected `project` proves the name is
-   known; a succeeded result also proves the Workers answered. This text Work
-   does not exercise the repository Check or publishing. To prove those, carry a
-   small [development Work](#run-a-work) on the approved workspace and read its
-   Check Verdict and publication in `work show`.
+   Worker received. This text Work does not exercise the repository Check or
+   publishing: to prove those, carry a small [development Work](#run-a-work) and
+   read its Check Verdict and publication in `work show`. A question about the
+   repository (`investigate`) needs an Account with `investigate.report`
+   ([how to ask](work-and-clients.md#ask-for-research)).
 
 8. **Two Projects on one Host.** They share the Host's Slots, the limit of Checks
    at once (`checks` on the `work` row, and the places on
-   [other machines](../../packages/verification/README.md#checks-on-other-machines)), and Accounts. These are Host-wide pools,
-   not allocations per Project. Each Project has its own workspace, Check,
-   Memory and optional pull request destination.
+   [other machines](../../packages/verification/README.md#checks-on-other-machines)), and Accounts.
 
 9. **Questions on a schedule.** Continue with
    [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
@@ -690,7 +689,7 @@ one ([the row](../../packages/website/README.md#muse)).
    choose, such as `MUSE_WEBSITE_COOKIES_1`.
 
 3. **List the Account** in `cordis.patch.yml`. Name the command by its full path:
-   a Host started by systemd does not have `~/.local/bin` on its `PATH`.
+   a Host started by systemd may not have `~/.local/bin` on its `PATH`.
 
    ```yaml
    - id: muse-website
@@ -891,7 +890,8 @@ change, review and repairs, up to a draft pull request that waits for you
 ([what a run does and what stops it](../../packages/evolution/README.md)). It is off until
 you turn it on:
 
-1. **The Project** needs a `pullRequest` destination, and the Host Accounts that offer
+1. **The Project** is System: [the grant](../decisions/ADR-0003-host-and-caller.md#the-findings-loop)
+   covers no other. It needs a `pullRequest` destination, and the Host Accounts that offer
    `investigate.report`, `develop.implement` with a model for the tier `frontier`, and
    `review.finding`. A `go` on a finding with `proposedBy` must come from another provider
    than the one that proposed it, so that needs an Account of one.
@@ -1744,6 +1744,7 @@ uses in this repository and the one plugin to install.
 | After a run with `sandbox: true`, a new login shell has lost its `PATH` (an older `tmux`, no `claude`) | The CLI's sandbox leaves an empty file in the home for each path it protects and that did not exist, among them `~/.bash_profile`, and bash then skips `~/.profile`. Seen with bubblewrap 0.4.0. Delete the empty `~/.bash_profile`; the other empty files (`~/.zshrc`, `~/.npmrc`, `~/.netrc` and the like) do no harm and can go too. |
 | The Host does not start, a Check is not run or a step of a case fails, with "no process namespace can be made"; with `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04, [allow them to `bwrap` alone](#allow-bubblewrap-its-namespaces-on-ubuntu-2404). |
 | `not connected` from the command line or an MCP tool | No Host is serving this home, or one is still starting, which can take a minute or longer. Run `systemctl --user is-active system-host`: when it prints `active` or `activating`, start nothing and ask again; `journalctl --user -u system-host` says why when no answer comes. Otherwise start the service, or `pnpm host serve` where no unit runs the Host; do not submit a new Work to recover an old one. |
+| A Work failed | Follow [After a failure](work-and-clients.md#after-a-failure). With one Account for a step, a Host stop can end the Work (`stopped with the Host`): submit it again with a new `--key`. |
 | `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
 | `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before; when the release was installed already, `current` stays on it. `journalctl --user -u system-host` has the reason. |
 | `system update` exits 1 with "the launcher bin/system could not be written" | The update did switch: `current` names the new release. Fix what the message names under `bin/` in the Host home and run the update again to write the launcher. |

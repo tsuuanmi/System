@@ -220,7 +220,7 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
 - `released`, on a done item with merged pull requests, says whether the commit the
   Host runs contains all of them: `yes`, `no`, or `unknown` when that cannot be told,
   as for a repository that is not the `origin` of the code the Host runs.
-- `unlisted` names the running Works a Coordinator submitted, and the open pull
+- `unlisted` names the running Works that no Schedule submitted, and the open pull
   requests, that belong to no item. Those of a Project whose list is `unknown` are
   left out. Its `unknown` names the repositories whose open pull requests were not
   read, and `atLeast` says that more are open than were read.

@@ -97,7 +97,7 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].email` | The email you sign this Account in with. Optional; it is what [`account list`](#which-login-an-account-holds) compares and what it tells you to sign in with again. |
 | `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]` on Gemini, `[brainstorm.idea]` on the other rows. |
 | `accounts[].standby` | Capabilities the Account offers only as a stand-by: it takes such a step when no regular Worker is left for it ([routing](../work/README.md#routing)). Optional, on every row; for example `[research.synthesis]` on a second Account while the first lists it under `capabilities`. An Account naming one capability in both lists, its default `capabilities` included, is refused with the Account named. |
-| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto`, `auto`, `chat`, `k28-instant`. A mapped tier adds `tier.<tier>` to the capabilities. |
+| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto` on Gemini, ChatGPT and Muse, `chat` on DeepSeek, `k28-instant` on Kimi. A mapped tier adds `tier.<tier>` to the capabilities. |
 | `maxConcurrentAttempts` | Whole number of at least 1, default 1: how many Attempts the row's Accounts each run at once. It is the Worker's `Worker.concurrency`; a `run` that starts with that many in flight fails as already running. |
 | `accounts[].maxConcurrentAttempts` | The same for one Account; the row's value when unset. Accounts sharing a `cookiesRef` or `tokenRef` share the smallest limit. |
 | `timeoutMinutes` | Positive Attempt time limit, default 15; bounded to Node's timer range. |
@@ -265,7 +265,7 @@ The Worker records the sent prompt, the requested mode separately from the
 reported mode in `log`, the reported mode as `model` (requested mode if unknown),
 and the `c_…` conversation ID in `summary` and `log`. The log retains received
 stream text, including a partial answer on failure, within the Host's
-[bound on a stored log](../work/README.md#repairs-and-publication-safety): its start and its end. In both rows `usage` holds only
+[bound on a stored log](../work/README.md#repairs-and-publication-safety): its start and its end. In every row `usage` holds only
 `durationMs`, the time from the Attempt's start to its answer or failure, so
 modes can be compared by latency; the website reports no token count or cost,
 and none is guessed. There is no `quota()` operation: the only Quota reading is the
