@@ -126,6 +126,13 @@ to that home before starting.
    Project's Memory reach every Worker of the Work, including a website Worker:
    keep secrets out of both.
 
+   With the sandbox on, a Claude Code Worker's commands reach only the hosts of
+   `allowedDomains`, and a Codex Worker's none
+   ([the sandbox](#turn-the-sandbox-on-or-off)). For a repository of another
+   language, fill its package store or cache under `commandHome` before the first
+   Task, or, for Claude Code, have the operator add its registry to
+   `allowedDomains`.
+
 2. **The row.** Edit `cordis.patch.yml` in the Host home. Add the workspace to the
    existing `workspaces` list under the `work` row's `config`; keep every approved
    workspace and the other settings there. A patch's `config` replaces the whole
@@ -362,6 +369,50 @@ and [Add an Account](#add-an-account).
 9. **Questions on a schedule.** Continue with
    [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
 
+## Remove a Project
+
+This takes a workspace off the Host and deletes nothing. It changes the Host's
+settings and restarts the Host, so the operator approves it. In this order:
+
+1. **Its Schedules.** In `cordis.patch.yml`, remove from the `schedule` row each
+   entry whose `project` is this one; write `schedules: []` when none is left.
+   This applies without a restart. An entry of
+   [`reports.yml`](../../packages/reports/README.md#settings) that names the
+   Project can still ask new Questions: remove it once its answers are carried.
+   Once the Host has restarted without the row, a Schedule left behind is refused
+   at each due time, with the reason in `system host status`, and so are such
+   Questions.
+2. **Its running Works.** Wait until `system status` shows none of them among
+   `running`, with `running.omitted` at 0. Removing the row does not stop a Work:
+   it goes on with the Check and the destination it was admitted with. While the
+   Project is still listed, ask for the reviews and repairs you want, and post
+   each research round's comment that failed
+   (`system work publish --work <id>`).
+3. **The row.** Delete its entry from `workspaces` of the `work` row and keep the
+   others, since a patch's `config` replaces the whole row config. After the last
+   one, write `workspaces: []`: an empty `workspaces:` is refused.
+4. **The trial.** [Try the settings](#add-a-project), as in step 3 of "Add a
+   Project".
+5. **The restart.** Restart as in step 4 there. Until then the Host still has the
+   workspace.
+
+Refused afterwards:
+
+- unless another entry of `workspaces` has the same path, a Work in the
+  repository: `development`, repairs included, `investigate` and `engineering`;
+- unless another entry takes its name, a Work with `project` set to it, a review
+  of one of its Works and posting the comment of one of its research rounds.
+
+What stays:
+
+- the Works and their Artifacts, which `work show` and `research list` still
+  give, and `work publish` still retries a `development` Work's pull request or a
+  review's comment;
+- `projects/<name>/` in the Host home, with the notes, the Memory and the
+  Questions. `status` still shows what its notes ask of the operator and its
+  `TODO.yml`, where an item with a pull request can show `unknown`. A workspace
+  added again under the same name uses the directory again.
+
 ## Turn the sandbox on or off
 
 The sandbox confines the commands of the Claude Code Workers, those of the Codex
@@ -526,6 +577,11 @@ taken out of `cordis.patch.yml`, with its number kept.
    asked, `over` the quota ceiling until a time, `resting` or `signed-out`) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
    its `standard` model.
+
+To keep a part of an Account for your own use, give it its own `quotaCeilingPercent`:
+with 50, System gives it no new step once a reading shows half of any window used, while the
+others go on to the ceiling of the `work` row. What you use shows at the next reading, and an Attempt
+that already runs goes on, so the share used can pass the ceiling.
 
 The [`runtime`](../../packages/runtime/README.md#accounts) package owns the fields,
 and [`work`](../../packages/work/README.md#routing) how a step finds its Worker.
@@ -941,6 +997,8 @@ What to know about the unit:
 | Which code runs | The release `current` names when the unit starts. `system unit` and `host unit` boot nothing and write only to stdout. |
 | A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on a scratch home, not for the Host that carries Works. |
 | Moving or changing | Write the unit again after changing Node or `PATH`, then run `daemon-reload` and restart. |
+| Stop | A stop or restart sends SIGTERM to the Host alone (`KillMode=mixed`), which cancels its Attempts, keeps their changes and records them. systemd kills what is left of the service when the Host has ended or after 30 s. |
+| A unit without `KillMode=mixed` | No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the line only when it is written again. After `system update`, in a shell as in step 3 and with no Work running: `system unit > ~/.config/systemd/user/system-host.service`, `systemctl --user daemon-reload`, `systemctl --user restart system-host`. |
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
 | Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker, or the Check runs again on the same candidate; the Work fails only when no other Worker can take it or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again after a crash, 5 times in 5 minutes at most. It does not after a usage error (exit 2) or when a Host already serves the home (exit 3). |

@@ -322,5 +322,18 @@ to `"disable"` and `permissions.defaultMode` to `"default"`; `--settings` there
 needs 2.1.321 or later
 ([Remote Control](https://code.claude.com/docs/en/remote-control.md#start-a-remote-control-session)).
 
+Lines for the instructions of a Claude Project, so that its cloud sessions send
+the work on:
+
+```text
+System is a program that runs on the operator's machine; a cloud session cannot call it.
+For work with System, such a session starts a thread on that machine, in the
+project's directory, and has it follow the skill `system` there.
+```
+
+On 2026-12-24 a Claude Code session without the tools and the skill, given four
+sentences to this effect, sent the work to a thread on the Host's machine. A
+cloud session of a Claude Project was not tried.
+
 For a client that reads none of these files, give it the lines in its own
 standing instructions, or in your first message. That is not tried.

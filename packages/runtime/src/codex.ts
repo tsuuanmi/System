@@ -10,7 +10,7 @@ import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
+import { checkCeilings, clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -35,6 +35,8 @@ const accountSchema = z
     capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
     /** The steps it takes only when no regular Worker is left for them. */
     standby: z.array(z.string().min(1)).min(1).optional(),
+    /** The percent used, 1 to 100, from which it takes no step; absent, that of the `work` row. */
+    quotaCeilingPercent: z.number().optional(),
   })
   .strict()
 
@@ -256,6 +258,7 @@ export function codexWorkers(input: unknown, deps: Deps): Worker[] {
   const refs = config.accounts.map((account) => account.ref)
   const twice = refs.find((ref, index) => refs.indexOf(ref) !== index)
   if (twice !== undefined) throw new Error(`the config of the codex row lists the Account ${twice} twice`)
+  checkCeilings('codex', config.accounts)
   for (const { ref, capabilities, standby } of config.accounts) {
     const both = standby?.find((capability) => capabilities.includes(capability))
     if (both !== undefined) throw new Error(`the config of the codex row: the Account ${ref} names ${both} in both capabilities and standby`)
@@ -273,6 +276,7 @@ export function codexWorkers(input: unknown, deps: Deps): Worker[] {
       secrets: async () => loginValues(join(signed.home, 'auth.json'), ['oauth_provenance', 'last_refresh']),
       capabilities: [...account.capabilities, ...tiers],
       ...(account.standby === undefined ? {} : { standby: account.standby }),
+      ...(account.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
       run(request) {
         return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, signed) })
       },

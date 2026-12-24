@@ -1187,6 +1187,9 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }), /claude-code\/1 names develop\.implement in both/)
   assert.throws(make({ accounts: [{ ...account, configDir, standby: ['develop.implement'] }] }), /claude-code\/1 names develop\.implement in both/)
   assert.throws(make({ accounts: [{ ...standing, standby: [] }] }), /standby/)
+  const capped = claudeCodeWorkers({ accounts: [{ ...account, configDir, quotaCeilingPercent: 50 }, { ...account, ref: 'claude-code/2', configDir }] }, deps)
+  assert.deepEqual(capped.map(worker => worker.quotaCeilingPercent), [50, undefined])
+  for (const quotaCeilingPercent of [0.9, 100.1]) assert.throws(() => claudeCodeWorkers({ accounts: [{ ...account, ref: 'claude-code/2', configDir }, { ...account, configDir, quotaCeilingPercent }] }, deps), /claude-code row: the Account claude-code\/1 .*quotaCeilingPercent/)
 })
 
 test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', BOUND, async (t) => {

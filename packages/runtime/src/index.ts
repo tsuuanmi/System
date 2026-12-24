@@ -402,6 +402,12 @@ export const seatbelt = (config: { sandbox: boolean }, { platform = process.plat
 /** Why `allowLocalSockets` is refused there. */
 export const NO_LOCAL_SOCKETS = "on macOS a sandboxed command has no network of its own, so its sockets would be the machine's: leave it false"
 
+/** Refuse an Account's own quota ceiling outside 1 to 100. The schema would name the Account only by its place in the list. */
+export function checkCeilings(row: string, accounts: readonly { ref: string; quotaCeilingPercent?: number | undefined }[]): void {
+  const wrong = accounts.find(({ quotaCeilingPercent: percent }) => percent !== undefined && (percent < 1 || percent > 100))
+  if (wrong) throw new Error(`the config of the ${row} row: the Account ${wrong.ref} has the quotaCeilingPercent ${wrong.quotaCeilingPercent}, which is not from 1 to 100`)
+}
+
 /** The Host home, which the launcher sets for every row. */
 const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 
