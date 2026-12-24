@@ -240,11 +240,12 @@ const real = (path: string): string => realpathSync(path)
  * The roots to hide, by their real path: the data of the machine (`roots`), on Linux `/run` with the sockets of the
  * machine's services among it (whoever reaches the container daemon's can write anywhere); the operator's home, the Host
  * home and the operator's runtime directory, wherever they are; then the config's own. The config adds to these and cannot
- * take one away, only bind paths back. One that is not there is left out, unless `missing` keeps it.
+ * take one away, only bind paths back. With `asWritten` nothing is resolved, and one that is not there
+ * is kept; else it is left out.
  */
-function hiddenRoots(config: ChecksConfig, roots: string[], missing = false): string[] {
+function hiddenRoots(config: ChecksConfig, roots: string[], asWritten = false): string[] {
   const all = [...roots, userInfo().homedir, process.env.DSH_HOME, process.env.XDG_RUNTIME_DIR, ...(config.hide ?? [])]
-  return [...new Set(all.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && (missing || existsSync(p))).map((p) => (existsSync(p) ? real(p) : p)))]
+  return [...new Set(all.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && (asWritten || existsSync(p))).map((p) => (asWritten ? p : real(p))))]
 }
 
 /** What the Check itself needs in view besides what the config opens. */

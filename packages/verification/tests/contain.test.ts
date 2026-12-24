@@ -27,20 +27,23 @@ test('the profile of macOS follows the policy by real paths: hidden paths are re
   const at = (...parts: string[]) => join(root, ...parts)
   // A quote and a backslash, which would end or change a name in the profile.
   const odd = 'a "b" \\c'
-  for (const dir of ['home/node/bin', 'home/tools/login', 'home/scratch', 'home-2', odd, 'cache']) mkdirSync(at(dir), { recursive: true })
+  for (const dir of ['home/node/bin', 'home/tools/login', 'home/scratch', 'home-2', odd, 'cache', 'spool']) mkdirSync(at(dir), { recursive: true })
   symlinkSync(at('home', 'node'), at('home', 'link'))
   symlinkSync('alias/link', at('jump'))
   symlinkSync(at('home-2'), at('via'))
-  symlinkSync(at('home-2', 'unmade'), at('home-2', 'dangling'))
+  mkdirSync(at('cache', 'deep'))
+  symlinkSync(at('cache', 'deep'), at('home-2', 'deep'))
+  // From a link to a directory elsewhere, `..` is the directory that holds that one.
+  symlinkSync('deep/../unmade', at('home-2', 'dangling'))
   symlinkSync(at('home'), at('alias'))
   writeFileSync(at('home', 'secret'), 'x')
   const server = createServer().listen(at('home', 'socket'))
   await once(server, 'listening')
   t.after(() => server.close())
   const policy = {
-    hidden: [at('alias'), at('home', 'tools', 'login'), at(odd), at('later'), at('via', 'gone'), at('via', 'dangling')],
+    hidden: [at('alias'), at('home', 'tools', 'login'), at(odd), at('later'), at('via', 'gone'), `${at('via', 'dangling')}/`],
     readable: [`${at('jump')}/../node/bin`, at('home', 'tools'), at('home', 'socket')],
-    writable: [at('home', 'scratch'), at('cache')],
+    writable: [at('home', 'scratch'), at('spool')],
     network: true,
     cwd: '/',
   }
@@ -49,7 +52,7 @@ test('the profile of macOS follows the policy by real paths: hidden paths are re
   const writes = (path: string) => allows(rules, 'file-write-create', path)
   const connects = (path: string, text = rules) => allows(text, 'network-outbound', path, true)
 
-  for (const path of [at('home'), at('home', 'secret'), at('home', 'node', 'other'), at(odd, 'f'), at('later', 'f'), at('home-2', 'gone', 'f'), at('home-2', 'unmade', 'f')]) assert.equal(reads(path), false, `${path} is hidden`)
+  for (const path of [at('home'), at('home', 'secret'), at('home', 'node', 'other'), at(odd, 'f'), at('later', 'f'), at('home-2', 'gone', 'f'), at('cache', 'unmade', 'f')]) assert.equal(reads(path), false, `${path} is hidden`)
   assert.equal(allows(rules, 'process-exec', at('home', 'secret')), false, 'a hidden program is not run')
   assert.equal(reads(at('home', 'tools', 'login', 'auth.json')), false, 'a hidden path in a directory that is opened again stays hidden')
   for (const path of [at('home', 'node', 'bin', 'node'), at('home', 'tools', 'x'), at('home', 'scratch', 'f'), at('home-2', 'f'), '/usr/lib/x']) assert.equal(reads(path), true, `${path} is read`)
@@ -58,7 +61,7 @@ test('the profile of macOS follows the policy by real paths: hidden paths are re
   for (const path of [at('home'), at('home', 'link'), at('home', 'node')]) assert.equal(allows(rules, 'file-read-metadata', path), true, `${path} is on the way`)
   assert.equal(allows(rules, 'file-read-metadata', at('home', 'secret')), false)
 
-  for (const path of [at('home', 'scratch', 'f'), at('cache', 'f'), '/dev/null']) assert.equal(writes(path), true, `${path} is written`)
+  for (const path of [at('home', 'scratch', 'f'), at('spool', 'f'), '/dev/null']) assert.equal(writes(path), true, `${path} is written`)
   for (const path of ['/usr/local/f', '/private/etc/f', '/dev/ttys001', at('home', 'f'), at('home', 'tools', 'f'), at('home-2', 'f')]) assert.equal(writes(path), false, `${path} is not written`)
   // A second name in the scratch directory would open the file to reads or writes there.
   for (const path of [at('home', 'secret'), at('home', 'tools', 'x'), at('home-2', 'f')]) assert.equal(allows(rules, 'file-link', path), false)
@@ -76,5 +79,7 @@ test('the profile of macOS follows the policy by real paths: hidden paths are re
   assert.throws(() => containRules({ ...policy, writable: [at('missing')] }), (error: Error) => error instanceof ContainmentError && error.message.includes(at('missing')))
   // Who writes a directory renames what is in it, and no rule names the new path.
   assert.throws(() => containRules({ ...policy, writable: [at('home', 'tools')] }), (error: Error) => error instanceof ContainmentError && error.message.includes(at('home', 'tools', 'login')))
-  assert.doesNotThrow(() => containRules({ ...policy, writable: [at('home', 'tools'), at('home', 'tools', 'login')] }), 'one named both ways is open')
+  for (const opened of [{ writable: [at('home', 'tools'), at('home', 'tools', 'login')] }, { writable: [at('home', 'tools')], readable: [at('home', 'tools', 'login')] }]) {
+    assert.doesNotThrow(() => containRules({ ...policy, ...opened }), 'one named both ways is open')
+  }
 })

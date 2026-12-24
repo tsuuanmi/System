@@ -219,7 +219,7 @@ async function captureStopped(attempt: string, ended: EndedAttempt, { dir, workt
   if (!existsSync(dir)) throw new Error('its directory was gone')
   if (!existsSync(turn)) throw new Error('its worktree was not marked whole: its checkout or removal was under way, or an older release made it')
   // Through a link the files are those of a place somewhere else. The capture itself refuses a `.git` that is not the worktree's own.
-  if (realpathSync(worktree) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
+  if (resolved(worktree) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
   const change = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal)
   if (change.commit === base) return undefined
   await git(repository, ['update-ref', stoppedRef(attempt), change.commit], env, { signal })
@@ -316,7 +316,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
       // The Attempt runs under the real path of the root.
-      place = placeOf(realpathSync(root), request.attempt)
+      place = placeOf(resolved(root), request.attempt)
       ;({ dir, worktree, env: attemptEnv } = place)
       if (text && !request.base) mkdirSync(worktree)
       else {

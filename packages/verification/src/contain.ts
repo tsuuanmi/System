@@ -197,9 +197,11 @@ export function containRules(policy: Policy): string {
       return realpathSync.native(path)
     } catch (error) {
       if (dirname(path) === path) return path
-      const directory = place(dirname(path))
-      const missing = (error as NodeJS.ErrnoException).code === 'ENOENT'
-      return missing && lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ? place(resolve(directory, readlinkSync(path))) : join(directory, basename(path))
+      // Without a slash at the end, which would ask for what a link leads to.
+      const name = join(place(dirname(path)), basename(path))
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || !lstatSync(name, { throwIfNoEntry: false })?.isSymbolicLink()) return name
+      const target = readlinkSync(name)
+      return place(isAbsolute(target) ? target : `${dirname(name)}/${target}`)
     }
   }
   const hidden = policy.hidden.map(place)
@@ -221,7 +223,7 @@ export function containRules(policy: Policy): string {
         const target = readlinkSync(next)
         if (isAbsolute(target)) at = '/'
         parts.unshift(...target.split(sep))
-      } else at = realpathSync.native(next)
+      } else leading.add(at = realpathSync.native(next)) // In the case the disk has.
     }
   }
   const paths = [
