@@ -26,7 +26,7 @@ changes to the checker to this profile.
 | Instructions for a task | In a how-to: prerequisites, steps, expected result and recovery. |
 | A lasting architectural choice | In an ADR: context, alternatives, decision and consequences. |
 | An investigation | In research: question, sources or method, findings and limits. |
-| An option awaiting a decision | In a proposal: problem, options, trade-offs and acceptance criteria. |
+| An option awaiting a decision | In a decision record with the status `proposed`: problem, options, trade-offs and acceptance criteria. |
 
 Register a new area and its ID prefix with its first real document. Use typed links
 to refer to the owning document rather than copying its content. When retiring a
