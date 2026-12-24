@@ -424,28 +424,42 @@ test('a view asked for after a write is of a read that began after it', { skip: 
   let reads = 0
   let time = 0
   let held: Promise<void> | undefined
-  const port = await served(t, { allow: LOGIN, schedules, now: () => time, open: () => (reads++, { ask: async (op: string) => { await held; return answers[op]!() as never }, close: async () => {} }) })
+  let fails = false
+  const port = await served(t, { allow: LOGIN, schedules, now: () => time, open: () => (reads++, { ask: async (op: string) => { await held; if (fails) throw new Error('gone'); return answers[op]!() as never }, close: async () => {} }) })
   const token = (await ask(port, '/view.json', READER)).body.settings.token
   let release!: () => void
   held = new Promise<void>((resolve) => (release = resolve))
   time = 60_000
-  const under = ask(port, '/view.json?refresh', READER)
-  while (reads < 2) await new Promise((done) => setTimeout(done, 5))
+  const view = async (path = '/view.json') => (await ask(port, path, READER)).body
+  /** Ask as the page does, until nothing is being read. */
+  const settled = async () => { while ((await view()).reading) await new Promise((done) => setTimeout(done, 5)) }
+  assert.equal((await view('/view.json?refresh')).reading, true)
+  assert.equal(reads, 2)
   assert.equal((await ask(port, '/schedule', WRITER, JSON.stringify({ token, do: 'pause', name: 'often' }))).status, 200)
-  const after = ask(port, '/view.json', READER)
-  setTimeout(release, 100)
-  await Promise.all([under, after])
+  assert.equal((await view()).reading, true)
+  release()
+  await settled()
   assert.equal(reads, 3)
   // Also when that read has ended by the time of the next ask.
   held = new Promise<void>((resolve) => (release = resolve))
   time = 120_000
-  const older = ask(port, '/view.json?refresh', READER)
-  while (reads < 4) await new Promise((done) => setTimeout(done, 5))
+  await view('/view.json?refresh')
   assert.equal((await ask(port, '/schedule', WRITER, JSON.stringify({ token, do: 'pause', name: 'braces' }))).status, 200)
+  fails = true
   release()
-  await older
-  await ask(port, '/view.json', READER)
+  await new Promise((done) => setTimeout(done, 50))
+  fails = false
+  // Nor does a read that fails hold up the one after the write.
+  await settled()
   assert.equal(reads, 5)
+  fails = true
+  time = 180_000
+  await view('/view.json?refresh')
+  await settled()
+  fails = false
+  assert.equal((await ask(port, '/schedule', WRITER, JSON.stringify({ token, do: 'pause', name: 'daily-look' }))).status, 200)
+  await settled()
+  assert.equal(reads, 7)
 })
 
 test('--schedules needs a login to allow and reads no Host through a command', () => {

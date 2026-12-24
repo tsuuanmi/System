@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
+import { crc32, inflateSync } from 'node:zlib'
 import { ApiError, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { commandSession, hostSession, read, type Session } from '../src/read.ts'
@@ -54,6 +55,15 @@ const ask = (port: number, path: string, headers: OutgoingHttpHeaders = {}, meth
     }).on('error', reject).end()
   })
 const viewOf = async (port: number, query = '') => JSON.parse((await ask(port, `/view.json${query}`)).body)
+/** The view once the read that one request began is over. */
+const readOf = async (port: number, query = '') => {
+  let view = await viewOf(port, query)
+  while (view.reading) {
+    await sleep(10)
+    view = await viewOf(port)
+  }
+  return view
+}
 
 /** The command, started with `args`; the port is read from the address it prints. */
 async function command(t: TestContext, home: string, args: string[] = []): Promise<{ port: number; line: string }> {
@@ -120,7 +130,7 @@ test('--names gives the Accounts their label and email, and an edit of the file 
   assert.deepEqual((await viewOf(port)).labels, { 'claude-code/1': 'Night work' })
   file.write(JSON.stringify({ 'claude-code/1': { label: 'Day work' } }))
   clock += 16_000
-  assert.deepEqual((await viewOf(port, '?refresh')).labels, { 'claude-code/1': 'Day work' })
+  assert.deepEqual((await readOf(port, '?refresh')).labels, { 'claude-code/1': 'Day work' })
 })
 
 test('with a names file that is missing, not JSON or has a wrong field, the view has the Accounts and says why without a value of the file', async (t) => {
@@ -179,7 +189,7 @@ test('after a good read, a Host that stops answering leaves the last good view w
   const good = await viewOf(port)
   await stand.close()
   clock += 16_000
-  const after = await viewOf(port, '?refresh')
+  const after = await readOf(port, '?refresh')
   assert.match(after.error, /^not connected/)
   assert.deepEqual({ ...after, error: undefined }, { ...good, error: undefined })
 
@@ -198,14 +208,111 @@ test('two refreshes within 15 seconds make one read, a view 4.5 minutes old is r
   await viewOf(port, '?refresh')
   assert.equal(stand.reads(), 1)
   clock += 1_000
-  await viewOf(port, '?refresh')
+  await readOf(port, '?refresh')
   assert.equal(stand.reads(), 2)
   clock += 269_000
   await viewOf(port)
   assert.equal(stand.reads(), 2, 'a view younger than 4.5 minutes is given as it is')
   clock += 1_000
-  await viewOf(port)
+  await readOf(port)
   assert.equal(stand.reads(), 3)
+})
+
+test('a view that is read again is given at once, says that a read runs, and then the new one; only the first read waits', async (t) => {
+  let release = () => {}
+  let held: Promise<void> | undefined = new Promise((resolve) => (release = resolve))
+  let count = 0
+  const stand = await host(t, { status: (async () => { const nth = ++count; await held; return status((answer) => { answer.running.items[0]!.title = `read ${nth}` }) }) as never })
+  let clock = 1_000_000
+  const port = await server(t, stand.home, { now: () => clock })
+  let answered = false
+  const first = viewOf(port).then((view) => ((answered = true), view))
+  await sleep(100)
+  assert.equal(answered, false, 'the first read is waited for')
+  release()
+  const good = await first
+  assert.deepEqual([good.running[0].title, good.reading], ['read 1', undefined])
+
+  held = new Promise((resolve) => (release = resolve))
+  clock += 270_000
+  const old = await viewOf(port)
+  assert.deepEqual([old.running[0].title, old.reading, old.at], ['read 1', true, good.at])
+  // A press on Refresh during the read, and after it: the same.
+  assert.deepEqual([(await viewOf(port, '?refresh')).reading, stand.reads()], [true, 2])
+  release()
+  const next = await readOf(port)
+  assert.deepEqual([next.running[0].title, next.reading, stand.reads()], ['read 2', undefined, 2])
+  held = new Promise((resolve) => (release = resolve))
+  clock += 16_000
+  const pressed = await viewOf(port, '?refresh')
+  assert.deepEqual([pressed.running[0].title, pressed.reading], ['read 2', true])
+  release()
+  assert.equal((await readOf(port)).running[0].title, 'read 3')
+})
+
+test('a Host that fails slowly is not read back to back by a page that asks again: a minute passes after a failure, but for a press on Refresh', { timeout: 20_000 }, async (t) => {
+  const { home } = await host(t)
+  let clock = 1_000_000
+  let reads = 0
+  const first = hostSession(home)
+  // Each read after the first fails a minute after it began.
+  const open = (): Session => (reads++ ? { ask: async () => { clock += 60_000; throw new Error('gone') }, close: async () => {} } : first)
+  const ui = createUi({ open, now: () => clock })
+  await new Promise<void>((resolve) => ui.listen(0, '127.0.0.1', resolve))
+  t.after(() => void ui.close())
+  const { port } = ui.address() as AddressInfo
+  await viewOf(port)
+  clock += 270_000
+  const failed = await readOf(port)
+  assert.deepEqual([failed.reading, failed.error, reads], [undefined, 'gone', 2])
+  clock += 59_000
+  assert.deepEqual([(await viewOf(port)).reading, reads], [undefined, 2])
+  await readOf(port, '?refresh')
+  assert.equal(reads, 3)
+  clock += 60_000
+  await readOf(port)
+  assert.equal(reads, 4)
+})
+
+test('the manifest and the icons of the home screen are served to the allowed login alone, with their types', async (t) => {
+  const { home } = await host(t)
+  const port = await server(t, home, { allow: 'a@example.com' })
+  const headers = { 'Tailscale-User-Login': 'a@example.com', Host: 'machine.example.ts.net' }
+  const bytes = (path: string) => new Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
+    httpRequest({ host: '127.0.0.1', port, path, headers, agent: false }, (answer) => {
+      const chunks: Buffer[] = []
+      answer.on('data', (chunk) => chunks.push(chunk)).on('end', () => resolve({ status: answer.statusCode!, headers: answer.headers, body: Buffer.concat(chunks) }))
+    }).on('error', reject).end()
+  })
+  for (const path of ['/manifest.webmanifest', '/apple-touch-icon.png', '/icon-512.png']) {
+    assert.equal((await ask(port, path)).status, 403, `${path} without a login`)
+    assert.equal((await ask(port, path, { ...headers, 'Tailscale-User-Login': 'b@example.com' })).status, 403, path)
+  }
+  const manifest = await bytes('/manifest.webmanifest')
+  assert.deepEqual([manifest.status, manifest.headers['content-type']], [200, 'application/manifest+json; charset=utf-8'])
+  const said = JSON.parse(manifest.body.toString())
+  assert.deepEqual([said.name, said.display, said.start_url, said.scope], ['System', 'standalone', '/', '/'])
+  assert.deepEqual(said.icons.map((icon: any) => [icon.src, icon.sizes, icon.type]), [['/apple-touch-icon.png', '180x180', 'image/png'], ['/icon-512.png', '512x512', 'image/png']])
+  for (const [path, side] of [['/apple-touch-icon.png', 180], ['/icon-512.png', 512]] as const) {
+    const icon = await bytes(path)
+    assert.deepEqual([icon.status, icon.headers['content-type']], [200, 'image/png'])
+    assert.equal(icon.body.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+    assert.deepEqual([icon.body.readUInt32BE(16), icon.body.readUInt32BE(20)], [side, side])
+    const data: Buffer[] = []
+    for (let at = 8; at < icon.body.length; at += 12 + icon.body.readUInt32BE(at)) {
+      const length = icon.body.readUInt32BE(at)
+      // Every chunk carries the check of its type and data.
+      assert.equal(icon.body.readUInt32BE(at + 8 + length), crc32(icon.body.subarray(at + 4, at + 8 + length)))
+      if (icon.body.subarray(at + 4, at + 8).toString() === 'IDAT') data.push(icon.body.subarray(at + 8, at + 8 + length))
+    }
+    const pixels = inflateSync(Buffer.concat(data))
+    assert.equal(pixels.length, side * (1 + side * 3))
+    // Opaque to its corners, in the clay of the page, with a light mark in the middle.
+    assert.equal(pixels.subarray(1, 4).toString('hex'), '9c4526')
+    assert.ok(new Set(Array.from({ length: side }, (_, x) => pixels[(side >> 1) * (1 + side * 3) + 1 + x * 3])).has(0xfa))
+  }
+  const page = await bytes('/')
+  assert.match(page.body.toString(), /<link rel="manifest" href="\/manifest\.webmanifest"><link rel="apple-touch-icon" href="\/apple-touch-icon\.png">/)
 })
 
 test('a read that takes too long fails, and its route to the Host is closed, as after a read that fails at once', async (t) => {
@@ -284,9 +391,10 @@ test('every answer allows only the page\'s own script and style and requests to 
     assert.equal(rest.length, 1, `the page has one ${tag}`)
     return `'sha256-${createHash('sha256').update(rest[0]!.slice(1, rest[0]!.indexOf(`</${tag}>`))).digest('base64')}'`
   }
-  const policy = `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+  const policy = `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
   // A style attribute, and anything loaded from elsewhere, is what that policy refuses.
-  assert.doesNotMatch(page.body, /\sstyle="|<link|<img|src=|@import|url\(/)
+  // The two links of the home screen are of this origin; nothing else is loaded.
+  assert.doesNotMatch(page.body.replace('<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">', ''), /\sstyle="|<link|<img|src=|@import|url\(/)
   const answers = [page, await ask(port, '/view.json'), await ask(port, '/nothing'), await ask(port, '/', { Host: 'example.com' }), await ask(port, '/view.json', {}, 'POST')]
   assert.deepEqual(answers.map((one) => one.status), [200, 200, 404, 403, 405])
   for (const { headers } of answers) assert.deepEqual([headers['content-security-policy'], headers['cache-control']], [policy, 'no-store'])
@@ -473,10 +581,10 @@ test('a clock set back does not stop reads', async (t) => {
   const port = await server(t, stand.home, { now: () => clock })
   await viewOf(port)
   clock -= 600_000
-  await viewOf(port, '?refresh')
+  await readOf(port, '?refresh')
   assert.equal(stand.reads(), 2)
   clock -= 1_000
-  await viewOf(port)
+  await readOf(port)
   assert.equal(stand.reads(), 3, 'a view from a later time than now is old')
 })
 

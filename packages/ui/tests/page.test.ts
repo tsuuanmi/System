@@ -18,7 +18,7 @@ const made = (statusChange?: (answer: any) => void, change: Partial<Answers> = {
   view({ status: { result: status(statusChange) }, host: { result: hostStatus() }, workers: { result: workerList() }, research: { result: researchList() }, works: { result: workList() }, shown: [], ...change })
 
 /** Open the page on `shown` at the time of the answers; `at` goes to another of its views and gives its HTML. */
-async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> }, approve = async (_url: string, _body?: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), hash = '', item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), schedule = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }) } = {}) {
+async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> }, approve = async (_url: string, _body?: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), hash = '', item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), schedule = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), standalone = false } = {}) {
   const element = () => ({ id: '', value: '', hidden: false, dataset: {} as Record<string, string>, innerHTML: '', textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {}, querySelector: (_selector: string): object | null => null })
   const elements = new Map<string, ReturnType<typeof element>>()
   const listeners = new Map<string, (event?: object) => void>()
@@ -44,9 +44,14 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   }
   const asked: string[] = []
   const placed = new Map<string, { style: Record<string, string> }[]>()
+  /** How often the view was asked for. */
+  let views = 0
   const timers: (() => void)[] = []
+  const delays: number[] = []
+  /** What `document.querySelector` finds beside `main`. */
+  const found = new Map<string, object>()
   const context = createContext({
-    location, history, URLSearchParams, CSS: { escape: (s: string) => s }, document: { getElementById: byId, querySelector: (selector: string) => (selector === 'main' ? byId('main') : null), querySelectorAll: (selector: string) => {
+    location, history, URLSearchParams, CSS: { escape: (s: string) => s }, document: { getElementById: byId, querySelector: (selector: string) => (selector === 'main' ? byId('main') : found.get(selector) ?? null), querySelectorAll: (selector: string) => {
       // Only `tag[data-name]`, found in what the view holds; what the page sets on each is kept.
       const [, tag, name] = /^(\w+)\[data-(\w+)\]$/.exec(selector)!
       const found = [...byId('view').innerHTML.matchAll(new RegExp(`<${tag} data-${name}="([^"]*)"`, 'g'))].map(([, value]) => ({ dataset: { [name!]: value! }, style: {} as Record<string, string> }))
@@ -70,6 +75,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
         return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
       }
       if (options?.method !== 'POST') {
+        views++
         const then = JSON.stringify(shown)
         await gate.held
         return { ok: true, json: async () => JSON.parse(then) }
@@ -80,7 +86,9 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value) },
     setInterval: () => {}, scrollTo: () => {},
-    setTimeout: (run: () => void) => void timers.push(run),
+    setTimeout: (run: () => void, ms: number) => (delays.push(ms), timers.push(run), run),
+    clearTimeout: (run?: () => void) => void (run && timers.includes(run) && timers.splice(timers.indexOf(run), 1)),
+    matchMedia: (query: string) => ({ matches: standalone && query === '(display-mode: standalone)' }),
   })
   runInContext(`Date = class extends Date { constructor(...a) { super(...(a.length ? a : ['${AT}'])) } }`, context)
   runInContext(SCRIPT, context)
@@ -114,6 +122,11 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     for (const run of timers.splice(0)) run()
     await settle()
   }
+  /** The window goes out of sight, or comes back. */
+  const seen = (visible: boolean) => {
+    context.document.visibilityState = visible ? 'visible' : 'hidden'
+    listeners.get('visibilitychange')!()
+  }
   const focus = (active: object) => void (context.document.activeElement = active)
   /** Follow a link of the page. */
   const go = (to: string) => {
@@ -121,7 +134,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     moved(to)
   }
   const dialog = () => byId('dlg') as ReturnType<typeof element> & { open: boolean; close(): void }
-  return Object.assign(at, { focus, later, timers, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
+  return Object.assign(at, { focus, seen, views: () => views, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
 }
 
 const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', ...more })
@@ -1672,7 +1685,7 @@ test('the dialog is worked by buttons, and closing it puts the focus back on the
   Object.assign(at.byId('review-h-41'), { focus: () => focused.push('review-h-41') })
   const focused: string[] = []
   at.focus({ id: 'review-h-41' })
-  assert.match(await open(), /<button data-merge="[0-9a-f]{40}">Approve and merge<\/button>.*<button data-reread="1">/)
+  assert.match(await open(), /<p class="gap act"><button data-merge="[0-9a-f]{40}">Approve and merge<\/button>.*<button data-reread="1">/)
   assert.match(at.byId('dlg').innerHTML, /<h2>Review pull request #41<\/h2><div id="appr" aria-live="polite">.*<button data-close="1">Close<\/button>/)
   at.emit('close', at.byId('dlg'))
   assert.deepEqual(focused, ['review-h-41'])
@@ -2274,9 +2287,32 @@ test('the line of a saved press goes once a later read shows what the Host took 
   await at.settle()
   await read()
   assert.match(shown(), saved)
-  view.at = '2026-01-15T09:02:00.000Z'
+  // Not a view that is given while System is read again: it can be older than the change.
+  Object.assign(view, { at: '2026-01-15T09:02:00.000Z', reading: true })
+  await read()
+  assert.match(shown(), saved)
+  Object.assign(view, { reading: undefined })
   await read()
   assert.doesNotMatch(shown(), saved)
+})
+
+test('the two reads after a write count from the end of the read that the write began, however long that takes', async () => {
+  const view: any = scheduled()
+  const at = await page(view, { schedule: async () => ({ status: 200, body: {} }) })
+  at('#research')
+  view.reading = true
+  at.press({ sch: 'often' })
+  at.press({ spause: '1' })
+  await at.settle()
+  await at.later()
+  assert.deepEqual(at.delays, [3000, 3000])
+  delete view.reading
+  await at.later()
+  assert.deepEqual(at.delays.slice(2), [6000, 20000])
+  // They read again and begin no further ones.
+  const before = at.views()
+  await at.later()
+  assert.deepEqual([at.views(), at.timers.length], [before + 2, 0])
 })
 
 test('a "Not done" goes with the next press, in the page and in the dialog', async () => {
@@ -2298,4 +2334,163 @@ test('under a finger or in a narrow window the buttons and fields of the dialog 
   const style = /<style>([\s\S]*?)<\/style>/.exec(readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8'))![1]!
   // Without `:has`, which drops the whole rule in a browser that does not know it.
   assert.ok(style.includes('@media(pointer:coarse),(max-width:500px){#sact button,#sact input,#sact select,#sact~.end2 button{min-height:44px;font-size:1rem}}'))
+})
+
+test('the bar at the bottom holds the five pages, each with a drawn icon and its name, and marks the present one', async () => {
+  const at = await page(made())
+  const bar = () => at.byId('tabs').innerHTML
+  const pages = () => [...bar().matchAll(/<a href="#(\w+)"( aria-current="page")?><svg [^>]*aria-hidden="true"[^>]*>(?:<path d="[^"]+"\/>)+<\/svg><span>(\w+)<\/span><\/a>/g)].map(([, to, current, name]) => [to, name, !!current])
+  at('#tasks')
+  assert.deepEqual(pages(), [['home', 'Home', false], ['tasks', 'Tasks', true], ['research', 'Research', false], ['accounts', 'Accounts', false], ['health', 'Health', false]])
+  at('#nothing')
+  assert.deepEqual(pages().filter(([, , current]) => current), [['home', 'Home', true]])
+  // A Project is none of the five; it stays in the side list, behind "Projects".
+  at('#project-shop')
+  assert.deepEqual(pages().filter(([, , current]) => current), [])
+  assert.equal(at.byId('menu').hidden, false)
+  assert.match(at.nav(), /<a class="page" href="#home">Home<\/a>[\s\S]*<a href="#project-shop" aria-current="page">shop<\/a>/)
+  // "Projects" opens the side list on a Project: the pages there are not shown on a phone.
+  const focused: string[] = []
+  at.byId('nav').querySelector = (selector: string) => ({ focus: () => focused.push(selector) })
+  at.emit('click', { closest: (selector: string) => (selector === '#menu' ? {} : null) })
+  assert.deepEqual(focused, ['a:not(.page)'])
+  // The focus on a link of the bar stays there over a read.
+  at.byId('tabs').querySelector = (selector: string) => ({ focus: () => focused.push(`bar ${selector}`) })
+  await at.refresh({ tagName: 'A', dataset: {}, classList: { contains: () => false }, getAttribute: () => '#tasks', closest: (selector: string) => (selector === '#tabs' ? {} : null) })
+  assert.deepEqual(focused.slice(1), ['bar a[href="#tasks"]'])
+  const bare = await page(made((answer) => { answer.todo.items = []; answer.operator.asked.items = []; answer.running.items = []; answer.pullRequests.items = [] }, { research: { result: { results: [] } } }))
+  assert.equal(bare.byId('menu').hidden, !bare.nav().includes('#project-'))
+})
+
+test('a view that is being read again is shown with its time and asked for until the new one is in, one request at a time', async () => {
+  const shown: any = { ...made(undefined, names({ 'codex/1': { label: 'Old' } })), write: 'made-up', reading: true }
+  const gate: { held?: Promise<unknown> } = {}
+  const at = await page(shown, { gate })
+  const sync = () => at.byId('sync').textContent
+  assert.match(sync(), /^Updated \d\d:\d\d · Reading…$/)
+  assert.equal(at.timers.length, 1)
+  // A press on Refresh meanwhile starts no second round of asking.
+  at.press({ now: '1' })
+  await at.settle()
+  assert.equal(at.timers.length, 1)
+  at('#accounts')
+  at.press({ acc: 'codex/1' })
+  at.dialog().innerHTML = 'as typed'
+  // An answer that says nothing new does not draw the page again, so that an open list of a filter stays open.
+  at.byId('view').innerHTML = 'as it stands'
+  await at.later()
+  assert.equal(at.byId('view').innerHTML, 'as it stands')
+  assert.equal(at.timers.length, 1)
+  // A window that nobody sees asks nothing, and does so when it is seen again, also where the view is young; not twice.
+  at.seen(false)
+  await at.later()
+  assert.equal(at.timers.length, 0)
+  const before = at.views()
+  at.seen(true)
+  at.seen(true)
+  await at.settle()
+  at.seen(true)
+  await at.settle()
+  assert.deepEqual([at.timers.length, at.views()], [1, before + 1])
+  // A view that is old says so once nothing reads any more.
+  shown.at = '2026-01-15T08:00:00.000Z'
+  await at.later()
+  assert.equal(at.byId('old').hidden, true)
+  // A request that fails says so, and not that System is being read, and is made again later, however often it fails.
+  gate.held = Promise.reject(new TypeError('offline'))
+  gate.held.catch(() => {})
+  await at.later()
+  await at.later()
+  assert.match(at.byId('old').textContent, /could not be read: offline/)
+  assert.doesNotMatch(sync(), /Reading/)
+  assert.deepEqual([at.timers.length, at.delays.slice(-3)], [1, [3000, 15000, 15000]])
+  gate.held = undefined
+  delete shown.reading
+  shown.labels = { 'codex/1': 'New' }
+  // The new view is drawn, and the rows that scroll inside themselves stay where they were.
+  const kept: string[] = []
+  for (const row of ['.chips', '.bar']) {
+    let reads = 0
+    at.found.set(row, { get scrollLeft() { return reads++ ? 0 : 40 }, set scrollLeft(to: number) { kept.push(`${row} ${to}`) } })
+  }
+  await at.later()
+  assert.deepEqual(kept, ['.chips 40', '.bar 40'])
+  assert.match(text(at.byId('view').innerHTML), /New Manage/)
+  assert.match(sync(), /^Updated \d\d:\d\d$/)
+  assert.equal(at.byId('old').hidden, false)
+  assert.match(at.byId('old').textContent, /^This is .+ old\.$/)
+  assert.deepEqual([at.dialog().open, at.dialog().innerHTML, at.timers.length], [true, 'as typed', 0])
+})
+
+test('a column of the board without a task is marked as such', async () => {
+  const at = await page(made())
+  assert.match(at('#tasks'), /<section class="col none" id="col-stalled">/)
+  assert.match(at('#tasks'), /<section class="col" id="col-progress">/)
+})
+
+test('on a phone the filters fold behind one button that says how many are set', async () => {
+  const at = await page(made())
+  const fold = () => /<button class="fold" data-filters="1" aria-expanded="(\w+)">([^<]*)<\/button>/.exec(at.byId('view').innerHTML)!.slice(1)
+  at('#tasks')
+  assert.deepEqual(fold(), ['false', 'Filters'])
+  assert.match(at.byId('view').innerHTML, /<span class="filters"><select id="project"[\s\S]*<select id="when"[\s\S]*?<\/select><\/span>/)
+  at.emit('change', { id: 'project', value: 'shop' })
+  at.emit('change', { id: 'when', value: 'now' })
+  assert.deepEqual(fold(), ['false', 'Filters: 2 set'])
+  at.press({ filters: '1' })
+  assert.deepEqual(fold(), ['true', 'Filters: 2 set'])
+  assert.match(at.byId('view').innerHTML, /<span class="filters open">/)
+  at.press({ now: '1' })
+  await at.settle()
+  assert.deepEqual(fold(), ['true', 'Filters: 2 set'])
+  // A filter that is folded away cannot take the focus after "Clear filters": the button does.
+  const focused: string[] = []
+  at.byId('view').querySelector = (selector: string) => (selector === 'h1' ? null : Object.assign({ focus: () => focused.push(selector) }, selector === '.bar select' && { offsetParent: null }))
+  at.press({ clear: '1' })
+  assert.deepEqual(focused, ['.bar select', '.bar .fold'])
+})
+
+test('opened from the home screen, a link out of the page opens outside it; in a browser it is left as it is', async () => {
+  for (const standalone of [true, false]) {
+    const at = await page(made(), { standalone })
+    for (const [href, out] of [['https://github.com/example/shop/pull/41', true], ['#tasks', false]] as const) {
+      const link: { target?: string; rel?: string; getAttribute(): string } = { getAttribute: () => href }
+      at.emit('click', { closest: (selector: string) => (selector === 'a' ? link : null) })
+      assert.deepEqual([link.target, link.rel], standalone && out ? ['_blank', 'noopener'] : [undefined, undefined], `${href} ${standalone}`)
+    }
+  }
+})
+
+test('the style for a phone and a finger holds its rules, which no browser of these tests can see', () => {
+  const source = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8')
+  assert.match(source, /<meta name="viewport" content="width=device-width,viewport-fit=cover">/)
+  for (const [name, content] of [['theme-color', '#faf9f5" media="(prefers-color-scheme: light)'], ['theme-color', '#262624" media="(prefers-color-scheme: dark)'], ['apple-mobile-web-app-capable', 'yes'], ['apple-mobile-web-app-title', 'System'], ['apple-mobile-web-app-status-bar-style', 'default']]) assert.ok(source.includes(`<meta name="${name}" content="${content}">`), name)
+  const style = /<style>([\s\S]*?)<\/style>/.exec(source)![1]!
+  /** The lines of the rules under one query. */
+  const under = (query: string) => {
+    const from = style.indexOf(`@media ${query}{\n`)
+    assert.ok(from >= 0, query)
+    return style.slice(from, style.indexOf('\n}', from))
+  }
+  const phone = under('(max-width:820px),(max-height:500px) and (pointer:coarse)')
+  for (const rule of [
+    'body{display:block}', 'aside{display:none;', 'aside.open{display:block}', 'aside a.page{display:none}', '#menu{display:block}',
+    '#tabs{display:flex;position:fixed;', 'padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)',
+    'main{padding:20px max(16px,env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}',
+    'top:0;padding-top:max(12px,env(safe-area-inset-top))', '#tabs a[aria-current]{color:var(--ink);font-weight:700;box-shadow:inset 0 3px var(--clay)}',
+    'html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}', 'dialog{margin:auto 0 0;width:100%;max-width:100%;', 'max-height:calc(100dvh - env(safe-area-inset-top) - 24px)', 'overscroll-behavior:contain;overflow:hidden auto}',
+    'dialog>h2:first-child{position:sticky;top:0;', 'max-height:30dvh;overflow:auto', 'dialog[open]{display:flex;flex-direction:column}', 'dialog>*{flex:none}', 'dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;', 'padding:16px calc(80px + max(16px,env(safe-area-inset-right))) 10px max(16px,env(safe-area-inset-left))', 'calc(16px + env(safe-area-inset-bottom)) max(16px', 'dialog .act{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));',
+    '.fold{display:inline-block}', '.filters{display:none}', '.filters.open{display:grid;', '.bar{flex-wrap:nowrap;overflow-x:auto;', '.bar:has(.filters.open){flex-wrap:wrap}', '.bar>:not(.filters){flex:none}', '.bar>.d{order:2}', '.bar button{padding-left:10px;padding-right:10px}', '#tabs a{flex:1;', '#tabs svg{width:22px;', 'dialog .act button{width:100%}', 'padding:10px 0 calc(10px + env(safe-area-inset-bottom));max-width:none;',
+  ]) assert.ok(phone.includes(rule), rule)
+  const finger = under('(pointer:coarse)')
+  for (const rule of [
+    'button,select,input,aside a,:is(#view,#dlg) summary{min-height:44px}', '.seg button{min-height:44px}', ':is(#view,#dlg) a[href]{display:inline-flex;align-items:center;min-height:44px;min-width:44px}',
+    'aside a{align-items:center}', '.work details summary{padding:10px 0}',
+  ]) assert.ok(finger.includes(rule), rule)
+  // A field is at least 16 px at every width, so that Safari does not zoom in on it.
+  assert.ok(style.includes('select{font-size:1rem;') && style.includes('input{font:400 1rem system-ui'))
+  // An empty column of the board leaves its width to the others.
+  assert.ok(style.includes('@media(min-width:821px){.board{display:flex}.col{flex:1 1 0}.col.none{flex:none}.col.none .ch{white-space:nowrap}}'))
+  // Outside those queries the folded filters are the plain row, and the bar is not there.
+  assert.ok(style.includes('\n.filters{display:contents}.fold,#tabs{display:none}'))
 })
