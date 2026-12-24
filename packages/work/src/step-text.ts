@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { WorkerRequest } from './ports.ts'
 
-/** The mark that ends a text of others in a prompt: made from the whole text, so no text holds its own. The lines of the Host before and after the text name it. */
+/** The mark that ends a text of others in a prompt: made from the whole text, so a text does not hold its own by accident. The lines of the Host before and after the text name it. */
 export const endMark = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 12)
 
 /** A text of others under its heading, between two lines of the Host that name its mark. */

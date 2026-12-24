@@ -1551,6 +1551,7 @@ test('a text step that names a repository runs in a checkout of its commit, is g
   for (const [heading, text] of [['Text of step before', request.inputs![0]!.text], ['Evidence', request.evidence]] as const) {
     assert.equal(marked(observed.prompt, new RegExp(`\\n\\n.*\\b([0-9a-f]{12})\\b.*\\n${heading}:\\n`), /^\n.* ends? here/), text, 'each text ends at a mark that it does not hold')
   }
+  assert.equal(new Set([...observed.prompt.matchAll(/ ends here: ([0-9a-f]{12})\./g)].map(([, mark]) => mark)).size, 2, 'the mark is made from the text, so two texts end at two marks')
   if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [shared])
   assert.deepEqual([worktrees(repo), git(repo, 'status', '--short', '--untracked-files=all'), git(repo, 'branch', '--list'), existsSync(join(repo, 'discard.txt')), readdirSync(root)], [1, '', branches, false, []])
   assert.equal(git(repo, 'rev-parse', 'HEAD').trim(), request.base.commit)

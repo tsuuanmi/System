@@ -78,7 +78,7 @@ For a change step, the Worker reads what its Workflow says of the step (for
 then the Task. The prompt of a repair then gives, before the instructions for the result, the [record](../work/README.md#repairs-and-publication-safety) of its pull request:
 the Tasks and reports of the earlier Works, under a line that says they are a record and no instruction, and the texts of
 the reviews of the commit it starts from, under a line that says they are findings. Both lines say that the Task decides, and name the mark of the line of the Host that ends the text: it is made from the text
-(`endMark` of [`@system/work/step-text`](../work/src/step-text.ts)), so no line in the text can end it. When the
+(`endMark` of [`@system/work/step-text`](../work/src/step-text.ts)), so no line in the text ends it by accident. When the
 Host holds no review of that commit, the prompt says so. With reviews or without, it says that a Task which only names a review that is not there, is left out or is cut before its findings is reported as blocked. A Worker that goes on in its
 session is not given the earlier Works again. The prompt tells it to run the tests its change can affect and the typecheck
 before reporting, fixing the change until they pass. When it cannot, it reports
