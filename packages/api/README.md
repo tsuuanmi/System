@@ -19,8 +19,8 @@ generated from this table, so the two always offer the same operations. Built on
 | `work.wait` | No | A wait of at most 20 seconds for a Work’s ID, status and optional reason; the command line repeats calls up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
 | `work.publish` | Yes | Tries the publication of a finished Work again, returning the Work with its publishing outcome: the draft pull request of a candidate that passed its Check, the comment of a review, or the comment of a research Work on the pull request of its round. |
 | `work.list` | No | The Works, newest first, [in pages](#lists-in-pages): of each its ID, `status`, `title` (of its Task), `workflow` (the ID of its Workflow), `project` when it has one, `repository` when it changes one, `admittedAt`, and the `reason` of one that ended with a reason. |
-| `research.list` | No | The `research` Works and the [`brainstorm` Works of a Schedule](../research/README.md#what-is-here), newest first, [in pages](#lists-in-pages) of 20: of each its `work` ID, `status`, `title`, `project`, `topic`, times, the Workers it was `answeredBy`, the start of its `conclusion`, whether the `evidence` was found, and how many `findings` and `citations` it has. `project`, `topic`, `status`, `since`, `until`, `text` (words of the title or the final text) and `handled` (`yes`, `no` or `overdue`) narrow it. See [a research result](#a-research-result). |
-| `research.show` | No | One research result field by field: the `question`, the whole `conclusion`, each finding, and each quotation with its source and `state`. See [a research result](#a-research-result). |
+| `research.list` | No | The `research` Works and the [`brainstorm` Works of a Schedule](../research/README.md#what-is-here), newest first, [in pages](#lists-in-pages) of 20: of each its `work` ID, `status`, `title`, `project`, `topic`, times, the Workers it was `answeredBy`, its `outcome`, the start of its `conclusion`, the `points` found and missing, and how many `findings` and `citations` it has. `project`, `topic`, `status`, `since`, `until`, `text` (words of the title or the final text) and `handled` (`yes`, `no` or `overdue`) narrow it. See [a research result](#a-research-result). |
+| `research.show` | No | One research result field by field: the `question`, the `outcome`, the whole `conclusion`, the `points` found and missing, each finding, and each quotation with its source and `state`. See [a research result](#a-research-result). |
 | `research.change` | Yes | Marks research results as handled (`findings`, `repository` or `dropped`, with a `note`) or takes the mark away (`no`). Every Work named is checked before the first is marked; after an `internal` error send the same call again. |
 | `research.findings` | No | The [findings](../research/README.md#findings-and-insights) of a `project` by Topic and number, 50 at a time without a `limit` and at most 100; `next`, sent as `after`, gives those that follow. `topic`, `state` and `text` (words in any field) narrow them. |
 | `research.insights` | No | The insights of a `project` that are not done or closed, or those of a `state`, by `rank` and then by number. |
@@ -140,11 +140,25 @@ Work, whenever it ended. The final text itself is the Artifact
 | --- | --- |
 | `topic` | The Work's key: the name of the [Schedule](../schedule/README.md) that asked, or the Topic whose Question the [`reports`](../reports/README.md) command asked. Absent for a Work submitted another way. |
 | `answeredBy` | The Workers whose report or idea steps succeeded. |
-| `conclusion` | The prose before the `Evidence:` line or the first section. The list cuts it to 400 characters. |
-| `evidence`, `missing` | The `Evidence:` line of the synthesis: `found`, `partly found` or `not found`, and what it says beside. Absent when the text has no such line in English. |
+| `outcome` | Of `research` from version 11: the first line of the synthesis, under any title: `Decision: ` with `change needed`, `no change needed` or `cannot tell`. |
+| `points` | Of `research` from version 11: the one `Evidence:` line of the synthesis that stands after its support and before the next heading, `Evidence: <n> of <m> found; missing: <point>; <point>`: `found`, `asked` and `missing`, the name of each point not found, as written. [When it is absent](#a-line-that-gives-no-field). The list cuts the names together to 400 characters, so it can give fewer of them. |
+| `conclusion` | The prose before the `Evidence:` line or the next section, without the line that gave `outcome`. The list cuts it to 400 characters. |
+| `evidence`, `missing` | Not of `research` from version 11. The `Evidence:` line of the final text: `found`, `partly found` or `not found`, and what it says beside. Absent when the text has no such line in English. |
 | `findings` | The items and paragraphs of the last section headed `Findings`, without a paragraph that ends in a colon and only leads into a list or a heading. A heading with nothing below it is one. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one; a statement that the Host left out does not. |
 | `citations` | One for each passage of a quotation, in order: `quote`, `source` and `state`, which is what the last citation check says: `found`, `not found`, `not opened` (with the `reason`), or `unchecked` where it does not name the passage, as in the checks up to version 4 of `citations`. `found` says that the words are on the page, not that the claim follows from them. |
 | `handled`, `overdue` | The mark `research.change` recorded; or, on a result that succeeded and has none, that it has waited longer than the row's `overdueDays`. |
+
+#### A line that gives no field
+
+An absent `outcome` or `points` says only that its line could not be read; the Work is not worse for it. The line then
+stays in the `conclusion`, where that reaches it. Each of the two lines must have exactly the form above, with an empty
+line or the end of the text after it. `points` is absent too when:
+
+- a heading with spaces before its `#`, or made by a line of `=` or `-` under its text, stands anywhere above it;
+- another line before that heading begins with `Evidence:`, whatever marks stand around the word;
+- `found` and the names do not add up to `asked`, which is from 1 to 999;
+- a mark in the names can be emphasis or half a code span. `src/**`, `**/*.ts` and `waiting_age` are given; `**cost**` is
+  not, and neither is `**/etc/**` or `**/*.ts; src/**`, which can be read both ways.
 
 ### The unknown pull requests of the report
 

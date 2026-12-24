@@ -25,8 +25,6 @@ const configSchema = z.object({
   delete: z.boolean().default(false),
 }).strict()
 
-/** Raised when `readResult` reads a text differently, so that what an earlier reader kept is read again. */
-const READER = 1
 const { handled } = operations['research.show'].result.shape
 /** The fields are what `reader` wrote, and are not checked against the form of today: another reader reads the text again. */
 const kept = z.object({ reader: z.number().int(), fields: z.record(z.string(), z.unknown()) }).strict() as unknown as z.ZodType<{ reader: number; fields: Fields }>
@@ -112,8 +110,8 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     }
   }
   const store: Store = {
-    fields: (id) => { const kept = results.get(id); return kept?.reader === READER ? kept.fields : undefined },
-    keep: (fields) => results.put(fields.work, { reader: READER, fields }),
+    fields: (id, reader) => { const kept = results.get(id); return kept?.reader === reader ? kept.fields : undefined },
+    keep: (fields, reader) => results.put(fields.work, { reader, fields }),
     handled: (id) => marks.get(id),
     overdueMs: config.overdueDays * 86_400_000,
   }
