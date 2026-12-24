@@ -136,6 +136,8 @@ export interface Worker {
   capabilities: readonly string[]
   /** Capabilities offered only as a stand-by: a step goes to this Worker when no regular Worker is left for it. */
   standby?: readonly string[]
+  /** The percent used, in any window, from which this Account takes no step; absent, that of the `work` row. */
+  quotaCeilingPercent?: number
   /** Never throws or rejects: a failed Attempt is a `failed` result with a reason. */
   run(request: WorkerRequest): Promise<WorkerResult>
   /**

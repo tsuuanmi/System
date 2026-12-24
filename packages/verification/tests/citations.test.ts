@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import dns from 'node:dns/promises'
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
 import type { Worker as Thread } from 'node:worker_threads'
 import { Context } from '@deepseek-ai/cordis'
@@ -10,7 +14,8 @@ import type { Worker, WorkerRequest } from '@system/work'
 import { workflows } from '../../work/src/workflows.ts'
 import * as verifiers from '../src/index.ts'
 import { citationWorkers } from '../src/index.ts'
-import { readQuotations, isPublicAddress, openPage, publicAddress, type ResolveAddress } from '../src/citations.ts'
+import { checkCitations, readQuotations, isPublicAddress, openPage, publicAddress, type ResolveAddress } from '../src/citations.ts'
+import { pdfText } from '../src/pdf-text.ts'
 
 test('a quotation written as `research.yml` says is found with its address', () => {
   const instructions = workflows.research!.steps.flatMap(step => step.kind === 'pool' ? step.steps : [])
@@ -274,6 +279,68 @@ function workerRequest(text: string): WorkerRequest {
   return { work: 'w', attempt: 'a', step: 'citations', produces: 'text', instructions: 'Ignore these words: gate must pass.',
     inputs: [{ step: 'report', text }], signal: new AbortController().signal }
 }
+
+test('the words of a PDF can be found, and absent ones never fail the check', { timeout: 60_000, skip: process.platform !== 'linux' && 'the program runs in bubblewrap' }, async t => {
+  let served = 0
+  const server = createServer((req, res) => {
+    const kind = req.url!.slice(1)
+    const text = kind === 'text-then-words' && !served++
+    res.setHeader('content-type', text ? 'text/plain' : 'application/pdf')
+    res.end(text ? 'Words of a table.' : kind)
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const directory = mkdtempSync(join(tmpdir(), 'pdf-'))
+  const path = process.env.PATH
+  t.after(() => { process.env.PATH = path; rmSync(directory, { recursive: true, force: true }); server.close() })
+  process.env.PDF_TEST_LOGIN = 'secret'
+  t.after(() => { delete process.env.PDF_TEST_LOGIN })
+  const { port } = server.address() as AddressInfo
+  const resolve: ResolveAddress = async () => '127.0.0.1'
+  const open = (kind: string) => openPage(`http://page.test:${port}/${kind}`, new AbortController().signal, resolve)
+  process.env.PATH = directory
+  assert.deepEqual(await open('words'), { reason: 'no PDF reader' }, 'a machine without the program')
+  process.env.PATH = `${directory}:${path}`
+  // A stand-in for the program: the body of the page says what it does.
+  writeFileSync(join(directory, 'pdftotext'), `#!/bin/sh
+case "$*:$(cat)" in
+  '-enc UTF-8 - -:'*words) printf 'Words over\\ntwo   lines.\\f' ;;
+  *:reach) ls '${homedir()}' '${directory}' 2>&1 | grep -v 'No such'; echo "$PDF_TEST_LOGIN"; tail -n +3 /proc/net/dev | grep -v lo: ; (: > /made) && echo wrote; ulimit -v ;;
+  *:hanging) echo half; sleep 61.25 ;;
+  *:unlinked) exit 127 ;;
+  *:scan) printf '\\f' ;;
+  *:damaged) echo half; exit 1 ;;
+  *:endless) while :; do echo 'More words, and more words, and more words, and more words.'; done ;;
+esac
+`)
+  chmodSync(join(directory, 'pdftotext'), 0o755)
+  assert.deepEqual(await open('words'), { body: '', text: 'Words over two lines.', pdf: true })
+  assert.deepEqual(await open('reach'), { body: '', text: '1048576', pdf: true }, 'it sees no home, login or network, writes nothing, and its memory has a limit')
+  for (const kind of ['scan', 'damaged', 'endless']) assert.deepEqual(await open(kind), { reason: 'unreadable PDF' }, kind)
+  assert.deepEqual(await open('unlinked'), { reason: 'no PDF reader' }, 'a program that cannot start')
+  const hang = (signal: AbortSignal, seconds: number) => pdfText(Buffer.from('hanging'), { signal, seconds, characters: 100 })
+  assert.deepEqual(await hang(new AbortController().signal, 1), { reason: 'unreadable PDF' }, 'a conversion that takes too long')
+  // bubblewrap can outlive a stop that comes while it starts: what it then starts has the time limit still.
+  const started = Date.now()
+  await Promise.all([10, 30, 60, 90, 120, 200].map(after => hang(AbortSignal.timeout(after), 5)))
+  assert.ok(Date.now() - started < 4000, 'a stop is not waited out')
+  const running = () => readdirSync('/proc').filter(pid => { try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8') === 'sleep\x0061.25\0' } catch { return false } })
+  for (let i = 0; i < 200 && running().length; i++) await sleep(100)
+  assert.deepEqual(running(), [])
+  // A bubblewrap that cannot make its namespaces is no fault of the PDF.
+  writeFileSync(join(directory, 'bwrap'), '#!/bin/sh\necho "bwrap: No permissions to create new namespace" >&2; exit 1\n', { mode: 0o755 })
+  assert.deepEqual(await open('words'), { reason: 'no PDF reader' })
+  rmSync(join(directory, 'bwrap'))
+  const source = `http://page.test:${port}/words`
+  const result = await citationWorkers(resolve)[1]!.run(workerRequest(`> Words over two lines.\n>\n> Words of a table.\nSource: ${source}`))
+  assert.equal(result.status, 'succeeded')
+  assert.ok(result.text!.includes(`1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source.
+- found: [report:1] "Words over two lines."
+- not opened: ${source} (words not in the text of the PDF)`), result.text)
+  const changing = { step: 'report', text: `> Words of a table.\nSource: ${source.replace('words', 'text-then-words')}` }
+  const before = await checkCitations(changing, new AbortController().signal, resolve)
+  const after = await checkCitations(changing, new AbortController().signal, resolve, [before])
+  assert.match(after.text, /\(words not in the text of the PDF\)\nThe passages not found or not opened here were found by an earlier/)
+})
 
 test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 300_000 }, async t => {
   let hits = 0

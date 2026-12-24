@@ -19,7 +19,7 @@ export interface Io {
 /** The exit status of each answer. A failure, which gives none, is 1. */
 const STATUS = { merge: 0, 'not-yet': 3, ask: 4 } as const
 const BASE = 'dev'
-/** More lines than this, outside tests and documents, need reviews of two providers. */
+/** More lines than this, outside tests and documents, need reviews of two Accounts. */
 const LARGE = 200
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
@@ -92,7 +92,7 @@ async function open(repository: Repository, number: number): Promise<string[]> {
   }
 }
 
-interface Review { work: string; head: string; running: boolean; provider?: string; evidence?: Evidence }
+interface Review { work: string; head: string; running: boolean; account?: string; evidence?: Evidence }
 
 /** The `review` Works of one pull request that succeeded or still run. The line of one that read none of `heads` is not read. */
 async function reviewsOf(call: Io['call'], url: string, heads: string[]): Promise<Review[]> {
@@ -112,8 +112,7 @@ async function reviewsOf(call: Io['call'], url: string, heads: string[]): Promis
       text += part.text
       offset = part.next
     }
-    const worker = work.steps.flatMap(step => step.attempts).findLast(attempt => attempt.status === 'succeeded')?.worker
-    review.provider = worker?.split('/')[0]
+    review.account = work.steps.flatMap(step => step.attempts).findLast(attempt => attempt.status === 'succeeded')?.worker
     review.evidence = evidenceOf(text)
   }
   return found
@@ -238,9 +237,9 @@ async function judge(number: number, { directory, call }: Io): Promise<Answer> {
   }
   const said = read.filter(review => review.evidence)
   const lines = size(changes)
-  const providers = [...new Set(said.flatMap(review => review.provider ?? []))]
+  const accounts = [...new Set(said.flatMap(review => review.account ?? []))]
   const large = lines > LARGE
-  const enough = large ? providers.length >= 2 : said.length > 0
+  const enough = large ? accounts.length >= 2 : said.length > 0
   for (const { work, evidence } of read) {
     if (!evidence) (enough ? ask : missing).push(`the review Work ${work} does not end with the fixed line, so what it found is not known`)
     else {
@@ -249,7 +248,7 @@ async function judge(number: number, { directory, call }: Io): Promise<Answer> {
       if (evidence.kinds !== 'none') ask.push(`the review Work ${work} names what the operator is asked about: ${evidence.kinds}`)
     }
   }
-  if (large && !enough) missing.push(`${lines} lines outside tests and documents are more than ${LARGE}: reviews by Accounts of two providers are needed, and there is ${providers.join(', ') || 'none'}`)
+  if (large && !enough) missing.push(`${lines} lines outside tests and documents are more than ${LARGE}: reviews by two Accounts are needed, and there is ${accounts.join(', ') || 'none'}`)
   else if (enough) met.push(`read with its fixed line by ${said.map(review => `the review Work ${review.work}`).join(' and ')}; ${lines} lines outside tests and documents`)
   return { head, met, missing, ask }
 }

@@ -11,6 +11,7 @@ import { delimiter, join } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
 import type { WorkerRequest } from '@system/work'
 import { workflows } from '../../work/src/workflows.ts'
+import { processes } from '../../work/tests/support/worker-contract.ts'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -394,11 +395,9 @@ test('settle ends a process that carries the mark of the Attempt before it answe
   t.after(() => { left.kill('SIGKILL') })
   await once(left, 'spawn')
   const { worker } = setup(t, 'ok')
+  assert.deepEqual(processes({ request: { attempt } }), [left.pid], 'the case sees the marked process')
   assert.equal(await worker.settle!(attempt, { work: 'muse-settle', step: 'a', produces: 'text' }), true)
-  // A process that has ended and is not yet reaped has no environment to read.
-  let environment = ''
-  try { environment = readFileSync(`/proc/${left.pid}/environ`, 'utf8') } catch {}
-  assert.equal(environment, '', 'the marked process is still alive')
+  assert.deepEqual(processes({ request: { attempt } }), [], 'no marked process is left')
 })
 
 test('a cancel in the pause between two readings of the history ends the pause', { timeout: 60_000 }, async t => {

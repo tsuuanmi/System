@@ -13,7 +13,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, removeDirectory, resolveWritable, runAttempt, sandboxSetting, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { checkCeilings, clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, removeDirectory, resolveWritable, runAttempt, sandboxSetting, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -45,6 +45,8 @@ const accountSchema = z
     capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
     /** The steps it takes only when no regular Worker is left for them. */
     standby: z.array(z.string().min(1)).min(1).optional(),
+    /** The percent used, 1 to 100, from which it takes no step; absent, that of the `work` row. */
+    quotaCeilingPercent: z.number().optional(),
   })
   .strict()
 
@@ -441,6 +443,7 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
     },
     capabilities,
     ...(account?.standby === undefined ? {} : { standby: account.standby }),
+    ...(account?.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
     run(request) {
       return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => goOnOrStart(config, deps, turn, account) })
     },
@@ -451,6 +454,7 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
   const refs = config.accounts.map((account) => account.ref)
   const twice = refs.find((ref, index) => refs.indexOf(ref) !== index)
   if (twice !== undefined) throw new Error(`the config of the claude-code row lists the Account ${twice} twice`)
+  checkCeilings('claude-code', config.accounts)
   for (const { ref, capabilities, standby } of config.accounts) {
     const both = standby?.find((capability) => capabilities.includes(capability))
     if (both !== undefined) throw new Error(`the config of the claude-code row: the Account ${ref} names ${both} in both capabilities and standby`)
@@ -524,14 +528,14 @@ const configDirOf = (account?: Signed) => account?.configDir ?? join(homedir(), 
 async function turnOf(
   config: Settled,
   deps: { subprocess: SubprocessRuntime; credentials?: Credentials },
-  { request, worktree, dir, signal }: TurnContext,
+  { request, worktree, dir, signal, limit }: TurnContext,
   account?: Signed,
   earlier?: { id: string; used: Usage },
 ): Promise<TurnOutcome> {
   const own = sessionOf(request.attempt)
   // A fork: the session of the earlier Attempt stays as it was. The CLI refuses a session ID it already keeps.
   const session = [...(earlier ? ['--resume', earlier.id, '--fork-session'] : []), ...(sessionFile(configDirOf(account), own) ? [] : ['--session-id', own])]
-  const text = prompt(request, worktree)
+  const text = prompt(request, worktree, limit)
   // The token is read for each Attempt, so a token the operator replaced is used by the next one.
   const token = account && (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
   if (account && !token) return { failure: `the credential ${account.tokenRef} of the Account ${account.ref} is not set`, unavailable: 'signed-out', prompt: text }

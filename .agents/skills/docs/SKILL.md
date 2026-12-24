@@ -39,6 +39,12 @@ edit a generated block by hand: `python3 scripts/docs.py sync` writes it.
 A new skill is a directory `.agents/skills/<name>/` with a `SKILL.md`, a link of
 the same name in `.claude/skills/` and a row in
 [which skill when](../../README.md#which-skill-when).
+A new skill, or a new rule in one, that Workers are to follow is tried. Before the merge the
+Coordinator replays recorded Tasks whose later findings are known (as in
+[the replay set](../../replay/README.md)), some unseen while writing it, each on a commit
+made of the Task's base commit and the skill, and reads each log for whether it was opened.
+One that makes no result better is not added. A correction of a fact needs no trial. For a
+skill of a Coordinator, the pull request says it was not tried.
 
 ## 3. Check
 

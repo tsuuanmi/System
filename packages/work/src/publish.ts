@@ -485,21 +485,27 @@ async function heldCommits(repository: string, url: string): Promise<string[]> {
 /** A replacement ref changes what git shows, not what a push sends. */
 const asPushed = { GIT_NO_REPLACE_OBJECTS: '1' }
 
-/**
- * The lines the commits of a log add, and their file headers. The log shows a merge once against each parent, with the
- * whole of each binary file as text: a line is the merge's own only when it is added against every parent.
- */
-function addedLines(log: string): string {
-  const commits = new Map<string, { parents: number; diffs: Map<string, string[]>[] }>()
+/** What a log shows of each commit: its parents, and once for each parent the texts of the diff by file. */
+type Shown = Map<string, { parents: number; diffs: Map<string, string[]>[] }>
+
+/** Begin the diff of a commit from its header, `<commit> <parents>`: a merge has one header for each parent it differs from. */
+function begin(shown: Shown, header: string): Map<string, string[]> {
+  const [id, ...parents] = header.split(' ').filter(Boolean) as [string, ...string[]]
+  const commit = shown.get(id) ?? { parents: parents.length, diffs: [] }
+  const diff = new Map<string, string[]>()
+  shown.set(id, commit)
+  commit.diffs.push(diff)
+  return diff
+}
+
+/** The lines the commits of a log with patches add, and their file headers. The log has the whole of each binary file as text. */
+function addedLines(log: string): Shown {
+  const shown: Shown = new Map()
   let diff = new Map<string, string[]>()
   let file = ''
   for (const line of log.split('\n')) {
-    if (line.startsWith('\x01')) {
-      const [id, ...parents] = line.slice(1).split(' ').filter(Boolean) as [string, ...string[]]
-      const commit = commits.get(id) ?? { parents: parents.length, diffs: [] }
-      commits.set(id, commit)
-      commit.diffs.push(diff = new Map())
-    } else if (line.startsWith('diff --')) file = line
+    if (line.startsWith('\x01')) diff = begin(shown, line.slice(1))
+    else if (line.startsWith('diff --')) file = line
     else if (line.startsWith('+')) {
       const lines = diff.get(file)
       // Appended in place: a copy for each line takes time that grows with the square of a long file.
@@ -507,19 +513,42 @@ function addedLines(log: string): string {
       else diff.set(file, [line.slice(1)])
     }
   }
-  return [...commits.values()].flatMap(({ parents, diffs: [first, ...others] }) => {
-    // A merge that is the same as one parent has no diff against it, and no line of its own.
+  return shown
+}
+
+/** The names the commits of a log add, exactly as the trees hold them: a header, then a status and a name in turn, each ended by a NUL. */
+function addedNames(log: string): Shown {
+  const shown: Shown = new Map()
+  let diff = new Map<string, string[]>()
+  const parts = log.split('\0')
+  for (let at = 0; at < parts.length; at++) {
+    // The first status after a header stands on a line of its own.
+    const part = parts[at]!.replace(/^\n/, '')
+    if (part.startsWith('\x01')) diff = begin(shown, part.slice(1))
+    else if (part) {
+      const name = parts[++at]!
+      if (part === 'A') diff.set(name, [name])
+    }
+  }
+  return shown
+}
+
+/** What is new with these commits: of a merge, only what it adds against every parent is its own. */
+function ownOf(shown: Shown): string {
+  return [...shown.values()].flatMap(({ parents, diffs: [first, ...others] }) => {
+    // A merge that is the same as one parent has no diff against it, and nothing of its own.
     if (others.length + 1 < parents) return []
-    return [...first!].flatMap(([name, lines]) => others.reduce((kept, other) => {
+    return [...first!].flatMap(([name, texts]) => others.reduce((kept, other) => {
       const added = new Set(other.get(name))
-      return kept.filter(line => added.has(line))
-    }, lines))
+      return kept.filter(text => added.has(text))
+    }, texts))
   }).join('\n')
 }
 
 /**
  * Read what the push sends: each commit that the destination does not hold, every added line as text, including binary
- * files, and its message. Failures never echo git's output.
+ * files, the name of every added file, and the whole commit object with its author, committer and message. Each answer of
+ * git must show every commit of the range. Failures never echo git's output.
  */
 async function inspectCandidate(work: WorkState, guard: (text: string, location: string) => void): Promise<void> {
   const repository = work.admitted.repository!
@@ -532,17 +561,28 @@ async function inspectCandidate(work: WorkState, guard: (text: string, location:
     throw new Error('which commits the destination holds could not be read; publication refused')
   }
   for (const input of ranges) {
-    const log = (args: string[]) => git(repository, ['log', '--no-show-signature', '--no-color', ...args, '--stdin'], asPushed, { input })
-    let patch: string
-    let messages: string
-    try {
-      patch = await log(['--format=%x01%H %P', '-p', '--root', '--diff-merges=separate', '--text', '--no-ext-diff', '--no-textconv', '--no-renames', '--submodule=short', '--unified=0'])
-      messages = await log(['--format=%B'])
-    } catch {
-      throw new Error('the candidate diff or commit messages could not be read; publication refused')
-    }
-    guard(addedLines(patch), "the candidate's changes")
-    guard(messages, 'a commit message')
+    const unreadable = new Error('the candidate diff or commit messages could not be read; publication refused')
+    const read = (args: string[], sent = input) => git(repository, args, asPushed, { input: sent }).catch(() => { throw unreadable })
+    // The encoding is named: a setting of the user's may ask for one in which nothing below is found.
+    const log = (args: string[]) => read(['log', '--no-show-signature', '--no-color', '--encoding=UTF-8', ...args, '--stdin'])
+    const diffs = ['--format=%x01%H %P', '--root', '--diff-merges=separate', '--no-renames']
+    // `rev-list` prints the bare IDs, whatever the settings of a log are.
+    const ids = (await read(['rev-list', '--stdin'])).split('\n').filter(Boolean)
+    const whole = (found: { has(id: string): boolean }) => { if (!ids.every(id => found.has(id))) throw unreadable }
+
+    const lines = addedLines(await log([...diffs, '-p', '--text', '--no-ext-diff', '--no-textconv', '--submodule=short', '--unified=0']))
+    whole(lines)
+    guard(ownOf(lines), "the candidate's changes")
+    const names = addedNames(await log([...diffs, '--name-status', '--ignore-submodules=none', '-z']))
+    whole(names)
+    guard(ownOf(names), 'the name of a file')
+    // As the push sends them, then decoded: a commit may declare an encoding, true or not.
+    const objects = await read(['cat-file', '--batch'], ids.map(id => `${id}\n`).join(''))
+    whole(new Set([...objects.matchAll(/^([0-9a-f]+) commit \d+$/gm)].map(match => match[1]!)))
+    guard(objects, 'a commit message, author or committer')
+    const decoded = await log(['--format=%x01%H%n%an <%ae>%n%cn <%ce>%n%B'])
+    whole(new Set([...decoded.matchAll(/^\x01([0-9a-f]+)$/gm)].map(match => match[1]!)))
+    guard(decoded, 'a commit message, author or committer')
   }
 }
 
@@ -568,7 +608,7 @@ export async function publishCandidate(work: WorkState, repository: string, body
       if (current.comments?.some(comment => comment.body.startsWith(marker))) return { outcome: 'found', number: pr.number, url: pr.url }
     }
     try {
-      await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
+      await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
     } catch (error) {
       if (admitted.repair && error instanceof GitError && /rejected|non-fast-forward|fetch first/.test(error.stderr)) throw new Error('the pull request branch moved; the push was refused and a new repair is needed')
       throw error

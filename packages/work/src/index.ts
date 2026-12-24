@@ -56,7 +56,7 @@ const configSchema = z
           .strict(),
       )
       .default([]),
-    /** An Account whose quota is used this far (percent, in any window) takes no step until the window resets or a later reading is under it. */
+    /** An Account whose quota is used this far (percent, in any window) takes no step until the window resets or a later reading is under it. A Worker's own `quotaCeilingPercent` comes before it. */
     quotaCeilingPercent: z.number().min(1).max(100).default(80),
   })
   .strict()
@@ -99,7 +99,7 @@ export interface WorkService extends Registry {
    * `ref` keeps its login. Running Attempts go on.
    */
   replaceWorkers(change: () => Promise<void>): Promise<void>
-  /** Every row is mounted, so no Worker is still to register: from now on a step with no Worker left fails for want of one. */
+  /** Every row is mounted, so no Worker is still to register: from now on a step with no Worker left fails for want of one, and publications start. */
   rowsMounted(): void
   /** The registered Workers, in the order they registered, with what routing knows about each. */
   workers(): Result<'worker.list'>['workers']
@@ -343,7 +343,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   let nextReturn = Infinity
   /** Whether the Account a Worker spends is still registered under its ref, by this Worker or by one that replaced it. */
   const registered = (worker: Worker): boolean => workers.some((other) => other.ref === worker.ref && login(other) === login(worker))
-  const ceiling = config.quotaCeilingPercent
+  /** The ceiling in force of an Account: its own, else that of the row. */
+  const ceilingOf = (ref: string): number => workers.find((worker) => worker.ref === ref)?.quotaCeilingPercent ?? config.quotaCeilingPercent
   /** Whether a Worker has every capability, as a regular Worker or as a stand-by. */
   const offers = (worker: Worker, required: readonly string[]): boolean => required.every((capability) => worker.capabilities.includes(capability) || worker.standby?.includes(capability) === true)
   /** Whether a Worker offers something the step asks for only as a stand-by. */
@@ -423,9 +424,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       list.map((worker) => {
         const reading = known.get(worker.ref)?.reading
         const rest = rests.get(worker.ref)
-        return { ref: worker.ref, used: used.get(worker.ref) ?? 0, ...(reading === undefined ? {} : { reading }), ...(rest === undefined ? {} : { rest }) }
+        return { ref: worker.ref, ceiling: worker.quotaCeilingPercent, used: used.get(worker.ref) ?? 0, ...(reading === undefined ? {} : { reading }), ...(rest === undefined ? {} : { rest }) }
       }),
-      ceiling,
+      config.quotaCeilingPercent,
       at,
     )
   /** The Workers a step was given to, by their refs. */
@@ -511,6 +512,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (found.quota !== undefined) readings.keep(ref, found.quota, attempt)
     const at = Date.now()
     const before = known.get(ref)?.reading
+    const ceiling = ceilingOf(ref)
     const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
     const returns = (one: Quota | undefined) => full(one).some((window) => window.resetsAt !== undefined)
     // A reading taken before the last failure does not replace one that names a return. A quota failure settles that below.
@@ -557,7 +559,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const entry = known.get(worker.ref)
       if (!entry) return true
       // The state its knowledge gave when it was learned: a window that has reset since then no longer counts as over now.
-      const { state, until } = rankByHeadroom([{ ref: worker.ref, used: 0, ...entry, ...(last === undefined || last.state === 'resting' ? {} : { rest: last }) }], ceiling, entry.at).states[worker.ref]!
+      const { state, until } = rankByHeadroom([{ ref: worker.ref, ceiling: worker.quotaCeilingPercent, used: 0, ...entry, ...(last === undefined || last.state === 'resting' ? {} : { rest: last }) }], config.quotaCeilingPercent, entry.at).states[worker.ref]!
       if (state === 'signed-out') return asked >= Date.parse(until!)
       if (state === 'over') return asked - entry.at >= OVER_TTL_MS || (until !== undefined && asked >= Date.parse(until))
       return asked - entry.at >= QUOTA_TTL_MS
@@ -887,7 +889,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           // The count has no gap: the record is in memory before `append` resolves, `publish` puts its try in `publishing`
           // before its first `await`, and a status request is answered from an I/O callback, which cannot run between microtasks.
           await append(id, { type: 'terminal', at: now(), status: move.status, ...(move.reason === undefined ? {} : { reason: move.reason }) })
-          if (publishes) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
+          if (publishes && complete) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
           return true
         }
         if (blocked(work, move, at)) {
@@ -953,7 +955,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             if (why !== undefined) return `${member.ref} (${why})`
             if (said?.unavailable !== undefined) return `${member.ref} (${said.unavailable === 'signed-out' ? 'signed out' : said.unavailable === 'overloaded' ? 'overloaded' : 'out of quota'})`
             const { state, until } = states[member.ref]!
-            if (state === 'over') return `${member.ref} (over the ${ceiling}% ceiling${until === undefined ? '' : ` until ${until}`})`
+            if (state === 'over') return `${member.ref} (over the ${ceilingOf(member.ref)}% ceiling${until === undefined ? '' : ` until ${until}`})`
             if (state === 'signed-out') return `${member.ref} (signed out)`
             if (state === 'resting') return `${member.ref} (resting until ${until})`
             return `${member.ref} (${said?.status === 'lost' || said?.status === 'cancelled' ? 'stopped with the Host' : said ? 'failed' : state})`
@@ -1325,6 +1327,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return { ...view, publication }
   }
   const publish = (id: string): Promise<WorkView> => {
+    // A Worker of a row still to mount could not be asked for its login values. `rowsMounted()` starts what waits.
+    if (!complete) return Promise.reject(new ApiError('refused', 'a Work is published once every row of the Host is mounted'))
     const active = publishing.get(id)
     if (active) return active
     const work = state(id)
@@ -1445,6 +1449,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     },
     rowsMounted() {
       complete = true
+      // The tries a stop interrupted, and the Works that ended before every row was mounted.
+      for (const [, record] of table.entries()) {
+        const work = stateOf(record)
+        if (work.view.status === 'succeeded' && (work.admitted.destination || work.admitted.review) && !work.view.publication?.attempts.length) void publish(work.view.id).catch(error => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
+      }
       kick()
     },
     registerCheck(runner) {
@@ -1533,6 +1542,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           ...(worker.standby === undefined ? {} : { standby: [...worker.standby] }),
           state,
           ...(reading === undefined ? {} : { quota: reading }),
+          ...(reading === undefined && worker.quota === undefined ? {} : { quotaCeilingPercent: ceilingOf(worker.ref) }),
           ...(until === undefined ? {} : { until }),
         }
       })
@@ -1603,9 +1613,5 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   for (const [ref, last] of rests) if (last.state === 'signed-out') rests.set(ref, { ...last, until: last.began })
   ctx.provide('work', service)
-  for (const [, record] of table.entries()) {
-    const work = stateOf(record)
-    if (work.view.status === 'succeeded' && (work.admitted.destination || work.admitted.review) && !work.view.publication?.attempts.length) void publish(work.view.id).catch(error => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
-  }
   kick()
 }
