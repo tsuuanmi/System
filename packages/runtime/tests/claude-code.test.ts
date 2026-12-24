@@ -101,6 +101,15 @@ const TOLD = (kind: 'change' | 'text', minutes: number, started: number) => [
     ? 'leave the change coherent and report what remains.'
     : 'leave the text coherent. An unfinished text says itself what is missing and leaves out any closing line that gives a verdict on the whole, even when the step asks for one: it then counts as complete, with status "done". With "blocked" only the reason is kept.'}`,
 ].join('\n')
+/** What a command line says of tools. The CLI reads values up to the next flag, and splits them at commas. */
+const toolsOf = (argv: string[]) => ['--tools', '--allowedTools', '--disallowedTools'].map((name) => {
+  if (!argv.includes(name)) return undefined
+  const rest = argv.slice(argv.indexOf(name) + 1)
+  const next = rest.findIndex((arg) => arg.startsWith('--'))
+  return rest.slice(0, next < 0 ? undefined : next).flatMap((arg) => arg.split(','))
+})
+/** The tools a Worker of either kind is offered, those allowed without a question, and none forbidden by name: a tool that a later CLI adds is not offered. */
+const TOOLS = [['Bash', 'Read', 'Edit', 'Write', 'Skill', 'Task'], ['Bash'], undefined]
 const worktrees = (repo: string) => git(repo, 'worktree', 'list', '--porcelain').split('worktree ').length - 1
 
 test("a successful Attempt returns one commit by System on the base with the CLI's edits, what it used, and leaves nothing behind", BOUND, async (t) => {
@@ -189,9 +198,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   for (const name of ['-p', '--verbose', '--strict-mcp-config']) assert.ok(argv.includes(name), name)
   // The repository's skills reach the Worker: slash commands are not disabled.
   assert.equal(argv.includes('--disable-slash-commands'), false)
-  // Tools that act outside the machine or outlive the Attempt are not offered.
-  const denied = argv.slice(argv.indexOf('--disallowedTools') + 1)
-  for (const name of ['AskUserQuestion', 'WebFetch', 'WebSearch', 'Monitor', 'CronCreate', 'CronDelete', 'CronList', 'RemoteTrigger', 'PublishPlugin', 'SavePlugin', 'ShareOnboardingGuide', 'PushNotification']) assert.ok(denied.includes(name), name)
+  assert.deepEqual(toolsOf(argv), TOOLS)
   assert.equal(Object.hasOwn(JSON.parse(flag('--json-schema')!), '$schema'), false)
   assert.doesNotMatch(prompt, /Run this Check/)
   assert.match(prompt, /Before you report, run the tests your change can affect and the typecheck/)
@@ -464,7 +471,7 @@ test('a very deep tree with long names costs a good turn nothing and the Host li
     })
     process.stdout.write(JSON.stringify([result.status, result.text]))`
   const run = (root: string, limits: string) => {
-    mkdirSync(root)
+    mkdirSync(root, { mode: 0o700 })
     const { status, stdout, stderr } = spawnSync('sh', ['-c', `${limits} exec "$@"`, 'sh', process.execPath, '--max-old-space-size=64', '--input-type=module', '--eval', turn, root], { encoding: 'utf8' })
     return { ended: [status, stdout, readdirSync(root).length], stderr }
   }
@@ -743,6 +750,15 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(await ask(one!, { mode: 'signedout' }), { unavailable: 'signed-out' })
   assert.deepEqual((await ask(one!, { mode: 'quota', rate })).unavailable, 'quota')
   assert.deepEqual(await ask(one!, {}), {}, 'a CLI that prints no reading gives none')
+  chmodSync(root, 0o775)
+  rmSync(out)
+  const said: string[] = []
+  const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
+  assert.deepEqual(await ask(one!, { rate }), {}, 'a root that others may write gives no reading')
+  write.mock.restore()
+  assert.deepEqual([existsSync(out), readdirSync(root)], [false, []], 'the CLI is not started and nothing is written there')
+  assert.equal(said.length, 1)
+  assert.ok(said[0]!.startsWith(`claude-code: the quota of claude-code/1 was not read: the attempt root ${root} `), said[0])
   delete tokens.TOKEN_ONE
   assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
 })
@@ -1386,6 +1402,8 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   assert.match(observed.prompt, /nothing you write to disk is kept/)
   assert.ok(observed.prompt.includes(`\n${TOLD('text', 30, started())}\n`), 'the Worker is told when the time limit of the row stops it, and what to do with an unfinished text')
   assert.equal(result.prompt, observed.prompt)
+  assert.deepEqual(toolsOf(observed.argv), TOOLS)
+  assert.equal(observed.argv[observed.argv.indexOf('--permission-mode') + 1], 'acceptEdits')
   const schema = JSON.parse(observed.argv[observed.argv.indexOf('--json-schema') + 1]!)
   assert.deepEqual(schema.required, ['status', 'reason', 'text'])
   assert.equal(schema.additionalProperties, false)
