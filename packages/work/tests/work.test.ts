@@ -3299,7 +3299,7 @@ test('a publication that is pending at a start waits until every row is mounted,
   assert.deepEqual(said.filter(line => line.includes('publishing')), [], 'waiting is no failure to report')
 })
 
-test('repositoryPaths maps a path of the machine wherever it stands and leaves a path in the repository and a URL', () => {
+test('repositoryPaths maps a path of the machine wherever it stands and leaves a path in the repository, a tag and a URL', () => {
   const out = '[path outside repository]'
   const machine = [homedir(), tmpdir()]
   for (const root of machine) {
@@ -3310,6 +3310,37 @@ test('repositoryPaths maps a path of the machine wherever it stands and leaves a
   assert.equal(repositoryPaths(`${join(scratch, 'repo')}/a.ts and ${join(scratch, 'w')}/b.ts`, ['Your working directory is ' + join(scratch, 'w') + '.\n'], join(scratch, 'repo')), 'a.ts and b.ts')
   assert.equal(repositoryPaths('https://example.org/a/b', []), 'https://example.org/a/b')
   assert.equal(repositoryPaths(`https://example.org${tmpdir()}/b`, []), `https://example.org${tmpdir()}/b`)
+  // A path that is under neither directory of the machine.
+  for (const [text, shown] of [
+    ['**/srv/data/x**', `**${out}**`], ['**/srv/data/x** and **b**', `**${out}** and **b**`], ['**/srv/data/x is gone**.', `**${out} is gone**.`], ['**/srv/data/**', `**${out}**`],
+    ['*/srv/data/x*', `*${out}*`], ['__/srv/data/x__', `__${out}__`], ['_/srv/my_data/x_', `_${out}_`], ['~~/srv/data/x~~', `~~${out}~~`], ['**_/srv/data/x_**', `**_${out}_**`],
+    // What follows the word of the path decides nothing: a longer closing run, one in two steps, a glob in a code span.
+    ['**/srv/a and *b***', `**${out} and *b***`], ['*/srv/a and **b***', `*${out} and **b***`], ['***/srv/a** b*', `***${out}** b*`],
+    ['**/srv/data (old)/**', `**${out} (old)/**`], ['**/srv/a and /srv/b/**', `**${out} and ${out}`],
+    ['**/srv/a holds the `**/*.ts` files**', `**${out} holds the \`**/*.ts\` files**`], ['**/srv/a: `src/**/x` is read**', `**${out}: \`src/**/x\` is read**`], ['*/srv/a and `*.ts`*', `*${out} and \`*.ts\`*`],
+    ['***/srv/***', `***${out}***`], ['_/srv/*.ts_', `_${out}_`], ['**/srv/a*/b_/x**.', `**${out}**.`],
+    // A glob that neither the word itself nor an opening backtick right before it shows.
+    ['**/tests/a.ts', `**${out}`], ['**/a.ts,**/b.ts', `**${out},**${out}`], ['`src/a **/tests/b.ts`', `\`src/a **${out}\``], ['`_/a`', `\`_${out}\``], ['`***/a`', `\`***${out}\``],
+    ['`*-*-* */2:00`', `\`*-*-* *${out}\``], ['``a ` **/b.ts``', `\`\`a \` **${out}\`\``], ['```\n**/a.ts\n```', `\`\`\`\n**${out}\n\`\`\``],
+    // The text around the word decides nothing: a stray or closing backtick, or a block of code on either side.
+    ...['a `\n\n', 'a `\r\n\r\n', '- a `\n  - ', '1. a `\n2. ', '# a `\n# ', '| a ` |\n|', '| a ` | ', '> a `\n> ', '> a `\n\n', 'a `\n---\n', '```\nx\n```\na `\n', 'a \\` ', 'a \\`', 'a `` ', '`a` ', '`a`', '(`a`',
+      ...['# x', 'x\n\ny', '- x'].map((inside) => `\`\`\`\n${inside}\n\`\`\`\n`)].flatMap((before) => ['**', '*', '_', '~~'].map((mark) => [`${before}${mark}/srv/a${mark} \`b\`\n\`\`\`\nx\n\`\`\``, `${before}${mark}${out}${mark} \`b\`\n\`\`\`\nx\n\`\`\``])),
+    ['|/srv/data/x|/srv/y|', `|${out}|${out}|`], ['|**/srv/data/x**|', `|**${out}**|`], ['<td>/srv/data/x</td>', `<td>${out}</td>`], ['<a href="/srv/data/x">/srv/y</a>', `<a href="${out}">${out}</a>`],
+    ['a,/srv/data/x', `a,${out}`], ['https://example.org|/srv/data/x', `https://example.org|${out}`], ['ran;/srv/data/x', `ran;${out}`],
+    ['{/srv/data/x}', `{${out}}`], ['{/srv/data/x,/srv/y}', `{${out},${out}}`],
+    ...[...' "\'`(=:[{,;|&“‘«„–—'].map((mark) => [`a${mark}/srv/data/x`, `a${mark}${out}`]), ['a&&/srv/data/x', `a&&${out}`],
+    ['`**/tests/a=/srv/data/x`', `\`**/tests/a=${out}\``], ['https://example.org/a,/b?q=/srv/data/x', `https://example.org/a,/b?q=${out}`],
+  ]) assert.equal(repositoryPaths(text!, []), shown, text)
+  for (const text of [
+    '<details>a</details>', '<b>a</b>/c', 'a <br/> b', 'https://example.org/a,/b;/c', 'https://example.org/*/b', 'https://example.org/a{/b}', '//example.org/a,/b',
+    'src/a.ts', './src/a.ts', '../a.ts', '~/a and **~/b**', 'packages/*/src', 'packages/<name>/src', 'packages/{work,host}/src', 'packages/work{,/tests}/a', 'app/[id]/page.ts', '@/a',
+    '"**/dist/**"', '*/src/*.ts', '**/*.ts', '**/dir/**', '**/tests/**/a.ts', 'src/**/x/**', '*/src/**', '{/* a */}', '~/notes~ b', 'a 2>/dev/null </dev/null',
+    '`**/tests/a.ts` and `src/**`', '`**/src/dir/**`', 'a `*/a.ts` (`*/a.ts`), [``**/a.ts``]',
+  ]) assert.equal(repositoryPaths(text, []), text)
+  // Neither many openers nor one long line may hold the Host's one thread: work that is not linear in these takes minutes.
+  const began = performance.now()
+  for (const part of ['**/a ', '*/a ', '_/a', '|/a', '{,/a', '<a>/b', '//', '*', '**/a\n', ',/a', '*/', '/*', '(**/a', '[**/a', '=**/a', '*/a(', '`**/a', '`(**/a', '\n']) repositoryPaths(part.repeat(300_000), [])
+  assert.ok(performance.now() - began < 30_000, 'the time grows with the text and no faster')
 })
 
 test('inertMentions puts a mention in running text in a code span and leaves code spans and fenced blocks as written', () => {
