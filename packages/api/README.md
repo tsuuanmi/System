@@ -197,7 +197,9 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   says why.
 - **Texts** are cut, in bytes of UTF-8, of which a Vietnamese letter takes up to
   three: a title at 120, a reason at 200, and at 120 in `latest`, whose group in
-  `failures` has the longer one; `because` at 220, `id` and `when` of an item at 40. An email in one is shown as `[email]`, and a busy
+  `failures` has the longer one; `because` at 220, `id` and `when` of an item at 40 (`todo.list`
+  gives the `id` whole). Where `because` is cut and ends with what the item waits for, that
+  part keeps at least half of the room and the parts before it are cut. An email in one is shown as `[email]`, and a busy
   Account by its name, not its login.
 - <a id="the-size"></a>**The size.** These bounds keep the answer, as the command
   line prints it, under 68 KB with every list full of long Vietnamese texts and
@@ -214,9 +216,13 @@ call `status` may call it.
 
 - An item has `id`, `title`, `when`, `state`, `because` and `released` as in
   [`todo` of `status`](#the-work-list), from the same rules, so for the same answers of
-  the git host both say the same.
+  the git host both say the same; the `id` alone is whole here, to be given back. The
+  git host is asked for every repository of the pull requests of the page, at most five
+  at once, so `todo.list` also answers for one that `status` has no room for.
 - `byHand` is `waiting`, `doing` or `done` when the state rests on the words of that
-  field of the list, and absent when it follows from Works and pull requests.
+  field of the list, and absent when it follows from Works and pull requests: also for
+  `done` where all pull requests are merged anyway, and for `doing` beside something that
+  alone makes the item `in progress`.
 - `works` are the Works that [belong to the item](../../docs/operations/coordinator-notes.md#the-list-of-the-work),
   newest first: `id`, `workflow`, `status`, and `repairs` (the first Work of the change)
   or `reviews` (the Work that is read). A Work whose result is still being published is

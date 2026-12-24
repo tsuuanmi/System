@@ -104,7 +104,7 @@ same change.
 | --- | --- |
 | done | None of its Works runs and none of its pull requests is open, and `done` is set. Or, without `more`, none of its Works runs, it has pull requests, all are merged, and its last Work did not fail or stay unpublished after the last merge. |
 | waiting | `waiting` is set and none of its Works runs. An open pull request does not end it, since it may wait for the operator. |
-| in progress | One of its Works runs, also when `waiting` is set: `because` then ends with what the list says it waits for, cut off like any end of a long text. Or one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
+| in progress | One of its Works runs, also when `waiting` is set: `because` then ends with what the list says it waits for, and the parts before it are cut to [keep room for it](../../packages/api/README.md#the-status). Or one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
 | to do | Everything else. |
 
 `status` names the last Work when it failed or its result was not published, except

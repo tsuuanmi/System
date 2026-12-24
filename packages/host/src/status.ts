@@ -30,6 +30,8 @@ export interface Sources {
 const MOST = { names: 10, running: 30, failures: 10, works: 3, latest: 10, accounts: 15, schedules: 10, repositories: 5, pullRequests: 15, notes: 8, lists: 8, unlistedPullRequests: 15 }
 /** The most pull requests of all repositories together, which share them equally. */
 const PULL_REQUESTS = 15
+/** The most repositories asked at once. */
+const AT_ONCE = 5
 /** The most items of all lists that are not done, the most done ones of each list, and how long a done item is shown. */
 const ITEMS = 60
 const DONE_ITEMS = 5
@@ -187,19 +189,27 @@ async function destinationsOf(projects: Facts['projects']): Promise<Map<string, 
 type Unknown = { unknown: string }
 const orUnknown = <T>(asked: Promise<T>): Promise<T | Unknown> => asked.catch((error) => ({ unknown: line(message(error)) }))
 
-/** The open pull requests of each destination, unless `listed` is false, and the state of each one an item needs: `wanted` has their numbers. */
+/**
+ * The state of each pull request an item needs: `wanted` has their numbers. With `listed`, also the open pull requests of
+ * each destination, for the first `MOST.repositories` destinations alone. Without it, every repository of `wanted` is asked.
+ */
 async function gitHostOf(destinations: Awaited<ReturnType<typeof destinationsOf>>, wanted: Map<string, Set<number>>, listed = true) {
   const repositories = new Map([...destinations.values()].map(({ repository, unknown }) => [repository, unknown]))
-  const { items, omitted } = cut([...repositories], MOST.repositories)
+  // A repository has no space in its name: a text in place of one has, and only a destination gives the reason for it.
+  const needed = () => [...wanted.keys()].filter((one) => repositories.has(one) || !one.includes(' ')).map((one) => [one, repositories.get(one)] as const)
+  const { items, omitted } = listed ? cut([...repositories], MOST.repositories) : { items: needed(), omitted: 0 }
   const most = Math.min(MOST.pullRequests, Math.floor(PULL_REQUESTS / items.length))
-  const read = new Map(await Promise.all(items.map(async ([repository, unknown]) => {
+  const ask = async ([repository, unknown]: readonly [string, string | undefined]) => {
     const numbers = [...(wanted.get(repository) ?? [])]
     const [open, states] = unknown !== undefined ? [{ unknown }, { unknown }] : await Promise.all([
       listed ? orUnknown(openPullRequests(repository)) : { read: [], more: false },
       numbers.length === 0 ? new Map<number, PullRequestState>() : orUnknown(pullRequestStates(repository, numbers)),
     ])
     return [repository, { open, states }] as const
-  })))
+  }
+  const answers: Awaited<ReturnType<typeof ask>>[] = []
+  for (let n = 0; n < items.length; n += AT_ONCE) answers.push(...await Promise.all(items.slice(n, n + AT_ONCE).map(ask)))
+  const read = new Map(answers)
   const pullRequests: Status['pullRequests'] = {
     omitted,
     items: [...read].map(([repository, { open }]) => ('unknown' in open ? { repository, unknown: open.unknown } : {
@@ -240,9 +250,16 @@ const releasedOf = ({ merged }: Stated, contains: Awaited<ReturnType<typeof cont
 }
 /** Done so long ago that it is only counted. */
 const isEarlier = ({ doneAt }: Stated, now: number) => doneAt !== undefined && now - Date.parse(doneAt) > DONE_MS
+/** `because` within its bytes: what the item waits for has at least half of them, and the parts before it are cut. */
+function becauseOf({ because, waits }: Stated): string {
+  if (waits === undefined || waits === because || Buffer.byteLength(line(because, Infinity)) <= BECAUSE) return line(because, BECAUSE)
+  const before = because.slice(0, -`; ${waits}`.length)
+  const last = line(waits, Math.max(BECAUSE / 2, BECAUSE - Buffer.byteLength(line(before, Infinity)) - 2))
+  return `${line(before, BECAUSE - Buffer.byteLength(last) - 2)}; ${last}`
+}
 /** What an item and its state say, as every answer gives them. */
 const rowOf = (item: Item, stated: Stated, contains: Awaited<ReturnType<typeof containsOf>>) =>
-  ({ id: line(item.id, SLUG), title: line(item.title, TITLE), when: line(item.when, SLUG), state: stated.state, because: line(stated.because, BECAUSE), ...releasedOf(stated, contains) })
+  ({ id: line(item.id, SLUG), title: line(item.title, TITLE), when: line(item.when, SLUG), state: stated.state, because: becauseOf(stated), ...releasedOf(stated, contains) })
 const containedBy = async (root: string, linked: readonly Linked[]) => (linked.some(({ pulls }) => pulls.length > 0) ? containsOf(root) : () => 'unknown' as const)
 
 const oldestFirst = ({ works }: Facts) => works.toSorted((a, b) => Date.parse(a.view.admittedAt) - Date.parse(b.view.admittedAt))
@@ -346,8 +363,7 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
 
 /**
  * One page of the work list of a Project, in the order of the file, with what is behind each state. The git host is
- * asked only for the pull requests of the page. Every destination is read as `status` reads them, so that both give a
- * pull request the same answer.
+ * asked only for the pull requests of the page, in every repository they are in.
  */
 export async function todoList({ home, root, work }: Pick<Sources, 'home' | 'root' | 'work'>, { project, after, limit, earlier }: Params<'todo.list'>): Promise<Result<'todo.list'>> {
   const now = Date.now()
@@ -359,7 +375,7 @@ export async function todoList({ home, root, work }: Pick<Sources, 'home' | 'roo
   if (after !== undefined && from === 0) throw new ApiError('not_found', `after: the TODO.yml of the Project ${project} has no item ${after}; list it again from the start`)
   const page = read.items.slice(from, from + limit)
 
-  const destinations = await destinationsOf(facts.projects)
+  const destinations = await destinationsOf(facts.projects.filter(({ name }) => name === project))
   const repository = repositoryOf(destinations, project)
   const destination = destinations.get(project)
   /** False where `repository` is a text in place of one. */
@@ -375,6 +391,8 @@ export async function todoList({ home, root, work }: Pick<Sources, 'home' | 'roo
     project,
     items: shown.map(({ item, linked: { works, pulls }, stated }) => ({
       ...rowOf(item, stated, contains),
+      // Whole, unlike in `status`: a client gives it back.
+      id: item.id,
       ...(stated.byHand === undefined ? {} : { byHand: stated.byHand }),
       works: works.toReversed().map((one) => {
         const { id, workflow, status, repairs, reviews } = one.view
