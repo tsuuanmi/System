@@ -1633,11 +1633,10 @@ test('the dialog of a pull request shows where it is, asks on while it goes, and
 test('each end of a merge has its own sentence, none says merged or failed when that is not known, and System is read again', async () => {
   const merge = { head: HEAD, url: PULL }
   const ends: [object, RegExp][] = [
-    [{ ok: true, merged: true, commented: true }, /^Merged into dev\.$/],
+    [{ ok: true, merged: true }, /^Merged into dev\.$/],
     [{ ok: true, merged: true, reason: 'it was merged already' }, /^Merged into dev\. it was merged already$/],
-    [{ ok: true, merged: true, commented: false, reason: 'no comment' }, /^Merged into dev, but the record of your approval failed\. no comment$/],
     // A signal or the time limit after its own merge, and a pull request that was merged before at another head.
-    [{ ok: false, merged: true, reason: 'stopped by SIGTERM during gh pr comment' }, /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: stopped by SIGTERM during gh pr comment$/],
+    [{ ok: false, merged: true, reason: 'stopped by SIGTERM during gh pr view' }, /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: stopped by SIGTERM during gh pr view$/],
     [{ ok: false, merged: true, reason: 'it was merged already, at the head <i>other</i>' }, /^The pull request is merged\. Look at PR #41 on GitHub, where the comment that records your approval may be missing\. The command said: it was merged already, at the head <i>other<\/i>$/],
     [{ ok: false, merged: false, reason: 'the gate answers <i>not-yet</i>', reasons: ['missing: a review'] }, /^Not merged\. the gate answers <i>not-yet<\/i> missing: a review$/],
     [{ ok: false, merged: 'unknown', reason: 'gh pr merge <i>failed</i>' }, /^The outcome is not known\. Look at PR #41 before you do anything else\. The command said: gh pr merge <i>failed<\/i>$/],
@@ -1804,7 +1803,7 @@ test('of a pull request that was merged already into another branch, the page sa
 })
 
 test('an end of a merge names its commit and its time, and an old one makes a new read as the dialog opens', async () => {
-  const end = { head: HEAD, url: PULL, ok: true, merged: true, commented: true, ended: '2026-10-01T03:04:00Z' }
+  const end = { head: HEAD, url: PULL, ok: true, merged: true, ended: '2026-10-01T03:04:00Z' }
   const recent = await approving([is({ merge: end })])
   const html = text(await recent.open())
   assert.match(html, new RegExp(`The merge of commit ${HEAD.slice(0, 12)} ended at [^.]*\\d\\d:04`))

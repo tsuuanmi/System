@@ -42,7 +42,6 @@ export interface Reply {
   unshown?: true
   /** For `merge`: whether the pull request was merged, `unknown` when GitHub could not be asked. */
   merged?: boolean | 'unknown'
-  commented?: boolean
   reason?: string
 }
 
@@ -236,20 +235,27 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
   }
   /** Whether `gh pr ready` was sent, also when it failed. */
   let readied = false
+  /** Whether `gh pr comment` was sent, also when it failed, and whether the comment is seen to be written. */
+  let commentSent = false
+  let recorded = false
+  /** What to add where the head is another than the one the written comment names. */
+  const earlier = (now: string): string => (recorded && now !== head ? `; the approval was written for the earlier head ${head}` : '')
   /** The answer for a pull request that is merged already, when nothing more is to be sent. */
   const already = (pull: Pull): Reply | undefined => {
     if (pull.state !== 'MERGED') return undefined
     progress.merged = true
-    const sent = readied ? 'only `gh pr ready` was sent' : 'nothing was sent'
+    const steps = [...(readied ? ['`gh pr ready`'] : []), ...(commentSent ? ['the comment'] : [])]
+    const sent = steps.length ? `only ${steps.join(' and ')} ${steps.length > 1 ? 'were' : 'was'} sent` : 'nothing was sent'
     const elsewhere = pull.baseRefName === BASE ? '' : `, into ${pull.baseRefName}, not ${BASE}`
-    if (pull.headRefOid !== head) return no(`it was merged already${elsewhere}, at the head ${pull.headRefOid}, not ${head}; ${sent}`, { merged: true })
+    if (pull.headRefOid !== head) return no(`it was merged already${elsewhere}, at the head ${pull.headRefOid}, not ${head}; ${sent}${earlier(pull.headRefOid)}`, { merged: true })
     if (elsewhere) return no(`it was merged already${elsewhere}; ${sent}`, { merged: true })
-    return { ok: true, number, head, url: pull.url, merged: true, reason: `it was merged already; ${sent}. Look on the pull request for the comment that records the approval` }
+    const look = recorded ? '' : '. Look on the pull request for the comment that records the approval'
+    return { ok: true, number, head, url: pull.url, merged: true, reason: `it was merged already; ${sent}${look}` }
   }
   const wrong = (pull: Pull): string | undefined => {
     if (pull.state !== 'OPEN') return 'the pull request is closed'
     if (pull.baseRefName !== BASE) return `the pull request goes into ${pull.baseRefName}, not ${BASE}`
-    if (pull.headRefOid !== head) return `the head is ${pull.headRefOid}, not ${head}`
+    if (pull.headRefOid !== head) return `the head is ${pull.headRefOid}, not ${head}${earlier(pull.headRefOid)}`
     return undefined
   }
 
@@ -264,8 +270,36 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
     return already(pull) ?? no(reason)
   }
 
-  /** Everything before the merge call: an answer when it is not to be made, else the first read of the pull request. */
-  const prepare = async (): Promise<{ reply: Reply } | { first: Pull }> => {
+  /** Write the comment that records the approval: nothing when it is seen to be written, else why no merge may be sent. */
+  const record = async (): Promise<string | undefined> => {
+    const at = new Date()
+    const body = `**Dashboard (approve command)**\n\nThe operator approved on the dashboard, at ${at.toISOString().slice(0, 19).replace('T', ' ')} UTC, the merge of head \`${head}\`. The approval holds for that head alone. This comment does not say that the pull request was merged.\n`
+    commentSent = true
+    try {
+      await gh('gh pr comment', ['pr', 'comment', ...of, '--body-file', '-'], body)
+    } catch (error) {
+      const failure = (error as Error).message
+      const unwritten = `the comment that records the approval could not be written, so no merge was sent: ${failure}`
+      if (error instanceof NotStarted) {
+        commentSent = false
+        return unwritten
+      }
+      // The reply may be lost after the comment was written. An hour back, for a clock that differs from GitHub's. One
+      // page: the first 100 comments changed since then.
+      const since = new Date(at.getTime() - 3_600_000).toISOString()
+      try {
+        const found = JSON.parse(await gh('the read of the comments', ['api', '--method', 'GET', `repos/${repository}/issues/${number}/comments?per_page=100&since=${since}`])) as { body: string }[]
+        if (!found.some(one => one.body.replace(/\r\n/g, '\n').trim() === body.trim())) return unwritten
+      } catch (unread) {
+        return `whether the comment that records the approval was written is not known, so no merge was sent: ${failure}; ${(unread as Error).message}`
+      }
+    }
+    recorded = true
+    return undefined
+  }
+
+  /** Everything before the merge call: an answer when it is not to be made, else the last read of the pull request. */
+  const prepare = async (): Promise<{ reply: Reply } | { last: Pull }> => {
     const first = await look()
     const early = already(first)
     if (early) return { reply: early }
@@ -311,13 +345,22 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
       }
     }
 
+    /** Read the pull request: an answer when it is merged or may not be merged, else what was read. */
+    const still = async (): Promise<{ reply: Reply } | { last: Pull }> => {
+      const pull = await look()
+      const done = already(pull)
+      if (done) return { reply: done }
+      const changed = wrong(pull)
+      return changed ? { reply: no(changed) } : { last: pull }
+    }
+    // What stops a merge is looked for before the comment, so that a refused merge leaves none where that can be seen.
+    const before = await still()
+    if ('reply' in before) return before
+    // Before the merge call, so that no merge of this command is without its record.
+    const unrecorded = await record()
+    if (unrecorded) return { reply: await stopped(unrecorded) }
     // The last look, right before the merge: the base has no condition in the call.
-    const last = await look()
-    const since = already(last)
-    if (since) return { reply: since }
-    const changed = wrong(last)
-    if (changed) return { reply: no(changed) }
-    return { first }
+    return still()
   }
 
   progress.step = 'waiting for the lock of the merges'
@@ -349,7 +392,7 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
       return await stopped((error as Error).message)
     }
     if ('reply' in ready) return ready.reply
-    const { first } = ready
+    const { last } = ready
 
     let failure: string | undefined
     try {
@@ -371,35 +414,20 @@ async function perform(setup: Setup, request: Request, progress: Progress): Prom
         }
         const unread = (error as Error).message
         const what = failure ? `${failure}; and whether it was merged cannot be read` : 'the merge was sent and could not be read back'
-        return no(`${what}, so no comment records the approval: ${unread}; look at ${first.url}`, { merged: 'unknown' })
+        return no(`${what}: ${unread}; the approval is written on the pull request; look at ${last.url}`, { merged: 'unknown' })
       }
     }
     if (after.state !== 'MERGED' || after.headRefOid !== head) {
       // What GitHub did not clearly refuse can still go through.
       const merged = after.state === 'MERGED' || (after.state === 'OPEN' && !(failure && REFUSED.test(failure)) ? 'unknown' : false)
       const pending = merged === 'unknown' ? '; it is still open, and may still be merged' : ''
-      const moved = after.headRefOid === head ? '' : `; the head is now ${after.headRefOid}`
+      const moved = after.headRefOid === head ? '' : `; the head is now ${after.headRefOid}${earlier(after.headRefOid)}`
       return no(`${failure ?? 'gh pr merge ended without a failure'}; GitHub, read after it, does not say that this head was merged${moved}${pending}`, { merged })
     }
     progress.merged = true
     const elsewhere = after.baseRefName !== BASE ? `it was merged into ${after.baseRefName}, not ${BASE}` : undefined
 
-    const at = new Date()
-    const body = `**Dashboard (approve command)**\n\nApproved on the dashboard at ${at.toISOString().slice(0, 19).replace('T', ' ')} UTC for head \`${head}\`.\n`
-    try {
-      await gh('gh pr comment', ['pr', 'comment', ...of, '--body-file', '-'], body)
-    } catch (error) {
-      // An hour back, for a clock that differs from GitHub's. One page: the first 100 comments changed since then.
-      const since = new Date(at.getTime() - 3_600_000).toISOString()
-      const posted = await gh('the read of the comments', ['api', '--method', 'GET', `repos/${repository}/issues/${number}/comments?per_page=100&since=${since}`])
-        .then(text => (JSON.parse(text) as { body: string }[]).some(one => one.body.replace(/\r\n/g, '\n').trim() === body.trim()))
-        .catch(() => false)
-      if (!posted) {
-        const failed = `merged, but the comment that records the approval failed: ${(error as Error).message}`
-        return { ok: !elsewhere, number, head, url: first.url, merged: true, commented: false, reason: elsewhere ? `${elsewhere}; ${failed}` : failed }
-      }
-    }
-    return { ok: !elsewhere, number, head, url: first.url, merged: true, commented: true, ...(elsewhere ? { reason: elsewhere } : {}) }
+    return { ok: !elsewhere, number, head, url: last.url, merged: true, ...(elsewhere ? { reason: elsewhere } : {}) }
   } finally {
     held.close()
   }

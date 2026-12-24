@@ -65,7 +65,8 @@ if (step === 'merge') {
 }
 if (step === 'comment') {
   const body = readFileSync(0, 'utf8')
-  updateState(file, now => { now.comments.push(body) })
+  // What someone else did right after the comment arrived.
+  updateState(file, now => { now.comments.push(body); Object.assign(now.pull, now.onComment) })
 }
 // The change was made, and the reply is lost.
 if (state.lost === step) fail('the answer was lost')

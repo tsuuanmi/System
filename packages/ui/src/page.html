@@ -325,7 +325,7 @@ if(m.merged==='unknown')return `<p class="bad">The outcome is not known. Look at
 // What the gate gives that was not shown stands above, with the button, as long as the read is kept.
 if(!m.merged)return `<p class="bad">Not merged.${said}</p>${m.unshown&&above?'':listed(m.reasons)}`;
 if(!m.ok)return `<p class="bad">The pull request is merged. Look at ${toPull(m.url,n)} on GitHub, where the comment that records your approval may be missing.${m.reason?' The command said: '+e(m.reason):''}</p>`;
-return `<p class="${m.commented===false?'bad':'wrap'}">${m.commented===false?'Merged into dev, but the record of your approval failed.':'Merged into dev.'}${said}</p>`};
+return `<p class="wrap">Merged into dev.${said}</p>`};
 const sheet=(n,s,note,lost,unsure,off)=>{const r=s.read,m=s.merge,again=unsure?'':'<p class="gap"><button data-reread="1">Read again</button></p>';let h=note?`<p class="bad" role="alert">${note}</p>`:'';
 if(off)return `<p class="bad">The dashboard cannot approve now.</p>${lost?`<p class="bad">The outcome of the merge is not known. Look at ${toPull(lost,n)}.</p>`:''}`;
 if(lost)return `${h}<p class="bad">The dashboard no longer knows of this merge. The outcome is not known. Look at ${toPull(lost,n)}.</p>${again}`;

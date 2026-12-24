@@ -74,8 +74,9 @@ Host and the page are both killed, a command can be left, which then runs to its
 open dialog says that the dashboard could not be asked while no page answers, and keeps asking; once a page answers
 again it says that the outcome of the merge is not known, or, from a page without `approve`, that it
 cannot approve now, and that the outcome is not known. Look at the pull request on GitHub before you
-do anything else: it can be merged, also without the comment that records the approval, still merge
-after a moment, or be open, then perhaps no longer a draft. "Review" reads it again.
+do anything else: it can be merged, still merge after a moment, or be open, then perhaps no longer
+a draft, and [with the comment that records the approval](#merge-what-the-operator-approved).
+"Review" reads it again.
 
 ### The address of the row
 
@@ -551,12 +552,12 @@ started, also for want of file descriptors, is told as one that did not start. O
 that ends `ssh` here, not what already runs on the Host's machine.
 
 The dialog then names the commit and the time its merge ended, and says what the command
-answered: merged; merged but the record failed; not
+answered: merged; not
 merged and why; or, when no answer came or it does not know, that the outcome is not known,
 with a link to look. When the pull request is merged and the command did not carry out the
-request, as when it was stopped after its merge or the merge was of another head, the dialog
+request, as when the merge was of another head or into another branch, the dialog
 says that it is merged, gives the reason and says to look at it on GitHub, where the comment
-that records the approval may be missing. Only a refusal of the server says that a press
+that records the approval may be missing, as for a merge by someone else. Only a refusal of the server says that a press
 started nothing: after any other failure of one, the dialog says that this is not known and
 asks for the state, with no button until it has it. A refusal in plain text, with status
 403, 404 or 405, as of a server that was started again without the button, ends the asking:
@@ -1034,7 +1035,7 @@ such a key to the dashboard alone. It does not know who asks.
 | Request | Answer, beside `ok` |
 | --- | --- |
 | `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, and the gate's `answer` and `reasons` |
-| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"]}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), after a merge of this run `commented`, and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons`, and `unshown: true` when it stopped for what was not shown |
+| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"]}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons`, and `unshown: true` when it stopped for what was not shown |
 
 `ok` is `false`, with a `reason`, when the request was not carried out; the exit status is
 then 1, and otherwise 0. An answer to something that failed or was stopped holds `ok`,
@@ -1061,20 +1062,31 @@ It merges when all of this holds, and otherwise merges nothing:
   pull request, its newest run. So while `dev` is red or its run still goes,
   nothing is merged here, also not the repair: a Coordinator
   [merges that](../../.agents/skills/orchestration/SKILL.md#6-merge);
-- right before the merge, after a draft was marked ready, the pull request is still open,
-  goes into `dev` and has that head.
+- after a draft was marked ready, and again right before the merge, after the comment, the
+  pull request is still open, goes into `dev` and has that head;
+- the comment that records the approval is seen to be written.
 
-It then marks a draft ready, squash-merges with the head as a condition of the call
-(`gh pr merge --squash --match-head-commit`), so a head that moved meanwhile is not merged,
-and writes the comment that
-[records the answer](../../docs/operations/work-and-clients.md#record-an-operators-answer).
-A merge that fails, or that the last read refuses, leaves the pull request ready, not a draft
-again.
+It then, in this order, marks a draft ready, reads the pull request, writes the comment that
+[records the answer](../../docs/operations/work-and-clients.md#record-an-operators-answer),
+reads the pull request again and squash-merges with the head as a condition of the call
+(`gh pr merge --squash --match-head-commit`), so a head that moved meanwhile is not merged.
+So no merge of this command is without its record. A merge that fails or is refused leaves the
+pull request ready, not a draft again.
+
+**A comment without a merge** says that the operator approved the merge of the head it names,
+and when. It does not say that the pull request was merged, and it holds for that head alone:
+whether it was merged is what GitHub shows. It is left when a step after it refused or failed,
+or the command was ended there. When the head has moved since, the reason says that the
+approval was written for the earlier head. A second press on the same head writes a second
+comment.
 
 ### After something goes wrong
 
 - When a step before the merge fails, such as the gate, a read or `ready`, it reads the pull
   request once more and tells what is there: `merged` is `unknown` when it cannot be read.
+- When the comment fails or gets no reply, it reads the comments of the pull request. Where the
+  comment is there, it goes on. Where it is not, or the comments cannot be read, no merge is
+  sent, and the reason says which of the two it is and why.
 - After the merge call, and when `ready` or the comment fails or gets no reply, it reads
   GitHub and tells what is there. It sends none of them twice. With the pull request still
   open after the merge call, `merged` is `false` only when what `gh` says shows clearly that
@@ -1084,19 +1096,17 @@ again.
   `unknown` too when GitHub cannot be read after the merge call.
 - The read after the merge call is tried three times, a second apart, each within the time
   limit of a call of `gh`. When none answers, neither the state nor the base was seen: `ok`
-  is `false` and `merged` is `unknown`, also when `gh` confirmed the merge. No comment is
-  written then, so look at the address the reason names, and record the approval there if it
-  was merged.
+  is `false` and `merged` is `unknown`, also when `gh` confirmed the merge. Look at the
+  address the reason names, where the approval is already written.
 - A program that does not start, such as for want of file descriptors, is told as not
   started, and what it was to do was not done. A merge call that did not start is handled
   as a step before the merge that failed.
 - A pull request that is merged already is told as merged, also when its comment is missing.
   So is one that someone else merged while the gate ran, whether the gate then answered,
   failed or hit its time limit. Nothing more is sent, and the reason says when
-  `ready` was sent before. A merge that the read after the merge call shows in another base
+  `ready` or the comment was sent before. A merge that the read after the merge call shows in another base
   than `dev`, or one made already into another base, is told with `ok` false, `merged` true
   and the name of that branch.
-- A merge whose comment failed is told as merged, with that said and `commented` false.
 - Two merges of one repository by this command on one machine never run at once: the
   second waits for the first and then reads the state it left, and gives up after 15 minutes
   of waiting. It then sends nothing and reads the pull request once: `merged` is `true` when

@@ -458,7 +458,7 @@ function says(home: string, merge: object = {}) {
   const url = 'https://github.com/example/shop/pull/41'
   writeFileSync(checkout, JSON.stringify({
     read: { out: `${JSON.stringify({ ok: true, number: 41, title: 'A receipt', head: HEAD, url, answer: 'merge', reasons: [] })}\n` },
-    merge: { out: `${JSON.stringify({ ok: true, number: 41, head: HEAD, url, merged: true, commented: true })}\n`, ...merge },
+    merge: { out: `${JSON.stringify({ ok: true, number: 41, head: HEAD, url, merged: true })}\n`, ...merge },
   }))
   const lines = (suffix: string) => (existsSync(`${checkout}${suffix}`) ? readFileSync(`${checkout}${suffix}`, 'utf8').split('\n').filter(Boolean) : [])
   return { checkout, approve: { repository: 'example/shop', checkout }, asked: () => lines('.log').map((line) => JSON.parse(line) as object), envs: () => lines('.env').map((line) => JSON.parse(line) as Record<string, string>), pids: () => lines('.pids').map(Number) }

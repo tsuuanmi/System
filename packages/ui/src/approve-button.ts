@@ -37,7 +37,6 @@ export interface Merge {
   /** Absent while it runs. */
   merged?: boolean | 'unknown'
   ok?: boolean
-  commented?: boolean
   reason?: string
   answer?: string
   reasons?: string[]
@@ -197,10 +196,10 @@ function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | '
   const found = answerOf(ran)
   // A command that never started has merged nothing.
   if (typeof found === 'string') return { ok: false, merged: ran.unstarted === undefined ? 'unknown' : false, reason: found }
-  const { ok, merged, commented, reason, answer, reasons, unshown } = found
+  const { ok, merged, reason, answer, reasons, unshown } = found
   if ((found.number !== undefined && found.number !== number) || (found.head !== undefined && found.head !== head)) return { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' }
   if (merged !== true && merged !== false && merged !== 'unknown') return { ok: false, merged: 'unknown', reason: text(reason) ? reason : 'the command\'s answer does not say what happened' }
-  return { ok: ok as boolean, merged, ...(commented === false ? { commented } : {}), ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask') && texts(reasons) ? { unshown } : {}) }
+  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask') && texts(reasons) ? { unshown } : {}) }
 }
 
 export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, mergeMs = MERGE_MS, watch = (() => {}) as Watch } = {}) {

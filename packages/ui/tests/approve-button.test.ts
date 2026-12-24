@@ -29,7 +29,7 @@ const URL_41 = 'https://github.com/example/shop/pull/41'
 const shownAs = (answer: string) => createHash('sha256').update(JSON.stringify([answer, ['met: all']])).digest('hex')
 const line = (value: object) => `${JSON.stringify(value)}\n`
 const readAnswer = (answer: string, number = 41) => ({ out: line({ ok: true, number, title: 'A receipt', head: HEAD, url: `https://github.com/example/shop/pull/${number}`, answer, reasons: ['met: all'] }) })
-const MERGED = { out: line({ ok: true, number: 41, head: HEAD, url: URL_41, merged: true, commented: true }) }
+const MERGED = { out: line({ ok: true, number: 41, head: HEAD, url: URL_41, merged: true }) }
 
 /** A temporary directory with the stand-in command: `says` sets what it answers, `asked` gives what it was sent. */
 function standIn(t: TestContext) {
@@ -437,7 +437,7 @@ test('each answer of the command, and each way to have none, is kept as what is 
 
   const told = { ok: false, number: 41, head: HEAD, merged: false, reason: 'the gate answers not-yet', answer: 'not-yet', reasons: ['missing: x'] }
   assert.deepEqual(await merge({ out: line(told), status: 1 }), { ok: false, merged: false, reason: told.reason, answer: 'not-yet', reasons: told.reasons })
-  assert.deepEqual(await merge({ out: line({ ok: true, merged: true, commented: false, reason: 'no comment' }) }), { ok: true, merged: true, commented: false, reason: 'no comment' })
+  assert.deepEqual(await merge({ out: line({ ok: true, merged: true, reason: 'it was merged already' }) }), { ok: true, merged: true, reason: 'it was merged already' })
   assert.deepEqual(await merge({ out: line({ ok: false, merged: 'unknown', reason: 'stopped' }) }), { ok: false, merged: 'unknown', reason: 'stopped' })
   assert.deepEqual(await merge({ out: '{"ok":' }), { ok: false, merged: 'unknown', reason: 'the command\'s answer is not the one JSON line that was expected' })
   assert.deepEqual(await merge({ status: 1 }), { ok: false, merged: 'unknown', reason: 'the command ended without an answer (status 1)' })
