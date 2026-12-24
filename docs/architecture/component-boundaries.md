@@ -102,7 +102,7 @@ gives the rationale. Three separate rows, and one separation no row turns off, d
 | Row | Development phase | Enabled when |
 | --- | --- | --- |
 | `checks` | Enabled with one Check, the workspace's own, blocking the merge; this repository's is `pnpm check` in [`package.json`](../../package.json), with [these members](#full-set-of-checks) | The full set of Checks: when it [counts as on](#full-set-of-checks); branch updates remain serialized |
-| `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | On since the first Verifier, of [Plan step 15](../../PLAN.md); entailment is not judged |
+| `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | On since the first Verifier; entailment is not judged |
 | `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | After `verifiers`, before the full set of Checks; qualify isolation in the target environment before admitting sensitive Work |
 | No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt, each Check and each command of a case | Always on, with no setting: a command sees and signals only the processes of its own. It is no file or network containment | From the start; a Host that cannot make one does not start |
 

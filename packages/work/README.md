@@ -312,13 +312,18 @@ sections, each left out with its heading when it has nothing in it:
 | Check | One line: its name, Verdict, commit and minutes |
 | Details | Folded, each under a line that says what is inside: the other fields of the Task, the Worker's evidence for each criterion, and the record of the Work |
 
+The sections are headings of level 2. Each field of the Task shown under What changes or Details, and
+`Worker's summary`, is a heading of level 3, a field by its name with a capital first letter (`### Goal`).
 Where more than one Attempt says something, its step and ID stand beside it. The fields
 of the Task follow the Workflow's declared order, with paragraphs and list bullets
 preserved. The Task must be fit to publish. A field is posted as submitted; one that could
 reach past its place when rendered (a fence left open, an HTML tag or comment outside
-code, or a form where the Host cannot tell) is posted in a fenced block. A requirement
-stands on one line of its cell with its pipes escaped, in a code span where a field would
-be fenced. Worker statements are fenced as inert text, with a fence
+code, or a form where the Host cannot tell) is posted in a fenced block. So is one that holds a heading of its own, which would
+look like a section or a field of the body: a line of `#`, also in a list item or a quote, or a text underlined with
+`=` or `-`. A `#` line inside a fence of the field is code and changes nothing; a rule right under a list item or a
+quote counts as an underline, because the Host does not parse Markdown. A requirement
+stands on one line of its cell with its pipes escaped, in a code span where it could reach past its cell;
+a `#` there makes no heading. Worker statements are fenced as inert text, with a fence
 longer than any backtick run in the statement: markup, mentions and issue
 references cannot act on GitHub. GitHub wraps no code block, so their lines are broken at spaces to at
 most 100 characters; a longer word stays whole. Only their paths are mapped from Attempt and
@@ -921,12 +926,14 @@ an unnamed rest after `quota`: an Account that rests after an overloaded answer 
 ### Quota readings
 
 The Host keeps every reading routing learns, from the result of an Attempt and from asking an Account, in the storage
-domain `system_quota`: the Account's ref, `observedAt`, the windows with their resets, and the Attempt that gave it
+domain `system_quota`: the Account's ref, `observedAt`, the windows with their reset times, the free limit resets
+(`resets`) when the reading has them, and the Attempt that gave it
 when one did. It keeps also one that changes nothing of what routing knows. A
 reading is stored once, by ref and `observedAt`, and kept for 90 days from `observedAt`. Older ones are dropped at the
 first reading kept after the Host starts, and after that at the first one kept a day or more after the last drop, so
 one can stay past the 90 days until then. A field of a stored reading that this release does not know is ignored and
-does not stop the domain from opening. No Attempt waits for this, and a reading that cannot be kept, or a domain that cannot be opened, is
+does not stop the domain from opening; a reading without `resets` is read as one that says nothing of them. A
+release that keeps readings and does not know `resets` ignores it in the same way. No Attempt waits for this, and a reading that cannot be kept, or a domain that cannot be opened, is
 said on the Host's stderr and fails nothing. The Work record holds no reading, so a release without the domain opens
 the same home and leaves the domain alone. Routing does not read the kept readings.
 [The report](../../docs/operations/work-and-clients.md#read-the-report) says what they tell of each week.

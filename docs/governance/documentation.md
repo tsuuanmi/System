@@ -14,7 +14,7 @@ related: [governance/documentation-architecture]
 
 # Documentation Profile
 
-System adopts the [portable standard](documentation-architecture.md) with a Level 1
+System adopts the [documentation rules](documentation-architecture.md) with a Level 1
 target. The active areas and ADR/RES ID prefixes are listed above. Source roots
 stay empty during the Development phase: a package keeps one README at its root,
 which the checker does not require in each of its directories. `covers` binds
@@ -26,12 +26,28 @@ changes to the checker to this profile.
 | Instructions for a task | In a how-to: prerequisites, steps, expected result and recovery. |
 | A lasting architectural choice | In an ADR: context, alternatives, decision and consequences. |
 | An investigation | In research: question, sources or method, findings and limits. |
-| An option awaiting a decision | In a proposal: problem, options, trade-offs and acceptance criteria. |
+| An option awaiting a decision | In a decision record with the status `proposed`: problem, options, trade-offs and acceptance criteria. |
 
 Register a new area and its ID prefix with its first real document. Use typed links
 to refer to the owning document rather than copying its content. When retiring a
-document, move surviving facts to their canonical home and record the old full text
-in the [retirement ledger](retired.md).
+document, move surviving facts to their canonical home. One that had an ID gets a row
+with its old full text in the [retirement ledger](retired.md).
+
+## Check a change
+
+Run from the repository root with Python 3.8 or later and Git. Set `BASE_REF` to
+the pull request's base (for example, `BASE_REF=origin/dev`).
+
+```sh
+python3 scripts/docs.py check
+python3 scripts/docs.py sync --check
+python3 scripts/docs.py trace docs/requirements/purpose.md   # a document you changed
+python3 scripts/docs.py impact "$BASE_REF"
+```
+
+`pnpm check` runs the first and the second too; `impact` it leaves to you and to CI.
+The link check covers inline paths in `docs/`, `README.md` and `AGENTS.md`: review
+heading anchors, and links in other Markdown files, separately.
 
 ## Decisions by functional area
 

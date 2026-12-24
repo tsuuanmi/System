@@ -1,6 +1,6 @@
 # Retirement Ledger
 
-Record retired documents here after moving their surviving content to its canonical owner.
+Record a retired document that had an ID here, after moving its surviving content to its canonical owner.
 Keep a pinned link to the full text. Do not reuse a retired ID for a different subject.
 
 | id | title | outcome | superseded-by | retired | full-text |
@@ -14,4 +14,4 @@ Keep a pinned link to the full text. Do not reuse a retired ID for a different s
 | RES-0007 | Research Runtime Benchmark | Benchmark plan without a result; what still holds stands in the owners | [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md), [stability](../requirements/stability.md) | 2026-12-23 | [full text](https://github.com/tsuuanmi/System/blob/cd13601e043cb14b0dd9f2ac3417468444f143cf/docs/research/RES-0007-official-research-runtime-benchmark.md) |
 | RES-0008 | T3 Code Evaluation | Trial plan without a result; its open findings moved to the owners | [work](../../packages/work/README.md#investigate-and-research), [runtime](../../packages/runtime/README.md#known-limits), [artifacts](../../packages/artifacts/README.md#known-limits) | 2026-12-24 | [full text](https://github.com/tsuuanmi/System/blob/23e75583e1f793dc31c5fa6b62db1e8b482fcb78/docs/research/RES-0008-t3-code.md) |
 | RES-0009 | Orca Evaluation | Trial plan without a result; what still holds moved to the owners | [ADR-0004](../decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability), [host](../../packages/host/README.md#what-is-here), [Plan](../../PLAN.md#checkpoints) | 2026-12-24 | [full text](https://github.com/tsuuanmi/System/blob/23e75583e1f793dc31c5fa6b62db1e8b482fcb78/docs/research/RES-0009-orca.md) |
-| RES-0012 | AI-Native SDLC Playbook Evaluation | What System takes stands in the owners; when to drop review or replays moved to the Philosophy | [Philosophy](../requirements/philosophy.md), [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md), [Plan](../../PLAN.md) | 2026-12-23 | [full text](https://github.com/tsuuanmi/System/blob/cd13601e043cb14b0dd9f2ac3417468444f143cf/docs/research/RES-0012-ai-native-sdlc-playbook.md) |
+| RES-0012 | AI-Native SDLC Playbook Evaluation | What System takes stands in the owners; when to drop review or replays moved to the Philosophy | [Philosophy](../requirements/philosophy.md), [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md) | 2026-12-23 | [full text](https://github.com/tsuuanmi/System/blob/cd13601e043cb14b0dd9f2ac3417468444f143cf/docs/research/RES-0012-ai-native-sdlc-playbook.md) |

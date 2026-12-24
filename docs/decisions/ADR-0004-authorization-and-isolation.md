@@ -27,7 +27,7 @@ Remote machines are execution boundaries, not schedulers or ledgers. Verify peer
 
 The exception is a Check. One on another machine that stays silent past its deadline, gives no clean result or does not pass is run again on the Host's own machine before the first run has settled. A Check writes nothing outside its own checkout and the Host takes one result for an Attempt, so a second run is harmless and a late result is never read. Only a pass is taken from another machine, because a difference between the machines can make a Check fail. A pass that only a difference allows stays possible, so a machine whose git or Node is of another version gets no Check. The peer is verified by a pinned SSH host key. How it works is in the [verification package](../../packages/verification/README.md#checks-on-other-machines).
 
-Workers run only on the Host's machine. One on another machine would need its own `settle`, which answers `true` only on that machine's proof, and lost contact must not end its Attempt as `failed`.
+Workers run only on the Host's machine. One on another machine would need its own `settle`, which answers `true` only on that machine's proof, and lost contact must not end its Attempt as `failed`. The Host would record the target machine before the send, and send again only under the same identity, so that a lost answer cannot start an Attempt twice.
 
 Qualify each platform and mode separately. A macOS Worker pass is not Linux verification or native Host support. Test the exact transport, isolation, denial, credential containment, safe interruption and cleanup.
 
