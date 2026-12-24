@@ -9,7 +9,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { connect as socketConnect, type AddressInfo } from 'node:net'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -1699,9 +1699,10 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
 
   // A refused row changes nothing of its own; the good row beside it applies, and the work row waits for a restart.
   boot[0].config.slots = 4
-  save([one, one], { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'gemini-website', config: { accounts: [{ ref: 'gemini-website/1', cookiesRef: 'COOKIES' }] } })
+  save([one, one], { id: 'no-such-row', config: {} }, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'gemini-website', config: { accounts: [{ ref: 'gemini-website/1', cookiesRef: 'COOKIES' }] } })
   await until(async () => /claude-code.*lists the Account claude-code\/1 twice/.test((await settings()).reason ?? ''), 'the refusal is not reported')
   assert.deepEqual([await refs(), (await settings()).pendingRestart], [['claude-code/1', 'codex/1', 'gemini-website/1'], ['work']])
+  assert.match((await settings()).reason!, /patch: entry "no-such-row" not found/, 'a patch that reaches no row is named')
   save([{ ref: 'claude-code/1' }])
   await until(async () => /claude-code[^]*tokenRef/.test((await settings()).reason ?? ''), 'the missing credential name is not reported')
   assert.deepEqual(await refs(), ['claude-code/1'])
@@ -1721,6 +1722,12 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   }
   save([one])
   await until(async () => (await settings()).reason === undefined, 'the fixed file still has a reason')
+  renameSync(path, `${path}.kept`)
+  mkdirSync(path)
+  await until(async () => /EISDIR/.test((await settings()).reason ?? ''), 'a settings file that cannot be read is not reported')
+  rmdirSync(path)
+  renameSync(`${path}.kept`, path)
+  await until(async () => (await settings()).reason === undefined, 'the unchanged file can be read again and still has a reason')
   assert.equal((await show(third)).steps[0]!.attempts.length, 0, 'the limit of the Account holds through every edit')
 
   writeFileSync(join(dir, 'release'), '')

@@ -294,13 +294,20 @@ function windowOf(w: unknown): { percentUsed: number; resetsAt?: string } | unde
   return { percentUsed, ...(reset === undefined ? {} : { resetsAt: reset }) }
 }
 
-/** The last `rate_limit_event` line as a Quota reading. A line of another shape gives none. */
-function readQuota(stdout: string): Quota | undefined {
+/**
+ * The last `rate_limit_event` line as a Quota reading. A line of another shape gives none. The output does not say when a
+ * line came, so the reading is dated by the latest `timestamp` an event before it has, else by `started`, when the CLI
+ * was: never after it came, since a failure that followed it must stay the newer of the two.
+ */
+function readQuota(stdout: string, started: number): Quota | undefined {
   let found: Quota | undefined
+  let latest = started
   for (const line of stdout.split('\n')) {
-    if (!line.includes('rate_limit_event')) continue
+    if (!line.includes('rate_limit_event') && !line.includes('"timestamp"')) continue
     try {
       const event = JSON.parse(line)
+      const named = typeof event?.timestamp === 'string' ? Date.parse(event.timestamp) : NaN
+      if (named > latest) latest = named
       if (event?.type !== 'rate_limit_event') continue
       const info = event.rate_limit_info ?? {}
       const windows: Quota['windows'] = {}
@@ -313,7 +320,7 @@ function readQuota(stdout: string): Quota | undefined {
         const window = windowOf(info)
         if (window) windows[info.rateLimitType] = window
       }
-      if (Object.keys(windows).length > 0) found = { observedAt: new Date().toISOString(), windows }
+      if (Object.keys(windows).length > 0) found = { observedAt: new Date(latest).toISOString(), windows }
     } catch {
       continue
     }
@@ -339,7 +346,7 @@ function readModel(stdout: string): string | undefined {
 }
 
 /** `stream-json` prints one `result` per turn, so a follow-up turn adds one. */
-function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
+function parse(stdout: string, started: number, produces?: WorkerRequest['produces']): Parsed {
   const results: ClaudeResult[] = []
   for (const line of stdout.split('\n')) {
     if (!line.includes('"result"')) continue
@@ -351,7 +358,7 @@ function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
     }
   }
   const terminal = results.at(-1)
-  const quota = readQuota(stdout)
+  const quota = readQuota(stdout, started)
   if (!terminal) return { ...(quota ? { quota } : {}), ok: false, noResult: true, message: 'Claude Code printed no result event' }
   // A successful prose follow-up keeps the last structured result. A terminal failure must report its own cause.
   const last = terminal.is_error === false ? (results.findLast((r) => r.structured_output !== undefined) ?? terminal) : terminal
@@ -472,6 +479,7 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime; c
     mkdirSync(config.root, { recursive: true, mode: 0o700 })
     dir = mkdtempSync(join(realpathSync(config.root), 'quota-'))
     const model = account.models.economy ?? account.models.standard ?? config.model
+    const started = Date.now()
     const handle = spawn(deps.subprocess, {
       argv: [config.command, '-p', '--output-format', 'stream-json', '--verbose', ...(model ? ['--model', model] : []), '--no-session-persistence', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--setting-sources', 'project', '--tools', ''],
       cwd: dir,
@@ -480,7 +488,7 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime; c
       signal: AbortSignal.any([signal, AbortSignal.timeout(QUOTA_TIMEOUT_MS)]),
     })
     await handle.done
-    const parsed = parse(handle.stdout())
+    const parsed = parse(handle.stdout(), started)
     if (parsed.apiStatus === 401) return { unavailable: 'signed-out' }
     if (parsed.apiStatus === 429) return { unavailable: 'quota', ...(parsed.quota ? { quota: parsed.quota } : {}) }
     return parsed.quota ? { quota: parsed.quota } : {}
@@ -576,7 +584,7 @@ async function turnOf(
   }
   const log = handle.stdout()
   const durationMs = Date.now() - started
-  const parsed = parse(log, request.produces)
+  const parsed = parse(log, started, request.produces)
   const usage: WorkerResult['usage'] = { ...since(earlier?.used, parsed.usage), durationMs }
   const ran = readModel(log) ?? model
   const kept = { log, prompt: text, usage, ...(ran === undefined ? {} : { model: ran }), ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }

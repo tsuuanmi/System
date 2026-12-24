@@ -82,9 +82,18 @@ export async function serve(path: string, handle: (operation: string, params: un
     const disconnected = new AbortController()
     const signal = AbortSignal.any([disconnected.signal, stoppingCalls.signal])
     let buffered = Buffer.alloc(0)
+    let refused = false
+    /** The rest of what the client sends is read, so that it gets this answer, and is thrown away. */
+    const refuse = () => {
+      refused = true
+      buffered = Buffer.alloc(0)
+      socket.end(`${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: CODES.invalid_params, message: 'the request line is longer than 1 MiB' } })}\n`)
+    }
     socket.on('data', (chunk: Buffer) => {
+      if (refused) return
       buffered = Buffer.concat([buffered, chunk])
       for (let end = buffered.indexOf(10); end >= 0; end = buffered.indexOf(10)) {
+        if (end > MAX_FRAME) return refuse()
         const line = buffered.subarray(0, end).toString('utf8')
         buffered = buffered.subarray(end + 1)
         if (stopping || !line.trim()) continue
@@ -98,10 +107,7 @@ export async function serve(path: string, handle: (operation: string, params: un
           .finally(() => inflight.delete(work))
         inflight.add(work)
       }
-      if (buffered.length > MAX_FRAME) {
-        socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'the request line is longer than 1 MiB' } })}\n`)
-        socket.end()
-      }
+      if (buffered.length > MAX_FRAME) refuse()
     })
     socket.on('error', () => {})
     socket.on('close', () => { sockets.delete(socket); disconnected.abort() })

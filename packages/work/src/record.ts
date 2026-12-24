@@ -406,7 +406,7 @@ export function oneProvider({ admitted, view }: WorkState): string[] {
 /**
  * The steps a Work goes on without: every step of a pool member that has a failed step, while `min` reports can
  * still come from the others; `went` says so for each such pool. Below `min` nothing drops out, and `short` says for each
- * failed step how many reports its pool needs and how many it has.
+ * failed step how many reports its pool needs and how many it has: those of the members whose every step succeeded.
  */
 function dropped(workflow: Workflow, view: WorkView): { steps: Set<string>; went: string[]; short: Map<string, string> } {
   const steps = new Set<string>()
@@ -417,7 +417,7 @@ function dropped(workflow: Workflow, view: WorkView): { steps: Set<string>; went
     const out = pool.members.filter((member) => member.steps.some((id) => stepOf(id).state === 'failed'))
     const left = pool.members.filter((member) => !out.includes(member))
     if (left.length < pool.min) {
-      const has = left.filter((member) => stepOf(member.steps[0]!).state === 'succeeded').length
+      const has = left.filter((member) => member.steps.every((id) => stepOf(id).state === 'succeeded')).length
       for (const member of out) for (const step of member.steps) short.set(step, `the pool ${pool.id} needs ${pool.min} reports and has ${has}`)
       continue
     }

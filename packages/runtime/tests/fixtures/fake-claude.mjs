@@ -55,6 +55,9 @@ say({ type: 'system', subtype: 'init', model: plan.model, mcp_servers: [], plugi
 // `rate` is the `rate_limit_info` of the line the real CLI prints in every run.
 // `rates` is the same by token, so two Accounts can report different shares used.
 const rate = plan.rates?.[process.env.CLAUDE_CODE_OAUTH_TOKEN] ?? plan.rate
+// `timed` puts an event that names its time before that line and one after `run`, as the CLI does for a tool's result.
+const timed = () => plan.timed && say({ type: 'user', timestamp: new Date().toISOString() })
+timed()
 if (rate) say({ type: 'rate_limit_event', rate_limit_info: rate })
 
 const result = (extra) => {
@@ -78,6 +81,7 @@ if (plan.run) {
   const { status } = spawnSync(plan.run[0], plan.run.slice(1), { stdio: 'ignore' })
   writeFileSync(plan.ran, String(status))
 }
+timed()
 switch (mode) {
   case 'text': {
     const step = prompt.match(/^Step: (.+)$/m)?.[1]

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn as startProcess, spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -644,7 +644,16 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   // The reading the CLI prints travels on a succeeded and on a quota-failed result.
   const rate = { status: 'allowed', resetsAt: 1797692400, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.15, resetsAt: 1797692400, status: 'allowed' }, seven_day: { utilization: 0.98, resetsAt: 1797706800, status: 'allowed_warning' } } }
   const windows = { five_hour: { percentUsed: 15, resetsAt: new Date(1797692400_000).toISOString() }, seven_day: { percentUsed: 98, resetsAt: new Date(1797706800_000).toISOString() } }
-  assert.deepEqual((await run(one!, { rate })).quota?.windows, windows)
+  const pause = { run: ['sleep', '0.2'], ran: `${listing}.paused` }
+  const begun = Date.now()
+  const early = (await run(one!, { rate, ...pause })).quota!
+  assert.deepEqual(early.windows, windows)
+  const observed = Date.parse(early.observedAt)
+  assert.ok(begun <= observed && observed <= statSync(pause.ran).mtimeMs - 200, 'the reading is not dated after it came, however long the turn goes on')
+  const timed = await run(one!, { rate, timed: true, ...pause })
+  const [before, after] = timed.log!.split('\n').flatMap((line) => /"timestamp":"([^"]+)"/.exec(line)?.[1] ?? [])
+  assert.ok(before! < after!)
+  assert.equal(timed.quota!.observedAt, before, 'the last time the CLI named before the reading dates it')
   const full = await run(one!, { rate: { status: 'rejected', resetsAt: 1797692400, rateLimitType: 'five_hour' }, quotaTokens: ['token-one'] })
   assert.deepEqual([full.unavailable, full.quota?.windows], ['quota', { five_hour: { percentUsed: 100, resetsAt: new Date(1797692400_000).toISOString() } }])
 
