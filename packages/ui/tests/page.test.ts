@@ -44,6 +44,8 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   }
   const asked: string[] = []
   const placed = new Map<string, { style: Record<string, string> }[]>()
+  /** How often the view was asked for. */
+  let views = 0
   const timers: (() => void)[] = []
   const delays: number[] = []
   /** What `document.querySelector` finds beside `main`. */
@@ -69,6 +71,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
         return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
       }
       if (options?.method !== 'POST') {
+        views++
         const then = JSON.stringify(shown)
         await gate.held
         return { ok: true, json: async () => JSON.parse(then) }
@@ -127,7 +130,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     moved(to)
   }
   const dialog = () => byId('dlg') as ReturnType<typeof element> & { open: boolean; close(): void }
-  return Object.assign(at, { focus, seen, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
+  return Object.assign(at, { focus, seen, views: () => views, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
 }
 
 const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', ...more })
@@ -2046,8 +2049,6 @@ test('a view that is being read again is shown with its time and asked for until
   const sync = () => at.byId('sync').textContent
   assert.match(sync(), /^Updated \d\d:\d\d · Reading…$/)
   assert.equal(at.timers.length, 1)
-  // A view that is old says so once nothing reads any more.
-  shown.at = '2026-01-15T08:00:00.000Z'
   // A press on Refresh meanwhile starts no second round of asking.
   at.press({ now: '1' })
   await at.settle()
@@ -2060,14 +2061,21 @@ test('a view that is being read again is shown with its time and asked for until
   await at.later()
   assert.equal(at.byId('view').innerHTML, 'as it stands')
   assert.equal(at.timers.length, 1)
-  assert.equal(at.byId('old').hidden, true)
-  // A window that nobody sees asks nothing, and does so when it is seen again.
+  // A window that nobody sees asks nothing, and does so when it is seen again, also where the view is young; not twice.
   at.seen(false)
   await at.later()
   assert.equal(at.timers.length, 0)
+  const before = at.views()
+  at.seen(true)
   at.seen(true)
   await at.settle()
-  assert.equal(at.timers.length, 1)
+  at.seen(true)
+  await at.settle()
+  assert.deepEqual([at.timers.length, at.views()], [1, before + 1])
+  // A view that is old says so once nothing reads any more.
+  shown.at = '2026-01-15T08:00:00.000Z'
+  await at.later()
+  assert.equal(at.byId('old').hidden, true)
   // A request that fails says so, and not that System is being read, and is made again later, however often it fails.
   gate.held = Promise.reject(new TypeError('offline'))
   gate.held.catch(() => {})
@@ -2151,7 +2159,7 @@ test('the style for a phone and a finger holds its rules, which no browser of th
     'main{padding:20px max(16px,env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}',
     'top:0;padding-top:max(12px,env(safe-area-inset-top))', '#tabs a[aria-current]{color:var(--ink);font-weight:700;box-shadow:inset 0 3px var(--clay)}',
     'html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}', 'dialog{margin:auto 0 0;width:100%;max-width:100%;', 'max-height:calc(100dvh - env(safe-area-inset-top) - 24px)', 'overscroll-behavior:contain',
-    'dialog>h2:first-child{position:sticky;top:0;', 'max-height:30dvh;overflow:auto', 'dialog[open]{display:flex;flex-direction:column}', 'dialog>*{flex:none}', 'dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;', 'padding:16px 96px 10px max(16px,env(safe-area-inset-left))', 'calc(16px + env(safe-area-inset-bottom)) max(16px', 'dialog .act{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));',
+    'dialog>h2:first-child{position:sticky;top:0;', 'max-height:30dvh;overflow:auto', 'dialog[open]{display:flex;flex-direction:column}', 'dialog>*{flex:none}', 'dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;', 'padding:16px calc(80px + max(16px,env(safe-area-inset-right))) 10px max(16px,env(safe-area-inset-left))', 'calc(16px + env(safe-area-inset-bottom)) max(16px', 'dialog .act{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));',
     '.fold{display:inline-block}', '.filters{display:none}', '.filters.open{display:grid;', '.bar{flex-wrap:nowrap;overflow-x:auto;', '.bar:has(.filters.open){flex-wrap:wrap}', '.bar>:not(.filters){flex:none}', '.bar>.d{order:2}', '.bar button{padding-left:10px;padding-right:10px}', '#tabs a{flex:1;', '#tabs svg{width:22px;', 'dialog .act button{width:100%}', 'padding:10px 0 calc(10px + env(safe-area-inset-bottom));max-width:none;',
   ]) assert.ok(phone.includes(rule), rule)
   const finger = under('(pointer:coarse)')

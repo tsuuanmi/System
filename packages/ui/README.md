@@ -641,16 +641,17 @@ one of a Work that the last view lists as failed or unpublished, and any other i
 was never read the answer says why. Requests for the same Works while they are read share that read,
 which fails after 60 seconds.
 
-The server keeps the last good view in memory. It reads again when that view is 4.5 minutes
-old, or from a time after now, as with a clock set back, and is asked for, or when the page's
-Refresh asks, but not sooner than 15 seconds after the last read began, and after a read
-that failed, but for a press on Refresh, not sooner than a minute after it ended. `/view.json` answers
-with the last good view at once, also while a read runs, and then has `"reading": true`; after
-a failed read it also has `error`, why the last read that ended failed. Only while there is no
-good view yet does a request wait for the read. A read that takes over 60 seconds fails, and a
-read that is over asks nothing more. After a failed read the page shows the last good view and
-says why. The page asks again every 5 minutes while it is visible, and when it becomes visible
-with an old view.
+The server keeps the last good view in memory. It reads again when that view is 4.5
+minutes old, or from a time after now, as with a clock set back, and is asked for, or when
+the page's Refresh asks, but not sooner than 15 seconds after the last read began, and,
+while there is a good view, not sooner than a minute after a read that failed ended, but
+for a press on Refresh. `/view.json` answers with the last good view at once, also while a
+read runs, and then has `"reading": true`; after a failed read it also has `error`, why
+the last read that ended failed. Only while there is no good view yet does a request wait
+for the read. A read that takes over 60 seconds fails, and a read that is over asks
+nothing more. After a failed read the page shows the last good view and says why. The page
+asks again every 5 minutes while it is visible, and when it becomes visible with an old
+view.
 
 While the answer says `reading`, the page shows the view with its time and "Reading…", and
 asks again 3 seconds after each answer, or 15 seconds after a request that failed, which it

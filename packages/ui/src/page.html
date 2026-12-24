@@ -74,7 +74,7 @@ html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}
 dialog{margin:auto 0 0;width:100%;max-width:100%;max-height:calc(100dvh - env(safe-area-inset-top) - 24px);border-radius:16px 16px 0 0;border-width:1px 0 0;padding:0 max(16px,env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overscroll-behavior:contain}
 dialog[open]{display:flex;flex-direction:column}
 dialog>*{flex:none}
-dialog>h2:first-child{position:sticky;top:0;z-index:1;margin:0 calc(-1*max(16px,env(safe-area-inset-right))) 10px calc(-1*max(16px,env(safe-area-inset-left)));padding:16px 96px 10px max(16px,env(safe-area-inset-left));max-width:none;background:var(--bg);border-bottom:1px solid var(--line);max-height:30dvh;overflow:auto}
+dialog>h2:first-child{position:sticky;top:0;z-index:1;margin:0 calc(-1*max(16px,env(safe-area-inset-right))) 10px calc(-1*max(16px,env(safe-area-inset-left)));padding:16px calc(80px + max(16px,env(safe-area-inset-right))) 10px max(16px,env(safe-area-inset-left));max-width:none;background:var(--bg);border-bottom:1px solid var(--line);max-height:30dvh;overflow:auto}
 /* "Close" stands beside the heading, so that nobody who means to close presses "Approve and merge" at the bottom. */
 dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;z-index:2;margin:0}
 dialog>.end2 button{margin-top:10px}
