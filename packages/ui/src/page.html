@@ -1,5 +1,11 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>System</title>
-<meta name="viewport" content="width=device-width">
+<meta name="viewport" content="width=device-width,viewport-fit=cover">
+<meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#262624" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="System">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
 :root{color-scheme:light;--bg:#faf9f5;--card:#fff;--side:#f2f0e8;--on:#e6e3d8;--ink:#141413;--dim:#61605a;--line:#e0ddd2;--clay:#9c4526;--soft:#f6e4dc;--softink:#8a3b1f;--mid:#8f8d84;--blue:#1d5fd1}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#262624;--card:#30302e;--side:#1f1e1d;--on:#363532;--ink:#faf9f5;--dim:#b5b3a9;--line:#45443f;--clay:#e08a6b;--soft:#4a332b;--softink:#f0b39b;--mid:#8f8d84;--blue:#6ea8ff}}
@@ -39,13 +45,57 @@ input{font:400 1rem system-ui,sans-serif;color:var(--ink);background:var(--card)
 .task{font-weight:500;overflow-wrap:anywhere}.card .task,.stack .task{display:inline-block;padding:2px 0}.work{margin-top:0;border-bottom:1px solid var(--line)}.work>summary{border:0}.work.under{margin-left:18px;border-left:2px solid var(--line);padding-left:10px}.work ol,.work ul{margin:4px 0;padding-left:18px}.work li{margin:6px 0;overflow-wrap:anywhere}.work details{margin-top:2px}.work details summary{padding:4px 0;border:0;font-weight:400}.prs{margin:4px 0;padding-left:18px}dialog{overflow-wrap:anywhere}@media(min-width:821px){.stack td:last-child{white-space:nowrap}}@media(min-width:821px) and (max-width:960px){.stack .word{max-width:12em}}dialog{border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);width:min(760px,calc(100vw - 32px));padding:22px;max-height:88vh;overflow:auto}dialog::backdrop{background:#0007}dialog h2{margin-top:22px}dialog h2:first-child{margin-top:0}
 @media(max-width:820px){body{display:block}aside{display:none;position:fixed;inset:0 auto 0 0;width:260px;z-index:5;box-shadow:0 0 0 100vmax #0006}aside.open{display:block}#menu{display:block}.board{grid-auto-columns:minmax(240px,1fr);overflow-x:auto;scroll-snap-type:x mandatory}.col{scroll-snap-align:start}.chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}.chips button{flex:none}aside a{min-height:44px;align-items:center}select,.seg button{min-height:44px}h1{font-size:1.875rem}button{min-height:44px}
 .sorter{display:block}.usual{display:none}.stack thead{display:none}.stack tr{display:flex;flex-wrap:wrap;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line)}.stack td{border:0;padding:0;font-size:.875rem;color:var(--dim)}.stack td:first-child{flex:0 0 100%;font-size:.9375rem;color:var(--ink)}.stack td:empty{display:none}.stack .word{width:auto;overflow-wrap:anywhere}}@media(max-width:520px){.board{grid-auto-columns:80%}}
+/* A column of the board without a task takes the width of its heading, and the others share the rest. */
+@media(min-width:821px){.board{display:flex}.col{flex:1 1 0}.col.none{flex:0 0 7em}}
+/* A phone, also on its side: a bar of the pages at the bottom, the side list for the Projects, dialogs from the bottom. */
+.filters{display:contents}.fold,#tabs{display:none}
+@media (max-width:820px),(max-height:500px) and (pointer:coarse){
+body{display:block}
+aside{display:none;position:fixed;inset:0 auto 0 0;width:260px;height:auto;z-index:5;box-shadow:0 0 0 100vmax #0006;padding:max(16px,env(safe-area-inset-top)) 10px calc(16px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+aside.open{display:block}
+aside a.page{display:none}
+#menu{display:block}
+main{padding:20px max(16px,env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.sync{top:0;padding-top:max(12px,env(safe-area-inset-top))}
+#tabs{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--side);border-top:1px solid var(--line);padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#tabs a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:52px;text-decoration:none;font-size:.8125rem;color:var(--dim);overflow:hidden}
+#tabs a[aria-current]{color:var(--ink);font-weight:700;box-shadow:inset 0 3px var(--clay)}
+#tabs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.fold{display:inline-block}
+/* One row that scrolls inside itself. The count goes last: what says that a filter is set, and clears it, stands before. */
+.bar{flex-wrap:nowrap;overflow-x:auto;padding:3px;margin:8px -3px}
+.bar:has(.filters.open){flex-wrap:wrap}
+.bar>:not(.filters){flex:none}
+.bar>.d{order:2}
+.bar button{padding-left:10px;padding-right:10px}
+.filters{display:none}
+.filters.open{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;flex-basis:100%;order:1}
+html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}
+dialog{margin:auto 0 0;width:100%;max-width:100%;max-height:calc(100dvh - env(safe-area-inset-top) - 24px);border-radius:16px 16px 0 0;border-width:1px 0 0;padding:0 max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));overscroll-behavior:contain}
+dialog>h2:first-child{position:sticky;top:0;z-index:1;margin:0 0 10px;padding:16px 0 10px;background:var(--bg);border-bottom:1px solid var(--line);max-height:30dvh;overflow:auto}
+dialog .end2{position:sticky;bottom:0;z-index:1;margin:16px 0 0;padding:10px 0 calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+dialog .end2 button{width:100%}
+/* The bars that stay reach over the padding of the sheet, so that nothing shows beside them. */
+dialog>h2:first-child,dialog .end2{margin-left:calc(-1*max(16px,env(safe-area-inset-left)));margin-right:calc(-1*max(16px,env(safe-area-inset-right)));padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));max-width:none}
+dialog .act{position:sticky;bottom:calc(65px + env(safe-area-inset-bottom));z-index:1;margin-top:0;padding:10px 0;max-width:none;background:var(--bg)}
+dialog .act button{width:100%}
+}
+/* A finger, at any width: what can be pressed has 44 px of its own, and a field text that Safari does not zoom in on. */
+@media (pointer:coarse){
+button,select,input,aside a,:is(#view,#dlg) summary{min-height:44px}
+.seg button{min-height:44px}
+:is(#view,#dlg) a[href]{display:inline-flex;align-items:center;min-height:44px;min-width:44px}
+.work details summary{padding:10px 0}
+aside a{align-items:center}
+}
 </style></head><body>
 <aside id="nav" aria-label="Main"></aside>
-<main><div class="sync"><button id="menu" aria-expanded="false" aria-controls="nav">Menu</button><span class="d" id="sync"></span><button id="now" data-now="1">Refresh</button></div><p id="old" role="status" hidden></p><div id="view"></div></main>
+<main><div class="sync"><button id="menu" aria-expanded="false" aria-controls="nav">Projects</button><span class="d" id="sync"></span><button id="now" data-now="1">Refresh</button></div><p id="old" role="status" hidden></p><div id="view"></div></main>
+<nav id="tabs" aria-label="Pages"></nav>
 <dialog id="dlg" aria-labelledby="dh"></dialog>
 <script>{
 const $=i=>document.getElementById(i),e=t=>String(t??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),link=u=>/^https:\/\//.test(u||'')?u:'';
-let D,R,asking=0,reading=false,hide=false,shownAcc,edits=0,saving=Promise.resolve(),turn=0,shownPull,opener;
+let D,R,asking=0,reading=false,polling=false,hide=false,shownAcc,edits=0,saving=Promise.resolve(),turn=0,shownPull,opener;
 // What was read is R; what is shown is D, which with "Hide emails" on holds no email.
 try{hide=localStorage.getItem('hide-emails')==='1'}catch{}
 // An address by its form, also one that was cut off with "…". A match begins where a word does, so a long line is read once.
@@ -84,7 +134,7 @@ STEP={implement:'Writing the change',check:'Running the Check',review:'Reviewing
 // What an operation gives that an older Host lacks, in the words of the sentence that says so.
 const OPS={'host.status':'schedules','worker.list':'Accounts','research.list':'answers of research','work.list':'lists of Works','work.show':'steps of a Work','todo.list':'whole task lists'};
 const lacks=o=>D.missing?.includes(o),newer=ops=>{const w=ops.filter(lacks).map(o=>OPS[o]);if(!w.length)return '';const all=w.length>1?w.slice(0,-1).join(', ')+' and '+w.at(-1):w[0];return `<p class="d">${e(cap1(all))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`},cap1=t=>t[0].toUpperCase()+t.slice(1);
-const S={mode:'board',when:'',project:'',status:'',worker:'',sort:'',open:{},more:{}};
+const S={filters:false,mode:'board',when:'',project:'',status:'',worker:'',sort:'',open:{},more:{}};
 const TH=[['task','Task'],['status','Status'],['why','Why'],['worker','Worker'],['due','Due']],order=new Intl.Collator(undefined,{numeric:true}).compare;
 // Due: now, then the days of before- and after-, then other words. A day names no year: it is the one nearest to today,
 // at most half a year away.
@@ -122,12 +172,14 @@ const filters=[['status','Status','All statuses',COL.filter(([k])=>all.some(t=>t
 ['when','Due','Any time',[...new Set(all.map(t=>t.when))].filter(Boolean).map(w=>[w,cap(w)]),(t,v)=>t.when===v]];
 // One whose value no task has holds nothing back.
 const on=filters.filter(([id,,,options])=>options.some(([v])=>v===S[id])),L=all.filter(t=>on.every(([id,,,,has])=>has(t,S[id]))),held=on.length>0||(!fixed&&!!p);
+// What the one button of a phone says is set, in place of the filters it folds away.
+const folded=on.length+(!fixed&&p?1:0);
 const cols=COL.map(([k,h])=>[k,h,L.filter(t=>t.column===k)]).filter(([k,,c])=>k!=='unknown'||c.length),names=p?[p]:D.projects,left=names.reduce((s,x)=>s+(own(D.tasksLeft,x)||0),0),bad=names.filter(x=>own(D.tasksUnknown,x)).map(x=>`<p class="bad">${e(x)}: ${e(own(D.tasksUnknown,x))}</p>`).join(''),lists=D.listsLeft?`<p class="d gap">The task lists of ${D.listsLeft} more ${D.listsLeft===1?'Project':'Projects'} are not shown.</p>`:'';
 const early=names.reduce((s,x)=>s+(own(D.doneEarlier||{},x)||0),0),gone=more(left,'tasks')+(early?`<p class="d gap">${n(early,'task')} done over 7 days ago ${early===1?'is':'are'} not shown.</p>`:'')+(p&&all.length?'':lists),others=!fixed&&all.length&&D.listsUnknown?'<p class="d gap">Other task lists are not known. Health says why.</p>':'';
 const unread=!all.length&&D.listsUnknown&&'The task lists are not known. Health says why.';
 if(!all.length&&fixed&&!left)return newer(['todo.list'])+(bad||(lists?none('No task of this project is shown.')+lists:none(unread||'No task list in this project yet.')));
-return `${newer(['todo.list'])}${bad}<div class="row bar"><span class="seg"><button data-mode="board" aria-pressed="${S.mode==='board'}">Board</button><button data-mode="table" aria-pressed="${S.mode==='table'}">Table</button></span>${fixed?'':`<select id="project" aria-label="Project"><option value="">All projects</option>${D.projects.map(x=>`<option${x===S.project?' selected':''}>${e(x)}</option>`).join('')}</select>`}${filters.map(([id,name,any,options])=>`<select id="${id}" aria-label="${name}"><option value="">${any}</option>${options.map(([v,h])=>`<option value="${e(v)}"${v===S[id]?' selected':''}>${e(h)}</option>`).join('')}</select>`).join('')}${total?`<span class="d">${held?`${L.length} of ${n(total,'task')} shown`:n(total,'task')}</span>${held?'<button data-clear="1">Clear filters</button>':''}`:''}${S.mode==='table'&&S.sort?'<button class="usual" data-usual="1">Usual order</button>':''}</div>`+
-(!L.length?(all.length?none('No task here.')+gone+others:gone||(bad?'':none(unread||'No task here.'))):(S.mode==='board'?`<div class="chips">${cols.map(([k,h,c])=>`<button data-col="${k}">${h} ${c.length}</button>`).join('')}</div><div class="board" tabindex="0" role="group" aria-label="Task board">${cols.map(([k,h,c])=>`<section class="col" id="col-${k}"><h${fixed?3:2} class="ch">${h} <span class="d">${c.length}</span></h${fixed?3:2}>${c.slice(0,S.more[k]?c.length:30).map(t=>`<div class="card">${opens(t)}<br><span class="d">${reason(t)}</span><br>${tags(t.workers,'')}</div>`).join('')}${!S.more[k]&&c.length>30?`<p class="gap"><button data-more="${k}">Show ${c.length-30} more</button></p>`:''}</section>`).join('')}</div>`
+return `${newer(['todo.list'])}${bad}<div class="row bar"><span class="seg"><button data-mode="board" aria-pressed="${S.mode==='board'}">Board</button><button data-mode="table" aria-pressed="${S.mode==='table'}">Table</button></span><button class="fold" data-filters="1" aria-expanded="${S.filters}">Filters${folded?`: ${folded} set`:''}</button><span class="filters${S.filters?' open':''}">${fixed?'':`<select id="project" aria-label="Project"><option value="">All projects</option>${D.projects.map(x=>`<option${x===S.project?' selected':''}>${e(x)}</option>`).join('')}</select>`}${filters.map(([id,name,any,options])=>`<select id="${id}" aria-label="${name}"><option value="">${any}</option>${options.map(([v,h])=>`<option value="${e(v)}"${v===S[id]?' selected':''}>${e(h)}</option>`).join('')}</select>`).join('')}</span>${total?`<span class="d">${held?`${L.length} of ${n(total,'task')} shown`:n(total,'task')}</span>${held?'<button data-clear="1">Clear filters</button>':''}`:''}${S.mode==='table'&&S.sort?'<button class="usual" data-usual="1">Usual order</button>':''}</div>`+
+(!L.length?(all.length?none('No task here.')+gone+others:gone||(bad?'':none(unread||'No task here.'))):(S.mode==='board'?`<div class="chips">${cols.map(([k,h,c])=>`<button data-col="${k}">${h} ${c.length}</button>`).join('')}</div><div class="board" tabindex="0" role="group" aria-label="Task board">${cols.map(([k,h,c])=>`<section class="col${c.length?'':' none'}" id="col-${k}"><h${fixed?3:2} class="ch">${h} <span class="d">${c.length}</span></h${fixed?3:2}>${c.slice(0,S.more[k]?c.length:30).map(t=>`<div class="card">${opens(t)}<br><span class="d">${reason(t)}</span><br>${tags(t.workers,'')}</div>`).join('')}${!S.more[k]&&c.length>30?`<p class="gap"><button data-more="${k}">Show ${c.length-30} more</button></p>`:''}</section>`).join('')}</div>`
 :`<label class="sorter">Sort <select id="sort"><option value="">Usual order</option>${TH.flatMap(([k,h])=>[[k,h],[k+'-',h+', reversed']]).map(([v,h])=>`<option value="${v}"${v===S.sort?' selected':''}>${h}</option>`).join('')}</select></label><table class="stack"><thead><tr>${TH.map(([k,h])=>`<th${S.sort.replace('-','')===k?` aria-sort="${S.sort===k?'ascending':'descending'}"`:''}><button data-sort="${k}">${h}</button>`).join('')}</tr></thead><tbody>${sorted(cols.flatMap(([,h,c],i)=>c.map(t=>({t,h,rank:String(i)})))).map(({t,h})=>`<tr><td><span class="text">${opens(t)}</span></td><td>${h}</td><td><span class="text">${reason(t)}</span></td><td>${tags(t.workers,'',words)}</td><td>${e(cap(t.when))}</td></tr>`).join('')}</tbody></table>`)+gone+others)};
 const live=w=>!w.resetsAt||new Date(w.resetsAt)>clock();
 // Over the ceiling of System with nothing used up.
@@ -163,6 +215,9 @@ const unsucceeded=()=>{const{open:o,left,unsure}=D.failures,some=left.failed||un
 // Sections of a `.cols` stand beside each other where the window is wide; an empty one is left out.
 const sec=h=>h?`<section>${h}</section>`:'';
 const NAV=[['home','Home'],['tasks','Tasks'],['research','Research'],['accounts','Accounts'],['health','Health']];
+// The drawing of each page's icon in the bar of a phone: the paths of a 24 x 24 picture.
+const ICON={home:['M4 11l8-7 8 7','M6 10v10h12V10'],tasks:['M9 6h11M9 12h11M9 18h11','M4 6h1M4 12h1M4 18h1'],research:['M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14','M16 16l4 4'],accounts:['M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8','M5 20c0-4 3-6 7-6s7 2 7 6'],health:['M3 12h4l3-7 4 14 3-7h4']};
+const tabs=r=>NAV.map(([k,h])=>`<a href="#${k}"${k===r?' aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k].map(d=>`<path d="${d}"/>`).join('')}</svg><span>${h}</span></a>`).join('');
 // A line for each limit reset that expires within 48 hours.
 const expiring=()=>D.accounts.flatMap(a=>unexpired(a).filter(r=>r.until&&new Date(r.until)-clock()<=1728e5).map((r,i)=>`<a id="reset-${e(a.ref)}-${i}" href="#accounts">${e(called(a.ref))}: ${e(r.name||'Limit reset')} expires ${till(r.until)}</a>`));
 const summary=()=>{const st=D.tasks.filter(t=>t.column==='stalled').length,o=out(),f=D.ended.failed,np=D.ended.notPublished,held=D.schedules.filter(s=>s.reason).length;
@@ -176,18 +231,25 @@ health:()=>`<h1>Health</h1><p class="d">Since ${till(D.ended.since)}: ${D.ended.
 const pullsLeft=()=>{const{count:c,atLeast,repositories:r}=D.pullsLeft,say=t=>`<p class="d gap">${t}</p>`;return (c?say(`${atLeast?'At least ':''}${c} more open pull requests not shown.`):atLeast&&!r?say('More open pull requests are not shown.'):'')+(r?say(`The open pull requests of ${r} more ${r===1?'repository':'repositories'} are not shown.`):'')+(D.pullsUnknown?say(`The open pull requests of ${D.pullsUnknown} ${D.pullsUnknown===1?'repository':'repositories'} are not known.`):'')};
 const project=p=>`<h1>${e(p)}</h1><div class="cols">${sec(asked(p)||lost(p)?`<h2>Asked of you</h2>${asked(p)}${lost(p)}`:'')}<section><h2>Running</h2>${works(p)}</section></div><h2>Tasks</h2>${tasks(p)}<div class="cols"><section><h2>Research schedules</h2>${sch(p)}</section>${sec(results(p))}</div>`;
 const slug=p=>'project-'+encodeURIComponent(p);
-const key=x=>{if(!x||x===document.body)return;if(x.tagName==='H1')return 'h1';if(x.id)return '#'+CSS.escape(x.id);if(x.tagName==='A')return `a[href="${CSS.escape(x.getAttribute('href'))}"]`;if(x.tagName==='SUMMARY'){for(const k of ['group','note'])if(x.parentElement.dataset[k])return `[data-${k}="${CSS.escape(x.parentElement.dataset[k])}"]>summary`}if(x.classList.contains('board'))return '.board';for(const k of ['mode','sort','clear','usual','more','older','acc','sch','fail','col','hide'])if(k in x.dataset)return `[data-${k}="${CSS.escape(x.dataset[k])}"]`};
+const key=x=>{if(!x||x===document.body)return;if(x.tagName==='H1')return 'h1';if(x.id)return '#'+CSS.escape(x.id);if(x.tagName==='A')return `a[href="${CSS.escape(x.getAttribute('href'))}"]`;if(x.tagName==='SUMMARY'){for(const k of ['group','note'])if(x.parentElement.dataset[k])return `[data-${k}="${CSS.escape(x.parentElement.dataset[k])}"]>summary`}if(x.classList.contains('board'))return '.board';for(const k of ['filters','mode','sort','clear','usual','more','older','acc','sch','fail','col','hide'])if(k in x.dataset)return `[data-${k}="${CSS.escape(x.dataset[k])}"]`};
 const state0=()=>{const said=D?.error;return `<h1>${said?'System was not read':'Reading System'}</h1><p class="empty d">${said?`System could not be read: ${e(said)}. Refresh asks again.`:'The first read can take a minute.'}</p>`};
-const draw=()=>{const f=key(document.activeElement),side=document.activeElement?.closest?.('aside'),x0=document.querySelector('.board')?.scrollLeft;let r=view0();if(!D?.at){$('nav').innerHTML='<b>System</b>';$('view').innerHTML=state0();document.title='System';$('sync').textContent=reading?'Reading…':'';$('old').hidden=true;return}const p=D.projects.find(x=>slug(x)===r);if(!p&&!V[r])r='home';
-$('nav').innerHTML='<b>System</b>'+NAV.map(([k,h])=>`<a href="#${k}"${k===r?' aria-current="page"':''}>${h}</a>`).join('')+(D.projects.length?'<p class="d">Projects</p>':'')+D.projects.map(x=>`<a href="#${slug(x)}"${x===p?' aria-current="page"':''}>${e(x)}</a>`).join('');
+const draw=()=>{const f=key(document.activeElement),side=document.activeElement?.closest?.('aside'),bar=document.activeElement?.closest?.('#tabs'),chips=document.querySelector('.chips')?.scrollLeft,row=document.querySelector('.bar')?.scrollLeft,x0=document.querySelector('.board')?.scrollLeft;let r=view0();if(!D?.at){$('nav').innerHTML='<b>System</b>';$('view').innerHTML=state0();$('tabs').innerHTML='';$('menu').hidden=true;document.title='System';$('sync').textContent=reading?'Reading…':'';$('old').hidden=true;return}const p=D.projects.find(x=>slug(x)===r);if(!p&&!V[r])r='home';
+$('tabs').innerHTML=tabs(r);$('menu').hidden=!D.projects.length;
+$('nav').innerHTML='<b>System</b>'+NAV.map(([k,h])=>`<a class="page" href="#${k}"${k===r?' aria-current="page"':''}>${h}</a>`).join('')+(D.projects.length?'<p class="d">Projects</p>':'')+D.projects.map(x=>`<a href="#${slug(x)}"${x===p?' aria-current="page"':''}>${e(x)}</a>`).join('');
 try{$('view').innerHTML=p?project(p):V[r]()}catch(x){$('view').innerHTML=`<h1>This page could not be drawn</h1><p class="empty">${e(x.message)}</p>`}
-document.title=($('view').querySelector('h1')?.textContent||'')+' · System';$('sync').textContent=reading?'Reading…':`Updated ${till(D.at)}`;
+document.title=($('view').querySelector('h1')?.textContent||'')+' · System';says();
 for(const i of document.querySelectorAll('i[data-w]'))i.style.width=i.dataset.w+'%';for(const i of document.querySelectorAll('b[data-c]'))i.style.left=i.dataset.c+'%';
 const late=clock()-new Date(D.at)>6e5;$('old').hidden=!(late||D.error);$('old').textContent=D.error?`System could not be read: ${D.error}. This is from ${till(D.at)}.`:`This is ${ago(D.at)} old.`;
 if(x0){const b=document.querySelector('.board');if(b)b.scrollLeft=x0}
-const back=f&&(f[0]==='#'?document:$(side?'nav':'view')).querySelector(f);if(back){if(f==='h1')back.tabIndex=-1;back.focus({preventScroll:true})}sync()};
-// Only the answer to the latest request is drawn.
-const load=async refresh=>{const mine=++asking;reading=true;$('sync').textContent='Reading…';let next;try{const a=await fetch('view.json'+(refresh?'?refresh':''),{cache:'no-store'});if(!a.ok)throw Error('the dashboard answered '+a.status);next=await a.json()}catch(x){next={...R,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;R=next;D=veil(R);reading=false;prune();draw()};
+if(chips){const c=document.querySelector('.chips');if(c)c.scrollLeft=chips}
+if(row){const b=document.querySelector('.bar');if(b)b.scrollLeft=row}
+const back=f&&(f[0]==='#'?document:$(side?'nav':bar?'tabs':'view')).querySelector(f);if(back){if(f==='h1')back.tabIndex=-1;back.focus({preventScroll:true})}sync()};
+// The time of the view, and that System is being read: by this request, or by the server while it gives the last view.
+const says=()=>{const at=D?.at&&`Updated ${till(D.at)}`;$('sync').textContent=at&&R.reading?`${at} · Reading…`:reading?'Reading…':at||''};
+// Only the answer to the latest request is drawn. While the server reads, it is asked again, one request at a time; such
+// an answer that says nothing new draws nothing, so that an open list of a filter stays open.
+const load=async(refresh,again)=>{const mine=++asking;reading=true;says();let next,lost=false;try{const a=await fetch('view.json'+(refresh?'?refresh':''),{cache:'no-store'});if(!a.ok)throw Error('the dashboard answered '+a.status);next=await a.json()}catch(x){lost=true;next={...R,error:x instanceof TypeError?'the dashboard did not answer':x.message}}if(mine!==asking)return;const same=again&&JSON.stringify(next)===JSON.stringify(R);R=next;D=veil(R);reading=false;if(same)says();else{prune();draw()}
+if(R.reading&&!polling){polling=true;setTimeout(()=>{polling=false;load(false,true)},lost?15000:3000)}};
 // A filter whose value no task has any more is dropped, so that it does not hold again when the value comes back.
 const prune=()=>{if(!D.at||D.listsUnknown)return;const T=D.tasks;if(!T.some(t=>t.column===S.status))S.status='';if(!(S.worker==='-'?T.some(alone):T.some(t=>t.workers.includes(S.worker))))S.worker='';if(!T.some(t=>t.when===S.when))S.when='';if(!D.projects.includes(S.project))S.project=''};
 // Save the label in the field of the dialog. Saves are sent one at a time, in the order they were asked for.
@@ -219,7 +281,7 @@ if(lost)return `${h}<p class="bad">The dashboard no longer knows of this merge. 
 if(r?.failed)h+=`<p class="bad">The pull request could not be read: ${e(r.failed)}</p>`;
 else if(r){const at=link(r.url).replace(/\/pull\/\d+$/,'/commit/'+r.head),short=`<code>${e(r.head.slice(0,12))}</code>`;
 h+=`<p class="wrap">${e(r.title)}</p><p>${toPull(r.url,n)}, head ${at&&at!==r.url?`<a href="${e(at)}">${short}</a>`:short}</p><p><b>${ANSWER[r.answer]}</b></p>${listed(r.reasons)}`;
-if(!m&&!unsure&&r.answer!=='not-yet')h+=`<p>Approve and merge merges this commit into dev.</p><p class="gap"><button data-merge="${e(r.head)}">Approve and merge</button></p>`}
+if(!m&&!unsure&&r.answer!=='not-yet')h+=`<p>Approve and merge merges this commit into dev.</p><p class="gap act"><button data-merge="${e(r.head)}">Approve and merge</button></p>`}
 if(s.reading)return h+'<p class="d">Reading the pull request. This takes from seconds to minutes; closing this does not stop it.</p>';
 if(m&&!ended(m))return h+`<p>Merging into dev the commit <code>${e(m.head.slice(0,12))}</code>. This can take over ten minutes. Closing this stops nothing.</p>`;
 if(m)h+=`<p class="d">The merge of commit <code>${e(m.head.slice(0,12))}</code> ended at ${till(m.ended)}.</p><div id="end">${outcome(m,n)}</div>`;
@@ -296,15 +358,19 @@ if(T&&T.project===k[0]&&T.id===k[1]&&$('dlg').open)return paint();
 T={project:k[0],id:k[1],want:10,asked:0,full:new Map(),busy:false,failed:''};paint(true);readWorks()};
 const CLOSE='<p class="end2"><button data-close="1">Close</button></p>';
 const show=h=>{shownAcc=undefined;turn++;$('dlg').innerHTML=h+CLOSE;const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();t.focus()};
-const act={now:()=>load(true),save,
+// The first filter, or on a phone, where the filters are folded away, their button.
+const first=()=>{const s=$('view').querySelector('.bar select');s?.focus({preventScroll:true});if(s?.offsetParent===null)$('view').querySelector('.bar .fold')?.focus({preventScroll:true})};
+const act={now:()=>load(true),save,filters:()=>{S.filters=!S.filters;draw()},
 review:v=>{const n=+v;opener=document.activeElement?.id;show(`<h2>Review pull request #${n}</h2><div id="appr" aria-live="polite"><p class="d">Asking the dashboard.</p></div>`);shownPull={number:n,state:{}};follow(turn,true)},
 reread:()=>{shownPull.lost=shownPull.sent=undefined;ask({do:'read',number:shownPull.number},++turn)},
-merge:head=>{shownPull.sent=shownPull.state.read?.url||true;ask({do:'merge',number:shownPull.number,head},++turn)},hide:()=>{hide=!hide;try{localStorage.setItem('hide-emails',hide?'1':'')}catch{}D=veil(R);draw()},mode:v=>{S.mode=v;draw()},sort:v=>{S.sort=S.sort===v?v+'-':v;draw()},usual:()=>{S.sort='';draw();$('view').querySelector('.bar select')?.focus({preventScroll:true})},more:k=>{S.more[k]=true;draw()},older:()=>{if(T.asked>=T.want)T.want+=10;readWorks()},clear:()=>{S.status=S.worker=S.when='';if(view0()==='tasks')S.project='';draw();$('view').querySelector('.bar select')?.focus({preventScroll:true})},close:()=>$('dlg').close(),col:v=>$('col-'+v).scrollIntoView({inline:'start',block:'nearest'}),
+merge:head=>{shownPull.sent=shownPull.state.read?.url||true;ask({do:'merge',number:shownPull.number,head},++turn)},hide:()=>{hide=!hide;try{localStorage.setItem('hide-emails',hide?'1':'')}catch{}D=veil(R);draw()},mode:v=>{S.mode=v;draw()},sort:v=>{S.sort=S.sort===v?v+'-':v;draw()},usual:()=>{S.sort='';draw();first()},more:k=>{S.more[k]=true;draw()},older:()=>{if(T.asked>=T.want)T.want+=10;readWorks()},clear:()=>{S.status=S.worker=S.when='';if(view0()==='tasks')S.project='';draw();first()},close:()=>$('dlg').close(),col:v=>$('col-'+v).scrollIntoView({inline:'start',block:'nearest'}),
 acc:r=>{const a=D.accounts.find(x=>x.ref===r),who=ids(a);show(`<h2>${e(called(r))}</h2><p class="d" id="who"${who?'':' hidden'}>${e(who)}</p><div id="fld">${field(r)}</div><p class="${a.state==='signed-out'?'bad':'d'}">${e(state(a))}</p><h2>Running</h2>${busy(r).map(work).join('')+left()||none('Nothing is running.')}`);shownAcc=r},
 sch:k=>{const s=D.schedules.find(x=>x.name===k);show(`<h2>${e(s.title||s.name)}</h2><p class="d">${e(s.name)}. ${s.nextAt?'Next at '+till(s.nextAt):'Next time not known'}${s.reason?': '+e(s.reason):''}</p>${s.troubles.map(x=>`<p class="bad">${e(x)}</p>`).join('')}`)},
 fail:v=>{T={fail:v,want:10,asked:0,full:new Map(),busy:false,failed:''};S.open[`work ${v}`]=true;paint(true);readWorks()}};
-const menu=o=>{$('nav').classList.toggle('open',o);$('menu').setAttribute('aria-expanded',o);$('view').inert=o;if(o)$('nav').querySelector('a').focus()};
-addEventListener('click',v=>{if(v.target.closest('#menu'))return menu(!$('nav').classList.contains('open'));if(!v.target.closest('aside')&&$('nav').classList.contains('open'))return menu(false);const t=v.target.closest('button');if(!t)return;for(const k in t.dataset)if(act[k])return act[k](t.dataset[k])});
+const menu=o=>{$('nav').classList.toggle('open',o);$('menu').setAttribute('aria-expanded',o);$('view').inert=o;if(o)$('nav').querySelector('a:not(.page)')?.focus()};
+// Opened from the home screen there are no bars of Safari, so a link out of the page opens outside it.
+const outside=a=>{if(a&&link(a.getAttribute('href'))&&globalThis.matchMedia?.('(display-mode: standalone)').matches){a.target='_blank';a.rel='noopener'}};
+addEventListener('click',v=>{outside(v.target.closest('a'));if(v.target.closest('#menu'))return menu(!$('nav').classList.contains('open'));if(!v.target.closest('aside')&&$('nav').classList.contains('open'))return menu(false);const t=v.target.closest('button');if(!t)return;for(const k in t.dataset)if(act[k])return act[k](t.dataset[k])});
 addEventListener('keydown',v=>{if(v.key==='Enter'&&v.target.id==='label'&&!v.isComposing)return save(v.target.dataset.ref);if(v.key==='Escape'&&$('nav').classList.contains('open')){menu(false);$('menu').focus()}});
 addEventListener('toggle',v=>{const g=v.target.dataset?.group||v.target.dataset?.note;if(g)S.open[g]=v.target.open},true);
 let last=location.hash;

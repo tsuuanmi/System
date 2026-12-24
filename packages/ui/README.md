@@ -379,7 +379,9 @@ shows that part, and the address bar is not part of the page.
   Home what is asked and what runs) and lists and the Account boxes of a group stand in
   columns, read from left to right and from top to bottom in the order of importance. A
   line of running text stays at about 80 characters at most. Text and its sizes grow a
-  little on very wide windows. At 820 px and narrower the side list is behind "Menu".
+  little on very wide windows. A column of the board without a task is only as wide as its
+  heading where the window is wider than 820 px. [On a phone](#on-a-phone-and-with-a-finger)
+  the side list gives way to a bar at the bottom.
 - Accounts has a heading for each place where Accounts sign in, which opens and closes its
   group; the websites stand under the heading "Website". Each Account is a box headed by its
   label, or its ref, with the ref (under a label) and the email below, then how many Works
@@ -585,6 +587,39 @@ duration, and the pull request or comment it published.
   for as such, reads "not confirmed stopped".
 - Without the whole list the Works are not known, and the dialog says so.
 
+## On a phone and with a finger
+
+A phone is a window of 820 px or narrower, or one of 500 px or lower with a coarse pointer,
+such as a phone on its side.
+
+- A bar at the bottom holds Home, Tasks, Research, Accounts and Health, each with a drawn
+  icon and its name; the present page has a line above it and bold type. The Projects are
+  behind "Projects" at the top. The bar stands above the home indicator, and each page has
+  room below its end so that the last row can be read above the bar.
+- The filters of Tasks and of a Project page are folded behind "Filters", which says how many
+  are set. The row of the view switch, that button and "Clear filters" is one line that
+  scrolls sideways where it does not fit, until the filters are opened.
+- A dialog comes up from the bottom at full width. Its heading and "Close" stay in sight
+  while its content scrolls, and so does "Approve and merge"; "Save" stays beside its field.
+  The page behind does not scroll. How far the keyboard of the phone leaves the buttons in
+  sight is up to the browser.
+- Where the pointer is coarse, at any width, buttons, fields, links and folds are at least
+  44 px high. A field's text is at least 16 px at every width, so that Safari does not zoom in
+  on it.
+
+### From the home screen
+
+Open the address [on the phone](#on-a-phone) in Safari, then Share and "Add to Home Screen".
+The page then runs without Safari's bars under the name "System", its status bar takes the
+colours of the page in light and dark, and a link to another site, such as a pull request,
+opens outside it. The page keeps nothing for use without a connection.
+
+The manifest is `/manifest.webmanifest`, and the icons are `/apple-touch-icon.png` (180 px)
+and `/icon-512.png`. They are answered as the other routes are. The icons are drawn by
+[`src/icons.ts`](src/icons.ts) when first asked for, so the repository holds no binary file
+and the mark uses the colours of the page. The manifest has one colour, the light one, so what
+a system draws from the manifest alone is light also in dark mode.
+
 ## What it reads
 
 One read asks `status`, `host.status`, `worker.list`, `research.list`, pages of `work.list`
@@ -607,10 +642,21 @@ which fails after 60 seconds.
 
 The server keeps the last good view in memory. It reads again when that view is 4.5 minutes
 old, or from a time after now, as with a clock set back, and is asked for, or when the page's
-Refresh asks, but not sooner than 15 seconds after the last read began; requests during a read wait for it. A read that takes over 60
-seconds fails, and a read that is over asks nothing more. After a failed read the page shows the last good view and says why. The
-page asks again every 5 minutes while it is visible, and when it becomes visible with an
-old view.
+Refresh asks, but not sooner than 15 seconds after the last read began. `/view.json` answers
+with the last good view at once, also while a read runs, and then has `"reading": true`; after
+a failed read it also has `error`, why the last read that ended failed. Only while there is no
+good view yet does a request wait for the read. A read that takes over 60 seconds fails, and a
+read that is over asks nothing more. After a failed read the page shows the last good view and
+says why. The page asks again every 5 minutes while it is visible, and when it becomes visible
+with an old view.
+
+While the answer says `reading`, the page shows the view with its time and "Reading…", and
+asks again 3 seconds after each answer, or 15 seconds after a request that failed, one request
+at a time. An answer that says nothing new draws nothing. A new view is drawn over the old one:
+the open dialog, the filters and the scroll positions stay, but a list of a filter that is
+open at that moment may close.
+
+An approval does not rest on the view: it rests on [the command's own read](#what-the-dialog-does).
 
 A process of the command that does not end when its input is closed gets SIGTERM, then
 SIGKILL, and the read ends only when it is gone.
@@ -663,7 +709,9 @@ of a port, `tests/row.test.ts` the row's page and the command of `serve`, with a
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
 `tests/approve-button.test.ts` holds what the server starts for an approval, with a
-stand-in for the command of `--approve`. No test uses a browser.
+stand-in for the command of `--approve`. No test uses a browser: of the style for a phone and a
+finger, `tests/page.test.ts` holds only that the rules are there, and how they look is checked by
+hand in WebKit at 402 x 714 and 874 x 340 with touch, and at 1470 x 820 and 1710 x 976.
 
 ## Merge what the operator approved
 

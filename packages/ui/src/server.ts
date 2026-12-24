@@ -11,6 +11,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
 import { join } from 'node:path'
 import type { Approvals } from './approve-button.ts'
+import { HOME_SCREEN } from './icons.ts'
 import { readNames, writeLabel } from './names.ts'
 import { ownConnections } from './peer.ts'
 import { read, readWorks, type Session } from './read.ts'
@@ -47,7 +48,8 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   let error: string | undefined
   let began: number | undefined
   let reading: Promise<void> | undefined
-  const view = async (refresh: boolean): Promise<Partial<View> & { error?: string }> => {
+  /** The last good view, at once: a read that is wanted goes on, and `reading` says so. Without a view the read is waited for. */
+  const view = async (refresh: boolean): Promise<Partial<View> & { error?: string; reading?: true }> => {
     const at = now()
     // A time before that of the last read says that the clock was set back: how long ago it was is not known.
     const past = (since: number, ms: number) => at < since || at - since >= ms
@@ -58,8 +60,8 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
         .then((view) => { good = { view, began: at }; error = undefined }, (failure: Error) => { error = failure.message })
         .finally(() => (reading = undefined))
     }
-    await reading
-    return { ...good?.view, ...(error === undefined ? {} : { error }) }
+    if (!good) await reading
+    return { ...good?.view, ...(error === undefined ? {} : { error }), ...(good && reading ? { reading: true as const } : {}) }
   }
   const details = new Map<string, ReturnType<typeof readWorks>>()
   /**
@@ -128,10 +130,10 @@ async function bodyOf(request: IncomingMessage): Promise<string | undefined> {
 
 const same = (a: string, b: string) => Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
-/** The policy that lets the browser run the page's own script and style, and ask its own origin, and nothing else. */
+/** The policy that lets the browser run the page's own script and style, load its manifest and icons and ask its own origin, and nothing else. */
 function policyOf(page: string): string {
   const hash = (tag: string) => `'sha256-${createHash('sha256').update(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(page)![1]!).digest('base64')}'`
-  return `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+  return `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 }
 
 /** A name of this machine by itself, and one that a tailnet gives. */
@@ -161,8 +163,8 @@ export function createUi(options: Options): Server {
   /** May this server write: only behind a login that no other user of the machine can send. A socket has a path for address. */
   const mayWrite = () => options.allow !== undefined && (typeof server.address() === 'string' || guarded)
   const server = createServer(async (request, response) => {
-    const send = (status: number, type: string, body: string) => {
-      response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
+    const send = (status: number, type: string, body: string | Buffer) => {
+      response.writeHead(status, { 'content-type': type === 'image/png' ? type : `${type}; charset=utf-8`, 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
       response.end(body)
     }
     if (!allowed(request, options.allow, typeof server.address() !== 'string')) return send(403, 'text/plain', 'Not allowed.\n')
@@ -175,6 +177,8 @@ export function createUi(options: Options): Server {
     if (approve && request.method === 'POST' && path === '/approve') return json(await press(request, approve))
     if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)
+    const file = HOME_SCREEN.get(path!)
+    if (file) return send(200, ...file())
     if (path === '/view.json') {
       const answer = await view(query === 'refresh')
       const labelled = writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }

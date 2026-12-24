@@ -11,6 +11,7 @@ import { test, type TestContext } from 'node:test'
 import { approvals, readSetup, type State } from '../src/approve-button.ts'
 import { listenOn } from '../src/listen.ts'
 import { createUi } from '../src/server.ts'
+import { status } from './support/answers.ts'
 
 const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
 const STAND_IN = join(import.meta.dirname, 'support', 'approve-command.ts')
@@ -190,6 +191,35 @@ test('a merge is passed on only for a head that a read of the last 30 minutes ga
   // Pressed again after its end: the end is shown, and nothing is sent.
   assert.equal((await merge(41, HEAD)).body.merge.merged, true)
   assert.equal(merges().length, 1)
+})
+
+test('an approval on an old view, while System is read again, rests on the read of the command alone', { timeout: 60_000 }, async (t) => {
+  const stand = standIn(t)
+  const path = join(stand.dir, 'ui.sock')
+  let clock = 1_000_000
+  let asked = 0
+  const approve = approvals(stand.setup, { now: () => clock })
+  // The first read of System is answered, and no later one ends.
+  const open = () => ({ ask: async (name: string) => { if (name !== 'status') throw new Error('not here'); return asked++ ? new Promise<never>(() => {}) : status() }, close: async () => {} })
+  const server = createUi({ open, allow: LOGIN, approve, now: () => clock, readMs: 5_000 })
+  await listenOn(server, path)
+  t.after(async () => {
+    await approve.stop()
+    server.closeAllConnections()
+    server.close()
+  })
+  const page = await client(path)
+  clock += 270_000
+  const old = (await over(path, '/view.json', READER)).body
+  assert.equal(old.reading, true)
+  assert.ok(old.pulls.length > 0)
+  const merge = () => page.press({ do: 'merge', number: 41, head: HEAD })
+  assert.equal((await merge()).status, 409)
+  // The command reads another head than the one pressed: refused.
+  stand.says({ read: { out: line({ ok: true, number: 41, title: 'A receipt', head: OTHER, url: URL_41, answer: 'merge', reasons: [] }) }, merge: MERGED })
+  await page.read()
+  assert.equal((await merge()).status, 409)
+  assert.ok(stand.asked().every((one) => one.do === 'read'))
 })
 
 test('a read of a pull request of another repository than the file names is a read that failed, and nothing is merged', { timeout: 60_000 }, async (t) => {
