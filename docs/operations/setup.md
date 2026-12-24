@@ -1557,13 +1557,19 @@ use if any, frees it.
 To put labels and emails on Accounts, edit `~/.system/ui/names.json`
 ([format](../../packages/ui/README.md#names-of-accounts)).
 
+To change, pause and delete [Schedules on the page](../../packages/ui/README.md#change-the-schedules-on-the-page),
+add `schedules: true` beside `allow` and `serve`: it needs `serve`, as `approve` does, so that the address
+goes when the page goes ([why](../../packages/ui/README.md#what-can-still-reach-it)); a proxy of your
+own that serves or served this address asks for the same steps as for `approve`. Whoever the page answers can then edit them. A paused or
+deleted entry is kept in `~/.system/ui/schedules-aside.yml`; a backup does not copy it.
+
 **Turn it off.** With a proxy of your own (below), turn its address off first. Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
 and the address with it. When they were the only ones, delete the file or leave `[]` in it: an
 empty file is refused, so the page and its address stay, and the next start of the Host fails.
 The address is gone when `pgrep -u "$(id -u)" -f 'serve --https=8443'` prints nothing, `tailscale serve status`
 lists nothing for the port and the address no longer opens.
 
-**With a proxy of your own.** The row then merges nothing: it refuses `approve` without `serve`.
+**With a proxy of your own.** The row then merges nothing and edits no Schedule: it refuses `approve` and `schedules` without `serve`.
 Without `serve`, give the row `port` and `allow` and run the proxy yourself, such as
 `tailscale serve --bg --https=8443 http://127.0.0.1:8787`. It must send a `Host` of `localhost`,
 `127.0.0.1` or a name ending in `.ts.net`. Such a config stays when the page is gone: run
@@ -1576,8 +1582,9 @@ login and shows their page at your address.
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
 
-A release whose `ui` row has no setting `approve` refuses a config that names it, so the update to
-it stops: remove the `approve` lines from `cordis.patch.yml` before you go back to one.
+A release whose `ui` row has no setting `approve` or `schedules` refuses a config that names it, and
+a Host does not boot with a row that is refused: remove such lines from `cordis.patch.yml` before you
+go back to one.
 
 A release from before the `ui` row runs no page. For its entry, which can stay, it prints
 `patch: entry "ui" not found`. Before going back to one while you use
@@ -1845,7 +1852,8 @@ git commit -m "Track Host settings and Project files"
 ```
 
 Keep `cordis.patch.yml`, `reports.yml` when there is one, and `projects/`, including the Questions under each
-Project. The ignored top-level `schedules/` holds runtime state. A value from
+Project. When the dashboard keeps paused or deleted Schedules, stage `ui/schedules-aside.yml`
+too. The ignored top-level `schedules/` holds runtime state. A value from
 `.credentials.yaml` must never appear in a tracked file: keep credential
 references in settings and inspect the staged diff before committing.
 

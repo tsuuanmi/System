@@ -102,6 +102,19 @@ test('one read of the file is under way at a time, and answers all that waited w
   assert.equal(reads, 2)
 })
 
+test('a line that one read missed or gave twice is looked for again, at most twice more, and one of another user is not', linux, async () => {
+  const mine = line(1, 80, 7)
+  for (const [given, answer, reads] of [
+    [['', mine], true, 2], [[mine + mine, mine], true, 2], [['', mine + mine, mine], true, 3],
+    [['', '', '', mine], false, 3], [['', line(1, 80, 8), mine], false, 2], [[line(1, 80, 8), mine], false, 1], [[line(1, 80, 7, 0), mine], false, 1],
+  ] as const) {
+    let read = 0
+    const own = ownConnections('unused', 7, () => (async function* () { yield given[read++]! })() as never)
+    assert.equal(await own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket), answer, given.join())
+    assert.equal(read, reads, given.join())
+  }
+})
+
 test('a read of the file that fails answers no one, also a connection whose line it had given', linux, async () => {
   const own = ownConnections('unused', 7, () => (async function* () {
     yield line(1, 80, 7)

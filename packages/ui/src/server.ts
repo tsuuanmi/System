@@ -1,9 +1,10 @@
 /**
- * The server of the dashboard: the page and the view it shows. It has no route of its own that changes System, and keeps
- * the last good view in memory. It writes in two cases, and takes both only with a login to allow and a Unix socket or, on
+ * The server of the dashboard: the page and the view it shows. It asks System for no change, and keeps
+ * the last good view in memory. It writes in three cases, and takes both only with a login to allow and a Unix socket or, on
  * Linux, a port: with a login to allow, a port there answers only connections of the page's own user. It writes the label
  * of an Account in the operator's names file, when it has that file; and it starts the command that reads and merges a
- * pull request, when it was given one. `bin/ui.ts` gives it one on a port only for the row, which does so with `serve`
+ * pull request, when it was given one; and it edits the Schedules in the settings file of its Host home, when it was given
+ * them. `bin/ui.ts` gives it either of these two on a port only for the row, which does so with `serve`
  * alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
  * to allow.
  */
@@ -16,6 +17,8 @@ import type { Approvals } from './approve-button.ts'
 import { readNames, writeLabel } from './names.ts'
 import { ownConnections } from './peer.ts'
 import { read, type Session } from './read.ts'
+import type { Schedules } from './schedules.ts'
+import { pressSchedule } from './schedules-press.ts'
 import type { View } from './view.ts'
 import { readWorks } from './read.ts'
 
@@ -28,6 +31,8 @@ export interface Options {
   names?: string
   /** Reads and merges for the operator. */
   approve?: Approvals
+  /** The Schedules of the page's own Host home, which it shows and, where it may write, edits. */
+  schedules?: Schedules
   now?: () => number
   readMs?: number
   /** The system the page runs on, and the file that names the user of a connection; for tests. */
@@ -50,15 +55,21 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   let error: string | undefined
   let began: number | undefined
   let reading: Promise<void> | undefined
+  /** The writes of the settings so far, and how many there were when the read under way began. */
+  let writes = 0
+  let readingAfter = 0
   const view = async (refresh: boolean): Promise<Partial<View> & { error?: string }> => {
     const at = now()
     // A time before that of the last read says that the clock was set back: how long ago it was is not known.
     const past = (since: number, ms: number) => at < since || at - since >= ms
+    // A read that began before a write does not show it, so another follows.
+    if (reading && readingAfter !== writes) await reading
     const wanted = refresh || !good || past(good.began, STALE_MS)
     if (!reading && wanted && (began === undefined || past(began, FLOOR_MS))) {
       began = at
+      const after = (readingAfter = writes)
       reading = read(open(), readMs, names)
-        .then((view) => { good = { view, began: at }; error = undefined }, (failure: Error) => { error = failure.message })
+        .then((view) => { good = { view, began: after === writes ? at : -Infinity }; error = undefined }, (failure: Error) => { error = failure.message })
         .finally(() => (reading = undefined))
     }
     await reading
@@ -94,8 +105,10 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
       return { failed: (failure as Error).message }
     }
   }
+  // After a write of the settings the next ask reads System again, however soon.
+  const written = () => { writes++; began = undefined; if (good) good.began = -Infinity }
   /** The Accounts of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts, item, failed })
+  return Object.assign(view, { accounts: () => good?.view.accounts, item, failed, written })
 }
 
 /**
@@ -175,12 +188,15 @@ export function createUi(options: Options): Server {
     const json = ([status, body]: [number, object]) => send(status, 'application/json', JSON.stringify(body))
     if (writes !== undefined && request.method === 'POST' && path === '/label') return json(await save(request, writes))
     if (approve && request.method === 'POST' && path === '/approve') return json(await press(request, approve))
+    const schedules = mayWrite() ? options.schedules : undefined
+    if (schedules && request.method === 'POST' && path === '/schedule') return json(await pressSchedule(await written(request), schedules, view.written))
     if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)
     if (path === '/view.json') {
       const answer = await view(query === 'refresh')
       const labelled = writes === undefined ? answer : { ...await relabelled(answer, writes), write: token }
-      return json([200, approve ? { ...labelled, approve: { repository: approve.repository, token } } : labelled])
+      const scheduled = options.schedules ? { ...labelled, settings: { ...options.schedules.view(), ...(schedules ? { token } : {}) } } : labelled
+      return json([200, approve ? { ...scheduled, approve: { repository: approve.repository, token } } : scheduled])
     }
     if (path === '/item.json' || path === '/failed.json') {
       const answer = await (path === '/item.json' ? view.item : view.failed)(query)

@@ -18,7 +18,7 @@ const made = (statusChange?: (answer: any) => void, change: Partial<Answers> = {
   view({ status: { result: status(statusChange) }, host: { result: hostStatus() }, workers: { result: workerList() }, research: { result: researchList() }, works: { result: workList() }, shown: [], ...change })
 
 /** Open the page on `shown` at the time of the answers; `at` goes to another of its views and gives its HTML. */
-async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> }, approve = async (_url: string, _body?: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), hash = '', item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }) } = {}) {
+async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> }, approve = async (_url: string, _body?: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), hash = '', item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), schedule = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }) } = {}) {
   const element = () => ({ id: '', value: '', hidden: false, dataset: {} as Record<string, string>, innerHTML: '', textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {}, querySelector: (_selector: string): object | null => null })
   const elements = new Map<string, ReturnType<typeof element>>()
   const listeners = new Map<string, (event?: object) => void>()
@@ -63,6 +63,10 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
       }
       if (url.startsWith('approve')) {
         const answer = await approve(url, options?.body === undefined ? undefined : JSON.parse(options.body))
+        return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
+      }
+      if (url === 'schedule') {
+        const answer = await schedule(JSON.parse(options!.body!))
         return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
       }
       if (options?.method !== 'POST') {
@@ -2032,4 +2036,266 @@ test('a view with an error says why, over the last good view and without one', a
   assert.match(good.byId('old').textContent, /^System could not be read: the <Host> is gone\. This is from 09:00\.$/)
   const none = await page({ error: 'the <Host> is gone' })
   assert.equal(text(none.byId('view').innerHTML), 'System was not read System could not be read: the <Host> is gone. Refresh asks again.')
+})
+
+/** A view of the two Schedules of the Host, with the entries of the settings and two kept aside. */
+const scheduled = (more: object = {}) => ({
+  ...made(undefined, { host: { result: { ...hostStatus(), schedules: [{ name: 'often', nextAt: AT }, { name: 'gone', nextAt: AT }] } } }),
+  settings: {
+    token: 't1',
+    entries: [
+      { name: 'often', project: 'shop', workflow: 'research', at: '*:5/15', reports: 4 },
+      { name: 'five', project: 'shop', workflow: 'sort', at: '*-*-* 2/6:00:00' },
+      { name: 'morning', project: 'library', workflow: 'research', at: '*-*-* 08:00:00' },
+      { name: 'odd', project: 'library', workflow: 'research', at: 'Mon *-*-* <b>:00' },
+    ],
+    aside: [
+      { id: 'i1', name: 'resting', project: 'shop', workflow: 'research', at: 'hourly', as: 'paused', since: AT },
+      { id: 'i2', name: 'gone', project: 'library', workflow: 'research', at: 'daily', as: 'deleted', since: AT },
+    ],
+    ...more,
+  },
+})
+
+test('Research shows the cadence of each Schedule, the paused ones as such and the deleted ones folded at the end', async () => {
+  const at = await page(scheduled())
+  const html = at('#research')
+  const shown = text(html)
+  for (const said of ['resting Paused since 09:00. every hour', 'often every 15 minutes', 'five every 6 hours', 'morning daily at 08:00', 'odd Mon *-*-* <b>:00', 'resting Paused', 'Take up again']) assert.ok(shown.includes(said), `${said}: ${shown}`)
+  assert.ok(!html.includes('<b>:'), html)
+  // The one the Host still reports after it was deleted stands among the deleted alone.
+  assert.equal(html.match(/data-sch="gone"/), null)
+  assert.match(html, /<details data-note="deleted library"[^>]*>[\s\S]*Put back[\s\S]*<\/details><\/section>/)
+  // A Project of the settings, also of one the Host has not read yet.
+  assert.match(shown, /library .*morning daily at 08:00.*Not read by the Host yet/)
+  assert.match(text(at('#project-shop')), /often every 15 minutes/)
+  // An expression of the file is text in the dialog and in its field, and so is the name of an entry kept aside.
+  assert.match(text(at.press({ sch: 'odd' })), /Mon \*-\*-\* <b>:00/)
+  at.press({ sedit: '1' })
+  assert.doesNotMatch(at.dialog().innerHTML + at.byId('sact').innerHTML, /<b>:/)
+  const aside = ['paused', 'deleted'].map((as) => ({ id: as, name: `<img ${as}>`, project: 'shop', at: '<img at>', as, since: AT }))
+  assert.doesNotMatch((await page(scheduled({ aside })))('#research'), /<img/)
+})
+
+test('a cadence is said in words only where the expression runs in even steps, and else as it is written', async () => {
+  const entries = Object.entries({
+    '*:0/20': 'every 20 minutes', '*:0/45': '*:0/45', '*:0/40': '*:0/40', '*:20/15': '*:20/15',
+    '1/6:30': 'every 6 hours', '*-*-* 0/13:00:00': '*-*-* 0/13:00:00', '0/5:00': '0/5:00', '5/3:00': '5/3:00', '25:00': '25:00',
+  }).map(([at, said], n) => ({ name: `s${n}`, project: 'shop', workflow: 'sort', at, said }))
+  const shown = text((await page(scheduled({ entries, aside: [] })))('#project-shop'))
+  for (const { name, said } of entries) assert.ok(shown.includes(`${name} ${said}. `), `${said}: ${shown}`)
+})
+
+test('without the token there is no button, and why the settings were not read or were refused is said', async () => {
+  const view = scheduled({ token: undefined, failed: 'the settings file is not YAML at line 3' })
+  view.host.problems = ['an edit of the settings was refused: Schedule often: <why>']
+  const at = await page(view)
+  const shown = text(at('#research'))
+  assert.match(shown, /the settings file is not YAML at line 3/)
+  assert.match(shown, /an edit of the settings was refused: Schedule often: <why>/)
+  assert.doesNotMatch(shown, /Take up again|Put back/)
+  assert.doesNotMatch(at.press({ sch: 'often' }) + at.byId('sact').innerHTML, /data-s(pause|edit|delete)/)
+  const unknown = await page({ ...scheduled(), schedules: [], schedulesUnknown: true })
+  assert.doesNotMatch(text(unknown('#research')), /Not read by the Host yet/)
+  const bare = await page(made())
+  bare('#research')
+  assert.doesNotMatch(bare.press({ sch: 'shop-formats' }), /data-s(pause|edit|delete)/)
+})
+
+test('the dialog changes to a picked cadence at the minutes of today, after the next times were shown', async () => {
+  const sent: any[] = []
+  let refuse = true
+  const at = await page(scheduled(), { schedule: async (body) => {
+    sent.push(body)
+    if (refuse) return { status: 422, body: { refused: 'the expression never elapses <x>' } }
+    return { status: 200, body: body.do === 'check' ? { times: ['2026-01-15T09:05:00.000Z', '2026-01-15T12:05:00.000Z', '2026-01-15T15:05:00.000Z'] } : {} }
+  } })
+  at('#research')
+  at.press({ sch: 'often' })
+  assert.match(at.byId('sact').innerHTML, /data-spause[\s\S]*data-sedit[\s\S]*data-sdelete/)
+  const form = () => at.byId('sact').innerHTML
+  at.press({ sedit: '1' })
+  assert.match(form(), /<option value="m15" selected>/)
+  assert.match(form(), /id="reports"[^>]*value="4"/)
+  const set = (values: Record<string, string>) => { for (const [id, value] of Object.entries(values)) at.byId(id).value = value }
+  set({ cad: 'h3', reports: '4' })
+  at.press({ scheck: '1' })
+  await at.settle()
+  assert.match(text(at.byId('next').innerHTML), /never elapses <x>/)
+  assert.doesNotMatch(at.byId('next').innerHTML, /data-ssave|<x>/)
+  refuse = false
+  // What a check shows is brought into sight, with its Save.
+  const brought: unknown[] = []
+  Object.assign(at.byId('next'), { scrollIntoView: (how: unknown) => brought.push(how) })
+  at.press({ scheck: '1' })
+  await at.settle()
+  assert.equal(brought.length, 1)
+  for (const [cad, expected] of [['m30', '*-*-* *:05/30:00'], ['h1', '*-*-* *:05:00'], ['h3', '*-*-* 0/3:05:00'], ['daily', '*-*-* 07:45:00'], ['custom', 'Sun 10:00'], ['m15', '*:5/15']] as const) {
+    set({ cad, time: '07:45', expr: ' Sun 10:00 ' })
+    at.press({ scheck: '1' })
+    await at.settle()
+    assert.deepEqual(sent.at(-1), { token: 't1', do: 'check', at: expected }, cad)
+  }
+  assert.match(text(at.byId('next').innerHTML), /09:05.*12:05.*15:05.*Save/)
+  // Also when the answer comes after the form was edited.
+  at.press({ scheck: '1' })
+  at.emit('input', { id: 'reports', dataset: {} })
+  await at.settle()
+  assert.equal(at.byId('next').innerHTML, '')
+  at.press({ scheck: '1' })
+  await at.settle()
+  // What is typed after the check takes the button away, so that Save is of what was shown.
+  at.emit('input', { id: 'reports', dataset: {} })
+  assert.equal(at.byId('next').innerHTML, '')
+  set({ reports: '' })
+  at.press({ scheck: '1' })
+  await at.settle()
+  set({ cad: 'h12' })
+  at.press({ ssave: '1' })
+  await at.settle()
+  assert.deepEqual(sent.at(-1), { token: 't1', do: 'change', name: 'often', at: '*:5/15', reports: null, was: { at: '*:5/15', reports: 4 } })
+  assert.equal(at.dialog().open, false)
+  assert.match(text(at('#research')), /Saved\. The Host takes it over within seconds\./)
+
+  // A step of hours that begins later than midnight goes on from the same hour, as far as the new step can hold it.
+  at.press({ sch: 'five' })
+  at.press({ sedit: '1' })
+  for (const [cad, expected] of [['h3', '*-*-* 2/3:00:00'], ['h12', '*-*-* 2/12:00:00'], ['h2', '*-*-* 0/2:00:00']] as const) {
+    set({ cad })
+    at.press({ scheck: '1' })
+    await at.settle()
+    assert.equal(sent.at(-1).at, expected)
+  }
+  // What the browser cannot read as a number is not an empty field.
+  at.press({ sch: 'often' })
+  at.press({ sedit: '1' })
+  const before = sent.length
+  // The answer to an earlier check, which comes after, does not stand in its place.
+  at.press({ scheck: '1' })
+  Object.assign(at.byId('reports'), { value: '', validity: { badInput: true } })
+  at.press({ scheck: '1' })
+  await at.settle()
+  assert.equal(sent.length, before + 1)
+  assert.match(text(at.byId('next').innerHTML), /Reports is not a number/)
+})
+
+test('the dialog pauses at once and deletes after a second press; a row takes up and puts back; System is read again', async () => {
+  const sent: any[] = []
+  let answer = { status: 200, body: {} as object }
+  const view = scheduled()
+  const at = await page(view, { schedule: async (body) => (sent.push(body), answer) })
+  at('#research')
+  at.press({ sch: 'often' })
+  at.press({ spause: '1' })
+  await at.settle()
+  assert.deepEqual(sent, [{ token: 't1', do: 'pause', name: 'often' }])
+  assert.equal(at.dialog().open, false)
+  view.host.problems = ['an edit of the settings was refused: the new reason']
+  await at.later()
+  assert.match(text(at.byId('view').innerHTML), /the new reason/)
+
+  at.press({ sch: 'often' })
+  at.press({ sdelete: '1' })
+  assert.equal(sent.length, 1)
+  assert.match(text(at.byId('sact').innerHTML), /Questions, its state and its Works stay/)
+  at.press({ ssure: '1' })
+  await at.settle()
+  assert.deepEqual(sent.at(-1), { token: 't1', do: 'delete', name: 'often' })
+
+  at.press({ sback: 'i1' })
+  await at.settle()
+  assert.deepEqual(sent.at(-1), { token: 't1', do: 'restore', id: 'i1' })
+  answer = { status: 422, body: { refused: 'the name has an entry again' } }
+  at.press({ sback: 'i2' })
+  await at.settle()
+  assert.match(text(at.byId('view').innerHTML), /Not done: the name has an entry again\./)
+  at.press({ sch: 'often' })
+  at.press({ spause: '1' })
+  await at.settle()
+  assert.match(text(at.byId('swhy').textContent), /Not done: the name has an entry again\./)
+  assert.equal(at.dialog().open, true)
+
+  // A check that the server refuses after it was started again: the page reads the new token by itself.
+  Object.assign(view.settings, { token: 't2' })
+  answer = { status: 403, body: { refused: 'this page was started again' } }
+  at.press({ sedit: '1' })
+  for (const [id, value] of Object.entries({ cad: 'm30', time: '', reports: '4' })) at.byId(id).value = value
+  at.press({ scheck: '1' })
+  await at.settle()
+  at.press({ scheck: '1' })
+  assert.equal(sent.at(-1)!.token, 't2')
+})
+
+test('the line of a saved press goes once a later read shows what the Host took over or why it refused', async () => {
+  const saved = /Saved\. The Host takes it over within seconds\./
+  const view = scheduled()
+  const at = await page(view, { schedule: async (body) => ({ status: 200, body: body.do === 'check' ? { times: [AT] } : {} }) })
+  const shown = () => text(at.byId('view').innerHTML)
+  const read = async () => { at.press({ now: '1' }); await at.settle() }
+  const press = async (data: Record<string, string>) => { at.press({ sch: 'often' }); at.press(data); await at.settle() }
+  const [one] = view.schedules
+  const names = (...list: string[]) => { view.schedules = list.map((name) => ({ ...one!, name })) }
+  at('#research')
+  // A pause: until the Host no longer lists the Schedule, however often it is read.
+  names('often')
+  await press({ spause: '1' })
+  view.at = '2026-01-15T09:01:00.000Z'
+  await read()
+  assert.match(shown(), saved)
+  names()
+  await read()
+  assert.doesNotMatch(shown(), saved)
+  // A restore: until the Host lists it.
+  at.press({ sback: 'i1' })
+  await at.settle()
+  await read()
+  assert.match(shown(), saved)
+  names('resting')
+  await read()
+  assert.doesNotMatch(shown(), saved)
+  // A refusal that was there before the press says nothing of it; a new one does.
+  view.host.problems = ['an edit of the settings was refused: an old one']
+  await read()
+  names('often')
+  await press({ spause: '1' })
+  await read()
+  assert.match(shown(), saved)
+  view.host.problems = ['an edit of the settings was refused: the new one']
+  await read()
+  assert.doesNotMatch(shown(), saved)
+  assert.match(shown(), /the new one/)
+  // A change shows in nothing that the Host says, so a second read of System after it, with no refusal, is the sign.
+  at.press({ sch: 'often' })
+  at.press({ sedit: '1' })
+  for (const [id, value] of Object.entries({ cad: 'h3', time: '', reports: '4' })) at.byId(id).value = value
+  at.press({ scheck: '1' })
+  await at.settle()
+  at.press({ ssave: '1' })
+  await at.settle()
+  await read()
+  assert.match(shown(), saved)
+  view.at = '2026-01-15T09:02:00.000Z'
+  await read()
+  assert.doesNotMatch(shown(), saved)
+})
+
+test('a "Not done" goes with the next press, in the page and in the dialog', async () => {
+  const at = await page(scheduled(), { schedule: async () => ({ status: 422, body: { refused: 'the settings file changed' } }) })
+  at('#research')
+  at.press({ sback: 'i1' })
+  await at.settle()
+  assert.match(text(at.byId('view').innerHTML), /Not done/)
+  at.press({ sch: 'often' })
+  assert.doesNotMatch(text(at.byId('view').innerHTML), /Not done/)
+  at.press({ spause: '1' })
+  await at.settle()
+  assert.match(at.byId('swhy').textContent, /Not done/)
+  at.press({ sedit: '1' })
+  assert.equal(at.byId('swhy').textContent, '')
+})
+
+test('under a finger or in a narrow window the buttons and fields of the dialog of a Schedule are large', () => {
+  const style = /<style>([\s\S]*?)<\/style>/.exec(readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8'))![1]!
+  // Without `:has`, which drops the whole rule in a browser that does not know it.
+  assert.ok(style.includes('@media(pointer:coarse),(max-width:500px){#sact button,#sact input,#sact select,#sact~.end2 button{min-height:44px;font-size:1rem}}'))
 })

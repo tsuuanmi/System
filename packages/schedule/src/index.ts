@@ -8,7 +8,9 @@ import { ApiError, operations, type Params, type Result } from '@system/api'
 import { questionEntries } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import { reportsRefusal, workIdOf, type WorkService } from '@system/work'
-import { machineCalendar, type Calendar } from './calendar.ts'
+import { machineCalendar, parseTimes, type Calendar } from './calendar.ts'
+
+export { parseTimes }
 
 interface Declaration {
   name: string
@@ -681,21 +683,6 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     },
   }
   return service
-}
-
-/** Read only systemd's UTC times, never the machine's local abbreviation. */
-export function parseTimes(output: string): string[] {
-  if (/Failed to parse calendar specification/.test(output)) throw new Error(output.trim())
-  // Where the zone is UTC, systemd prints no `(in UTC):` line and names the zone UTC or GMT. London in winter ends its
-  // local lines in GMT too, so an `(in UTC):` line leaves only such lines to count.
-  const label = output.includes('(in UTC):') ? String.raw`\(in UTC\):` : String.raw`Next elapse:|Iter(?:\.|ation) #\d+:`
-  const found = [...output.matchAll(new RegExp(String.raw`(?:${label})\s+\w+ (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (?:UTC|GMT)(?:\s|$)`, 'g'))]
-  if (!found.length && !/Next elapse:\s*never/.test(output)) throw new Error('systemd-analyze calendar gave no next UTC time')
-  return found.map(([, date, clock]) => {
-    const time = new Date(`${date}T${clock}Z`)
-    if (!Number.isFinite(time.getTime())) throw new Error('systemd-analyze calendar gave an invalid UTC time')
-    return time.toISOString()
-  })
 }
 
 export function parseCalendar(output: string): string {

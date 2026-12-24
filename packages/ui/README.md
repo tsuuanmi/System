@@ -3,12 +3,13 @@
 A dashboard: one page, for a computer or a phone, that shows how System is doing. It
 shows what waits for the operator, the running Works and their Workers, the whole work list
 of each Project with [what was done for each task](#the-dialog-of-a-task), the research
-Schedules, the Accounts with how much of each limit is used, and failures. It only reads
-System: neither the page nor its server can change anything
-there. It can do two things, each only when set up for it: write the label of an Account in
-the operator's own [names file](#save-a-label-on-the-page), and
+Schedules, the Accounts with how much of each limit is used, and failures. It reads
+System and asks it for no change. It can do three things, each only when set up for it: write
+the label of an Account in the operator's own [names file](#save-a-label-on-the-page),
 [merge a pull request the operator approves](#approve-a-merge-on-the-page), through a
-command that [the package also holds](#merge-what-the-operator-approved).
+command that [the package also holds](#merge-what-the-operator-approved), and
+[edit the Schedules](#change-the-schedules-on-the-page) in the settings file of its Host home,
+which the running Host applies.
 
 ## The row of the Host
 
@@ -21,6 +22,7 @@ release beside the Host, so a new release brings its new page. The
 | `port` | The port of 127.0.0.1, from 1 to 65535; one below the first that your user can take is refused. With `serve` it may be left out, and the system then gives a free one at each start, so that nobody can wait on it. |
 | `allow` | The one Tailscale login that is answered. |
 | `names` | The [names file](#names-of-accounts), a path from the Host home; default `ui/names.json`. A path that begins with `~` is refused: no shell reads it. |
+| `schedules` | `true` lets the page [change, pause and delete the Schedules](#change-the-schedules-on-the-page); default `false`. It needs `allow` and `serve`, [with which the address goes when the page goes](#what-can-still-reach-it). |
 | `serve` | Has the row give the page its address, with [`tailscale serve`](#the-address-of-the-row). |
 | `serve.https` | The port of the address, such as 8443. |
 | `serve.command` | `tailscale` and its options, as a list; default `[tailscale]`. |
@@ -29,8 +31,8 @@ release beside the Host, so a new release brings its new page. The
 | `approve.checkout` | The full path of the checkout that [`bin/approve.ts`](#merge-what-the-operator-approved) acts in; its `origin` is to name the same repository. |
 
 Without `port`, `allow`, `serve` and `approve` the row starts nothing. Else it needs `allow`, and
-`port` or `serve`; with `approve` it needs `serve`. A config that does not fit, or has a setting the
-row does not know, is wrong: the reason is given without the values, a Host does not boot with it,
+`port` or `serve`; with `approve` or `schedules` it needs `serve`. A config that does not fit, or has
+a setting the row does not know, is wrong: the reason is given without the values, a Host does not boot with it,
 and a running Host that reads it from `cordis.patch.yml` keeps the page it has and says the reason in
 `host.status`. A change that fits is applied by the running Host.
 
@@ -46,7 +48,9 @@ of the same release and the checkout, started without a shell or SSH. No file ho
 and another user of the machine cannot change it. The command gets `HOME`, `PATH` and `SYSTEM_HOME`
 and no other variable, so `gh` has to find its sign-in under `HOME`: a `GH_TOKEN`, `GH_CONFIG_DIR`
 or `XDG_CONFIG_HOME` of the Host does not reach it. A `PATH` of the Host without `gh` makes each
-read fail, and the dialog says that `gh pr view` could not start. A names file that is not there is made
+read fail, and the dialog says that `gh pr view` could not start. With `schedules` it has the Host's
+`PATH` and `TZ`, where the Host has them, so that the page reads an `at` as the Host does. A names
+file that is not there is made
 as `{}` with mode 0600, and a directory that is not there with mode 0700; what is there is left as
 it is.
 
@@ -101,13 +105,14 @@ By hand, without the row, it runs from a checkout or an [install](../../docs/ope
 whose dependencies are installed, on Node 24.
 
 ```sh
-node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--approve <file>] [-- <command> ...]
+node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--approve <file>] [--schedules] [-- <command> ...]
 ```
 
 It prints its address, `ui: http://127.0.0.1:<port>/`, and listens on `127.0.0.1` alone.
 The port is 8787 unless `--port` says otherwise; `--port 0` takes a free one. With
 [`--socket`](#over-a-socket) it listens on a Unix socket in place of a port. It runs
-until it is stopped.
+until it is stopped. `--approve` and `--schedules` need `--socket` and `--allow`
+([why](#what-can-still-reach-it)).
 
 ### On the Host's machine
 
@@ -167,8 +172,9 @@ end: the one whose local and remote addresses are the remote and local ones of t
 The connection is closed with no answer unless there is exactly one such line, it names the page's
 own user and it has a socket behind it. So is a connection that is not from 127.0.0.1, also one
 that an IPv6 socket made to the IPv4 address, and every one while the file cannot be read. The file
-is read once for a connection, not for each request, and one read at a time, which answers all
-connections that waited when it began.
+is read for a connection, not for each request, and one read at a time, which answers all
+connections that waited when it began. While other connections come and go, a read can miss a line or
+give it twice: a connection without exactly one line is looked up at most twice more.
 
 What can still reach the page: every process of your own user and every process of root. Each can
 send any header. Those of your user include the Workers of the Host while their sandbox is off, and
@@ -181,8 +187,8 @@ tailnet narrow who can. A SOCKS5 or HTTP proxy that such a `tailscaled` offers
 on this machine lets other users of it act on your tailnet as this machine; do not run one on a
 shared machine.
 
-Where the page can [approve a merge](#approve-a-merge-on-the-page), each process that reaches it
-can do that too.
+Where the page can [approve a merge](#approve-a-merge-on-the-page) or
+[change the Schedules](#change-the-schedules-on-the-page), each process that reaches it can do that too.
 
 On another system than Linux there is no such guard: any process of any user can connect and send
 the header, and the page on a port writes nothing and approves nothing.
@@ -286,6 +292,72 @@ is replaced in one step and has mode 0600 afterwards. Every other field stays, t
 file is laid out anew, indented by two spaces. A file that is not there is made. Where the
 path is a link, the file it names is replaced and the link stays. A save that is stopped
 halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
+
+## Change the Schedules on the page
+
+With the setting `schedules: true` of [the row](#the-row-of-the-host), which needs `serve`, or `--schedules` with
+`--socket` and `--allow` by hand, Research shows each
+Schedule's cadence (`every 15 minutes`, `every 6 hours`, `daily at 08:00`, in the time zone of the
+Host), and the `at` as it is written where such words would not be true, as for `*:0/45`, which runs
+once an hour. The dialog of a Schedule has:
+
+- **Pause** takes its entry out of the [settings](../schedule/README.md#settings-and-questions) and
+  keeps it. It stands in the list as "Paused", with "Take up again".
+- **Change** sets `at`, by a picked cadence (every 15 or 30 minutes, every 1, 2, 3, 6 or 12 hours,
+  daily at a time) or a typed expression, and for a `research` Schedule `reports`; an empty
+  "Reports" takes the field out. A picked cadence keeps the minutes at which the Schedule runs today
+  where it can. "Show the next times" checks the expression as the Host would read it on this
+  machine and shows the next three, in the time zone of the browser; "Save" then writes what was
+  checked, unless `at` or `reports` was changed in the file since the page read what the dialog
+  shows: then nothing is written. A `reports` that is no plain number, such as `"4"`, is shown as an
+  empty field, and a change of it in the file is not seen: a number typed there replaces it, and with
+  the field left empty nothing is written.
+- **Delete** asks once more, takes the entry out and keeps it. Deleted ones are folded at the end
+  of their Project's list, with "Put back".
+
+The page adds no Schedule and no Question, and changes no other field. A Schedule that is taken up
+again or put back has the Host's [rules of one added again](../schedule/README.md#time-and-state):
+when its stored due time has passed, it fires once at once. A Work that runs when its Schedule is
+paused goes on. The Question files and the state file in `<Host home>/schedules/` are not touched.
+
+`--schedules` needs `--socket` and `--allow`, as `--approve` does and for
+[the same reason](#what-can-still-reach-it), and takes no command after `--`: the page edits the files of its own
+`SYSTEM_HOME`. A write is a `POST /schedule` that needs all that a
+[save of a label](#save-a-label-on-the-page) needs, so a port writes on Linux alone; elsewhere the
+page over a port shows the cadences and has no button. Without the setting every such request is
+refused.
+
+**The files.** Only the entry asked for is changed in `<Host home>/cordis.patch.yml`; every other
+byte stays, comments and order included. The new file replaces the old one in one step with its
+mode, and a link stays a link. Nothing is written, and the page says why without quoting the file,
+when the file does not hold one row `schedule` with a list of `schedules`, when it changed since it
+was read, when the change cannot be made to that entry alone (such as one that another entry refers
+to by an anchor, or a value with a tag such as `!!js`), when `at` never elapses or is not valid, or
+when the Host would not take the `reports` (2 to 100, of a `research` Schedule alone). Nor is it
+when an entry to be kept does not stand alone, such as with an alias of another, when an empty list
+holds a comment inside its brackets, or when a file that would be made is a link to nothing. Taking
+`reports` out removes its line with the comment on it; where it is the first field, the comments
+behind it stay. An entry that is put back is as it was kept, and stands where it stood, on the same
+side of the comments around it, unless those lines or the entry before it changed meanwhile; should
+the Host refuse it, the page shows the Host's reason. Pausing, deleting and putting back need the
+list written as lines that begin with `- `. An edit by another program in the instant between the
+last look and the replacement is lost.
+
+A paused or deleted entry is kept as it was written, with the time and which of the two it was, in
+`<Host home>/ui/schedules-aside.yml` (mode 0600, JSON, which is YAML). It is written there before
+it leaves the settings, and leaves it only after it is in the settings again, so a stop between the
+two writes leaves it in both: the page then shows it as running. A kept entry that is the same as
+one of the settings is not shown. A name that has an entry again is not overwritten by "Take up
+again" or "Put back". [`host backup`](../host/README.md#backup) does not copy the file, and a file
+over 1 MiB is not written; remove records from it by hand if it gets there.
+
+After a write the page says that the Host takes it over within seconds and reads System again. The
+line goes once a read shows it: the Schedule is gone from what the Host lists, or is listed again, or
+the Host says a new reason for refusing the settings. Nothing the Host says shows a changed `at` or
+`reports`, so for a change a second read of System after it, with no such reason, ends the line. When
+the Host refused the settings, Research shows the Host's reason. "Not done" and its reason go with the
+next press of a button. On a touch screen or a narrow window the buttons and fields of the dialog are
+at least 44 px high.
 
 ## Approve a merge on the page
 
@@ -398,15 +470,15 @@ over the socket or the guarded port, the page's own `Origin` and the token of th
 
 Another user of the machine who listens on a port after the page can serve a page of the same
 origin, whose script, or service worker, lives on when the real page is back, takes its token and
-merges. So the row approves only with [`serve`](#the-address-of-the-row), and a page run by hand
-only over a socket. With `serve` this is left:
+merges, or edits the Schedules. So the row approves and edits only with
+[`serve`](#the-address-of-the-row), and a page run by hand only over a socket. With `serve` this is left:
 
 - the moment between the end of the page and the end of the `tailscale serve` that serves it, and the
   two cases in which [that one stays](#the-address-of-the-row): a kill of its guard and the Host
   together, and a program that leaves the group;
 - a proxy of your own, such as one made with `--bg`, that still serves the same address, wherever it
   points, or that points at the page's port from any other address. Behind one that points at the
-  page's port the page runs with the button; where one points elsewhere, another user can listen. The
+  page's port the page runs with its buttons; where one points elsewhere, another user can listen. The
   log says only of one at the same address that the address is not served. Turn each of them off;
 - a script that somebody left in a browser earlier, while the same address (its name and port) was
   served by such a proxy. Turning the proxy off does not take it away: give `serve.https` a port that
@@ -562,6 +634,8 @@ shows that part, and the address bar is not part of the page.
 - What could not be read is said to be not known, not to be none: the schedules when
   `host.status` failed, the open pull requests of a repository, and the task lists, also
   beside the tasks that Tasks does show.
+- With [`schedules`](#change-the-schedules-on-the-page), the Project of a Schedule is that of its
+  entry, and an entry that `host.status` does not list yet reads "Not read by the Host yet".
 - A Schedule whose Project is not known stands on Research alone. A Project without a
   Schedule then says so in place of "No schedule yet."
 - A running Work whose Attempt runs shows its step and Workers. What `status` says it
@@ -715,8 +789,8 @@ answer "Tool research_list not found" of a server without that tool.
   reading has no window used up also reads "Kept in reserve".
 - A Schedule whose last Work is not among the newest 200 shows its
   name alone.
-- The page has no sign-in of its own, and no action on System: nothing is submitted or
-  changed there. A merge it starts is made on GitHub, by
+- The page has no sign-in of its own, and submits nothing to System; the only change the Host
+  takes from it is [an edit of the settings file](#change-the-schedules-on-the-page). A merge it starts is made on GitHub, by
   [`approve.ts`](#merge-what-the-operator-approved).
 - What the server knows of reads and merges is lost when it stops. A server that is killed
   with SIGKILL ends no command, but for the [page of the row](#the-row-of-the-host), whose row
@@ -735,7 +809,9 @@ of a port, `tests/row.test.ts` the row's page, the command of `serve`, with a st
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
 `tests/approve-button.test.ts` holds what the server starts for an approval, with a
-stand-in for the command, over a socket and a port. No test uses a browser.
+stand-in for the command, over a socket and a port. `tests/schedules.test.ts` holds what an edit of
+the Schedules leaves in the two files and what a write needs; `host/tests/ui.test.ts` shows it in a
+real Host. No test uses a browser.
 
 ## Merge what the operator approved
 
