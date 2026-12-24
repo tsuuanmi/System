@@ -649,9 +649,9 @@ only the writer's Account offering the capability, the Work fails and says so.
 a period. A Work is in the period by its admission time: at or after `since`, before `until`; without bounds,
 every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of that day in UTC) or a date and a time
 that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
-asked for one list of the pull requests of each repository the period recorded one in, its 1000 newest. A pull request
-the list does not hold, and every one of a repository whose list cannot be read (`gh` missing or signed out, the git
-host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given; [a long list is cut](../../packages/api/README.md#the-unknown-pull-requests-of-the-report). The report
+asked for the pull requests the period recorded by their numbers, however old they are, at most 100 of one repository in
+one call. A pull request the git host does not name, and every one of a call that fails (`gh` missing or signed out, the
+git host out of reach, no answer in 10 seconds), is under `pullRequests.unknown` with the reason, and the rest of the report is given; [a long list is cut](../../packages/api/README.md#the-unknown-pull-requests-of-the-report). The report
 itself is not stored; `weeks` is computed from the [quota readings](../../packages/work/README.md#quota-readings) the
 Host keeps.
 

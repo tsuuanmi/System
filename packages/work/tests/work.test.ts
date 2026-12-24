@@ -4000,14 +4000,10 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   reads.length = 0
   const events = () => listed.map(id => [id, work.show(id)!.events])
   const before = events()
-  const calls = () => github().calls.filter((c: any) => c.args[0] === 'pr').length
+  const calls = () => github().calls.length
   const viewed = calls()
-  // More newer pull requests than `gh` lists by itself: the recorded ones are still found.
-  const others = Array.from({ length: 40 }, (_, index) => ({ number: 1000 + index, state: 'OPEN', headRefName: `other-${index}` }))
-  setGithub(s => { s.prs.push(...others) })
   const result = await work.report(period)
   assert.deepEqual([calls() - viewed, puts.length, reads.length, events()], [1, 0, 0, before], 'one call of the git host for two pull requests, no Task read, and no event or Artifact written')
-  setGithub(s => { s.prs = s.prs.filter((p: any) => p.number < 1000) })
   assert.equal(result.works.total, 3)
   assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.timeToMerge.count], [1, 7, 1])

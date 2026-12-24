@@ -1,42 +1,41 @@
 /**
- * The state of the recorded pull requests for the report. The git host is asked for one list of each repository, so the
- * time a report takes does not grow with the number of its pull requests.
+ * The state of the recorded pull requests for the report and the cleaning. The git host is asked for their numbers, many
+ * in one call, so the age of a pull request does not matter and the calls stay few.
  */
-import { z } from 'zod'
 import type { WorkView } from '@system/api'
-import { ghRun } from './publish.ts'
+import { pullRequestStates as statesOf, type PullRequestState as Answered } from './publish.ts'
 import type { PullRequestState } from './report.ts'
 
-/** The most pull requests of one repository the list holds, the newest first; one that is older is unknown. */
-const limit = 1000
-const listSchema = z.array(z.object({ number: z.number().int().positive(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), mergedAt: z.string().nullable().optional() }))
-type Listed = z.infer<typeof listSchema>[number]
+/** The most pull requests one call asks for, and the most calls at once: an operation of the Host has 30 seconds, and a call 10. */
+const NUMBERS = 100
+const AT_ONCE = 5
 
-const list = async (repository: string) => new Map(listSchema.parse(JSON.parse(
-  await ghRun(['pr', 'list', '--repo', repository, '--state', 'all', '--limit', String(limit), '--json', 'number,state,mergedAt']),
-)).map((pr) => [pr.number, pr]))
-
-function stateOf(pr: Listed): PullRequestState {
-  if (pr.state !== 'MERGED') return { state: pr.state === 'CLOSED' ? 'closed' : 'open' }
-  if (pr.mergedAt && !Number.isNaN(Date.parse(pr.mergedAt))) return { state: 'merged', mergedAt: pr.mergedAt }
+function stateOf({ state, mergedAt }: Answered): PullRequestState {
+  if (state !== 'merged') return { state }
+  if (mergedAt && !Number.isNaN(Date.parse(mergedAt))) return { state, mergedAt }
   return { state: 'unknown', reason: 'the git host gave no time, or one that is no time, for the merge' }
 }
 
-/** The state of the pull request each Work recorded, by the ID of the Work. A pull request the list does not hold is unknown. */
+/** The state of the pull request each Work recorded, by the ID of the Work. One the git host does not name, or whose call fails, is unknown. */
 export async function pullRequestStates(views: WorkView[]): Promise<Map<string, PullRequestState>> {
   const states = new Map<string, PullRequestState>()
-  const repositories = Map.groupBy(views, (view) => view.publication!.repository!)
-  await Promise.all([...repositories].map(async ([repository, works]) => {
+  const parts = [...Map.groupBy(views, (view) => view.publication!.repository!)].flatMap(([repository, works]) => {
+    const numbers = [...Map.groupBy(works, (view) => view.publication!.number!)]
+    return Array.from({ length: Math.ceil(numbers.length / NUMBERS) }, (_, n) => ({ repository, asked: numbers.slice(n * NUMBERS, (n + 1) * NUMBERS) }))
+  })
+  const ask = async ({ repository, asked }: (typeof parts)[number]) => {
+    let stateFor: (number: number) => PullRequestState
     try {
-      const listed = await list(repository)
-      for (const view of works) {
-        const number = view.publication!.number!
-        const pr = listed.get(number)
-        states.set(view.id, pr ? stateOf(pr) : { state: 'unknown', reason: `the git host did not name pull request ${number} of ${repository} among the ${limit} newest` })
+      const answered = await statesOf(repository, asked.map(([number]) => number))
+      stateFor = (number) => {
+        const pr = answered.get(number)
+        return pr ? stateOf(pr) : { state: 'unknown', reason: `the git host did not name pull request ${number} of ${repository}` }
       }
     } catch (error) {
-      for (const view of works) states.set(view.id, { state: 'unknown', reason: error instanceof Error ? error.message : String(error) })
+      stateFor = () => ({ state: 'unknown', reason: error instanceof Error ? error.message : String(error) })
     }
-  }))
+    for (const [number, works] of asked) for (const { id } of works) states.set(id, stateFor(number))
+  }
+  for (let n = 0; n < parts.length; n += AT_ONCE) await Promise.all(parts.slice(n, n + AT_ONCE).map(ask))
   return states
 }
