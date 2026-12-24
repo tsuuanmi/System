@@ -3,7 +3,9 @@
  * the last good view in memory. It writes in two cases, and takes both only with a login to allow and a Unix socket or, on
  * Linux, a port: with a login to allow, a port there answers only connections of the page's own user. It writes the label
  * of an Account in the operator's names file, when it has that file; and it starts the command that reads and merges a
- * pull request, when it was given one. The command starts no socket without a login to allow.
+ * pull request, when it was given one. `bin/ui.ts` gives it one on a port only for the row, which does so with `serve`
+ * alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
+ * to allow.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'

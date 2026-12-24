@@ -25,7 +25,10 @@ export interface Config {
     /** `tailscale` and its options. */
     command: string[]
   }
-  /** Where the page's button merges: the repository, and the full path of the checkout `bin/approve.ts` acts in. */
+  /**
+   * Where the page's button merges: the repository, and the full path of the checkout `bin/approve.ts` acts in. Only with
+   * `serve`, whose address goes when the page goes.
+   */
   approve?: { repository: string; checkout: string }
 }
 
@@ -42,6 +45,8 @@ const GUARD = join(import.meta.dirname, '..', 'bin', 'guard.ts')
 const PAUSE_MS = 10_000
 /** A page that has not ended this long after SIGTERM is killed. */
 const KILL_MS = 2_000
+/** How long a command that a page left has to end on SIGTERM, and then to be gone after SIGKILL. */
+const GROUP_MS = 1_000
 /** A reason that changed is said at most once in this long: it can differ each time, by a time or an ID in it. */
 const QUIET_MS = 5 * 60_000
 /** A command of `serve` that runs this long is said to serve. */
@@ -78,6 +83,8 @@ export function rowConfig(raw: unknown): Config | undefined {
   if (port !== undefined && port < firstOwnPort()) throw refuse('port is one that only root can take')
   if (allow !== undefined && !(typeof allow === 'string' && /^[^\s\p{Cc}]+$/u.test(allow))) throw refuse('allow is one login, with no space in it')
   if (approve !== undefined && allow === undefined) throw refuse('approve needs allow')
+  // Another user could serve a page of the same origin on a port that nothing of ours listens on, and its script would live on.
+  if (approve !== undefined && serve === undefined) throw refuse('approve needs serve, with which the address goes when the page goes')
   if (port === undefined && allow === undefined && serve === undefined) return undefined
   if (serve === undefined && (port === undefined || allow === undefined)) throw refuse('give both port and allow, or neither')
   if (allow === undefined) throw refuse('serve needs allow')
@@ -235,7 +242,7 @@ function serveRun({ https, command }: NonNullable<Config['serve']>, allow: strin
 
 /**
  * Ends the process groups of commands that a page left: SIGTERM, on which `bin/approve.ts` ends what it started in groups
- * of its own, and SIGKILL for what has not ended after `KILL_MS`.
+ * of its own, and SIGKILL for what has not ended after `GROUP_MS`.
  */
 async function endGroups(groups: Set<number>): Promise<void> {
   const send = (group: number, signal: NodeJS.Signals | 0) => {
@@ -248,7 +255,7 @@ async function endGroups(groups: Set<number>): Promise<void> {
   // A signal only asks: each is waited for, and not without end, since a process that none has collected stays listed.
   for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
     for (const group of groups) send(group, signal)
-    for (const end = performance.now() + KILL_MS; [...groups].some((group) => send(group, 0)) && performance.now() < end; ) await new Promise((done) => setTimeout(done, 50))
+    for (const end = performance.now() + GROUP_MS; [...groups].some((group) => send(group, 0)) && performance.now() < end; ) await new Promise((done) => setTimeout(done, 50))
   }
 }
 

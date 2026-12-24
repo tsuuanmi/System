@@ -7,6 +7,9 @@
  * other user of the machine can read, as they can the arguments. The row of the Profile gives that command in
  * `SYSTEM_UI_APPROVE` in place of a file; it then gets `HOME`, `PATH` and `SYSTEM_HOME` and no other variable. Started
  * with a channel to the process that started it, as the row of the Profile does, it ends when that channel does.
+ * `--approve` needs `--socket` and `--allow`: by hand, the address of a port can stay when the page has ended, and another
+ * user of the machine then serve a page of the same origin. `SYSTEM_UI_APPROVE` is read only with a channel, and with a
+ * port it needs Linux; the row gives it only with `serve`.
  */
 import type { AddressInfo } from 'node:net'
 import { resolve } from 'node:path'
@@ -38,9 +41,11 @@ function options(argv: string[]): { port: number; socket?: string; allow?: strin
     if (socket !== undefined && allow === undefined) throw new Error('--socket needs --allow: over it, a request with no login cannot be told from one of this machine')
     if (names === '') throw new Error('--names needs a file')
     if (file === '') throw new Error('--approve needs a file')
-    const given = file === undefined ? process.env.SYSTEM_UI_APPROVE : undefined
+    // A proxy to a port can stay when the page has ended, and then serve the page of whoever listens there.
+    if (file !== undefined && socket === undefined) throw new Error('--approve needs --socket and --allow: the address of a port can stay when the page has ended, for another user to serve')
+    const given = file === undefined && process.send ? process.env.SYSTEM_UI_APPROVE : undefined
     // Over a socket, which needs `--allow`, or on a port of Linux, which `--allow` guards, only this user sends the login.
-    if ((file !== undefined || given !== undefined) && (allow === undefined || (socket === undefined && process.platform !== 'linux'))) throw new Error('--approve needs --allow, and --socket or a port on Linux: on any other port any process of the machine can send the login')
+    if (given !== undefined && (allow === undefined || (socket === undefined && process.platform !== 'linux'))) throw new Error('the command of the row needs --allow, and --socket or a port on Linux: on any other port any process of the machine can send the login')
     let approve: Setup | undefined
     try {
       approve = file !== undefined ? readSetup(file) : given === undefined ? undefined : rowSetup(given)

@@ -24,13 +24,13 @@ release beside the Host, so a new release brings its new page. The
 | `serve` | Has the row give the page its address, with [`tailscale serve`](#the-address-of-the-row). |
 | `serve.https` | The port of the address, such as 8443. |
 | `serve.command` | `tailscale` and its options, as a list; default `[tailscale]`. |
-| `approve` | Turns on the page's [button that merges](#approve-a-merge-on-the-page), on Linux. It needs `allow`. |
+| `approve` | Turns on the page's [button that merges](#approve-a-merge-on-the-page), on Linux. It needs `allow` and `serve`, [with which the address goes when the page goes](#what-can-still-reach-it). |
 | `approve.repository` | `owner/name`: where the buttons stand. |
 | `approve.checkout` | The full path of the checkout that [`bin/approve.ts`](#merge-what-the-operator-approved) acts in; its `origin` is to name the same repository. |
 
 Without `port`, `allow`, `serve` and `approve` the row starts nothing. Else it needs `allow`, and `port` or
-`serve`. A config that does not fit, or has a setting the row does not know, is wrong: the reason
-is given without the values, a Host does not boot with it, and a running Host that reads it from
+`serve`; with `approve` it needs `serve`. A config that does not fit, or has a setting the row does
+not know, is wrong: the reason is given without the values, a Host does not boot with it, and a running Host that reads it from
 `cordis.patch.yml` keeps the page it has and says the reason in `host.status`. A change that fits
 is applied by the running Host.
 
@@ -61,8 +61,9 @@ for its end. A page whose Host was killed ends by itself.
 
 A read or a merge that runs then is ended too: **a change of the row, a restart of the Host and an
 update cut a merge off.** The page ends the command, and the row ends the process group of one that
-the page left, as after a page that did not answer: SIGTERM, then SIGKILL after 2 seconds, and waits
-up to 2 seconds more for it to be gone. The same happens when the page ends by itself. When the
+the page left, as after a page that did not answer: SIGTERM, then SIGKILL after 1 second, and waits
+up to 1 second more for it to be gone, so a page that does not answer and such a command take about
+4 seconds to end. The same happens when the page ends by itself or is killed. When the
 Host and the page are both killed, a command can be left, which then runs to its own end. An
 open dialog says that the dashboard could not be asked while no page answers, and keeps asking; once a page answers
 again it says that the outcome of the merge is not known, or, from a page without `approve`, that it
@@ -287,14 +288,15 @@ halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
 
 ## Approve a merge on the page
 
-With `--allow` and `--approve`, and either `--socket` or, on Linux, a port, or with the setting
-`approve` of [the row](#the-row-of-the-host), "Review" stands on each open pull
+With `--socket`, `--allow` and `--approve` together, or on Linux with the setting `approve` of
+[the row](#the-row-of-the-host), which needs `serve`, "Review" stands on each open pull
 request of one repository: in the list on Health, and on an asked item of Home that names
 one, by its address, as `owner/name#41`, or as `#41` under the rule of
 [a task's reason](#what-it-shows). Otherwise the page has no such button and
-every such request is refused. `--approve` without `--allow`, or on a port of another system than
-Linux, or with a file that is not right, stops the start with the reason. The row's page on
-another system than Linux therefore does not run with `approve`, and the Host's log says why.
+every such request is refused. `--approve` without `--socket` and `--allow`, or with a file that
+is not right, stops the start with the reason: a proxy to a port can stay when the page has ended,
+and [then serves whoever listens there](#on-a-phone). The row's page on another system than Linux
+does not run with `approve`, and the Host's log says why.
 
 A repository named for the buttons says where they stand; which repository is merged in is decided
 by the checkout that `approve.ts` is set up with, so name the same one. A read whose answer gives
@@ -343,7 +345,8 @@ on its input and answers one on its output, as
      IdentitiesOnly yes
    ```
 
-4. Write the file above, with mode 0600, and start the page with `--approve <file>`.
+4. Write the file above, with mode 0600, and start the page
+   [over a socket](#over-a-socket) with `--approve <file>` beside `--socket` and `--allow`.
 
 On the Host's machine itself the command can name `node`, `approve.ts` and the checkout
 with no SSH.
@@ -390,8 +393,17 @@ reads System again when the dialog shows it.
 ### What can still reach it
 
 A press needs what a [save of a label](#save-a-label-on-the-page) needs: the allowed login
-over the socket or the guarded port, the page's own `Origin` and the token of this start. Past the
-page:
+over the socket or the guarded port, the page's own `Origin` and the token of this start.
+
+Another user of the machine who listens on a port after the page can serve a page of the same
+origin, whose script, or service worker, lives on when the real page is back, takes its token and
+merges. So the row approves only with [`serve`](#the-address-of-the-row), and a page run by hand
+only over a socket. With `serve` this is left: the moment between the end of the page and the end of
+the command, and the two cases in which [the command stays](#the-address-of-the-row), a kill of its
+guard and the Host together and a program that leaves the group. `serve` does nothing to a proxy of
+your own to the same port, such as one made with `--bg`: turn it off.
+
+Past the page:
 
 - Every process of the dashboard's user and of root can send any header to the socket or the
   port, take the token from `/view.json`, and so read and approve. With a port, as the row has,

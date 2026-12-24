@@ -424,17 +424,17 @@ test('what the command leaves in its group is ended, one that left holds up no a
 })
 
 /** The command `ui`, on a socket. */
-async function ui(t: TestContext, args: string[], home: string, node: string[] = []) {
-  const child = spawn(process.execPath, [...node, UI, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] })
+async function ui(t: TestContext, args: string[], home: string, node: string[] = [], env: NodeJS.ProcessEnv = {}, channel = false) {
+  const child = spawn(process.execPath, [...node, UI, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home, ...env }, stdio: ['ignore', 'pipe', 'pipe', ...(channel ? ['ipc' as const] : [])] })
   const exited = new Promise<NodeJS.Signals | number | null>((resolve) => child.once('exit', (code, signal) => resolve(signal ?? code)))
   t.after(() => void child.kill('SIGKILL'))
   let errors = ''
-  child.stderr.on('data', (chunk) => (errors += chunk))
-  await new Promise<void>((resolve, reject) => {
-    createInterface({ input: child.stdout }).once('line', () => resolve())
+  child.stderr!.on('data', (chunk) => (errors += chunk))
+  const line = await new Promise<string>((resolve, reject) => {
+    createInterface({ input: child.stdout! }).once('line', resolve)
     child.once('exit', (code) => reject(new Error(`ui ended with ${code}: ${errors}`)))
   })
-  return { child, exited }
+  return { child, exited, line }
 }
 
 test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its process group, and then ends by that signal', { timeout: 60_000 }, async (t) => {
@@ -480,17 +480,30 @@ test('a server that ends on an error after it listens first ends the command and
   await gone(stand.pids())
 })
 
-test('--approve needs --allow, a socket or a port of Linux, and a file that is right, else the page does not start and says why', { timeout: 90_000 }, async (t) => {
+test('--approve needs --socket, --allow and a file that is right, and the row\'s command a login and a socket or a port of Linux, else the page does not start and says why', { timeout: 90_000 }, async (t) => {
   const stand = standIn(t)
   const file = join(stand.dir, 'approve.json')
   writeFileSync(file, JSON.stringify(stand.setup))
   const path = join(stand.dir, 'ui.sock')
   const start = (args: string[]) => ui(t, args, stand.dir)
-  const refused = /ended with 2: ui: --approve needs --allow, and --socket or a port on Linux/
+  const refused = /ended with 2: ui: --approve needs --socket and --allow/
   await assert.rejects(start(['--port', '0', '--approve', file]), refused)
+  // Also on Linux: by hand the address does not go with the page.
+  await assert.rejects(start(['--port', '0', '--allow', LOGIN, '--approve', file]), refused)
+
+  // The row gives its command in the environment, with a channel to the page.
+  const given = { SYSTEM_UI_APPROVE: JSON.stringify(stand.setup) }
+  const row = (args: string[], node: string[] = []) => ui(t, args, stand.dir, node, given, true)
+  const unfit = /ended with 2: ui: the command of the row needs --allow, and --socket or a port on Linux/
+  await assert.rejects(row(['--port', '0']), unfit)
   const darwin = `data:text/javascript,${encodeURIComponent("Object.defineProperty(process, 'platform', { value: 'darwin' })")}`
-  await assert.rejects(ui(t, ['--port', '0', '--allow', LOGIN, '--approve', file], stand.dir, ['--import', darwin]), refused)
-  if (process.platform === 'linux') (await start(['--port', '0', '--allow', LOGIN, '--approve', file])).child.kill('SIGKILL')
+  await assert.rejects(row(['--port', '0', '--allow', LOGIN], ['--import', darwin]), unfit)
+  if (process.platform === 'linux') {
+    const button = async ({ line }: { line: string }) => ((await (await fetch(`${line.slice('ui: '.length)}view.json`, { headers: { 'Tailscale-User-Login': LOGIN } })).json()) as { approve?: object }).approve !== undefined
+    assert.equal(await button(await row(['--port', '0', '--allow', LOGIN])), true)
+    // Without a channel no row gave it, and the page has no button.
+    assert.equal(await button(await ui(t, ['--port', '0', '--allow', LOGIN], stand.dir, [], given)), false)
+  }
   await assert.rejects(start(['--socket', path, '--approve', file]), /ended with 2: ui: --socket needs --allow/)
   await assert.rejects(start(['--socket', path, '--allow', LOGIN, '--approve', '']), /ended with 2: ui: --approve needs a file/)
   writeFileSync(file, '{}')
