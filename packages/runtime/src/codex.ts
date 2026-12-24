@@ -3,10 +3,10 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  * The Profile row `codex`: one Worker for each Codex Account it lists, each running the Codex CLI (`codex exec`) in the
  * Attempt's worktree and returning what it changed as one commit.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
-import { isAbsolute, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
@@ -48,7 +48,7 @@ const configSchema = z
     root: absolute.default(join(tmpdir(), 'system-attempts')),
     /** The CLI's own sandbox. Off in the Development phase (ADR-0009): `danger-full-access`; true: `workspace-write`, or on macOS a permission profile. */
     sandbox: z.boolean().default(false),
-    /** Paths the Worker's commands may not read, besides the Host homes and the logins. Only on macOS with the sandbox on. */
+    /** Paths the Worker's commands may not read, besides the Host homes and the logins. The CLI hides them only in a permission profile: with `allowLocalSockets`, or on macOS. */
     denyRead: z.array(absolute).default([]),
     /** Paths the Worker's commands may write besides the worktree, for example a package manager's store. */
     allowWrite: z.array(absolute).default([]),
@@ -122,7 +122,8 @@ const toml = (value: string | string[]) => JSON.stringify(value)
  * The CLI covers a denied directory with an empty read-only one, in which it cannot make the place for another: with a denied
  * path inside a denied one, or one that is a symlink, no command starts. So denied paths are resolved, and one inside another
  * is left out, unless a writable path between them opens it again: there the CLI can deny it, and must. A path both denied
- * and writable is denied. With one more writable directory around the outer denied one no command starts.
+ * and writable is denied. With one more writable directory around the outer denied one no command starts. `unhidden` refuses
+ * an entry of `denyRead` that this cannot hide.
  *
  * On macOS there is always such a profile, because `workspace-write` denies no read: it hides every login, the Host homes,
  * `denyRead` and `/tmp`, where the launchd jobs of the machine's commands have their files, and gives no network, so no socket.
@@ -137,7 +138,7 @@ function sandboxArgs(config: Settled, home: string, machine: Machine): string[] 
     return ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...roots, ...env]
   }
   const tmp = resolved('/tmp')
-  const hidden = [tmp, ...[...hostHomes(), home, ...(onMac ? [...loginDirectories(), ...config.denyRead] : SOCKET_DIRECTORIES)].map(resolved)]
+  const hidden = [tmp, ...[...hostHomes(), home, ...(onMac ? loginDirectories() : SOCKET_DIRECTORIES)].map(resolved), ...config.denyRead.map((entry) => placesOf(entry).at(-1)!)]
   const denied = onMac ? hidden : [...hidden, ...listeningDirectories(hidden, writable)]
   const opened = writable.filter((path) => !denied.includes(path))
   const covers = (outer: string, path: string) => outer !== path && within(path, outer) && !opened.some((open) => within(path, open) && within(open, outer))
@@ -150,6 +151,71 @@ function sandboxArgs(config: Settled, home: string, machine: Machine): string[] 
     '-c', `permissions.system={extends=":workspace",filesystem={${filesystem}},network={${onMac ? 'enabled=false' : 'enabled=true,dangerously_allow_all_unix_sockets=true'}}}`,
     ...env,
   ]
+}
+
+/** The program that `command` starts, without symlinks; undefined where none is found, which the start then says. */
+function programOf(command: string): string | undefined {
+  const places = command.includes('/') ? [command] : (process.env.PATH ?? '').split(delimiter).map((directory) => join(directory, command))
+  for (const place of places) {
+    try {
+      accessSync(place, constants.X_OK)
+      return realpathSync(place)
+    } catch {
+      // Not here.
+    }
+  }
+  return undefined
+}
+
+/** Every place that `path` passes through, each symlink on the way included, a missing part as written; the last is where it leads. */
+function placesOf(path: string): string[] {
+  const places: string[] = []
+  const left = path.split(sep)
+  let at: string = sep
+  // As many symlinks as Linux follows, so a loop ends.
+  for (let links = 0; left.length > 0;) {
+    const next = resolve(at, left.shift()!)
+    places.push(next)
+    let target: string | undefined
+    try {
+      if (links < 40) target = readlinkSync(next)
+    } catch {
+      // No symlink, or not there.
+    }
+    if (target === undefined) at = next
+    else {
+      links++
+      at = dirname(next)
+      if (isAbsolute(target)) at = sep
+      left.unshift(...target.split(sep))
+    }
+  }
+  return places
+}
+
+/**
+ * Why the sandbox cannot hide an entry of `denyRead`, and what to change; undefined when it hides them all. Commands could move
+ * a directory around an entry that lies where they may write, and the next command would read the entry under its new name; a
+ * symlink there on the way to it they could point elsewhere, and the next Attempt would hide that place instead. The CLI reads
+ * a denied path as a pattern: `notes[1]` hides `notes1` and leaves the file of that name open.
+ * The CLI starts itself again inside the sandbox of each command, so none starts where its program is hidden, and a program
+ * opened for reading inside a denied directory is not found. The writable paths are resolved (`resolveWritable`).
+ */
+function unhidden(config: Settled, machine: Machine, worktree: string): string | undefined {
+  if (!config.sandbox) return undefined
+  const program = programOf(config.command)
+  for (const entry of config.denyRead) {
+    const refuse = (why: string) => `the codex row's denyRead names ${entry}, ${why}`
+    if (!config.allowLocalSockets && !seatbelt(config, machine)) return refuse('which its sandbox can hide only with allowLocalSockets: set allowLocalSockets: true, or empty denyRead')
+    const places = placesOf(entry)
+    const path = places.at(-1)!
+    if (/[*?[\]{}\\]/.test(path)) return refuse(`which its sandbox reads as a pattern and not as the one path ${path}: name the directory it is in, or rename it`)
+    if (within(worktree, path)) return refuse(`which holds the worktree: set root elsewhere than ${config.root}, or name less`)
+    const open = [...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])].find((writable) => places.some((place) => within(place, writable)))
+    if (open !== undefined) return refuse(`which commands may write ${open === path ? 'as' : 'in'} ${open}: take one of the two out of the row`)
+    if (program !== undefined && within(program, path)) return refuse(`which holds the CLI, ${program}, without which no command starts: install it elsewhere, or name what is beside it`)
+  }
+  return undefined
 }
 
 /** The command line of one run: the prompt is on stdin (`-`), not here. */
@@ -184,7 +250,6 @@ export function codexWorkers(input: unknown, deps: Deps): Worker[] {
     const refuse = (field: string, message: string) => ctx.addIssue({ code: 'custom', path: [field], message })
     const onMac = seatbelt(config, deps)
     if (onMac && config.allowLocalSockets) refuse('allowLocalSockets', NO_LOCAL_SOCKETS)
-    if (!onMac && config.denyRead.length > 0) refuse('denyRead', 'it is held only on macOS with the sandbox on: leave it out')
   }).safeParse(input ?? {})
   if (!parsed.success) throw new Error(`the config of the codex row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
@@ -288,10 +353,13 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
 }
 
 async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, signal }: TurnContext, account: Signed): Promise<TurnOutcome> {
-  const text = prompt(request, worktree)
+  // The CLI is run without keeping its sessions, so there is none to go on in.
+  const text = prompt({ ...request, continues: undefined }, worktree)
   if (!existsSync(join(account.home, 'auth.json')))
     return { failure: `the Account ${account.ref} is signed out: run CODEX_HOME=${account.home} codex login --device-auth`, unavailable: 'signed-out', prompt: text }
   config = resolveWritable(config)
+  const refusal = unhidden(config, deps, worktree)
+  if (refusal !== undefined) return { failure: refusal, prompt: text }
   const model = (request.tier ? account.models[request.tier] : account.models.standard) ?? undefined
   const schemaFile = join(dir, 'result-schema.json')
   const resultFile = join(dir, 'result.json')

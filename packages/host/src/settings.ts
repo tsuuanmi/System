@@ -1,4 +1,4 @@
-/** Follow the settings file: apply the config of the Schedule row and of the Worker rows; all other rows retain their boot settings. */
+/** Follow the settings file: apply the config of the Schedule row and of the Worker rows, and check that of the `machines` row, which is read at each call; all other rows retain their boot settings. */
 import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
@@ -9,14 +9,15 @@ import { parse } from 'yaml'
 import type { Result } from '@system/api'
 import type {} from '@system/schedule'
 import type { Worker } from '@system/work'
+import { machinesConfig } from './machines.ts'
 
 export type Patches = NonNullable<ReturnType<typeof loadOptionalPatches>>
 type Settings = NonNullable<Result<'host.status'>['settings']>
 interface Row { id: string; config?: unknown; group?: boolean; [key: string]: unknown }
 
-/** The rows the Profile and these patches make, by id, with `!!js` expressions left unevaluated. */
-export function composition(profile: string, patches: Patches): Map<string, Row> {
-  const yaml = renderConfigDump('host', profile, [{ label: 'settings', patches }])
+/** The rows the Profile and these patches make, by id, with `!!js` expressions left unevaluated. `warn` is told of each patch that reaches no row; without it stderr is. */
+export function composition(profile: string, patches: Patches, warn?: (line: string) => void): Map<string, Row> {
+  const yaml = renderConfigDump('host', profile, [{ label: 'settings', patches }], warn)
   const rows = parse(yaml, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => ({ __jsExpr: value }) }] }) as Row[]
   const result = new Map<string, Row>()
   function visit(rows: Row[]) {
@@ -31,7 +32,7 @@ export function composition(profile: string, patches: Patches): Map<string, Row>
 
 /** A row whose plugin registers the Workers of its Accounts and exports `rowWorkers`, which refuses a config without registering any. */
 const isWorkerRow = (row: Row) => /^@system\/(runtime|website)\//.test(String(row.name))
-const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || isWorkerRow(row))
+const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || row.id === 'machines' || isWorkerRow(row))
 /** What an error says, with every email left out: a refusal can repeat a key or a value of the file, and every client reads the reason. */
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/[^\s"`/:,;<>()]+@[^\s"'`/:,;<>()]+/g, '<email>')
 
@@ -57,6 +58,12 @@ function loadPatches(path: string, contents: string | undefined): Patches {
   }
 }
 
+/** The config a row has in the settings file as it is now, whatever the row runs with; undefined for one that is disabled or not there. */
+export function configNow(ctx: Context, profile: string, path: string, id: string): unknown {
+  const row = composition(profile, loadPatches(path, undefined)).get(id)
+  return row === undefined || row.disabled ? undefined : interpolate(ctx, row.config)
+}
+
 /** Poll file contents so atomic replacements and a removed settings file are observed too. */
 export function followSettings(ctx: Context, profile: string, path: string, bootPatches: Patches, reconcile = reconcileProfilePatches) {
   const initial = composition(profile, bootPatches)
@@ -70,6 +77,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
   let inspected = false
   let stopped = false
   let running: Promise<void> | undefined
+  /** A disabled `schedule` row mounts no service, so an edit of its config has nothing to apply to. */
+  const scheduled = ctx.get('schedule') !== undefined
 
   /** Give a row its new config through DSH, and its config before that back when DSH cannot. */
   async function reconcileRow(id: string, config: unknown) {
@@ -90,6 +99,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
 
   async function apply(row: Row) {
     const config = interpolate(ctx, row.config)
+    // Nothing runs with it: a call of a machine reads the file itself.
+    if (row.id === 'machines') return void machinesConfig(config)
     if (isWorkerRow(row)) {
       const plugin = await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }
       plugin.rowWorkers(ctx, config)
@@ -116,7 +127,11 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       if (!settled || (inspected && contents === seen)) return
       inspected = true
       seen = contents
-      const desired = composition(profile, loadPatches(path, contents))
+      const refused: string[] = []
+      const desired = composition(profile, loadPatches(path, contents), (line) => {
+        process.stderr.write(`${line}\n`)
+        refused.push(message(line.replace('host: [settings] ', '')))
+      })
       const pendingRestart: string[] = []
       for (const id of new Set([...initial.keys(), ...desired.keys()])) {
         const before = initial.get(id)
@@ -126,9 +141,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
         if (!isDeepStrictEqual(compared(before), compared(after))) pendingRestart.push(id)
       }
       state = { ...state, pendingRestart }
-      const refused: string[] = []
       for (const [id, row] of desired) {
-        if (!appliesLive(row) || pendingRestart.includes(id)) continue
+        if (!appliesLive(row) || pendingRestart.includes(id) || (id === 'schedule' && !scheduled)) continue
         if (!unknown.has(id) && isDeepStrictEqual(applied.has(id) ? applied.get(id) : initial.get(id)!.config, row.config)) continue
         try {
           await apply(row)
@@ -138,6 +152,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       }
       state = { pendingRestart, ...(refused.length === 0 ? {} : { reason: `cordis.patch.yml: ${refused.join('; ')}` }) }
     } catch (error) {
+      // Nothing of the file was applied, so it is read again even when it comes back as it was.
+      inspected = false
       state = { ...state, reason: `cordis.patch.yml: settings refused: ${message(error)}` }
     }
   }

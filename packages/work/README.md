@@ -5,7 +5,8 @@ Work, pins what the Work is about, moves it through the steps of its Workflow on
 move at a time, and answers what a Work is doing. Workers and the Check runner are
 other rows; they register here and carry out one Attempt when asked.
 
-Built on the DSH storage domain (`system_work`, one record per Work) with zod as
+Built on the DSH storage domains `system_work` (one record per Work) and `system_quota`
+(one record per [quota reading](#quota-readings)) with zod as
 the schema of a record, on [`artifacts`](../artifacts/README.md) for everything a
 Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 
@@ -16,7 +17,8 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
 | `src/publish.ts` | GitHub CLI lookup, the open pull requests of a repository and the states of given ones for [`status`](../api/README.md#the-status), draft publishing and repair comments, and the body made from Task and evidence. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a client sees) and `nextMove` (events to what happens next). Both are pure. |
-| `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and, through `src/pull-requests.ts`, the git host (`gh pr list`, once for each repository of the recorded pull requests, the 1000 newest of it; a pull request the list does not hold is unknown) and gives them to it; nothing is stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and, through `src/pull-requests.ts`, the git host (`gh pr list`, once for each repository of the recorded pull requests, the 1000 newest of it; a pull request the list does not hold is unknown) and gives them to it; the report is not stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `src/readings.ts` | The [quota readings](#quota-readings) the Host keeps, and `weeksOf`: the `weeks` of the report, a pure function of them. |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
 | `src/fit.ts` | Whether what a Worker or the Check runner returned [fits the ledger](#what-a-port-returns-is-checked). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
@@ -79,6 +81,23 @@ its Memory is pinned and given to every step in the same way. An unknown name,
 or `project` together with `repository`, is refused. Without `project` a prose Work
 has no Memory. `work.show` shows the Project's name as `project` when one is pinned;
 a record admitted without a Project name shows none.
+
+## Works from another machine
+
+A Work that a session on [another machine](../host/README.md#other-machines) asks for is
+admitted like any other, and `submit` holds it to three more rules, given by the Host as
+its `sender`:
+
+- Its `key` is `<item>/<n>`, and the [work list](../../docs/operations/coordinator-notes.md#the-list-of-the-work)
+  of its Project has that item. A Work without a Project is refused.
+- The machine has fewer unfinished Works than its limit; the refusal names them. This is
+  decided in the turn that records the Work, so two requests cannot both take the last place.
+- A request sent again returns its Work before either rule is asked.
+
+The admission event records the machine as `submittedFrom`, and `work.show` gives it. No
+pull request, comment, commit, branch or prompt has it. The event of any other Work has no
+such field, because a release that does not know it [refuses the
+record](../../docs/operations/setup.md#update-and-go-back).
 
 ## The Task and criterion report
 
@@ -215,9 +234,15 @@ At integration the Host makes `<branch>-w<first eight hexadecimal digits of the 
 `feat/workflow-uses-workflow-w169eb439`. Without the field it makes `system/<work id>`.
 The `integrated` event records the name; publication and repair admission read
 that name, so the local branch, pushed branch and pull request head agree.
-A name git still refuses when the Host makes the branch (one that appeared after
-submission, for instance) ends the Work as `failed`, with the reason git gave, after its
-Check and with nothing published. A push the remote refuses is a failed publication,
+Before each Attempt of a Worker the Host looks whether that branch is there already, as
+after [restoring a backup](../../docs/operations/recovery-and-releases.md#back-up-and-restore).
+If it is, the Work ends as `failed` and no Worker starts: the reason names the branch and
+the commit it is at, and says to read the result there or send the Task again under
+another key. A branch that appears later gives the same reason when the Host comes to make
+it, after the Check and with nothing published. One at the Work's recorded candidate is
+its own, made by a Host that died before recording it, and the Work is integrated. The
+Host never moves a branch. It does not look for a repair. Any other refusal by git ends
+the Work as `failed` with the reason git gave. A push the remote refuses is a failed publication,
 and `work publish` tries it again.
 Stored Works keep their recorded names; no branch is renamed. Prose and review
 Workflows declare no `branch`. Names made by people and sessions follow
@@ -233,6 +258,19 @@ The passed repair is pushed plainly to the original branch. A moved branch is
 refused and asks for a new repair. Its Task and evidence are posted as one comment,
 identified by the first line `System Host: Work <id>`; retry looks for it first.
 
+A repair goes back to the login that changed the pull request last (by the original Work or
+its latest repair whose commit is in the head this one starts from), when one of its Workers can take the step now: it is
+among those that [Routing](#routing) allows and is not busy. It comes before the login
+that runs fewer Attempts, so a pull request has fewer writers and more Accounts may
+[review](#review) it. A repair never waits for that login: any other Worker does it from the Task.
+
+Within 55 minutes of that Attempt, and at the same tier, the request also names the Attempt
+and its commit (`WorkerRequest.continues`), so that a Worker that still holds the session
+goes on in it ([Claude Code](../runtime/README.md#going-on-in-a-session)). Later, or at
+another tier, reading the long session again costs more than starting from the Task. No process, Slot or Account is
+held while the pull request is reviewed. Only the Task reaches the Worker: no comment of
+the pull request is read or passed on.
+
 Before a push, render request, pull request or comment, the Host asks every registered
 Worker's optional `secrets()` port member for its current login values. The member
 never throws; values it cannot read are omitted. Values shorter than 20 characters
@@ -240,12 +278,14 @@ are ignored. The Codex adapter omits values under `oauth_provenance` (public
 constants shared by logins) and `last_refresh` (a time), at any depth; it returns
 every other string of at least 20 characters, including identifiers and unknown
 fields ([runtime](../runtime/README.md#the-codex-row)). The Host looks for exact
-values in the candidate's added lines against the pinned base (the pinned pull request head for a repair), reading every file as
-text and the whole diff regardless of size, and in its commit messages. Removed
-lines alone do not refuse publication. It also checks
-the title and both forms of the body or repair comment before rendering, and the
+values in every commit the push would send: each commit of the candidate's history that the destination does not
+hold, its added lines and its message, reading every file as text and the whole of each patch regardless of size. Of a
+merge, the added lines are those that no parent has. The destination holds what its branches and tags reach at the
+push URL when publication starts; a tip the repository lacks is fetched without moving or removing a ref, and a commit the
+destination holds is not read again. The push sends no tag. Removed lines alone do not refuse publication. It also checks
+the title, each requirement as submitted and both forms of the body or repair comment before rendering, and the
 forms of a review comment before rendering or posting. It guesses at no other secret.
-An unreadable diff or commit message refuses publication. A matching value refuses
+An unreadable list of what the destination holds, diff or commit message refuses publication. A matching value refuses
 the whole publication: nothing is pushed, created or posted, and no value is masked.
 The existing `failed` outcome names the location and the Worker's `ref`, asks for the
 credential to be replaced, and includes none of its value. The Work keeps its status
@@ -254,28 +294,39 @@ This check writes no credential to a record, event, Artifact or log; stored Work
 Artifacts and logs are outside its scope.
 
 Bodies and repair comments begin with `System Host: Work <id>`, then the Markdown
-sections Task, Worker's report, Check and Work. Task fields follow the Workflow's
-declared order, with paragraphs and list bullets preserved and criterion IDs
-shown beside requirements. The pull request title supplies the Task title; a
-repair comment includes it first. The Task stays exactly as submitted and must
-be fit to publish. Worker statements are fenced as inert text, with a fence
+sections, each left out with its heading when it has nothing in it:
+
+| Section | Holds |
+| --- | --- |
+| What changes | The Task's goal, then the Worker's summary, marked as its own statement and not a Verdict. A repair comment has its Task's title first; a pull request has it as its title |
+| Acceptance criteria | A table row for each criterion: its ID, the status the Worker reported last and the requirement |
+| Check | One line: its name, Verdict, commit and minutes |
+| Details | Folded, each under a line that says what is inside: the other fields of the Task, the Worker's evidence for each criterion, and the record of the Work |
+
+Where more than one Attempt says something, its step and ID stand beside it. The fields
+of the Task follow the Workflow's declared order, with paragraphs and list bullets
+preserved. The Task must be fit to publish. A field is posted as submitted; one that could
+reach past its place when rendered (a fence left open, an HTML tag or comment outside
+code, or a form where the Host cannot tell) is posted in a fenced block. A requirement
+stands on one line of its cell with its pipes escaped, in a code span where a field would
+be fenced. Worker statements are fenced as inert text, with a fence
 longer than any backtick run in the statement: markup, mentions and issue
-references cannot act on GitHub. Only their paths are mapped from Attempt and
+references cannot act on GitHub. GitHub wraps no code block, so their lines are broken at spaces to at
+most 100 characters; a longer word stays whole. Only their paths are mapped from Attempt and
 repository directories to repository paths; other absolute paths are redacted.
 Before the Host opens a pull request or posts a repair comment it asks the git host
 how the text renders (`gh api markdown`, as for a review below), only when it is about to
 post: a pull request or a comment already there asks nothing. If the rendering holds a
-`user-mention` or `team-mention` link, the same text is posted with every field of the
-Task in a fenced block, as submitted, under one sentence saying the fields are shown as
-written because rendered they would notify a user or a team; a Task that notifies nobody
-is posted unchanged. If the render request fails, nothing is posted (the branch may
+`user-mention` or `team-mention` link, folded parts included, the same text is posted with every
+field of the Task in a fenced block and every requirement in a code span, under one sentence before the
+sections saying the fields are shown as written because rendered they would notify a user or a team. If the render request fails, nothing is posted (the branch may
 already be pushed), the outcome is `failed` with the reason, and `work.publish` tries again.
 Memory is excluded: a line of the Memory the Work was given (at least 20 characters
 trimmed, without a leading list marker) that a Worker's report quotes verbatim is posted
 as `[line of the Memory]`; a paraphrase is not caught. The Task's own fields are posted as
-written, and the title is mapped for paths like the body. Check name, Verdict, commit, command and seconds, Work ID,
-Workflow/version, tier, base commit, and each Attempt's Worker and usage (tokens,
-minutes and cost when supplied) complete the record. Statistics use Work records,
+written, and the title is mapped for paths like the body. The record of the Work holds the Work ID,
+Workflow/version, tier, base commit, each Attempt's Worker and usage (tokens,
+minutes and cost when supplied), and the Check's name, Verdict, commit, command, seconds, exit status and output hashes. Statistics use Work records,
 not the published prose.
 
 For a prose Workflow, admission needs a Worker for each capability, but no
@@ -319,8 +370,8 @@ submitted it.
 
 Steps of one Work run in sequence, except text steps that read nothing of each other
 ([Workflows](#workflows)). Among available capable Workers the controller
-chooses the one whose login runs the fewest Attempts, then by [Routing](#routing)'s
-order; it does not wait for a better busy Worker. `Worker.login` names the
+chooses by [Routing](#routing)'s order, where a repair prefers the login that wrote the
+change and else the login running the fewest Attempts goes first; it does not wait for a better busy Worker. `Worker.login` names the
 login, defaulting to the Worker's `ref`. `Worker.concurrency` limits its running
 Attempts, defaulting to 1. Workers sharing a login share the smallest of their
 limits. A full login is not asked for quota. The Runtime rows and the website rows
@@ -387,6 +438,8 @@ and never keeps an Attempt unconfirmed. Stopping the Host cancels every active A
 has 3 seconds to keep its change ([the Attempt](../runtime/README.md#the-attempt)),
 waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
 While the ledger cannot be written that wait goes on, and the Host's stop limit ends it.
+From the signal on, before the Host has closed its calls, a move that fails ends no Work: a service stop
+also kills the git a move runs, and the next Host decides that move again.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
@@ -409,7 +462,9 @@ candidate, once, as described above.
 
 #### What a port returns is checked
 
-A stored record that does not fit its schema stops the `work` row from starting, so what a
+A stored record that does not fit its schema stops the `work` row from starting. A field that no
+schema names is not such a misfit: it is read and kept ([the rule for later
+fields](../../docs/operations/setup.md#update-and-go-back)). So what a
 Worker or the Check runner returns is checked before its outcome is queued. Of a Worker's result
 and of its `quota` answer, only the fields of the port's type are read by name, once, a getter of a
 class like any value; a part of them, such as `change` or `usage`, is not read field by field but
@@ -450,7 +505,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 6
+version: 7
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -464,6 +519,7 @@ steps:
     kind: worker
     capability: develop.implement
     instructions: |
+      Before you change anything, read the skills of the repository whose description fits your Task ...
       Write the test first: a change of behaviour starts with a test you have seen fail ...
   - id: check
     kind: check
@@ -480,6 +536,11 @@ steps:
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
 | A step of `kind: pool` | Its `steps`, Worker steps, once for each **lane**. A Work has as many lanes as its submission asks for (`reports`), or else one for each provider that offers the capability of the first step when it is admitted ([stand-by providers](#routing) only to reach `min`), and at least `min`. A lane's steps are named `<pool>-<n>.<step>`; its first step goes to the able Account [Routing](#lanes) picks when it starts, and a `reads` inside the pool names the lane's own steps. A later step that reads the pool reads the last step of every lane left. `min` (one by default) is how many reports the pool needs, of any provider: with fewer different Accounts on the Host that offer the capability the submission is refused, naming the Accounts there are. A lane drops out when one of its steps fails, or when no able Account is left for it (the step records why); the pool goes on while `min` reports can still come, and the Work's reason says how many reports are missing. Otherwise the Work fails once no other step runs, saying how many reports were needed and how many there were. When all reports left are by one provider the Work's reason says so and names it. The Work pins its lanes, and who took each is read from its Attempts, so a restart goes on with the same ones. |
+
+The `implement` step of `development` first tells its Worker to read the skills of the
+repository whose description fits its Task and to follow them, wherever the repository keeps
+them. Everything else the Worker was told wins where a skill says otherwise, and a
+repository without skills needs nothing.
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there. JSON is a part of YAML, so the same reader
@@ -619,10 +680,20 @@ and what makes a limit met, broken or not measured.
 
 ### `review`
 
-[`review.yml`](workflows/review.yml), version 3, has one step, `review`, with
+[`review.yml`](workflows/review.yml), version 4, has one step, `review`, with
 capability `review.finding`, that produces a text and reads a repository. Its Task
 declares `title`, `reviews` (required: the ID of the Work whose pull request is
 read) and `context`. A Coordinator submits it; the Host starts none by itself.
+
+The review also asks whether the change keeps the written architecture of the repository.
+The Worker names each written rule the change touches that no test proves and says for each
+whether it is broken, kept or cannot be judged from what was read, with the document and
+line, or says that the repository has written none. A passage that only describes or proposes
+is no rule, and a passage that requires or forbids is one whatever the status of its document;
+a rule the change itself rewrites is judged as it stood before, and the rewriting is
+named. A review of what changed since an earlier head answers about the rules that this newer
+part touches. A broken written rule is `important`; a taste in design that no written rule
+states is at most `minor`.
 
 The Worker is asked to end its text with one line that the [`gate`](../gate/README.md)
 command reads:
@@ -698,7 +769,8 @@ one registered first. A reading with no `seven_day` window, or whose `seven_day`
 window has no reset time or one that has passed, gives no preference for its week.
 
 One thing comes before all of this: of the idle regular Workers that can take the step, one never asked for it
-comes before one already asked, whatever each runs and whatever headroom each has.
+comes before one already asked, whatever each runs and whatever headroom each has. Among those, a repair prefers
+[the login that wrote the change](#repairs-and-publication-safety).
 
 A Worker may offer a capability only as a **stand-by** (`standby` on the Worker port, beside
 `capabilities`; the Accounts of the [Runtime rows](../runtime/README.md#accounts), `claude-code` and `codex`, and of the
@@ -816,6 +888,19 @@ minutes. The reasons count together. A success starts the rule again at 10 minut
 
 Neither a reading nor another login ends the row: only a success does. Of Attempts that ran at once, a named end shortens only
 an unnamed rest after `quota`: an Account that rests after an overloaded answer or a refused login goes on resting.
+
+### Quota readings
+
+The Host keeps every reading routing learns, from the result of an Attempt and from asking an Account, in the storage
+domain `system_quota`: the Account's ref, `observedAt`, the windows with their resets, and the Attempt that gave it
+when one did. It keeps also one that changes nothing of what routing knows. A
+reading is stored once, by ref and `observedAt`, and kept for 90 days from `observedAt`. Older ones are dropped at the
+first reading kept after the Host starts, and after that at the first one kept a day or more after the last drop, so
+one can stay past the 90 days until then. A field of a stored reading that this release does not know is ignored and
+does not stop the domain from opening. No Attempt waits for this, and a reading that cannot be kept, or a domain that cannot be opened, is
+said on the Host's stderr and fails nothing. The Work record holds no reading, so a release without the domain opens
+the same home and leaves the domain alone. Routing does not read the kept readings.
+[The report](../../docs/operations/work-and-clients.md#read-the-report) says what they tell of each week.
 
 ### Waiting for a Worker to be back
 

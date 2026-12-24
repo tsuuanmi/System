@@ -22,6 +22,7 @@ only the plugins the Profile names are installed.
 | `src/todo.ts` | Reads the [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) of a Project for `status`, and gives each item its state. |
 | `src/research.ts` | The answers of [`research.list` and `research.show`](../api/README.md#a-research-result): the fields read off the records and the final texts. |
 | `src/todo-edit.ts` | Changes that file for [`todo.add` and `todo.change`](../api/README.md#the-operations-of-the-work-list). |
+| `src/machines.ts` | The `machines` row, and what the Host allows a [machine](#other-machines) at each of its calls. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
 | `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host update` and `Host backup`. |
@@ -62,6 +63,7 @@ removed, and a new one arrives with the package that needs it.
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
 | `verifiers` | `@system/verification` | Enabled: registers the [citation](../verification/README.md#citation-workers) and [engineering](../verification/README.md#engineering-workers) Workers. |
 | `schedule` | [`@system/schedule`](../schedule/README.md) | Fires the Schedules declared in settings, with `schedules: []` by default. |
+| `machines` | `@system/host/machines` | Names the [other machines](#other-machines) that may submit Works; none by default. |
 
 Which rows are enabled in the Development phase, and what enables the rest, is
 decided in [Component Boundaries](../../docs/architecture/component-boundaries.md#profile-and-the-development-phase).
@@ -104,7 +106,7 @@ disposes the rows and exits 0. After a killed Host, the controller
 recording them lost. A lost or cancelled Attempt reopens its step once: after restart
 the same Work goes on with another Worker, or repeats its Check on the same candidate.
 A second such interruption of that step fails the Work. A stopping Host records
-outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks systemd for the next calendar elapse, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)).
+outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks systemd for the next calendar elapse, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)). A Host whose `schedule` row is disabled serves without Schedules.
 
 ### A Mac stays awake
 
@@ -154,9 +156,11 @@ It reads the settings of the Host home and boots with these differences:
 | Home and store | A new directory under the system temp directory, `system-scratch-*`, with an empty store. |
 | Attempts | In a directory of their own beside it, `sysa-*`, for this user alone. The name is short because the [sandbox of Claude Code](../runtime/README.md#temporary-directories) takes no long path: under `/tmp` it fits any user ID. With a longer `TMPDIR` and `sandbox: true`, an Attempt can fail and ask for a shorter `root`: start the command with `TMPDIR=/tmp`. |
 | Accounts | Only those named by `--accounts`, with their settings. A Runtime or website with none of them is disabled. |
+| Reads | The installed Host home is added to [`denyRead`](../runtime/README.md#paths-of-your-own-denyread) of `claude-code`, and of `codex` with `sandbox` and `allowLocalSockets` on: without both, the Codex sandbox cannot hide it. An `allowWrite` that holds the installed home then fails each Codex Attempt. |
 | Logins and tokens | The installed ones, used in place: `accounts` is a link, and the `credentials` row reads the installed `.credentials.yaml`. |
 | Workspace | One new git repository, whose Check is `node --test`. It publishes nothing. |
 | Schedules, Memory | None. |
+| [Other machines](#other-machines) | None: it refuses each. |
 | Works | At most `--works`; a Work beyond that is refused. No limit without it. |
 
 Its one line of output adds `home`, `repository` and `attempts`, the directory of its
@@ -216,6 +220,7 @@ row are alike:
 | --- | --- |
 | The config of the `schedule` row | Live. Schedule additions, removals and cadence changes; removed state files stay. |
 | The config of a Worker row: `claude-code`, `codex` and the website rows | Live. Accounts added or removed, and their capabilities, stand-by, limits, models, time limits and every other field of the row. |
+| The config of the `machines` row | At the next call of a machine, which reads the file itself. |
 | The config of any other row, such as `work` (Slots, Checks, workspaces) | At the next restart. |
 | A row added or removed, its plugin, or whether it is disabled, for every row | At the next restart. |
 
@@ -224,8 +229,10 @@ row are alike:
 Each live row is validated by its own rules, then replaced through DSH's
 `reconcileProfilePatches` with every other row left as it is. A row that refuses its
 edit goes on with the config it has, and the other rows of the same file still apply.
-`settings.reason` names each refused row and the fault until the file is fixed. A file
-that cannot be read as patches changes nothing; when it does not parse, the reason gives
+`settings.reason` names each refused row and the fault until the file is fixed, and each
+patch that reaches no row, such as one for a row that does not exist. A file
+that cannot be read or does not parse changes nothing, and the reason goes once it
+can be read, even with its contents unchanged. When it does not parse, the reason gives
 the kind, line and column of the error and none of the file's text. Any other reason can
 repeat a key or a value of the file, with `<email>` in place of an email, because every
 client reads it, the [read-only mode](../mcp/README.md#read-only-mode) included. As at a boot, a credential name that
@@ -258,6 +265,25 @@ keeps `resting`.
 The Host stops the Schedules and waits for their pending admissions before it replaces
 the `schedule` row. The Workers of a Worker row are
 [replaced in one step](../work/README.md#replacing-workers): a running Attempt goes on.
+
+### Other machines
+
+The `machines` row lists the machines whose sessions may submit Works through
+[`system mcp --submit <machine>`](../mcp/README.md#submit-mode)
+([steps](../../docs/operations/setup.md#submit-from-another-device)):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `names` | `[]` | The names, each of lower-case letters, digits and single hyphens, at most 40 characters. |
+| `works` | `3` | The most Works of one machine that have not ended, a whole number of at least 1. |
+
+The Host reads the row from the settings file at each request that
+[names a machine](../api/README.md#a-session-on-another-machine), so an edit holds from
+the next request on, also over a connection that is open. It refuses every machine when
+the file cannot be read as patches, when the row's config does not fit, and while the row
+has `disabled: true`; `settings.reason` says what is wrong. A config that does not fit
+stops a boot, as that of any row does. What the row does not limit is a request without a
+name: whoever reaches the socket is the Host's own user.
 
 ### The install
 
@@ -295,7 +321,8 @@ on success; progress and errors go to stderr. The update never writes a unit fil
 
 The steps above name systemd, which keeps the Host on Linux. On macOS `host unit`
 and `host update` speak to launchd instead, and differ only as follows. Neither
-installs anything or asks for root.
+installs anything or asks for root. How a Mac is reached from another machine, and what has been
+tried on one, is in [Add another machine](../../docs/operations/add-a-machine.md).
 
 `host unit` prints a LaunchDaemon for `/Library/LaunchDaemons`, because a
 LaunchAgent starts only when the person logs in. Its `Label` is `system-host`,

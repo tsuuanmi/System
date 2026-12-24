@@ -39,11 +39,11 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   const saved = process.env.SYSTEM_TEST_CANARY
   t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
   process.env.SYSTEM_TEST_CANARY = 'canary'
-  const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, allowWrite: ['/store'], commandHome: '/srv/worker' })
+  const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, denyRead: ['/store'], allowWrite: ['/store'], commandHome: '/srv/worker' })
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
   const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
   // A directory left without write permission is removed like the rest.
-  const result = await run({ mode: 'edit', criteria, run: ['sh', '-c', 'mkdir ro && touch ro/f && chmod 500 ro'] }, { tier: 'economy' })
+  const result = await run({ mode: 'edit', criteria, run: ['sh', '-c', 'mkdir ro && touch ro/f && chmod 500 ro'] }, { tier: 'economy', continues: { attempt: 'w-0/a-1', commit: 'c0ffee' } })
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.summary, 'edited README')
   assert.equal(result.model, 'small', 'the model passed to the CLI is reported')
@@ -63,6 +63,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   const flag = (name: string) => argv[argv.indexOf(name) + 1]
   assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
   assert.ok(prompt.includes('Change the README.') && prompt.includes(cwd))
+  assert.ok(!prompt.includes('c0ffee'), 'the CLI keeps no session, so the Worker is told of none')
   assert.deepEqual([flag('-m'), flag('-s'), flag('-C'), argv.at(-1)], ['small', 'danger-full-access', cwd, '-'])
   assert.deepEqual([overrides(argv), env.TMPDIR], [[], undefined], 'the options of the sandbox do nothing while it is off')
   for (const name of ['--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config']) assert.ok(argv.includes(name), name)
@@ -189,6 +190,7 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.throws(() => codexWorkers({ bogus: 1 }, { subprocess }), /bogus/)
   assert.throws(() => codexWorkers({ allowLocalSockets: 'yes' }, { subprocess }), /boolean[^]*allowLocalSockets/)
   assert.throws(() => codexWorkers({ allowWrite: ['store'] }, { subprocess }), /absolute path[^]*allowWrite/)
+  assert.throws(() => codexWorkers({ denyRead: ['private'] }, { subprocess }), /absolute path[^]*denyRead/)
   assert.throws(() => codexWorkers({ commandHome: 'relative' }, { subprocess }), /absolute path[^]*commandHome/)
   const home = scratch(t)
   const alias = join(scratch(t), 'alias')
@@ -213,7 +215,6 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.throws(() => codexWorkers({ accounts: [{ ...standing, standby: [] }] }, { subprocess }), /standby/)
   assert.throws(() => codexWorkers({ sandbox: true, allowLocalSockets: true }, { subprocess, platform: 'darwin' }), /macOS[^]*allowLocalSockets/)
   // A denial that nothing would hold is not taken in silence.
-  for (const [platform, on] of [['linux', true], ['linux', false], ['darwin', false]] as const) assert.throws(() => codexWorkers({ sandbox: on, denyRead: ['/secrets'] }, { subprocess, platform }), /denyRead/, `${platform}, sandbox ${on}`)
   if (!sandbox) return t.diagnostic('the options of the sandbox need Linux')
   const { run, seen } = await setup(t, { sandbox: true, allowWrite: ['/store'], commandHome: alias })
   await run({ mode: 'noop' })
@@ -265,8 +266,8 @@ test('the permission profile names a denied path inside another only where a wri
   const inTmp = scratch(t, undefined, '/tmp')
   const program = await listening(t)
   /** What the profile says of the paths in `under`, for an Account with its login in `home`. */
-  const named = async (under: string, allowWrite: string[], home?: string) => {
-    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, allowWrite, accounts: [{ ref: 'codex/2', home }] }, { subprocess })
+  const named = async (under: string, allowWrite: string[], home?: string, denyRead: string[] = []) => {
+    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, allowWrite, denyRead, accounts: [{ ref: 'codex/2', home }] }, { subprocess })
     writeFileSync(join(worker!.login!, 'auth.json'), '{"stand-in":true}')
     const out = join(scratch(t), 'seen.json')
     const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
@@ -274,6 +275,11 @@ test('the permission profile names a denied path inside another only where a wri
     const paths = access(JSON.parse(readFileSync(out, 'utf8')).argv)
     return Object.fromEntries(Object.entries(paths).filter(([path]) => path === ':slash_tmp' || path === alias || path.startsWith(under)))
   }
+  // One entry inside another, a symlink to a third, and one that leads to nothing yet.
+  const own = scratch(t, undefined, '/var/tmp')
+  for (const directory of ['private/inner', 'linked']) mkdirSync(join(own, directory), { recursive: true })
+  symlinkSync('linked', join(own, 'link'))
+  symlinkSync('later', join(own, 'dangling'))
   const tmp = { ':slash_tmp': 'deny' }
   const found = {
     'the standard layout': await named(hostHome, []),
@@ -284,6 +290,7 @@ test('the permission profile names a denied path inside another only where a wri
     'opened again in /tmp': await named('/tmp', [inTmp], join(inTmp, 'login')),
     'the outer one also named writable, by its other name': await named(hostHome, [alias]),
     'the inner one also named writable': await named(hostHome, [login]),
+    'paths of the operator': await named(own, [], undefined, ['private', 'private/inner', 'link', 'dangling'].map((path) => join(own, path))),
   }
   assert.deepEqual(found, {
     'the standard layout': { ...tmp, [hostHome]: 'deny' },
@@ -294,6 +301,7 @@ test('the permission profile names a denied path inside another only where a wri
     'opened again in /tmp': { ...tmp, [inTmp]: 'write', [join(inTmp, 'login')]: 'deny' },
     'the outer one also named writable, by its other name': { ...tmp, [hostHome]: 'deny' },
     'the inner one also named writable': { ...tmp, [hostHome]: 'deny' },
+    'paths of the operator': { ...tmp, [join(own, 'private')]: 'deny', [join(own, 'linked')]: 'deny', [join(own, 'later')]: 'deny' },
   })
 })
 
@@ -329,6 +337,40 @@ test('on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
 
   const off = await run({})
   assert.deepEqual([confined(), off.argv[off.argv.indexOf('-s') + 1], overrides(off.argv)], [1, 'danger-full-access', []])
+})
+
+test('a denyRead that the sandbox cannot hide fails the Attempt before the CLI starts, and names the entry and what to change', SANDBOXED, async (t) => {
+  const path = process.env.PATH
+  t.after(() => (process.env.PATH = path))
+  const own = scratch(t, undefined, '/var/tmp')
+  const at = (name: string) => join(own, name)
+  for (const directory of ['root', 'store', 'house', 'bin']) mkdirSync(at(directory))
+  symlinkSync(at('store'), at('alias'))
+  symlinkSync(at('other'), join(at('store'), 'link'))
+  // As an installer leaves it: a link on the PATH to the program, which is in a directory that the entry holds.
+  symlinkSync(fakeCodex, join(at('bin'), 'codex'))
+  process.env.PATH = `${at('bin')}:${path}`
+  const open = { sandbox: true, allowLocalSockets: true, root: at('root') }
+  const refused: [string, CodexConfig, RegExp][] = [
+    [at('other'), { sandbox: true }, /set allowLocalSockets: true/],
+    [at('root'), open, /holds the worktree.*set root elsewhere/],
+    [join(at('alias'), 'entry'), { ...open, allowWrite: [at('store')] }, /may write (?:as|in) \S+\/store: take one of the two out/],
+    [at('store'), { ...open, allowWrite: [at('alias')] }, /may write (?:as|in) \S+\/store: take one of the two out/],
+    [join(at('store'), 'link'), { ...open, allowWrite: [at('store')] }, /may write in \S+\/store: take one of the two out/],
+    [join(at('alias'), 'later'), { ...open, allowWrite: [at('store')] }, /may write in \S+\/store: take one of the two out/],
+    [at('notes[1]'), open, /as a pattern.*rename it/],
+    [at('house'), { ...open, commandHome: at('house') }, /may write as \S+\/house: take one of the two out/],
+    [dirname(dirname(fakeCodex)), { ...open, command: 'codex' }, /holds the CLI.*install it elsewhere/],
+  ]
+  mkdirSync(join(at('store'), 'entry'))
+  for (const [entry, config, change] of refused) {
+    const { run, seen } = await setup(t, { ...config, denyRead: [entry] })
+    const result = await run({ mode: 'noop' })
+    assert.equal(result.status, 'failed', `${entry} is refused`)
+    assert.ok(result.reason!.includes(`denyRead names ${entry}`), result.reason)
+    assert.match(result.reason!, change)
+    assert.throws(seen, /ENOENT/, 'the CLI was not started')
+  }
 })
 
 /** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */

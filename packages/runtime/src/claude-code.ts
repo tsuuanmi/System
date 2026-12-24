@@ -4,7 +4,7 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  * sandbox, and returns what it changed as one commit.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -169,6 +169,42 @@ const NAME_CHARS = 9
  */
 const temporaryDirectory = (root: string, attempt: string) => join(root, createHash('sha256').update(attempt).digest('hex').slice(0, NAME_CHARS))
 
+/** The CLI's session of an Attempt, named by a hash of the Attempt's ID, so that a later Attempt finds it without a record of it. */
+function sessionOf(attempt: string): string {
+  const hex = createHash('sha256').update(`system.session/v1 ${attempt}`).digest('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
+/** The file in which the CLI keeps a session, in a directory for each working directory; undefined once it is gone. */
+function sessionFile(configDir: string, session: string): string | undefined {
+  const projects = join(configDir, 'projects')
+  return existsSync(projects) ? readdirSync(projects).map((directory) => join(projects, directory, `${session}.jsonl`)).find((path) => existsSync(path)) : undefined
+}
+
+type Usage = NonNullable<ReturnType<typeof totalUsage>>
+
+/** What a kept session has used, as its last `cost-state` line says. The results of a run that goes on in it include that. */
+function usedBy(file: string | undefined): Usage | undefined {
+  const line = file && readFileSync(file, 'utf8').split('\n').findLast((one) => one.includes('"type":"cost-state"'))
+  if (!line) return undefined
+  try {
+    const state = JSON.parse(line) as ClaudeResult
+    return state.modelUsage && totalUsage([state], true)
+  } catch {
+    return undefined
+  }
+}
+
+/** What a run used beyond the session it went on in; unknown when the figures do not hold what was used before. */
+function since(before: Usage | undefined, all: Usage | undefined): Usage | undefined {
+  if (!before || !all) return all
+  const inputTokens = all.inputTokens - before.inputTokens
+  const outputTokens = all.outputTokens - before.outputTokens
+  if (inputTokens < 0 || outputTokens < 0) return undefined
+  const costUsd = all.costUsd === undefined || before.costUsd === undefined ? -1 : all.costUsd - before.costUsd
+  return { inputTokens, outputTokens, ...(costUsd < 0 ? {} : { costUsd }) }
+}
+
 /** The Host's own homes and the CLI's login file, which a Worker never reads. */
 const hostPaths = () => [...hostHomes(), join(homedir(), '.claude', '.credentials.json')]
 
@@ -286,13 +322,20 @@ function windowOf(w: unknown): { percentUsed: number; resetsAt?: string } | unde
   return { percentUsed, ...(reset === undefined ? {} : { resetsAt: reset }) }
 }
 
-/** The last `rate_limit_event` line as a Quota reading. A line of another shape gives none. */
-function readQuota(stdout: string): Quota | undefined {
+/**
+ * The last `rate_limit_event` line as a Quota reading. A line of another shape gives none. The output does not say when a
+ * line came, so the reading is dated by the latest `timestamp` an event before it has, else by `started`, when the CLI
+ * was: never after it came, since a failure that followed it must stay the newer of the two.
+ */
+function readQuota(stdout: string, started: number): Quota | undefined {
   let found: Quota | undefined
+  let latest = started
   for (const line of stdout.split('\n')) {
-    if (!line.includes('rate_limit_event')) continue
+    if (!line.includes('rate_limit_event') && !line.includes('"timestamp"')) continue
     try {
       const event = JSON.parse(line)
+      const named = typeof event?.timestamp === 'string' ? Date.parse(event.timestamp) : NaN
+      if (named > latest) latest = named
       if (event?.type !== 'rate_limit_event') continue
       const info = event.rate_limit_info ?? {}
       const windows: Quota['windows'] = {}
@@ -305,7 +348,7 @@ function readQuota(stdout: string): Quota | undefined {
         const window = windowOf(info)
         if (window) windows[info.rateLimitType] = window
       }
-      if (Object.keys(windows).length > 0) found = { observedAt: new Date().toISOString(), windows }
+      if (Object.keys(windows).length > 0) found = { observedAt: new Date(latest).toISOString(), windows }
     } catch {
       continue
     }
@@ -313,8 +356,25 @@ function readQuota(stdout: string): Quota | undefined {
   return found
 }
 
-/** `stream-json` prints one `result` per turn, so a follow-up turn adds one; usage is summed over all of them. */
-function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
+/**
+ * The model the CLI says it runs, from its `init` event: the exact name, where `--model` may have been an alias. Absent when
+ * no such event names one, also because the kept output lost it.
+ */
+function readModel(stdout: string): string | undefined {
+  for (const line of stdout.split('\n')) {
+    if (!line.includes('"init"')) continue
+    try {
+      const event = JSON.parse(line)
+      if (event?.type === 'system' && event.subtype === 'init' && typeof event.model === 'string' && event.model) return event.model
+    } catch {
+      continue
+    }
+  }
+  return undefined
+}
+
+/** `stream-json` prints one `result` per turn, so a follow-up turn adds one. */
+function parse(stdout: string, started: number, produces?: WorkerRequest['produces']): Parsed {
   const results: ClaudeResult[] = []
   for (const line of stdout.split('\n')) {
     if (!line.includes('"result"')) continue
@@ -326,13 +386,14 @@ function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
     }
   }
   const terminal = results.at(-1)
-  const quota = readQuota(stdout)
+  const quota = readQuota(stdout, started)
   if (!terminal) return { ...(quota ? { quota } : {}), ok: false, noResult: true, message: 'Claude Code printed no result event' }
   // A successful prose follow-up keeps the last structured result. A terminal failure must report its own cause.
   const last = terminal.is_error === false ? (results.findLast((r) => r.structured_output !== undefined) ?? terminal) : terminal
   // `modelUsage` counts subagents, `usage` does not; use it when every result has it.
   const byModel = results.every((r) => r.modelUsage && Object.keys(r.modelUsage).length > 0)
-  const usage = totalUsage(results, byModel)
+  // Each `modelUsage` counts the whole session so far, so the last one is the total.
+  const usage = totalUsage(byModel ? [terminal] : results, byModel)
   const base = { ...(usage ? { usage } : {}), ...(quota ? { quota } : {}) }
   if (last.is_error !== false) {
     const apiStatus = typeof last.api_error_status === 'number' ? { apiStatus: last.api_error_status } : {}
@@ -346,10 +407,11 @@ function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
 }
 
 /** The command line of one run: the prompt is on stdin, not here. */
-function argvFor(command: string, model: string | undefined, settingsFile: string, produces?: WorkerRequest['produces']): string[] {
+function argvFor(command: string, model: string | undefined, settingsFile: string, session: string[], produces?: WorkerRequest['produces']): string[] {
   return [
     command,
     '-p',
+    ...session,
     '--output-format',
     'stream-json',
     '--verbose',
@@ -411,7 +473,7 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
     capabilities,
     ...(account?.standby === undefined ? {} : { standby: account.standby }),
     run(request) {
-      return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, account) })
+      return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => goOnOrStart(config, deps, turn, account) })
     },
     ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
   })
@@ -456,6 +518,7 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
     mkdirSync(config.root, { recursive: true, mode: 0o700 })
     dir = mkdtempSync(join(realpathSync(config.root), 'quota-'))
     const model = account.models.economy ?? account.models.standard ?? config.model
+    const started = Date.now()
     const handle = spawn(deps.subprocess, {
       argv: [config.command, '-p', '--output-format', 'stream-json', '--verbose', ...(model ? ['--model', model] : []), '--no-session-persistence', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--setting-sources', 'project', '--tools', ''],
       cwd: dir,
@@ -465,7 +528,7 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
       namespace: deps.namespace,
     })
     await handle.done
-    const parsed = parse(handle.stdout())
+    const parsed = parse(handle.stdout(), started)
     if (parsed.apiStatus === 401) return { unavailable: 'signed-out' }
     if (parsed.apiStatus === 429) return { unavailable: 'quota', ...(parsed.quota ? { quota: parsed.quota } : {}) }
     return parsed.quota ? { quota: parsed.quota } : {}
@@ -476,12 +539,38 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
   }
 }
 
+/**
+ * One turn, in the session of an earlier Attempt when the request names one the CLI still keeps. When the CLI says it cannot
+ * go on in that session, it asked no model and kept nothing, so the turn is started once more, from the Task.
+ */
+async function goOnOrStart(config: Settled, deps: { subprocess: SubprocessRuntime; credentials?: Credentials }, turn: TurnContext, account?: Signed): Promise<TurnOutcome> {
+  const { continues, ...alone } = turn.request
+  const fresh = { ...turn, request: alone }
+  if (continues === undefined) return turnOf(config, deps, fresh, account)
+  const id = sessionOf(continues.attempt)
+  // Without what the session used before, what this run uses could not be told.
+  const used = usedBy(sessionFile(configDirOf(account), id))
+  if (used === undefined) return turnOf(config, deps, fresh, account)
+  const outcome = await turnOf(config, deps, turn, account, { id, used })
+  const log = outcome.log ?? ''
+  if (outcome.failure === undefined || !log.includes('"startup_failure_reason":"resume_target_not_found"')) return outcome
+  const again = await turnOf(config, deps, fresh, account)
+  return { ...again, log: `${log}\n[the session of ${continues.attempt} could not be gone on in]\n${again.log ?? ''}` }
+}
+
+/** Where the CLI keeps the state of a login. */
+const configDirOf = (account?: Signed) => account?.configDir ?? join(homedir(), '.claude')
+
 async function turnOf(
   config: Settled,
   deps: Deps,
   { request, worktree, dir, signal }: TurnContext,
   account?: Signed,
+  earlier?: { id: string; used: Usage },
 ): Promise<TurnOutcome> {
+  const own = sessionOf(request.attempt)
+  // A fork: the session of the earlier Attempt stays as it was. The CLI refuses a session ID it already keeps.
+  const session = [...(earlier ? ['--resume', earlier.id, '--fork-session'] : []), ...(sessionFile(configDirOf(account), own) ? [] : ['--session-id', own])]
   const text = prompt(request, worktree)
   const onMac = seatbelt(config, deps)
   const signed = account ? await signIn(deps, account) : { env: {} }
@@ -524,7 +613,7 @@ async function turnOf(
   let outcome: { exitCode: number | null; signal: string | null }
   try {
     handle = spawn(deps.subprocess, {
-      argv: argvFor(config.command, model, settingsFile, request.produces),
+      argv: argvFor(config.command, model, settingsFile, session, request.produces),
       cwd: worktree,
       env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
       stdin: text,
@@ -540,9 +629,10 @@ async function turnOf(
   }
   const log = handle.stdout()
   const durationMs = Date.now() - started
-  const parsed = parse(log, request.produces)
-  const usage: WorkerResult['usage'] = { ...parsed.usage, durationMs }
-  const kept = { log, prompt: text, usage, ...(model === undefined ? {} : { model }), ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
+  const parsed = parse(log, started, request.produces)
+  const usage: WorkerResult['usage'] = { ...since(earlier?.used, parsed.usage), durationMs }
+  const ran = readModel(log) ?? model
+  const kept = { log, prompt: text, usage, ...(ran === undefined ? {} : { model: ran }), ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`

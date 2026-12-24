@@ -90,9 +90,10 @@ approved workspace. The Host records the version of the schema itself.
   Check.** The Host then pushes the candidate as a branch and opens a draft pull
   request to the integration branch explicitly named by the workspace's
   `pullRequest: { remote, base }`. Both fields are required together; without
-  that setting the result stays a local branch and the Work says why. The title is the Task's. The body is made
-  from the unchanged Task, the Worker's report as inert fenced text, the Check
-  Verdict, the Work ID and the cost, in readable Markdown sections.
+  that setting the result stays a local branch and the Work says why. The title is the Task's. The body says
+  first what changes, whether each criterion is met as the Worker reported it, and
+  the Check's Verdict; the rest of the Task, the Worker's evidence and the record of the Work with its cost
+  stand folded below. The Worker's words are inert fenced text.
   The Host uses the operator's GitHub identity until System has one of its own.
   A Worker never pushes.
 - **A replay has none.** A Work submitted with a `replay` label runs a recorded Task again on its base commit and is never published, whatever the workspace names, so it has no pull request even when its Check passed. It is counted apart in the report.
@@ -226,6 +227,8 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-23: the body of a pull request puts what changes, the criteria and the Verdict before the rest,
+  which is folded, so that a reader sees the result first.
 - 2026-12-23: the Host changes the work list in the notes on a Coordinator's call, so
   that no session needs to know the form of the file and two at once lose nothing. It
   stays one file and no second ledger.

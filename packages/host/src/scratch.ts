@@ -72,9 +72,10 @@ export async function prepareScratch(installed: string, profile: string, account
       // Disabled, not emptied: a Claude Code row without Accounts runs on the operator's own login.
       if (kept.length === 0) overrides.push({ id, disabled: true })
       else {
-        const config = { ...configOf(id), accounts: kept, ...(RUNTIMES.includes(id) ? { root } : {}) }
-        // The Runtime refuses its Workers the home it serves; the installed one needs saying.
-        overrides.push({ id, config: id === 'claude-code' ? { ...config, denyRead: [...((configOf(id).denyRead as string[] | undefined) ?? []), installed] } : config })
+        const config: Record<string, unknown> = { ...configOf(id), accounts: kept, ...(RUNTIMES.includes(id) ? { root } : {}) }
+        // The Runtime refuses its Workers the home it serves; the installed one needs saying. The codex row refuses an entry its sandbox cannot hide.
+        const hides = id === 'claude-code' || (id === 'codex' && config.sandbox === true && config.allowLocalSockets === true)
+        overrides.push({ id, config: hides ? { ...config, denyRead: [...((config.denyRead as string[] | undefined) ?? []), installed] } : config })
       }
     }
     return { home, repository, attempts: root, patches: [...settings, ...overrides], remove }

@@ -176,6 +176,93 @@ function formsOf({ passages, plainPassages }: Quotation, i: number): string[] {
   return [passages[i], plainPassages?.[i]].flatMap(form => form === undefined ? [] : normalize(form) || [])
 }
 
+/** Where a word ends: after a space or a dash, which stays with the word before it. */
+const wordEnd = /(?<=\s)|(?<=[‒-―]|--)(?![\s‒-―-])/
+const wordKey = (word: string) => word.replace(/[^\p{L}\p{M}\p{N}]+/gu, '').toLowerCase()
+const excerpt = (words: string) => words.replace(/\s+/g, ' ').trim().slice(0, 200)
+
+/**
+ * For each passage, the words of the page nearest to it, in quotation marks, or '' when no place has at least 70% of
+ * its words in order. When the line cuts the passage as `written`, and its words from the cut on are not those of the
+ * page, a note says so. Marks and case do not count. The bound: the page is split once, each passage walks its words a
+ * fixed number of times at a constant cost a word, and only 3n page words around the best window are aligned with the
+ * first n <= 200 words of the passage.
+ */
+function nearestPassages(text: string, passages: { plain: string; written: string }[]): string[] {
+  const ids = new Map<string, number>()
+  const wanted = passages.map(({ plain }) => plain.split(wordEnd).map(wordKey).filter(Boolean).map(key => {
+    if (!ids.has(key)) ids.set(key, ids.size + 1)
+    return ids.get(key)!
+  }))
+  const words = text.split(wordEnd)
+  // 0 is a word of no passage, -1 only marks.
+  const page = new Int32Array(words.length)
+  for (let i = 0; i < words.length; i++) {
+    const key = wordKey(words[i]!)
+    page[i] = key ? ids.get(key) ?? 0 : -1
+  }
+  return wanted.map((whole, p) => {
+    const passage = whole.slice(0, 200)
+    const n = passage.length
+    // The window of n page words that shares most words with the passage, in any order.
+    const left = new Int32Array(ids.size + 1)
+    for (const id of passage) left[id]!++
+    let shared = 0
+    let most = 0
+    let from = 0
+    for (let i = 0; i < page.length; i++) {
+      const id = page[i]!
+      if (id > 0 && left[id]!-- > 0) shared++
+      const gone = i < n ? 0 : page[i - n]!
+      if (gone > 0 && ++left[gone]! > 0) shared--
+      if (shared > most) { most = shared; from = i - n + 1 }
+    }
+    if (!most) return ''
+    // The most words in order around it. A cell is the count, then where the passage would
+    // start on the page, so the larger cell has more words, or as many from a later start. 0 is no word yet.
+    const unit = 10_000
+    const base = Math.max(0, from - n)
+    const row = new Array<number>(n + 1).fill(0)
+    let best = 0
+    let start = 0
+    let end = 0
+    for (let j = 0; j < 3 * n && base + j < page.length; j++) {
+      let diagonal = 0
+      for (let i = 1; i <= n; i++) {
+        const above = row[i]!
+        let cell = Math.max(above, row[i - 1]!)
+        if (page[base + j] === passage[i - 1]) {
+          const matched = unit + (diagonal || j - i + 1 + n)
+          cell = Math.max(cell, matched)
+          const count = Math.floor(matched / unit)
+          if (count > best) { best = count; start = base + matched % unit - n; end = base + j + n - i + 1 }
+        }
+        row[i] = cell
+        diagonal = above
+      }
+    }
+    if (best * 10 < 7 * n) return ''
+    // Without a quotation mark, a control or a format character, the words cannot end or disguise the quoted part of their line.
+    const near = excerpt(words.slice(Math.max(0, start), end).map(word => word.slice(0, 200)).join('').replace(/"/g, "'").replace(/\p{Cf}/gu, '').replace(/\p{Cc}/gu, ' '))
+    const { written } = passages[p]!
+    if (written.replace(/\s+/g, ' ').length <= 200) return `"${near}"`
+    // The words of the passage shown in full, without the link addresses, of which the last can be cut.
+    let shown = 0
+    for (const word of excerpt(written).replace(/\]\((?:[^()]|\([^()]*\)?)*(?:\)|$)/g, '').split(wordEnd))
+      if (whole[shown] && ids.get(wordKey(word)) === whole[shown]) shown++
+    // From the place's end, the page is walked back to the cut and on to the end of the passage.
+    const same = (k: number, at: number, step: 1 | -1) => {
+      for (; k >= shown && k < whole.length; k += step, at += step) {
+        while (page[at] === -1) at += step
+        if (page[at] !== whole[k]) return false
+      }
+      return true
+    }
+    const goesOn = same(n - 1, end - 1, -1) && same(n, end, 1)
+    return `"${near}"${goesOn ? '' : ' (the quotation goes on, and its further words differ from the page)'}`
+  })
+}
+
 export async function openPage(address: string, attempt: AbortSignal, resolve: ResolveAddress = publicAddress): Promise<Page> {
   const timeout = AbortSignal.timeout(pageTimeLimit)
   const signal = AbortSignal.any([attempt, timeout])
@@ -249,7 +336,27 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
  */
 export async function checkCitations(input: { step: string; text: string }, signal: AbortSignal, resolve?: ResolveAddress, earlier: { text: string }[] = []) {
   const quotations = readQuotations(input.text)
-  const pages = new Map<string, Page>()
+  // Of a page, the passages it does not hold, each with the nearest words there; its text is not kept.
+  const pages = new Map<string, { reason: string } | ReturnType<typeof compare>>()
+  let searches = 40
+  const compare = (address: string, page: { body: string; text: string }) => {
+    const text = normalize(page.text)
+    const body = normalize(page.body)
+    const absent = new Map<Quotation, Map<number, string>>()
+    const searched: { quotation: Quotation; i: number }[] = []
+    for (const quotation of quotations.slice(0, 40)) if (quotation.address === address) {
+      const missed = new Map<number, string>()
+      absent.set(quotation, missed)
+      quotation.passages.forEach((_, i) => {
+        if (formsOf(quotation, i).some(want => text.includes(want) || body.includes(want))) return
+        missed.set(i, '')
+        if (searches > 0) { searches--; searched.push({ quotation, i }) }
+      })
+    }
+    if (searched.length) nearestPassages(page.text, searched.map(({ quotation, i }) => ({ plain: (quotation.plainPassages ?? quotation.passages)[i]!, written: quotation.passages[i]! })))
+      .forEach((words, k) => absent.get(searched[k]!.quotation)!.set(searched[k]!.i, words))
+    return { absent }
+  }
   const counts = { found: 0, notFound: 0, notOpened: 0, withoutSource: 0 }
   const details: string[] = []
   const foundEarlier = foundPassages(checkedSources(earlier))
@@ -260,7 +367,6 @@ export async function checkCitations(input: { step: string; text: string }, sign
     if (foundEarlier(quotation, i)) known++
   }
   let first: string | undefined
-  const excerpt = (words: string) => words.replace(/\s+/g, ' ').trim().slice(0, 200)
   let number = 0
   for (const [index, quotation] of quotations.entries()) {
     signal.throwIfAborted()
@@ -268,13 +374,13 @@ export async function checkCitations(input: { step: string; text: string }, sign
     const start = number + 1
     number += passages.length
     if (!address) { counts.withoutSource++; continue }
-    let page: Page
+    let page: { reason: string } | ReturnType<typeof compare>
     if (index >= 40) page = { reason: 'quotation limit' }
     else if (pages.has(address)) page = pages.get(address)!
     else if (pages.size >= 20) page = { reason: 'address limit' }
     else {
       const opened = await openPage(address, signal, resolve)
-      page = 'reason' in opened ? opened : { text: normalize(opened.text), body: normalize(opened.body) }
+      page = 'reason' in opened ? opened : compare(address, opened)
       pages.set(address, page)
     }
     signal.throwIfAborted()
@@ -283,21 +389,19 @@ export async function checkCitations(input: { step: string; text: string }, sign
       passages.forEach((_, i) => miss(quotation, i))
       details.push(`- not opened: ${address} (${page.reason})`)
     } else {
-      const { text, body } = page
-      let missed = 0
+      const absences = page.absent.get(quotation)!
       for (const [i, passage] of passages.entries()) {
         const label = `[${input.step}:${start + i}]`
-        const present = formsOf(quotation, i).some(want => text.includes(want) || body.includes(want))
-        if (present) details.push(`- found: ${label} "${excerpt(passage).slice(0, 80)}"`)
+        const nearest = absences.get(i)
+        if (nearest === undefined) details.push(`- found: ${label} "${excerpt(passage).slice(0, 80)}"`)
         else {
-          missed++
           miss(quotation, i)
           const absent = `${label} "${excerpt(passage)}" at ${address}`
           first ??= absent
-          details.push(`- not found: ${absent}`)
+          details.push(`- not found: ${absent}${nearest && `; nearest on the page: ${nearest}`}`)
         }
       }
-      if (missed) counts.notFound++
+      if (absences.size) counts.notFound++
       else counts.found++
     }
   }

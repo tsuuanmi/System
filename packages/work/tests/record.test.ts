@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { fold, nextMove, nextMoves, readySince, recordSchema, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
+import { fold, nextMove, nextMoves, readySince, recordSchema, storedRecordSchema, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { expandPools, parseWorkflow, workflows } from '../src/workflows.ts'
 import { failureClass } from '../src/report.ts'
 
@@ -39,7 +39,7 @@ const move = (...events: Later[]) => nextMove(fold(work(...events)))
 test('each point of a development Work has exactly one next move', () => {
   // The step carries what its Workflow says of it, for the Worker.
   const instructions = workflows.development!.steps[0]!.kind === 'worker' ? workflows.development!.steps[0]!.instructions : undefined
-  assert.match(instructions ?? '', /^Write the test first/)
+  assert.match(instructions ?? '', /^Write the test first/m)
   const implement = { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], instructions }
   assert.deepEqual(move(), { ...implement, attempt: 'w.implement.1', tried: [] })
   // A Worker that was out of quota leaves the step open, for another one or for itself once more; any other failure ends the Work.
@@ -128,7 +128,7 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(text + '  - id: a\n    kind: check\n', '/w/one.yml'), /one\.yml[^]*distinct/)
   assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
   assert.deepEqual(Object.keys(workflows), ['attest', 'brainstorm', 'development', 'engineering', 'investigate', 'research', 'review', 'sort'], 'the Workflows distributed with the Host are the files of the package')
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [3, 10, 3])
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [3, 10, 4])
 })
 
 test('a pool becomes lanes at admission, one per provider but at least `min`, or as many as asked for, and a read of the pool reads every lane', () => {
@@ -254,11 +254,14 @@ test('a synthesis whose quotations step fails is asked once more, and only once'
   ]), '/w/pooled.yml'), () => ['a/1', 'b/1'].map(account => ({ account, provider: account.split('/')[0]! })), 2) })
   const resting: Later[] = [{ type: 'dispatched', at, step: 'lanes-1.quotes', attempt: 'w.lanes-1.quotes.2', worker: 'q/1' }, { type: 'observed', at, step: 'lanes-1.quotes', attempt: 'w.lanes-1.quotes.2', status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' }]
   const failedOnce = [...['lanes-1.report', 'lanes-2.report', 'lanes-2.quotes'].flatMap((step) => ran(step, 1, `${step}/1`)), ...ran('lanes-1.quotes', 1, 'q/1', 'failed'), ...ran('lanes-1.report', 2, 'a/1'), ...resting]
-  const moves = (min: number, ...events: Later[]) => nextMoves(fold({ id: 'w', events: [pooled(min), ...failedOnce, ...events] })).map((move) => move.kind === 'worker' ? { step: move.step, tried: move.tried } : move)
+  const movesOf = (min: number, events: Later[]) => nextMoves(fold({ id: 'w', events: [pooled(min), ...events] })).map((move) => move.kind === 'worker' ? { step: move.step, tried: move.tried } : move)
+  const moves = (min: number, ...events: Later[]) => movesOf(min, [...failedOnce, ...events])
   assert.deepEqual(moves(1), [{ step: 'lanes-1.quotes', tried: ['q/1'] }])
   const abandoned: Later = { type: 'abandoned', at, step: 'lanes-1.quotes', reason: 'no Worker is left' }
   assert.deepEqual(moves(1, abandoned), [{ step: 'end', tried: [] }])
   assert.deepEqual(moves(2, abandoned), [{ kind: 'finish', status: 'failed', reason: 'step lanes-1.quotes failed: no Worker is left; the pool lanes needs 2 reports and has 1' }])
+  // A report whose check has not run is not one the pool has.
+  assert.deepEqual(movesOf(2, [...ran('lanes-1.report', 1, 'a/1', 'failed'), ...ran('lanes-2.report', 1, 'b/1')]), [{ kind: 'finish', status: 'failed', reason: `${failedWith('lanes-1.report', 1).reason}; the pool lanes needs 2 reports and has 0` }])
 
   // A step that reads nothing has no text to ask for again.
   const alone = workflowSchema.parse({ id: 'quote', version: 1, steps: [{ id: 'quotations', kind: 'worker', capability: 'citations.quote', produces: 'text' }] })
@@ -276,6 +279,12 @@ test('admission records require repository, base and Check together', () => {
     const parsed = recordSchema.safeParse({ id: 'w', events: [{ ...rest, ...Object.fromEntries(fields.map((field) => [field, admitted[field as keyof Admitted]])) }] })
     assert.equal(parsed.success, fields.length === 0 || fields.length === 3, fields.join(', '))
   }
+})
+
+test('the store reads an unknown field and refuses what else does not fit', () => {
+  const stored = (event: object) => storedRecordSchema.safeParse({ id: 'w', events: [{ ...admitted, later: 1 }, { ...observed, later: 1, ...event }] }).success
+  assert.equal(stored({}), true)
+  for (const [what, event] of Object.entries({ 'unknown event type': { type: 'later' }, 'unknown value': { status: 'later' }, 'missing field': { attempt: undefined } })) assert.equal(stored(event), false, what)
 })
 
 test('prose Workflows refuse mixed steps and reads that are not unique earlier texts', () => {

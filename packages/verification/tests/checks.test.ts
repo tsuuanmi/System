@@ -894,3 +894,168 @@ test('a mistake in the config of the checks row is refused with the name of the 
   ]
   for (const [config, message] of bad) assert.throws(() => checkRunner(config, { subprocess: tree.subprocess }), message)
 })
+
+/**
+ * The shell block of "Add a Project" in the setup guide that runs a repository's Check before its first Task, run as the
+ * operator would: its setting lines replaced, `/bin/sh`, a HOME of its own with the unit file that names the Host's PATH.
+ */
+function guideCheck(t: TestContext) {
+  const dir = mkdtempSync(join(tmp, 'guide-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const repo = join(dir, 'repo')
+  const unit = join(dir, '.config', 'systemd', 'user')
+  const onlyHere = join(dir, 'shell-bin')
+  const temporary = join(dir, 'tmp')
+  for (const made of [repo, unit, onlyHere, temporary]) mkdirSync(made, { recursive: true })
+  // TMPDIR is a link, as it may be on a machine: git records the real path of a worktree.
+  const linked = join(dir, 'tmp-link')
+  symlinkSync(temporary, linked)
+  writeFileSync(join(unit, 'system-host.service'), '[Service]\nEnvironment="PATH=/usr/bin:/bin"\n')
+  writeFileSync(join(onlyHere, 'only-here'), '#!/bin/sh\n', { mode: 0o755 })
+  const inRepo = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], { encoding: 'utf8' })
+  inRepo('init', '--quiet', '--initial-branch=main')
+  writeFileSync(join(repo, 'file'), 'committed\n')
+  inRepo('add', 'file')
+  inRepo('commit', '--quiet', '-m', 'first')
+
+  const guide = readFileSync(join(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
+  const section = /^## Add a Project\n[^]*?(?=^## )/m.exec(guide)![0]
+  const block = [...section.matchAll(/^( *)```sh\n([^]*?)^ *```$/gm)].map((found) => found[2]!.replaceAll(new RegExp(`^${found[1]}`, 'gm'), '')).find((code) => code.includes('env -i'))
+  assert.ok(block, '"Add a Project" has a shell block that runs the Check under env -i')
+  const code = (settings: Record<string, string>) => {
+    let code = block
+    for (const [name, value] of Object.entries({ repo, ...settings })) {
+      // The command of the Check stands as it is between the two lines of a here-document; the others are one assignment each.
+      if (name === 'run') {
+        const heredoc = /(<<'END_OF_CHECK'\n)[^]*?(\n *END_OF_CHECK\n)/
+        assert.match(code, heredoc)
+        code = code.replace(heredoc, (_, open: string, close: string) => `${open}${value}${close}`)
+        continue
+      }
+      // As the operator does: the value takes the place of the guide's, between the quotes where the guide has them.
+      const line = new RegExp(`^( *)${name}=('?).*\\2$`, 'm')
+      assert.match(code, line)
+      code = code.replace(line, (_, indent: string, quote: string) => `${indent}${name}=${quote}${value}${quote}`)
+    }
+    return code
+  }
+  const env = { HOME: dir, TMPDIR: linked, PATH: `${onlyHere}:${process.env.PATH}`, CALLER_SECRET: 'set' }
+  const run = (settings: Record<string, string>) => spawnSync('/bin/sh', ['-c', code(settings)], { encoding: 'utf8', timeout: 60_000, env })
+  /**
+   * The block as a job of a terminal: a process group of its own, which a signal by hand reaches, under a shell that
+   * outlives the signal as an interactive one does and ends with the block's status.
+   */
+  const start = (settings: Record<string, string>) => spawn('/bin/sh', ['-c', `trap : INT TERM\n${code(settings)}`], { detached: true, stdio: ['ignore', 'ignore', 'pipe'], env })
+  /** Nothing of a run is left: no scratch directory, and the repository has only its own worktree. */
+  const assertNothingLeft = async (when: string) => {
+    assert.deepEqual(readdirSync(temporary), [], when)
+    assert.equal((await worktrees(repo)).length, 1, when)
+  }
+  return { dir, repo, git: inRepo, run, start, onlyHere, assertNothingLeft }
+}
+
+test('the block of the setup guide runs a red Check on the base commit as the Host would see it and leaves the checkout as it was', { skip: onlyLinux }, async (t) => {
+  const { repo, git: inRepo, run } = guideCheck(t)
+  // A checkout filter sees what the checkout of the block is given, as the one of git-lfs does.
+  writeFileSync(join(repo, '.git', 'info', 'attributes'), 'file filter=probe\n')
+  inRepo('config', 'filter.probe.smudge', 'cat >/dev/null; echo "skip-lfs=$GIT_LFS_SKIP_SMUDGE"')
+  writeFileSync(join(repo, 'file'), 'changed, not committed\n')
+  writeFileSync(join(repo, 'untracked'), 'not committed\n')
+  const state = () => [inRepo('rev-parse', 'HEAD'), inRepo('symbolic-ref', 'HEAD'), inRepo('status', '--porcelain'), inRepo('worktree', 'list', '--porcelain')]
+  const before = state()
+
+  // Quotes of both kinds and a dollar sign: what stands in single quotes is not expanded, and the rest sees the clean environment.
+  const quotes = `printf '%s\\n' 'kept $CALLER_SECRET' "it's \\"\${CALLER_SECRET-unset}\\""`
+  const red = run({ name: 'unit tests', run: 'echo "secret=${CALLER_SECRET-unset} ci=$CI name=$SYSTEM_CHECK_NAME file=$(cat file)"; test -e untracked || echo untracked=absent; command -v only-here || echo tool=absent; touch left-behind; echo broken >&2\n' + quotes + '\nexit 7' })
+
+  assert.equal(red.status, 7, red.stderr)
+  assert.match(red.stderr, /^broken$/m)
+  assert.equal(red.stdout, 'secret=unset ci=1 name=unit tests file=skip-lfs=1\nuntracked=absent\ntool=absent\nkept $CALLER_SECRET\nit\'s "unset"\n')
+  assert.deepEqual(state(), before)
+
+  // No command is no Check. The ref does not exist, so a worktree made first would be what is reported.
+  const empty = run({ run: '', ref: 'no-such-ref' })
+  assert.deepEqual([empty.status, empty.stderr], [125, 'the Check has no command\n'])
+})
+
+test('the block of the setup guide ends a Check at its limit or by hand, and leaves no process, worktree or directory', { skip: onlyLinux }, async (t) => {
+  const { dir, run, start, assertNothingLeft } = guideCheck(t)
+  const commands = [nap(8), nap(9)]
+  t.after(() => {
+    for (const command of commands) for (const id of spawnSync('pgrep', ['-fx', command], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean)) process.kill(Number(id), 'SIGKILL')
+  })
+  const left = () => commands.map(running)
+  const nowhere = { remote: '', base: '' }
+  // A process that outlives the command, and a directory that nobody but its owner's chmod can empty.
+  const leaves = `mkdir -p kept/in && chmod 555 kept\n${commands[0]} >/dev/null 2>&1 &`
+
+  const passed = run({ run: leaves, ...nowhere })
+  assert.equal(passed.status, 0, passed.stderr)
+  assert.deepEqual(left(), [0, 0], 'after a pass')
+  await assertNothingLeft('after a pass')
+
+  for (const [how, command, status] of [['that ends at the interrupt', commands[1], 124], ['that ignores the interrupt', `trap "" INT; ${commands[1]}`, 137]] as const) {
+    const started = Date.now()
+    const slow = run({ run: `${leaves}\n${command}`, limit: '1', ...nowhere })
+    assert.equal(slow.status, status, `${how}: ${slow.stderr}`)
+    assert.match(slow.stderr, /the limit of 1 s/)
+    assert.ok(Date.now() - started < 30_000, how)
+    assert.deepEqual(left(), [0, 0], how)
+    await assertNothingLeft(how)
+  }
+
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    const begun = join(dir, signal)
+    const block = start({ run: `${leaves}\ntouch ${begun}; ${commands[1]}`, limit: '20', ...nowhere })
+    const stderr = text(block.stderr)
+    const exit = once(block, 'exit')
+    while (!existsSync(begun) && block.exitCode === null) await delay(20)
+    const sent = Date.now()
+    process.kill(-block.pid!, signal)
+    const [status] = await exit
+    assert.ok(Date.now() - sent < 10_000, `${signal} ends the command`)
+    assert.equal(status, 130, signal)
+    assert.doesNotMatch(await stderr, /passed/)
+    assert.deepEqual(left(), [0, 0], signal)
+    await assertNothingLeft(signal)
+  }
+})
+
+test('the block of the setup guide names a missing remote, a remote off github.com, which it does not contact, a missing base branch and a remote it cannot read', { skip: onlyLinux }, (t) => {
+  const { dir, git: inRepo, run, onlyHere } = guideCheck(t)
+  // git runs this for an address `probe::…`: it records that the address was contacted and prints it, as git does.
+  const contacted = join(dir, 'contacted')
+  writeFileSync(join(onlyHere, 'git-remote-probe'), `#!/bin/sh\ntouch ${contacted}\necho "$2" >&2\nexit 1\n`, { mode: 0o755 })
+  inRepo('remote', 'add', 'private', 'probe::https://user:the-password@example.invalid/project.git')
+  inRepo('remote', 'add', 'gone', 'https://github.com/test/gone.git')
+  inRepo('config', `url.${join(dir, 'gone.git')}.insteadOf`, 'https://github.com/test/gone.git')
+  const remote = join(dir, 'remote.git')
+  inRepo('init', '--quiet', '--bare', remote)
+  inRepo('push', '--quiet', remote, 'main')
+  inRepo('remote', 'add', 'elsewhere', remote)
+  inRepo('remote', 'add', 'origin', 'https://github.com/test/project.git')
+  inRepo('config', `url.${remote}.insteadOf`, 'https://github.com/test/project.git')
+  const destination = (name: string, base: string) => {
+    const result = run({ run: 'true', remote: name, base })
+    return [result.status, result.stderr.split('\n').filter((line) => line.startsWith('destination:'))]
+  }
+
+  assert.deepEqual(destination('origin', 'main'), [0, []])
+  assert.deepEqual(destination('nowhere', 'main'), [1, ['destination: the repository has no remote nowhere']])
+  assert.deepEqual(destination('elsewhere', 'main'), [1, ['destination: the remote elsewhere is not a github.com URL that the Host accepts']])
+  assert.deepEqual(destination('origin', 'release'), [1, ['destination: the remote origin has no branch release']])
+  assert.deepEqual(destination('gone', 'main'), [1, ['destination: the remote gone could not be read']])
+
+  const refused = run({ run: 'true', remote: 'private', base: 'main' })
+  assert.equal(refused.status, 1, refused.stderr)
+  assert.equal(existsSync(contacted), false, 'a refused address is not contacted')
+  assert.doesNotMatch(refused.stdout + refused.stderr, /the-password/)
+
+  // The lookup stays in the block's process group, the one in the foreground of a terminal: only there can ssh read a passphrase.
+  inRepo('remote', 'add', 'asks', 'https://github.com/test/asks.git')
+  inRepo('config', 'url.probe::asks.insteadOf', 'https://github.com/test/asks.git')
+  writeFileSync(join(onlyHere, 'git-remote-probe'), `#!/bin/sh\nps -o pgid= -p $$ > ${contacted}\nexit 1\n`)
+  destination('asks', 'main')
+  const groupOf = (id: number) => execFileSync('ps', ['-o', 'pgid=', '-p', String(id)], { encoding: 'utf8' }).trim()
+  assert.equal(readFileSync(contacted, 'utf8').trim(), groupOf(process.pid))
+})
