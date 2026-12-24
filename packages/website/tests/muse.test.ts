@@ -46,7 +46,7 @@ const synthesis = {
 }
 
 /** The stand-in reads what to do from the directory of the name it is started by, so a case that is cancelled changes nothing another one uses. */
-function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { remove?: 'refused' | 'hangs'; unread?: string[]; locked?: boolean; text?: string; later?: (string | { writing: string })[] } = {}, timeoutMinutes?: number) {
+function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { remove?: 'refused' | 'gateway' | 'hangs'; unread?: string[]; locked?: boolean; text?: string; later?: (string | { writing: string })[] } = {}, timeoutMinutes?: number) {
   const dir = mkdtempSync(join(tmpdir(), 'muse-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const log = join(dir, 'calls.jsonl')
@@ -322,7 +322,7 @@ test('a refused login, no reply, a failed command and a refused request end the 
     ['401', { unavailable: 'signed-out', commands: ['session-start'] }],
     ['403', { unavailable: 'signed-out', commands: ['session-start'] }],
     ['noreply', { unavailable: 'overloaded', reason: /no reply came within 900 s; the message was not sent again/, commands: ['session-start', 'send', 'session-delete'] }],
-    ['gateway', { unavailable: 'overloaded', reason: /gateway error: 503/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['gateway', { remove: 'gateway', unavailable: 'overloaded', reason: /gateway error: 503/, commands: ['session-start', 'send', 'session-delete'] }],
     ['408', { unavailable: 'overloaded', reason: /gateway status=408/, commands: ['session-start', 'send', 'session-delete'] }],
     ['409', { unavailable: 'overloaded', reason: /gateway status=409/, commands: ['session-start', 'send', 'session-delete'] }],
     ['429', { unavailable: 'quota', reason: /gateway status=429/, commands: ['session-start', 'send', 'session-delete'] }],
@@ -331,7 +331,7 @@ test('a refused login, no reply, a failed command and a refused request end the 
     ['usage', { reason: /unrecognized arguments/, commands: ['session-start', 'send', 'session-delete'] }],
   ] as const) {
     await t.test(behave, async t => {
-      const { worker, calls } = setup(t, behave)
+      const { worker, calls } = setup(t, behave, {}, 'remove' in expected ? { remove: expected.remove } : {})
       // The time limit ends a delete that is repeated without end.
       const result = await worker.run(request({ signal: AbortSignal.timeout(60_000) }))
       assert.equal(result.status, 'failed', behave)

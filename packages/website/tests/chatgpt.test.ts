@@ -305,7 +305,7 @@ test('a challenge whose page never ends leaves no request open when the Attempt 
     const { worker } = await setup(t, { turn: res => { res.on('close', closed); res.writeHead(status, headers).write('<html>') } })
     const result = await worker.run(request())
     assert.equal(result.unavailable, 'signed-out')
-    assert.equal(await Promise.race([over.then(() => 'closed'), new Promise(resolve => setTimeout(resolve, 10_000, 'open'))]), 'closed', `HTTP ${status}`)
+    assert.equal(await Promise.race([over.then(() => 'closed'), new Promise(resolve => setTimeout(resolve, 10_000, 'open').unref())]), 'closed', `HTTP ${status}`)
   }
 })
 

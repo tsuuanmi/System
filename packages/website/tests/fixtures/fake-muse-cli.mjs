@@ -2,12 +2,12 @@
 // A stand-in for muse-cli: answers session-start, send and session-delete as the real one prints them,
 // history --raw, and appends each call to calls.jsonl in the directory of the name it is started by, a symlink.
 // `mode` of behave.json there says how to behave: ok (its history ends with a message the agent pushed of its own), auth, noreply, busy,
-// gateway (the gateway fails the send and the delete with a 503),
+// gateway (the gateway fails the send with a 503),
 // slow (a send that nothing stops ends by itself after two minutes, and appends that it did),
 // refused (the gateway refuses the request), usage (the command refuses its arguments),
 // 401/403 (the gateway refuses the login), 408/409/429 (a gateway timeout, conflict or Account limit),
 // upgrade-429 (the gateway refuses the WebSocket connection with that HTTP status, as muse-cli words it),
-// `remove` there says how a delete behaves: refused (409 each time) or hangs.
+// `remove` there says how a delete behaves: refused (409 each time), gateway (503 each time) or hangs.
 // preamble (the first reply only announces the work; the answer comes as a later message) and unfinished (it never comes).
 // says: the first reply is `text` of behave.json, and the texts of its list `later` come as later messages, one at each read of the history from the third;
 // { "writing": text } in that list is the next message at that read, still being written.
@@ -35,7 +35,7 @@ const conflict = `gateway error: gateway status=409 payload='{"error":{"code":"c
 if (command === 'session-delete' && mode === 'busy' && readFileSync(log, 'utf8').split('\n').filter(line => line.includes('"session-delete"')).length === 1) {
   process.stderr.write(conflict); process.exit(3)
 }
-if (command === 'session-delete' && mode === 'gateway') { process.stderr.write('gateway error: 503\n'); process.exit(3) }
+if (command === 'session-delete' && remove === 'gateway') { process.stderr.write('gateway error: 503\n'); process.exit(3) }
 if (command === 'session-delete' && remove === 'refused') { process.stderr.write(conflict); process.exit(3) }
 // A delete that does not answer ends by itself after two minutes.
 if (command === 'session-delete' && remove === 'hangs') await new Promise(resolve => setTimeout(resolve, 120_000))
