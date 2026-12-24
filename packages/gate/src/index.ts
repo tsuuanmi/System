@@ -141,12 +141,15 @@ async function yes(run: Promise<string>): Promise<string | undefined> {
   }
 }
 
-/** The tree of git's own merge of two commits, or `undefined` when they conflict. */
+/** The tree of git's own merge of two commits, or `undefined` when they conflict: then git ends with status 1 and prints a tree all the same. */
 async function mergeOf(run: Run, one: string, other: string): Promise<string | undefined> {
   try {
-    return (await yes(run('merge-tree', '--write-tree', one, other)))?.split('\n')[0]
+    return (await run('merge-tree', '--write-tree', one, other)).split('\n')[0]
   } catch (error) {
-    throw new Error(`whether ${one} and ${other} conflict cannot be told, which needs git 2.38 or later: ${(error as Error).message}`)
+    if (error instanceof GitError && error.exitCode === 1 && /^[0-9a-f]{40}/.test(error.stdout)) return undefined
+    // A git without the option takes it for the first of three trees.
+    const old = error instanceof GitError && error.stderr.includes('unknown rev --write-tree')
+    throw new Error(`whether ${one} and ${other} conflict cannot be told${old ? ', which needs git 2.38 or later' : ''}: ${(error as Error).message}`)
   }
 }
 

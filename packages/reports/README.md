@@ -56,8 +56,25 @@ carry many Topics. The command does not need the Schedule to exist.
   whose `title` its Task has. Two files of a Project with one title are ambiguous, in one
   directory or in those of two entries: the command names the second, does not ask it and
   carries nothing for it, while a Schedule asks both. The order is that of the entries, and in
-  a directory names that give a Topic come first. A file that cannot be read holds no title.
-  Two entries may name one directory, to carry its results to two places. A replay is no result.
+  a directory names that give a Topic come first.
+  Two entries may name one directory, to carry its results to two places. A link to a directory
+  counts as another directory, so its files have the titles of the first. A replay is no result.
+- **Nothing takes the place of what cannot be read.** While an entry is refused, its directory
+  cannot be listed or a file is refused, what it holds is not known. A run then neither asks nor
+  carries a later Question that could have the same title or the same place, and names the
+  Questions it holds back and the cause in one line for each entry and cause:
+
+  | Not read | Held back, of what comes after it |
+  | --- | --- |
+  | A file | Every Question of the Project, in this directory and in those of later entries |
+  | An entry, or its directory | Every Question of the Project, and every Question of an entry with the same repository and `directory` and the same `page` or `reports` |
+
+  A field of a refused entry that is itself refused could have any value: an entry without a
+  `project` that can be read holds back all later ones. Not held back are Questions that come
+  before, a Question whose file already had its title in this run and whose place is not in
+  doubt, and those of an entry whose own directory of Questions is the one not listed or is
+  named by the refused entry. What is on a page stays there. The hold ends with the first run
+  that can read everything, so mend a broken file or entry, or take it away.
 
 ## What it writes
 
@@ -77,15 +94,18 @@ the command. A running or failed Work writes nothing.
 
 **A result that cannot be read** is left out alone: the run names its Work and its Question's
 file, writes the other results of the Topic, and does not list the Work as written, so a later
-run writes it once it can be read. Until then the page shows the Question's newest result that
-can be read. A Topic with nothing else to write gets no commit and no pull request.
+run writes it once it can be read. Until then the day's report shows the newest result of that
+day that can be read, and the page the newest of all. A Topic with nothing else to write gets no
+commit and no pull request. A result that is shown stays while the Task of its Work cannot be read.
+A Host that is not connected or does not answer is no fault of one result: the run ends there
+with one line that says so.
 
 **Two entries, one place.** Entries may share a Topic's files, each Question with its own part.
 A Question whose file name gives the same Topic and Question as one of an earlier entry, in
 the same repository and `directory` and with the same `page` or `reports`, would overwrite that
 one's answers. It is named, not asked and not carried, whatever the `base` of the two. The earlier
-file keeps its place also while it is itself refused, but not when its entry is refused or its
-directory cannot be listed.
+file keeps its place also while it is itself refused, and while its entry or directory cannot be
+read [nothing takes that place](#questions).
 
 **The markers.** The command owns what is between these two lines and nothing else:
 
@@ -183,8 +203,7 @@ still going.
 Host asks GitHub about each of those that has a pull request, such as a round. It also lists
 the pull requests of each repository, 100 a call. With many of either, run the timer less
 often. It follows every page of `work.list`. A Host whose `work.list` names no Workflow is
-refused, because what was asked is then not known. A Host that stops answering while results
-are read costs the wait for one answer, 30 seconds, for each result still to write.
+refused, because what was asked is then not known.
 
 **Known limit: credentials.** The command does not look for credentials in what it carries. A
 token or password in a result goes into the private repository as the Host stored it, and stays

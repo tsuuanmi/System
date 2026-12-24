@@ -476,13 +476,20 @@ describe('the command', () => {
     await answers(here, 'not-yet', new RegExp(`missing: the head conflicts with the newest dev, ${dev}$`))
     assert.deepEqual(held(), before)
 
-    // As git before 2.38 answers: it takes the option for the first of three trees.
     const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
-    writeFileSync(join(here.dir, 'bin', 'git'), `#!/bin/sh\ncase " $* " in *" merge-tree "*) echo 'fatal: unknown rev --write-tree' >&2; exit 128;; esac\nexec '${real}' "$@"\n`)
-    chmodSync(join(here.dir, 'bin', 'git'), 0o755)
-    const got = await here.run()
-    assert.deepEqual([got.status, got.out], [1, ''], got.err)
-    assert.match(got.err, /conflict cannot be told, which needs git 2\.38 or later: .*unknown rev --write-tree/)
+    for (const [status, said, old] of [
+      // As git before 2.38 answers: it takes the option for the first of three trees.
+      [128, 'fatal: unknown rev --write-tree', true],
+      [128, 'fatal: unable to write', false],
+      // The status of a conflict, without the tree that a conflict comes with.
+      [1, 'merge-tree: a commit - not something we can merge', false],
+    ] as const) {
+      writeFileSync(join(here.dir, 'bin', 'git'), `#!/bin/sh\ncase " $* " in *" merge-tree "*) echo '${said}' >&2; exit ${status};; esac\nexec '${real}' "$@"\n`)
+      chmodSync(join(here.dir, 'bin', 'git'), 0o755)
+      const got = await here.run()
+      assert.deepEqual([got.status, got.out], [1, ''], got.err)
+      assert.match(got.err, new RegExp(`conflict cannot be told${old ? ', which needs git 2\\.38 or later' : ''}: .*${said}`))
+    }
   })
 
   test('when which dev `check` tested cannot be told, the answer is `not-yet` and says so', { timeout: LIMIT }, async t => {

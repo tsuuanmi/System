@@ -70,8 +70,9 @@ a time.
   file that made the run out of date.
 - The head merges into the newest `dev` without a conflict, in any file. The command makes
   git's own merge of the two with `git merge-tree --write-tree`, in the temporary directory
-  of the fetch. When git fails there, as one before 2.38 does because it lacks the option, that
-  is said as a failure with exit status 1 and not taken for a conflict.
+  of the fetch. It is a conflict when git ends with status 1 and prints a tree. Any other end
+  but success is said as a failure with exit status 1 and not taken for a conflict, and the line
+  names git 2.38 only where git does not know the option.
 - No review thread is open.
 - No `review` Work of the head is still running.
 - A `review` Work read the head and its text ends with the fixed line that the

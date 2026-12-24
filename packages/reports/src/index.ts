@@ -34,13 +34,20 @@ type Entry = z.infer<typeof entrySchema>
 type Task = Record<string, unknown>
 interface Question { topic: string; question: string; title: string; file: string }
 interface Asked { id: string; project: string; at: string; task: Task; result?: string }
-/** What the Host holds of the Projects. Of those in `unsure` a Work's Task could not be read, so what was asked is not known. */
-interface Past { works: Asked[]; unsure: Set<string> }
-/** The newest result of a Question on one day. */
-interface Answer extends Question { day: string; at: string; work: string; result: string }
+/** What the Host holds of the Projects. Of those in `unsure` a Work's Task could not be read, so what was asked is not known; `unread` has those Works. */
+interface Past { works: Asked[]; unsure: Set<string>; unread: Set<string> }
+/** A result of a Question, and the one before it on the same day. */
+interface Answer extends Question { day: string; at: string; work: string; result: string; older?: Answer | undefined }
+/** An entry of the settings with those of its fields that can be read. One that is refused has no `entry`. */
+interface Listed { what: string; fields: Partial<Entry>; entry?: Entry }
+/** What could not be read in this run: an entry or its directory, or one `file` there, whose name still gives its place. */
+interface Unread { what: string; fields: Partial<Entry>; file?: string }
 
 const message = (error: unknown): string =>
   (error instanceof z.ZodError ? error.issues.map(issue => `${issue.path.join('.') || 'entry'}: ${issue.message}`).join('; ') : error instanceof Error ? error.message : String(error)).trim().replace(/\s*\n\s*/g, '; ')
+
+/** Whether the Host is lost, which is the fault of no one Work or result. */
+const hostLost = (error: unknown): boolean => error instanceof ApiError && (error.code === 'not_connected' || error.code === 'not_answering')
 
 /** The Topic and the Question a file name gives. One that is no `<topic>--<question>` is of the Topic named as the Schedule; the digest keeps two of them apart. */
 function namesOf(file: string, schedule: string): Pick<Question, 'topic' | 'question'> & { paired: boolean } {
@@ -76,6 +83,7 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   const asked = async (projects: Set<string>): Promise<Past> => {
     const found: Asked[] = []
     const unsure = new Set<string>()
+    const unread = new Set<string>()
     for (const { id, workflow, project } of await everyWork(params => call('work.list', params))) {
       if (workflow === undefined) throw new Error(`the Host does not say the Workflow of ${id}, so what was asked is not known`)
       if (workflow !== 'research' || project === undefined || !projects.has(project)) continue
@@ -84,12 +92,13 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
         if (work.replay !== undefined) continue
         found.push({ id, project, at: work.admittedAt, task: z.record(z.string(), z.unknown()).parse(JSON.parse(await artifact(work.task))), ...(work.status === 'succeeded' && work.result !== undefined ? { result: work.result } : {}) })
       } catch (error) {
-        if (error instanceof ApiError && (error.code === 'not_connected' || error.code === 'not_answering')) throw error
+        if (hostLost(error)) throw error
         unsure.add(project)
+        unread.add(id)
         fail(`Work ${id}`, `${message(error)}; what it was asked is not known, so nothing is asked for ${project} in this run`)
       }
     }
-    return { works: found, unsure }
+    return { works: found, unsure, unread }
   }
 
   /** The Question that has each title of a Project. */
@@ -106,27 +115,60 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     return other
   }
 
+  const unread: Unread[] = []
+  /**
+   * What could not be read so far and could hold a title of this entry's Project, or a place of its answers. An entry with the
+   * same directory of Questions holds the same ones, so it stands against none.
+   */
+  const doubts = (entry: Entry): { title?: string | undefined; place?: string | undefined } => {
+    const others = unread.filter(({ fields, file }) => file !== undefined || fields.project !== entry.project || fields.schedule !== entry.schedule)
+    const may = ({ fields }: Unread, field: keyof Entry) => fields[field] === undefined || (field === 'repository' ? fields[field].toLowerCase() === entry[field].toLowerCase() : fields[field] === entry[field])
+    return {
+      title: others.find(one => may(one, 'project'))?.what,
+      // The name of a file gives its place, which `holderOf` keeps.
+      place: others.find(one => one.file === undefined && may(one, 'repository') && may(one, 'directory') && (may(one, 'page') || may(one, 'reports')))?.what,
+    }
+  }
+
   /** The Questions of a Schedule's directory. One that no Work ever asked is submitted now, unless that is not known. */
   const questions = async (entry: Entry, { works, unsure }: Past): Promise<Question[]> => {
     const own = `${entry.project}/${entry.schedule}`
     const directory = join(home, 'projects', entry.project, 'schedules', entry.schedule)
     const found: Question[] = []
     const files: (QuestionEntry & ReturnType<typeof namesOf>)[] = []
-    for await (const one of questionEntries(directory, parse)) files.push({ ...one, ...namesOf(one.file, entry.schedule) })
+    /** The files held back in this run, by what could not be read. */
+    const held = new Map<string, string[]>()
+    try {
+      for await (const one of questionEntries(directory, parse)) files.push({ ...one, ...namesOf(one.file, entry.schedule) })
+    } catch (error) {
+      unread.push({ what: own, fields: entry })
+      throw error
+    }
     // Those with a Topic in their name go first, so that a copy under another name takes no title from them.
     for (const one of files.sort((a, b) => Number(b.paired) - Number(a.paired))) {
       const { file, topic, question, paired } = one
       try {
         // Before its text is looked at: a file that is broken for a while does not lose its place.
         const holder = holderOf(entry, own, one)
-        if (one.refusal !== undefined) throw new Error(one.refusal)
+        if (one.refusal !== undefined) {
+          unread.push({ what: `${own} ${file}`, fields: entry, file })
+          throw new Error(one.refusal)
+        }
         const { text, task } = one
         const title = task.title as string
-        const same = titles.get(`${entry.project} ${title}`) ?? { schedule: entry.schedule, file }
-        titles.set(`${entry.project} ${title}`, same)
+        const holds = titles.get(`${entry.project} ${title}`)
+        const same = holds ?? { schedule: entry.schedule, file }
         // Another entry may name this directory again: that is the same Question.
         if (same.schedule !== entry.schedule || same.file !== file) throw new Error(`has the title of ${same.schedule === entry.schedule ? '' : `${entry.project}/${same.schedule} `}${same.file}, so a result could belong to either`)
+        const { title: untitled, place } = doubts(entry)
+        // A title that this file had before the fault is its own.
+        if (holds || !untitled) titles.set(`${entry.project} ${title}`, same)
         if (holder !== undefined) throw new Error(`its answers would overwrite those of ${holder} ${file} in ${entry.repository}, ${entry.directory}/${topic}`)
+        const untold = (holds ? undefined : untitled) ?? place
+        if (untold !== undefined) {
+          held.set(untold, [...held.get(untold) ?? [], file])
+          continue
+        }
         found.push({ topic, question, title, file })
         if (unsure.has(entry.project)) continue
         // A Schedule writes its Round into the Task, which leaves the Question the same.
@@ -140,6 +182,7 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
         fail(`${own} ${file}`, error)
       }
     }
+    for (const [what, files] of held) fail(own, `${files.join(', ')}: not asked and not written in this run, because ${what} cannot be read and could have the same title or place`)
     return found
   }
 
@@ -172,6 +215,32 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     }
     const worksAt = (commit: string) => async (path: string) => (await held(commit, path)).works
 
+    const texts = new Map<string, Promise<string | undefined>>()
+    /** The result of an answer. One that cannot be read is named, and left out of this run. */
+    const textOf = ({ work, file, result }: Answer): Promise<string | undefined> => {
+      if (!texts.has(work)) texts.set(work, artifact(result).catch(error => {
+        if (hostLost(error)) throw error
+        fail(`${entry.repository}, Topic ${topic}, Question ${file}, Work ${work}: its result cannot be read and is left out`, error)
+        return undefined
+      }))
+      return texts.get(work)!
+    }
+    /** For each Question and day, the newest answer that is held already or can be read: `due` are those `missing` finds not held. */
+    const newest = async (missing: (some: Answer[]) => Promise<Answer[]>): Promise<{ held: Answer[]; due: Answer[] }> => {
+      const held: Answer[] = []
+      const due: Answer[] = []
+      for (let some = answers; some.length;) {
+        const lacks = new Set(await missing(some))
+        held.push(...some.filter(answer => !lacks.has(answer)))
+        some = []
+        for (const answer of lacks) {
+          if (await textOf(answer) !== undefined) due.push(answer)
+          else if (answer.older) some.push(answer.older)
+        }
+      }
+      return { held, due }
+    }
+
     // The Topic's branches in order, up to the first that no pull request had. One whose pull request ended is finished and never moves.
     let branch: string
     const series = new Set<string>()
@@ -186,8 +255,6 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     if (open) branch = open.head.ref
     const tip = await repository.tip(branch)
     let from: string
-    /** The answers that a pull request is opened for. */
-    let fresh: Answer[] = []
     if (open) {
       if (!tip) throw new Error(`${open.html_url} is open and its branch ${branch} is gone`)
       from = tip
@@ -197,37 +264,30 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
       // What any closed pull request held is not new, merged or not, nor when a person spoilt its markers: that page is never written again.
       // Their pages are asked first and the base only for the rest, so that a quiet run reads no day's report.
       const closedAt = (commit: string) => async (path: string) => named(await file(commit, path))
-      fresh = answers
-      for (const { head } of own) {
-        if (!fresh.length) break
-        const listed = await closedAt(head.sha)(pagePath)
-        fresh = fresh.filter(answer => !listed.has(answer.work))
-      }
-      fresh = await lacking(fresh, worksAt(base))
-      for (const { head } of own) fresh = await lacking(fresh, closedAt(head.sha))
-      if (!fresh.length) return
+      const fresh = await newest(async some => {
+        for (const { head } of own) {
+          if (!some.length) break
+          const listed = await closedAt(head.sha)(pagePath)
+          some = some.filter(answer => !listed.has(answer.work))
+        }
+        some = await lacking(some, worksAt(base))
+        for (const { head } of own) some = await lacking(some, closedAt(head.sha))
+        return some
+      })
+      if (!fresh.due.length) return
       // A branch no pull request had is a run that stopped half way, or a person's work: it goes on.
       from = tip ?? base
     }
 
-    const texts = new Map<string, Promise<string | undefined>>()
-    /** The result of an answer. One that cannot be read is named, and left out of this run. */
-    const textOf = ({ work, file, result }: Answer): Promise<string | undefined> => {
-      if (!texts.has(work)) texts.set(work, artifact(result).catch(error => void fail(`${entry.repository}, Topic ${topic}, Question ${file}, Work ${work}: its result cannot be read and is left out`, error)))
-      return texts.get(work)!
-    }
     const put = async (parts: Held['parts'], answer: Answer): Promise<boolean> => {
+      // Whether the Work shown is the newer one is not known while its Task cannot be read, so it stays.
+      if (past.unread.has(parts.get(answer.question)?.work ?? '')) return true
       const text = await textOf(answer)
       if (text !== undefined) parts.set(answer.question, partOf(answer.question, answer.work, answer.title, answer.day, text))
       return text !== undefined
     }
 
-    const lacks = await lacking(answers, worksAt(from))
-    const left = new Set<Answer>()
-    for (const answer of lacks) if (await textOf(answer) === undefined) left.add(answer)
-    const due = lacks.filter(answer => !left.has(answer))
-    // The branch would hold nothing that a pull request is for.
-    if (!open && fresh.every(answer => left.has(answer))) return
+    const { held: kept, due } = await newest(some => lacking(some, worksAt(from)))
     if (due.length) {
       const writes = new Map<string, string>()
       for (const day of new Set(due.map(answer => answer.day))) {
@@ -239,15 +299,20 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
       const present = await file(from, pagePath)
       const { parts, works } = await held(from, pagePath)
       const settled = new Set<string>()
-      // The answers are in order of time, so the last one of a Question that can be read is its newest.
-      for (const answer of answers.toReversed()) {
+      // The answers are in order of the days, so the last one of a Question that can be read is its newest.
+      const all = answers.toReversed().flatMap(answer => {
+        const day: Answer[] = []
+        for (let one: Answer | undefined = answer; one; one = one.older) day.push(one)
+        return day
+      })
+      for (const answer of all) {
         if (settled.has(answer.question)) continue
         const shown = parts.get(answer.question)?.work
         // With a later result left out, the page can show one that is newer than this answer.
         const newer = past.works.some(one => one.id === shown && one.task.title === answer.title && Date.parse(one.at) > Date.parse(answer.at))
         if (shown === answer.work || newer || await put(parts, answer)) settled.add(answer.question)
       }
-      for (const answer of answers) if (!left.has(answer)) works.add(answer.work)
+      for (const { work } of [...kept, ...due]) works.add(work)
       writes.set(pagePath, place(present, topic, parts, works))
       const commit = await repository.commit(from, writes, `Research results: ${topic}`)
       if (open && !await repository.isOpen(open)) throw new Error(`${open.html_url} was closed during the run, and the next run opens another`)
@@ -261,23 +326,32 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     if (due.length || !open) stdout(`wrote ${topic}: ${url}`)
   }
 
-  const entries: Entry[] = []
+  const entries: Listed[] = []
   let past: Past
   try {
     const path = join(home, 'reports.yml')
     const settings: unknown = parse(readFileSync(path, 'utf8'))
     if (!Array.isArray(settings)) throw new Error(`${path} is not a list of entries`)
     for (const [index, value] of settings.entries()) {
-      const entry = entrySchema.safeParse(value)
-      if (entry.success) entries.push(entry.data)
-      else fail(`reports.yml, entry ${index + 1}`, entry.error)
+      const { data, error } = entrySchema.safeParse(value)
+      const fields = Object.fromEntries(Object.entries(entrySchema.shape).flatMap(([field, schema]) => {
+        const read = schema.safeParse((value as Task | null)?.[field])
+        return read.success ? [[field, read.data]] : []
+      }))
+      const what = `reports.yml, entry ${index + 1}`
+      entries.push({ what, fields, ...(data && { entry: data }) })
+      if (error) fail(what, error)
     }
-    past = await asked(new Set(entries.map(entry => entry.project)))
+    past = await asked(new Set(entries.flatMap(({ entry }) => entry?.project ?? [])))
   } catch (error) {
     fail('reports', error)
     return status
   }
-  for (const entry of entries) {
+  for (const { what, fields, entry } of entries) {
+    if (!entry) {
+      unread.push({ what, fields })
+      continue
+    }
     try {
       const topics = new Map<string, Map<string, Answer>>()
       const known = await questions(entry, past)
@@ -286,7 +360,8 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
         if (project !== entry.project || !question || result === undefined) continue
         const day = dayOf(at)
         const days = topics.get(question.topic) ?? new Map<string, Answer>()
-        topics.set(question.topic, days.set(`${day} ${question.question}`, { ...question, day, at, work: id, result }))
+        const key = `${day} ${question.question}`
+        topics.set(question.topic, days.set(key, { ...question, day, at, work: id, result, older: days.get(key) }))
       }
       if (!topics.size) continue
       const repository = new Repository(entry.repository)
@@ -295,10 +370,15 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
         try {
           await carry(entry, repository, pulls, topic, [...answers.values()])
         } catch (error) {
+          if (hostLost(error)) throw error
           fail(`${entry.repository}, Topic ${topic}`, error)
         }
       }
     } catch (error) {
+      if (hostLost(error)) {
+        fail('reports', error)
+        return status
+      }
       fail(`${entry.project}/${entry.schedule}`, error)
     }
   }
