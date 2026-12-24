@@ -2253,6 +2253,18 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
   assert.deepEqual(await end(1, { status: 'succeeded', quota: lower }), ['over', 300])
   minutes(300)
   assert.deepEqual((await work.report({})).weeks!.filter(({ account }) => account === 'newest/1').map(({ percentUsed }) => percentUsed), [30, 95])
+  // The report takes the end of an Attempt from its record: one that ended before the reset saw the next week early.
+  const removeEarly = add('early/1')
+  await (await together('early/1', 1))(0, { status: 'succeeded', quota: weekly(40, 300) })
+  minutes(1)
+  const next = weekly(5, 299 + 7 * 24 * 60)
+  end = await together('early/1', 1)
+  minutes(10)
+  const endedAt = new Date().toISOString()
+  await end(0, { status: 'succeeded', quota: next })
+  minutes(400)
+  assert.deepEqual((await work.report({})).weeks!.filter(({ account }) => account === 'early/1').map(({ resetEarlyBy }) => resetEarlyBy), [endedAt])
+  removeEarly()
   // A failure that names a return says more than a newer reading with room, though its own reading is dated earlier.
   end = await together('newest/1', 2)
   const full = reading(100, 200)
