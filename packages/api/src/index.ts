@@ -368,7 +368,7 @@ const cleaning = z.object({
   }).strict()),
   /** Ended Works whose pull request is open, or could not be read, and of which nothing is removed for that. */
   waiting: count,
-  /** Set after a removal that reached its limit: how many Artifacts are left for the next. */
+  /** Set after a removal that reached its limit or its time: about how many Artifacts are left for the next. It can count one of an earlier removal that this call ended. */
   left: count.optional(),
   /** The Artifacts that could not be removed, with the first error. The next removal tries them again. */
   failed: z.object({ artifacts: count, error: z.string() }).strict().optional(),
@@ -653,7 +653,7 @@ export const operations = {
     read: false,
     params: z.object({
       delete: z.boolean().default(false).describe('true to remove for good what the answer names; only when the operator asked for it.'),
-      limit: z.number().int().min(1).max(5000).default(1000).describe('The most Artifacts to remove in one call. A call also stops after about 15 seconds: call again while the answer has left.'),
+      limit: z.number().int().min(1).max(5000).default(1000).describe('The most Artifacts to remove in one call, beside those that an earlier removal left unfinished. A call also stops after about 15 seconds: call again while the answer has left.'),
     }).strict(),
     result: cleaning,
   }),

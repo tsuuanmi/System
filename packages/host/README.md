@@ -86,7 +86,7 @@ pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code
 | 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `update` and `backup`: done. |
 | 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. |
 | 2 | Usage. `unit` on macOS: it was run [as root](#under-launchd-on-macos). |
-| 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running. |
+| 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running, or a [cleaning](#locks) of this home. |
 
 `unit` prints a systemd user unit that runs `host serve`, with the Node it was run
 with and the `PATH` of the shell that asked, and boots nothing. Run from a release
