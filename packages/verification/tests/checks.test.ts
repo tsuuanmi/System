@@ -194,7 +194,7 @@ test("an abort during the run stops the command, rejects and cleans up; with the
   assert.ok(existsSync(cleaned), 'the command was told to stop, and had time')
 })
 
-test('settling one Attempt is not done while its processes stay, then ends its Check, whose run then removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
+test('settling one Attempt is not done while its processes stay, then ends its Check and removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
   const controller = new AbortController()
   const runs: Promise<unknown>[] = []
   // Whatever fails here, both have ended and removed their scratch directories before the next test counts those.
