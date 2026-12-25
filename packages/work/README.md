@@ -551,7 +551,7 @@ Attempt was made on, or the Check runner to `settle(attempt, repository)`, with 
 record names as the one the Work changes, or else as the one its text steps read, if any. A missing
 port or method, `false` or any other answer not named below, or an exception leaves it unconfirmed. It asks once every row is mounted, and from then on at
 port registration and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
-Attempt remains. There is no manual release. Only two answers record it lost and release
+Attempt remains. There is no manual release but that of [an Attempt whose machine never comes back](../runtime/README.md#set-up-a-machine-for-attempts). Only two answers record it lost and release
 its resources: `true`, or what the Attempt left, which a Worker captures and removes once
 no process remains. Its `change` is recorded on `attempt-lost`, for a change step only; its `reason` says
 why nothing could be kept and follows the reason of the Attempt. The controller touches no worktree itself.

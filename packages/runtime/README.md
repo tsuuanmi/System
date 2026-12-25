@@ -1123,7 +1123,7 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 | What happened | Where it runs | First line of the log |
 | --- | --- | --- |
 | The machine took it | There | `[this Attempt ran on the machine <name>]` |
-| It could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt, or the commits could not be bundled | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
+| It could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt, the commits could not be bundled, or a `.gitattributes` in the commit that the Attempt starts from gives the filter `lfs` | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
 | The repository is not listed, the step has none, or the Account has no token | On the Host's machine | That of any Attempt |
 
 - **The file `elsewhere/<Attempt ID>.json`** in the Host home names the machine, with its `ssh`, `checkout`, `node` and the `id` that its `hello` gave. It is written before the first `start` and
@@ -1150,15 +1150,15 @@ real path. Every other one runs on the Host's machine: a step without a reposito
   another one than in the file and gives no end, at the one in the file. Once the right machine has spoken the other address is not asked, so a round costs one `fetch`. No answer is `false`, so no second Attempt begins; it is asked again at the same growing intervals.
   Where the machine holds nothing of the Attempt, and without the file, the [settlement here](#settlement-after-a-restart) decides.
 - **The change** comes as a bundle. It is refused, and the Attempt failed with `the change <commit> from the machine <name> is refused: <why>`, when it is not one commit on the base
-  with the tree the answer names. A good one is pinned under the same refs as a change made here, and only then is `remove` sent.
+  with the tree the answer names, or its bundle was made with a filter and can lack content. A good one is pinned under the same refs as a change made here, and only then is `remove` sent.
 - **A result that does not come.** The program refuses a `fetch` whose bundle it could not make this time, and the Host can fail to store the change, as on a full disk. Such a
   `fetch` is sent 6 times in all, at the growing intervals, which takes half a minute and the time of the calls; silence does not count. Then the Attempt fails with
   `the result of the machine <name> could not be taken: <why>`, or with the refusal above.
 - **What stays there**: a change that was refused or is [too large for an answer](#the-requests) and a result that could not be taken, until a `hello` removes them 7 days after the
   limit. The change is under `refs/system/attempts/<Attempt ID>` in the repository there.
-- **What is sent**: `sandbox`, `model` and `timeoutMinutes` of the row, `ref`, `tokenRef`, `models` and `sessionDays` of the Account, the token in `start` alone, and the fields of the entry. No path of the
+- **What is sent**: `sandbox`, `model` and `timeoutMinutes` of the row, `ref`, `tokenRef`, `models` and `sessionDays` of the Account, the token in `start` alone, and the optional fields of the entry. No path of the
   row or of the Account is, and the repository is named by a digest. Of the repository go the base and the commit the Attempt goes on from, with their history and no branch: the Worker there sees
-  neither a branch nor `origin/dev`, and names commits by their hashes. What the texts of the Task, the Memory or the evidence say goes as it is.
+  neither a branch nor `origin/dev`, and names commits by their hashes. The `info/exclude` of the Host's repository is not sent, so a file that only it ignores is part of a change made there. What the texts of the Task, the Memory or the evidence say goes as it is.
 
 ### Set up a machine for Attempts
 
@@ -1226,7 +1226,7 @@ and the `id` that `hello` gave; with another `id` it is refused before the rest 
 - **The token** goes from the call to the runner through a pipe, and to the CLI [in its environment](#accounts), as on the Host's machine. The program
   writes it to no file and no command line. Where the CLI printed it, the result has `[token]`, and no part of it where a text was cut. One
   of fewer than 20 characters is refused. It is found only as its own characters, one after the other. Not found are one in pieces or in
-  another encoding, such as Base64; one that the Worker wrote into its change or another file, or that the CLI keeps in its session file;
+  another encoding, such as Base64; the start of one that a process of the CLI was still writing when the CLI ended by itself; one that the Worker wrote into its change or another file, or that the CLI keeps in its session file;
   and one in the name of a file that the settlement of a `stop` reports, because the token went with the runner.
 - **What an answer holds.** The last 8 MiB of the log and of the prompt, under a line that says what was cut. A result with more than 8 MiB
   besides these fails the Attempt, and so does a change whose bundle is over 32 MiB; the reason says which, and a cancelled Attempt
@@ -1257,6 +1257,9 @@ Limits:
   its `refs/system/artifacts/<commit>` stays in the repository there also after the `remove`.
 - A [backup](../host/README.md#backup) does not hold `elsewhere/`. A Host restored from one settles an Attempt that ran on another machine as one of its own, and the step can begin again while the first still runs there ([before the first start](../../docs/operations/recovery-and-releases.md#back-up-and-restore)).
 - Each Attempt asks the machine first, so one that is off costs it the 10 s that `ssh` tries to connect, and one that hangs a minute.
+- A change comes as objects of git alone. An Attempt there that adds the filter `lfs` itself can end `succeeded` with pointers whose files stay on that machine.
+- The `observedAt` of a [quota reading](#quota-readings) made there is by that machine's clock, so its clock has to be right.
+- A `start` has a minute, and on top of it the time to send its bundle at 256 kB a second. Where the link needs longer than both, it never arrives whole, and the Attempt asks [without an end](#set-up-a-machine-for-attempts).
 - A result that the program refuses for good, as when its file there cannot be read, is asked for 6 times all the same, and the Attempt holds its Slot meanwhile. One that comes in a wrong shape, or for
   which the program ends with an error, is asked for [without an end](#set-up-a-machine-for-attempts).
 - Two machines with one `/etc/machine-id`, as clones of one image and containers can have, have one `id` when they share a home or one home is a copy of the other: give each a `/etc/machine-id` of its own.
