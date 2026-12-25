@@ -453,6 +453,12 @@ importers:
         specifier: 'catalog:'
         version: 4.6.6
 
+  packages/merge:
+    dependencies:
+      '@system/ui':
+        specifier: workspace:*
+        version: link:../ui
+
   packages/reports:
     dependencies:
       '@system/api':

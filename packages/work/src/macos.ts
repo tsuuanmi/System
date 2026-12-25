@@ -29,6 +29,8 @@ const TOOL_ENV = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LC_ALL: 'C' }
 const TOOL_MS = 30_000
 /** How long a coalition may take to be empty after the first KILL. */
 const GONE_MS = 10_000
+/** The wait before a failed look is repeated. */
+const AGAIN_MS = 1_000
 const PROGRAM = join(import.meta.dirname, '..', 'bin', 'macos-namespace.ts')
 
 export interface Settings {
@@ -110,14 +112,21 @@ export async function look(tools: Tools, coalitions: readonly string[]): Promise
 
 /**
  * Kill what is in a coalition, but `spare`, until a look finds nothing. Rejects when that cannot be said, and when a
- * process refuses its KILL, once all the others have got theirs.
+ * process refuses its KILL, once all the others have got theirs. The look that is the `failures`th to fail is the last.
  */
-export async function emptyCoalition(tools: Tools, coalition: string, spare?: number): Promise<void> {
+export async function emptyCoalition(tools: Tools, coalition: string, spare?: number, failures = 1): Promise<void> {
   let until = Infinity
+  let failed = 0
   for (;;) {
     // Only a look that starts after the wait says that a KILL did not help, however long a look takes.
     const asked = Date.now()
-    const pids = (await look(tools, [coalition])).pids.filter(pid => pid !== spare)
+    let pids: number[]
+    try { pids = (await look(tools, [coalition])).pids.filter(pid => pid !== spare) }
+    catch (error) {
+      if (++failed >= failures) throw error
+      await delay(AGAIN_MS)
+      continue
+    }
     if (!pids.length) return
     if (asked > until) throw new Error(`the processes ${pids.join(', ')} are still there after their KILL`)
     let refused: unknown
@@ -191,6 +200,9 @@ const prefix = (attempt: string) => {
 }
 export const recordPath = (records: string, attempt: string, label: string) => join(records, `${prefix(attempt)}${label}.json`)
 
+/** The records that were named as unreadable: a settlement is asked for again every second. */
+const named = new Set<string>()
+
 export function recorded(records: string, attempt: string): { path: string; job: Job }[] {
   const reading = <T>(read: () => T, absent: T): T => {
     try { return read() }
@@ -204,7 +216,12 @@ export function recorded(records: string, attempt: string): { path: string; job:
     .flatMap(name => {
       const path = join(records, name)
       // One that its own job removed meanwhile is no longer there.
-      return reading(() => [{ path, job: JSON.parse(readFileSync(path, 'utf8')) as Job }], [])
+      try { return reading(() => [{ path, job: JSON.parse(readFileSync(path, 'utf8')) as Job }], []) }
+      catch (error) {
+        if (!named.has(path)) process.stderr.write(`work: the job record ${path} cannot be read, so its Attempt is not settled and holds its Slot: ${(error as Error).message}\n`)
+        named.add(path)
+        throw error
+      }
     })
 }
 

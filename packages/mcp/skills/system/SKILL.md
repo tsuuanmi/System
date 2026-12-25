@@ -48,7 +48,7 @@ wrong that you own or that is on the first page. Before the first such answer of
 | A comparison, a choice that needs facts from outside, or a claim that several sources must support | A `research` Work. |
 | Ideas, or a choice between candidates from what is already known | A `brainstorm` Work. |
 | A report written elsewhere, such as a chat app's research export | An `attest` Work; a long report can pass the check's limits. |
-| The same question over time | A Schedule. It changes the Host's settings, so ask the operator first (`docs/operations/execution-and-portability.md`, "Schedule as a Coordinator"). |
+| The same question over time | A Schedule, or a Question in one that exists. Either asks again and again, so ask the operator first (`.agents/skills/research/schedules.md`). |
 
 A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets.
 What must stay on the machine is read on the machine, and the question is asked in general terms.
@@ -59,7 +59,8 @@ What must stay on the machine is read on the machine, and the question is asked 
   something up" keeps out of a question. With `project`, its Memory goes along.
 - A `development` Task is shown whole on its pull request, which may be public.
 - No Task holds a secret. Name a credential; never paste it.
-- A repository with sensitive data is not given to System: do its work without System, and do not ask for its approval.
+- No Work reads or changes a repository with sensitive data: do that work without System and ask for no approval of
+  it. A question in general terms that names nothing of it is allowed.
 
 ## Write the Task
 
@@ -70,8 +71,8 @@ Task" and "The fields of each Workflow". A Task that comes from the operator's o
 ## Submit once, then follow the ID
 
 Before the first submit, read `docs/operations/work-and-clients.md`, "Submit once". Call `work_submit` once, with
-the `key` `<item id>/<n>`: the item in `TODO.yml` and the next number not yet used for it; a Work without a
-`repository` names the `project` too, where that is an approved workspace. Keep the Work ID in `HANDOFF.md`. After a lost answer or a restart, find the
+the `key` `<item id>/<n>`: the item in `TODO.yml` and the next number not yet used for it; that section says
+when a Work without a `repository` names the `project`. Keep the Work ID in `HANDOFF.md`. After a lost answer or a restart, find the
 Work by its ID or with `work_list`; never send a changed Task or a new `key` to get it back. The error of a
 `work_submit` answered too late says how to get the ID, and exactly the same request with the same `key` returns the
 same Work (same document, "After a late answer"). If a call says `not connected`, tell the operator

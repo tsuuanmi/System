@@ -1,7 +1,8 @@
 /** What is taken from the operator's names file, and what is refused. */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -105,4 +106,25 @@ test('a save that would make the file over 1 MiB is refused and writes nothing',
   writeFileSync(path, before)
   assert.throws(() => writeLabel(path, 'codex/1', 'New'), { message: 'the file would be over 1 MiB' })
   assert.equal(readFileSync(path, 'utf8'), before)
+})
+
+test('a save is refused when the file was edited, made or removed by hand since the save read it, and the edit stays', (t) => {
+  const dir = directory(t)
+  const path = join(dir, 'names.json')
+  // The hand edit comes when the new copy is written and has not yet taken the place of the file.
+  let edit = () => {}
+  const { fsyncSync } = fs
+  t.mock.method(fs, 'fsyncSync', (file: number) => { fsyncSync(file); edit() })
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  const byHand = '{"codex/1": {"email": "hand@example.com"}}'
+  const now = () => (existsSync(path) ? readFileSync(path, 'utf8') : undefined)
+  for (const [before, after] of [['{}', byHand], [undefined, byHand], ['{}', undefined], ['{}', '{"half']]) {
+    const put = (text: string | undefined) => (text === undefined ? rmSync(path, { force: true }) : writeFileSync(path, text))
+    put(before)
+    edit = () => put(after)
+    assert.throws(() => writeLabel(path, 'codex/1', 'New'), { message: 'the names file was changed by somebody else during this save: save once more' }, `${before}, then ${after}`)
+    assert.equal(now(), after)
+    assert.deepEqual(readdirSync(dir), after === undefined ? [] : ['names.json'])
+  }
 })

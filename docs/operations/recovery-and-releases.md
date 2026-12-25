@@ -102,7 +102,8 @@ To restore one:
 5. **Start and look.** `systemctl --user start system-host`, then
    `system host status` is `ready` and `system work list` names the Works; until the
    Host listens, which can take a minute or longer, they answer `not connected`: ask
-   again. Then start the timer again.
+   again. Then start the timer again. A Schedule whose `reason` there names a key already
+   admitted for a different request [stands still until you act](../../packages/host/README.md#a-schedule-that-stands-still-after-a-restore).
 
 ## Move the Host to another machine
 
@@ -427,7 +428,7 @@ evolution, quota readings and removed Artifacts, of which the store has none; se
 under the older release, since no Worker runs; and the update after going back.
 
 On a machine, `system update` carries out the switch of step 3 of [Release or rollback](#release-or-rollback)
-for the Host's own code ([Update and go back](setup.md#update-and-go-back)). It is not the
+for the Host's own code, and waits for the unfinished Works of a Host that the unit runs, going back too ([Update and go back](setup.md#update-and-go-back)). It is not the
 rehearsal of step 2 there: it switches code and proves nothing about records written by a newer release.
 
 For Coordinator handoff, see [Use System through a client](work-and-clients.md).

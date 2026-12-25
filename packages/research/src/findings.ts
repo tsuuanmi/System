@@ -52,8 +52,8 @@ function merged<T extends { id: string }>(schema: z.ZodType<T>, what: string, kn
   throw new ApiError('refused', `${what} ${id} is ${known ? 'not valid with this change' : 'new and not whole'}: ${wrong}`)
 }
 
-/** What a call of `research.record` writes and answers, every entry checked. */
-export function planned(findings: Table<Finding>, insights: Table<Insight>, { project, entries }: Params<'research.record'>): { write: Written; changed: Result<'research.record'> } {
+/** What a call of `research.record` writes and answers, every entry checked. `marked` tells of a result whether it is handled already. */
+export function planned(findings: Table<Finding>, insights: Table<Insight>, { project, entries }: Params<'research.record'>, marked: (work: string) => boolean): { write: Written; changed: Result<'research.record'> } {
   /** The last number used, by Topic; the one of insights under the empty name. */
   const last = new Map<string, number>()
   const use = (topic: string, id: string) => last.set(topic, Math.max(last.get(topic) ?? 0, numberOf(id)))
@@ -76,6 +76,12 @@ export function planned(findings: Table<Finding>, insights: Table<Insight>, { pr
     if (fields.id !== undefined && topic !== undefined) throw new ApiError('refused', `finding ${String(fields.id)} has its topic in its id: leave topic out`)
     const id = fields.id === undefined ? numbered(`${String(topic)}/F${next(String(topic))}`) : asked(String(fields.id))
     const entry = merged(researchFinding, 'finding', newFindings.get(id) ?? findings.get(key(project, id))?.entry, id, fields)
+    if (fields.id === undefined) {
+      const { handled = [] } = entries
+      // One that names none of the results sorted here can be from any of them.
+      const from = [...entry.seen, ...(entry.seen.some((work) => handled.includes(work)) ? [] : handled)].find(marked)
+      if (from !== undefined) throw new ApiError('refused', `a new finding of ${String(topic)} comes from ${from}, a result that is already marked as handled, so it may be kept already: look with research.findings: when it is there, send its id with the whole seen, any new result added; when it is not, send it with an id of its own (<topic>/F<number>, not used yet)`)
+    }
     newFindings.set(id, entry)
     use(topicOf(id), id)
     changed.findings.push(id)

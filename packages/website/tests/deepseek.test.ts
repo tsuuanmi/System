@@ -144,6 +144,11 @@ test('a turn answers with the proof-of-work, keeps only the answer, writes citat
     const body = posts['/api/v0/chat/completion']![0]!.body
     assert.deepEqual([body.thinking_enabled, body.search_enabled], switches)
   })
+  await t.test('an empty line parts two texts with another fragment between them', async t => {
+    const text = (content: string) => ({ type: 'RESPONSE', content })
+    const { worker } = await setup(t, { completion: res => sse(res, [data({ v: { response: { status: 'FINISHED', fragments: [text('I will '), text('search.'), { type: 'TOOL_SEARCH' }, { type: 'THINK', content: 'Hm.' }, text('> at most 20 events')] } } })]) })
+    assert.equal((await worker.run(request())).text, 'I will search.\n\n> at most 20 events')
+  })
   await t.test('a delete that fails costs no answer', async t => {
     const { worker, posts } = await setup(t, { remove: res => { res.writeHead(403).end() } })
     const result = await worker.run(request())

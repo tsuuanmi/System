@@ -62,7 +62,8 @@ export function textOf(path: string): string {
 
 /**
  * Give the Account `ref` the label `label`, or none when it is empty; all else the file holds stays. The file is read,
- * changed and replaced without a pause, so two saves do not cross. A file that is refused is not written over.
+ * changed and replaced without a pause, so two saves do not cross. A file that is refused, or that somebody else changed
+ * meanwhile, is not written over.
  */
 export function writeLabel(path: string, ref: string, label: string): void {
   const [target, there] = fsOf(() => {
@@ -93,20 +94,32 @@ export function writeLabel(path: string, ref: string, label: string): void {
     throw new Error((error as Error).message.replace(/^entry \d+: /, ''))
   }
   must(Buffer.byteLength(next) <= MOST_BYTES, 'the file would be over 1 MiB')
-  fsOf(() => replace(target, next))
+  fsOf(() => replace(target, next, () => {
+    must(there ? holds(target, text) : lstatSync(path, { throwIfNoEntry: false }) === undefined, 'the names file was changed by somebody else during this save: save once more')
+  }))
 }
 
-/** What `act` gives; its failure is said without the path, which the page does not show. */
+/** Whether the file can be read and has this text. */
+function holds(path: string, text: string): boolean {
+  try {
+    return textOf(path) === text
+  } catch {
+    return false
+  }
+}
+
+/** What `act` gives; a failure of the file system is said without the path, which the page does not show. */
 function fsOf<T>(act: () => T): T {
   try {
     return act()
   } catch (error) {
-    throw new Error(`the file cannot be written (${(error as NodeJS.ErrnoException).code})`)
+    const { code } = error as NodeJS.ErrnoException
+    throw code === undefined ? error : new Error(`the file cannot be written (${code})`)
   }
 }
 
-/** Put `text` in place of the file in one step, at mode 0600. */
-function replace(path: string, text: string): void {
+/** Put `text` in place of the file in one step, at mode 0600, unless `check`, right before that step, throws. */
+function replace(path: string, text: string, check: () => void): void {
   const next = `${path}.${randomBytes(6).toString('hex')}.tmp`
   try {
     const file = openSync(next, 'wx', 0o600)
@@ -118,6 +131,7 @@ function replace(path: string, text: string): void {
     } finally {
       closeSync(file)
     }
+    check()
     renameSync(next, path)
   } finally {
     rmSync(next, { force: true })

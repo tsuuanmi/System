@@ -403,8 +403,8 @@ Refused afterwards:
 What stays:
 
 - the Works and their Artifacts, which `work show` and `research list` still
-  give, and `work publish` still retries a `development` Work's pull request or a
-  review's comment;
+  give, and `work publish` still retries a `development` Work's pull request or the
+  comment for a review;
 - `projects/<name>/` in the Host home, with the notes, the Memory and the
   Questions. `status` still shows what its notes ask of the operator and its
   `TODO.yml`, where an item with a pull request can show `unknown`. A workspace
@@ -1715,6 +1715,10 @@ sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until
      [close the way back](#what-closes-the-way-back), and `reports.yml`, copied over the one of
      the backup where it holds one.
    - Not `schedules/`: that state belongs to the store it was written with.
+
+   With later Questions or settings a Schedule can [stand still after the
+   restore](../../packages/host/README.md#a-schedule-that-stands-still-after-a-restore): when its `reason` in
+   `system host status` names a key already admitted for a different request, take a way out from there.
 
    Set the Schedules aside in `cordis.patch.yml` before the start, as in
    [step 3 of a move](recovery-and-releases.md#move-the-host-to-another-machine): one whose
