@@ -489,8 +489,8 @@ acceptance.
    of `investigate`.
 2. **Ask for a [`review`](#ask-for-a-review) Work** when the Work has an open pull request, unless
    [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks for none. An Account that did not
-   write the change reads it, breaks code to try its tests, and is named in the pull request's one comment on its reviews. Read its [whole text](#ask-for-a-review), of which the comment shows only the important findings. Try a new test yourself only when no
-   review did. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
+   write the change reads it and is named in the pull request's one comment on its reviews. Read its [whole text](#ask-for-a-review), of which the comment shows only the important findings. That a new test
+   can fail is shown by its writer, in the evidence of each criterion. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
    with the base before the merge. Whether a later push needs a new review is in that step too. Once as many reviews, by as many Accounts, as the merge needs have
    read the change
    whole, the `context` of the next names the last head they all covered and the earlier findings: it reads what
@@ -617,7 +617,7 @@ starts none, except in the [runs of the `evolution` row](setup.md#carry-findings
 A review informs whoever merges: whether each criterion's evidence holds, whether the change
 [keeps the written architecture](../../packages/work/README.md#review), ranked findings and, apart from them, the faults it
 judges older than the change and not made worse by it. What else it reports is in its
-[instructions](../../packages/work/workflows/review.yml). It never runs the whole Check, whose recorded Verdict is in its Evidence. It is no Verdict, merges nothing and blocks
+[instructions](../../packages/work/workflows/review.yml). It reads, and runs something only for a named doubt or the rule that matters most, and says what and why. It never runs the whole Check, whose recorded Verdict is in its Evidence. It is no Verdict, merges nothing and blocks
 nothing; the Coordinator still decides. It is about the head it read: whether it still counts after a later push, and whether that push
 needs a review, is in the same step 6. A review whose `context` names the last reviewed head reads what changed since
 then, the code that this touches and whether each earlier finding is closed. It leaves out

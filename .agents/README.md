@@ -49,14 +49,14 @@ files of the `craft` plugin, version 0.1.0, from `github.com/tsuuanmi/craft` at
 revision `dc257bc60e65957dd6aa5bc31db3f61258e8bf90` (`skills/test/SKILL.md`,
 `skills/test/standard.md`, `skills/verify/SKILL.md`). That repository has no license
 file and has the same author as this one. The text is the plugin's, so that a later
-revision can be compared with it. Deleted here: the paragraph of `test` for a
-repository without a profile, with its offer of `/craft:setup`, and the section
-"Scientific and numeric code" of `standard.md`. Changed here: in `test`, "Read
-`.agents/project.md` when the repository has one:" is "Read `.agents/project.md`:";
-the `description` of `test` also names the occasions of
-[`lean.md`](skills/test/lean.md), and one paragraph of `skills/test/SKILL.md` points
-to that file, which is this repository's own; step 1 of its "Baseline" says that a Worker
-stays in the worktree it was given; and in `verify`, the row "Tests pass" says which tests a
+revision can be compared with it. Deleted here: the offer of `/craft:setup` in `test`, and the section
+"Scientific and numeric code" of `standard.md`. Changed here: the `description` of `test`
+also names the occasions of [`lean.md`](skills/test/lean.md), which is this repository's own;
+`test` also has the list of behaviours, the tests named in the baseline, the test of what
+untested code does now, the proof of a red test and the cases in which no test comes first, and
+says in a few words what its links hold, because it is to work without the files beside it;
+its "Baseline" says that a Worker stays in the worktree it was given; `standard.md` leaves out
+what `test` says; and in `verify`, the row "Tests pass" says which tests a
 Worker runs and which the Host.
 
 ## Which skill when

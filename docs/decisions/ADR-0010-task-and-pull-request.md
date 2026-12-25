@@ -81,7 +81,9 @@ approved workspace. The Host records the version of the schema itself.
   changes no repository. Its record is in the Host. A report worth keeping is submitted
   as a Work that adds it to the repository.
 - **A `review` Work reads the pull request of a recorded Work** at the head the Host
-  pinned, on a login that wrote none of it.
+  pinned, on a login that wrote none of it. It reads, and runs only what one named doubt or
+  the rule that matters most needs: development is test first, so the writer shows that a
+  test can fail, and the Host runs the Check.
 - **One comment of the Host says what the reviews found.** It names each review and each
   repair of the pull request and says whether the newest head is clean. The Host makes it
   anew from its records and changes no comment but its own.
@@ -172,6 +174,9 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-25: a review reads, and the writer shows that its tests went red, because running and
+  breaking took about three quarters of the time of a review. What only breaking the code
+  found is asked of the writer, and one aimed run stays for a doubt that reading leaves open.
 - 2026-12-25: a Worker can leave a criterion to the Check, so that a finished change is not lost
   over what only the Host runs.
 - 2026-12-25: a pull request has one short comment on its reviews and repairs, kept up to date,
