@@ -39,7 +39,8 @@ holds the target package layout; rows marked deferred are not part of it.
 | MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Client adapters that offer the same operations; none of those operations grants or records an Approval. A client grants none of its own ([who may](#who-may-grant-an-approval)). The command line still works when MCP is unavailable. |
 | A dashboard | [`ui`](../../packages/ui/README.md) | A client that serves one page on the machine it runs on. It reads the Host over its socket, or through a command that speaks MCP, and asks System for no change; with a setting it [edits the Schedules](../../packages/ui/README.md#change-the-schedules-on-the-page) in its Host home's settings file, which the Host applies as any edit of it, and [adds and rests their Questions](../../packages/ui/README.md#ask-and-rest-questions-on-the-page). The `ui` row only starts and ends it, as a process of its own, beside the Host, and with `serve` the `tailscale serve` that gives it its address ([row](../../packages/ui/README.md#the-row-of-the-host)); on Linux a port with a login to allow answers only the page's own user. Its separate [command](../../packages/ui/README.md#merge-what-the-operator-approved) runs on the Host's machine and merges a pull request into `dev` at the head the Operator approved; its [button](../../packages/ui/README.md#approve-a-merge-on-the-page) reaches that command. |
 | Results of research Topics in private repositories | [`reports`](../../packages/reports/README.md) | A client for a timer. It writes with the operator's own `gh` login to the repositories the operator lists, never to a public one, and merges nothing. |
-| Whether a pull request meets the merge rule | [`gate`](../../packages/gate/README.md) | A client a Coordinator runs, and that the [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved) runs before it merges ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#review-and-merge)). It reads GitHub, git and the Host, writes to none of them and merges nothing. |
+| Whether a pull request meets the merge rule | [`gate`](../../packages/gate/README.md) | A client a Coordinator runs, and that the [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved) and [`merge`](../../packages/merge/README.md) run before they merge ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#review-and-merge)). It reads GitHub, git and the Host, writes to none of them and merges nothing. |
+| Merging what the gate allows, without a session | [`merge`](../../packages/merge/README.md) | A client for a timer, neither a row nor started by the Host. With the operator's own `gh` login it merges a ready pull request into `dev` that the `gate` of its release answers `merge` for, or joins `dev` into one; without its option it only prints. |
 | Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown, and the install in the Host home with its update. Composition root initially lives here; no second Work controller. |
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Raw text can be removed for good by the operator's limits; its record stays and says so. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
@@ -105,7 +106,7 @@ gives the rationale. Three separate rows, and one separation no row turns off, d
 | --- | --- | --- |
 | `checks` | Enabled with one Check, the workspace's own, blocking the merge; this repository's is `pnpm check` in [`package.json`](../../package.json), with [these members](#full-set-of-checks) | The full set of Checks: when it [counts as on](#full-set-of-checks); branch updates remain serialized |
 | `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | On since the first Verifier; entailment is not judged |
-| `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | The three settings: after `verifiers`, before the full set of Checks; qualify isolation in the target environment before admitting sensitive Work. The row itself: no condition asks for it, also not that of a stable release |
+| `sandbox` | Disabled. The `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off by default ([where it is on](../requirements/stability.md#the-sandbox)) | The three settings: after `verifiers`, before the full set of Checks; qualify isolation in the target environment before admitting sensitive Work. The row itself: no condition asks for it, also not that of a stable release |
 | No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt, each Check and each command of a case | Always on, with no setting: on Linux a command sees and signals only the processes of its own; [on macOS](../../packages/runtime/README.md#in-place-of-the-namespace-on-macos) it sees every process, and a `sandbox-exec` profile or the CLI's own sandbox limits what it signals. It is no file or network containment | From the start; a Host that cannot make one does not start |
 
 "Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is
@@ -115,9 +116,9 @@ not loaded. Nothing is deleted.
   for its exact candidate and criteria. It does not verify the wider outcome or
   count toward the Verifier-based comparison. The operator decides acceptance;
   anything with no Verdict stays unverified, not passed.
-- **Restricted Development scope, no sandbox.** Limit this phase to approved
+- **Restricted Development scope.** Limit this phase to approved
   workspaces with no sensitive data. The sandbox of a Worker's commands and the
-  containment of the Check are off; `sandbox: true` on the `claude-code`, `codex`
+  containment of the Check are off by default; `sandbox: true` on the `claude-code`, `codex`
   and `checks` rows turns each on. With them off both run with the operator's own
   access to files and network, so nothing sensitive may be within reach of a workspace's Work. An
   enabled Sandbox row is not evidence that sensitive-data isolation works.
@@ -136,7 +137,9 @@ Checks.
 
 - the documentation check: `docs.py check` and `docs.py sync --check`;
 - the typecheck;
-- every test;
+- every test, less those that a run skips, which do not fail it: the run of the real `claude`
+  (`packages/runtime/tests/real-cli.test.ts`), which costs money and runs only when asked, and each test
+  whose platform, user, file system or program is not there, such as the one of the installed `codex` in the same file;
 - the package-layer test;
 - the test that opens the store of the previous release.
 

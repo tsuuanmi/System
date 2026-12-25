@@ -275,6 +275,8 @@ test('a Schedule paused, changed and taken up again on the page is so in the run
   // Without a Question, a Firing admits nothing and says so, which shows that it was made.
   writeFileSync(join(home, 'cordis.patch.yml'), `- id: ui
   config: { port: ${port}, allow: ${LOGIN}, schedules: true, serve: ${JSON.stringify(served)} }
+- id: work
+  config: { workspaces: [{ path: ${join(home, 'shop')}, check: { name: check, run: 'true' } }] }
 - id: schedule
   config:
     schedules:

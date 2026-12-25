@@ -385,23 +385,66 @@ test('an outcome that does not fit the ledger ends its Attempt failed and is not
   assert.equal(unlogged.steps[0]!.attempts[0]!.log, undefined)
 })
 
-test('a stop while the ledger cannot be written leaves the event loop free, and records every outcome once it can', async () => {
+test('a text that cannot be stored is stored again until it is, costs the Worker nothing and is said once', { timeout: 300_000 }, async t => {
+  const written: string[] = []
+  const write = process.stderr.write.bind(process.stderr)
+  t.mock.method(process.stderr, 'write', ((chunk: string) => (written.push(String(chunk)), write(chunk))) as typeof process.stderr.write)
+  const putText = ctx.artifacts.putText.bind(ctx.artifacts)
+  let failures = 2
+  t.mock.method(ctx.artifacts, 'putText', async (input: Parameters<typeof putText>[0]) => {
+    // The disk is full for every text of one Attempt, until its output was refused twice.
+    if (failures && input.attempt?.endsWith('.idea-a.1') && input.kind.startsWith('worker-')) {
+      if (input.kind === 'worker-output') failures--
+      throw new Error('ENOSPC: no space left on device, write')
+    }
+    return putText(input)
+  })
+  const runs: string[] = []
+  const usage = { inputTokens: 3, outputTokens: 5 }
+  behave.worker = async request => {
+    runs.push(request.step)
+    return { status: 'succeeded', text: `text of ${request.step}`, log: `log of ${request.step}\n`, prompt: `prompt of ${request.step}\n`, usage }
+  }
+  t.after(registerWorker('writer/1', ['brainstorm.idea', 'brainstorm.synthesis']))
+  const view = await finished((await work.submit({ workflow: 'brainstorm', task: { title: 'Kept', goal: 'Keep the text.' } })).work)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.equal(failures, 0)
+  assert.deepEqual(runs.toSorted(), view.steps.map(step => step.id).toSorted(), 'each step ran its Worker once')
+  for (const step of view.steps) {
+    const [attempt] = step.attempts
+    assert.deepEqual(
+      [await read(attempt!.output), await read(attempt!.log), await read(attempt!.prompt), attempt!.usage],
+      [`text of ${step.id}`, `log of ${step.id}\n`, `prompt of ${step.id}\n`, usage],
+    )
+  }
+  const said = written.filter(line => line.includes('ENOSPC'))
+  assert.equal(said.length, 1, said.join(''))
+  assert.match(said[0]!, new RegExp(`^work: the worker-output of Attempt ${view.id}\\.idea-a\\.1 could not be stored.*ENOSPC: no space left on device, write\n$`))
+})
+
+test('a stop while the ledger or the text of a Worker cannot be written leaves the event loop free, and records every outcome once it can', async () => {
   // In a process of its own, because a stop that starves the timers would also starve those of this test.
+  const stopWhileBroken = (what: 'ledger' | 'text') => {
   const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
     import { boot } from '@deepseek-ai/dsh-app-boot'
     const ctx = await boot('work-test', ${JSON.stringify(profile)}, [])
     const work = ctx.get('work')
     const ledger = ctx.storageDomain.get('system_work').table('work')
     const update = ledger.update.bind(ledger)
+    const artifacts = ctx.get('artifacts')
+    const putText = artifacts.putText.bind(artifacts)
     let broken = false, tries = 0
-    ledger.update = async (...args) => {
-      if (!broken) return update(...args)
+    const failing = (what, write) => async (...args) => {
+      if (!broken || what !== ${JSON.stringify(what)} || (what === 'text' && args[0].kind !== 'worker-output')) return write(...args)
       tries++
       throw new Error('disk I/O error')
     }
+    ledger.update = failing('ledger', update)
+    artifacts.putText = failing('text', putText)
     const started = Promise.withResolvers()
     work.registerWorker({ ref: 'fake/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: request => new Promise(settle => {
-      request.signal.addEventListener('abort', () => settle({ status: 'cancelled', reason: 'the Host is stopping' }))
+      // A text is finished as the Host stops; to the ledger the Attempt is cancelled.
+      request.signal.addEventListener('abort', () => settle(${JSON.stringify(what)} === 'text' ? { status: 'succeeded', text: 'finished' } : { status: 'cancelled', reason: 'the Host is stopping' }))
       started.resolve()
     }) })
     work.rowsMounted()
@@ -414,12 +457,16 @@ test('a stop while the ledger cannot be written leaves the event loop free, and 
     const during = { stopped, few: tries > 0 && tries < 5 }
     broken = false
     await stop
-    console.log(JSON.stringify({ during, attempt: work.show(id).steps[0].attempts[0].status }))
+    const attempt = work.show(id).steps[0].attempts[0]
+    console.log(JSON.stringify({ during, attempt: attempt.status, text: attempt.output && (await artifacts.readText(attempt.output)).text }))
     await ctx.fiber.dispose()
   `], { cwd: import.meta.dirname, env: { ...process.env, DSH_HOME: mkdtempSync(join(scratch, 'stop-')) }, encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
   assert.equal(child.signal, null, `the stop starved the timers: ${child.stderr}`)
   assert.equal(child.status, 0, child.stderr)
-  assert.deepEqual(JSON.parse(child.stdout), { during: { stopped: false, few: true }, attempt: 'cancelled' })
+  return JSON.parse(child.stdout)
+  }
+  assert.deepEqual(stopWhileBroken('ledger'), { during: { stopped: false, few: true }, attempt: 'cancelled' })
+  assert.deepEqual(stopWhileBroken('text'), { during: { stopped: false, few: true }, attempt: 'succeeded', text: 'finished' })
 })
 
 test('Works take their turn one at a time, and each says what it is waiting for', { timeout: 300_000 }, async t => {

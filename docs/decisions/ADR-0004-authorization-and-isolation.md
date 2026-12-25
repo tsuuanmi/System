@@ -2,7 +2,7 @@
 id: ADR-0004
 type: decision
 status: accepted
-date: 2026-12-24
+date: 2026-12-25
 summary: "Keep protected operations separate from untrusted Work and candidate code."
 related: [operations/execution-and-portability, ADR-0009]
 ---
@@ -39,12 +39,13 @@ Qualify each platform and mode separately. A macOS Worker pass is not Linux veri
 
 ## Consequences
 
-In the Development phase ([ADR-0009](ADR-0009-development-phase.md)) the isolation above is deferred: Workers and candidate Checks run without a sandbox, with the operator's own access. The limits on authority hold as rules, which nothing enforces: an ordinary Coordinator or Worker may not grant approval, change its own permissions or publish directly to a protected target. Restrict the scope to approved workspaces that hold nothing sensitive. Before sensitive Work is admitted, turn the sandbox on and prove the isolation on the target environment, with a safe offline rejection fixture.
+In the Development phase ([ADR-0009](ADR-0009-development-phase.md)) the isolation above is not yet proven: the sandbox is a setting, and where it is off Workers and candidate Checks have the operator's own access. The limits on authority hold as rules, which nothing enforces: an ordinary Coordinator or Worker may not grant approval, change its own permissions or publish directly to a protected target. Restrict the scope to approved workspaces that hold nothing sensitive. Before sensitive Work is admitted, turn the sandbox on and prove the isolation on the target environment, with a safe offline rejection fixture.
 
 Explicitly qualified post-install checks are a separate release stage, not permission to run arbitrary candidate code against production.
 
 ## Changes
 
-- 2026-12-23: by the operator's decision, no sandbox in the Development phase, and isolation proven before sensitive Work ([ADR-0009](ADR-0009-development-phase.md)).
+- 2026-12-23: by the operator's decision, isolation is proven before sensitive Work ([ADR-0009](ADR-0009-development-phase.md)), and the Development phase had no sandbox; the line of 2026-12-25 replaces that second part.
 - 2026-12-23: a silent Check on another machine may run again before it has settled, and only a pass is taken from there, so that no Work depends on a machine that is only there to help.
 - 2026-12-24: the operator accepted this record.
+- 2026-12-25: the sandbox is a setting in the Development phase, no longer absent from it, because the Host that carries Works runs with it on ([ADR-0009](ADR-0009-development-phase.md#decision)); the isolation still counts as not proven.

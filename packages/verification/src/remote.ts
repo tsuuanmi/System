@@ -34,6 +34,8 @@ export const CLOCKS = {
   /** The wait before asking again, doubled each time up to the most. */
   askMs: 1_000,
   askMostMs: 10_000,
+  /** Making the bundle, in all: a backstop for a git or storage that hangs, not a budget. */
+  bundleMs: 300_000,
   /** What a Check may take there past its own limit: the checkout, the stop of its command and the clean-up. */
   overheadMs: 300_000,
   /** How long an ended Attempt waits for the other machine to have removed it. Under the time a stopping Host has. */
@@ -126,7 +128,7 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
         const named = (version: string) => version.trim().replace(/^git version /, '').slice(0, 50) || 'none'
         if (release(there, parts) !== release(here, parts)) throw new Returned(`it has ${what} ${named(there)}, and this Host ${named(here)}`)
       }
-      const sending = await bundle(subject.repository, subject.commit, hello.has, BUNDLE_REF)
+      const sending = await bundle(subject.repository, subject.commit, hello.has, BUNDLE_REF, { attempt, signal, limitMs: clocks.bundleMs })
 
       /** The last answer. Nothing was asked while the bundle was made. */
       let heard = performance.now()
