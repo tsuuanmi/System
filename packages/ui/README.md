@@ -738,7 +738,7 @@ shows that part, and the address bar is not part of the page.
   heading, on one line, where the window is wider than 820 px.
 - Three other addresses open the page that holds what they name, and become its address: `#health` opens System,
   `#accounts` the quota on Home, and `#project-<name>` Tasks with the filter of that Project.
-- A link to a section of System opens it from any page and gives it the focus.
+- A link to a part of System leads there from any page, opens the part and gives its row the focus.
 - The round arrow at the top right, "Read again" to a screen reader, asks for a new view. The time of the view stands
   there only while System is read; a line above the page says when the view is old or the last read failed.
 - What opened a dialog has the focus again when it closes, also when a new view was drawn meanwhile; where it is gone,
@@ -845,7 +845,7 @@ shows that part, and the address bar is not part of the page.
   succeeded in its period and may have published a change. Where a change may belong to a task all the same, the fold is
   "N published changes" and says so: a task list of its Project was cut or not read, or a task that only `status` gives
   names no pull request, or not all of them.
-- System says how many Schedules that are not kept aside report a reason, a trouble or a failed last question, and leads
+- System counts the Schedules that are not kept aside and report a reason, a trouble or a failed last question, names them and leads
   to Research, which shows [which they are](#research). There, and in the reason of a Work, an ISO time is said as every time
   of the page is; in those of a Schedule a Work ID reads "a Work" and a "Firing" a run, and its dialog gives each Work
   they name by its ID, with its title while it runs.
@@ -893,19 +893,14 @@ shows that part, and the address bar is not part of the page.
 - A press on a row opens a [dialog](#the-dialog-of-a-task) with its Works, read then, the pressed one
   unfolded. A pull request that a Work published to is a link.
 - A row cuts a reason after 300 characters and its dialog after 600.
-- System, the page, begins with one sentence on how System is: "System is well.", "3 things need a
-  look." or "It is not known whether System is well." Under it each of those things is one line, a kind each, with its own number and a
-  link to where it stands: what the Host reports of itself, stalled tasks, failed Works that have not succeeded since,
-  results that were not published, and Schedules that report a problem. A Host that is not ready is said first, and the
-  others are then "more things". The counts of the period come after that.
-- What was not read may hide such a thing, so the sentence then says "At least", or that it is not known, and "Not read:"
-  with the number of such parts. The page names each below, with why where the
-  Host says it. Such a part is an operation that failed or that the Host
+- System, the page, is [a heading and rows](#system). What was not read may hide a thing to look at, so the heading then
+  has a "+", or says how many parts were not read and never that System is well. The row "Not read" has their number and
+  names each when it is open, with why where the Host says it. Such a part is an operation that failed or that the Host
   lacks, a task list, notes or pull requests that could not be read, a list that was cut, a task whose state could not be
   checked, the settings of the Schedules, and all that changed since the view when the last read failed.
-- A view over 10 minutes old tells nothing of now: the page then begins with "This is 3 h old, and how System is now is
-  not known.", also while System is read again, and never says that it is well.
-- Home has the same in one short sign, a dot with a few words, which leads to System: green with "System is well", amber with
+- A view over 10 minutes old tells nothing of now: the page then begins with "3 h old, not known now", also while System
+  is read again, and never says that it is well.
+- Home has the same words with the same dot as its sign, which leads to System: green with "System is well", amber with
   "3 to check" ("3+ to check" when a part was not read) or, with nothing to check, "2 parts not read", and in the colour of
   trouble, words too, "Host not ready" or "3 h old, not known now". The words alone tell each from the others.
 - System also says that older answers of research are not read, where `research.list` has more than one page; why the
@@ -916,9 +911,9 @@ shows that part, and the address bar is not part of the page.
   its change, as `work.show`, `work.list` or `status` tells. Where no answer tells that of a repair or
   a review, and where `todo.list` failed and the reason in `status` names a running Work, every pull
   request of the task counts.
-- The line of failed Works leaves out the settled ones, and there is none when all are settled. It never says more than the count of
-  `status` and the failed Works that ran when `status` was read or began after it, which that does not count: "At least" so many where some are not listed, it is not known of some or `status` leaves running Works out.
-  Where that leaves open whether there is any, what came after them counts as not read. The line of results that were
+- The row of failed Works that need a look leaves out the settled ones, and there is none when all are settled. It never says more than the count of
+  `status` and the failed Works that ran when `status` was read or began after it, which that does not count: "3+", and "At least 3" in the part that lists them, where some are not listed, it is not known of some or `status` leaves running Works out.
+  Where that leaves open whether there is any, what came after them counts as not read. The row of results that were
   not published leaves out the settled ones too.
 - What could not be read is said to be not known, not to be none: the schedules when
   `host.status` failed, the open pull requests of a repository, and the task lists, also
@@ -1041,6 +1036,34 @@ press opens, has them whole, and the meters of an Account that cannot work. Belo
 Accounts that no command signs in, under a heading for each place where they sign in, each with its ref, email, running
 Works, a limit reset that expires within 48 hours and, where it cannot work, why; a press opens its dialog. Where
 `worker.list` failed, the section says that the quota is not known.
+
+### System
+
+System begins with whether it is well, in the words and the dot of [the sign of Home](#what-it-shows). Then comes one row for each kind
+of thing to look at, then what was not read, the open pull requests, the Host and the failed Works. A usual day, with four things to look
+at and eight open pull requests, has at most 120 words, which `tests/page.test.ts` holds.
+
+A row of a thing to look at is one link: a sign, which a screen reader reads as "Trouble" or "To check", a name with its number,
+in a second line what it is about, cut after 60 characters, and at the right a time where one is known.
+
+| Row | Second line | Time | Leads to |
+| --- | --- | --- | --- |
+| "Host not ready" | | | The part "Host" |
+| "1 Host problem" | What the Host reports of itself | | The part "Host" |
+| "2 stalled, nobody on them" | The titles of the tasks | When the newest Work of them began | Tasks |
+| "3 failed Works", those that have not succeeded since | Their titles | When the newest began, or ended where that is not known | The part "Failed Works" |
+| "1 result not published" | The titles of the Works | The same | The part "Failed Works" |
+| "1 Schedule in trouble" | The titles or names of the Schedules | When the next of them asks | Research |
+
+Each row below those is one button that opens its part under it and closes it again, with a number or a state at the right. What is open
+stays open, and the focus stays on its row, when the page reads again.
+
+| Row | At its right | Its part |
+| --- | --- | --- |
+| "Not read", only where something was not | How many parts | Each part, with why where that is known |
+| "Open pull requests" | How many, those that a list left out included, with "+" where there may be more, or "not known"; before it how many have a failed CI | Each with its link, title, CI and [Review](#approve-a-merge-on-the-page); how many are not shown |
+| "Host" | Whether it is ready, and its release | The same, and each problem whole |
+| "Failed Works" | How many of the period | The counts of the period, how many have not succeeded since and were not published, the Works, and "Most common reasons" |
 
 ### Research
 

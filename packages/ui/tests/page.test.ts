@@ -314,7 +314,7 @@ test('a Project without the heading or without notes asks nothing, and is no war
     { project: 'garden', unknown: 'the notes do not tell: HANDOFF.md has no heading "## Asked of the operator"' },
   ))
   assert.match(text(at()), /^All quiet /)
-  assert.doesNotMatch(text(at('#system')), /HANDOFF|library|garden/)
+  assert.doesNotMatch(text(at('#system')), /HANDOFF|library(?!-search)|garden/)
 })
 
 test('where notes or sign-ins are left out, cut or not read, Home does not say that all is quiet or that it shows all, and System says what', async () => {
@@ -367,9 +367,9 @@ test('System says how many failed and unpublished Works it does not list, and No
       // Without a reason of a group, a row ends with its time.
       answer.ended.failures.items = []
     }, { works: { result: { works: [] } } })))('#system'))
-  assert.match(await health(2, 0), /Failed Works 2 failed Works not listed\. Most common/)
-  assert.match(await health(1, 1), /Failed Works 1 failed Work and 1 unpublished Work not listed\. Most common/)
-  assert.match(await health(0, 0), /Failed Works None\. Most common/)
+  assert.match(await health(2, 0), /not published\. 2 failed Works not listed\. Most common/)
+  assert.match(await health(1, 1), /not published\. 1 failed Work and 1 unpublished Work not listed\. Most common/)
+  assert.match(await health(0, 0), /not published\. None\. Most common/)
   const listed = [{ id: 'w-0000000000000004', title: 'Broke', workflow: 'development', status: 'failed', endedAt: AT }, { id: 'w-0000000000000006', title: 'Unsent', workflow: 'development', status: 'not-published', endedAt: AT }]
   assert.match(await health(3, 1, listed), /Broke Failed .* ago Succeeded, not published Unsent Not published .* ago 2 failed Works not listed\. Most common/)
   assert.match(await health(1, 3, listed), /ago 2 unpublished Works not listed\. Most common/)
@@ -537,8 +537,8 @@ test('what could not be read is said to be not known, not to be none', async () 
   assert.match(text(schedules('#research')), /The schedules are not known\. System says why\./)
   assert.doesNotMatch(text(schedules('#research')), /No schedule yet/)
   const pulls = await page(made((answer) => { answer.pullRequests.items = [{ repository: 'example/shop', unknown: 'gh is not signed in' }] }))
-  assert.match(text(pulls('#system')), /Open pull requests The open pull requests of 1 repository are not known\./)
-  assert.doesNotMatch(text(pulls('#system')), /Open pull requests None/)
+  assert.match(text(pulls('#system')), /Open pull requests not known The open pull requests of 1 repository are not known\./)
+  assert.doesNotMatch(text(pulls('#system')), /Open pull requests (0|None)/)
   const lists = await page(made((answer) => { answer.todo.items = []; answer.todo.unknown = 'no' }))
   assert.match(text(lists('#tasks')), /The task lists are not known\. System says why\./)
   assert.doesNotMatch(text(lists('#tasks')), /No task here/)
@@ -561,13 +561,13 @@ test('System says how many open pull requests are not shown, and Tasks how many 
     answer.todo.omitted = 4
   }))
   const health = text(cut('#system'))
-  assert.match(health, /Open pull requests At least 3 more open pull requests not shown\. The open pull requests of 2 more repositories are not shown\./)
+  assert.match(health, /Open pull requests 3\+ At least 3 more open pull requests not shown\. The open pull requests of 2 more repositories are not shown\./)
   assert.match(text(cut('#tasks')), /The task lists of 4 more Projects are not shown\./)
   assert.doesNotMatch(health, /Older answers/)
   const older = await page(made(undefined, { research: { result: { ...researchList(), next: RUNNING } } }))
   assert.match(text(older('#system')), /not published\. Older answers of research are not read\./)
   const whole = await page(made((answer) => { answer.pullRequests.items[0].open.omitted = 3 }))
-  assert.match(text(whole('#system')), /Open pull requests PR 41 A receipt shows the tax CI passed, waits for its merge 3 more open pull requests not shown\./)
+  assert.match(text(whole('#system')), /Open pull requests 4 PR 41 A receipt shows the tax CI passed, waits for its merge 3 more open pull requests not shown\./)
 })
 
 test('a Project named constructor shows its tasks and no text of a function', async () => {
@@ -707,7 +707,7 @@ test('System says in one line that the names could not be read, and why; Home ha
   // Home may then call an Account by a name that is not its own, so that not all is well.
   const calm = await page(made((answer) => { quiet(answer); answer.ended.submitted = answer.ended.schedules = { succeeded: 1, failed: 0, notPublished: 0 }; answer.ended.failures.items = answer.ended.latest.items = answer.todo.items = [] }, { ...noAccounts, host: { result: { ...hostStatus(), schedules: [] } }, works: { result: { works: [] } }, names: { failed: 'it is not JSON' } }))
   assert.equal(signOf(calm()), '1 part not read')
-  assert.equal(how(calm('#system')), 'It is not known whether System is well. Not read: 1 part.')
+  assert.equal(how(calm('#system')), '1 part not read')
 })
 
 const headings = (html: string) => [...html.matchAll(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/g)].map(([, level, name]) => `${level} ${text(name!)}`)
@@ -723,7 +723,6 @@ test('each page and dialog has its headings by level, and what the style lays ou
   assert.deepEqual(headings(at()), ['1 3 things for you', '2 Quota'])
   for (const hash of ['', '#tasks', '#research', '#system']) noSkip(at(hash), hash)
   for (const press of [{ acc: 'claude-code/1' }, { others: '1' }] as Record<string, string>[]) noSkip(`<h1>Home</h1>${at.press(press)}`, JSON.stringify(press))
-  assert.ok(at('#system').includes('<div class="cols"><section id="host" tabindex="-1">'))
   at.press({ mode: 'table' })
   assert.match(at('#tasks'), /<tr><td><span class="text">[\s\S]*?<td><span class="text">/)
 })
@@ -802,8 +801,7 @@ test('the content takes the window beside the side list, in columns, and no line
   const main = /[}\n]main\{([^}]*)\}/.exec(wide)![1]!
   assert.match(main, /padding:28px clamp\(16px,3vw,\d+px\) 64px/)
   assert.doesNotMatch(html, /main[^{}]*\{[^}]*(max-width|margin:0 auto)|classList\.toggle\('wide'/)
-  // Sections stand beside each other, and lists in as many columns as fit; one on a phone.
-  assert.match(wide, /\.cols\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,\d+px\),1fr\)\)/)
+  // Lists stand in as many columns as fit; one on a phone.
   assert.match(wide, /\.box\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(min\(100%,\d+px\),1fr\)\)/)
   assert.match(wide, /:where\(([^)]*)\)\{max-width:var\(--measure\)\}/)
   const kept = /:where\(([^)]*)\)\{max-width:var\(--measure\)\}/.exec(wide)![1]!.split(',')
@@ -812,7 +810,7 @@ test('the content takes the window beside the side list, in columns, and no line
   const measure = Number(/--measure:(\d+)em\}/.exec(wide)![1])
   assert.ok(measure >= 25 && measure <= 40, `${measure}em`)
   const least = [...wide.matchAll(/minmax\(min\(100%,(\d+)px\),1fr\)/g)].map(([, px]) => Number(px))
-  assert.equal(least.length, 2)
+  assert.equal(least.length, 1)
   for (const px of least) assert.ok(px >= 280 && px <= 480, `${px}px`)
   // A width holds no inline text.
   assert.match(wide, /\.text\{display:block\}/)
@@ -1311,7 +1309,7 @@ test('the board shows the first 30 tasks of a state in its column, a phone the f
   // The button goes with its press: the focus is on the first row that the press brought.
   const focused: string[] = []
   at.byId('view').querySelectorAll = (selector: string) => {
-    const [, state] = /^#col-(\w+) :is\(\.card,\.an\)$/.exec(selector)!
+    const [, state] = /^#col-(\w+) :is\(\.card,\.an,\.acc\)$/.exec(selector)!
     return titles(at.byId('view').innerHTML.split(`id="col-${state}">`)[1]!.split('</section>')[0]!).map((title) => ({ focus: () => focused.push(title) }))
   }
   at.press({ more: 'todo' })
@@ -1695,22 +1693,30 @@ test('a dialog names the pull request of each Work, puts a review and a repair u
 test('System lists a result that was not published and a Schedule that cannot run, and the list marks such a Schedule', async () => {
   const at = await page(made(undefined, { host: { result: { ...hostStatus(), schedules: [{ name: 'held', reason: '<b>no calendar</b>' }, { name: 'fine', nextAt: AT }] } } }))
   assert.ok(looks(at('#system')).includes('1 result not published #failed'))
-  assert.ok(looks(at('#system')).includes('1 Schedule reports a problem #research'))
+  assert.ok(looks(at('#system')).includes('1 Schedule in trouble #research'))
   const research = at('#research')
   const row = (name: string) => research.split('<button class="acc sc"').find((part) => part.includes(`data-sch="${name}"`))!
   assert.match(row('held'), /<span class="bad">&#60;b&#62;no calendar&#60;\/b&#62;<\/span>/)
   assert.doesNotMatch(row('fine'), /class="bad"/)
   const none = await page(made((answer) => { answer.ended.schedules.notPublished = 0 }, { host: { result: { ...hostStatus(), schedules: [] } } }))
-  assert.doesNotMatch(looks(none('#system')).join(), /not published|reports? a problem/)
+  assert.doesNotMatch(looks(none('#system')).join(), /not published|in trouble/)
 })
 
-/** The sentence of System under its heading, and the short sign of Home. */
-const how = (html: string) => text(/<\/h1><p>([\s\S]*?)<\/p>/.exec(html)![1]!)
+/** What System begins with, and the short sign of Home. */
+const how = (html: string) => headings(html)[0]!.slice(2)
 const signOf = (html: string) => text(/<a id="how"[^>]*>([\s\S]*?)<\/a>/.exec(html)![1]!)
-/** The lines of System on what needs a look, each with where it leads. */
-const looks = (html: string) => [...(/<ul class="sum" id="looks">([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? '').matchAll(/<li><a ([^>]*)>([\s\S]*?)<\/a><\/li>/g)].map(([, tag, line]) => `${text(line!)} #${/data-to="(\w+)"/.exec(tag!)?.[1] ?? /href="#(\w+)"/.exec(tag!)![1]}`)
+/** The rows of System on what needs a look: each is one link, with its first line and where it leads. */
+const looks = (html: string) => [...html.matchAll(/<a class="it[^"]*" id="look-[^>]*>[\s\S]*?<\/a>/g)].map(([row]) => `${text(/<span class="t">([\s\S]*?)<\/span>/.exec(row)![1]!)} #${/data-to="(\w+)"/.exec(row)?.[1] ?? /href="#(\w+)"/.exec(row)![1]}`)
+/** What is seen of a page: not what is folded, nor what only a screen reader has. */
+const seen = (html: string) => text(html.replace(/<section class="in"[^>]* hidden>[\s\S]*?<\/section>|<span class="rw">[^<]*<\/span>/g, ' '))
+/** The row of System that opens this part, and the part. */
+const opened = (html: string, id: string) => {
+  const [, tag, row, state, part] = new RegExp(`<h2 class="part"><button ([^>]*id="${id}"[^>]*)>([\\s\\S]*?)</button></h2><section class="in" id="${id}-in"( hidden)?>([\\s\\S]*?)</section>`).exec(html)!
+  assert.ok(tag!.includes(`data-part="${id}" aria-expanded="${!state}" aria-controls="${id}-in"`), tag)
+  return { row: text(row!), open: !state, part: text(part!) }
+}
 
-test('System says first that it is well, how many things need a look, or that it is not known, and names each; Home has that in a short sign', async () => {
+test('System begins with the sign of Home: that it is well, how many things need a look, or that it is not known; and names each in a row', async () => {
   const well = (answer: any) => {
     quiet(answer)
     answer.ended.submitted = { succeeded: 1, failed: 0, notPublished: 0 }
@@ -1724,12 +1730,12 @@ test('System says first that it is well, how many things need a look, or that it
     const at = await page({ ...made((answer) => { well(answer); change(answer) }, { ...calm, ...more }), ...view })
     return { sign: signOf(at()), health: at('#system'), at }
   }
-  const both = ({ sign, health }: { sign: string; health: string }, short: string, says: string) => assert.deepEqual([sign, how(health)], [short, says])
+  const both = ({ sign, health }: { sign: string; health: string }, short: string) => assert.deepEqual([sign, how(health)], [short, short])
 
   const fine = await of()
-  both(fine, 'System is well', 'System is well.')
+  both(fine, 'System is well')
   assert.deepEqual(looks(fine.health), [])
-  assert.match(text(fine.health), /^System System is well\. Since 09:00, 14 Jan: 1 succeeded, 0 failed, 0 not published\. Host/)
+  assert.match(text(fine.health), /^System is well Open pull requests 0 None\. Host Ready · aaaaaaa .* Failed Works 0 Since 09:00, 14 Jan: 1 succeeded, 0 failed, 0 not published\. None\. /)
 
   const stalled = [{ project: 'shop', list: listed([item('a', { state: 'in progress', because: 'nothing further is linked' }), item('b', { state: 'in progress', because: 'nothing further is linked' })]) }]
   const three = (answer: any) => {
@@ -1738,32 +1744,33 @@ test('System says first that it is well, how many things need a look, or that it
     answer.host.sandbox = { codex: 'off' }
   }
   const some = await of(three)
-  both(some, '3 to check', '3 things need a look.')
-  assert.deepEqual(looks(some.health), ['The Host reports 1 problem #host', '2 tasks stalled: started, but nobody is on them #tasks', '1 result not published #failed'])
+  both(some, '3 to check')
+  assert.deepEqual(looks(some.health), ['1 Host problem #host', '2 stalled, nobody on them #tasks', '1 result not published #failed'])
   assert.match(some.at(''), /<\/h1><p class="sign"><a id="how" class="d" href="#system"><i class="dot"><\/i>3 to check<svg /)
   assert.match(fine.at(''), /<a id="how" class="d" href="#system"><i class="dot ok"><\/i>System is well<svg /)
-  // The counts come after what they are about.
-  assert.ok(some.health.indexOf('id="looks"') < some.health.indexOf('succeeded,'))
-  for (const to of ['host', 'failed']) assert.ok(some.health.includes(`<section id="${to}" tabindex="-1">`), to)
-  both(await of((answer) => { answer.todo.items = [{ project: 'shop', list: listed([stalled[0]!.list.items[0]!]) }] }), '1 to check', '1 thing needs a look.')
+  // The counts come after what they are about, and the parts have the whole of it.
+  assert.ok(some.health.indexOf('id="look-unsent"') < some.health.indexOf('succeeded,'))
+  assert.match(opened(some.health, 'host').part, /^Ready, release aaaaaaa .+codex/)
+  assert.match(opened(some.health, 'failed').part, /1 result not published\./)
+  both(await of((answer) => { answer.todo.items = [{ project: 'shop', list: listed([stalled[0]!.list.items[0]!]) }] }), '1 to check')
 
   // What a later success settled needs no look, failed or not published.
   const settled = [[3, 8], [2, 5]].map(([n, hour]) => ({ id: WORK(n!), status: 'succeeded' as const, title: 'Sent', workflow: 'development', project: 'shop', admittedAt: `2026-01-15T0${hour}:00:00.000Z` }))
-  both(await of((answer) => { answer.ended.submitted.notPublished = 1; answer.ended.latest.items = [latestOf(2, 'Sent', 'not-published')] }, { works: { result: { works: settled } } }), 'System is well', 'System is well.')
+  both(await of((answer) => { answer.ended.submitted.notPublished = 1; answer.ended.latest.items = [latestOf(2, 'Sent', 'not-published')] }, { works: { result: { works: settled } } }), 'System is well')
 
   // A Host that is not ready is said first.
   const down = await of((answer) => { three(answer); answer.host.ready = false })
-  both(down, 'Host not ready', 'The Host is not ready. 3 more things need a look.')
+  both(down, 'Host not ready')
   assert.match(down.at(''), /<a id="how" class="bad" /)
-  assert.equal(looks(down.health)[0], 'The Host is not ready #host')
-  both(await of((answer) => { answer.host.ready = false }), 'Host not ready', 'The Host is not ready.')
+  assert.equal(looks(down.health)[0], 'Host not ready #host')
+  both(await of((answer) => { answer.host.ready = false }), 'Host not ready')
 
   // What was not read may hide something.
   const gone = { failed: 'no' }
-  both(await of(undefined, { host: gone }), '1 part not read', 'It is not known whether System is well. Not read: 1 part.')
-  both(await of(undefined, { host: { ...gone, missing: true }, research: gone }), '2 parts not read', 'It is not known whether System is well. Not read: 2 parts.')
-  both(await of(three, { host: gone }), '3+ to check', 'At least 3 things need a look. Not read: 1 part.')
-  both(await of(undefined, {}, { error: 'the Host is gone' }), '1 part not read', 'It is not known whether System is well. Not read: 1 part.')
+  both(await of(undefined, { host: gone }), '1 part not read')
+  both(await of(undefined, { host: { ...gone, missing: true }, research: gone }), '2 parts not read')
+  both(await of(three, { host: gone }), '3+ to check')
+  both(await of(undefined, {}, { error: 'the Host is gone' }), '1 part not read')
   const hidden: [(answer: any) => void, string][] = [
     [(answer) => { answer.todo.omitted = 2 }, 'The task lists of 2 more Projects'],
     [(answer) => { answer.operator.asked.omitted = 1 }, 'The notes of 1 more Project'],
@@ -1775,18 +1782,18 @@ test('System says first that it is well, how many things need a look, or that it
   ]
   for (const [change, what] of hidden) {
     const one = await of(change)
-    both(one, '1 part not read', 'It is not known whether System is well. Not read: 1 part.')
+    both(one, '1 part not read')
     assert.equal(occurrences(what.toLowerCase(), text(one.health).toLowerCase()), 1, `${what}: ${text(one.health)}`)
   }
-  both(await of(undefined, {}, { settings: { failed: 'The settings could not be read.', entries: [], aside: [] } }), '1 part not read', 'It is not known whether System is well. Not read: 1 part.')
-  assert.match(text((await of(hidden.at(-1)![0])).health), /not known whether System is well\. Not read: 1 part\. task list of garden: TODO\.yml is not YAML Since/)
+  both(await of(undefined, {}, { settings: { failed: 'The settings could not be read.', entries: [], aside: [] } }), '1 part not read')
+  assert.match(text((await of(hidden.at(-1)![0])).health), /Not read 1 part It is not known whether System is well\. task list of garden: TODO\.yml is not YAML Open/)
 
   // An old view tells how System was: at the limit of the line "This is 3 h old.", also while it is read again.
-  const old = 'This is 3 h old, and how System is now is not known.'
-  for (const more of [{}, { reading: true }, { error: 'the Host is gone' }]) both(await of(undefined, {}, { at: '2026-01-15T06:00:00.000Z', ...more }), '3 h old, not known now', old)
+  for (const more of [{}, { reading: true }, { error: 'the Host is gone' }]) both(await of(undefined, {}, { at: '2026-01-15T06:00:00.000Z', ...more }), '3 h old, not known now')
   const oldThree = await of((answer) => { three(answer); answer.host.ready = false }, {}, { at: '2026-01-15T06:00:00.000Z' })
-  both(oldThree, '3 h old, not known now', `${old} The Host is not ready. At least 3 more things need a look.`)
-  both(await of(undefined, {}, { at: '2026-01-15T08:50:00.000Z' }), 'System is well', 'System is well.')
+  both(oldThree, '3 h old, not known now')
+  assert.equal(looks(oldThree.health).length, 4)
+  both(await of(undefined, {}, { at: '2026-01-15T08:50:00.000Z' }), 'System is well')
   // It turns old while the answers to the page stay the same.
   const { at: aging } = await of(undefined, {}, { at: '2026-01-15T08:55:00.000Z', reading: true })
   assert.equal(signOf(aging('')), 'System is well')
@@ -1798,13 +1805,13 @@ test('System says first that it is well, how many things need a look, or that it
   const late = (admittedAt: string): Partial<Answers> => ({ works: { result: { works: [{ id: WORK(2), status: 'failed', title: 'Late', workflow: 'development', project: 'shop', admittedAt }] } } })
   const ran = await of((answer) => { answer.running.items = [{ id: WORK(2), workflow: 'development', admittedAt: AT }] }, late('2026-01-15T08:00:00.000Z'))
   for (const one of [ran, await of(undefined, late('2026-01-15T09:00:01.000Z'))]) {
-    both(one, '1 to check', '1 thing needs a look.')
-    assert.deepEqual(looks(one.health), ['1 of 1 failed Work has not succeeded since #failed'])
+    both(one, '1 to check')
+    assert.deepEqual(looks(one.health), ['1 failed Work #failed'])
   }
-  both(await of((answer) => { answer.running.omitted = 1 }, late('2026-01-15T08:00:00.000Z')), '1 part not read', 'It is not known whether System is well. Not read: 1 part.')
+  both(await of((answer) => { answer.running.omitted = 1 }, late('2026-01-15T08:00:00.000Z')), '1 part not read')
 })
 
-test('a link to a part of System brings it into view, from there and from another page', async () => {
+test('a link to a part of System opens it and brings it into view, from there and from another page, and a read keeps what is open and the focus', async () => {
   const at = await page(made(undefined, { host: { failed: 'no' } }))
   const done: string[] = []
   for (const id of ['failed', 'unread']) Object.assign(at.byId(id), { scrollIntoView: () => done.push(`${id} seen`), focus: () => done.push(`${id} focus`) })
@@ -1815,12 +1822,21 @@ test('a link to a part of System brings it into view, from there and from anothe
   assert.match(at('#research'), /The schedules are not known\. <a href="#system" data-to="unread">System says why\.<\/a>/)
   follow('unread')
   assert.equal(at.location.hash, 'system')
-  assert.match(at('#system'), /<section id="unread" tabindex="-1">.*Schedules: no/)
+  // The link opens the part too, and it stays open.
+  const parts = () => ['unread', 'pulls', 'host', 'failed'].map((id) => opened(at.byId('view').innerHTML, id).open)
+  assert.match(opened(at('#system'), 'unread').part, /Schedules: no/)
+  assert.deepEqual(parts(), [true, false, false, true])
   assert.deepEqual(done.splice(0), ['stays', 'unread seen', 'unread focus'])
-  // Drawn again, the page has a new section, which takes the focus only where its markup says that it can.
-  at.found.set('#failed', { focus: () => { if (/<section id="failed" tabindex="-1">/.test(at.byId('view').innerHTML)) done.push('kept') } })
-  await at.refresh({ tagName: 'SECTION', id: 'failed' })
-  assert.ok(done.includes('kept'))
+  // A press on a row opens its part or closes it; a read keeps what is open, and the focus on a row of either kind.
+  at.press({ part: 'pulls' })
+  at.press({ part: 'failed' })
+  for (const id of ['pulls', 'look-failed']) {
+    assert.ok(at.byId('view').innerHTML.includes(`id="${id}"`), id)
+    at.found.set(`#${id}`, { focus: () => done.push(`${id} kept`) })
+    await at.refresh({ tagName: 'BUTTON', id })
+    assert.ok(done.includes(`${id} kept`), id)
+    assert.deepEqual(parts(), [true, true, false, false])
+  }
 })
 
 test('a failed Check reads as failed, a result that was not published says why, and earlier Attempts are counted', async () => {
@@ -2550,7 +2566,7 @@ const failing = (works: Listed[], change: (answer: any) => void = () => {}, answ
   change(answer)
 }, { works: { result: { works: works.map(([n, status, title, hour, more]) => ({ id: WORK(n), status, title, workflow: 'development', project: 'shop', admittedAt: `2026-01-15T0${hour}:00:00.000Z`, ...(status === 'failed' ? { reason: `reason ${n}` } : {}), ...more })) } }, ...answers })
 /** The part of System that lists the failed Works. */
-const failedPart = (html: string) => text(/<h2>Failed Works<\/h2>([\s\S]*?)<\/section>/.exec(html)![1]!)
+const failedPart = (html: string) => text(/<div id="col-failed">([\s\S]*?)<h3 class="gap">Most common reasons/.exec(html)![1]!)
 
 test('System lists each failed or unpublished Work with its reason, when it began and what became of the same work later', async () => {
   const shown = failing([
@@ -2582,7 +2598,8 @@ test('System lists each failed or unpublished Work with its reason, when it bega
     'Settled since',
     `Fixed Failed · shop, ${began(7)}, succeeded later reason 2`,
   ].join(' '))
-  assert.ok(looks(html).includes('5 of 6 failed Works have not succeeded since #failed'), looks(html).join())
+  assert.ok(looks(html).includes('5 failed Works #failed'), looks(html).join())
+  assert.match(opened(html, 'failed').part, /not published\. 5 of 6 failed Works have not succeeded since\. 1 result not published\. Not succeeded since /)
   // Without the list it is not known.
   const unlisted = await page(failing([[2, 'failed', 'A', 7]], (answer) => { answer.ended.latest.items = [{ id: WORK(2), title: 'A', workflow: 'development', status: 'failed', endedAt: AT }] }, { works: { failed: 'no' } }))
   assert.equal(sinceThen(unlisted), 'not known')
@@ -2592,11 +2609,12 @@ test('System lists each failed or unpublished Work with its reason, when it bega
 
 /** A Work as `latest` of `status` names it: its title may be cut, and its spaces made one. */
 const latestOf = (n: number, title: string, status = 'failed') => ({ id: WORK(n), title, workflow: 'development', project: 'shop', status, endedAt: '2026-01-15T08:30:00.000Z' })
-/** What the first lines of System say of the failed Works: how many have not succeeded since, that it is not known, or nothing. */
+/** What System says of the failed Works, in its row and whole in their part: how many have not succeeded since, that it is not known, or nothing. */
 const sinceThen = (at: (hash: string) => string) => {
   const html = at('#system')
-  const line = looks(html).find((one) => /failed Work/.test(one))
-  return line?.replace(/ of \d+ failed Works? (has|have) not succeeded since #failed$/, '') ?? (/What came after some failed Works|Lists of Works/.test(html) ? 'not known' : 'nothing')
+  const line = /((?:At least )?(\d+)) of \d+ failed Works? ha(?:s|ve) not succeeded since\./.exec(opened(html, 'failed').part)
+  assert.equal(looks(html).find((one) => /failed Work/.test(one)), line ? `${line[2]}${line[1] === line[2] ? '' : '+'} failed Work${line[2] === '1' ? '' : 's'} #failed` : undefined)
+  return line?.[1] ?? (/What came after some failed Works|Lists of Works/.test(html) ? 'not known' : 'nothing')
 }
 const UNKNOWN = 'Not known whether succeeded since'
 
@@ -2701,8 +2719,12 @@ test('System shows 20 failed Works and a button for the rest', async () => {
   const rows = () => at('#system').match(/data-fail=/g)!.length
   assert.equal(rows(), 20)
   assert.match(at('#system'), /data-more="failed">Show 3 more</)
+  // The first row that was not there has the focus.
+  const chosen: string[] = []
+  at.byId('view').querySelectorAll = (selector: string) => (assert.match(selector, /^#col-failed :is\(.*\.acc\)$/), Array.from({ length: at.byId('view').innerHTML.match(/data-fail=/g)!.length }, (_, n) => ({ focus: () => chosen.push(`row ${n}`) })))
   at.press({ more: 'failed' })
   assert.equal(rows(), 23)
+  assert.deepEqual(chosen, ['row 20'])
   // Those without a later success are among the first 20, also when one that has it is newer; a long text is cut.
   const mixed = await page(failing([[99, 'succeeded', 'Done', 9], [98, 'failed', 'Done', 8], ...Array.from({ length: 20 }, (_, n): Listed => [n + 1, 'failed', `${'x'.repeat(1000)}${n}`, 5, { reason: 'y'.repeat(1000) }])]))
   assert.doesNotMatch(mixed('#system'), /Settled since|x{301}|y{301}/)
@@ -3086,7 +3108,7 @@ test('the address of Health, of Accounts and of a Project opens the page that ho
     }
     const system = await open('#health')
     assert.equal(system.location.hash, '#system', opened)
-    assert.match(system.byId('view').innerHTML, /^<h1>System<\/h1>/, opened)
+    assert.match(system.byId('view').innerHTML, /^<h1 class="well">/, opened)
     const quota = await open('#accounts')
     assert.equal(quota.location.hash, '#home', opened)
     assert.match(quota.byId('view').innerHTML, /<section id="quota" tabindex="-1"><div class="qh"><h2>Quota<\/h2>/, opened)
@@ -3628,7 +3650,7 @@ test('with todo.list failed, a published change is not said to stand beside the 
 
 test('the most common reasons read as words, only those that came twice, and a long one is cut at a word', async () => {
   const group = (reason: string, count: number) => ({ class: 'check-failed', reason, count, works: { items: [], omitted: 0 } })
-  const health = async (...groups: object[]) => text(/<h2>Most common reasons<\/h2>([\s\S]*?)<\/section>/.exec((await page(made((answer) => { answer.ended.failures.items = groups })))('#system'))![1]!)
+  const health = async (...groups: object[]) => text(/<h3 class="gap">Most common reasons<\/h3>([\s\S]*?)<\/section>/.exec((await page(made((answer) => { answer.ended.failures.items = groups })))('#system'))![1]!)
   assert.equal(await health(group('the Check failed on commit <commit> of <work> at <time>, exit status <number>, Work <work>, its output: <artifact>', 3), group('once only', 1)), 'the Check failed on a commit of a Work at a time, exit status N, a Work, its output: an Artifact 3 times')
   assert.equal(await health(group(`${'word '.repeat(59)}abcdefgh tail`, 2)), `${'word '.repeat(59).trim()}… The whole reason ${'word '.repeat(59)}abcdefgh tail 2 times`)
   assert.equal(await health(group('x'.repeat(400), 2)), `${'x'.repeat(300)}… The whole reason ${'x'.repeat(400)} 2 times`)
@@ -3639,17 +3661,18 @@ test('the most common reasons read as words, only those that came twice, and a l
 test('a Schedule with only troubles is counted on System, and one kept aside is not', async () => {
   const trouble = [{ kind: 'failing' as const, since: AT, message: 'two failed' }]
   const at = await page(made(undefined, { host: { result: { ...hostStatus(), schedules: [{ name: 'held', reason: 'calendar' }, { name: 'troubled', trouble }, { name: 'fine' }] } } }))
-  assert.ok(looks(at('#system')).includes('2 Schedules report a problem #research'))
+  assert.ok(looks(at('#system')).includes('2 Schedules in trouble #research'))
   const view = scheduled()
   view.schedules = [{ name: 'gone', nextAt: AT, reason: 'calendar', troubles: [] }] as never
-  assert.doesNotMatch(text((await page(view))('#system')), /reports? a problem/)
+  assert.doesNotMatch(text((await page(view))('#system')), /Schedules? in trouble/)
 })
 
 test('a Schedule whose only red line is that the last question failed is counted on System, and one kept aside is not', async () => {
   const view = scheduled()
   view.schedules = [{ name: 'often', nextAt: AT, troubles: [], last: 'failed' }, { name: 'five', nextAt: AT, troubles: [], last: 'succeeded' }, { name: 'gone', nextAt: AT, troubles: [], last: 'failed' }] as never
   const at = await page(view)
-  assert.ok(looks(at('#system')).includes('1 Schedule reports a problem #research'))
+  assert.ok(looks(at('#system')).includes('1 Schedule in trouble #research'))
+  assert.match(text(at('#system')), /Trouble: 1 Schedule in trouble often next 09:00 /)
   assert.equal(at('#research').match(/class="bad">The last question failed</g)?.length, 1)
 })
 
@@ -3859,6 +3882,39 @@ test('Home with three questions, a sign-in and six Accounts has at most 110 word
   const seen = text(at().replace(/<span class="rw">[^<]*<\/span>/g, ' ')).split(' ')
   assert.ok(seen.length <= 110, `${seen.length} words: ${seen.join(' ')}`)
   assert.match(seen.join(' '), /^4 things for you .* 13 website accounts$/)
+})
+
+test('System with four things to look at and eight open pull requests has at most 120 words, each row one link or button whose name has its sign, and its lists behind a press', async () => {
+  const long = 'A change says in its title all that it does, so that nobody has to open it to know what became of it'
+  const shown = made((answer) => {
+    quiet(answer)
+    answer.host.sandbox = { codex: 'off' }
+    answer.pullRequests.items[0].open.items = Array.from({ length: 8 }, (_, n) => pullOf(n + 1, { title: long, ...(n ? {} : { checks: 'failing' }) }))
+    answer.todo.items = [{ project: 'shop', list: listed(['a', 'b', 'c'].map((id) => item(id, { title: long, state: 'in progress', because: 'nothing further is linked' }))) }]
+    answer.ended.submitted.failed = 4
+    answer.ended.schedules = { succeeded: 0, failed: 0, notPublished: 0 }
+    answer.ended.latest.items = []
+    answer.ended.failures.items = []
+  }, { works: { result: { works: [1, 2, 3].map((n) => ({ id: WORK(n), status: 'failed' as const, title: `${long} ${n}`, workflow: 'development', project: 'shop', admittedAt: `2026-01-15T0${n + 3}:00:00.000Z`, reason: long })) } } })
+  Object.assign(shown.tasks[1]!, { works: [{ id: WORK(9), status: 'succeeded', workflow: 'development', at: '2026-01-15T07:00:00.000Z' }] })
+  const at = await page(shown)
+  const html = at('#system')
+  const words = seen(html).split(' ')
+  assert.ok(words.length <= 120, `${words.length} words: ${words.join(' ')}`)
+  assert.match(words.join(' '), /^4\+? to check 1 Host problem /)
+  assert.deepEqual(looks(html), ['1 Host problem #host', '3 stalled, nobody on them #tasks', '3+ failed Works #failed', '1 Schedule in trouble #research'])
+  // A sign, a name and a time: the names on one line, the time where one is known.
+  const row = (id: string) => text(new RegExp(`<a class="it[^"]*" id="look-${id}"[^>]*>([\\s\\S]*?)</a>`).exec(html)![1]!)
+  assert.match(row('failed'), /^Trouble: 3\+ failed Works A change says .*… 3 h ago$/)
+  assert.match(row('stalled'), /^To check: 3 stalled, nobody on them A change says .*… 2 h ago$/)
+  assert.match(row('schedules'), /^Trouble: 1 Schedule in trouble library-search$/)
+  // What stands in the rows is whole in the parts, folded until a press.
+  assert.equal(opened(html, 'pulls').row, 'Open pull requests 1 failing · 8')
+  assert.equal(opened(html, 'pulls').part.match(/PR \d /g)!.length, 8)
+  assert.equal(opened(html, 'host').row, 'Host Ready · aaaaaaa')
+  assert.doesNotMatch(seen(html), /PR 1|waits for its merge|succeeded since/)
+  at.press({ part: 'pulls' })
+  assert.match(seen(at.byId('view').innerHTML), /PR 1 .* CI failed PR 2 .* CI passed, waits for its merge/)
 })
 
 /**
