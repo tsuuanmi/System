@@ -925,20 +925,17 @@ Each thing is one row with an icon, at most two lines high, and a press opens it
 
 | Row | What it reads | What it opens |
 | --- | --- | --- |
-| "Merge PR 41?" or "May PR 41 be merged?", in any form of the number, with nothing after it but "into dev", "now" or the title | "Merge PR 41?" and [a second line](#under-a-question-to-merge) | The dialog of the question |
-| Any other question about merging a pull request, of whichever repository, listed or not | Its own words, cut as below, and [a second line](#under-a-question-to-merge) | The dialog of the question |
-| Any other question or note | Its text, cut at the end of a word after at most 85 characters, or before that where its two lines are full | The dialog of the question |
+| A question or note | Its text from the first word: the question or first sentence, "Recommend: …", the options and the rest, in one line of single spaces. It is cut at the end of a word with "…" after at most 85 characters, or before that where its two lines are full, and ends with "…" also where the notes were cut | The dialog of the question |
+| One whose whole text is "Merge PR 41?" or "May PR 41 be merged?", alone or with "Recommend: " and one word | "Merge PR 41?" and, where `status` lists it, the title of the pull request | The dialog of the question |
 | An Account that is signed out | "Sign in" and its name, and since when it was seen so | The dialog of the Account |
 
-<a id="under-a-question-to-merge"></a>The second line under a question to merge is what the note goes on with after the
-question: its recommendation, options and rest, as one line that is cut at its end. The page does not judge whether that asks
-for more: the operator does. Where nothing follows, or only a recommendation of one word, it is the title of the pull
-request, where `status` lists it and the question names no other one and no other repository.
-"Merge PR 41?" stands for a linked pull request only, and a repository that the question names is that of it.
+The page does not judge what a note asks: what is not seen of it is behind the "…". For the short row the number may also stand as "pull request 41",
+`example/shop#41` or the address, and the note has exactly one pull request linked, with that number, of the repository that is named and that `status`
+lists or the page can approve in; and the notes were not cut.
 
 The address of a pull request of a repository that `status` lists, or that the page can approve in, reads "PR 41"
 in a row and in the dialog, where it is a link. Any other address of a pull request on GitHub stands as it is written, in the dialog as a link.
-A row whose question itself names one pull request of such a repository has the icon of a merge, whatever it asks.
+A row whose note has exactly one pull request linked has the icon of a merge, whatever it says; every other question or note has that of a question.
 
 A question or note that names open pull requests of `status` has each in its dialog, with its title, repository and
 number, which is a link, and, where the page can [approve](#approve-a-merge-on-the-page), the button "Review PR 41". It

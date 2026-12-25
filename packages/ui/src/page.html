@@ -69,7 +69,7 @@ dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;z-index
 .it,.q{width:100%;text-align:start;align-items:center;border:0;border-radius:0;background:none;font-weight:400;line-height:1.3}
 .it{display:grid;grid-template-columns:22px minmax(0,1fr) 16px;gap:12px;min-height:56px;padding:8px 0;font-size:1.0625rem}.it+.it{border-top:1px solid var(--line)}.it svg:first-child{color:var(--clay)}
 .it svg:last-child,.sign svg,.end svg{width:16px;height:16px;color:var(--dim)}
-.it .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.it .t:not(:last-child){-webkit-line-clamp:1}.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* An Account: one line of its name with its signs, and its two windows, or why it cannot work in their place. */
 .qh,.q{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,clamp(66px,22vw,88px));gap:0 14px}.qh{min-height:var(--label);align-items:center;color:var(--dim);font-size:.8125rem}.qh span{text-align:end}.qh h2{margin:0;font:500 .9375rem/1.3 system-ui,sans-serif}
 .q{min-height:42px;padding:0;font-size:1rem}.nm{display:flex;align-items:center;gap:8px;white-space:nowrap}.nm>:first-child{flex:0 99 auto;min-width:4em;overflow:hidden;text-overflow:ellipsis}.nm .d{overflow:hidden;text-overflow:ellipsis;font-size:.8125rem}
@@ -220,19 +220,15 @@ const to=(u,t)=>`<a href="${u}">${t}</a>`,prose=(t,L=[])=>e(t).replace(PULL,(all
 flat=t=>t.replace(PULL,(all,_,u,r,c)=>u&&ours(r)?'PR '+c:all);
 // The text, cut at the end of a word: about what two lines of a phone hold, where `fit` cuts it further when they do not.
 const short=(t,most=85)=>t.length<=most?t:t.slice(0,most+1).replace(/[\s,;:]+\S*$/,'').slice(0,most).replace(/[\uD800-\uDBFF]$/,'')+'…';
-// A question about merging a pull request, of whichever repository, and one that asks only that: no more than a known ending follows the number.
-const MERGE=/^(?=.*\bmerg)(?=.*(?:#\d|\/pull\/\d|\bPRs?\b|\bpull requests?\b|\bmerge \d)).*[?…]$/i,ONLY=RegExp(String.raw`^(?:(?:(?:may|shall|should|can) (?:I|we) )?merge REF|(?:may|shall|should|can) REF be merged)(?: into dev)?(?: now)? ?\?$`.replaceAll('REF',String.raw`(?:the )?(?:(?:pull request|PR) )?(?:(?:[\w.-]+/[\w.-]+)?#)?\d+`),'i');
 // Two that begin alike differ in the rest, and two that are the same in their place.
 const askId=a=>{const k=x=>`ask ${x.project} ${[x.at||x.said,x.recommend,x.rest,x.question||x.note].join(' ')}`,nth=D.asked.filter(x=>k(x)===k(a)).indexOf(a);return k(a)+(nth>0?` ${nth+1}`:'')};
 // A row that opens something: an icon, one text of at most two lines, or one line and a second below it.
 const item=(id,data,icon,first,second)=>`<button class="it" id="${e(id)}" data-${data}>${svg(icon)}<span><span data-fit="" class="t">${e(first)}</span>${second?`<span class="d">${e(second)}</span>`:''}</span>${svg('go')}</button>`;
-// Under a question to merge stands what its note goes on with, when that is more than one word of recommendation, else the title of the
-// one pull request that it names, with no other repository beside that number.
-const askRow=a=>{const all=a.question||a.note,asks=MERGE.test(all),[,q=all,more]=asks&&/^(.*?\?)\s(.*)$/.exec(all)||[],says=flat(q),t=q.replace(PULL,(x,_,u,r,c)=>u?r+'#'+c:x),
-named=(a.linked||[]).filter(y=>ours(y.repository)&&RegExp(`(?:#|\\bPRs? |\\bpull requests? |\\bmerge ).*?\\b${y.number}\\b`,'i').test(says)),
-mine=named.filter(y=>(t.match(RegExp(`[\\w.-]+/[\\w.-]+(?=#${y.number}\\b|[^#\\w./-]|$)`,'g'))||[]).every(x=>x.toLowerCase()===y.repository.toLowerCase())),y=asks&&mine.length===1&&mine[0],title=y&&bare(D.pulls.find(x=>x.repository===y.repository&&x.number===y.number)?.title),
-one=y&&ONLY.test(t.replace(title,' ').replace(/[\s():,"]+/g,' ').trim()),next=asks&&flat([more,a.recommend&&'Recommend: '+a.recommend,a.options,a.rest].filter(Boolean).join(' ').replace(/\s+/g,' '));
-return item(askId(a),`wait="${e(askId(a))}"`,one||named.length===1?'merge':'ask',one?`Merge PR ${y.number}?`:short(says),next&&!/^Recommend: [^\s…]+$/.test(next)?short(next):title)};
+// A note reads from its first word. Only one that is nothing else than the question to merge its one linked pull request is "Merge PR 41?" and the title.
+const askRow=a=>{const says=[a.question||a.note,a.recommend&&'Recommend: '+a.recommend,a.options,a.rest].filter(Boolean).join(' ').replace(/\s+/g,' '),y=a.linked?.length===1&&a.linked[0],
+m=!a.cut&&y&&ours(y.repository)&&/^(?:Merge (?!.* be merged)|May (?=.* be merged))(?:PR |pull request |([\w.-]+\/[\w.-]+)#|https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/)(\d+)(?: be merged)?\?(?: Recommend: \p{L}+\.?)?$/u.exec(says),r=m&&(m[1]||m[2]),k=askId(a),
+one=m&&+m[3]===y.number&&(!r||r.toLowerCase()===y.repository.toLowerCase());
+return item(k,`wait="${e(k)}"`,y?'merge':'ask',one?`Merge PR ${y.number}?`:short(flat(says)+(a.cut&&!says.endsWith('…')?' …':'')),one&&bare(D.pulls.find(x=>x.repository===y.repository&&x.number===y.number)?.title))};
 // When it was asked. A date without a time that can be read is also said as it is written.
 const askedAt=a=>{if(a.at)return `asked ${ago(a.at)} ago`;if(!a.said)return a.changedAt&&`notes changed ${ago(a.changedAt)} ago`;const day=a.said.slice(0,10),d=new Date(day),c=isNaN(d)||d.toISOString().slice(0,10)!==day?-1:Math.floor((clock()-d)/864e5);return `asked ${c<0?'':c?n(c,'day')+' ago, ':'today, '}on ${a.said}`};
 const askHtml=a=>{const L=a.linked||[],advice=short(a.recommend||'',200),say=t=>prose(t,L),note=t=>t?`<div class="note gap say">${say(t)}</div>`:'',listed=L.map(y=>D.pulls.find(x=>x.repository===y.repository&&x.number===y.number)).filter(Boolean),
