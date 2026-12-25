@@ -42,7 +42,7 @@ interface Website {
   credential: string
   before(path: string, res: ServerResponse): unknown
   turn: string
-  succeeds(res: ServerResponse): unknown
+  succeeds(res: ServerResponse, text?: string): unknown
   /** Starts an answer and never ends it. */
   hangs(res: ServerResponse): unknown
   /** A refusal for want of quota; absent, HTTP 429. */
@@ -52,9 +52,9 @@ interface Website {
 const gemini = (phase: string, text: string) => ({ data: { generate: { phase, turn: { currentTurnIdentifiers: { conversationId: 'c_standin' }, response: {
   selectedResponseId: 'chosen', modelResponses: [{ responseId: 'chosen', markdownResponse: text }],
 } } } } })
-const chatgpt = { message: { author: { role: 'assistant' }, content: { content_type: 'text', parts: ['A proposal.'] }, metadata: { model_slug: 'gpt-6' } }, conversation_id: 'c_standin' }
-const deepseek = (status: string) => [
-  { v: { response: { message_id: 2, status: 'WIP', fragments: [{ id: 2, type: 'RESPONSE', content: 'A proposal.' }] } } },
+const chatgpt = (text = 'A proposal.') => ({ message: { author: { role: 'assistant' }, content: { content_type: 'text', parts: [text] }, metadata: { model_slug: 'gpt-6' } }, conversation_id: 'c_standin' })
+const deepseek = (status: string, content = 'A proposal.') => [
+  { v: { response: { message_id: 2, status: 'WIP', fragments: [{ id: 2, type: 'RESPONSE', content }] } } },
   ...(status ? [{ p: 'response/status', o: 'SET', v: status }] : []),
 ]
 const solved = { algorithm: 'DeepSeekHashV1', salt: 'salt', expire_at: 1, difficulty: 50, signature: 's', target_path: '/api/v0/chat/completion', challenge: Buffer.from(sha3(Buffer.from('salt_1_37'), 1)).toString('hex') }
@@ -63,7 +63,7 @@ const kimi = (res: ServerResponse, frames: unknown[]) => {
   res.writeHead(200, { 'Content-Type': 'application/connect+json' })
   for (const frame of frames) res.write(envelope(frame))
 }
-const kimiAnswer = [{ op: 'set', chat: { id: 'chat-1' } }, { op: 'set', mask: 'block.text', block: { id: '10', text: { content: 'A proposal.' } } }]
+const kimiAnswer = (content = 'A proposal.') => [{ op: 'set', chat: { id: 'chat-1' } }, { op: 'set', mask: 'block.text', block: { id: '10', text: { content } } }]
 
 const websites: Record<string, Website> = {
   'gemini-website': {
@@ -74,7 +74,7 @@ const websites: Record<string, Website> = {
       ? res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<script>window.WIZ_global_data = ${JSON.stringify({ cfb2h: 'build', eptZe: '/_/BardChatUi', TuX5cc: 'en-US' })}; var q={"graphqlSubscriptionChatTransportSubscription":"2//contractSignature01234567890+M="};</script>`)
       : res.writeHead(200, { 'Content-Type': 'text/plain' }).end('token-1'),
     turn: '/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeSubscription',
-    succeeds: res => res.writeHead(200, { 'Content-Type': 'application/json' }).end(`)]}'\n[${JSON.stringify(gemini('COMPLETED', 'A proposal.'))}]`),
+    succeeds: (res, text = 'A proposal.') => res.writeHead(200, { 'Content-Type': 'application/json' }).end(`)]}'\n[${JSON.stringify(gemini('COMPLETED', text))}]`),
     hangs: res => res.writeHead(200, { 'Content-Type': 'application/json' }).write(`)]}'\n[${JSON.stringify(gemini('RUNNING', 'A'))},`),
   },
   'chatgpt-website': {
@@ -83,8 +83,8 @@ const websites: Record<string, Website> = {
     credential: 'oai-did=device-0123456789abcdef; __Secure-next-auth.session-token=contract-session-value-0123456789',
     before: (path, res) => json(res, path === '/api/auth/session' ? { accessToken: 'contract-access-token-0123456789' } : { token: 'requirements', proofofwork: { required: false } }),
     turn: '/backend-api/f/conversation',
-    succeeds: res => { events(res, [chatgpt]); res.end('data: [DONE]\n\n') },
-    hangs: res => events(res, [chatgpt]),
+    succeeds: (res, text) => { events(res, [chatgpt(text)]); res.end('data: [DONE]\n\n') },
+    hangs: res => events(res, [chatgpt()]),
   },
   'deepseek-website': {
     workers: deepseekWorkers,
@@ -92,7 +92,7 @@ const websites: Record<string, Website> = {
     credential: 'contract-deepseek-token-0123456789',
     before: (path, res) => json(res, ok(path.endsWith('/create') ? { chat_session: { id: 'session-1' } } : path.endsWith('/create_pow_challenge') ? { challenge: solved } : null)),
     turn: '/api/v0/chat/completion',
-    succeeds: res => { events(res, deepseek('FINISHED')); res.end() },
+    succeeds: (res, text) => { events(res, deepseek('FINISHED', text)); res.end() },
     hangs: res => events(res, deepseek('')),
     // The website names when a limit resets, which is the Quota reading.
     quota: res => {
@@ -107,21 +107,21 @@ const websites: Record<string, Website> = {
     credential: `eyJhbGciOiJIUzUxMiJ9.${Buffer.from(JSON.stringify({ aud: ['kimi.ai'] })).toString('base64url')}.contract-signature-0123456789`,
     before: (path, res) => json(res, path.endsWith('/RefreshToken') ? { accessToken: 'contract-kimi-access-token-0123456789' } : {}),
     turn: '/apiv2/kimi.gateway.chat.v1.ChatService/Chat',
-    succeeds: res => {
-      kimi(res, [...kimiAnswer, { op: 'set', mask: 'message.status', message: { status: 'MESSAGE_STATUS_COMPLETED' } }])
+    succeeds: (res, text) => {
+      kimi(res, [...kimiAnswer(text), { op: 'set', mask: 'message.status', message: { status: 'MESSAGE_STATUS_COMPLETED' } }])
       res.end()
     },
-    hangs: res => kimi(res, kimiAnswer),
+    hangs: res => kimi(res, kimiAnswer()),
   },
 }
 
-async function website(t: TestContext, site: Website, answer: Answer): Promise<Subject> {
+async function website(t: TestContext, site: Website, answer: Answer, text?: string): Promise<Subject> {
   let began!: () => void
   const answering = new Promise<void>(resolve => { began = resolve })
   const server = createServer((req, res) => {
     req.resume().on('end', () => {
       if (req.url !== site.turn) return site.before(req.url!, res)
-      if (answer === 'succeeds') return site.succeeds(res)
+      if (answer === 'succeeds') return site.succeeds(res, text)
       if (answer === 'hangs') { site.hangs(res); return began() }
       if (answer === 'quota' && site.quota) return site.quota(res)
       res.writeHead(answer === 'quota' ? 429 : 500).end()
@@ -229,6 +229,22 @@ for (const [row, site] of [...Object.entries(websites), ['muse-website', { worke
     }
   })
 }
+
+for (const [row, site] of Object.entries(websites)) test(`${row}: a step that asks for a report fails with a short text without a quotation or an address, and takes a short report`, async t => {
+  for (const [text, answers] of [
+    ['I will search for the release notes first.', false],
+    ['The limit:\n> at most 20 events', true],
+    ['Read https://example.org/limits: the limit is 20.', true],
+  ] as const) {
+    const { worker, request } = await website(t, site, 'succeeds', text)
+    const result = await worker.run({ ...request, stepInstructions: 'Give each quotation with its Source: address.' })
+    assert.equal(result.status, answers ? 'succeeded' : 'failed', text)
+    if (answers) { assert.equal(result.text, text); continue }
+    assert.equal(result.unavailable, 'overloaded')
+    assert.equal(result.reason, `the website gave no report, only: "${text}"; the request was not repeated`)
+    assert.equal((await worker.run(request)).text, text, 'a step that asks for no report takes it')
+  }
+})
 
 /** Moves the clock of the installed undici, which its two silence limits run on; undici exports it for tests. */
 const undiciClock: { tick(ms: number): void } = createRequire(import.meta.url)('undici/lib/util/timers.js')
