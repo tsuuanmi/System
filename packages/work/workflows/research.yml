@@ -1,5 +1,5 @@
 id: research
-version: 11
+version: 12
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -29,7 +29,7 @@ steps:
           Quote a passage as it stands on the page. Put an empty quotation line (>) between passages that are not next to each other there; never join separate sentences or list items into one passage.
           End with a list of sources and, separately, what you looked for but could not open or find.
           Never present a source you did not open as read.
-          If you have no way to open sources, say so in the first line instead of answering from memory.
+          If you have no way to open sources, do not answer from memory: where a structured result is asked for, end with status "blocked"; otherwise answer with one sentence that says so and nothing else.
       - id: citations
         kind: worker
         capability: citations.note
@@ -63,6 +63,7 @@ steps:
       says, never by its label.
       Say where the reports differ and what only one of them found.
       Add no claim that no report sources.
+      What you report can be published: say nothing of the Memory in it, not in other words either, and no email address, no name or address of a machine, and no name of another project of the operator.
       Say that a source whose page was not opened is unchecked; do not keep it as checked evidence.
   - id: quotations
     kind: worker
