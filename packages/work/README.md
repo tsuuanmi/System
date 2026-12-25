@@ -245,7 +245,7 @@ the commit it is at, and says to read the result there or send the Task again un
 another key. A branch that appears later gives the same reason when the Host comes to make
 it, after the Check and with nothing published. One at the Work's recorded candidate is
 its own, made by a Host that died before recording it, and the Work is integrated. The
-Host never moves a branch. It does not look for a repair. Any other refusal by git ends
+Host never moves a branch. It does not look for a repair, which has [a look of its own](#repairs-and-publication-safety). Any other refusal by git ends
 the Work as `failed` with the reason git gave. A push the remote refuses is a failed publication,
 and `work publish` tries it again.
 Stored Works keep their recorded names; no branch is renamed. Prose and review
@@ -258,8 +258,8 @@ A development Task may name `repairs`: an original Work of the same repository
 with an open pull request. Admission refuses `ref` with it, unknown Works, another
 repository, another repair (naming its original Work instead), or no open pull
 request. It fetches and pins the remote head, including commits made by others.
-The passed repair is pushed plainly to the original branch. A moved branch is
-refused and asks for a new repair. Its Task and evidence are posted as one comment,
+The passed repair is pushed plainly to the original branch. A branch that moved while the repair ran
+is refused and asks for a new repair. Its Task and evidence are posted as one comment,
 identified by the first line `System Host: Work <id>`; retry looks for it first.
 
 **Who takes a repair.** The login that changed the pull request last: by the original Work or
@@ -270,16 +270,24 @@ for this step, and is neither `over` nor `signed-out`:
 
 - When the login is full, the repair waits for a place of it, without a bound in time. `waiting` says
   `an Account: <login> runs 3 of 3 Attempts, and wrote the change`, also while every Slot is taken.
-- When it is `resting`, the repair waits for its return if that is within 60 minutes of the time the step became ready.
+- When it is `resting`, the repair waits for its return if that is within 60 minutes of the time the step became ready or,
+  once that login was asked for this step, of the start of its last Attempt: the wait for a place uses none of that time.
   `waiting` names the Worker and the time, and says that it wrote the change.
 - Otherwise (out of quota, signed out, no longer registered, resting for longer, or no such login known) the repair is routed like any step.
 
 When git fails while the Host reads which change is in that head, the answer is not known: the repair is given to nobody, `waiting` says
-`the Host to read which Account wrote the change` with what git said, and the Host asks git again about a second later, for as long as it fails.
+`the Host to read which Account wrote the change` with what git said, and the Host asks git again about a second later. When git has failed so for 60 minutes, which a restart counts anew, the Host stops asking
+and the repair is routed like any step.
 Other Works go on meanwhile. A commit that the repository no longer holds is not in the head.
 
 A repair that waits holds no Slot. The lane looks at it before every other Work, so it takes a freed place of that login, and
 the Slot for it, before an earlier Work. The record and the Attempts say who wrote the change, so a restart keeps the wait.
+
+**The look before it starts.** Just before each Attempt of a repair's Worker the Host asks the git host once for the state of the pull
+request and the remote once for the head of its branch, with 10 seconds for both. When the pull request is not open, or
+that head is not the one the repair was admitted for, the Work ends as `failed` with the reason a publication gives, and no Worker or
+Check runs: submit a new repair if the pull request is still open. An answer that does not come does not stop the repair. A
+move that comes later, as from another repair that has still to push, is found by the push.
 
 **A place kept.** While a `review` has not ended, the login that changed its pull request last keeps its last place: only a
 repair of a pull request which that login changed last takes it. Every other step sees the login as busy, and `waiting` says
@@ -296,7 +304,7 @@ whole session anew: the repair then starts from the Task and the record.
 **The record.** At admission the Host pins as one Artifact what the pull request is about (`WorkerRequest.record`), so an
 Attempt after a restart is given the same:
 
-- `works`: for the original Work and each earlier repair whose commit was published on the pull request, its Task in full, the reports of
+- `works`: for the original Work and each earlier repair whose commit was pushed to the pull request, also when its comment failed, its Task in full, within the bound below, the reports of
   its Attempts and its Check Verdict, as a [review](#review) is given them. A Worker's own words in a report have the paths and the lines
   of the Memory of the Work that wrote it replaced as in a comment, also when the Memory has changed since, and each further line of them
   is set four spaces further in, so none stands where a line of the Host does. The Task is given as written.
@@ -312,7 +320,8 @@ short texts stay whole beside a long one. A text that does not fit is cut at its
 and says how many bytes were left out. A Worker that goes on in its session is shown
 `reviews` only, any other both ([prompt](../runtime/README.md#the-attempt)). No comment is read from the git host: what a
 person wrote on the pull request reaches the Worker only in the Task. A repair is refused when a Task or a review text of its record is missing
-from the Artifact store. A repair admitted by a release that pinned no record gets the Task alone.
+from the Artifact store, when the Memory of a Work whose words it holds is, or when the bytes of one of these or of a prompt of such a Work were
+removed: without the Memory and the prompts those words could not be cleaned. A [review](#review) is refused so for what its evidence holds. A repair admitted by a release that pinned no record gets the Task alone.
 
 Before a push, render request, pull request or comment, the Host asks every registered
 Worker's optional `secrets()` port member for its current login values. The member
@@ -808,12 +817,13 @@ slot like any Worker step, and it makes no branch, commit or Check. The Project
 defaults to the reviewed Work's, so its Memory is the one the Worker gets.
 
 **What the Worker is given**, besides the Task of the review: for the Work and for each
-repair that landed on the pull request, in order, its Task in full as a Worker is given
+repair whose commit was pushed to the pull request, in order, its Task in full, within the bound below, as a Worker is given
 it, its reports, cleaned and set in as in the [record of a repair](#repairs-and-publication-safety), its Check Verdict and its Worker; the pull request's number and URL;
 the head, the merge base and the `git diff` command between them; the Check command
 of the workspace. This evidence is an Artifact pinned at admission
 (`WorkerRequest.evidence`), and the worktree is at the head. A Task or a report that holds a login value is left out of it
-and named, and the Tasks, reports and Check Verdicts together have the bound of `works`, as in that record.
+and named, and the Tasks, reports and Check Verdicts together have the bound of `works`, as in that record. The evidence tells the reviewer to
+report a criterion it cannot read there, because its Task is cut or left out, as one that cannot be told.
 
 **Independence.** The step goes only to a Worker whose login is no writer of the
 reviewed Work or of its repairs. A login is a writer when it made an Attempt of a Worker
@@ -1021,7 +1031,7 @@ When no Worker a step may go to can take it now, regular or stand-by, and one of
 60 minutes of the time the step became ready, the Work stays `running` and waits for the first one back. An `over`
 Worker is back when its windows have reset or, when no reset is known, when its rest has ended; a `resting` one when its
 rest has ended, and one that is both when both have. A [repair](#repairs-and-publication-safety) waits so for the `resting` login that
-wrote the change also when others can take it now. The Work holds no Slot and no Account meanwhile, and `waiting` names the Worker, the step and the
+wrote the change also when others can take it now, and there the 60 minutes count from the start of that login's last Attempt of the step, when it has one. The Work holds no Slot and no Account meanwhile, and `waiting` names the Worker, the step and the
 time, also while every Slot is taken. A timer
 wakes the controller then. A Worker that can take the step sooner, a stand-by included, gets it at the controller's next pass.
 
@@ -1031,7 +1041,7 @@ first takes it.
 
 A step is ready from the time everything it needs was there. Its own Attempts that ended `unavailable` or were stopped do not
 move that time, nor does a restart: the record says it. So the time those Attempts ran counts, a rest after the wait
-starts no new hour, and no step waits for a return past that hour. When the first return is later, or nobody can say
+starts no new hour, and no step but a repair's waits for a return past that hour. When the first return is later, or nobody can say
 when it is (a window without a reset time, a refused login, which only a person renews), the Work fails at once.
 
 A Worker whose Attempt of the step ended `quota` or `overloaded` is asked once more when it is back; after a second

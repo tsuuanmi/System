@@ -575,8 +575,9 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
    and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
    Another Worker takes it when that Account is out of quota, signed out, gone from the settings, resting for longer than
    a step waits, or does not offer the tier, and also when that Account may not be asked again for this step: its Attempt was
-   stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved after
-   admission, a plain push is refused; submit a new repair. Nothing is forced.
+   stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved or the
+   pull request was closed or merged while the repair waited, the Work [ends as `failed` before a Worker starts](../../packages/work/README.md#repairs-and-publication-safety),
+   and `reason` says which. If the branch moves later, the plain push is refused. Submit a new repair while the pull request is open. Nothing is forced.
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the
    merge or the operator said yes to it, the Coordinator marks the pull request

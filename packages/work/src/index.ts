@@ -24,7 +24,7 @@ import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } fro
 import { places } from './places.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, storedRecordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
-import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
+import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repairOutdated, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
@@ -343,9 +343,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /**
    * The last change on the pull request of each unfinished repair and review, read by the lane before it decides. A repair
    * starts from a pinned head, so its answer stands; that of a review is read again when a repair was published since.
-   * `failed` says why the last read gave no answer: it is read again, and a review keeps the change known before.
+   * `failed` says why the last read gave no answer and `since` when the reads began to fail: it is read again, for a repair
+   * no longer than RETURN_MS, and a review keeps the change known before.
    */
-  const lastChanges = new Map<string, { at: number; change: LastChange | undefined; failed?: string }>()
+  const lastChanges = new Map<string, { at: number; change: LastChange | undefined; failed?: string; since?: number }>()
   let repairsPublished = 0
   /** For each login that keeps its last place: the number of the pull request it keeps it for. As of the lane's last pass. */
   let kept = new Map<string, number>()
@@ -535,13 +536,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (order.length > 0) return { worker: own.find((worker) => worker.ref === order[0])! }
     const resting = own.filter((worker) => states[worker.ref]!.state === 'resting')
     if (resting.length === 0) return undefined
-    const latest = latestReturn(work, move.step)
+    // The wait for a place of that login has no bound, so it uses none of the time: once asked, the login has it from then.
+    const asked = table.get(work.view.id)!.events.findLast((event) => event.type === 'dispatched' && event.step === move.step && (event.login ?? event.worker) === last.login)
+    const latest = asked ? Date.parse(asked.at) + RETURN_MS : latestReturn(work, move.step)
     const [first] = resting.flatMap((worker) => { const back = returnOf(worker, at); return back === undefined || back > latest ? [] : [{ worker, back }] }).sort((a, b) => a.back - b.back)
     return first
   }
   /**
    * The Worker a step outside a pool waits for when none it may go to can work now: the first one back, unless that is
-   * more than RETURN_MS after the step became ready. A repair waits so for the login that wrote the change, whoever can work now.
+   * more than RETURN_MS after the step became ready. A repair waits for the login that wrote the change, whoever can work now, as `writerFor` says.
    */
   const awaited = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, at: number): { ref: string; step: string; at: number; wrote?: true } | undefined => {
     if (inPool(work.admitted.workflow, move.step)) return undefined
@@ -912,12 +915,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const { repair, review } = work.admitted
       if (!repair && !review) continue
       let last = lastChanges.get(work.view.id)
-      if (!last || last.failed !== undefined || (review && last.at !== repairsPublished)) {
+      if (!last || (last.failed !== undefined && (review || unread(work, Date.now()) !== undefined)) || (review && last.at !== repairsPublished)) {
         const at = repairsPublished
         try {
           last = { at, change: await lastChange(work) }
         } catch (error) {
-          last = { at, change: last?.change, failed: message(error).split('\n')[0]! }
+          last = { at, change: last?.change, failed: message(error).split('\n')[0]!, since: last?.since ?? Date.now() }
           if (!stopping.signal.aborted) retryLater()
         }
         lastChanges.set(work.view.id, last)
@@ -941,10 +944,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const old = unconfirmed().find(one => one.work.view.id === work.view.id)
     return old ? `; Attempt ${old.attempt.id} of an earlier Host is not confirmed stopped` : ''
   }
-  /** Why a repair is given to nobody yet: git failed when the Host asked who wrote the change. */
-  const unread = (work: WorkState): string | undefined => {
-    const failed = work.admitted.repair && lastChanges.get(work.view.id)?.failed
-    return failed === undefined ? undefined : `the Host to read which Account wrote the change: ${failed}`
+  /** Why a repair is given to nobody yet: git failed when the Host asked who wrote the change, and has for less than RETURN_MS. */
+  const unread = (work: WorkState, at: number): string | undefined => {
+    const { failed, since } = (work.admitted.repair && lastChanges.get(work.view.id)) || {}
+    return failed === undefined || at >= since! + RETURN_MS ? undefined : `the Host to read which Account wrote the change: ${failed}`
   }
   const blocked = (work: WorkState, move: Move, at: number): string | undefined => {
     if (move.kind !== 'worker' && move.kind !== 'check') return undefined
@@ -957,7 +960,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return undefined
     }
     if (staged) return 'the Workers: an edit of their settings is being applied'
-    const unsure = unread(work)
+    const unsure = unread(work, at)
     if (unsure !== undefined) return unsure
     const own = writerFor(work, move, at)
     // Named before a full Slot: the step could not use one yet.
@@ -1080,12 +1083,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             .sort((a, b) => a.again - b.again || a.running - b.running)
             .map(one => one.worker)
           if (worker) {
-            const there = await branchThere(work)
+            const { repair, destination, base } = work.admitted
+            const unstartable = repair ? await repairOutdated(base!.repository, destination!.remote, repair, base!.commit) : await branchThere(work)
             // Looking took time: a Host that stops starts nothing, and Workers may have been replaced meanwhile.
             if (holding || staged) continue
             if (workers !== before) return true
-            if (there !== undefined) {
-              await append(id, { type: 'terminal', at: now(), status: 'failed', reason: there })
+            if (unstartable !== undefined) {
+              await append(id, { type: 'terminal', at: now(), status: 'failed', reason: unstartable })
               return true
             }
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
@@ -1209,7 +1213,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     // Named before a full Slot: the step could not use one yet.
     const at = Date.now()
-    const back = move.kind === 'worker' && !staged && unread(work) === undefined ? awaited(work, move, at) : undefined
+    const back = move.kind === 'worker' && !staged && unread(work, at) === undefined ? awaited(work, move, at) : undefined
     if (back) return `the Worker ${back.ref} for step ${back.step}, until ${new Date(back.at).toISOString()}${back.wrote ? ', and wrote the change' : ''}`
     return blocked(work, move, at) ?? 'the Host to carry out its next move'
   }
@@ -1236,8 +1240,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return work.view.steps.flatMap(step => step.kind === 'worker' ? step.attempts.flatMap(attempt => leftNothing.has(attempt.id) ? [] : loginOf(work, attempt) ?? []) : [])
   }
 
-  /** Whether a Work put its commit on its pull request, as its publication says. */
-  const landed = (work: WorkState): boolean => work.view.publication?.attempts.some(attempt => attempt.outcome !== 'failed') === true
+  /** Whether a Work put its commit on its pull request, as its publication says. A try that failed after its push names the commit. */
+  const landed = (work: WorkState): boolean => work.view.publication?.attempts.some(attempt => attempt.outcome !== 'failed' || attempt.commit !== undefined) === true
   /** Whether a commit is in the history of a head. One the repository no longer holds is not; any other failure of git is no answer, and thrown. */
   const inHead = async (repository: string, commit: string, head: string): Promise<boolean> => {
     try {
@@ -1294,7 +1298,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const text = await artifacts.readText(work.view.task)
       if (!text) return refuse(`the Task of Work ${work.view.id} is missing from the Artifact store`)
       const declaration = work.admitted.workflow.task
-      const redact = await redaction(work.view.id)
+      const redact = await redaction(work.view.id).catch((error: unknown) => refuse(message(error)))
       // Further in than any line of the Host, whose lines begin with `- ` or two spaces.
       const own = (text: string) => redact(text).replace(/(\r\n?|\n)(?=[^\r\n])/g, '$1    ')
       const parts: Parameters<typeof withoutLogins>[0][number][] = [{ name: `The Task of Work ${work.view.id}`, text: [`Work ${work.view.id}${work.admitted.repair ? ` (a repair of Work ${work.admitted.repair.work})` : ''}:`, `Task of Work ${work.view.id}, in full:`, declaration ? taskInstructions(JSON.parse(text.text) as Task, declaration).trimEnd() : text.text, ''].join('\n') }]
@@ -1317,9 +1321,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const work = state(id)
     if (!work) throw new ApiError('not_found', `this Host holds no Work ${id}`)
     const { view, admitted } = work
-    const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
+    const memory = admitted.memory === undefined ? undefined : await artifacts.readText(admitted.memory)
+    if (admitted.memory !== undefined && !memory) throw new Error(`the Memory ${admitted.memory} of Work ${id} is missing from the Artifact store`)
     const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async ({ prompt }) => prompt ? (await artifacts.readText(prompt))?.text ?? '' : ''))
-    return text => repositoryPaths(withoutMemory(text, memory), prompts)
+    return text => repositoryPaths(withoutMemory(text, memory?.text), prompts)
   }
   /** The text of a succeeded review as it is posted, and the Attempt that wrote it. */
   const reviewText = async ({ view }: WorkState) => {
@@ -1373,6 +1378,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       ...(workspaceCheck ? [`The Check command of the workspace: ${workspaceCheck.run}`] : []),
       '',
       `You review the pull request of Work ${named}. Each Work below gives its Task, as a Worker was given it, then its report.`,
+      'A criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.',
       'Tasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:',
       boundedParts(reports),
     ].join('\n')

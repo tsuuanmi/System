@@ -63,6 +63,26 @@ export async function repairHead(repository: string, remote: string, branch: str
   return snapshot(repository, await fetchBranch(repository, remote, branch))
 }
 
+const notReplaced = (pr: Pick<PullRequest, 'url' | 'state'>) => `pull request ${pr.url} is ${pr.state.toLowerCase()}; it will not be replaced`
+const branchMoved = 'the pull request branch moved; a new repair is needed'
+/** What the look before a repair starts may take: the lane waits for it. */
+const LOOK_MS = 10_000
+
+/**
+ * Why the commit of a repair could not be published any more, for the reason `publishCandidate` would give: its pull
+ * request is not open, or its branch is no longer at the head the repair starts from. The git host and the remote are asked
+ * once each, at the same time, and one that does not answer says nothing. Undefined when neither gives a reason.
+ */
+export async function repairOutdated(repository: string, remote: string, { branch, number, repository: target }: { branch: string; number: number; repository: string }, head: string): Promise<string | undefined> {
+  const [pr, tip] = await Promise.all([
+    ghRun(['pr', 'view', String(number), '--repo', target, '--json', 'url,state'], undefined, LOOK_MS).then(answer => prSchema.pick({ url: true, state: true }).parse(JSON.parse(answer))).catch(() => undefined),
+    remoteGit(repository, ['ls-remote', '--', remote, `refs/heads/${branch}`], { timeoutMs: LOOK_MS }).then(answer => answer.split('\t')[0]).catch(() => undefined),
+  ])
+  if (pr && pr.state !== 'OPEN') return notReplaced(pr)
+  // A branch that is gone has no line. The pull request says what became of it.
+  return tip && tip !== head ? branchMoved : undefined
+}
+
 /** The head of a pull request's branch and its merge base with the base branch, both as the remote has them now. Nothing is branched or pinned. */
 export async function reviewHead(repository: string, remote: string, branch: string, base: string): Promise<{ head: GitTree; mergeBase: string }> {
   const head = await repairHead(repository, remote, branch)
@@ -656,7 +676,7 @@ export async function publishCandidate(work: WorkState, repository: string, body
     guard(title, 'the title')
     guard(body(false), "the Task or Worker's statement")
     guard(body(true), "the Task or Worker's statement")
-    if (pr && pr.state !== 'OPEN') throw new Error(`pull request ${pr.url} is ${pr.state.toLowerCase()}; it will not be replaced`)
+    if (pr && pr.state !== 'OPEN') throw new Error(notReplaced(pr))
     if (!admitted.repair && pr) return { outcome: 'found', number: pr.number, url: pr.url }
     const marker = `System Host: Work ${view.id}\n`
     if (admitted.repair) {
@@ -668,7 +688,7 @@ export async function publishCandidate(work: WorkState, repository: string, body
     try {
       await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
     } catch (error) {
-      if (admitted.repair && error instanceof GitError && /rejected|non-fast-forward|fetch first/.test(error.stderr)) throw new Error('the pull request branch moved; the push was refused and a new repair is needed')
+      if (admitted.repair && error instanceof GitError && /rejected|non-fast-forward|fetch first/.test(error.stderr)) throw new Error(branchMoved)
       throw error
     }
     pushed = view.candidate!.commit

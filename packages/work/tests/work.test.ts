@@ -3243,6 +3243,7 @@ exec '${realGit}' "$@"
   t.after(() => release())
   behave.worker = async (request, ref) => { await gate; return normalWorker(request, ref) }
   const moving = await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, goal: 'Repair while branch moves.' } })
+  await until(() => seen.worker.some(request => request.work === moving.work))
   const moved = await change(naming2.candidate!, 'moved.txt', 'remote moved')
   await git(repo, ['push', 'origin', `${moved.commit}:system/${original.id}`])
   release()
@@ -3809,6 +3810,60 @@ test('a repair waits for the Account that wrote the change, which keeps a place 
     assert.deepEqual(by(id), [], 'it is given to nobody')
   }
   const request = (id: string) => seen.worker.findLast(one => one.work === id)!
+  // A `git` first on the PATH fails each call that holds the text of `failing`, while that file is there.
+  const [failing, asks] = [join(home, 'git-fails'), join(home, 'git-asks')]
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  const failGit = (part: string) => {
+    writeFileSync(failing, part)
+    if (!existsSync(join(home, 'bin', 'git'))) writeFileSync(join(home, 'bin', 'git'), `#!/bin/sh
+if [ -e '${failing}' ]; then case " $* " in *"$(cat '${failing}')"*) echo asked >>'${asks}'; echo 'fatal: a passing failure' >&2; exit 128;; esac; fi
+exec ${realGit} "$@"
+`, { mode: 0o755 })
+  }
+  const healGit = () => { rmSync(failing, { force: true }); rmSync(join(home, 'bin', 'git'), { force: true }) }
+  t.after(healGit)
+
+  // The pull request is looked at when a repair is about to start: one that is merged, or whose branch somebody moved
+  // meanwhile, ends the repair before a Worker is asked, for the reason a publication gives.
+  const [merged, moved, silent] = [await written(), await written(), await written()]
+  const busy = await add('HOLD', 'economy')
+  await runs(busy)
+  const [gone, behind] = [await repair(merged), await repair(moved)]
+  await says(behind, /wrote the change$/)
+  setGithub(s => { s.prs.find((pr: any) => pr.number === work.show(merged)!.publication!.number).state = 'MERGED' })
+  const ahead = await change(work.show(moved)!.candidate!, 'ahead.txt')
+  await git(repo, ['push', 'origin', `${ahead.commit}:system/${moved}`])
+  release(busy)
+  for (const [id, reason] of [[gone, `pull request ${work.show(merged)!.publication!.url} is merged; it will not be replaced`], [behind, 'the pull request branch moved; a new repair is needed']] as const) {
+    const ended = await finished(id)
+    assert.deepEqual([ended.status, ended.reason, by(id), seen.check.some(check => check.work === id)], ['failed', reason, [], false])
+  }
+  // Neither the remote nor the git host answers: the repair starts.
+  const full = await add('HOLD', 'economy')
+  await runs(full)
+  const unseen = await repair(silent, 'HOLD')
+  setGithub(s => { s.mode = 'unreachable' })
+  failGit(' ls-remote ')
+  release(full)
+  await runs(unseen)
+  healGit()
+  setGithub(s => { delete s.mode })
+  release(unseen)
+  assert.equal((await publication(unseen)).publication!.attempts[0]!.outcome, 'found')
+
+  // A repair whose commit was pushed is on the pull request, also when its comment could not be posted.
+  const uncommented = await repair(silent, 'HOLD')
+  await runs(uncommented)
+  setGithub(s => { s.mode = 'fail-render' })
+  release(uncommented)
+  await until(() => !!work.show(uncommented)!.publication?.attempts.length)
+  setGithub(s => { delete s.mode })
+  const [pushedOnly] = work.show(uncommented)!.publication!.attempts
+  assert.deepEqual([pushedOnly!.outcome, pushedOnly!.commit], ['failed', work.show(uncommented)!.candidate!.commit])
+  const seesAll = await review(silent, 'After the lost comment')
+  await finished(seesAll)
+  const onward = await publication(await repair(silent))
+  for (const text of [request(seesAll).evidence!, request(onward.id).record!.works]) assert.ok(text.includes(`Task of Work ${uncommented}, in full:`) && text.includes(`proved by ${uncommented}`), text)
 
   // Full: the repair waits though another Worker is idle, and a freed place is its own before that of an earlier Work.
   const pull = await written()
@@ -3872,6 +3927,18 @@ test('a repair waits for the Account that wrote the change, which keeps a place 
     for (const part of [`\n  report: ${own}\n`, `\n  - add-file: met: ${own} ${quoting.id}\n`]) assert.ok(text.includes(part), `${part}\n${text}`)
   }
 
+  // The Memory or a prompt of an earlier Work that cannot be read refuses the repair and the review: its report could not be cleaned.
+  const ledger = ctx.storageDomain.get('system_work')!.table('work')
+  const quoted = ledger.get(quoting.id) as WorkRecord
+  const memoryId = quoted.events[0].memory!
+  const lost = `sha256:${'0'.repeat(64)}`
+  await ledger.put(quoting.id, { ...quoted, events: [{ ...quoted.events[0], memory: lost }, ...quoted.events.slice(1)] })
+  await assert.rejects(repair(pull), refused(new RegExp(`^repairs: the Memory ${lost} of Work ${quoting.id} is missing from the Artifact store$`)))
+  await ledger.put(quoting.id, quoted)
+  await ctx.artifacts.remove([{ artifact: ctx.artifacts.get(memoryId)!, rule: 'test' }])
+  await assert.rejects(review(pull, 'Without the Memory'), refused(/^reviews: the bytes of Artifact .* were removed/))
+  assert.equal((await ctx.artifacts.putText({ kind: 'memory', text: 'A line that only this Memory holds.\n', work: quoting.id })).id, memoryId)
+
   // A part that holds a login value is left out and named; the parts beside it are given.
   const value = 'a made-up login value of a test'
   proof = value.replace(' login ', '\nlogin ')
@@ -3921,19 +3988,14 @@ test('a repair waits for the Account that wrote the change, which keeps a place 
   await finished(bounded)
   const { evidence } = request(bounded)
   assert.ok(Buffer.byteLength(evidence!) < 130 * 1024, `the evidence of a review has the same bound: ${Buffer.byteLength(evidence!)} bytes`)
+  assert.match(evidence!, /A criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so\./)
   for (const text of [shortened, evidence!]) {
     assert.ok(text.includes(`[The Task of Work ${long.id} is cut here: `))
     for (const id of [pull, long.id]) assert.ok(text.includes(`proved by ${id}`), 'every report is there')
   }
 
   // While git fails nobody is given the repair, other Works go on, and git is asked again at intervals.
-  const [failing, asks] = [join(home, 'merge-base-fails'), join(home, 'merge-base-asks')]
-  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
-  writeFileSync(failing, '')
-  writeFileSync(join(home, 'bin', 'git'), `#!/bin/sh
-case " $* " in *' merge-base '*) if [ -e '${failing}' ]; then echo asked >>'${asks}'; echo 'fatal: a passing failure' >&2; exit 128; fi;; esac
-exec ${realGit} "$@"
-`, { mode: 0o755 })
+  failGit(' merge-base ')
   try {
     const from = Date.now()
     const unsure = await repair(pull)
@@ -3946,7 +4008,7 @@ exec ${realGit} "$@"
     const [asked, seconds] = [count(), (Date.now() - from) / 1_000]
     assert.ok(asked < 12 + 2 * seconds, `asked ${asked} times in ${seconds} s`)
     assert.deepEqual(by(unsure), [])
-    rmSync(failing)
+    healGit()
     await publication(unsure)
     assert.deepEqual(by(unsure), ['writer/1'])
     assert.equal(request(unsure).continues?.commit, after.candidate!.commit, 'the answer after the failure counts')
@@ -3955,7 +4017,23 @@ exec ${realGit} "$@"
     await stored.put(unsure, JSON.parse(JSON.stringify(stored.get(unsure)).replaceAll(work.show(unsure)!.candidate!.commit, '1'.repeat(40))))
     const beyond = await publication(await repair(pull))
     assert.equal(request(beyond.id).continues?.commit, after.candidate!.commit)
-  } finally { rmSync(join(home, 'bin', 'git')) }
+
+    // A repository that git can never read holds the repair for 60 minutes and no longer.
+    failGit(' merge-base ')
+    const unreadable = await repair(pull)
+    await says(unreadable, /^the Host to read which Account wrote the change/)
+    failGit(' ')
+    const realNow = Date.now
+    let minutes = 59
+    const later = t.mock.method(Date, 'now', () => realNow() + minutes * 60_000)
+    const soFar = count()
+    await until(() => count() > soFar + 2)
+    await says(unreadable, /^the Host to read which Account wrote the change/)
+    minutes = 61
+    assert.equal((await finished(unreadable)).status, 'failed')
+    assert.equal(work.counts().running, 0)
+    later.mock.restore()
+  } finally { healGit() }
 
   // The Account cannot: the repair goes to the other Worker at once.
   for (const unavailable of ['quota', 'signed-out'] as const) {
@@ -4055,6 +4133,22 @@ exec ${realGit} "$@"
   wakeLane()
   await publication(rests)
   assert.deepEqual(by(rests), ['writer/1', 'writer/1'], 'it is asked again when it is back')
+  // The hour counts from the writer's own Attempt: the wait for its place, here of 61 minutes, uses none of it.
+  const occupied = await add('HOLD', 'economy')
+  await runs(occupied)
+  const patient = await repair(soon)
+  await says(patient, /wrote the change$/)
+  const queued = table().get(patient) as WorkRecord
+  await table().put(patient, { ...queued, events: [{ ...queued.events[0], at: new Date(Date.parse(queued.events[0].at) - 61 * 60_000).toISOString() }] })
+  ends = (_, ref) => ref === 'writer/1' ? { status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' } : undefined
+  release(occupied)
+  await until(() => by(patient).length > 1 || /^the Worker writer\/1 for step implement, until .*Z, and wrote the change$/.test(work.show(patient)!.waiting ?? ''))
+  assert.deepEqual(by(patient), ['writer/1'])
+  ends = undefined
+  shift += 11 * 60_000
+  wakeLane()
+  await publication(patient)
+  assert.deepEqual(by(patient), ['writer/1', 'writer/1'])
   ends = (_, ref) => ref === 'writer/1' ? { status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' } : undefined
   const spent = await repair(twice)
   await until(() => /^the Worker writer\/1 for step/.test(work.show(spent)!.waiting ?? ''))
