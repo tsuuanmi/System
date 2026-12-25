@@ -195,7 +195,8 @@ repository. Then go on with the purpose the operator named, and nothing else.
 | Purpose | Next |
 | --- | --- |
 | Checks, on Linux | [Set up a machine](../../packages/verification/README.md#set-up-a-machine). Git and Node need no sudo: both can stand in the account's home, git built from source where the distribution's does not fit. A missing `bwrap` is the operator's to install. |
-| Checks, on a Mac | Not possible: the program there refuses macOS. |
+| Attempts of a Claude Code Account, on Linux | [Set up a machine for Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts), which also says how to go back and what to do when the machine never comes back. The Account's token goes there with each Attempt, and is kept in no file. |
+| Checks or Attempts, on a Mac | Not possible: the programs there refuse macOS. |
 | A Host, on Linux | [Install with one command](setup.md#install-with-one-command) for a new one; its `sudo` commands are the operator's, since the account has none. To bring the store along, [move the Host](recovery-and-releases.md#move-the-host-to-another-machine). |
 | A Host, on a Mac | Not supported. See [what has been tried](#what-has-been-tried); the job is described [here](../../packages/host/README.md#under-launchd-on-macos). |
 
@@ -206,7 +207,7 @@ needs the operator's own word, for that one Account.
 
 1. On the Host's machine, take this machine's entry out of System's settings, and only
    this one ([Checks](../../packages/verification/README.md#set-up-a-machine): the end of
-   that section). Stop a Host that runs there.
+   that section; [Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts): first let those that run there end). Stop a Host that runs there.
 2. **Operator:** remove the account, with its home and the key in it. On a Mac first turn
    Remote Login off, unless somebody else uses it. On Linux end what the account still
    runs, or `deluser` can refuse:

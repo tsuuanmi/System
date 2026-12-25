@@ -198,7 +198,7 @@ with the exit status unchanged. A SIGKILL leaves them:
 place their files through `DSH_HOME`, and the launcher always sets that to the Host
 home: a `DSH_HOME` already in the environment, or DSH's default `~/.dsh`, may
 belong to a DSH installation and is never used. A Host writes `state.sqlite`, the
-attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/`; on macOS
+attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/` and, for each Attempt that is on [another machine](../runtime/README.md#where-an-attempt-runs), a file under `elsewhere/`; on macOS
 also a [record of each running job](../runtime/README.md#in-place-of-the-namespace-on-macos) under `namespaces/`. It
 reads `.credentials.yaml`, which the operator writes, and leaves anything else in
 the home alone. `projects/<name>/` is where the people and sessions that work on a

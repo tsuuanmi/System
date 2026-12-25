@@ -10,9 +10,8 @@
 import { git } from '@system/git'
 import type { Checker, CheckRequest, CheckResult } from '@system/work'
 import { exitStatus } from '@system/work/processes'
-import { absolute, bundle, BYTES_PER_MS, callMachine, Refused, Silence, sshMachineSchema } from '@system/work/ssh'
+import { absolute, bundle, BYTES_PER_MS, callMachine, pauses, Refused, repositoryName, Silence, sshMachineSchema } from '@system/work/ssh'
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import type { ChecksConfig } from './checks.ts'
@@ -67,9 +66,7 @@ const call = <Name extends Request['request']>(machine: Machine, request: Extrac
 export function withMachines(local: Checker, { machines = [], env = {}, sandbox: contained, network = true }: ChecksConfig, given: Partial<typeof CLOCKS> = {}): Checker {
   const clocks = { ...CLOCKS, ...given }
   const used = new Map(machines.map((machine) => [machine, 0]))
-  const pauses = function* () {
-    for (let pause = clocks.askMs; ; pause = Math.min(pause * 2, clocks.askMostMs)) yield pause
-  }
+  const waits = () => pauses(clocks.askMs, clocks.askMostMs)
 
   /** The machines and Attempts whose files left there were told: a stop is asked again, and refused again. */
   const told = new Set<string>()
@@ -89,7 +86,7 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
 
   /** Ask the machine to stop and remove the Attempt until it has, or until the Check has ended there by its own limit. */
   async function clear(machine: Machine, attempt: string, endsAt: number): Promise<void> {
-    for (const pause of pauses()) {
+    for (const pause of waits()) {
       try {
         await stop(machine, attempt)
         return
@@ -111,7 +108,7 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
     used.set(machine, used.get(machine)! + 1)
     const free = () => used.set(machine, used.get(machine)! - 1)
     try {
-      const repository = createHash('sha256').update(subject.repository).digest('hex').slice(0, 32)
+      const repository = repositoryName(subject.repository)
       const hello = await call(machine, { request: 'hello', protocol: PROTOCOL, repository, ...sandbox }, { ...options, timeoutMs: clocks.callMs }).catch((error: unknown) => {
         // Nothing was started, so there is nothing to wait for.
         throw error instanceof Silence ? new Returned('it could not be reached') : error
@@ -132,7 +129,7 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
       let heard = performance.now()
       /** Asks until there is an answer, or none has come for too long. Every request may be sent twice. A call has `sendMs` on top of its limit. */
       const ask = async <Name extends Request['request']>(question: Extract<Request, { request: Name }>, sendMs = 0): Promise<z.infer<(typeof answers)[Name]>> => {
-        for (const pause of pauses()) {
+        for (const pause of waits()) {
           const left = heard + clocks.silenceMs - performance.now()
           if (left <= 0) break
           try {
@@ -151,7 +148,7 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
       sent()
       await ask({ request: 'start', attempt, repository, commit: subject.commit, check: { name: check.name, run: check.run, timeoutSeconds: check.timeoutSeconds }, env, ...sandbox, ...(sending === undefined ? {} : { bundle: sending.toString('base64') }) }, (sending?.length ?? 0) / BYTES_PER_MS)
       const endsAt = performance.now() + check.timeoutSeconds * 1000 + clocks.overheadMs
-      for (const pause of pauses()) {
+      for (const pause of waits()) {
         const { state } = await ask({ request: 'status', attempt })
         if (state === 'done') break
         if (state !== 'running') throw new Returned('it lost the Check')

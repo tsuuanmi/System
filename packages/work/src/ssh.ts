@@ -8,6 +8,7 @@
  */
 import { git } from '@system/git'
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
@@ -55,6 +56,12 @@ export class Refused extends Error {
     this.refused = refused
   }
 }
+/** The Host's name for a repository on another machine: a digest, so no path of the Host travels. */
+export const repositoryName = (repository: string) => createHash('sha256').update(repository).digest('hex').slice(0, 32)
+/** The waits before asking again, without an end: each is twice the one before, up to `mostMs`. */
+export function* pauses(firstMs: number, mostMs: number): Generator<number, never> {
+  for (let pause = firstMs; ; pause = Math.min(pause * 2, mostMs)) yield pause
+}
 const refusal = z.object({ refused: z.string() })
 
 /** The slowest link a bundle is given time for. */
@@ -84,8 +91,9 @@ const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
 /**
  * Sends one request and gives the answer, checked for its shape. It fails with `Silence` when nothing is known of what the
  * program did, with `Refused` when it refused, and with a plain error for every other answer, one of another protocol among them.
+ * A call that failed is told on stderr, unless it is `quiet`.
  */
-export function callMachine<Answers extends Record<string, z.ZodType>, Name extends keyof Answers & string>(machine: SshMachine, protocol: Protocol<Answers>, request: { request: Name }, options: { timeoutMs: number; signal?: AbortSignal | undefined; attempt?: string }): Promise<z.infer<Answers[Name]>> {
+export function callMachine<Answers extends Record<string, z.ZodType>, Name extends keyof Answers & string>(machine: SshMachine, protocol: Protocol<Answers>, request: { request: Name }, options: { timeoutMs: number; signal?: AbortSignal | undefined; attempt?: string; quiet?: boolean }): Promise<z.infer<Answers[Name]>> {
   const command = `exec ${quoted(machine.node)} ${quoted(`${machine.checkout}/${protocol.program}`)}`
   const args = ['-T', ...Object.entries(OPTIONS).flatMap(([key, value]) => ['-o', `${key}=${value}`]), '--', machine.ssh, command]
   // ssh sends variables that its configuration names (`SendEnv LANG LC_*` is common), so it is given only what it needs.
@@ -98,7 +106,7 @@ export function callMachine<Answers extends Record<string, z.ZodType>, Name exte
       if (signal?.aborted) return fail(signal.reason)
       if (error) {
         const { code } = error as { code?: number | string | null }
-        process.stderr.write(`${protocol.label}: ${machine.name}: ${request.request}: ${stderr.trim().slice(-500) || `no answer (${code ?? error.signal})`}\n`)
+        if (!options.quiet) process.stderr.write(`${protocol.label}: ${machine.name}: ${request.request}: ${stderr.trim().slice(-500) || `no answer (${code ?? error.signal})`}\n`)
         if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return fail(new Error(`its answer to ${request.request} was too long`))
         // 255 is ssh's own status; every other one is the program's.
         if (code === 255 || error.killed || error.signal) return fail(new Silence(`it did not answer ${request.request}`))

@@ -24,7 +24,7 @@ const bin = mkdtempSync('/var/tmp/system-ssh-')
 const path = process.env.PATH
 let tree: Tree
 before(async () => {
-  symlinkSync(resolve(import.meta.dirname, 'fixtures', 'ssh.mjs'), join(bin, 'ssh'))
+  symlinkSync(resolve(import.meta.dirname, '..', '..', 'work', 'tests', 'fixtures', 'ssh.mjs'), join(bin, 'ssh'))
   process.env.PATH = `${bin}:${path}`
   tree = await bootTree()
 })

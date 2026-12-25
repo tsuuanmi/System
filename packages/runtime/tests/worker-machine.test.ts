@@ -8,11 +8,10 @@ import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
 import type { WorkerRequest } from '@system/work'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { answers, CHANGE_BYTES, PROTOCOL, TEXT_BYTES } from '../src/machine-protocol.ts'
-import { bootTree, fakeClaude, git, makeRepo, makeRequest, scratch, shortRoot } from './support/index.ts'
+import { bootTree, fakeClaude, git, holding, makeRepo, makeRequest, marked, scratch, shortRoot, told, until } from './support/index.ts'
 
 const program = resolve(import.meta.dirname, '..', 'bin', 'worker-machine.ts')
 const LINUX = { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }
@@ -20,19 +19,6 @@ const LINUX = { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempt
 const RUN = randomInt(1e6, 1e7)
 let attempts = 0
 const nextAttempt = () => `w-${RUN}.implement.${++attempts}`
-
-async function until(done: () => boolean, what: string): Promise<void> {
-  for (const end = Date.now() + 120_000; !done(); await delay(50)) if (Date.now() > end) assert.fail(`${what} did not happen`)
-}
-/** The processes of this user whose file `name` in /proc holds `text`. */
-const holding = (name: 'environ' | 'cmdline', text: string) => readdirSync('/proc').filter((pid) => {
-  try {
-    return /^\d+$/.test(pid) && readFileSync(`/proc/${pid}/${name}`, 'utf8').split('\0').some((entry) => (name === 'environ' ? entry === text : entry.includes(text)))
-  } catch {
-    return false
-  }
-}).map(Number)
-const marked = (attempt: string) => holding('environ', `SYSTEM_ATTEMPT=${attempt}`)
 
 /** Another machine with a home and a temporary directory of its own, and an Account on it. */
 function elsewhere(t: TestContext, over: Record<string, unknown> = {}) {
@@ -81,8 +67,6 @@ function elsewhere(t: TestContext, over: Record<string, unknown> = {}) {
     leaks: () => spawnSync('grep', ['-rlaF', '-e', token, dir], { encoding: 'utf8' }).stdout,
   }
 }
-/** Instructions that make the stand-in do `plan`. */
-const told = (plan: object) => ({ instructions: `Change the README.\nFAKE ${JSON.stringify(plan)}` })
 /** Fetches the change of an answer into the repository it came from, and gives its files. */
 function take(repo: string, out: string, { result, bundle }: { result: any; bundle?: string }): Record<string, string> {
   assert.ok(bundle, `no bundle: ${result.reason}`)

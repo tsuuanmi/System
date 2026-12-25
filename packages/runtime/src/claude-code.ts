@@ -15,6 +15,7 @@ import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { absolute, accountDirectory, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { withMachine, workerMachineSchema, type CLOCKS } from './remote.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -47,6 +48,8 @@ const accountSchema = z
     maxConcurrentAttempts,
     /** The CLI removes files of sessions in `configDir` that are older than this many days. Absent: it is not told to. */
     sessionDays: z.number().int().min(1).optional(),
+    /** The name of the entry in `machines` where its Attempts run. Absent: on the Host's machine. */
+    machine: z.string().optional(),
     ...otherAccountFields,
   })
   .strict()
@@ -73,6 +76,8 @@ const configSchema = z
     ...otherFields,
     /** The logins to run on, one Worker each. None: one Worker, `claude-code/1`, on the operator's own login. */
     accounts: z.array(accountSchema).default([]),
+    /** Other machines that run Attempts, each for the Accounts that name it. Refused on macOS. */
+    machines: z.array(workerMachineSchema).refine((all) => new Set(all.map(({ name }) => name)).size === all.length, 'must have distinct names').default([]),
   })
   .strict()
 export type ClaudeCodeConfig = z.input<typeof configSchema>
@@ -88,7 +93,9 @@ const configOn = (machine: Machine) => configSchema.superRefine((config, ctx) =>
   const onMac = seatbelt(config, machine)
   if (onMac && config.allowLocalSockets) refuse(['allowLocalSockets'], NO_LOCAL_SOCKETS)
   if (onMac && config.allowNestedNamespaces) refuse(['allowNestedNamespaces'], 'macOS has no user namespaces: leave it false')
-  for (const [index, { ref, tokenRef, configDir }] of config.accounts.entries()) {
+  if ((machine.platform ?? process.platform) === 'darwin' && config.machines.length > 0) refuse(['machines'], 'other machines run Attempts for a Host on Linux only: leave it out on macOS')
+  for (const [index, { ref, tokenRef, configDir, machine: named }] of config.accounts.entries()) {
+    if (named !== undefined && !config.machines.some(({ name }) => name === named)) refuse(['accounts', index, 'machine'], `the Account ${ref} names the machine ${named}, which machines does not list`)
     const at = ['accounts', index, 'tokenRef']
     if (onMac && tokenRef !== undefined) refuse(at, `on macOS any command can read the environment of the CLI, a token in it too: leave tokenRef out of the Account ${ref}, and sign it in with ${signInWith(accountDirectory(configDir ?? ref))}`)
     if (!onMac && tokenRef === undefined) refuse(at, `the Account ${ref} needs the name of the credential that holds its token`)
@@ -105,6 +112,8 @@ export interface Credentials {
 export interface Deps extends Machine {
   subprocess: SubprocessRuntime
   credentials?: Credentials
+  /** Other clocks for Attempts on another machine, for tests. */
+  clocks?: Partial<typeof CLOCKS>
 }
 
 /** A path as a permission rule: `//` is the start of the absolute path in the CLI's rule syntax. */
@@ -454,7 +463,7 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
   const parsed = configOn(deps).safeParse(input ?? {})
   if (!parsed.success) throw new Error(`the config of the claude-code row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
-  const worker = (ref: string, capabilities: string[], account?: Signed): Worker => ({
+  const worker = (ref: string, capabilities: string[], account?: Signed): Worker => withMachine({
     ref,
     runtime: 'claude-code',
     concurrency: account ? account.maxConcurrentAttempts ?? config.maxConcurrentAttempts : 1,
@@ -477,7 +486,7 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
       return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => goOnOrStart(config, deps, turn, account) })
     },
     ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
-  })
+  }, config, account, deps.clocks)
   if (config.accounts.length === 0) return [worker(REF, ['develop.implement'])]
   if (!deps.credentials && config.accounts.some(({ tokenRef }) => tokenRef !== undefined)) throw new Error('the claude-code row lists Accounts, and no credentials service holds their tokens')
   checkAccounts('claude-code', config.accounts)

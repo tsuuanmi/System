@@ -2,7 +2,7 @@
 id: ADR-0004
 type: decision
 status: accepted
-date: 2026-12-24
+date: 2026-12-25
 summary: "Keep protected operations separate from untrusted Work and candidate code."
 related: [operations/execution-and-portability, ADR-0009]
 ---
@@ -27,7 +27,7 @@ Remote machines are execution boundaries, not schedulers or ledgers. Verify peer
 
 The exception is a Check. One on another machine that stays silent past its deadline, gives no clean result or does not pass is run again on the Host's own machine before the first run has settled. A Check writes nothing outside its own checkout and the Host takes one result for an Attempt, so a second run is harmless and a late result is never read. Only a pass is taken from another machine, because a difference between the machines can make a Check fail. A pass that only a difference allows stays possible, so a machine whose git or Node is of another version gets no Check. The peer is verified by a pinned SSH host key. How it works is in the [verification package](../../packages/verification/README.md#checks-on-other-machines).
 
-Workers run only on the Host's machine. One on another machine would need its own `settle`, which answers `true` only on that machine's proof, and lost contact must not end its Attempt as `failed`. The Host would record the target machine before the send, and send again only under the same identity, so that a lost answer cannot start an Attempt twice.
+A Worker's Attempt has no such exception, because it may write what its Worker decides. An Account of Claude Code can name a machine, and its Attempts for the repositories listed there run on it. The Host writes down the target machine before the first send, and sends again only under the same Attempt ID, so a lost answer cannot start an Attempt twice. From then on only that machine's answer ends the Attempt: lost contact is waited out, and a later Host asks the same machine. Before the first send, a machine that is away or unable means a run on the Host's own machine. The change is taken as one commit on the pinned base or refused, and the Host keeps the only record. The Account's token goes to that machine for each Attempt and is written to no file, so naming a machine is the operator's grant of that login to it. How it works is in the [Runtime package](../../packages/runtime/README.md#an-attempt-on-another-machine).
 
 Qualify each platform and mode separately. A macOS Worker pass is not Linux verification or native Host support. Test the exact transport, isolation, denial, credential containment, safe interruption and cleanup.
 
@@ -35,7 +35,7 @@ Qualify each platform and mode separately. A macOS Worker pass is not Linux veri
 
 - A boundary that keeps a Worker or a Coordinator from the operator's own access while the sandbox is off: until then the limits on their authority are rules, and what is kept from a Worker is no boundary ([ADR-0009](ADR-0009-development-phase.md)).
 - An executor for Effects other than publishing a Work's candidate or its comment, with an Approval for each.
-- Workers on another machine, and what they would need as said above.
+- Attempts of Codex on another machine, and a choice of machine by load.
 
 ## Consequences
 
@@ -48,3 +48,4 @@ Explicitly qualified post-install checks are a separate release stage, not permi
 - 2026-12-23: by the operator's decision, no sandbox in the Development phase, and isolation proven before sensitive Work ([ADR-0009](ADR-0009-development-phase.md)).
 - 2026-12-23: a silent Check on another machine may run again before it has settled, and only a pass is taken from there, so that no Work depends on a machine that is only there to help.
 - 2026-12-24: the operator accepted this record.
+- 2026-12-25: Attempts of Claude Code may run on another machine that the operator names, under the rules this record had set for it, so that the Host's machine does not bound how many Works run.

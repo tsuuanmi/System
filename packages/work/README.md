@@ -1021,16 +1021,16 @@ how many there were. When all reports left are by one provider the Work's reason
 `@system/work/ssh` (`src/ssh.ts`) calls a program of System on a machine that the operator names on a row. Each request is
 one `ssh` call with one JSON object on stdin and one on stdout. The caller gives the program, its protocol number, the
 schema of each answer, the longest answer and the time of each call, so each caller has a protocol of its own;
-[Checks on other machines](../verification/README.md#checks-on-other-machines) are one.
+[Checks on other machines](../verification/README.md#checks-on-other-machines) are one, and [Attempts](../runtime/README.md#an-attempt-on-another-machine) another.
 
 - **The entry of a machine.** `sshMachineSchema` has `name`, `ssh`, `checkout` and `node`, and a row extends it with its own fields.
 - **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with
   `ServerAliveCountMax=3`, one attempt to connect, no change to the known host keys, no forwarding of agent, Kerberos ticket (`GSSAPIDelegateCredentials=no`), X11 or ports, no shared connection, no local
   command. The operator's `~/.ssh/config` gives the rest, such as the port and the key.
-- **What `ssh` is given.** Only `PATH`, `HOME`, `SSH_AUTH_SOCK` and the Attempt's mark, so a `SendEnv` finds nothing to send.
+- **What `ssh` is given.** Only `PATH`, `HOME`, `SSH_AUTH_SOCK` and, for a Check, the Attempt's mark, so a `SendEnv` finds nothing to send.
 - **How a call fails.** `Silence`: nothing is known of what the program did, because the connection failed, was lost or gave no
   answer in time. `Refused`: the program answered that it will not or cannot, with its words in `refused`. Any other error: an answer
-  that cannot be used, such as one of another protocol, or an `ssh` that did not start. No message holds output of `ssh`, which names addresses; that goes to stderr.
+  that cannot be used, such as one of another protocol, or an `ssh` that did not start. No message holds output of `ssh`, which names addresses; that goes to stderr, unless the caller asks for a `quiet` call.
 - **The commit.** `bundle` makes a git bundle without what the other side says it has, and writes nothing to the repository.
   One over 256 MiB is an error.
 

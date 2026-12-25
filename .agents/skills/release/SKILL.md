@@ -91,7 +91,7 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
 5. `system update --to <commit>`, directly after it.
 6. Wait until `system host status` says `ready: true`, after an update that went back too.
    When no Host answers within some minutes, see [Go back](#6-go-back).
-7. Move the checkout on each machine under `machines` of the `checks` row to the release
+7. Move the checkout on each machine under `machines` of the `checks` and the `claude-code` row to the release
    that serves now ([command](../../../docs/operations/setup.md#update-and-go-back)).
 8. Connect the `system` MCP server again in each open session (`/mcp` in Claude
    Code): until then the session keeps the process of the release before.

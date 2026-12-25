@@ -524,7 +524,7 @@ limit there can be more Checks there than `checks`. It writes only in its own ch
   - The path of the checkout, `~/.system-checks/tmp/<10 characters>/system-check-<the same 10>/work`: 59 characters after the home,
     against 49 in all in the `/tmp` of the Host. A Unix socket's path has at most 107.
   - `LANG`, which is that of a command over SSH there, and the git settings of the user and the machine there.
-- **Workers.** Only Checks run on another machine.
+- **Workers.** Which Attempts run on another machine is for [their own row](../runtime/README.md#an-attempt-on-another-machine).
 
 The tests use a stand-in for `ssh` that runs the real program in another home of the same machine. Over a real
 SSH connection between two Linux machines, 28 of 29 whole Checks of this repository, run with the sandbox off, passed there, and the other

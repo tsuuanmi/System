@@ -211,7 +211,7 @@ const commitMessage = ({ work, step }: EndedAttempt, attempt: string) => `system
 const attemptRef = (attempt: string) => `refs/system/attempts/${pathSafe(attempt)}`
 
 /** Keep the change of an Attempt under its ref, before the removal of its files starts: from then on they cannot give it again. */
-const keepChange = (attempt: string, { repository, commit }: GitTree, env: Record<string, string>, signal?: AbortSignal) =>
+export const keepChange = (attempt: string, { repository, commit }: GitTree, env: Record<string, string>, signal?: AbortSignal) =>
   git(repository, ['update-ref', attemptRef(attempt), commit], env, { signal })
 
 /** The reason of a capture that left something out, for a result. The paths come last: the cut of a long reason takes its end. */
@@ -230,7 +230,7 @@ async function keptChange(attempt: string, { repository, commit: base }: GitTree
  * Move what is kept under the ID of an Attempt that starts now to `refs/system/earlier/<attempt>`. An earlier Attempt left
  * it: a restored store, or one that no longer holds the Work, gives an ID again.
  */
-async function setEarlierAside(attempt: string, repository: string, env: Record<string, string>): Promise<void> {
+export async function setEarlierAside(attempt: string, repository: string, env: Record<string, string>): Promise<void> {
   const ref = attemptRef(attempt)
   const commit = await resolve(repository, ref)
   if (commit) await git(repository, ['update-ref', '--stdin'], env, { input: `update refs/system/earlier/${pathSafe(attempt)} ${commit}\ndelete ${ref}\n` })
@@ -538,7 +538,7 @@ export function* jsonLines(stdout: string, may: (line: string) => boolean): Gene
 export const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
 
 /** The Host home, which the launcher sets for every row. */
-const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
+export const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 
 /** Where an Account keeps its login: `given`, a relative path taken from `accounts` in the Host home. */
 export const accountDirectory = (given: string) => (isAbsolute(given) ? given : join(hostHome(), 'accounts', given))
