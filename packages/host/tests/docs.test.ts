@@ -1,4 +1,4 @@
-/** The documentation check, `scripts/docs.py`, on a small repository of its own: what it refuses, with which exit status. */
+/** The documentation check, `scripts/docs.py`, on a small repository of its own: some of what it refuses, with which exit status. */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -39,13 +39,14 @@ function site(t: TestContext) {
   return { root, write, run }
 }
 
-test('`check` succeeds on a sound tree, and fails on one with a fault of each kind, naming every rule and file', { timeout: 300_000 }, t => {
+test('`check` succeeds on a sound tree, and on a faulty one fails naming, for one condition of each of its rule IDs, the rule and the path', { timeout: 300_000 }, t => {
   const { write, run } = site(t)
   const sound = run('check')
   assert.equal(sound.status, 0, sound.stderr)
 
   write('README.md', '# Site\n\n[gone](gone.md)\n')
   write('src/inner/b.ts', 'export {}\n')
+  write('docs/guide/deep/note.md', '# Note\n')
   write('docs/guide/misc.md', '---\nrelated: [guide/use]\n---\n# Misc\n\n[[nothing]]\n')
   write('docs/guide/lone.md', '---\ncolour: red\nstatus: finished\nimplements: [nothing]\n---\n# Lone\n')
   write('docs/guide/bare.md', '# Bare\n')
@@ -59,6 +60,7 @@ test('`check` succeeds on a sound tree, and fails on one with a fault of each ki
     'DOC-LNK-001 README.md: broken link gone.md',
     'DOC-LNK-002 docs/guide/misc.md: unresolved [[nothing]]',
     'DOC-LNK-005 docs/guide/lone.md: unresolved implements: nothing',
+    'DOC-STR-001 missing docs/guide/deep/README.md',
     'DOC-STR-002 missing src/inner/README.md',
     'DOC-STR-003 docs/src mirror is forbidden',
     'DOC-STR-004 forbidden name docs/guide/misc.md',

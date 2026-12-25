@@ -46,7 +46,8 @@ async function row(t: TestContext, runs: string[], on = true) {
   let dispose!: () => unknown
   await apply({
     fiber: { uid: 1 },
-    storageDomain: { open: async () => ({ table: () => ({ entries: () => store.entries(), get: (id: string) => store.get(id), // The first write of a run ends a turn of the event loop later, as that of a real store ends after its call.
+    storageDomain: { open: async () => ({ table: () => ({ entries: () => store.entries(), get: (id: string) => store.get(id),
+        // The first write of a run ends a turn of the event loop later, as that of a real store ends after its call.
         put: async (id: string, run: Run) => { if (!store.has(id)) await new Promise((done) => setImmediate(done)); store.set(id, run) } }), close: async () => {} }) },
     artifacts: { async readText(id: string) {
       seen.reads++
