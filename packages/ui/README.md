@@ -420,7 +420,16 @@ Before anything is written, the brief is checked with the schema of the Workflow
 admission; a new Schedule with the Host's check of its entry, its `at` as "Change" does, and its Project against the
 workspaces that the row `work` of the settings file lists: without one it lists none, and no Project takes a new
 Schedule. A new Schedule cannot take the name of an entry that is paused or deleted, nor of one in the settings,
-unless that is this very entry and its directory holds this brief.
+unless that is this very entry and its directory holds this brief. Nor can it take, unless the settings hold this
+very entry, a name that has a state file in `<Host home>/schedules/`: an entry taken out of the settings by hand leaves
+one, and the Host would take it up, so that a stored time that has passed fires at once. The refusal names the name and
+says to take another.
+
+A title that an active Question of the Schedule has is refused, unless the brief is the whole text of one:
+[reports](../reports/README.md) matches a result to a Question by its title alone, so the titles are compared as it
+compares them, character for character. The refusal names the title and says to rest the other one or to choose another
+title, and the form keeps what was typed. A title of a resting Question, or of another Schedule, is taken. The page
+does not compare with a file it does not read: one over 1 MiB, or a link out of `schedules/`.
 
 A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
 What was typed for a Project stays in the page, also after "Close" or Escape, until its Question is added or the page
@@ -449,7 +458,8 @@ already holds Questions asks those too, and the answer says how many are there. 
 with why, and the resting ones folded away; at most 200 of each, with the number of the rest. "Rest" moves a file into
 `retired/` and "Wake" moves it back. Neither overwrites a file. A Question rests only beside another that the page
 reads and whose Task the Workflow of the entry takes, its `round` included; a link to the file that is to rest does
-not count. Otherwise pause the Schedule. A file that is a link is moved by hand. One rest or wake is sent at a time,
+not count. Otherwise pause the Schedule. A Question does not wake beside an active one of its title, and is refused in
+the same words as a new one. A file that is a link is moved by hand. One rest or wake is sent at a time,
 the resting ones stay folded or unfolded, and the focus stays in the dialog.
 
 The page reads no file over 1 MiB. For a Question it writes nothing outside
@@ -762,9 +772,11 @@ shows that part, and the address bar is not part of the page.
 - A failed Work is settled when a later success of the same work is known, when a later repair of
   the same Work succeeded, or when an item of the work list that names it is done. Where that list says on which day
   the item was done, this holds for a Work that ended before that day, or on it unless the Host says it is the item's
-  last Work and failed or was not published: else which came first is not known. The day a Work ended is taken in the
-  time zone of the Host, and a Work whose end time `status` does not give is not settled by a day. A row is settled
-  when all its Works are, and says which: "succeeded later", "repaired later" or "its task is done".
+  last Work and failed: else which came first is not known. Such a day settles no unpublished Work, since the Host does
+  not tell when a publication failed; its item settles it where its merged pull requests alone make it done. The day a
+  Work ended is taken in the time zone of the Host, and a Work whose end time `status` does not give is not settled by
+  a day. A row is settled when all its Works are, and says which: "succeeded later", "repaired later" or "its task is
+  done".
   The page takes what a Work repairs from the lists of `todo.list`, and a repair counts under the same rule of
   unpublished Works as a success. A Work whose publication is still open counts as running. It cannot
   see: a task that went on in a Work that neither repairs the failed one nor has its title (a second

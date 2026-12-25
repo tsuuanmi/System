@@ -142,8 +142,8 @@ test('a read or a merge is started only with the allowed login, the Origin of th
     assert.ok(status >= 400 && status < 500, `${what}: ${status}`)
   }
   assert.equal((await over(page.path, '/approve?number=41', { ...READER, 'Tailscale-User-Login': 'b@example.com' })).status, 403)
-  await sleep(300)
-  assert.deepEqual(page.asked(), [])
+  // A read or merge that a refused press started is held at once, however late the command logs it.
+  assert.deepEqual(await page.state(), { number: 41 })
   assert.equal((await page.press(body)).status, 200)
   await page.ended('read')
   assert.deepEqual(page.asked(), [{ do: 'read', number: 41 }])
@@ -356,6 +356,9 @@ test('the end of a merge is kept with its time, and said to be old after 30 minu
   assert.equal((await page.state()).merge!.old, undefined)
   now += 1
   assert.equal((await page.state()).merge!.old, true)
+  // A new read takes the end of the earlier merge away.
+  await page.read()
+  assert.equal((await page.state()).merge, undefined)
 })
 
 test('a command that cannot be started for want of file descriptors is told as one that did not start', { timeout: 60_000 }, async (t) => {
@@ -422,15 +425,19 @@ test('a read that is under way is not started twice', { timeout: 60_000 }, async
 })
 
 test('each answer of the command, and each way to have none, is kept as what is known', { timeout: 60_000 }, async (t) => {
-  const stand = standIn(t)
-  const approve = approvals(stand.setup)
-  const read = async (part: object) => {
-    stand.says({ read: part })
-    approve.read(41)
-    return until(() => approve.state(41).read)
+  // Each case has a stand-in of its own, so that they run side by side.
+  const given = (parts: object) => {
+    const own = standIn(t)
+    own.says(parts)
+    return approvals(own.setup)
   }
-  const merge = async (part: object, one = approve) => {
-    stand.says({ read: readAnswer('merge'), merge: part })
+  const read = async (part: object) => {
+    const one = given({ read: part })
+    one.read(41)
+    return until(() => one.state(41).read)
+  }
+  const merge = async (part: object) => {
+    const one = given({ read: readAnswer('merge'), merge: part })
     one.read(41)
     await until(() => one.state(41).read)
     one.merge(41, HEAD, shownAs('merge'))
@@ -438,27 +445,31 @@ test('each answer of the command, and each way to have none, is kept as what is 
     return end
   }
 
-  assert.deepEqual(await read({ out: line({ ok: false, reason: 'gh failed' }), status: 1 }), { failed: 'gh failed' })
-  assert.deepEqual(await read({ out: 'hello' }), { failed: 'the command\'s answer is not the one JSON line that was expected' })
-  assert.deepEqual(await read({ err: 'Permission\ndenied\n', status: 255 }), { failed: 'the command ended without an answer (status 255): Permission denied' })
+  const cases: Promise<void>[] = []
+  const gives = (got: Promise<unknown>, expected: object) => void cases.push(got.then((is) => assert.deepEqual(is, expected)))
+  gives(read({ out: line({ ok: false, reason: 'gh failed' }), status: 1 }), { failed: 'gh failed' })
+  gives(read({ out: 'hello' }), { failed: 'the command\'s answer is not the one JSON line that was expected' })
+  gives(read({ err: 'Permission\ndenied\n', status: 255 }), { failed: 'the command ended without an answer (status 255): Permission denied' })
   // Another number, a head that is no whole commit, and reasons that are no list of texts.
   const good = readAnswer('merge').out
   for (const part of [readAnswer('merge', 7), ...[HEAD.slice(1), `${HEAD}a`, 'g'.repeat(40)].map((head) => ({ out: good.replace(HEAD, head) })), { out: good.replace('"met: all"', '1') }]) {
-    assert.deepEqual(await read(part), { failed: 'the command\'s answer is not one to this read' })
+    gives(read(part), { failed: 'the command\'s answer is not one to this read' })
   }
 
   const told = { ok: false, number: 41, head: HEAD, merged: false, reason: 'the gate answers not-yet', answer: 'not-yet', reasons: ['missing: x'] }
-  assert.deepEqual(await merge({ out: line(told), status: 1 }), { ok: false, merged: false, reason: told.reason, answer: 'not-yet', reasons: told.reasons })
-  assert.deepEqual(await merge({ out: line({ ok: true, merged: true, reason: 'it was merged already' }) }), { ok: true, merged: true, reason: 'it was merged already' })
-  assert.deepEqual(await merge({ out: line({ ok: false, merged: 'unknown', reason: 'stopped' }) }), { ok: false, merged: 'unknown', reason: 'stopped' })
-  assert.deepEqual(await merge({ out: '{"ok":' }), { ok: false, merged: 'unknown', reason: 'the command\'s answer is not the one JSON line that was expected' })
-  assert.deepEqual(await merge({ status: 1 }), { ok: false, merged: 'unknown', reason: 'the command ended without an answer (status 1)' })
-  assert.deepEqual(await merge({ out: line({ ok: true }) }), { ok: false, merged: 'unknown', reason: 'the command\'s answer does not say what happened' })
-  assert.deepEqual(await merge({ out: line({ ok: true, merged: true, head: OTHER }) }), { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' })
-  assert.deepEqual(await merge({ out: line({ ok: true, merged: true, number: 42 }) }), { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' })
-  assert.deepEqual(await merge({ out: 'x'.repeat(2 * 1024 * 1024) }), { ok: false, merged: 'unknown', reason: 'the command said more than 1 MiB' })
+  gives(merge({ out: line(told), status: 1 }), { ok: false, merged: false, reason: told.reason, answer: 'not-yet', reasons: told.reasons })
+  gives(merge({ out: line({ ok: true, merged: true, reason: 'it was merged already' }) }), { ok: true, merged: true, reason: 'it was merged already' })
+  gives(merge({ out: line({ ok: false, merged: 'unknown', reason: 'stopped' }) }), { ok: false, merged: 'unknown', reason: 'stopped' })
+  gives(merge({ out: '{"ok":' }), { ok: false, merged: 'unknown', reason: 'the command\'s answer is not the one JSON line that was expected' })
+  gives(merge({ status: 1 }), { ok: false, merged: 'unknown', reason: 'the command ended without an answer (status 1)' })
+  gives(merge({ out: line({ ok: true }) }), { ok: false, merged: 'unknown', reason: 'the command\'s answer does not say what happened' })
+  gives(merge({ out: line({ ok: true, merged: true, head: OTHER }) }), { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' })
+  gives(merge({ out: line({ ok: true, merged: true, number: 42 }) }), { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' })
+  gives(merge({ out: 'x'.repeat(2 * 1024 * 1024) }), { ok: false, merged: 'unknown', reason: 'the command said more than 1 MiB' })
+  await Promise.all(cases)
 
   // A command that cannot start has merged nothing. It is there for the read, and gone for the merge.
+  const stand = standIn(t)
   const program = join(stand.dir, 'program')
   symlinkSync(process.execPath, program)
   const going = approvals({ ...stand.setup, command: [program, ...stand.setup.command.slice(1)] })
@@ -540,7 +551,7 @@ async function ui(t: TestContext, args: string[], home: string, node: string[] =
 }
 
 test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its process group, and then ends by that signal', { timeout: 60_000 }, async (t) => {
-  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
+  await Promise.all((['SIGTERM', 'SIGINT', 'SIGHUP'] as const).map(async (signal) => {
     const stand = standIn(t)
     stand.says({ read: { hang: true } })
     const file = join(stand.dir, 'approve.json')
@@ -553,7 +564,7 @@ test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its proc
     child.kill(signal)
     assert.equal(await exited, signal)
     await gone(stand.pids())
-  }
+  }))
 })
 
 test('a server that ends on an error after it listens first ends the command and its process group', { timeout: 60_000 }, async (t) => {
@@ -589,25 +600,26 @@ test('--approve needs --socket, --allow and a file that is right, and the row\'s
   const path = join(stand.dir, 'ui.sock')
   const start = (args: string[]) => ui(t, args, stand.dir)
   const refused = /ended with 2: ui: --approve needs --socket and --allow/
-  await assert.rejects(start(['--port', '0', '--approve', file]), refused)
-  // Also on Linux: by hand the address does not go with the page.
-  await assert.rejects(start(['--port', '0', '--allow', LOGIN, '--approve', file]), refused)
-
   // The row gives its command in the environment, with a channel to the page.
   const given = { SYSTEM_UI_APPROVE: JSON.stringify(stand.setup) }
   const row = (args: string[], node: string[] = []) => ui(t, args, stand.dir, node, given, true)
   const unfit = /ended with 2: ui: the command of the row needs --allow, and --socket or a port on Linux/
-  await assert.rejects(row(['--port', '0']), unfit)
   const darwin = `data:text/javascript,${encodeURIComponent("Object.defineProperty(process, 'platform', { value: 'darwin' })")}`
-  await assert.rejects(row(['--port', '0', '--allow', LOGIN], ['--import', darwin]), unfit)
+  await Promise.all([
+    assert.rejects(start(['--port', '0', '--approve', file]), refused),
+    // Also on Linux: by hand the address does not go with the page.
+    assert.rejects(start(['--port', '0', '--allow', LOGIN, '--approve', file]), refused),
+    assert.rejects(row(['--port', '0']), unfit),
+    assert.rejects(row(['--port', '0', '--allow', LOGIN], ['--import', darwin]), unfit),
+    assert.rejects(start(['--socket', path, '--approve', file]), /ended with 2: ui: --socket needs --allow/),
+    assert.rejects(start(['--socket', path, '--allow', LOGIN, '--approve', '']), /ended with 2: ui: --approve needs a file/),
+  ])
   if (process.platform === 'linux') {
     const button = async ({ line }: { line: string }) => ((await (await fetch(`${line.slice('ui: '.length)}view.json`, { headers: { 'Tailscale-User-Login': LOGIN } })).json()) as { approve?: object }).approve !== undefined
     assert.equal(await button(await row(['--port', '0', '--allow', LOGIN])), true)
     // Without a channel no row gave it, and the page has no button.
     assert.equal(await button(await ui(t, ['--port', '0', '--allow', LOGIN], stand.dir, [], given)), false)
   }
-  await assert.rejects(start(['--socket', path, '--approve', file]), /ended with 2: ui: --socket needs --allow/)
-  await assert.rejects(start(['--socket', path, '--allow', LOGIN, '--approve', '']), /ended with 2: ui: --approve needs a file/)
   writeFileSync(file, '{}')
   await assert.rejects(start(['--socket', path, '--allow', LOGIN, '--approve', file]), /ended with 2: ui: the file of --approve is refused: repository is not/)
   assert.equal(existsSync(path), false)

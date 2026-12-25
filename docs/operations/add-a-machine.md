@@ -226,19 +226,11 @@ needs the operator's own word, for that one Account.
 
 ## What has been tried
 
-On 2026-12-23, from a Linux Host's machine with Tailscale in userspace mode:
+On 2026-12-23, over Tailscale from a Linux Host's machine, against one Ubuntu workstation and one Mac (macOS 27): reading
+the offered host key, comparing it and the whole of step 5. A Host with a scratch home ran on that Mac as a
+[launchd job](../../packages/host/README.md#under-launchd-on-macos), and started again after a restart with FileVault on once the
+Mac's owner had typed their password over SSH. The app of Tailscale does
+[not run before a login](https://tailscale.com/kb/1065/macos-variants).
 
-| Machine | Seen |
-| --- | --- |
-| An Ubuntu workstation on the same network | Connected; 0.15 s for each login, 1 ms for a ping. Git was built from source in the account's home. |
-| A Mac Mini (Apple M4, macOS 27) | Connected; 1.2 to 1.6 s for each login, 100 ms for a ping, through a relay. |
-
-A Host with a scratch home ran on that Mac as a [launchd job](../../packages/host/README.md#under-launchd-on-macos).
-The tests passed there but for those of `install.sh`, which refuses macOS. After a restart
-with FileVault on, its owner typed their password over SSH from a laptop on the same
-network, though step 2 lets only `system` in: the owner was logged in again with
-nobody at the machine, and the Host and Tailscale started within 3 seconds of that. The app of
-Tailscale does [not run before a login](https://tailscale.com/kb/1065/macos-variants). On a
-macOS 15 machine of GitHub `sysadminctl` made and deleted the account. Of [Undo](#undo) on Linux only `deluser`
-ran, on the workstation, for another account made the same way: it was gone and its home was still there. Its other steps, and Remote Login off,
-were not tried. Reading the offered key, comparing it and the whole of step 5 ran against both machines, over Tailscale.
+Of [Undo](#undo), `deluser` ran on Linux and left the home behind, and `sysadminctl` made and deleted the account on macOS 15. Its other
+steps, and turning Remote Login off, were not tried.
