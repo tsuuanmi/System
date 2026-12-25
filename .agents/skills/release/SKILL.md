@@ -95,7 +95,9 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
 2. Read `system host status`: the release that serves now is the one to go back to.
    Note its commit in `HANDOFF.md`.
 3. Submit nothing from here on, and stop the timer that submits, where there is one:
-   `systemctl --user stop system-reports.timer system-reports.service`. No Schedule
+   `systemctl --user stop system-reports.timer system-reports.service`. An open run of the
+   `evolution` row submits by itself: see that none does, or
+   [turn the row off](../../../docs/operations/setup.md#carry-findings-through-as-runs) until step 9. No Schedule
    may be due before step 8 is done (`nextAt` in `system host status`). When one is, or
    shows no `nextAt`, set the Schedules aside until step 9, as
    [steps 3 and 10 of a move](../../../docs/operations/recovery-and-releases.md#move-the-host-to-another-machine)
@@ -110,11 +112,16 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
 5. `system update --to <commit>`, directly after it.
 6. Wait until `system host status` says `ready: true`, after an update that went back too.
    When no Host answers within some minutes, see [Go back](#6-go-back).
+   No update writes the unit file. After one that stayed, when
+   `grep StartLimitIntervalSec=0 ~/.config/systemd/user/system-host.service` prints nothing,
+   [write the unit again](../../../docs/operations/setup.md#write-the-unit-again), which restarts the
+   Host, and wait for `ready: true` once more.
 7. Move the checkout on each machine under `machines` of the `checks` row to the release
    that serves now ([command](../../../docs/operations/setup.md#update-and-go-back)).
 8. Connect the `system` MCP server again in each open session (`/mcp` in Claude
    Code): until then the session keeps the process of the release before.
-9. Submit again: start the timer you stopped in step 3 and put back the Schedules you set aside.
+9. Submit again: start the timer you stopped in step 3, put back the Schedules you set aside and
+   turn the `evolution` row on where you turned it off.
 10. After an update that stayed, add a setting that only the new release understands now, not before.
 
 ## 5. Look, then record

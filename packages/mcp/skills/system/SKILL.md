@@ -71,7 +71,7 @@ Task" and "The fields of each Workflow". A Task that comes from the operator's o
 
 Before the first submit, read `docs/operations/work-and-clients.md`, "Submit once". Call `work_submit` once, with
 the `key` `<item id>/<n>`: the item in `TODO.yml` and the next number not yet used for it; a Work without a
-`repository` names the `project` too. Keep the Work ID in `HANDOFF.md`. After a lost answer or a restart, find the
+`repository` names the `project` too, where that is an approved workspace. Keep the Work ID in `HANDOFF.md`. After a lost answer or a restart, find the
 Work by its ID or with `work_list`; never send a changed Task or a new `key` to get it back. The error of a
 `work_submit` answered too late says how to get the ID, and exactly the same request with the same `key` returns the
 same Work (same document, "After a late answer"). If a call says `not connected`, tell the operator

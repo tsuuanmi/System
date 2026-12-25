@@ -15,7 +15,7 @@ ID, not a transcript or the previous operator's credentials.
 ## Can System take it?
 
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
-  as a cloud session, cannot call it. If the tools are missing, try `system host status`. If a call says
+  as a cloud session, cannot call it, except one with [a key for another machine](setup.md#submit-from-another-device). If the tools are missing, try `system host status`. If a call says
   `not connected`, tell the operator and stop; a Host that was just started can say so for a minute or longer, so
   ask again first.
 - **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` without a
@@ -148,7 +148,8 @@ Its `case` is the ID of `cases/<id>.yml`, or the path of the file, `<directories
 Call `work_submit` with the `key` `<item id>/<n>`, the item of
 [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) and the next number not yet used for it
 (`status/1`), so that the item moves by itself, and keep the Work ID in `HANDOFF.md`. A repair or a review of a Work
-of the item needs no such key; a Work without a `repository` needs the `project` too. A full Host is no reason to do
+of the item needs no such key, except from [another machine](setup.md#submit-from-another-device), whose every Work needs one. A Work without a
+`repository` names the `project` too, where that is an approved workspace. A full Host is no reason to do
 the work by hand, a web search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
@@ -227,8 +228,9 @@ What must stay on the machine is read on the machine, and the question is asked 
 
 To ask with a `research` or `investigate` Work, in order:
 
-1. Look for an earlier result: the notes, the project's documents, `research_list` with words of the question in
-   `text`, then `research_show`. A Host without them: `work_list`.
+1. Look for an earlier result: the notes, the project's documents, `research_list` with a word of the question in
+   `text`, which finds several words only where they stand together exactly so, then `research_show`. An `investigate`
+   result is only in `work_list`, as is every result on a Host without these two.
 2. Ask one question a Work: with several, the check does not reach the later ones once its limits are used up.
 3. Say in the Task what the answer decides, what counts as evidence, and "at most 15 quotations, those that carry
    the decision", or about that many.
@@ -575,10 +577,10 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 [no writer of the change](../../packages/work/README.md#review) reads a pull request the Host recorded, at its head, against
 the Task, and the Host posts its text as one comment. A Coordinator submits it after
 a pull request is opened, and again after a repair or a human commit; the Host
-starts none.
+starts none, except in the [runs of the `evolution` row](setup.md#carry-findings-through-as-runs).
 
-1. **Let an Account take it.** Give the capability `review.finding` to an Account
-   other than the one that writes ([setup](setup.md#ask-for-a-brainstorm)).
+1. **Let an Account take it.** Give the capability `review.finding` to at least two
+   Accounts, or to one that never writes ([setup](setup.md#ask-for-a-brainstorm)).
 2. **Submit.** Write `review.yml` with `title`, `reviews: <work id>` and optionally
    `context` (what to look at; after a repair, where
    [step 5 of the skill](../../.agents/skills/orchestration/SKILL.md#5-prove-the-result)

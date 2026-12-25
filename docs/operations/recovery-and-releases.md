@@ -59,17 +59,18 @@ To restore one:
 
    ```sh
    (
-     backup=~/.system-backups/'<time>'
+     home=${SYSTEM_HOME:-~/.system}
+     backup=$home-backups/'<time>'
      [ -f "$backup/backup.json" ] && [ -f "$backup/state.sqlite" ] || { echo "no backup in $backup; nothing was moved" >&2; exit 1; }
-     old=~/.system-replaced/$(date -u +%Y-%m-%dT%H-%M-%SZ)
-     cd ~/.system && mkdir -p -m 700 ~/.system-replaced && mkdir -m 700 "$old" &&
+     old=$home-replaced/$(date -u +%Y-%m-%dT%H-%M-%SZ)
+     cd "$home" && mkdir -p -m 700 "$home-replaced" && mkdir -m 700 "$old" &&
      for f in state.sqlite state.sqlite-wal state.sqlite-shm attachments cordis.patch.yml projects reports.yml schedules; do
        if [ -e "$f" ] || [ -L "$f" ]; then
          mv "$f" "$old"/ || exit 1
        fi
      done &&
-     cp -a "$backup"/. ~/.system/ &&
-     rm ~/.system/backup.json
+     cp -a "$backup"/. "$home"/ &&
+     rm "$home/backup.json"
    )
    ```
 
@@ -121,7 +122,9 @@ Schedules.
 3. **Set the Schedules aside:** in `~/.system/cordis.patch.yml`, comment out the
    `schedules` list of the `schedule` row and write `schedules: []`. The comment
    goes into the backup. The Host applies this live: go on once `schedules` in
-   `system host status` is empty and no `settings.reason` refuses the edit.
+   `system host status` is empty and no `settings.reason` refuses the edit. A
+   [run of a finding](setup.md#carry-findings-through-as-runs) submits by itself
+   too: see that none does.
 4. **Let the Works end:** wait for `works.running` 0 there, which counts
    publication tries in flight. `system work list` is not enough.
 5. **Stop the old Host and its backup timer**
@@ -328,6 +331,9 @@ checked by that release's own `recordSchema`, and named here.
 
 - every value of a field: of the reasons a Worker is unavailable only the spent quota is
   stored, and no research round or Check that timed out is;
+- the fields that the installed release does not write, which `newerThanTheStore` in `store.test.ts`
+  lists: `admitted.submittedFrom`, `attempt-lost.reason`, and `machine`, `returned`,
+  `returnedStderr` and `returnedStdout` of `verified`;
 - a Schedule's state;
 - a store of real size, or one that several releases wrote. That is what
   [a copy of the store](#open-a-copy-of-the-store) is opened for before a release;
@@ -357,8 +363,8 @@ Open a copy of the Host's own records, on a home where nothing can run:
    the same Work would run twice. It also publishes as soon as it serves, without any Worker,
    a succeeded Work that has something to publish and no recorded try. So take
    the copy only while `system host status` shows `works.running` 0, which counts
-   publication tries in flight, and let nothing be submitted, by you or a
-   Schedule, until the copy is made: each entry under `schedules` there shows no
+   publication tries in flight, and let nothing be submitted, by you, a
+   [run of a finding](setup.md#carry-findings-through-as-runs) or a Schedule, until the copy is made: each entry under `schedules` there shows no
    `reason` and a `nextAt` that is still ahead when the copy is done.
 3. From a worktree at the commit, `SYSTEM_HOME=<copy-home> pnpm host serve`. Then, from
    the same worktree in another shell (the installed `system` would ask the installed Host):

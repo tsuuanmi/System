@@ -132,6 +132,8 @@ test('one command installs a serving Host; run again it downloads, updates and r
   // Says so if the unit file is there at the moment linger is asked for.
   m.standIn('loginctl', `case "$*" in *show-user*) echo yes ;; *enable-linger*) [ ! -e '${unitFile(m)}' ] || echo 'unit before linger' >&2 ;; esac`)
   // The directory of the units is there and open to the group, and so would be what the script makes.
+  // The machine's Node is too old for the commands of the guide.
+  m.standIn('node', 'echo v18.20.4')
   const units = join(m.user, '.config', 'systemd', 'user')
   mkdirSync(units, { recursive: true })
   chmodSync(units, 0o775)
@@ -150,6 +152,7 @@ test('one command installs a serving Host; run again it downloads, updates and r
   assert.deepEqual(clone.args, ['pnpm', 'install', '--frozen-lockfile', '--prod'])
   assert.equal(release.cwd, join(m.home, 'releases', m.first))
   assert.equal(existsSync(clone.cwd), false, 'the temporary clone is removed')
+  assert.ok(run.stdout.includes(`export PATH=${join(m.home, 'node', `v${NODE_VERSION}`, 'bin')}:"$PATH"\n`), run.stdout)
   assert.doesNotMatch(run.stderr, asked)
   assert.match(run.stderr, /linger is on for .*log out/)
   assert.doesNotMatch(run.stdout, /log out/)
@@ -160,7 +163,9 @@ test('one command installs a serving Host; run again it downloads, updates and r
   // The install is complete and its launcher names its own Node: there is nothing to fetch.
   rmSync(join(m.home, 'node'), { recursive: true })
   writeFileSync(join(m.home, 'bin', 'system'), launcherText(m.home, process.execPath))
+  m.standIn('node', `exec '${process.execPath}' "$@"`)
   const again = await install(m, ['--to', newer])
+  assert.doesNotMatch(again.stdout, /put this Node first/)
   assert.equal(again.status, 0, again.stderr)
   assert.ok(again.stderr.includes(`--to ${newer} is ignored: to move this install, run system update --to ${newer}\n`), again.stderr)
   assert.doesNotMatch(again.stderr, asked)
@@ -214,6 +219,16 @@ test('a run after one that ended between the release and the unit finishes witho
   assert.equal(existsSync(unitFile(m)), false)
 
   rmSync(join(m.home, 'no-unit'))
+  // A release whose `unit` ends well on a full disk leaves part of the text: it is not put in place, and nothing is started.
+  const whole = readFileSync(launcher(m), 'utf8')
+  writeFileSync(launcher(m), whole.replace('\n', "\n[ \"$1\" != unit ] || { printf '[Unit]\\nDescription=System Host\\n'; exit 0; }\n"))
+  const starting = m.called().length
+  const cut = await install(m)
+  assert.equal(cut.status, 1, cut.stderr)
+  assert.ok(cut.stderr.includes(`the unit could not be written whole, so ${unitFile(m)} was not made and nothing was started: free space on the disk`), cut.stderr)
+  assert.deepEqual(readdirSync(join(unitFile(m), '..')), [])
+  assert.doesNotMatch(m.called().slice(starting), /systemctl .*(enable|start|daemon-reload)/)
+
   // With a store the home has served before, as after its unit was removed: nothing is written or started.
   writeFileSync(join(m.home, 'state.sqlite'), 'store')
   const before = m.called().length
@@ -223,6 +238,13 @@ test('a run after one that ended between the release and the unit finishes witho
   for (const command of [/mkdir -p .*\.config\/systemd\/user\n/, /chmod go-w .*\.config\/systemd\/user .*system-host\.service\n/, /systemctl --user daemon-reload\n/, /systemctl --user enable --now system-host\n/, /#install-the-host/, moved]) assert.match(served.stderr, command)
   assert.equal(existsSync(unitFile(m)), false)
   assert.doesNotMatch(m.called().slice(before), starts)
+  // The commands it names put no part of a unit in place either.
+  const named = served.stderr.split('\n').filter((line) => line.startsWith('  ')).join('\n')
+  const pasted = spawnSync('/bin/bash', ['-c', named], { env: m.env, encoding: 'utf8', timeout: 60_000 })
+  assert.match(pasted.stderr, /not written whole/)
+  assert.equal(existsSync(unitFile(m)), false)
+  assert.doesNotMatch(m.called().slice(before), starts)
+  writeFileSync(launcher(m), whole)
 
   // Without one it is an interrupted first run. Something else of the person's is where the link goes.
   rmSync(join(m.home, 'state.sqlite'))
@@ -337,7 +359,7 @@ test('Darwin, root and a store without an install are refused, and HOME stays as
   const cases: [RegExp, (m: Machine) => void][] = [
     [/^(?![^]*virtual)[^]*macOS.*not supported yet/, (m) => m.standIn('uname', '[ "$1" = -s ] && echo Darwin || echo arm64')],
     [/root/, (m) => m.standIn('id', 'echo 0')],
-    [/state\.sqlite.*setup\.md/, (m) => (mkdirSync(m.home, { recursive: true }), writeFileSync(join(m.home, 'state.sqlite'), 'store'))],
+    [/state\.sqlite.*no install[^]*`host check`[^]*setup\.md/, (m) => (mkdirSync(m.home, { recursive: true }), writeFileSync(join(m.home, 'state.sqlite'), 'store'))],
   ]
   for (const [reason, arrange] of cases) {
     const m = machine(t, { node: false })

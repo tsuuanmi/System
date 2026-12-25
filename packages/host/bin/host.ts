@@ -7,7 +7,7 @@
  * home and switches the Host to it, and `backup` copies what the Host knows out of the home. `scratch` serves like
  * `serve`, on a temporary home and repository it removes when it stops.
  */
-import { realpathSync } from 'node:fs'
+import { realpathSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -86,7 +86,13 @@ if (command === 'unit') {
   const launcher = unitLauncher(real, ROOT, import.meta.filename)
   // The default Host home needs no line.
   const input = { node: process.execPath, launcher, path: process.env.PATH ?? '', ...(process.env.SYSTEM_HOME ? { home: canonical } : {}) }
-  process.stdout.write(process.platform === 'darwin' ? plistText({ ...input, user: userInfo().username, logs: join(canonical, 'logs') }) : unitText(input))
+  try {
+    // Unlike `process.stdout`, this writes all of it or throws, as when the output is a file on a full disk.
+    writeFileSync(1, process.platform === 'darwin' ? plistText({ ...input, user: userInfo().username, logs: join(canonical, 'logs') }) : unitText(input))
+  } catch (error) {
+    process.stderr.write(`host unit: the unit was not written whole (${(error as Error).message}); do not put it in the place of one that works\n`)
+    process.exit(1)
+  }
   process.exit(0)
 }
 /** The real path of the Host home, closed to other users, or the end of this process with the reason. */
