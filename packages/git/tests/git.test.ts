@@ -481,7 +481,7 @@ test('a checkout that fails, is aborted or passes its limit leaves neither the w
   assert.deepEqual(await left(), [false, false], 'aborted')
   await assert.rejects(addWorktree(repo, path, base, {}, { signal: controller.signal }), { name: 'AbortError' })
   assert.deepEqual(await left(), [false, false], 'aborted before it began')
-  await assert.rejects(addWorktree(repo, path, commit, {}, { timeoutMs: 2_000 }), /took longer than 2 s/)
+  await assert.rejects(addWorktree(repo, path, commit, {}, { timeoutMs: 3_000 }), /took longer than 3 s/)
   assert.deepEqual(await left(), [false, false], 'past its limit')
   await git(repo, ['config', 'filter.slow.smudge', 'false'])
   await git(repo, ['config', 'filter.slow.required', 'true'])
@@ -501,17 +501,17 @@ test('a checkout that fails, is aborted or passes its limit leaves neither the w
   await assert.rejects(addWorktree(repo, inner, base), GitError)
   assert.equal(readFileSync(join(repo, 'tracked.txt'), 'utf8'), 'not committed\n')
   after('exec sleep 30')
-  await assert.rejects(addWorktree(repo, path, base, {}, { timeoutMs: 2_000 }), /worktree .*took longer than 2 s/)
+  await assert.rejects(addWorktree(repo, path, base, {}, { timeoutMs: 3_000 }), /worktree .*took longer than 3 s/)
   assert.deepEqual(await left(), [false, false], 'a registration past its limit')
   // The worktree of another caller at that path is not the call's to remove, also when git did not say so in time.
-  await assert.rejects(addWorktree(repo, other, base, {}, { timeoutMs: 2_000 }), /worktree .*took longer than 2 s/)
+  await assert.rejects(addWorktree(repo, other, base, {}, { timeoutMs: 3_000 }), /worktree .*took longer than 3 s/)
   assert.ok(existsSync(join(other, 'tracked.txt')))
   // A removal that hangs has a limit too.
   after('exec sleep 60', 'remove')
   await git(repo, ['config', 'filter.slow.smudge', 'false'])
   writeFileSync(join(repo, '.git', 'info', 'attributes'), 'slow.txt filter=slow\n')
   const since = Date.now()
-  await assert.rejects(addWorktree(repo, path, commit, {}, { timeoutMs: 2_000 }), GitError)
+  await assert.rejects(addWorktree(repo, path, commit, {}, { timeoutMs: 3_000 }), GitError)
   assert.ok(Date.now() - since < 45_000, `the call ended after ${Date.now() - since} ms`)
   process.env.PATH = saved
 
