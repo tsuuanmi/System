@@ -69,8 +69,11 @@ const configSchema = z
   .strict()
 export type Config = z.input<typeof configSchema>
 
-/** When a quota probe last gave a reading, and when one first said signed out after the last probe or Attempt that succeeded. */
-export interface Probed { readAt?: string; signedOutAt?: string }
+/**
+ * When a quota probe last gave a reading, and when one first said signed out after the last probe or Attempt that succeeded.
+ * `noReadingSince` is when the first probe was made that brought neither a reading nor a refusal, since the last reading of a probe or an Attempt.
+ */
+export interface Probed { readAt?: string; signedOutAt?: string; noReadingSince?: string }
 
 export interface Facts {
   /** Every Work with its events, in no order; `publishing` while a try to publish it goes on; `title` reads the Task. */
@@ -244,15 +247,22 @@ function boundedParts(parts: readonly Part[]): string {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const now = () => new Date().toISOString()
 
-export async function apply(ctx: Context, raw: Config | undefined): Promise<void> {
+const projectName = (workspace: { path: string; name?: string | undefined }) => workspace.name ?? basename(workspace.path)
+
+/** The config of the row. It throws for one that does not fit, and starts nothing. */
+export function rowConfig(raw: unknown): z.output<typeof configSchema> {
   const parsed = configSchema.safeParse(raw ?? {})
   if (!parsed.success) throw new Error(`the config of the work row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
-  const projectName = (workspace: { path: string; name?: string | undefined }) => workspace.name ?? basename(workspace.path)
   for (const [index, one] of config.workspaces.entries()) {
     const twin = config.workspaces.slice(0, index).find((earlier) => projectName(earlier) === projectName(one))
     if (twin) throw new Error(`the workspaces ${twin.path} and ${one.path} are both the Project ${projectName(one)}; give one of them a name`)
   }
+  return config
+}
+
+export async function apply(ctx: Context, raw: Config | undefined): Promise<void> {
+  const config = rowConfig(raw)
   const artifacts: Artifacts = ctx.artifacts
   const domain = await ctx.storageDomain.open(domainSpec)
   const readings = await openReadings(ctx.storageDomain)
@@ -383,7 +393,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    */
   const known = new Map<string, { reading?: Quota; taken: number; at: number }>()
   /** What the quota probes said of each Worker's sign-in, by its ref: unlike `known` it does not expire, and routing does not read it. In memory. */
-  const probed = new Map<string, Probed>()
+  const probed = new Map<string, Omit<Probed, 'noReadingSince'>>()
+  /** `noReadingSince` of each Worker, by its ref. In memory. */
+  const unanswered = new Map<string, string>()
   /** The last rest of each Worker, also once it has ended: the next failure in the row is counted on it. */
   const rests = new Map<string, Rest>()
   const used = new Map<string, number>()
@@ -577,7 +589,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** Take in what an Attempt or a question found. `read` is when its reading was taken: for a question, at the latest when it was asked. `attempt` is the one whose result gave it; a question has none. */
   const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }, read = begun.at, attempt?: string): void => {
     // Only what the Worker gave, before what is known of the Account decides what of it counts.
-    if (found.quota !== undefined) readings.keep(ref, found.quota, attempt)
+    if (found.quota !== undefined) {
+      readings.keep(ref, found.quota, attempt)
+      unanswered.delete(ref)
+    } else if (attempt === undefined && found.unavailable === undefined && !unanswered.has(ref)) unanswered.set(ref, new Date(begun.at).toISOString())
     const at = Date.now()
     const last = known.get(ref)
     const before = last?.reading
@@ -1651,7 +1666,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           return
         }
         workers = workers.filter((other) => other !== worker)
-        for (const learned of [known, probed, used, rests]) learned.delete(worker.ref)
+        for (const learned of [known, probed, unanswered, used, rests]) learned.delete(worker.ref)
       }
     },
     async replaceWorkers(change) {
@@ -1664,7 +1679,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         workers = staged
         staged = undefined
         const gone = before.filter((worker) => !registered(worker))
-        for (const { ref } of gone) for (const learned of [known, used, rests, probed]) learned.delete(ref)
+        for (const { ref } of gone) for (const learned of [known, probed, unanswered, used, rests]) learned.delete(ref)
         retired = [...retired, ...gone]
         settleRequested = true
         kick()
@@ -1778,7 +1793,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const work = stateOf(record)
           return { view: work.view, events: record.events, publishing: publishing.has(work.view.id), title: () => titleOf(work) }
         }),
-        accounts: workers.flatMap(({ ref, login }) => (login === undefined ? [] : [{ ref, login, ...probed.get(ref) }])),
+        accounts: workers.flatMap(({ ref, login }) => (login === undefined ? [] : [{ ref, login, ...probed.get(ref), ...(unanswered.has(ref) ? { noReadingSince: unanswered.get(ref)! } : {}) }])),
         projects: config.workspaces.map((workspace) => ({ name: projectName(workspace), path: workspace.path, pullRequest: workspace.pullRequest })),
       }
     },

@@ -245,7 +245,8 @@ Each live row is validated by its own rules, then replaced through DSH's
 edit goes on with the config it has, and the other rows of the same file still apply.
 A `schedule`, `machines`, `ui` or Worker row that waits for a restart, such as one the edit
 enables, is held to the same rules at once: the restart would fail on a config that
-does not fit. The config of any other row is first read at the restart. A row that is
+does not fit. So is the `work` row at each edit of its config, which always waits for the
+restart. The config of any other row is first read at the restart. A row that is
 disabled in the file, itself or by a group around it, is neither checked nor applied,
 because a start does not load it. Two things to know of the check:
 

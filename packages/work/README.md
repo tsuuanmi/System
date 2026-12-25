@@ -52,7 +52,8 @@ The operator sets them in `cordis.patch.yml` in the Host home:
 
 A workspace is a **Project**. Its `name` is letters, digits, `.`, `_` and `-`, not
 starting with a dot; without one it is the last segment of `path`. Two workspaces
-with one name are refused when the row starts, with both paths in the message.
+with one name are refused, with both paths in the message. A config that does not fit fails the
+start of the row; the Host [says so when the file is saved](../host/README.md#edits-while-the-host-serves).
 
 A repository that is not listed is refused, and the refusal names this file, the row and the
 restart that an edit waits for. Development Work stays in workspaces
@@ -910,7 +911,8 @@ reading nor a `quota` or `signed-out` failure leaves what is known, and its age,
 A `resting` Worker is not asked before its rest ends. An answer under the
 ceiling makes an `over` Worker `headroom` at once; one still over, out of quota or
 missing keeps it `over` for the next 30 minutes. A signed-out Worker is not asked
-before its rest ends. A Worker that cannot say gives no reading and stays blind.
+before its rest ends. A Worker that cannot say gives no reading and stays blind. A blind Account that was asked
+and gave neither a reading nor a refusal has [`noReadingSince`](../api/README.md#no-reading-since) in `status`.
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`), its login is refused (`signed-out`), the step's text is longer than it can

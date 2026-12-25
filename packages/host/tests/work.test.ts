@@ -1454,7 +1454,7 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
   assert.deepEqual(restarted.settings, { pendingRestart: [] })
 })
 
-test('a Host whose schedule row is disabled serves without Schedules, takes an edit of that row without a reason, names each row that an edit enables with a config that does not fit and none that a start would not load, and stops on SIGTERM', { timeout: 300_000 }, async t => {
+test('a Host whose schedule row is disabled serves without Schedules, takes an edit of that row without a reason, names each row that an edit enables with a config that does not fit, a work row that the restart would refuse and none that a start would not load, and stops on SIGTERM', { timeout: 300_000 }, async t => {
   const { home } = site(t)
   const path = join(home, 'cordis.patch.yml')
   const patches = JSON.parse(readFileSync(path, 'utf8'))
@@ -1501,6 +1501,14 @@ test('a Host whose schedule row is disabled serves without Schedules, takes an e
   assert.deepEqual(refused.pendingRestart.toSorted(), ['added', 'added-off', 'comes-on', 'gemini-website', 'kimi-website', 'machines', 'schedule', 'turned-on', 'ui'])
   for (const fault of [/schedule settings refused: Schedule watch: at is required/, /machines settings refused: [^;]*works/, /ui settings refused: [^;]*notASetting/, /kimi-website settings refused: [^;]*notASetting/, /comes-on settings refused: [^;]*notASetting/]) assert.match(refused.reason ?? 'no reason', fault)
   assert.doesNotMatch(refused.reason!, /gemini-website settings|still-off|added/)
+  // The work row never applies live, and the restart would not come up on either of these.
+  const { check: _, ...unchecked } = work.config.workspaces[0]
+  for (const [workspaces, fault] of [[[unchecked], /work settings refused: [^;]*workspaces\[0\]\.check/], [[work.config.workspaces[0], work.config.workspaces[0]], /work settings refused: [^;]*are both the Project repo/]] as const) {
+    writeFileSync(path, JSON.stringify([{ ...work, config: { ...work.config, workspaces } }, ...others, ...off]))
+    const { settings } = await waitFor(({ reason, pendingRestart }) => pendingRestart.includes('work') && fault.test(reason ?? ''))
+    assert.deepEqual(settings!.pendingRestart, ['work'])
+    assert.match(settings!.reason ?? 'no reason', fault)
+  }
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)
 })

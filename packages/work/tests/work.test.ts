@@ -1366,14 +1366,16 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   let asked = 0
   let hold: Promise<void> | undefined
   let answer: Awaited<ReturnType<NonNullable<Worker['quota']>>> = { quota: reading(5) }
+  /** The reading that an Attempt of it brings. */
+  let carried: Pick<WorkerResult, 'quota'> = {}
   // Under a name of its own: earlier tests recorded Attempts of the others later than this clock.
   const askable = () => work.registerWorker({
     ref: 'probed/1',
     runtime: 'fake',
     login: 'three',
     concurrency: 2,
-    capabilities: ['develop.implement'],
-    run: async (request) => { await hold; return { ...(await succeed(request, 'probed/1')), report } },
+    capabilities: ['develop.implement', 'tier.frontier'],
+    run: async (request) => { await hold; return { ...(await succeed(request, 'probed/1')), report, ...carried } },
     quota: async () => (asked++, answer),
   })
   const third = askable()
@@ -1426,9 +1428,9 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.deepEqual(await routed(), { asked: 1, worker: 'probed/1', state: 'headroom', until: undefined }, 'asked as soon as the window has reset')
 
   // `status` names an Account whose probe said signed out until a later probe or Attempt of it succeeds, also once its rest is over.
+  const hostOf = () => ({ home, root: home, readiness: { ready: true, rows: [] }, sandbox: {}, settings: { pendingRestart: [] }, schedules: [], work })
   const signedOut = async () => {
-    const host = { home, root: home, readiness: { ready: true, rows: [] }, sandbox: {}, settings: { pendingRestart: [] }, schedules: [], work }
-    return [work.workers().find((one) => one.ref === 'probed/1')!.state, (await status(host, 24)).operator.signedOut.items.map(({ account, since }) => [account, since])]
+    return [work.workers().find((one) => one.ref === 'probed/1')!.state, (await status(hostOf(), 24)).operator.signedOut.items.map(({ account, since }) => [account, since])]
   }
   answer = { unavailable: 'signed-out' }
   minutes(11)
@@ -1539,6 +1541,34 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   minutes(11)
   await routed()
   assert.deepEqual((await signedOut())[1], [['probed/1', new Date().toISOString()]])
+
+  // `status` gives the time of the first question since the last reading that brought neither a reading nor a refusal, while the Account is blind.
+  const unread = async () => {
+    const { state, noReadingSince } = (await status(hostOf(), 24)).accounts.items.find(({ account }) => account === 'probed/1')!
+    return [state, noReadingSince]
+  }
+  const inMinutes = (count: number) => ({ quota: reading(5, new Date(Date.now() + count * 60_000).toISOString()) })
+  minutes(11)
+  assert.deepEqual(await unread(), ['blind', undefined], 'a refusal is an answer')
+  answer = inMinutes(15)
+  assert.equal((await routed()).state, 'headroom')
+  answer = {}
+  minutes(11)
+  const unreadSince = new Date().toISOString()
+  assert.equal((await routed()).asked, 1)
+  assert.deepEqual(await unread(), ['headroom', undefined], 'the last reading still counts')
+  minutes(11)
+  assert.equal((await routed()).asked, 1)
+  assert.deepEqual(await unread(), ['blind', unreadSince])
+  // Only this Account offers the tier. An Attempt that ends well without a reading leaves the time; one that brings a reading ends it.
+  await run({ tier: 'frontier' })
+  assert.deepEqual(await unread(), ['blind', unreadSince])
+  carried = inMinutes(5)
+  await run({ tier: 'frontier' })
+  carried = {}
+  minutes(6)
+  await run({ tier: 'frontier' })
+  assert.deepEqual(await unread(), ['blind', undefined], 'an Attempt is no question')
   for (const gone of others) gone()
 
   // Of two Accounts, the step goes to the one running fewer Attempts, then to the one with more headroom; a full one is passed over.

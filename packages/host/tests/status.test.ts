@@ -70,7 +70,7 @@ function todo(home: string, project: string, text: string | Buffer): void {
 const answerOf = async (sources: Sources, hours = 24) => operations.status.result.parse(await status(sources, hours))
 const todoOf = async (sources: Sources, params: object = {}) => operations['todo.list'].result.parse(await todoList(sources, operations['todo.list'].params.parse({ project: 'repo', ...params })))
 
-test('with 300 ended Works, 120 failed for 40 different reasons and the others not published, 14 Accounts signed out, 5 repositories with 100 pull requests, and more of everything than is shown, all in Vietnamese, the answer stays under 68 KB and each list says how many it left out', async (t) => {
+test('with 300 ended Works, 120 failed for 40 different reasons and the others not published, 13 Accounts signed out, 5 repositories with 100 pull requests, and more of everything than is shown, all in Vietnamese, the answer stays under 68 KB and each list says how many it left out', async (t) => {
   const long = 'Những việc cần người vận hành quyết định '.repeat(100)
   // Each names its Project and, as a review does, a pull request.
   const admitted = { project: 'mot-du-an-co-ten-dai', submittedFrom: 'm'.repeat(40), review: { work: 'w-1', number: 1000, url: 'https://github.com/test/project-0/pull/1000', repository: 'test/project-0', head: { repository: '/r', commit, tree: commit }, mergeBase: commit, evidence: 'e', writers: [] } }
@@ -82,11 +82,11 @@ test('with 300 ended Works, 120 failed for 40 different reasons and the others n
   const sources: Sources = {
     ...sourcesOf(t, [...ended, ...running], {
       facts: () => ({
-        works: [...ended, ...running], accounts: refs.map((ref, n) => ({ ref, login: `/login/${ref}`, ...(n < 30 || n === 44 ? {} : { signedOutAt: at(HOUR) }) })),
+        works: [...ended, ...running], accounts: refs.map((ref, n) => ({ ref, login: `/login/${ref}`, ...(n < 30 || n > 42 ? {} : { signedOutAt: at(HOUR) }), ...(n === 43 ? { noReadingSince: at(HOUR) } : {}) })),
         projects: repositories.map((_, n) => ({ name: `p${n}`, path: join(sources.home, 'repositories', `${n}`), pullRequest: { remote: 'origin', base: 'dev' } })),
       }),
-      // The last one is over, with a window that has reset since it was read.
-      workers: () => refs.map((ref, n) => ({ ref, runtime: 'codex', capabilities: [], state: n === 44 ? 'over' as const : 'headroom' as const, ...(n === 44 ? {} : { until: at(-HOUR) }), quota: { observedAt: at(0), windows: { five_hour: { percentUsed: n === 44 ? 90 : 10, resetsAt: at(-HOUR) }, seven_day: { percentUsed: 99, resetsAt: at(HOUR) } } } })),
+      // The last one is over, with a window that has reset since it was read; the one before it was asked and gave no reading.
+      workers: () => refs.map((ref, n) => n === 43 ? { ref, runtime: 'codex', capabilities: [], state: 'blind' as const } : ({ ref, runtime: 'codex', capabilities: [], state: n === 44 ? 'over' as const : 'headroom' as const, ...(n === 44 ? {} : { until: at(-HOUR) }), quota: { observedAt: at(0), windows: { five_hour: { percentUsed: n === 44 ? 90 : 10, resetsAt: at(-HOUR) }, seven_day: { percentUsed: 99, resetsAt: at(HOUR) } } } })),
       capacity: () => ({ slots: 3, unconfirmed: Array.from({ length: 11 }, (_, n) => `attempt-${n}-${'0'.repeat(36)}`) }),
       show: (id) => ({ ...running.find(({ view }) => view.id === id)!.view, waiting: long }),
     }),
@@ -115,11 +115,11 @@ test('with 300 ended Works, 120 failed for 40 different reasons and the others n
       schedules: [answer.schedules.total, ...shown(answer.schedules.troubled)], unconfirmed: shown(answer.host.unconfirmed), notMounted: shown(answer.host.notMounted), pendingRestart: shown(answer.host.settings.pendingRestart), notPublished: shown(answer.ended.failures.items[0]!.works), asked: shown(answer.operator.asked),
       todo: shown(answer.todo), items: answer.todo.items.map(({ list }) => [...shown(list!), list!.omittedNotDone]), unlisted: [shown(answer.todo.unlisted.works), shown(answer.todo.unlisted.pullRequests)],
     },
-    { running: [30, 10], failures: [10, 31], latest: [10, 290], accounts: [15, 30], signedOut: [14, 0], schedules: [12, 10, 1], unconfirmed: [10, 1], notMounted: [10, 1], pendingRestart: [10, 1], notPublished: [3, 177], asked: [8, 2], todo: [8, 2], items: [...Array(3).fill([2, 28, 18]), ...Array(5).fill([1, 29, 19])], unlisted: [[30, 10], [15, 485]] },
+    { running: [30, 10], failures: [10, 31], latest: [10, 290], accounts: [15, 30], signedOut: [13, 0], schedules: [12, 10, 1], unconfirmed: [10, 1], notMounted: [10, 1], pendingRestart: [10, 1], notPublished: [3, 177], asked: [8, 2], todo: [8, 2], items: [...Array(3).fill([2, 28, 18]), ...Array(5).fill([1, 29, 19])], unlisted: [[30, 10], [15, 485]] },
   )
   assert.deepEqual(answer.todo.items[0]!.list!.items.map(({ id, state }) => [id.slice(0, 3), state]), [['20-', 'waiting'], ['21-', 'waiting']], 'what waits is not what the cut leaves out')
   assert.equal(answer.ended.latest.items[0]!.id, ended[0]!.view.id, 'the newest first')
-  assert.deepEqual(answer.accounts.items[14], { account: 'codex/45', state: 'over', used: { five_hour: 90 } }, 'an Account that needs attention is not the one left out')
+  assert.deepEqual(answer.accounts.items.slice(13), [{ account: 'codex/44', state: 'blind', noReadingSince: at(HOUR), used: {} }, { account: 'codex/45', state: 'over', used: { five_hour: 90 } }], 'an Account that needs attention is not the one left out')
   assert.deepEqual([answer.schedules.troubled.items[0]!.name, answer.schedules.troubled.items[0]!.trouble.length], ['watch-1', 3], 'in trouble without a reason')
   assert.equal(answer.host.release, commit)
   assert.equal(answer.host.servingSince, new Date(performance.timeOrigin).toISOString())
