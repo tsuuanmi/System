@@ -120,7 +120,7 @@ async function served(t: TestContext, options: Parameters<typeof approvals>[1] =
   const stand = standIn()
   const path = join(stand.dir, 'ui.sock')
   const approve = approvals(stand.setup, options)
-  const server = createUi({ open, allow: LOGIN, approve })
+  const server = createUi({ open, allow: LOGIN, approve, ...(options.now ? { now: options.now } : {}) })
   await listenOn(server, path)
   t.after(async () => {
     await approve.stop()
@@ -516,6 +516,11 @@ test('a merge that only waits for the check of dev is asked for again after half
   await press(41, 'ask')
   await waits()
   assert.deepEqual(approve.state(41).merge, { head: HEAD, url: URL_41, waits: 'dev', reason: 'the check of dev runs' })
+  // A read asked for meanwhile starts nothing, and the press still waits.
+  const commands = stand.asked().length
+  const waiting = approve.state(41)
+  assert.deepEqual(approve.read(41), waiting)
+  assert.deepEqual([approve.state(41), stand.asked().length], [waiting, commands])
   // Another press meanwhile does not wait for it.
   await press(42, 'merge')
   assert.equal((await end(42)).merged, true)
@@ -589,10 +594,11 @@ test('a merge that only waits for the check of dev is asked for again after half
   assert.deepEqual([(await end())!.merged, (await end())!.recorded], [false, true])
 })
 
-test('when a merge ends, also one that did not succeed, System is read again by itself, however soon after the last read, and after one that began before', { timeout: 300_000 }, async (t) => {
+test('when a merge ends, also one that did not succeed, System is read again by itself, however soon after the last read, and after one that began before, whose view is not fresh', { timeout: 300_000 }, async (t) => {
   let reads = 0
   let hold: Promise<void> | undefined
-  const page = await served(t, {}, () => ({ ask: async (name) => { if (name !== 'status') throw new Error('not here'); reads++; await hold; return status() }, close: async () => {} }))
+  let now = Date.parse('2026-01-15T10:00:00.000Z')
+  const page = await served(t, { now: () => now }, () => ({ ask: async (name) => { if (name !== 'status') throw new Error('not here'); if (++reads === 3) throw new Error('busy'); await hold; return status() }, close: async () => {} }))
   assert.equal(reads, 1)
   const merge = async (number: number, merge = mergedOf(number)) => {
     page.says({ read: readAnswer('merge', number), merge })
@@ -608,6 +614,12 @@ test('when a merge ends, also one that did not succeed, System is read again by 
   assert.equal(reads, 2, 'one read at a time')
   release()
   await until(() => reads === 3)
+  // That one failed, so what is kept is the view of before the merge: it is read again before it is 4.5 minutes old.
+  const kept = await until(async () => { const { body } = await over(page.path, '/view.json', READER); return !body.reading && body })
+  assert.match(kept.error, /busy/)
+  now += 61_000
+  await over(page.path, '/view.json', READER)
+  await until(() => reads === 4, () => `${reads} reads`, 5000)
 })
 
 test('the view tells each press with its state, reason and time until 30 minutes after its end, and the pull requests a read found closed', { timeout: 300_000 }, async (t) => {
