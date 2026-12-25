@@ -250,10 +250,10 @@ test('a result that does not fit the contract is an internal error, not a reply'
   await assert.rejects(call(path, 'host.status', {}), code('internal'))
 })
 
-test('no Host on the socket is "not connected", and a Host that never answers is "not answering"', async (t) => {
+test('no Host on the socket is "not connected", which says that one may still be starting, and a Host that never answers is "not answering"', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
-  await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => code('not_connected')(error) && /not connected/.test((error as Error).message))
+  await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => code('not_connected')(error) && /^not connected: no Host is listening on \S+host\.sock; a Host that just started can take a minute or longer.* ask again.*"When something fails"/.test((error as Error).message))
 
   const mute = createServer(() => {})
   await new Promise<void>((resolve) => mute.listen(socketPath(home), resolve))

@@ -670,6 +670,15 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
   add({ id: 'c', title: 'T', when: 'now', before: 'd' })
   assert.equal(read(), `items:\n${['a', 'b', 'c', 'd'].map(one).join('\n')}`)
 
+  // A long run of spaces in a text takes no time of its own: the Host does nothing else during an edit.
+  const spaced = `items:\n${one('a')}    note: x${' '.repeat(40_000)}y\n${[...'bcdefghij'].map(one).join('')}`
+  todo(home, 'repo', spaced)
+  const started = performance.now()
+  change({ id: 'a', title: 'New' })
+  const took = performance.now() - started
+  assert.equal(read(), spaced.replace('title: T', 'title: New'))
+  assert.ok(took < 5_000, `the edit took ${Math.round(took)} ms`)
+
   for (const [text, why] of [
     ['items: [{ id: a, title: T, when: now }]\n', /TODO\.yml: items is written in brackets/],
     // Without `a` the title of `c` would silently be that of `b`.
