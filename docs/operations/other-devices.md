@@ -110,7 +110,8 @@ A key without a fixed command gives a shell as your user, and so everything Syst
 
 1. **Operator:** edit the [policy](https://tailscale.com/docs/features/access-control/acls). A new network starts
    with a default rule that allows all devices everything, and rules only add access: **remove that rule**. Allow your
-   own devices to reach the Host's machine on SSH (port 22), and on port 443 where `tailscale serve` is used, and
+   own devices to reach the Host's machine on SSH (port 22), and on the port of the address that `tailscale serve`
+   gives, where it is used (8443 in [Open the dashboard](setup.md#open-the-dashboard)), and
    nothing else to it. Where the Host's machine enters [another machine](add-a-machine.md), also allow port 22 from
    it to that machine. To see a port refused, listen on one you did not allow (`nc -l 127.0.0.1 8799`; with the
    package install `nc -l 8799`; stop it afterwards): from another device `nc -vz -w 5 <Host's address> 8799` must
