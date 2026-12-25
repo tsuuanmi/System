@@ -39,7 +39,7 @@ someone else. What System writes itself is what the package owns, above.
 | Package | Built on |
 | --- | --- |
 | `api` | [zod](https://zod.dev) for schemas, validation and JSON Schema; JSON-RPC 2.0 over a Unix socket of `node:net` |
-| `artifacts` | DSH attachments for the bytes and the DSH storage domain for the records, both on SQLite; SHA-256 of `node:crypto` |
+| `artifacts` | DSH attachments for the bytes, as files in the Host home, and the DSH storage domain for the records, on SQLite; SHA-256 of `node:crypto` |
 | `cli` | The operation table of `api`; zod's JSON Schema for flags and help; `yaml` for Task files. No command-line framework |
 | `evolution` | Cordis; the DSH storage domain; the Work service and its Workflows; the merge rule of `gate`; `git` and the `gh` command; zod |
 | `gate` | The operations of `api`; `git` and its `merge-tree`; the `gh` reader of `reports`; `yaml`; zod |
@@ -119,9 +119,9 @@ process or is stored, as a schema that is checked at run time.
 
 ## Before a deferred part is added
 
-- **Unattended use of a website Worker:** a scheduled probe of the real site is required first, and
-  [none is there](website/README.md#known-limits). A browser transport is
-  [optional, not planned](../docs/research/RES-0013-website-workers.md#chatgpt).
+- **A browser transport for a website Worker:** [optional, not planned](../docs/research/RES-0013-website-workers.md#chatgpt).
+  Schedules use website Workers unattended as they are, with a known limit:
+  [no scheduled probe](website/README.md#known-limits) of the real site tells when one stops working.
 - **A release distributed another way** than [the install](host/README.md#the-install), a worktree of the
   repository in the Host home, needs the exact release and a compatible rollback tested first. Rollback switches
   code, never restores or rewrites records.
