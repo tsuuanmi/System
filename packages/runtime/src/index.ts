@@ -6,7 +6,7 @@
 import { spawn as start } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
+import { chmod, open, readdir, readFile, type FileHandle } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve as resolvePath, sep } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -558,6 +558,39 @@ export function* jsonLines(stdout: string, may: (line: string) => boolean): Gene
 }
 
 export const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+
+/** What a CLI said that a run or a session used. */
+export interface Usage {
+  inputTokens: number
+  cacheReadTokens?: number
+  outputTokens: number
+  costUsd?: number
+}
+
+/** The JSON value on the last line of a CLI's session file that holds `mark`; undefined when that cannot be read. A session can be long, so only that line is made into text. */
+export async function lastLine(file: string, mark: string): Promise<any> {
+  try {
+    const bytes = await readFile(file)
+    const found = bytes.lastIndexOf(mark)
+    if (found === -1) return undefined
+    const end = bytes.indexOf('\n', found)
+    return JSON.parse(bytes.toString('utf8', bytes.lastIndexOf('\n', found) + 1, end === -1 ? bytes.length : end))
+  } catch {
+    return undefined
+  }
+}
+
+/** What a run used beyond the session it went on in; unknown when the figures do not hold what was used before. */
+export function since(before: Usage | undefined, all: Usage | undefined): Usage | undefined {
+  if (!before || !all) return all
+  const inputTokens = all.inputTokens - before.inputTokens
+  const outputTokens = all.outputTokens - before.outputTokens
+  if (inputTokens < 0 || outputTokens < 0) return undefined
+  const beyond = (a?: number, b?: number) => (a === undefined || b === undefined ? -1 : a - b)
+  const cacheReadTokens = beyond(all.cacheReadTokens, before.cacheReadTokens)
+  const costUsd = beyond(all.costUsd, before.costUsd)
+  return { inputTokens, ...(cacheReadTokens < 0 ? {} : { cacheReadTokens }), outputTokens, ...(costUsd < 0 ? {} : { costUsd }) }
+}
 
 /** The Host home, which the launcher sets for every row. */
 const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
