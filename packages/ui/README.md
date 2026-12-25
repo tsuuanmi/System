@@ -383,8 +383,8 @@ holds a comment inside its brackets, or when a file that would be made is a link
 `reports` out removes its line with the comment on it; where it is the first field, the comments
 behind it stay. An entry that is put back is as it was kept, and stands where it stood, on the same
 side of the comments around it, unless those lines or the entry before it changed meanwhile; should
-the Host refuse it, the page shows the Host's reason. Pausing, deleting and putting back need the
-list written as lines that begin with `- `. An edit by another program in the instant between the
+the Host refuse it, the page shows the Host's reason. Adding, pausing, deleting and putting back
+need the list written as lines that begin with `- `. An edit by another program in the instant between the
 last look and the replacement is lost.
 
 A paused or deleted entry is kept as it was written, with the time and which of the two it was, in
@@ -1133,8 +1133,8 @@ the read, and less after a slow `status`; where one fails or is not in by then, 
 the Works so far and System says why.
 
 The dialog of a task has a route of its own, `GET /item.json?project=<project>&item=<id>`,
-with `from=<n>` for the Works after the first `n`. It is answered as the other routes are,
-to the allowed login alone. It takes a task that the last read listed, asks `work.show` for
+with `from=<n>` for the Works after the first `n`. It is answered as the other routes are. It takes a task that the last read
+listed, asks `work.show` for
 at most 10 of its Works, and pages on through `work.list` for a title the read did not have.
 A query of another form, or a task that the last view does not list, is 404. A row of failed
 Works is read through `GET /failed.json?work=<id>`, with `from=<n>`, in the same way: the ID is
@@ -1211,10 +1211,11 @@ ends by itself.
   Works and its dialog hold only the Workers the page knows of.
 - A reading says nothing about why an Account is `over`: one refused for quota whose last
   reading has no window used up also reads "Kept in reserve".
-- A Schedule whose last Work is not among the newest 200 shows its
-  name alone.
-- The page has no sign-in of its own, and submits nothing to System; the only change the Host
-  takes from it is [an edit of the settings file](#change-the-schedules-on-the-page). A merge it starts is made on GitHub, by
+- A Schedule whose last Work is not in [the pages of `work.list`](#what-it-reads) that were read
+  shows its name alone.
+- The page has no sign-in of its own, and submits nothing to System; the only changes the Host
+  takes from it are [an edit of the settings file](#change-the-schedules-on-the-page) and the
+  [Question files it adds and rests](#ask-and-rest-questions-on-the-page). A merge it starts is made on GitHub, by
   [`approve.ts`](#merge-what-the-operator-approved).
 - What the server knows of reads and merges is lost when it stops. A server that is killed
   with SIGKILL ends no command, but for the [page of the row](#the-row-of-the-host), whose row
