@@ -928,16 +928,20 @@ the lanes that are missing. It has no `result`: each reading is the `output` of 
 - when the git host does not say that the repository of the pull request is public, or does not answer;
 - when a [login value](#repairs-and-publication-safety) of 20 characters or more, or something of the form of a token, a private key or a password
   assignment, stands in the title, in a Task it is given, in the name of a changed file or in the diff, also of a file that would not be shown. The reason names the
-  file or the Work, and never the value. The forms are a list (`src/diff-text.ts`), so one it does not know is not found, and a made-up value
-  in a test is refused like a real one;
+  file or the Work, and never the value. The forms are in `src/diff-text.ts`. An assignment is told by its shape: a name that holds a word such as password, secret, token or API key,
+  then `=` or `:`, then a value of 8 characters or more. A URL that holds a user and a password is found too, but not a value written inside a call. In doubt it is refused, so a made-up value in a test is too. A value without quotes is found when it has a letter and
+  a digit and does not read as a call, or stands on a line `NAME=value`; one in backticks behind a colon when it has a digit;
 - when no part of the diff fits as text, the names of the changed files alone do not fit, or the diff is larger than 8 MiB;
 - when the title holds an absolute path.
+
+Whether the repository is public is asked once, when the Work is admitted. After [going back](../../docs/operations/setup.md#update-and-go-back) to a release without this Workflow, the Host takes such a Work for a review
+in its comment and in what a repair is given, and runs an unfinished one without the diff; its gate does not count it. Let such Works end before going back.
 
 **What a reader is given** is its instructions, the Task of the reading and one text: the Tasks of the Work and of each repair whose commit is
 on the pull request, then the diff from the merge base to the head. No Memory, report, Check Verdict or Worker is in it. In the Tasks, lines of the Memory and absolute
 paths are replaced as in [published text](#paths-in-published-text); in the diff only paths under the repository, the Host home, the home and
 the temporary directory of the machine are, so that the code stays readable. The text is an Artifact, `reviews.diff` in `work show`, and every
-lane gets the same.
+lane gets the same. What git writes behind the second `@@` of a hunk, the start of a line from above, is left out: it is cut, so a value in it could not be found.
 
 With it a prompt stays within the 64,511 bytes that the [Muse row](../website/README.md) can send. The Tasks take a third at most, and say where they are cut. Then come
 the files outside tests and documents, all with the widest context with which they fit together: the whole function, else 60, 25, 10 or 3 lines. When they do not fit with 3, the smallest are shown first. The tests and then the

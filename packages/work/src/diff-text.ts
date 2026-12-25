@@ -47,13 +47,14 @@ async function patches(repository: string, from: string, to: string, context: st
   let text: string
   try {
     names = (await read('--name-status', '-z')).split('\0')
-    text = await read('--patch', context)
+    // Behind the second `@@` git writes the start of a line from above, cut: a value in it is not known any more.
+    text = (await read('--patch', context)).split('\n').map(line => (line.startsWith('@@ ') ? line.slice(0, line.indexOf(' @@', 3) + 3) : line)).join('\n')
   } catch (error) {
     if (error instanceof GitError && error.tooLarge) return undefined
     throw error
   }
-  // A line of a file has a mark before it, so only a header begins so.
-  const parts = text.split(/^(?=diff --git )/m).filter(Boolean)
+  // A line of a file has a mark before it, so only a header begins so. Git ends a line with a line feed alone, unlike `^` and `$` with `m`.
+  const parts = text.split(/(?<=\n)(?=diff --git )/).filter(Boolean)
   const found: Changed[] = []
   for (let at = 0, part = 0; names[at]; at += 2) {
     const status = names[at]!
@@ -63,24 +64,34 @@ async function patches(repository: string, from: string, to: string, context: st
     found.push({ path: names[at + 1]!, patch: parts.slice(part, next).join('').trimEnd() })
     part = next
   }
-  if (found.reduce((sum, { patch }) => sum + (patch.match(/^diff --git /gm)?.length ?? 0), 0) !== parts.length || found.some(({ patch }) => !patch)) throw new Error('the diff and the names of the changed files do not agree')
+  if (found.reduce((sum, { patch }) => sum + patch.split('\n').filter(line => line.startsWith('diff --git ')).length, 0) !== parts.length || found.some(({ patch }) => !patch)) throw new Error('the diff and the names of the changed files do not agree')
   return found
 }
 
 const isTest = (path: string) => /(?:^|\/)(?:tests?|__tests__|specs?)\/|[._-](?:test|spec)\.[^/]+$|(?:^|\/)test_[^/]+$/i.test(path)
 const isDocument = (path: string) => /\.(?:md|mdx|rst|adoc)$/i.test(path)
 /** git says so in place of the lines of a file, as of a picture. */
-const isBinary = ({ patch }: Changed) => /^(?:Binary files .* differ|GIT binary patch)$/m.test(patch)
+const isBinary = ({ patch }: Changed) => patch.split('\n').some(line => /^(?:Binary files .* differ|GIT binary patch)$/s.test(line))
 
-/** The forms of a secret, whoever it belongs to. Each repetition is bounded, so that a long line takes no longer than its length. */
+/** A name that holds a word for a secret, joined with other words or not, with what may close it, as in `config['password']`. */
+const NAME = String.raw`(?:password|passwd|passphrase|pwd|secret|token|api[ _-]?key|access[ _-]?key|private[ _-]?key)[\w-]{0,60}\\?["'\x60]?\]?`
+/**
+ * The forms of a secret, whoever it belongs to. An assignment is told by its shape: such a name, `=` or `:`, and a value
+ * of 8 characters or more written there. In doubt it is one. Each repetition is bounded, so that a long line takes no
+ * longer than its length.
+ */
 const FORMS: [string, RegExp][] = [
   ['a private key', /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY/],
-  ['a token', /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{22}|glpat-[\w-]{20}|npm_[A-Za-z0-9]{36}|sk-[\w-]{20}|xox[abeprs]-[\w-]{10}|A(?:KIA|SIA)[A-Z0-9]{16}\b|AIza[\w-]{35}|eyJ[\w-]{10,2000}\.eyJ[\w-]{10,4000}\.[\w-]{10})/],
+  ['a token', /\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_\w{22}|glpat-[\w-]{20}|npm_[A-Za-z0-9]{36}|sk-[\w-]{20}|[sr]k_(?:live|test)_\w{10}|xox[abeprs]-[\w-]{10}|A(?:KIA|SIA)[A-Z0-9]{16}\b|AIza[\w-]{35}|eyJ[\w-]{10,2000}\.eyJ[\w-]{10,4000}\.[\w-]{10})/],
   ['a token', /\bBearer [\w.~+/-]{20}/i],
-  // In quotes, but not in backticks, which hold names in prose; one that is only a name to fill in, as '${TOKEN}' or '<token>', is none.
-  ['a password assignment', /(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)(?:[_-]?(?:value|\d{1,3}))?["']?\s{0,20}(?::[^\S\n]{0,20}string\s{0,20})?[:=]\s{0,20}(["'])(?![$<{])[^"'`\s]{8,1000}\1/i],
-  // Without quotes, as in an environment file or YAML: a value with a letter and a digit.
-  ['a password assignment', /(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[A-Z0-9_]{0,40}(?:=|:[ \t]{1,20})(?=[^\s\d]{0,200}\d)(?=[^\sA-Za-z]{0,200}[A-Za-z])[^\s"'`$<>(){}[\],;.]{8,1000}[ \t]{0,20}\r?$/im],
+  // One that is filled in, as '${TOKEN}', is none; neither is it below.
+  ['a password in a URL', /:\/\/[^\s/:@"'`]{0,200}:(?!\$[{(]|\$\w{1,60}@|[<{])[^\s/@"'`]{1,1000}@/],
+  // In quotes, also behind a type. In backticks behind a colon, as names stand in prose, only with a digit.
+  ['a password assignment', new RegExp(String.raw`${NAME}[?!]?\s{0,20}(?::[^\n=:"'\x60]{1,80}=|:?=|=>|:(?!\s{0,20}\x60[^\d\x60]{0,1000}\x60))\s{0,20}[a-z@]{0,2}\\?(["'\x60])(?!\$[{(]|\$[a-z_]{1,60}\1|<[^>\n]{0,200}>\1|\{[^}\n]{0,200}\}\1)(?:(?!\1)[^\n]){8,1000}\1`, 'i')],
+  // Without quotes: a value with a letter and a digit that is no call, index or template.
+  ['a password assignment', new RegExp(String.raw`${NAME}[ \t]{0,20}(?:=(?![=>])|:)[ \t]{0,20}(?![\w$.?]{1,200}!?[(\[<]|\$[a-z_{(]|[<({\[])(?=\S{0,200}\d)(?=\S{0,200}[a-z])[^\s"'\x60]{8}`, 'i')],
+  // As a line of an environment file: any value.
+  ['a password assignment', new RegExp(String.raw`(?<![^\n])[ \t]{0,40}(?:export[ \t]{1,20})?[\w.-]{0,60}${NAME}=(?!\$[a-z_{(]|[<({\[])[^\s"'\x60()]{7,1000}[^\s"'\x60(),][ \t]{0,20}(?:#[^\n]*)?\r?(?![^\n])`, 'i')],
 ]
 
 /** Throws when a text has the form of a secret or `guard` finds a login value in it. The error names `where`, never the value. */

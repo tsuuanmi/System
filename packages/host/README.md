@@ -230,7 +230,8 @@ runs writes [labels](../ui/README.md#save-a-label-on-the-page) there and, with `
 reads `.credentials.yaml`, which the operator writes, and leaves anything else in
 the home alone. `projects/<name>/` is where the people and sessions that work on a
 project keep its `memory.md` (facts that stay true), which the Host reads at
-admission and gives to every Worker of a Work on that Project. The
+admission and gives to every Worker of a Work on that Project, but for the readers of a
+[`diff-review`](../work/README.md#diff-review). The
 [other notes](../../docs/operations/coordinator-notes.md) a coordinator keeps beside
 it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md` and `TODO.yml`. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. Under
 `projects/` the Host itself writes one file, the `TODO.yml` of a Project, and only when a

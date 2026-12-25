@@ -211,8 +211,8 @@ export function view(answers: Answers) {
     return urls.length ? urls : undefined
   }
 
-  /** The addresses of the pull requests of work that still runs, as far as that is known: a running review's, and a task's. */
-  const inWork = new Set([...works.values()].flatMap((work) => (work.status === 'running' && work.reviews ? [work.reviews.url] : [])))
+  /** The addresses of the pull requests of work that still runs, as far as that is known: a running review's, and a task's. A reading of the diff alone holds no merge. */
+  const inWork = new Set([...works.values()].flatMap((work) => (work.status === 'running' && work.workflow !== 'diff-review' && work.reviews ? [work.reviews.url] : [])))
 
   const tasks = status.todo.items.flatMap(({ project, list }) => {
     const items = lists.get(project)?.items ?? list?.items ?? []
@@ -235,7 +235,7 @@ export function view(answers: Answers) {
     const stopped = STOPPED.test(first!) && others.every((part) => IDLE.test(part) || isMergedList(part, merged)) && byHand !== 'doing' && !busy.length
       && (own ?? []).every((pull) => pull.state === 'merged' || pull.state === 'closed')
     // Without the Works of the item, or where a running one does not tell, each pull request of it may be in work.
-    const on = made?.filter((work) => work.status === 'running').map((work) => pullsOfWork(work, made))
+    const on = made?.filter((work) => work.status === 'running' && work.workflow !== 'diff-review').map((work) => pullsOfWork(work, made))
     const held = on?.every((urls) => urls !== undefined) ? on.flat() : busy.length ? (own?.map(prOf) ?? pullsIn(because)).map(({ url }) => url) : []
     for (const url of held) if (url !== undefined) inWork.add(url)
     return {
