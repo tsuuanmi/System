@@ -14,7 +14,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { absolute, accountDirectory, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { absolute, accountDirectory, accountFields, asWritten, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, listeningDirectories, loginNames, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -94,8 +94,8 @@ const configOn = (machine: Machine) => configSchema.superRefine((config, ctx) =>
     if (!onMac && tokenRef === undefined) refuse(at, `the Account ${ref} needs the name of the credential that holds its token`)
   }
 })
-/** An Account with its config directory settled. */
-type Signed = Settled['accounts'][number] & { configDir: string }
+/** An Account with its config directory settled: `configDir` is the real path, `named` the path as written. */
+type Signed = Settled['accounts'][number] & { configDir: string; named: string }
 
 /** The credentials service, as far as this row uses it. */
 export interface Credentials {
@@ -243,7 +243,7 @@ const PROXY_SOCKETS = ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock']
  * `allowLocalSockets` opens all and hides the directories that hold the machine's; the worktree and the temporary directory of
  * the Attempt stay open inside a hidden `/tmp`. On macOS every socket is refused, the machine's loopback ports too. With the sandbox off, a command the Worker runs has the operator's own access.
  */
-function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>, worktree: string, denied: string[], denyWrite: string[], onMac: boolean, sessionDays?: number) {
+function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>, worktree: string, denied: string[], refused: string[], denyWrite: string[], onMac: boolean, sessionDays?: number) {
   const writable = [worktree, ...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
   const hidden = [...denied, ...(onMac ? [] : SOCKET_DIRECTORIES), ...(config.allowLocalSockets ? ['/tmp'] : [])]
   return {
@@ -264,7 +264,7 @@ function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDo
         }
       : { enabled: false },
     permissions: {
-      deny: [...denied.flatMap((p) => [...rules('Read', p), ...rules('Edit', p)]), 'Bash(git push *)', 'Bash(git stash *)', 'Bash(gh *)'],
+      deny: [...refused.flatMap((p) => [...rules('Read', p), ...rules('Edit', p)]), 'Bash(git push *)', 'Bash(git stash *)', 'Bash(gh *)'],
     },
     autoMemoryEnabled: false,
     ...(sessionDays === undefined ? {} : { cleanupPeriodDays: sessionDays }),
@@ -481,9 +481,10 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
   if (config.accounts.length === 0) return [worker(REF, ['develop.implement'])]
   if (!deps.credentials && config.accounts.some(({ tokenRef }) => tokenRef !== undefined)) throw new Error('the claude-code row lists Accounts, and no credentials service holds their tokens')
   checkAccounts('claude-code', config.accounts)
-  return config.accounts.map((account) => {
+  const configDirs = openLogin('claude-code', config.accounts.map((account) => account.configDir ?? account.ref))
+  return config.accounts.map((account, index) => {
     const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
-    return worker(account.ref, [...account.capabilities, ...tiers], { ...account, configDir: openLogin(account.configDir ?? account.ref) })
+    return worker(account.ref, [...account.capabilities, ...tiers], { ...account, configDir: configDirs[index]!, named: asWritten(account.configDir ?? account.ref) })
   })
 }
 
@@ -592,10 +593,13 @@ async function turnOf(
   if ('signedOut' in signed) return { failure: signed.signedOut, unavailable: 'signed-out', prompt: text }
   const model = account ? ((request.tier ? account.models[request.tier] : account.models.standard) ?? config.model) : config.model
   // With the sandbox off, only the tools are refused what is named, and of the logins only the CLI's own.
-  const logins = config.sandbox ? loginPaths() : [join(homedir(), '.claude', LOGIN_FILE), ...(account ? [account.configDir] : [])]
+  const logins = config.sandbox ? loginPaths() : [join(homedir(), '.claude', LOGIN_FILE), ...(account ? [account.configDir, account.named] : [])]
   const named = [...hostHomes(), ...config.denyRead]
+  const both = (paths: string[]) => paths.flatMap((path) => [path, resolved(path)])
   // Seatbelt compares the path a file really has. bubblewrap may fail on a link, so there a login is named only by the place it leads to.
-  const denied = [...new Set(onMac ? [...named, ...logins].flatMap((path) => [path, resolved(path)]) : [...named, ...(config.sandbox ? logins.map(resolved) : logins)])]
+  const denied = [...new Set(onMac ? both([...named, ...(config.sandbox ? loginNames() : logins)]) : [...named, ...(config.sandbox ? logins.map(resolved) : logins)])]
+  // The tools have no mounts: with the sandbox on, they are refused a login by every name it has.
+  const refused = [...new Set([...denied, ...(config.sandbox ? both(loginNames()) : [])])]
   // The worktree is named by its real path; an entry may be a symlink or end in a slash.
   const inside = denied.find((path) => within(worktree, resolved(path)))
   if (inside !== undefined) return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }
@@ -626,7 +630,7 @@ async function turnOf(
   const guards = onMac && request.base !== undefined ? await gitGuards(request.base.repository) : []
   const env = { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }
   const settings = {
-    ...settingsFor(config, worktree, denied, config.sandbox ? [...guards, ...sharedGuard(config, onMac)] : [], onMac, account?.sessionDays),
+    ...settingsFor(config, worktree, denied, refused, config.sandbox ? [...guards, ...sharedGuard(config, onMac)] : [], onMac, account?.sessionDays),
     // The file is in view of the commands, so the token is not written there.
     ...(config.sandbox ? withoutPrograms(worktree, { ...env, CLAUDE_CODE_OAUTH_TOKEN: '' }) : {}),
   }
