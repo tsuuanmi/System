@@ -147,14 +147,22 @@ the operator afterwards, with the link. The conditions are:
     most 200 lines came after that head, without the merges of `dev` that git makes alone.
     When two count, the review of the exact head is by either of them or another such
     Account, and may read only the repair.
-  - A change of permissions, the sandbox of a Worker included, or of code that runs or
-    contains the Check needs clean reviews of the exact head by two such Accounts,
-    whatever its size.
+  - A change of permissions, the sandbox of a Worker included, of code that runs or
+    contains the Check, of a login file or part that the
+    [gate lists](../../../packages/gate/README.md#listed-files-and-parts), or of a script it
+    lists as run by neither CI nor `pnpm check` needs clean reviews of the exact head by two
+    such Accounts, whatever its size. One pair serves all of these. For a login neither line
+    may name `credentials`, and a line of a `review` before version 8 does not count.
+  - A test file with fewer tests or assertions, as when they moved to another file, needs
+    one clean review of the exact head that names no test deleted, skipped, loosened or
+    isolated, whatever the size. So does a line that names a skip and that the gate sees skip
+    nothing more: the same named guard behind an edited title, the word in a string, or a
+    property of a value.
   - At most 20 lines need no review, as a trial, when the change touches nothing of the
-    point before and nothing always asked. All else here holds. Your own reading of the
-    diff is then the only one: look for what the gate does not see, a loosened test, and a
-    login, a permission or a part of this rule in a file it does not list. A finding of an
-    earlier review is still closed as below. The trial is the first 20 such pull requests:
+    two points before and nothing always asked. All else here holds. Your own reading of the
+    diff is then the only one: look for what the gate does not see, a loosened test, a changed
+    time limit, and a login, a permission or a part of this rule in a file it does not list.
+    A finding of an earlier review is still closed as below. The trial is the first 20 such pull requests:
     list them in the project's notes. After the 20th, or once the reading of a
     release as a whole finds two or more faults of behaviour from them, they are reviewed again until the operator decides.
 
@@ -168,8 +176,9 @@ the operator afterwards, with the link. The conditions are:
   The Host does not bar the writers from it, so look up that Account. Its Task asks for
   the [fixed line](../../../packages/work/README.md#review), the Coordinator posts its
   text on the pull request, and all else here about reviews holds for it;
+- no repair Work of it runs or has still to push its commit;
 - no review that counts for the head names an important finding. A repair and a new
-  review close one, never the Coordinator's own answer; a disputed one goes to the
+  review of its head close one, never the Coordinator's own answer; a disputed one goes to the
   operator. A fault that the review lists as older than the change and not made worse
   by it does not hold the pull request: write it down as work of its own. When reviews
   that count differ on that, it is an important finding;
@@ -212,17 +221,25 @@ join with the newest `dev` before every merge.
 
 Always asked, whatever the size:
 
-- logins or credentials;
+- logins or credentials, when a review names them or they are in a file or part the gate
+  does not list;
 - this rule wherever it is written, what keeps a reviewer independent, and who may press
   the merge button of the dashboard;
-- CI, all of `scripts/`, and what says which commands `pnpm check` runs;
+- CI, every file of `scripts/` but those the gate lists as run by neither CI nor
+  `pnpm check`, and what says which commands `pnpm check` runs;
 - a new dependency, a raised version, or an install script allowed to run;
-- a test deleted, skipped, loosened, a raised time limit included, or isolated so that
-  it hides the machine;
+- a test deleted, skipped, loosened, a changed time limit included, or isolated so that
+  it hides the machine, also in a small change of tests only. A lower count alone is none
+  of these once a review says so, as above;
 - every release and every step on the installed Host;
 - a pull request of the
   [findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop)
   while that grant says it waits for the operator.
+
+What a review of an earlier head names of these is asked too, also when the reviews of the
+head name nothing. A pull request that touches several of the groups above is merged when the
+condition of each is met. After the merge, tell the operator which of them it touched: the `met:`
+lines of the gate name them.
 
 In doubt, ask. Without a recorded standing yes, every merge is asked. Ask once for
 the batch. When the batch goes to the Host, use [`release`](../release/SKILL.md)

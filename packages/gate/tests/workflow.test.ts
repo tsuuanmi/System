@@ -1,11 +1,12 @@
 /** Holds `.github/workflows/check.yml` to what the gate takes from it: that `check` stands for the whole Check, on the commit its log names. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
+import { SCRIPTS } from '../src/rule.ts'
 
 interface Step { if?: string; 'continue-on-error'?: unknown; uses?: string; run?: string; env?: Record<string, string> }
 interface Job { needs?: string[]; if?: string; 'continue-on-error'?: unknown; strategy?: { 'fail-fast'?: boolean; matrix: { shard: number[] } }; steps: Step[] }
@@ -81,4 +82,27 @@ test('CI runs each part of `pnpm check` and the boot of the Host once, and each 
   }
   assert.deepEqual(ran(scripts.test!).sort(), files)
   assert.deepEqual(strategy.matrix.shard.flatMap(shard => ran(run.replaceAll('${{ matrix.shard }}', String(shard)))).sort(), files)
+})
+
+/**
+ * The files among these that name a script or a pattern of the names in `scripts/`, by script. What runs a script names it, so
+ * this is every file that can run one.
+ */
+const naming = (files: Record<string, string>): Record<string, string[]> => Object.fromEntries(SCRIPTS.map(script => {
+  const [, stem] = /([^/]+)\.\w+$/.exec(script)!
+  return [script, Object.entries(files).filter(([path, text]) => path !== script && (text.includes(stem!) || (!path.startsWith('packages/') && /scripts\/[^\s'"`]*[*?[{$]/.test(text)))).map(([path]) => path)]
+}))
+
+test('nothing that CI or `pnpm check` runs names a script that two reviews settle, but the test of that script', () => {
+  const under = (directory: string) => readdirSync(join(ROOT, directory), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile() && !entry.parentPath.includes('node_modules')).map(entry => join(entry.parentPath, entry.name).slice(ROOT.length + 1))
+  // The list itself and its tests are in this package.
+  const paths = ['package.json', ...under('.github'), ...under('scripts'), ...under('packages').filter(path => !path.startsWith('packages/gate/') && /\.(?:[cm]?[jt]s|json|ya?ml|sh|py)$/.test(path))]
+  const files = Object.fromEntries(paths.map(path => [path, readFileSync(join(ROOT, path), 'utf8')]))
+  // The run test of the findings loop asks the rule about the path of one and runs none.
+  const tests = { 'scripts/analysis-check.py': ['packages/evolution/tests/run.test.ts', 'packages/verification/tests/analysis-check.test.ts'], 'scripts/reopen-remote-control.sh': ['packages/host/tests/remote-control.test.ts'] }
+  assert.deepEqual(Object.fromEntries(Object.entries(naming(files)).map(([script, found]) => [script, found.sort()])), tests)
+  for (const path of ['.github/workflows/check.yml', '.github/workflows/macos.yml', 'package.json', 'scripts/docs.py']) {
+    for (const script of SCRIPTS) assert.ok(naming({ ...files, [path]: `${files[path]}\n${script}\n` })[script]!.includes(path), `${path} runs ${script}`)
+    assert.ok(Object.values(naming({ ...files, [path]: `${files[path]}\nscripts/*.sh\n` })).every(found => found.includes(path)), `${path} runs a pattern`)
+  }
 })

@@ -75,6 +75,11 @@ a time.
   names git 2.38 only where git does not know the option.
 - No review thread is open.
 - No `review` Work of the head is still running.
+- No repair Work of the pull request is still running or, having succeeded, has still to push its
+  commit: the line names it. One that failed or was cancelled, that ended without a commit, or of which a
+  try to push ended, refused or not, does not hold it. Of the `development` Works the command opens the
+  running ones, and the succeeded ones admitted since the first Work that the reviews and the
+  commits of the pull request name.
 - A `review` Work read the head and its text ends with the fixed line that the
   [Workflow](../work/README.md#review) asks for, bare or in one pair of backticks, naming
   no important finding. No review of
@@ -94,13 +99,18 @@ a time.
     of each commit names a Work, and the Account of every Attempt of that Work is a writer. The
     `work.show` it asks does not tell an Attempt that left nothing from one whose record names no
     change, which [is a writer](../work/README.md#review). The `missing:` line says why an
-    earlier review is not counted.
-  - When the change touches permissions or code that runs or contains the Check
-    ([the list](#listed-files-and-parts), or the kind `permissions` or `check` in the line of a
-    review of the head), Workers of two Accounts have reviewed the head, whatever the size. The
-    `met:` line says what to tell the operator after the merge.
-  - With at most 20 lines, and nothing that is asked or that needs two Accounts, no review is
-    needed. The `met:` line says so, and what the Coordinator's own reading must cover. A review of
+    earlier review is not counted, also when it is the only one.
+  - When the change touches what [the list](#listed-files-and-parts) says leads to two reviews, or
+    a review of any head of the pull request names the kind `permissions` or `check`, Workers of two
+    Accounts have reviewed the head, whatever the size. The same two serve all of it. For a
+    login a review counts only when its Account wrote no part of the change, as above, and its
+    Workflow is of version 8 or later, which says when to name `credentials`; the `missing:` line
+    says which was not counted. The `met:` line says what to tell the operator after the merge.
+  - When a test file has fewer tests or fewer calls of `assert` than before, or a changed line
+    [only names a skip](#skipped-and-isolated-tests), one review has read the head, whatever
+    the size, and names no weakened test. The `met:` line names the files for the operator.
+  - With at most 20 lines, and nothing that is asked or that needs a review by the two points
+    before, no review is needed. The `met:` line says so, and what the Coordinator's own reading must cover. A review of
     the head still holds the merge as above, and so does one that still runs, whatever head it reads. An
     earlier review that named anything, or whose line cannot be read, makes one of the head needed.
 
@@ -143,15 +153,33 @@ and the reason holds the message of `gh`.
   package's dependency to another version, or another of its keys changed, such as
   `overrides`, `patchedDependencies` or `settings`. A workspace package that takes a version
   already in the lock file asks for nothing. A package's `scripts` changed.
-- A `*.test.ts` file was removed, or a file under `packages/*/tests/` or named `*.test.ts`
-  has fewer tests or fewer calls of `assert` than before, or a line it did not have that
-  skips or isolates a test: `test.skip`, `context.skip()`, `{ skip }`, `{ skip: ... }`, and
-  the same with `only` and `todo`. An edited line of a test gives no reason by itself.
-- A review of the head names a deleted, skipped, loosened or isolated test, or the kind
-  `credentials`, `merge-rule`, `ci` or `dependency`, or does not end with the fixed line beside
+- A `*.test.ts` file was removed, or another file under `packages/*/tests/` that held a test, or
+  a test file may [skip or isolate a test](#skipped-and-isolated-tests) that it did not.
+- A review of any head of the pull request names a deleted, skipped, loosened or isolated test, or the kind
+  `credentials`, `merge-rule`, `ci` or `dependency`: the line says which review, and whether it read an
+  earlier head. Or a review of the head does not end with the fixed line beside
   as many as are needed that do. In the line of a `review` Work of a version before 6
   `permissions` can mean the merge rule and `check` CI, so there both are asked.
 - A file is binary, or one of the files above cannot be read.
+
+### Skipped and isolated tests
+
+[`skips.ts`](src/skips.ts) reads a file under `packages/*/tests/` or named `*.test.ts` for `test.skip`,
+`test['skip']`, `context.skip()`, `{ skip }`, `{ skip: ... }`, and the same with `only` and `todo`. A line that
+holds one, and that the file did not have, is asked about. So is a line that stayed when
+something that its condition is made of in the same file changed. Three kinds of new line only name a skip, and need a review of the head instead:
+
+- The line was edited and its guard stayed: `skip: systemd` or `skip: !systemd`, one name that a
+  `const` or a function of the file declares, made of the same as before. A guard more than before is asked about.
+  A guard can move from one test to another this way, which is for the review to see.
+- The word stands in the text of a string or a template string. Code in `${}` is code.
+- Something is read of what the property holds, as in `answer.todo.items`, and its owner is
+  a plain name that is not `test`, `t` or another name of a test function.
+
+What cannot be told apart is asked about: a guard from another file of the repository or one that is
+a `let`, a condition that is no single name, the word in a comment or a regular expression, a property
+that is only passed on or assigned, and every such line of a file whose strings cannot be told from
+its code.
 
 ### Listed files and parts
 
@@ -164,12 +192,24 @@ not compared, and code behind or between comments counts with the declaration be
 
 | Holds | Leads to | Whole files | Parts |
 | --- | --- | --- | --- |
-| CI, or what `pnpm check` runs | Asked | `.github/`, `scripts/`, the root `package.json`, `tsconfig.json`, `.nvmrc` | `.agents/project.md`: Commands |
+| CI, or what `pnpm check` runs | Asked | `.github/`, `scripts/` but the two of the next row, the root `package.json`, `tsconfig.json`, `.nvmrc` | `.agents/project.md`: Commands |
+| A script that neither CI nor `pnpm check` runs, but a test that runs it as the thing it tests | Two reviews | `scripts/analysis-check.py`, `scripts/reopen-remote-control.sh` | |
 | The code that runs or contains the Check | Two reviews | `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts`, `src/contain.ts`, `src/protocol.ts`, `src/remote.ts`, `src/scratch.ts` and `bin/check-machine.ts`, `packages/work/src/processes.ts`, `macos.ts` and `workflows.ts`, `packages/work/bin/macos-namespace.ts`, `packages/work/workflows/development.yml` | `packages/git/package.json` and `packages/work/package.json`: `exports`. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`, and `runWorker` and `baseOf`, which give a reviewer the evidence and the commit it reads. `packages/work/src/record.ts`: `checkSchema`, `dropped`, `nextMoves`, `nextMove` |
-| Logins or credentials | Asked | `packages/runtime/src/claude-code.ts` and `codex.ts`; in `packages/website/src/`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts`; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/runtime/src/index.ts`: `hostHome`, `accountDirectory`, `known`, `loginPaths`, `openLogin`, `loginValues`, `spawn`, `KEEP`, `workerEnv`. `packages/website/src/providers/gemini/protocol.ts`: `ORIGIN`, `endpoints`. `packages/work/src/publish.ts`: `publicationGuard` |
-| Permissions | Two reviews | `.claude/`, `packages/host/cordis.yml` | `docs/decisions/ADR-0009-development-phase.md`: Decision. `packages/runtime/src/index.ts`: `GIT_SSH_REFUSAL` and what the sandbox hides or lets a Worker write, `seatbelt`, `hostHomes`, `SOCKET_DIRECTORIES`, `within`, `placesOf`, `resolved`, `resolveWritable`, `listeningDirectories`, `rowFields` |
-| The merge rule, what keeps a reviewer independent and who may press the merge button of the dashboard | Asked | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml`, and the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), `packages/ui/src/approve.ts` and `bin/approve.ts`, with `src/approve-button.ts`, `src/peer.ts` and `bin/guard.ts` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1, 2 and 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `chainOf`, `reportsOn`, `admitReview`, `writerFor`, `landed`, `withoutLogins`, and `admit`, which records the logins barred from a review. `packages/work/src/record.ts`, which declares those logins and reads them back from the store: `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`. `packages/ui/src/server.ts`: `HERE`, `TAILNET`, `allowed`, `same`, `createUi`, `guard`. `packages/ui/src/row.ts`: `APPROVE`, `GUARD`, `approveConfig`, `rowConfig` |
+| Logins or credentials | Two reviews | `packages/runtime/src/claude-code.ts` and `codex.ts`; in `packages/website/src/`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts`; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/runtime/src/index.ts`: `hostHome`, `accountDirectory`, `known`, `loginPaths`, `openLogin`, `loginValues`, `spawn`, `KEEP`, `workerEnv`. `packages/website/src/providers/gemini/protocol.ts`: `ORIGIN`, `endpoints`. `packages/work/src/publish.ts`, which keeps a login value out of what is pushed: `publicationGuard`, `heldCommits`, `begin`, `addedLines`, `addedNames`, `ownOf`, `inspectCandidate` |
+| Permissions | Two reviews | `.claude/`, `packages/host/cordis.yml`, and `packages/runtime/src/claude-code.ts` and `codex.ts`, which hold the settings of a sandbox beside those of a login | `docs/decisions/ADR-0009-development-phase.md`: Decision. `packages/runtime/src/index.ts`: `GIT_SSH_REFUSAL`, `openRoot`, which refuses a place for the settings of a Worker that others may write, `spawn`, which starts a Worker in its mounts, and what the sandbox hides or lets a Worker write, `gitMounts`, `lfsDirectory`, `seatbelt`, `hostHomes`, `SOCKET_DIRECTORIES`, `within`, `placesOf`, `resolved`, `resolveWritable`, `listeningDirectories`, `rowFields` |
+| The merge rule, what keeps a reviewer independent and who may press the merge button of the dashboard | Asked | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml`, and the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), `packages/ui/src/approve.ts` and `bin/approve.ts`, with `src/approve-button.ts`, `src/peer.ts` and `bin/guard.ts` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1 to 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `chainOf`, `reportsOn`, `admitReview`, `writerFor`, `landed`, `withoutLogins`, and `admit`, which records the logins barred from a review. `packages/work/src/record.ts`, which declares those logins and reads them back from the store: `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`. `packages/ui/src/server.ts`: `HERE`, `TAILNET`, `allowed`, `same`, `createUi`, `guard`. `packages/ui/src/row.ts`: `APPROVE`, `GUARD`, `approveConfig`, `rowConfig` |
 | How packages are installed | Asked | `.npmrc` and `.pnpmfile.cjs`, `.mjs` or `.js`, in any directory | |
+
+`scripts/tests.ts` is no such script: a test file that also holds the table of layers imports it, so its
+code runs beside another rule of the Check. `tests/workflow.test.ts` goes red when a workflow, a
+`package.json`, another script or a source names a script of that row.
+
+Of `packages/runtime/src` and `packages/work/src` these are near a login or a permission and not
+listed: `runAttempt` and what it captures and removes, which take the place and the mounts from
+the listed ones; `accountFields` and `checkAccounts`, which say which steps an Account takes;
+`prompt.ts`, which asks a Worker and holds it to nothing; `loginDigest` in `packages/work/src/index.ts`,
+which only compares; and `configSchema` there, because the operator's settings name the approved
+workspaces. The reviewer's line covers them.
 
 ## What it cannot tell
 
@@ -180,6 +220,8 @@ not compared, and code behind or between comments counts with the declaration be
   change is small enough to need no review.
 - Whether `HANDOFF.md` notes a correction of the operator. It reads no notes, so it can
   answer `merge` for a head that step 6 holds.
+- Whether the run of `check` on `dev` is red or still runs, which by step 6 holds a merge. It reads
+  the checks of the head alone.
 - Whether a release or a step on the installed Host goes with the merge. Those are always
   asked.
 - How many pull requests of the trial of step 6 there were, or whether it ended: it answers
@@ -193,16 +235,16 @@ not compared, and code behind or between comments counts with the declaration be
 - Logins, permissions, the merge rule, CI or the Check in a file or part that the table does not
   name, such as a rule written into a new section: it relies on the reviewer's line for those, and
   for a small change without a review on the Coordinator's own reading.
-- A test that was loosened with as many tests and assertions as before, a removed row of a
+- A test that was loosened with as many tests and assertions as before, a changed time limit, a removed row of a
   table that makes tests, a test that returns early, or one isolated so that it hides the
-  machine. It relies on the reviewer's line, or that reading, for those too. A line that already skipped a test
-  and was edited counts as new, because it may now skip another.
+  machine. It relies on the reviewer's line, or that reading, for those too.
 - Whether a review is right. It takes the numbers of the fixed line and reads no other text.
   That the reviewer is another Account than the writer is the Host's rule.
 - The login behind a Worker, a known limit. It counts Accounts by the name of the Worker's
   row, so two rows signed in to one login count as two Accounts.
-- Whether an important finding is disputed, which goes to the operator: only a new head or
-  review closes it here.
+- Whether an important finding is disputed, which goes to the operator. A new review of the same
+  head does not close it here, only a new head does. On the operator's answer the Coordinator
+  merges by hand, as step 6 says.
 - A check that GitHub does not list yet, and who reported a check or status. It takes the
   success of `check` as the Check of the join it tested.
 - Whether a change of `dev` to another package breaks the pull request: step 6 lets the run
@@ -225,5 +267,5 @@ GitHub.
 `tests/workflow.test.ts` holds [`check.yml`](../../.github/workflows/check.yml) to what the gate
 takes from it: `check` succeeds only when every other job of the workflow did and begins with
 the same checkout as they, no job or step can fail or be left out and still count, the jobs run every part of `pnpm check`, and each test file is in
-one shard. It runs the command of the shards over small files of its own and the last step of
+one shard. It also holds the list of the scripts that two reviews settle to what names them. It runs the command of the shards over small files of its own and the last step of
 `check` with each result; no test runs the workflow on GitHub.

@@ -91,7 +91,9 @@ as the remote has it then, so that what a join of the base branch brought in doe
 as the run's own. These stop it:
 
 - a file or part that the [merge rule](../gate/README.md#listed-files-and-parts) lists, whether
-  the operator is asked about it or two Accounts review it, or a weakened test;
+  the operator is asked about it or two Accounts review it, a weakened test, or a test file that
+  the merge rule wants [reviewed once](../gate/README.md#what-it-reads): fewer tests or
+  assertions, or a changed line that names a skip;
 - any file of `docs/decisions/` or of this package.
 
 A review that names a weakened test or any kind, that does not end with
