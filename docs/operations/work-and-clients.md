@@ -609,7 +609,8 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 2. Resolve there text both sides only added or moved, or one side renamed and the other uses.
    For a choice about behaviour, a repair Work whose Task names both changes comes first;
    then make the merge of step 1 and take the repaired text for those lines.
-3. Run the typecheck and the tests of each package that both sides changed. `git grep` each name that
+3. Run the typecheck and the [affected tests](../../.agents/project.md#commands) of every file that either side changed since the
+   common ancestor in a package that both sides changed, named as arguments where the file is still there. `git grep` each name that
    either side added, renamed or removed, and correct in this merge a document that says otherwise, a
    test that repeats another, and a test that holds the old source text.
 4. Push. The new head needs everything that

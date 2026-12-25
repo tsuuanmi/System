@@ -31,7 +31,7 @@ only the plugins the Profile names are installed.
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
 | `src/settings.ts` | Reads `cordis.patch.yml` again [while the Host serves](#edits-while-the-host-serves), applies the live rows and says which edits wait for a restart. |
-| `tests/` | Most files are named for what they test. `work.test.ts` is the whole path of a Work through a real `host serve`, whose first output on stdout it takes as readiness, whatever it says; it also holds the tests of `host backup`, `host scratch` and the settings applied live. `fixtures/previous-release` is the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release). |
+| `tests/` | Most files are named for what they test. `work.test.ts` is the whole path of a Work through a real `host serve`, whose first output on stdout it takes as readiness, whatever it says; it also holds the tests of `host backup`, `host scratch` and the settings applied live. `layers.test.ts` holds the [table of layers](../README.md#layers) and [the choice of the affected tests](../../scripts/tests.ts). `fixtures/previous-release` is the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release). |
 
 ## Locks
 
