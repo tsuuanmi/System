@@ -1226,7 +1226,7 @@ and the `id` that `hello` gave; with another `id` it is refused before the rest 
 - **The token** goes from the call to the runner through a pipe, and to the CLI [in its environment](#accounts), as on the Host's machine. The program
   writes it to no file and no command line. Where the CLI printed it, the result has `[token]`, and no part of it where a text was cut. One
   of fewer than 20 characters is refused. It is found only as its own characters, one after the other. Not found are one in pieces or in
-  another encoding, such as Base64; one that the Worker wrote into its change or another file, or that the CLI keeps in its session file;
+  another encoding, such as Base64; the start of one that a process of the CLI was still writing when the CLI ended by itself; one that the Worker wrote into its change or another file, or that the CLI keeps in its session file;
   and one in the name of a file that the settlement of a `stop` reports, because the token went with the runner.
 - **What an answer holds.** The last 8 MiB of the log and of the prompt, under a line that says what was cut. A result with more than 8 MiB
   besides these fails the Attempt, and so does a change whose bundle is over 32 MiB; the reason says which, and a cancelled Attempt
@@ -1259,7 +1259,7 @@ Limits:
 - Each Attempt asks the machine first, so one that is off costs it the 10 s that `ssh` tries to connect, and one that hangs a minute.
 - A change comes as objects of git alone. An Attempt there that adds the filter `lfs` itself can end `succeeded` with pointers whose files stay on that machine.
 - The `observedAt` of a [quota reading](#quota-readings) made there is by that machine's clock, so its clock has to be right.
-- A `start` has a minute, and the time to send its bundle at 256 kB a second. Over a slower link none arrives whole, and the Attempt asks [without an end](#set-up-a-machine-for-attempts).
+- A `start` has a minute, and on top of it the time to send its bundle at 256 kB a second. Where the link needs longer than both, it never arrives whole, and the Attempt asks [without an end](#set-up-a-machine-for-attempts).
 - A result that the program refuses for good, as when its file there cannot be read, is asked for 6 times all the same, and the Attempt holds its Slot meanwhile. One that comes in a wrong shape, or for
   which the program ends with an error, is asked for [without an end](#set-up-a-machine-for-attempts).
 - Two machines with one `/etc/machine-id`, as clones of one image and containers can have, have one `id` when they share a home or one home is a copy of the other: give each a `/etc/machine-id` of its own.

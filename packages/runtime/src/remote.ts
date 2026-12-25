@@ -139,7 +139,7 @@ const forget = (attempt: string) => rmSync(fileOf(attempt), { force: true })
 async function namesLfs(repository: string, commit: string, signal: AbortSignal): Promise<string | undefined> {
   const given = '^[[:space:]]*[^#[:space:]].*[[:space:]]filter=lfs([[:space:]]|$)'
   try {
-    return (await git(repository, ['grep', '--no-recurse-submodules', '-l', '-E', '-e', given, commit, '--', ':(top,glob)**/.gitattributes'], {}, { signal })).split('\n')[0]!.slice(commit.length + 1)
+    return (await git(repository, ['grep', '--no-color', '--no-recurse-submodules', '-l', '-E', '-e', given, commit, '--', ':(top,glob)**/.gitattributes'], {}, { signal })).split('\n')[0]!.slice(commit.length + 1)
   } catch (error) {
     if (error instanceof GitError && error.exitCode === 1) return undefined
     throw error

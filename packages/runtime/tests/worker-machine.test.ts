@@ -370,9 +370,9 @@ test('a token across a cut leaves no part of itself in the result or a file, and
   }
   const reasons = [
     // The reason has the last 300 characters of stderr, and the log ends where the CLI was killed.
-    [run('tail', `cat > /dev/null; printf 'log %.20s' "${T}"; printf '%s%0280d' "${T}" 0 >&2; kill -9 $$`), /exited with status 137: \[token\]0{280}Killed$/],
-    // The shell of the namespace adds its word.
-    [run('killed', `cat > /dev/null; printf 'err %.20s' "${T}" >&2; kill -9 $$`), /exited with status 137: err Killed$/],
+    [run('tail', `cat > /dev/null; printf 'log %.20s' "${T}"; printf '%s%0280d' "${T}" 0 >&2; kill -9 $$`), /exited with status 137: \[token\]0{280}$/],
+    // The shell of the namespace has a word for each signal, which would hide the start before it.
+    [run('killed', `cat > /dev/null; printf 'err %.20s' "${T}" >&2; kill -ALRM $$`), /exited with status 142: err$/],
     // Or where the time limit ended it.
     [run('limit', `cat > /dev/null; printf 'log %.20s' "${T}"; exec sleep 600`, { timeoutMinutes: 0.1 }), /^attempt timed out after 6 s$/],
     // It ended by itself, and its last characters are the first of the token.

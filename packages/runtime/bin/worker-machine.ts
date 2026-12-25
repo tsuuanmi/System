@@ -101,7 +101,9 @@ function workerOf(config: Start['config'], token?: string, subprocess?: Subproce
   const own = ['attempts', 'tmp', 'accounts'].map((name) => join(ROOT, name))
   const denyRead = Array.isArray(config.denyRead) ? [...(config.denyRead as unknown[]), ...own] : (config.denyRead ?? own)
   const credentials = { resolve: async () => (token === undefined ? undefined : { value: token }) }
-  return claudeCodeWorkers({ ...config, denyRead }, { subprocess: subprocess!, credentials, stoppedLimitMs: STOPPED_LIMIT_MS })[0]!
+  // Quiet, so that an output which was cut ends where the CLI did: `withoutToken` looks there.
+  const namespace: typeof inNamespace = (argv, ...options) => inNamespace(argv, ...options, { profile: 'signals', quiet: true })
+  return claudeCodeWorkers({ ...config, denyRead }, { subprocess: subprocess!, credentials, namespace, stoppedLimitMs: STOPPED_LIMIT_MS })[0]!
 }
 
 /** `text` without the start of the token at its end, where a cut can have left one. */
@@ -109,9 +111,6 @@ function withoutStart(text: string, token: string): string {
   for (let length = token.length - 1; length > 0; length--) if (text.endsWith(token.slice(0, length))) return text.slice(0, -length)
   return text
 }
-
-/** The words of a signal that the shell of the namespace adds to the stderr of a command that one ended. */
-const SHELL_WORDS = /(?:(?:Hangup|Interrupt|Aborted|Bus error|Killed|Segmentation fault|Terminated)(?: \(core dumped\))?\n)?$/
 
 /** The service, whose collected output has `[token]` for the token: the row cuts pieces out of that output, and in a piece the token would not be found. */
 function withoutToken(subprocess: SubprocessRuntime, token: string): SubprocessRuntime {
@@ -125,10 +124,7 @@ function withoutToken(subprocess: SubprocessRuntime, token: string): SubprocessR
       reader.readFrom = (from: number) => {
         const read = readFrom(from)
         let text = read.text.replaceAll(token, '[token]')
-        if (cut) {
-          const { index } = SHELL_WORDS.exec(text)!
-          text = withoutStart(text.slice(0, index), token) + text.slice(index)
-        }
+        if (cut) text = withoutStart(text, token)
         // The service keeps the end of a long output, which can begin inside the token.
         for (let at = 1; read.lossy && at < token.length; at++) {
           if (!text.startsWith(token.slice(at))) continue
