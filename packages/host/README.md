@@ -163,7 +163,7 @@ It reads the settings of the Host home and boots with these differences:
 | Home and store | A new directory under the system temp directory, `system-scratch-*`, with an empty store. |
 | Attempts | In a directory of their own beside it, `sysa-*`, for this user alone. The name is short because the [sandbox of Claude Code](../runtime/README.md#temporary-directories) takes no long path: under `/tmp` it fits any user ID. With a longer `TMPDIR` and `sandbox: true`, an Attempt can fail and ask for a shorter `root`: start the command with `TMPDIR=/tmp`. |
 | Accounts | Only those named by `--accounts`, with their settings. A Runtime or website with none of them is disabled. |
-| Reads | The installed Host home is added to [`denyRead`](../runtime/README.md#paths-of-your-own-denyread) of `claude-code`, and of `codex` with `sandbox` and `allowLocalSockets` on: without both, the Codex sandbox cannot hide it. An `allowWrite` that holds the installed home then fails each Codex Attempt. |
+| Reads | The installed Host home is added to [`denyRead`](../runtime/README.md#paths-of-your-own-denyread) of `claude-code`, and of `codex` with `sandbox` on: with it off, the field has no effect there. An `allowWrite` that holds the installed home then fails each Codex Attempt. |
 | Logins and tokens | The installed ones, used in place: `accounts` is a link, and the `credentials` row reads the installed `.credentials.yaml`. |
 | Workspace | One new git repository, whose Check is `node --test`. It publishes nothing. |
 | Schedules, Memory | None. |

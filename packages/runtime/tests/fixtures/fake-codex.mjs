@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Stands in for the `codex` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
- * `mode` is what to do (edit, text, noop, blocked, failed, errorthendone, exit3), `text` or `texts` (by step) the text, `message` the text of a failure, `out` a file to
+ * `mode` is what to do (edit, text, noop, blocked, failed, errorthendone, exit3), `text` or `texts` (by step) the text, `message` the text of a failure (in `errorthendone` that of a failed turn before the completed one), `exit` the status it ends with after the mode, `out` a file to
  * write what the CLI saw (argv, environment, prompt, working directory, whether `auth.json` was in `CODEX_HOME`), `run` a command run before the mode,
  * `cached` the cached input of each completed turn, null for a turn that does not say. It prints
  * the event lines of `codex exec --json` and writes the file of `-o`, as CLI 0.171.0 did.
@@ -86,7 +86,6 @@ switch (plan.mode) {
     writeFileSync('half.txt', 'half done\n')
     final('blocked', 'the schema is missing')
     turn()
-    if (plan.exit) process.exit(plan.exit)
     break
   case 'failed':
     writeFileSync('half.txt', 'interrupted edit\n')
@@ -94,7 +93,7 @@ switch (plan.mode) {
     process.exit(1)
     break
   case 'errorthendone':
-    say({ type: 'error', message: 'Reconnecting... 1/5' })
+    say(plan.message === undefined ? { type: 'error', message: 'Reconnecting... 1/5' } : { type: 'turn.failed', error: { message: plan.message } })
     final('done', 'recovered')
     turn()
     break
@@ -105,4 +104,5 @@ switch (plan.mode) {
   default:
     throw new Error(`unknown mode ${plan.mode}`)
 }
+if (plan.exit) process.exit(plan.exit)
 }

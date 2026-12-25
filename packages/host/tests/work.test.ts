@@ -629,7 +629,7 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   assert.deepEqual([existsSync(join(home, 'state.sqlite')), git(repo, 'branch', '--list', 'system/*')], [false, ''], 'the installed home and its workspace are untouched')
 })
 
-test('a scratch Host adds the installed home to what its Workers may not read, for Codex where its sandbox can hide it', async (t) => {
+test('a scratch Host adds the installed home to what its Workers may not read, for Codex with its sandbox on', async (t) => {
   const { home } = site(t)
   const denyRead = ['/srv/private']
   const given = async (codex: object) => {
@@ -644,8 +644,7 @@ test('a scratch Host adds the installed home to what its Workers may not read, f
   }
   const hidden = [...denyRead, home]
   assert.deepEqual(await given({ sandbox: true, allowLocalSockets: true }), [hidden, hidden])
-  // The row would refuse each Attempt for an entry that it cannot hide.
-  assert.deepEqual(await given({ sandbox: true }), [hidden, denyRead])
+  assert.deepEqual(await given({ sandbox: true }), [hidden, hidden], 'the sandboxed row that macOS takes')
   assert.deepEqual(await given({ allowLocalSockets: true }), [hidden, denyRead], 'the sandbox is off')
   // The page of the installed Host has its port.
   const scratched = await prepareScratch(home, resolve(import.meta.dirname, '..', 'cordis.yml'), ['claude-code/2'])
