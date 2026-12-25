@@ -241,6 +241,7 @@ test('a wait asks again after a late answer, each time for what is left of its l
   silent.timeouts.forEach((timeout, call) => assert.ok(Math.abs(timeout! - silent.limits[call]! * 1000 - 2000) <= 1, `${timeout} ms for ${silent.limits[call]} s`))
 
   const answeredOnce = await waiting('0.4', (call) => (call === 1 ? 'running' : late))
+  assert.ok(answeredOnce.limits.length > 1, 'a late answer came after the one that is told')
   assert.deepEqual([answeredOnce.status, JSON.parse(answeredOnce.stdout || 'null')], [5, { id: 'work:1', status: 'running' }])
 
   const stopped = await waiting('3600', (call) => (call === 1 ? 'running' : new ApiError('not_connected', 'no Host')))
