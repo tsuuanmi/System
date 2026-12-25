@@ -15,7 +15,6 @@ const answers = (change: Partial<Answers> = {}, statusChange?: (answer: any) => 
   ...change,
 })
 /** The line for the one Project of the answers whose notes do not tell. */
-const NOTES = 'notes of library: the notes do not tell: there is no HANDOFF.md'
 /** As the server sends it. */
 const sent = (value: unknown) => JSON.parse(JSON.stringify(value))
 const made = (change?: Partial<Answers>, statusChange?: (answer: any) => void) => sent(view(answers(change, statusChange)))
@@ -125,7 +124,7 @@ test('the page gets the Host, the ended Works, the asked, the results and the op
   const [{ outcome, points, evidence }] = made({ research: { result: research } }).results
   assert.deepEqual([outcome, points, evidence], ['no change needed', { found: 2, asked: 3 }, undefined], 'a result of a Workflow that counts its points')
   assert.deepEqual(all.pulls, [{ repository: 'example/shop', number: 41, title: 'A receipt shows the tax', url: 'https://example.com/shop/pull/41', draft: false, checks: 'passed' }])
-  assert.deepEqual(all.unknown, [NOTES])
+  assert.deepEqual(all.unknown, [])
 })
 
 test('what the Host cannot tell is shown: its problems, a cut note, and pull requests or notes it did not read', () => {
@@ -161,7 +160,7 @@ test('an item in the form of a question is its question, recommendation and time
   ), [
     { project: 'p1', at: '2026-01-14T23:59:00.000Z', question: 'Raise the limit?' },
     { project: 'p0', at: '2026-01-13T07:30:00.000Z', question: 'Keep the old import command?', recommend: 'no, drop it.' },
-    { project: 'p1', at: '2026-01-12T00:00:00.000Z', question: 'Why? And when?', recommend: 'now.', rest: 'A longer note below.' },
+    { project: 'p1', at: '2026-01-12T00:00:00.000Z', question: 'Why? And when?', recommend: 'now.', rest: 'A longer note below.', brief: true },
     { project: 'p0', note: 'an old note.', changedAt: at },
   ])
 })
@@ -243,14 +242,14 @@ test('any other operation that fails leaves its part empty and adds one line to 
   for (const [answer, [operation, part]] of Object.entries(parts)) {
     const all = made({ [answer]: { failed: 'refused: not here' } })
     assert.deepEqual(all[part], [], part)
-    assert.deepEqual(all.unknown, [`${operation}: refused: not here`, NOTES])
+    assert.deepEqual(all.unknown, [`${operation}: refused: not here`])
     assert.equal(all.running.length, 1)
   }
   const unlisted = made({ works: { failed: 'no' } })
   assert.deepEqual(unlisted.schedules.map((one: any) => [one.name, one.title, one.project]), [['shop-formats', undefined, undefined], ['library-search', undefined, undefined]])
-  assert.deepEqual(unlisted.unknown, ['work.list: no', NOTES])
+  assert.deepEqual(unlisted.unknown, ['work.list: no'])
   const unshown = made({ shown: [[RUNNING, { failed: 'no Work' }]] })
-  assert.deepEqual([unshown.running[0].workers, unshown.running[0].step, unshown.unknown], [[], undefined, [`work.show ${RUNNING}: no Work`, NOTES]])
+  assert.deepEqual([unshown.running[0].workers, unshown.running[0].step, unshown.unknown], [[], undefined, [`work.show ${RUNNING}: no Work`]])
 })
 
 const listItem = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do' as const, because: 'nothing is linked', works: [], pulls: [], ...more })
@@ -417,7 +416,7 @@ test('a marker alone on its line begins an item, and a cut text that ends in "â€
 })
 
 test('the Projects whose notes could not be read are listed, not those without the file or the heading', () => {
-  const { askedUnread } = made({}, (answer) => {
+  const { askedUnread, unknown } = made({}, (answer) => {
     answer.operator.asked.items = [
       { project: 'a', unknown: 'the notes do not tell: there is no HANDOFF.md' },
       { project: 'b', unknown: 'the notes do not tell: HANDOFF.md has no heading "## Asked of the operator"' },
@@ -425,6 +424,7 @@ test('the Projects whose notes could not be read are listed, not those without t
     ]
   })
   assert.deepEqual(askedUnread, ['c'])
+  assert.deepEqual(unknown, ['notes of c: the notes do not tell: HANDOFF.md could not be read (EACCES)'])
 })
 
 test('a task whose last Work stopped is stalled when nothing runs, no pull request is open and nobody wrote doing', () => {
