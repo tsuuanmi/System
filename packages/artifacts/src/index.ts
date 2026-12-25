@@ -17,7 +17,7 @@ import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
 import { CONTENT_ID_RE, hashDomain } from './canonical.ts'
 
-export { canonicalJson, hashDomain, sha256, type ContentId } from './canonical.ts'
+export { canonicalJson, hashDomain } from './canonical.ts'
 
 export const name = 'artifacts'
 export const inject = ['storageDomain', 'attachments']
