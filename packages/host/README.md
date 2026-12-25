@@ -114,7 +114,9 @@ fails after that cuts off what runs, and a step cut off
 [a second time](../work/README.md#slots-ownership-and-restart) fails, so no step is repeated without end.
 
 A row is `mounted`, `disabled` or `not mounted`. The Host is ready when no enabled
-row is `not mounted`. `check` writes only the report to stdout; pnpm adds its own
+row is `not mounted`. A row that the Loader left out because its options are wrong, such as
+`disabled: no`, is listed as `not mounted` too, and does not keep the Host from being ready:
+[`settings.reason`](#edits-while-the-host-serves) says what is wrong. `check` writes only the report to stdout; pnpm adds its own
 banner unless called as `pnpm --silent host check`.
 
 `serve` listens on `host.sock` in the Host home and prints one line,
@@ -285,6 +287,21 @@ client reads it, the [read-only mode](../mcp/README.md#read-only-mode) included.
 `signed-out` once it is asked. The `credentials` row follows that file itself, so a
 token stored while the Host serves is used by the next Attempt of an Account that
 takes steps.
+
+`settings.reason` also tells what the file says and a start passes over without a word.
+The rows are judged as all patches of the file leave them, so what a later patch mends is no fault.
+Each fault names the row, the key and the line, and no value; one whose line is not found, as in a group written without `group: true`, is not told. It stops neither a start nor the rest of the edit:
+
+| Fault | What the Host does with it |
+| --- | --- |
+| An option of the wrong kind, such as a `disabled` that is neither a boolean nor a `!!js` expression: YAML reads `no` as a text. | The next start leaves the row out. |
+| A key of a row that the Loader does not define, such as `accounts` beside `config` or `disable`; beside `insert`, any key but `id`. | It has no effect. |
+| A patch that gives a row a `config` where an earlier one of the file gave it one. A patch that DSH skips, such as one with another `name` than the row's, gives none. | Only the last one counts. |
+| A Schedule whose `project` is no workspace, neither of the file nor of the running `work` row. | Each of its Firings is refused when it is due. |
+
+A file that is missing changes nothing at first, and `settings.reason` says so: what it said last
+holds, for the `machines` row too. After some ten seconds without it (20 reads in a row) it counts as
+removed, and the Host goes on as with a file without patches. Deleting it is thus a way to take every setting back.
 
 A login renewed under the same credential name ends a `signed-out` mark at the next step
 routed, without an edit and without a restart. The exception is Claude Code on your own login, whose login the Host does
