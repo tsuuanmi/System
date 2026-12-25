@@ -135,7 +135,7 @@ function signedOutSince({ works, accounts }: Facts): Map<string, string> {
 function accountsOf(sources: Sources, facts: Facts, now: number): Status['accounts']['items'] {
   const since = signedOutSince(facts)
   const unread = new Map(facts.accounts.flatMap(({ ref, noReadingSince }) => (noReadingSince === undefined ? [] : [[ref, noReadingSince] as const])))
-  const attention = (one: Status['accounts']['items'][number]) => (one.state === 'signed-out' || one.signedOutSince !== undefined ? 0 : one.state === 'over' || one.state === 'resting' || one.noReadingSince !== undefined ? 1 : 2)
+  const attention = (one: Status['accounts']['items'][number]) => (one.state === 'signed-out' || one.signedOutSince !== undefined ? 0 : one.state === 'over' || one.state === 'resting' || one.state === 'paused' || one.noReadingSince !== undefined ? 1 : 2)
   return sources.work.workers()
     .filter(({ ref }) => facts.accounts.some((account) => account.ref === ref))
     .map(({ ref, state, until, quota }) => ({

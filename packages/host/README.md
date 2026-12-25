@@ -230,7 +230,8 @@ runs writes [labels](../ui/README.md#save-a-label-on-the-page) there and, with `
 reads `.credentials.yaml`, which the operator writes, and leaves anything else in
 the home alone. `projects/<name>/` is where the people and sessions that work on a
 project keep its `memory.md` (facts that stay true), which the Host reads at
-admission and gives to every Worker of a Work on that Project. The
+admission and gives to every Worker of a Work on that Project, but for the readers of a
+[`diff-review`](../work/README.md#diff-review). The
 [other notes](../../docs/operations/coordinator-notes.md) a coordinator keeps beside
 it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md` and `TODO.yml`. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. Under
 `projects/` the Host itself writes one file, the `TODO.yml` of a Project, and only when a
@@ -333,6 +334,7 @@ edit of another Account keeps them.
 | Mark | Believed | The Account is asked or tried again |
 | --- | --- | --- |
 | `signed-out` | Until its login changes (not seen for Claude Code on your own login), or its [rest](../work/README.md#how-long-an-account-rests) ends if that is sooner | By the first step routed to it after that. |
+| `paused` (the provider blocked another Account) | Until [the pause ends](../work/README.md#when-a-provider-blocks-an-account), also over a restart | By the first step routed to it after that. |
 | `resting` (an overloaded answer) | Until its rest ends | By the first step routed to it after that. |
 | `over` (out of quota) | 30 minutes, or until its window resets or its rest ends if that is sooner | By the first step routed to it after that. |
 | `over`, of a Worker that cannot say its quota (the website rows, and Claude Code on your own login) | Until its window resets, or its rest ends when the service gave no reset | By the first step routed to it after that. |

@@ -21,6 +21,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/fit.ts` | Whether what a Worker or the Check runner returned [fits the ledger](#what-a-port-returns-is-checked). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. The dashboard checks a Task with it and `src/workflows.ts`, exported as `@system/work/task` and `@system/work/workflows`. |
 | `src/workflows.ts`, `workflows/` | The reader of the [Workflows](#workflows), and the Workflows distributed with the Host, one YAML file each. |
+| `src/shared.ts` | `sharedText`: the [common instructions and the skills](#what-system-gives-every-worker) of the release that an Attempt is given as text. |
 | `src/publish.ts` | The git host through `gh`: open pull requests and the states of given ones, for [`status`](../api/README.md#the-status) too, draft publishing, the one comment on the reviews and repairs of a pull request and that of a research round, and the body made from Task and evidence. |
 | `src/report.ts`, `src/pull-requests.ts` | `ctx.work.report`: the statistics of a period, a pure function of the Works and the states of their pull requests, which the second file reads from the git host. `groupFailures`, which groups failures by reason, is shared with `status` of the Host through `@system/work/report`. [How to read it](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/readings.ts` | The [quota readings](#quota-readings) the Host keeps, and `weeksOf`: the `weeks` of the report, a pure function of them. |
@@ -30,6 +31,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, adds rules to it for a [contained Check](../verification/README.md#the-containment-on-macos), or takes none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), where the limits are said, and that it was not yet run on a Mac with a real login. |
 | `src/ssh.ts` | The [calls to a program on another machine](#calls-to-another-machine) over `ssh`, exported as `@system/work/ssh`. |
 | `src/elsewhere.ts` | What the programs that carry a Check ([`verification`](../verification/README.md#checks-on-other-machines)) or an Attempt ([`runtime`](../runtime/README.md#an-attempt-on-another-machine)) on another machine do alike: the files of an Attempt there, the runner that runs once, the order in which a stop is marked and carried out, the removal of what was abandoned, and one request answered. Exported as `@system/work/elsewhere`. |
+| `src/diff-text.ts` | The text of a [`diff-review`](#diff-review): what of a diff fits, which files are named instead, and the search for the form of a secret. |
 | `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares, and `endMark`, the mark that ends a text of others in a prompt, exported as `@system/work/step-text`. At run time it imports `node:crypto` alone. |
 
 ## Config
@@ -82,7 +84,8 @@ changes it.
 A Work with a repository is about that workspace's Project. A prose Work without a
 repository may name an approved workspace with `project`: its Memory is pinned and given to
 every step, and its repository is neither read nor changed. An unknown name, or `project`
-together with `repository`, is refused. Without `project` such a Work has no Memory.
+together with `repository`, is refused. Without `project` such a Work has no Memory. A [`diff-review`](#diff-review) has the Project of the Work it reads
+and never a Memory.
 `work.show` gives the Project's name as `project` when one is pinned.
 
 ## Works from another machine
@@ -283,7 +286,7 @@ for this step, and is neither `over` nor `signed-out`:
   [reached the time limit](#an-attempt-that-reached-the-time-limit) with a change. So a wait for a place before its first Attempt
   of the step uses some of that time, and that Attempt starts the 60 minutes anew.
   `waiting` names the Worker and the time, and says that it wrote the change.
-- Otherwise (out of quota, signed out, no longer registered, resting for longer, or no such login known) the repair is routed like any step.
+- Otherwise (out of quota, signed out, paused with its provider, no longer registered, resting for longer, or no such login known) the repair is routed like any step.
 
 When git fails while the Host reads which change is in that head, the answer is not known: the repair is given to nobody, `waiting` says
 `the Host to read which Account wrote the change` with what git said, and the Host asks git again about a second later. When git has failed so for 60 minutes, which a restart counts anew, the Host stops asking
@@ -416,7 +419,7 @@ Check or Check runner. One without a step that reads a repository refuses
 `repository` and pins `ref` (default `HEAD`) as development does; a review instead
 reads its pull request and refuses those parameters with its own message.
 
-Each prose Worker gets the Task, the step's instructions, any pinned Memory,
+Each prose Worker gets the Task, the step's instructions with [what System gives every Worker](#what-system-gives-every-worker), any pinned Memory,
 `produces: text` and `inputs`: the full texts of the steps in `reads`, in that
 order. It returns `text`. Missing or blank text fails the step; text over 256 KiB
 of UTF-8 fails it too. The text is stored as an Artifact named by `output` on the
@@ -538,7 +541,7 @@ what is full: `a slot: n of m taken`, `an Account: <login> runs k of k Attempts`
 An earlier Host's unconfirmed Attempt is named when it prevents progress.
 
 No free Slot, full untried capable Accounts, a missing capable Worker, or the full
-Check count means waiting. When every Worker is over the quota ceiling, resting, signed out
+Check count means waiting. When every Worker is over the quota ceiling, resting, signed out, paused
 or already tried, the step [waits for one that is back in time](#waiting-for-a-worker-to-be-back),
 or fails.
 
@@ -551,7 +554,7 @@ Attempt was made on, or the Check runner to `settle(attempt, repository)`, with 
 record names as the one the Work changes, or else as the one its text steps read, if any. A missing
 port or method, `false` or any other answer not named below, or an exception leaves it unconfirmed. It asks once every row is mounted, and from then on at
 port registration and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
-Attempt remains. There is no manual release. Only two answers record it lost and release
+Attempt remains. There is no manual release but that of [an Attempt whose machine never comes back](../runtime/README.md#set-up-a-machine-for-attempts). Only two answers record it lost and release
 its resources: `true`, or what the Attempt left, which a Worker captures and removes once
 no process remains. Its `change` is recorded on `attempt-lost`, for a change step only; its `reason` says
 why nothing could be kept and follows the reason of the Attempt. The controller touches no worktree itself.
@@ -668,7 +671,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 11
+version: 12
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -685,6 +688,7 @@ steps:
       Before you change anything, read the skills of the repository whose description fits your Task ...
       Write the test first: a change of behaviour starts with a test you have seen fail ...
       In the `evidence` of each criterion, name the test that holds it and say why that test was red ...
+    skills: [test, verify]
   - id: check
     kind: check
   - id: review
@@ -698,7 +702,7 @@ steps:
 | `id`, `version` | The name a Coordinator submits, and a number raised with each change of the file. A Work shows both. |
 | `task` | Task fields, in prompt order: each declares `kind` (`line`, `text`, `list`, `criteria`) and optional `required`. A required `title` of kind `line` is mandatory. At most one criteria field, and none for prose. |
 | `steps` | The steps. In a Workflow of text steps a step starts once the steps it `reads` have succeeded, so steps that read nothing of each other run at once, each in a slot of its own; in any other Workflow each step waits for the one before. A failed step ends the Work once its running steps have ended, but for one [exception](#routing) and a [lane](#lanes) that only drops out. |
-| A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
+| A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. `skills` names [skills of System](#what-system-gives-every-worker) whose text it is given too. |
 | `produces` on a Worker step | `change` by default, or `text`. |
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
@@ -714,12 +718,31 @@ of a Work pins that definition as JSON. A changed file reaches only later admiss
 a stored Work keeps its steps and instructions.
 
 Refusals name the file and reason: an unknown field or step kind, duplicate YAML key,
-wrong filename, duplicate step IDs or invalid reads. Only worker, check, pool and review steps
+wrong filename, duplicate step IDs, invalid reads or a skill that the release lacks. The Host reads every file when it starts, so it does not start with a refused one. Only worker, check, pool and review steps
 are allowed. A step ID may hold a dot, as the research lanes' IDs do.
 
 A Workflow has one of two kinds: every step is a Worker that produces a text
 (a **prose** Workflow), or no step has `reads` and the only step that produces a text is a review
 after a Check. Any other mix is refused. A prose Workflow has no Check step.
+
+### What System gives every Worker
+
+When an Attempt starts, the Host puts two texts of its own release behind the `instructions` of the step, in `stepInstructions` of
+the `WorkerRequest`, so before the Memory and the Task in every prompt:
+
+1. The common instructions, [`.agents/shared/AGENTS.md`](../../.agents/shared/AGENTS.md), for every step.
+2. The `SKILL.md` of each skill that the step names under `skills`, from `.agents/skills/<name>`. Only `implement` of `development`
+   names some, `test` and `verify`, and a [repair inside the Work](#review-and-repairs-inside-a-work) has those of the step it repeats.
+
+What the repository has itself is left out: the common instructions when the commit that the Attempt starts from has a file of that path, a
+skill when it has `.agents/skills/<name>/SKILL.md` or `.claude/skills/<name>/SKILL.md`, also through a link inside the commit. A step without
+a repository has no such commit and is given all. A line before each part says that the instructions of the step, of the repository and the Task win over it, and,
+for skills, that a link in them to another file does not open. It is text and no path because the Host home is closed to a Worker
+and a path of the Host is none on [another machine](../runtime/README.md#an-attempt-on-another-machine). A Worker that goes on in its session for a repair inside the
+Work is not given the texts again: it has those of the release that its session began with. A program that takes a step, as for citations, reads none of it.
+
+The Artifact `prompt` of an Attempt holds what it was given. The Work pins the names of the skills and not their text, so a change
+under `.agents` reaches the next Attempt after the update of the Host, also of a Work admitted before. A pinned name that the release lacks is passed over.
 
 ### Review and repairs inside a Work
 
@@ -766,7 +789,7 @@ publishes what is due; it does not start the review. A repair of the ended Work 
 Everything the next step depends on is in the Work record, so a Host that starts again goes on from there. Between two steps the Work holds no
 Slot and no Attempt, and no process waits for it. The Host merges nothing.
 
-`work.submit` takes `workflow: development` (the default), `brainstorm`, `review`,
+`work.submit` takes `workflow: development` (the default), `brainstorm`, `review`, `diff-review`,
 `investigate`, `research`, `attest`, `sort` or `engineering`. What each asks of its Worker is in its file. In
 [`brainstorm.yml`](workflows/brainstorm.yml) `idea-a` and `idea-b`, with capability `brainstorm.idea`, run at once and get
 no input from each other, of different providers where two offer it ([Routing](#routing)); `synthesis`,
@@ -909,10 +932,49 @@ that reason, and the comment names it all the same, so that it says `Clean` of n
 comment (`publication.comment`) and `reviews` (the reviewed Work, the head, the merge base). The Host never merges,
 approves or requests changes, and a review is no Verdict.
 
+### `diff-review`
+
+[`diff-review.yml`](workflows/diff-review.yml) has the change of a pull request read by Workers that have no checkout, such as
+those of a website. It is no review: the [`gate`](../gate/README.md) counts only Works of the Workflow `review` and the review
+steps of a `development` Work, and the state of the head in the comment is made without it. Its findings inform whoever merges. The Host starts
+none by itself; a Coordinator [submits it](../../docs/operations/work-and-clients.md#ask-for-a-review) with `title` and `reviews`, the ID
+of the Work whose pull request is read.
+
+It has one pool, `readings`, of the step `read` with the capability `review.diff`, which no Account offers by default. Without `reports` it
+has one [lane](#lanes) for each provider of a regular Account that offers it, and it goes on with one reading when the others fail; the reason of the Work then names
+the lanes that are missing. It has no `result`: each reading is the `output` of its Attempt.
+
+**Admission** is that of a [`review`](#review), with the same head, merge base and logins that may not read. It is refused as well:
+
+- when the git host does not say that the repository of the pull request is public, or does not answer;
+- when a [login value](#repairs-and-publication-safety) of 20 characters or more, or something of the form of a token, a private key or a password
+  assignment, stands in the title, in a Task it is given, in the name of a changed file or in the diff, also of a file that would not be shown. The reason names the
+  file or the Work, and never the value. The forms are in `src/diff-text.ts`. An assignment is told by its shape: a name that holds a word such as password, secret, token or API key,
+  then `=` or `:`, then a value of 8 characters or more. A URL that holds a user and a password is found too, but not a value written inside a call. A value that is the default behind `??` or `||` is found, and one that begins on the line below its name when it stands in quotes or in a YAML block. In doubt it is refused, so a made-up value in a test is too. A value without quotes is found when it has a letter and
+  a digit and does not read as a call, or stands on a line `NAME=value`, also behind `export`, `ENV`, `ARG` or the `-` of a list; one in backticks behind a colon when it has a digit.
+  Login values, private keys and every form that stands on several lines are looked for in each changed file as a whole, as it was and as it is, since the lines
+  around a change can show a part of one. So a key far from the change refuses the reading too.
+  A login value of several lines is also found where its lines are indented, in quotes or behind the mark of a comment;
+- when no part of the diff fits as text, the names of the changed files alone do not fit, or the diff, or the changed files read whole, are larger than 8 MiB;
+- when the title holds an absolute path.
+
+Whether the repository is public is asked once, when the Work is admitted. After [going back](../../docs/operations/setup.md#update-and-go-back) to a release without this Workflow, the Host takes such a Work for a review
+in its comment and in what a repair is given, and runs an unfinished one without the diff; its gate does not count it. Let such Works end before going back.
+
+**What a reader is given** is its instructions, the Task of the reading and one text: the Tasks of the Work and of each repair whose commit is
+on the pull request, then the diff from the merge base to the head. No Memory, report, Check Verdict or Worker is in it. In the Tasks, lines of the Memory and absolute
+paths are replaced as in [published text](#paths-in-published-text); in the diff only paths under the repository, the Host home, the home and
+the temporary directory of the machine are, so that the code stays readable. The text is an Artifact, `reviews.diff` in `work show`, and every
+lane gets the same. What git writes behind the second `@@` of a hunk, the start of a line from above, is left out: it is cut, so a value in it could not be found.
+
+With it a prompt stays within the 64,511 bytes that the [Muse row](../website/README.md) can send. The Tasks take a third at most, and say where they are cut. Then come
+the files outside tests and documents, all with the widest context with which they fit together: the whole function, else 60, 25, 10 or 3 lines. When they do not fit with 3, the smallest are shown first. The tests and then the
+documents follow with 3 lines, as far as there is room. One sentence names each changed file whose diff is not shown, a binary one too, and the first line of the text says whether there is one.
+
 ### The comment on reviews and repairs
 
-A pull request carries one comment of the Host on its reviews and repairs, with at most 2,500 characters. The Host makes it
-anew from its records each time a review is published or a repair was pushed, never from its earlier text, and nothing but
+A pull request carries one comment of the Host on its reviews and repairs, with at most 2,500 characters, and up to 1,200 more once a [`diff-review`](#diff-review) read it. The Host makes it
+anew from its records each time a review or a `diff-review` is published or a repair was pushed, never from its earlier text, and nothing but
 the Host's own search for it reads it: a repair, the gate and a later review take the whole texts from the records. It holds, in this order:
 
 1. The fixed line `System Host: the reviews and repairs of this pull request`, by which the Host finds it.
@@ -933,7 +995,10 @@ the Host's own search for it reads it: a repair, the gate and a later review tak
 4. The important findings that the reviews of the newest head name in their short part, one line each, cut at 300 characters.
    What does not fit, a line of more than 1,000 characters, and the findings of a review that holds a login value or
    cannot be cleaned are counted, with the Work IDs of up to four reviews that hold them.
-5. How the whole texts are read: `system work show --work <id>`, then `system artifact read --artifact <id>`; an Attempt ID has the Work's before its first dot.
+5. Once a [`diff-review`](#diff-review) succeeded, one line for each of its readings: the provider, the Attempt, the head, that it read only the diff and does not
+   count, the numbers of its findings, and whether a part of the change was not shown to it. The newest take 700 characters, and a line counts the
+   others. Then the important findings of those that read the newest head, in what 1 to 4 and 6 leave of the 2,500 characters. Nothing in 1 to 4 changes for them.
+6. How the whole texts are read: `system work show --work <id>`, then `system artifact read --artifact <id>`; an Attempt ID has the Work's before its first dot.
 
 The newest head is what the branch has on the remote at that moment, asked with 10 seconds, or the last head the git host has once the branch is gone.
 The Host does not notice a push by others: the state holds for the head it names, until the next review or repair, or a `work publish` of one, writes it again. Of one inside a Work, `work publish` writes only what did not reach the pull request yet.
@@ -996,9 +1061,10 @@ Each Worker is in one state:
   windows resets or a later reading is under the ceiling; or a rest after an Account ran out of quota.
 - `resting`: a [rest](#how-long-an-account-rests) after an overloaded answer.
 - `signed-out`: a rest after its login was refused.
+- `paused`: its provider [blocked another Account](#when-a-provider-blocks-an-account).
 - `blind`: no reading. A window whose reset has passed no longer counts, and a reading with no window left is no reading.
 
-A Worker that is `over`, `signed-out` or `resting` is never chosen. The ceiling
+A Worker that is `over`, `signed-out`, `resting` or `paused` is never chosen. The ceiling
 is `quotaCeilingPercent` on the [`work` row](#config). An Account of the
 [Runtime rows](../runtime/README.md#accounts) `claude-code` and `codex` can name its own (`quotaCeilingPercent` on the
 Worker port), lower or higher, which then takes the place of the row's in everything said here of a ceiling.
@@ -1022,7 +1088,7 @@ failure. So a Worker whose Attempts bring no reading is asked again however busy
 for the step, and one whose answers name an old time is not asked at every step. An Attempt that brings neither a
 reading nor a `quota` or `signed-out` failure leaves what is known, and its age, as it is.
 
-A `resting` or `signed-out` Worker is not asked before its rest ends. A Worker that cannot say gives no reading and stays
+A `resting` or `signed-out` Worker is not asked before its rest ends, and none of a paused provider is asked. A Worker that cannot say gives no reading and stays
 `blind`. A blind Account that was asked and gave neither a reading nor a refusal has [`noReadingSince`](../api/README.md#no-reading-since) in `status`.
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
@@ -1047,6 +1113,7 @@ When registered Workers are exhausted, none is busy and none is waited for, the 
 its reason names each Worker and why, for example
 `step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`;
 an Attempt that ended overloaded is `(overloaded)`, and a Worker still resting is `(resting until <time>)`.
+Each Worker of a paused provider is `(paused: the provider blocked fake/1, until that Account holds another login, works or is out of the settings)`.
 An Attempt that ended `too-long` is the Worker's own reason in the parentheses, for example
 `muse-website/1 (the text is too long for Muse: 70102 bytes as muse-cli sends it (68626 bytes of UTF-8), at most 64511; nothing was sent)`,
 and another Worker of that provider is `muse-website/2 (the text is too long for muse-website, as muse-website/1 said)`.
@@ -1075,8 +1142,8 @@ A step whose capability no other step of the Work asks for goes to any provider.
 operator puts both steps on one provider by offering the capability on that provider's
 Account rows only.
 Admission asks only whether a Worker with the capabilities, regular or stand-by, is registered. What is
-learned is kept in memory, and a Host that restarts asks idle Workers afresh; only the row of failures and a rest after an
-overloaded answer are read back, from the Attempts in the records, by the Worker's `ref`. A signed-out Worker is tried
+learned is kept in memory, and a Host that restarts asks idle Workers afresh; only the row of failures, a rest after an
+overloaded answer and a [block](#when-a-provider-blocks-an-account) are read back, from the Attempts in the records, by the Worker's `ref`. A signed-out Worker is tried
 once after a restart, because its login may be new.
 The records do not say whether a failure after `quota` had a named end, so after a restart it rests nobody, and an overloaded
 answer of an Attempt that ran beside it rests the Account.
@@ -1110,6 +1177,41 @@ minutes. The reasons count together. A success starts the rule again at 10 minut
 
 Neither a reading nor another login ends the row: only a success does. Of Attempts that ran at once, a named end shortens only
 an unnamed rest after `quota`: an Account that rests after an overloaded answer or a refused login goes on resting.
+
+### When a provider blocks an Account
+
+When a provider's own words say that the account or its organization is disabled, deactivated, suspended or banned, the
+Worker says `blocked` beside `unavailable: signed-out`, and no other Account of that provider gets a step: the same use can
+get the next one blocked too. The two CLI rows count such words only at the start of a line, or after the CLI's own words for
+an error and their JSON, as in `API Error: 403`: after other words on that line, such as the name of another service, they do
+not count. Nor do they with a tag of a page, `mcp` or a line that ends in a colon anywhere in the message that is read. Of
+the lines around them nothing else is looked at: they do count on the line below the name of another service, and at the
+start of a line of a page's text without a tag. A failure whose words do not count is read as without the block. A step goes
+to another provider, or fails as when no Worker is left. An Attempt that already runs on another Account is not stopped. An
+HTTP status, a redirect or a sign-in page alone is no block, and neither is an answer to a question for the quota. The rows
+`claude-code`, `codex` and `chatgpt-website` read such words; a block of an Account whose Attempts run on another machine
+counts as signed out.
+
+Time does not end the pause. It ends when the blocked Account
+
+- **holds another login** than the one it held as the block was said, or, when none could be read then, than the one the
+  blocked Attempt began with. For a block read back from the records it is the one held when the lane first looks after the
+  start of the Host, and when none can be read then, any that can be later is another. So a CLI that renews its login while
+  the blocked Attempt runs does not end the pause, a login stored in that time counts as the blocked one, and a login that a
+  command renews by itself later, also during a try after a restart, ends it. An Attempt that still runs after that pauses
+  the provider again when it says a block, and the login held at that moment is then the blocked one. So does one whose
+  Account ended signed out and got another login meanwhile. Only an Attempt that began before the ended block was said does
+  not: its block is the one that another login, or a success, has ended. An Account that shows no values never counts as
+  holding another login, and a login that changes again without a success since is [looked at after 10
+  minutes](#how-long-an-account-rests);
+- **works**: after a restart the blocked Account is tried once, and a success ends the pause. A try that ends `unavailable`
+  for any reason but `too-long` leaves it `signed-out` until the next restart or another login; one that fails for the Task's own reason, or is
+  cancelled, says nothing, and the next step may try it again. A success of an Attempt that began
+  before the block does not;
+- **is out of the settings**.
+
+A Host that restarts reads the block back from the records, also one that another login had ended, unless the Account has worked since.
+An earlier release passes over the field and reads a sign-out.
 
 ### Quota readings
 
@@ -1194,7 +1296,7 @@ a time limit. Once at least two providers have running or succeeded report Attem
 Account of an unused provider, then to an idle Account of a used provider, without waiting for the unused one.
 Within these preferences, Accounts follow the routing order above.
 
-Only an Account that can work counts: a provider whose Accounts are all `over`, `signed-out`, `resting` or already tried
+Only an Account that can work counts: a provider whose Accounts are all `over`, `signed-out`, `resting`, `paused` or already tried
 by the lane is not waited for. A lane whose Worker ends `unavailable` goes on to the next Account by the same rule,
 in the same Work.
 

@@ -100,9 +100,9 @@ export async function chatgptTurn(
     kept.raw += body
     // A server fault is not read for an Account state: its body can name an account, a limit or a challenge by chance.
     const fault = statusFault(turnRes.status)
-    if (fault.unavailable) throw fault
-    if (turnRes.status === 413 || saysTooLong(body)) throw tooLong()
     const refused = accountError(body)
+    if (fault.unavailable) throw refused?.blocked && fault.unavailable === 'signed-out' ? refused : fault
+    if (turnRes.status === 413 || saysTooLong(body)) throw tooLong()
     if (refused) throw refused
     if (/turnstile|enforcement|unsupported_country|cf-|challenge/i.test(body)) throw signedOut()
     throw new WebsiteError(`the website refused the turn with HTTP ${turnRes.status}`)

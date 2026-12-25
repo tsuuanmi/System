@@ -6,7 +6,7 @@
  * machine ends it (ADR-0004). A file in the Host home says which machine that is, so the next Host asks the same one. Until
  * that `start`, whatever is wrong leads to a run on the Host's own machine.
  */
-import { git, type GitTree, pin, resolve } from '@system/git'
+import { git, GitError, type GitTree, pin, resolve } from '@system/git'
 import type { Left, Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { there } from '@system/work/elsewhere'
 import { absolute, bundle, BYTES_PER_MS, callMachine, pauses, Refused, repositoryName, Silence, type SshMachine, sshMachineSchema } from '@system/work/ssh'
@@ -135,6 +135,17 @@ function note(attempt: string, { name, ssh, checkout, node, id }: Kept): void {
 const noted = (attempt: string): Kept => keptSchema.parse(JSON.parse(readFileSync(fileOf(attempt), 'utf8')))
 const forget = (attempt: string) => rmSync(fileOf(attempt), { force: true })
 
+/** The first tracked `.gitattributes` of `commit` that gives the filter `lfs`. No file has to match it yet: an Attempt can write one. */
+async function namesLfs(repository: string, commit: string, signal: AbortSignal): Promise<string | undefined> {
+  const given = '^[[:space:]]*[^#[:space:]].*[[:space:]]filter=lfs([[:space:]]|$)'
+  try {
+    return (await git(repository, ['grep', '--no-color', '--no-recurse-submodules', '-l', '-E', '-e', given, commit, '--', ':(top,glob)**/.gitattributes'], {}, { signal })).split('\n')[0]!.slice(commit.length + 1)
+  } catch (error) {
+    if (error instanceof GitError && error.exitCode === 1) return undefined
+    throw error
+  }
+}
+
 /** What the machine gave is not the change it names, and asking again gives the same. Any other failure to take it can pass, as one of the disk here. */
 class Unfit extends Error {}
 
@@ -149,7 +160,10 @@ async function take(attempt: string, base: GitTree, { result: { change }, bundle
     const scratch = mkdtempSync(join(tmpdir(), 'system-change-'))
     try {
       const file = join(scratch, 'bundle')
-      writeFileSync(file, sent, 'base64')
+      const bytes = Buffer.from(sent, 'base64')
+      // Git takes one, and says nothing of what the filter left out.
+      if (bytes.subarray(0, bytes.indexOf('\n\n')).includes('\n@filter=')) throw new Unfit('its bundle has a filter, so content can be missing')
+      writeFileSync(file, bytes)
       if (!(await git(repository, ['bundle', 'list-heads', file], {}, { signal })).split('\n').some((line) => line.startsWith(`${commit} `))) throw new Unfit('its bundle holds another commit')
       // Without a ref of its own until it was looked at. Asked for by its hash: a name in the bundle can be a refspec or an option.
       await git(repository, ['fetch', '--quiet', '--no-tags', '--no-auto-gc', '--no-recurse-submodules', '--no-write-fetch-head', file, commit], {}, { signal })
@@ -258,6 +272,9 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
   async function prepared(at: WorkerMachine, request: WorkerRequest, token: string): Promise<{ to: Kept; start: Question<'start'> }> {
     const { attempt, signal, base, ...worker } = request
     const { repository: path, ...named } = base!
+    const from = worker.kept ?? named.commit
+    const lfs = await namesLfs(path, from, signal)
+    if (lfs !== undefined) throw new Error(`the files of Git LFS, which ${lfs} names, would not come back from there`)
     const { ref, tokenRef, models, sessionDays } = account!
     const { sandbox, timeoutMinutes, model } = row
     const own = Object.fromEntries(Object.keys(settings).map((key) => [key, at[key as keyof typeof settings]]))
@@ -269,7 +286,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     })
     if (hello.unable !== undefined) throw new Error(`it cannot run an Attempt: ${hello.unable}`)
     // The kept commit is one on the base, so its bundle holds both.
-    const sending = await bundle(path, worker.kept ?? named.commit, hello.has, 'refs/system/attempt', { attempt, signal, limitMs: clocks.bundleMs })
+    const sending = await bundle(path, from, hello.has, 'refs/system/attempt', { attempt, signal, limitMs: clocks.bundleMs })
     // An Attempt here does so too: nothing under this ID may be taken for what this one left.
     await setEarlierAside(attempt, path, {})
     const to = { ...at, id: hello.id }

@@ -25,6 +25,8 @@ export const workerStepSchema = z
     repository: z.literal('read').optional(),
     /** What the Workflow tells the Worker of this step: how it is done, whatever the Task. */
     instructions: z.string().min(1).max(8192).optional(),
+    /** The skills of System whose text the Worker is given too, but for one that the repository has itself. */
+    skills: z.array(z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not the name of a skill')).min(1).optional(),
     /** A pool member pinned by `research` up to version 7: only a Worker of this provider takes the step. */
     provider: z.string().min(1).optional(),
   })
@@ -143,6 +145,7 @@ export const laterEvent = z.discriminatedUnion('type', [
       output: id.optional(),
       reason: z.string().optional(),
       unavailable: unavailable.optional(),
+      blocked: z.boolean().optional(),
       /** The Attempt reached its time limit. */
       timedOut: z.boolean().optional(),
       summary: z.string().optional(),
@@ -272,6 +275,8 @@ const short = (commit: string) => commit.slice(0, 12)
 const isText = (step: Workflow['steps'][number] | undefined): boolean => step?.kind === 'worker' && step.produces === 'text'
 /** Whether a Work goes on through the review of its change: its Workflow has a step that reads it. */
 export const hasRounds = ({ steps }: Workflow): boolean => steps.some(isText) && steps.some((step) => step.kind === 'check')
+/** Whether a Work reads the diff of a pull request without its repository: its record has the fields of a review, and it is none. */
+export const readsDiff = ({ review, workflow }: Admitted): boolean => review !== undefined && workflow.id === 'diff-review'
 /** Whether a step repairs what a review of the same Work found. */
 export const isRepair = (workflow: Workflow, id: string): boolean => {
   const at = workflow.steps.findIndex((step) => step.id === id)
@@ -299,7 +304,7 @@ export function fold(stored: WorkRecord): WorkState {
     ...(first.repair ? { repairs: first.repair.work } : {}),
     ...(first.replay === undefined ? {} : { replay: first.replay }),
     ...(first.destination ? { publication: { destination: first.destination, owner: first.repair?.work ?? record.id, attempts: [] } } : {}),
-    ...(first.review ? { reviews: { work: first.review.work, number: first.review.number, url: first.review.url, head: first.review.head.commit, mergeBase: first.review.mergeBase }, publication: { owner: record.id, attempts: [], number: first.review.number, url: first.review.url, repository: first.review.repository } } : {}),
+    ...(first.review ? { reviews: { work: first.review.work, number: first.review.number, url: first.review.url, head: first.review.head.commit, mergeBase: first.review.mergeBase, ...(readsDiff(first) ? { diff: first.review.evidence } : {}) }, publication: { owner: record.id, attempts: [], number: first.review.number, url: first.review.url, repository: first.review.repository } } : {}),
     ...(first.memory === undefined ? {} : { memory: first.memory }),
     steps,
     integration: { state: first.repository === undefined ? 'none' : 'pending' },
@@ -344,7 +349,7 @@ export function fold(stored: WorkRecord): WorkState {
         const goesOn = timedOutWithChange(event, from) && !secondLimit
         if (secondLimit) attempt.reason = `${event.reason ?? 'the Attempt reached the time limit'}; it is the second Attempt of the step that reached the time limit`
         if (event.status !== 'succeeded' && event.change !== undefined && !same) attempt.change = event.change
-        const { type: _, at: _at, step: _step, attempt: _attempt, status: _status, change: _change, reason: _reason, unavailable: _unavailable, findings, report, ...told } = event
+        const { type: _, at: _at, step: _step, attempt: _attempt, status: _status, change: _change, reason: _reason, unavailable: _unavailable, blocked: _blocked, findings, report, ...told } = event
         Object.assign(attempt, told, report === undefined ? {} : { report: reportOf(report) })
         const text = isText(first.workflow.steps[steps.indexOf(step)])
         // A review that gave no fixed line is asked for once more, of another Account.
@@ -355,7 +360,8 @@ export function fold(stored: WorkRecord): WorkState {
           rounds.read = { step: step.id, commit: view.candidate!.commit, ...(findings ?? { important: 1 }) }
           if (rounds.read.important > 0) reached = Math.min(steps.length, steps.indexOf(step) + 4)
         }
-        if (!rounds && step === steps.at(-1) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output
+        // One lane of a pool is not the answer of a Work.
+        if (!rounds && step === steps.at(-1) && !inPool(first.workflow, step.id) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output
         break
       }
       case 'verified': {
@@ -480,7 +486,7 @@ export type Move =
   /** An Attempt of this step is running in this Host. */
   | { kind: 'wait'; step: string }
   /** `tried` are the Workers this step does not ask again: see `triedOf`. */
-  | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; kept?: string; attempt: string; tried: string[] }
+  | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; instructions?: string; skills?: string[]; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; kept?: string; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
   /** Put the result of this step on the pull request; `again` when tries of it failed, the last one then. */
@@ -624,6 +630,7 @@ function movesOf(state: WorkState): Move[] {
         capabilities: [definition.capability, ...(asked === undefined ? [] : [`tier.${asked}`])],
         ...(definition.provider === undefined ? {} : { provider: definition.provider }),
         ...(definition.instructions === undefined ? {} : { instructions: definition.instructions }),
+        ...(definition.skills === undefined ? {} : { skills: definition.skills }),
         ...(definition.produces !== 'text' ? {} : {
           produces: 'text' as const,
           ...(definition.repository === undefined ? {} : { repository: definition.repository }),

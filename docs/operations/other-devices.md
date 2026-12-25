@@ -91,7 +91,7 @@ Each job over SSH needs the Host's machine to run `sshd`.
 | Submit Works | Operator decides, Coordinator sets up | [Submit from another device](setup.md#submit-from-another-device) |
 | Dashboard on a computer | Operator | [The dashboard's README](../../packages/ui/README.md), with the read-only key |
 | Dashboard on a phone | Operator | [The dashboard's README](../../packages/ui/README.md); [`tailscale serve`](https://tailscale.com/docs/features/tailscale-serve) gives an address inside the network only. |
-| Another machine for Checks or a Host | Both | [Add another machine](add-a-machine.md) |
+| Another machine for Checks, Attempts or a Host | Both | [Add another machine](add-a-machine.md) |
 
 ## Keys
 

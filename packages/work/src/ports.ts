@@ -25,7 +25,7 @@ export interface WorkerRequest {
   task?: Task
   /** For a change step: the IDs of the Task's acceptance criteria, one of which each entry of the report names. Absent when it has none. */
   criteria?: string[]
-  /** What the Workflow says of this step, whatever the Task: how such a step is done. */
+  /** How this step is done, whatever the Task: what the Workflow says of it, then the common instructions and the skills of System that the repository does not have itself. */
   stepInstructions?: string
   /** The Project's Memory pinned at admission: facts about it that stay true. Absent when it has none. */
   memory?: string
@@ -80,6 +80,8 @@ export interface WorkerResult {
   reason?: string
   /** The Worker itself could not work: out of quota, signed out, its service overloaded, or the text too long for it. The controller then asks another Worker; after a text too long, one of another provider. */
   unavailable?: Unavailable
+  /** With `signed-out`: the provider's own words say that it blocked the Account. The controller then pauses the provider. */
+  blocked?: boolean
   /** The Attempt failed because it reached its time limit. The controller then has the change of a change step gone on from, once for the step. */
   timedOut?: boolean
   /** The Worker's own closing words. */
@@ -118,7 +120,8 @@ export interface Left {
  * - A successful text step has text; a successful change step has a report and a change on `base`.
  * - A signal aborted before `run`, or while the command or website is answering, gives `cancelled`. After a complete answer,
  *   `run` may return that answer. The cases allow 30 s either way.
- * - No process of the Attempt is alive when `run` answers, after success, failure or cancel.
+ * - No process of the Attempt is alive when `run` answers, after success, failure or cancel. Outside the cases, an Attempt on
+ *   another machine that does not answer a cancel is `cancelled` after 25 s, and may still run there.
  * - The Worker has `settle`. It answers `true`, or what the Attempt left, with no process of the Attempt alive, also
  *   for the Attempt of a Host that died, where the Worker starts processes.
  * The citation and engineering Workers of `packages/verification` run under none of these cases, and the cases hold

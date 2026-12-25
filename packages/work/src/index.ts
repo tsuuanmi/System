@@ -22,12 +22,15 @@ import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
 import { openReadings, weeksOf } from './readings.ts'
 import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
+import { diffText, PROMPT_ROOM, refuseSecrets, saysPart, sentSize } from './diff-text.ts'
 import { places } from './places.ts'
-import { checkSchema, endingStep, fold, gaveNoReview, hasRounds, inPool, isRepair, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, stoppedByHost, storedRecordSchema, storedReport, timedOutWithChange, toPublish, PUBLISH_AGAIN_MS, withOpen, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
-import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows } from './workflows.ts'
-import { destinationRepository, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, Refused, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
+import { checkSchema, endingStep, fold, gaveNoReview, hasRounds, inPool, isRepair, lanesOf, nextMove, nextMoves, providerOf, readsDiff, readySince, recordSchema, stoppedByHost, storedRecordSchema, storedReport, timedOutWithChange, toPublish, PUBLISH_AGAIN_MS, withOpen, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows, type WorkflowFile } from './workflows.ts'
+import { destinationRepository, diffFindingsOf, isPublic, machinePaths, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, Refused, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
+import { sharedText } from './shared.ts'
+import { textStepContent } from './step-text.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, shownStatus, unmetCriteria, type Task } from './task.ts'
 
 export { countingWindows } from './headroom.ts'
@@ -175,10 +178,14 @@ interface Rest {
   until: number
   /** The failures in a row, 0 after a success. */
   failures: number
-  /** A digest of the login the failed Attempt began with, never the login. */
-  login?: string | undefined
+  /** A digest of the login the failed Attempt began with, or of the one held as a block was said, never the login. `null`: a block of the records, whose login the lane has not looked for yet. */
+  login?: string | undefined | null | Promise<string | undefined>
   /** When another login last ended a rest without a success since: a command can change its login each time it is refused. */
   renewed?: number | undefined
+  /** When the provider last said that it blocked the Account, which pauses the provider until another login or a success. */
+  blocked?: number | undefined
+  /** When the last block that has ended was said: one said by an Attempt that began before says nothing new. */
+  ended?: number | undefined
 }
 /** How long after a step became ready it may still wait for a Worker that is known to be back. */
 const RETURN_MS = 60 * 60_000
@@ -414,6 +421,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const unanswered = new Map<string, { readAt: number; since?: never } | { since: string; readAt?: never }>()
   /** The last rest of each Worker, also once it has ended: the next failure in the row is counted on it. */
   const rests = new Map<string, Rest>()
+  /** The Accounts in the settings that the provider of `ref` has blocked: while there is one, the provider is paused. */
+  const blockedBeside = (ref: string): string[] => workers.map((worker) => worker.ref).filter((other) => rests.get(other)?.blocked && providerOf(other) === providerOf(ref))
+  /** The rest of an Account, or the pause of its provider. A blocked Account has its own rest: after a restart it is tried once. */
+  const restOf = (ref: string) => rests.get(ref)?.blocked || blockedBeside(ref).length === 0 ? rests.get(ref) : { state: 'paused' as const, until: Infinity }
   const used = new Map<string, number>()
   let turn = 0
   /** Wakes the lane when the first Worker that may take a waiting step is back or is asked its quota again, `nextReturn` in milliseconds since the epoch. */
@@ -470,8 +481,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       .flatMap((attempt) => { const login = loginOf(work, attempt); return login === undefined ? [] : [[login, first.id] as const] })))
   /** The logins that may not take a step: those that wrote the change under review, and those of the other lanes. */
   const barredFor = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): string[] => [...work.admitted.review?.writers ?? [], ...(work.rounds && move.produces === 'text' ? [...work.rounds.writers ?? [], ...gaveNone(work, move.step)] : []), ...laneLogins(work, move.step).keys()]
-  /** The pull request a Work's reviews read: that of the reviewed Work, or its own where it goes on through its review. */
-  const pullRead = ({ admitted, rounds, view }: WorkState): string | undefined => admitted.review?.url ?? (rounds && view.publication?.url)
+  /** The pull request a Work's reviews read: that of the reviewed Work, or its own where it goes on through its review. A reading of the diff alone is no review. */
+  const pullRead = ({ admitted, rounds, view }: WorkState): string | undefined => readsDiff(admitted) ? undefined : admitted.review?.url ?? (rounds && view.publication?.url)
   /** The commit a review step reads: the pinned head, or the last change before it in the Work it is a step of. Undefined for any other step. */
   const headRead = (work: WorkState, step: string): string | undefined => {
     if (work.admitted.review) return work.admitted.review.head.commit
@@ -516,7 +527,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     rankByHeadroom(
       list.map((worker) => {
         const reading = known.get(worker.ref)?.reading
-        const rest = rests.get(worker.ref)
+        const rest = restOf(worker.ref)
         return { ref: worker.ref, ceiling: worker.quotaCeilingPercent, used: used.get(worker.ref) ?? 0, ...(reading === undefined ? {} : { reading }), ...(rest === undefined ? {} : { rest }) }
       }),
       config.quotaCeilingPercent,
@@ -593,7 +604,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   /** When what is known of a Worker's quota is stale, so that it is asked again; never for one that cannot say. */
   const staleAt = (worker: Worker): number => {
-    if (!worker.quota) return Infinity
+    if (!worker.quota || blockedBeside(worker.ref).length > 0) return Infinity
     const last = rests.get(worker.ref)
     const rested = last?.state === 'resting' ? last.until : -Infinity
     const entry = known.get(worker.ref)
@@ -627,24 +638,28 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * Rest an Account after a failure seen at `at`, of an Attempt or a question that began at `begun`. One that began before
    * the last counted failure ran beside it and is the same failure: it lengthens nothing, and rests the Account again only
    * when the rest has ended. With `named` the service said when the Account is back, and its reading keeps it until then.
+   * A block outlasts time and every later failure, whatever that says, and stays of the login it was said of.
    */
-  const rest = (ref: string, failure: AccountFailure, begun: { at: number; login?: string | undefined }, at: number, named = false): void => {
+  const rest = (ref: string, failure: AccountFailure, begun: { at: number; login?: Rest['login'] }, at: number, named = false, blocked = false): void => {
     const before = rests.get(ref)
     const beside = before !== undefined && begun.at <= before.began
+    if (blocked && begun.at < (before?.ended ?? -Infinity)) return
+    const held = blocked ? at : before?.blocked
     const rested = beside && before.until > at
     // A named end replaces a guess of the same kind only: it says nothing of a login or of an overloaded service.
     if (rested && failure !== 'signed-out' && !(named && before.state === 'over')) return
     const failures = beside ? Math.max(before.failures, 1) : (before?.failures ?? 0) + 1
-    const until = named ? at : rested ? before.until : at + REST_MS * 2 ** Math.min(failures - 1, REST_DOUBLINGS)
-    rests.set(ref, { state: REST_STATE[failure], began: at, until, failures, login: begun.login, renewed: before?.renewed })
+    const until = held ? Infinity : named ? at : rested ? before.until : at + REST_MS * 2 ** Math.min(failures - 1, REST_DOUBLINGS)
+    rests.set(ref, { state: REST_STATE[held ? 'signed-out' : failure], began: at, until, failures, login: before?.blocked && (!blocked || begun.at <= before.blocked) ? before.login : begun.login, renewed: before?.renewed, blocked: held, ended: before?.ended })
   }
-  /** A success ends the row of failures: the next rest is the shortest again. It also shows a login that works. */
-  const succeeded = (ref: string, at = Date.now()): void => {
+  /** A success ends the row of failures: the next rest is the shortest again. It also shows a login that works, but not after a block that was said since it began. */
+  const succeeded = (ref: string, begun: { at: number }, at = Date.now()): void => {
     const last = rests.get(ref)
-    if (last) rests.set(ref, { ...last, failures: 0, renewed: undefined, ...(last.state === 'signed-out' ? { until: Math.min(last.until, at) } : {}) })
+    if (last?.blocked && begun.at <= last.blocked) return
+    if (last) rests.set(ref, { ...last, failures: 0, renewed: undefined, ...(last.blocked ? { blocked: undefined, ended: last.blocked } : {}), ...(last.state === 'signed-out' ? { until: Math.min(last.until, at) } : {}) })
   }
   /** Take in what an Attempt or a question found. `read` is when its reading was taken: for a question, at the latest when it was asked. `attempt` is the one whose result gave it; a question has none. */
-  const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }, read = begun.at, attempt?: string): void => {
+  const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable; blocked?: boolean }, begun: { at: number; login?: Rest['login'] }, read = begun.at, attempt?: string): void => {
     // Only what the Worker gave, before what is known of the Account decides what of it counts.
     if (found.quota !== undefined) {
       readings.keep(ref, found.quota, attempt)
@@ -680,7 +695,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const named = names(reading)
       // A full window that does not say when it resets would keep the Account over after its rest.
       if (found.unavailable === 'quota' && !named && full(reading).length > 0) reading = undefined
-      rest(ref, found.unavailable, begun, at, named)
+      rest(ref, found.unavailable, begun, at, named, found.blocked)
     }
     // A later reading says more of the quota than a rest without one.
     const rested = rests.get(ref)
@@ -692,14 +707,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (fresh === -Infinity && found.unavailable !== 'signed-out') return
     known.set(ref, { ...(reading === undefined ? {} : { reading }), taken: reading === before && last !== undefined ? last.taken : taken, at: Math.max(last?.at ?? -Infinity, fresh) })
   }
-  /** End the rest of each signed-out Account that holds another login than the refused one. A login that cannot be read is no other. */
+  /** End the rest of each signed-out Account that holds another login than the refused one, and each block likewise. A login that cannot be read is no other. */
   const endRenewed = async (): Promise<void> => {
     for (const worker of workers) {
       const last = rests.get(worker.ref)
-      if (last?.state !== 'signed-out' || last.until <= Date.now() || (last.renewed !== undefined && Date.now() - last.renewed < REST_MS)) continue
-      const held = await loginDigest(worker)
-      if (held === undefined || held === last.login || rests.get(worker.ref) !== last) continue
-      rests.set(worker.ref, { ...last, until: Date.now(), renewed: Date.now() })
+      if (!last || !(last.blocked || (last.state === 'signed-out' && last.until > Date.now()))) continue
+      if (last.renewed !== undefined && Date.now() - last.renewed < REST_MS) continue
+      const [held, refused] = [await loginDigest(worker), await last.login]
+      if (rests.get(worker.ref) !== last || (refused !== null && (held === undefined || held === refused))) continue
+      rests.set(worker.ref, { ...last, ...(refused === null ? { login: held } : { until: Date.now(), renewed: Date.now(), ...(last.blocked ? { blocked: undefined, ended: last.blocked } : {}) }) })
       // What is known is of the refused login: the new one is asked before it gets a step.
       known.delete(worker.ref)
     }
@@ -769,6 +785,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const baseOf = ({ admitted, view }: WorkState, step: { produces?: 'text' | 'change'; repository?: 'read' }): GitTree | undefined =>
     step.produces !== 'text' ? view.candidate ?? admitted.base : step.repository === 'read' ? admitted.source ?? admitted.review?.head ?? view.candidate : undefined
 
+  /** The instructions of a step as its Worker is told them: its own, then what this release gives with them. */
+  const told = (own: string | undefined, shared: string): string => [own?.trimEnd(), shared].filter(Boolean).join('\n\n')
+
   const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: Worker, continues?: WorkerRequest['continues']): Promise<Exclude<WorkEvent, Admitted>> => {
     const { id } = work.view
     const task = await artifacts.readText(work.admitted.task)
@@ -781,13 +800,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const pinned = work.admitted.repair?.record
     const readsChange = move.produces === 'text' && move.repository === 'read'
     const given = work.admitted.review?.evidence ?? work.rounds?.evidence
+    const takesEvidence = readsChange || readsDiff(work.admitted)
     const begun = { at: Date.now(), login: await loginDigest(worker) }
     let result: WorkerResult
     let written: string | undefined
     let findings: { important: number } | undefined
     try {
-      const evidence = given !== undefined && readsChange ? (await artifacts.readText(given))?.text : undefined
-      if (given !== undefined && readsChange && evidence === undefined) throw new Error(`the evidence ${given} is missing from the Artifact store`)
+      const evidence = given !== undefined && takesEvidence ? (await artifacts.readText(given))?.text : undefined
+      if (given !== undefined && takesEvidence && evidence === undefined) throw new Error(`the evidence ${given} is missing from the Artifact store`)
       const stored = pinned === undefined ? undefined : (await artifacts.readText(pinned))?.text
       if (pinned !== undefined && stored === undefined) throw new Error(`the record ${pinned} is missing from the Artifact store`)
       const record = stored === undefined ? isRepair(work.admitted.workflow, move.step) ? await ownRecord(work) : undefined : JSON.parse(stored) as NonNullable<WorkerRequest['record']>
@@ -798,6 +818,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (!artifact) throw new Error(`the output ${output} of step ${step} is missing from the Artifact store`)
         return { step, text: artifact.text }
       }))
+      const base = baseOf(work, move)
+      const shared = await sharedText(move.skills ?? [], base && { ...base, commit: move.kept ?? base.commit })
+      const instructions = told(move.instructions, shared)
       result = fitWorkerResult(await worker.run({
         work: id,
         attempt: move.attempt,
@@ -805,9 +828,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         instructions: reading ? taskInstructions(reading, workflows.review!.task) : taskInstructions(structured, work.admitted.workflow.task),
         task: reading ?? structured,
         ...(memory === undefined ? {} : { memory: memory.text }),
-        ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
+        ...(instructions === '' ? {} : { stepInstructions: instructions }),
         ...(move.produces === 'text' || !criteria.length ? {} : { criteria: criteria.map(({ id }) => id) }),
-        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: baseOf(work, move), ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: baseOf(work, move), check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
+        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: baseOf(work, move) } : {}), ...(evidence === undefined ? {} : { evidence }) } : { base: baseOf(work, move), check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
         ...(continues === undefined ? {} : { continues }),
         ...(work.view.steps.find(({ id }) => id === move.step)!.attempts.some(stoppedByHost) ? { stoppedBefore: true as const } : {}),
         ...(record === undefined ? {} : { record }),
@@ -844,10 +867,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       result = { status: 'failed', reason: `the Worker could not be run: ${message(error)}` }
     }
     const away = result.status === 'failed' ? result.unavailable : undefined
+    const blocked = away === 'signed-out' && result.blocked ? { blocked: true } : {}
+    // A CLI can renew its login as it runs, so a block is of the one held now, or, when none can be read, of the one the Attempt began with.
+    const refused = 'blocked' in blocked ? { ...begun, login: loginDigest(worker).then((held) => held ?? begun.login, () => begun.login) } : begun
     if (registered(worker)) used.set(worker.ref, ++turn)
     if (registered(worker) && result.status === 'succeeded') probed.delete(worker.ref)
-    if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) }, begun, Date.parse(result.quota?.observedAt ?? ''), move.attempt)
-    if (registered(worker) && result.status === 'succeeded') succeeded(worker.ref)
+    if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }), ...blocked }, refused, Date.parse(result.quota?.observedAt ?? ''), move.attempt)
+    if (registered(worker) && result.status === 'succeeded') succeeded(worker.ref, begun)
     // Outside the `try` above: a store that fails is no failure of the Worker. Before the log and the prompt, so that they find the store working again.
     const output = written === undefined ? undefined : await keepOutput(written, id, move.attempt)
     const log = await keep('worker-log', result.log === undefined ? undefined : boundedLog(result.log), id, move.attempt)
@@ -863,6 +889,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       ...(findings === undefined ? {} : { findings }),
       ...(result.reason === undefined ? {} : { reason: result.reason }),
       ...(away === undefined ? {} : { unavailable: away }),
+      ...blocked,
       ...(result.timedOut ? { timedOut: true } : {}),
       ...(result.report === undefined ? {} : { report: storedReport(result.report) }),
       ...(result.summary === undefined ? {} : { summary: result.summary }),
@@ -1015,7 +1042,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const places = new Map<string, number>()
     const first = new Set<WorkState>()
     for (const work of works) {
-      const { repair, review } = work.admitted
+      const { repair } = work.admitted
+      // No repair waits for a reading of the diff, so it keeps no place.
+      const review = readsDiff(work.admitted) ? undefined : work.admitted.review
       if (work.rounds && work.view.publication?.number !== undefined) {
         const move = nextMove(work)
         if (move.kind === 'worker' && writerFor(work, move, Date.now())) first.add(work)
@@ -1240,7 +1269,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
               : await branchThere(work)
             // Looking took time: a Host that stops starts nothing, and Workers may have been replaced meanwhile.
             if (holding || staged) continue
-            if (workers !== before) return true
+            if (workers !== before || restOf(worker.ref)?.until === Infinity) return true
             if (repository) paused.delete(repository)
             if (unstartable !== undefined) {
               await append(id, { type: 'terminal', at: now(), status: 'failed', reason: withOpen(work, unstartable) })
@@ -1277,6 +1306,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             if (said?.unavailable === 'too-long') return `${member.ref} (${said.reason})`
             const why = passed.get(providerOf(member.ref))
             if (why !== undefined) return `${member.ref} (${why})`
+            const barring = blockedBeside(member.ref)
+            if (barring.length > 0) return `${member.ref} (paused: the provider blocked ${barring.join(' and ')}, until that Account holds another login, works or is out of the settings)`
             if (said?.unavailable !== undefined) return `${member.ref} (${said.unavailable === 'signed-out' ? 'signed out' : said.unavailable === 'overloaded' ? 'overloaded' : 'out of quota'})`
             const { state, until } = states[member.ref]!
             if (state === 'over') return `${member.ref} (over the ${ceilingOf(member.ref)}% ceiling${until === undefined ? '' : ` until ${until}`})`
@@ -1547,8 +1578,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const { attempt, text } = await reviewAsWritten(work, step)
     return { attempt, text: (await redaction(work.view.id))(text) }
   }
-  interface PartOn { work: WorkState; name: string; head: string; reviews: boolean; step?: string }
-  /** Each succeeded review and each pushed repair of a pull request, in the order the Works were admitted and then of their steps; `name` is that of the Work, or of the Attempt for one inside a Work. */
+  /** The steps of a Work that ended with a text, each with its Attempt: for a reading of the diff, its lanes. */
+  const readingsOf = ({ view }: WorkState) => view.steps.flatMap(({ id: step, state, attempts }) => state === 'succeeded' ? [{ step, attempt: attempts.at(-1)! }] : [])
+  interface PartOn { work: WorkState; name: string; head: string; kind: 'review' | 'repair' | 'diff'; step?: string }
+  /** Each succeeded review, each pushed repair and each succeeded reading of the diff of a pull request, in the order the Works were admitted and then of their steps; `name` is that of the Work, or of the Attempt for one inside a Work. */
   const partsOn = ({ repository, number }: { repository: string; number: number }): PartOn[] =>
     [...table.entries()].map(([, record]) => stateOf(record))
       .sort(({ view: a }, { view: b }) => (a.admittedAt < b.admittedAt ? -1 : a.admittedAt > b.admittedAt ? 1 : a.id < b.id ? -1 : 1))
@@ -1556,8 +1589,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const { view, admitted: { review, repair, workflow } } = work
         const target = review ?? repair ?? (work.rounds && view.publication)
         if (target?.repository !== repository || target.number !== number) return []
-        if (review) return view.status === 'succeeded' && view.result !== undefined ? [{ work, name: view.id, head: review.head.commit, reviews: true }] : []
-        if (repair) return landed(work) || pushed.has(view.id) ? [{ work, name: view.id, head: view.candidate!.commit, reviews: false }] : []
+        if (review && readsDiff(work.admitted)) return view.status !== 'succeeded' ? [] : readingsOf(work).map(({ step, attempt }): PartOn => ({ work, name: attempt.id, head: review.head.commit, kind: 'diff', step }))
+        if (review) return view.status === 'succeeded' && view.result !== undefined ? [{ work, name: view.id, head: review.head.commit, kind: 'review' }] : []
+        if (repair) return landed(work) || pushed.has(view.id) ? [{ work, name: view.id, head: view.candidate!.commit, kind: 'repair' }] : []
         const changes = changesOf(work)
         let head: string
         return view.steps.flatMap(({ id: step, state, attempts }): PartOn[] => {
@@ -1565,14 +1599,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           if (change) {
             head = change.commit
             const { attempt, landed } = change
-            return isRepair(workflow, step) && (landed || pushed.has(attempt) || view.publication!.attempts.some(one => one.step === step && one.commit !== undefined)) ? [{ work, name: attempt, head, reviews: false, step }] : []
+            return isRepair(workflow, step) && (landed || pushed.has(attempt) || view.publication!.attempts.some(one => one.step === step && one.commit !== undefined)) ? [{ work, name: attempt, head, kind: 'repair', step }] : []
           }
-          return state === 'succeeded' && attempts.at(-1)?.output !== undefined ? [{ work, name: attempts.at(-1)!.id, head, reviews: true, step }] : []
+          return state === 'succeeded' && attempts.at(-1)?.output !== undefined ? [{ work, name: attempts.at(-1)!.id, head, kind: 'review', step }] : []
         })
       })
   /** What a repair is given of its pull request: the earlier Works on it, and the text of each review of the head it starts from. */
   const recordOf = async (works: readonly WorkState[], on: { repository: string; number: number }, head: string, refuse: (why: string) => never): Promise<NonNullable<WorkerRequest['record']>> => {
-    const texts = await Promise.all(partsOn(on).filter(part => part.reviews && part.head === head).map(async ({ work, name, step }) => {
+    const texts = await Promise.all(partsOn(on).filter(part => part.kind === 'review' && part.head === head).map(async ({ work, name, step }) => {
       const { attempt, text } = await reviewText(work, step)
       return { name: `The review of ${step === undefined ? 'Work' : 'Attempt'} ${name}`, text: `Review ${step === undefined ? 'Work' : 'Attempt'} ${name} by ${attempt.worker ?? 'unknown Worker'}:\n${text.trimEnd()}\n` }
     }))
@@ -1605,8 +1639,30 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     boundedParts(reports),
   ].join('\n')
 
+  /**
+   * What the readers of the diff are given: the Tasks of these Works, the one that opened the pull request first, and the
+   * diff. It throws where a login value or the form of a secret is in it, in a file not shown or in the title.
+   */
+  const diffFor = async (chain: readonly WorkState[], head: string, mergeBase: string, { title, declared }: { title: string; declared: WorkflowFile }): Promise<string> => {
+    const guard = await publicationGuard([...workers, ...retired])
+    const repository = chain[0]!.admitted.repository!
+    refuseSecrets(title, 'the title', guard)
+    if (repositoryPaths(title, [], repository) !== title) throw new Error('the title names a path of the machine')
+    const tasks = await Promise.all(chain.map(async ({ view, admitted }) => {
+      const stored = await artifacts.readText(view.task)
+      if (!stored) throw new Error(`the Task of Work ${view.id} is missing from the Artifact store`)
+      const text = admitted.workflow.task ? taskInstructions(JSON.parse(stored.text) as Task, admitted.workflow.task) : stored.text
+      refuseSecrets(text, `the Task of Work ${view.id}`, guard)
+      return `${admitted.repair ? 'The Task of a repair of the change' : 'The Task of the change'}:\n${(await redaction(view.id))(repositoryPaths(text, [], repository)).trimEnd()}`
+    }))
+    const step = shapeOf(declared).steps[0]!
+    const around = textStepContent({ step: step.id, instructions: taskInstructions({ title, reviews: chain[0]!.view.id }, declared.task), stepInstructions: told(step.kind === 'worker' ? step.instructions : undefined, await sharedText(step.kind === 'worker' ? step.skills ?? [] : [], undefined)), evidence: 'x' } as WorkerRequest)
+    const own = [repository, ...(process.env.DSH_HOME === undefined ? [] : [process.env.DSH_HOME])]
+    return diffText({ repository, mergeBase, head, tasks: tasks.join('\n\n'), room: PROMPT_ROOM - sentSize(around.join('\n')), clean: text => machinePaths(text, own), guard })
+  }
+
   /** What a review reads: the pull request the Host recorded for a Work, open now, its head and merge base as the remote has them, and the evidence. */
-  const admitReview = async (named: string): Promise<{ review: NonNullable<Admitted['review']> & { evidence: string }; evidence: string }> => {
+  const admitReview = async (named: string, diff?: { title: string; declared: WorkflowFile }): Promise<{ review: NonNullable<Admitted['review']> & { evidence: string }; evidence: string }> => {
     const refuse = (why: string): never => { throw new ApiError('refused', `reviews: ${why}`) }
     const reviewed = state(named)
     if (!reviewed) return refuse(`unknown Work ${named}`)
@@ -1621,6 +1677,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return refuse(`the pull request of Work ${named} could not be read: ${message(error)}`)
     }
     if (pr.state !== 'OPEN') return refuse(`the pull request ${pr.url} of Work ${named} is ${pr.state.toLowerCase()}, not open`)
+    if (diff && !await isPublic(target).catch((error: unknown) => refuse(`whether the repository ${target} is public could not be learned from the git host, and only a public one is read so: ${message(error)}`))) return refuse(`the git host does not call the repository ${target} public, and only a public one is read by ${diff.declared.id}`)
     let found
     try {
       found = await reviewHead(root.admitted.repository, root.admitted.destination.remote, pr.headRefName, pr.baseRefName)
@@ -1630,7 +1687,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const chain = chainOf(root)
     const writers = await writersIn(chain, root.admitted.repository, found.mergeBase, found.head.commit)
       .catch((error: unknown) => refuse(`the commits of the pull request ${pr.url} could not be read: ${message(error)}`))
-    const evidence = evidenceFor(named, pr, found.head.commit, found.mergeBase, root.admitted.check, await reportsOn(chain.filter(landed), refuse))
+    const evidence = diff
+      ? await diffFor(chain.filter(work => work === root || landed(work)), found.head.commit, found.mergeBase, diff).catch((error: unknown) => refuse(`the change of ${pr.url} is not given to readers without a checkout: ${message(error)}`))
+      : evidenceFor(named, pr, found.head.commit, found.mergeBase, root.admitted.check, await reportsOn(chain.filter(landed), refuse))
     return {
       review: { work: named, number, url: pr.url, repository: target, head: found.head, mergeBase: found.mergeBase, evidence: '', writers },
       evidence,
@@ -1663,7 +1722,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (prose && !reading) {
       if (params.repository !== undefined || params.ref !== undefined) throw new ApiError('refused', reviewing ? `reviews: the Workflow ${workflow.id} changes no repository and reads the one of the pull request; repository and ref cannot be given` : `the Workflow ${workflow.id} changes no repository`)
       if (reviewing) {
-        const found = await admitReview(String(params.task.reviews))
+        const found = await admitReview(String(params.task.reviews), workflow.id === 'diff-review' ? { title: String(params.task.title), declared } : undefined)
         review = found.review
         evidence = found.evidence
       }
@@ -1771,7 +1830,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (step.kind === 'check' && !checkRunner) throw new ApiError('refused', 'no Check runner is ready on this Host, so the result could not be checked')
       }
       const home = process.env.DSH_HOME
-      const file = home === undefined || project === undefined ? undefined : join(home, 'projects', project, 'memory.md')
+      // What a reading of the diff is given leaves the machine, and the Memory never does so.
+      const file = home === undefined || project === undefined || workflow.id === 'diff-review' ? undefined : join(home, 'projects', project, 'memory.md')
       let remembered = ''
       if (file !== undefined) {
         try {
@@ -1782,7 +1842,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       }
       const task = await artifacts.putText({ kind: 'task', text: canonicalJson(params.task), work: id })
       const memory = remembered.trim() === '' ? undefined : await artifacts.putText({ kind: 'memory', text: bounded(remembered, MEMORY_BYTES, 'The Memory'), work: id })
-      const evidenceArtifact = review === undefined ? undefined : await artifacts.putText({ kind: 'review-evidence', text: evidence, work: id })
+      const evidenceArtifact = review === undefined ? undefined : await artifacts.putText({ kind: workflow.id === 'diff-review' ? 'diff' : 'review-evidence', text: evidence, work: id })
       const recordArtifact = record === undefined ? undefined : await artifacts.putText({ kind: 'repair-record', text: canonicalJson(record), work: id })
       // Not through the lane, which may be waiting for a Worker's quota: nothing else writes a record that is not there yet.
       await add({
@@ -1824,15 +1884,20 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** The reviews and the pushed repairs of a pull request. Only a review of its newest head has its findings made fit to publish. */
   const entriesOf = async (on: { repository: string; number: number }, head: string | undefined, guard: (text: string, location: string) => void): Promise<Entry[]> => {
     const entries: Entry[] = []
-    for (const { work, name, head: at, reviews, step } of partsOn(on)) {
-      if (!reviews) {
+    for (const { work, name, head: at, kind, step } of partsOn(on)) {
+      if (kind === 'repair') {
         entries.push({ work: name, head: at })
         continue
       }
       // What cannot be read or cleaned of one review leaves out its numbers or its findings, never the comment.
       const text = await reviewAsWritten(work, step).then(({ text }) => text, () => '')
-      const entry: Entry = { work: name, head: at, found: findingsOf(text) }
-      if (entry.head === head && entry.found!.important.length) {
+      const entry: Entry = { work: name, head: at }
+      if (kind === 'review') entry.found = findingsOf(text)
+      else {
+        const given = await artifacts.readText(work.admitted.review!.evidence).catch(() => undefined)
+        entry.diff = { provider: providerOf(work.view.steps.find(({ id }) => id === step)!.attempts.at(-1)!.worker!), part: given !== undefined && saysPart(given.text), ...diffFindingsOf(text) }
+      }
+      if (entry.head === head && (entry.found ?? entry.diff)!.important.length) {
         try {
           entry.clean = await fitFindings(work.view.id, text, guard)
         } catch {
@@ -1868,7 +1933,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const postReview = async (work: WorkState, on: { repository: string; number: number }, step?: string, seen?: (pull: Seen) => void): Promise<Posted & { refused?: boolean }> => {
     const guard = await publicationGuard([...workers, ...retired])
     // The whole text, though the comment shows little of it: the operator hears of a login value in it. The comment counts this review all the same.
-    const refused = await reviewAsWritten(work, step).then(({ text }) => fitFindings(work.view.id, text, guard)).then(() => undefined, (error: unknown) => error as Error)
+    const texts = readsDiff(work.admitted) ? readingsOf(work).map(({ step }) => step) : [step]
+    const refused = await Promise.all(texts.map(async step => fitFindings(work.view.id, (await reviewAsWritten(work, step)).text, guard))).then(() => undefined, (error: unknown) => error as Error)
     const written = await comment(work, on, guard, seen).catch((error: unknown) => {
       throw refused === undefined ? error : new Error(`${message(refused)}; the comment was not written: ${message(error)}`)
     })
@@ -1999,7 +2065,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const { view, admitted } = work
     const reviewed = admitted.review
     if (reviewed) {
-      if (view.status !== 'succeeded' || view.result === undefined) return Promise.reject(new ApiError('refused', 'only a review that succeeded is posted'))
+      if (view.status !== 'succeeded' || (view.result === undefined && !readsDiff(admitted))) return Promise.reject(new ApiError('refused', 'only a review that succeeded is posted'))
       return attemptPublication(id, async () => {
         const { repository, number } = reviewed
         try {
@@ -2246,13 +2312,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const begun = new Map(record.events.flatMap((event) => (event.type === 'dispatched' && event.worker !== undefined ? [[event.attempt, { ref: event.worker, at: Date.parse(event.at) }] as const] : [])))
     return record.events.flatMap((event) => {
       const attempt = event.type === 'observed' ? begun.get(event.attempt) : undefined
-      return event.type === 'observed' && attempt ? [{ ...attempt, begun: { at: attempt.at }, at: Date.parse(event.at), status: event.status, unavailable: event.unavailable }] : []
+      return event.type === 'observed' && attempt ? [{ ...attempt, begun: { at: attempt.at }, at: Date.parse(event.at), status: event.status, unavailable: event.unavailable, blocked: event.blocked }] : []
     })
   })
-  for (const { ref, begun, at, status, unavailable } of ended.filter(({ at }) => at <= Date.now()).sort((a, b) => a.at - b.at)) {
-    if (status === 'succeeded') succeeded(ref, at)
+  for (const { ref, begun, at, status, unavailable, blocked } of ended.filter(({ at }) => at <= Date.now()).sort((a, b) => a.at - b.at)) {
+    if (status === 'succeeded') succeeded(ref, begun, at)
     // The record does not say whether a quota failure had a named end, so it counts and rests nobody.
-    else if (ofAccount(unavailable)) rest(ref, unavailable, begun, at, unavailable === 'quota')
+    else if (ofAccount(unavailable)) rest(ref, unavailable, blocked ? { ...begun, login: null } : begun, at, unavailable === 'quota', blocked)
   }
   for (const [ref, last] of rests) if (last.state === 'signed-out') rests.set(ref, { ...last, until: last.began })
   ctx.provide('work', service)

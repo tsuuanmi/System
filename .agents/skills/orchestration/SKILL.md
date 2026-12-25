@@ -69,7 +69,7 @@ a change, follow [Before a Task is submitted](../../../packages/mcp/skills/inten
 As `system` says in [Write the Task](../../../packages/mcp/skills/system/SKILL.md#write-the-task) and
 [Submit once, then follow the ID](../../../packages/mcp/skills/system/SKILL.md#submit-once-then-follow-the-id).
 Read the Task as the Worker will: it has the Task, the Memory and its checkout, and a website
-Worker has only the first two.
+Worker has only the first two, or, as a reader of a `diff-review`, the Task and the diff.
 
 ## 4. Follow it
 
@@ -160,7 +160,8 @@ The conditions are:
   join the newest `dev` into its branch once it is the next to merge:
   `gh api -X PUT repos/<owner>/<repository>/pulls/<number>/update-branch -f expected_head_sha=<head>`
   adds a merge commit, on which CI runs and for which earlier reviews count as below.
-  Wait while a repair Work of it runs or has still to push: that push would be refused.
+  Wait while its `development` Work or a repair Work of it runs or has still to push: that push
+  would be refused.
   Join before asking the operator to approve a head. A conflict is
   [cleared by hand](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev)
   and makes a new head to review. Never close and reopen, rebase or force-push for a run, nor
@@ -263,7 +264,8 @@ Always asked, whatever the size:
   the merge button of the dashboard;
 - CI, every file of `scripts/` but those the gate lists as run by neither CI nor
   `pnpm check`, and what says which commands `pnpm check` runs;
-- a new dependency, a raised version, or an install script allowed to run;
+- a new dependency, a raised version, an install script allowed to run, or a change of `.npmrc` or
+  `.pnpmfile.*`;
 - a test deleted, skipped, loosened, a changed time limit included, or isolated so that
   it hides the machine, also in a small change of tests only. A new line that begins with a
   call such as `test.skip(` is always one of these; a lower count, or another line that names

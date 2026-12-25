@@ -4,6 +4,7 @@ import { basename, join } from 'node:path'
 import { parse } from 'yaml'
 import { z } from 'zod'
 import { checkStepSchema, workerStepSchema, workflowSchema, type Workflow } from './record.ts'
+import { hasSkill } from './shared.ts'
 import { taskDeclaration } from './task.ts'
 
 const fileWorkerStep = workerStepSchema.omit({ provider: true })
@@ -113,6 +114,9 @@ export function parseWorkflow(text: string, file: string): WorkflowFile {
   const parsed = fileSchema.safeParse(data)
   if (!parsed.success) throw new Error(`the Workflow file ${file} is not a valid Workflow: ${z.prettifyError(parsed.error)}`)
   if (basename(file) !== `${parsed.data.id}.yml`) throw new Error(`the Workflow file ${file} holds the id ${parsed.data.id}: a file is named <id>.yml`)
+  const named = parsed.data.steps.flatMap((step) => (step.kind === 'pool' ? step.steps : [step])).flatMap((step) => (step.kind === 'worker' ? step.skills ?? [] : []))
+  const lacking = named.find((skill) => !hasSkill(skill))
+  if (lacking !== undefined) throw new Error(`the Workflow file ${file} names the skill ${lacking}, which this release does not have in .agents/skills`)
   try {
     shapeOf(parsed.data)
   } catch (error) {

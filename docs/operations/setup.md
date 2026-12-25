@@ -139,8 +139,8 @@ to that home before starting.
    can still read most of the disk. The Host opens draft pull requests to the destination its row names.
    Approve only a workspace holding nothing sensitive
    ([ADR-0009](../decisions/ADR-0009-development-phase.md)). The Task and the
-   Project's Memory reach every Worker of the Work, including a website Worker:
-   keep secrets out of both.
+   Project's Memory reach every Worker of the Work, including a website Worker
+   (but for a `diff-review`, which is given no Memory): keep secrets out of both.
 
    With the sandbox on, a Claude Code Worker's commands reach only the hosts of
    `allowedDomains`, and a Codex Worker's none. For a repository of another
@@ -589,7 +589,8 @@ taken out of `cordis.patch.yml`, with its number kept.
    `settings.reason`. Removing the last Account of the `claude-code` row puts its
    Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
-   asked, `over` the quota ceiling until a time, `resting` or `signed-out`) and the share
+   asked, `over` the quota ceiling until a time, `resting`, `signed-out`, or `paused`
+   because its provider [blocked another Account](../../packages/work/README.md#when-a-provider-blocks-an-account)) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
    its `standard` model.
 
@@ -1167,10 +1168,10 @@ that keeps one Project's notes, name `~/.system/projects/<name>` instead.
 Only the listed paths are denied: any other login file on the machine needs a line of its own.
 Not tried in a session: the `write` line.
 
-The skills are for a Coordinator. A Claude Code Worker is offered no personal skill,
-but a Codex Worker is offered those in `~/.agents/skills`
-([runtime](../../packages/runtime/README.md#known-limits)), so do not link them
-there. Instead, name `system` in `~/.codex/AGENTS.md`, which Codex reads from its own
+The skills are for a Coordinator. A Claude Code Worker is offered no personal skill, and a link
+in `~/.agents/skills` reaches your own Codex sessions but no Codex Worker: the Host
+[turns off each skill in that directory](../../packages/runtime/README.md#personal-skills-and-codex).
+Instead of a link you can name `system` in `~/.codex/AGENTS.md`, which Codex reads from its own
 home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)):
 tell the Coordinator to read
 `~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to

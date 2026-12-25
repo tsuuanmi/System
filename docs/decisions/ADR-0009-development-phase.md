@@ -41,9 +41,9 @@ Work's first external Effect is publishing its passed candidate as a draft pull
 request to the workspace's explicit destination
 ([ADR-0010](ADR-0010-task-and-pull-request.md)). It needs no Approval: the Task holds
 nothing private by rule, the Memory is excluded, GitHub refuses secrets it recognises,
-and a Coordinator reviews and merges. The Host never merges. A publishing failure
-leaves the Work's terminal result unchanged and is retried by an explicit command
-or, for a Work of an `evolution` run, [by the Host](../../packages/evolution/README.md#a-run).
+and review and merge follow [ADR-0010](ADR-0010-task-and-pull-request.md#review-and-merge).
+The Host never merges. A publishing failure
+after a Work's end leaves its result unchanged and is retried by an explicit command.
 Approval as [ADR-0008](ADR-0008-mcp-tasks-events-and-operator-approval.md)
 describes it returns before other external Effects or sensitive Work are admitted.
 

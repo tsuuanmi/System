@@ -31,7 +31,7 @@ generated from this table, so the two always offer the same operations. Built on
 | `evolution.start` | Yes | Starts the [run](../evolution/README.md) that carries one `finding` of a `project` through its check and its change, which has its own review and repairs. The same finding with the same Task finds its run (`duplicate`). [Refused](../evolution/README.md#starting) while the operator has the row off or a limit is reached. |
 | `evolution.list` | No | The runs, newest first, [in pages](#lists-in-pages): of each its `state`, `reason`, `pullRequest` and steps; `on` says whether the row is on. |
 | `work.report` | No | What the Works of a period cost and how they ended, the due times of each Schedule and what each Account lost of each week. It is not stored. See [the report](#the-report). |
-| `worker.list` | No | The Workers ready on the Host: what each offers, its [state, last Quota reading and ceiling](../work/README.md#routing), and `until` when it is over, resting or signed out and the end is known. |
+| `worker.list` | No | The Workers ready on the Host: what each offers, its [state, last Quota reading and ceiling](../work/README.md#routing), and `until` when it is over, resting or signed out and the end is known. A `paused` one has none. |
 | `account.list` | No | The website Accounts of the Host, each asked at the call where its website can say: see [which login an Account holds](../website/README.md#which-login-an-account-holds). |
 | `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. A part holds at least one whole character. |
 
@@ -129,7 +129,7 @@ first. When there are more, the result has `next`: pass it as `after`, with any
 `next` to the end gives each Work once; a Work admitted meanwhile is newer than the
 pages still to come, so list again from the start to see it. A `title` holds at
 most the first 200 characters, and is absent only when the Task cannot be read or
-parsed. `reviews` is on the row of a `review` Work, whatever its `status`: the pull
+parsed. `reviews` is on the row of a `review` or `diff-review` Work, whatever its `status`: the pull
 request it was admitted to read, from its record, so listing asks the git host nothing.
 In code, `everyWork` follows the pages for a
 caller that needs every Work.

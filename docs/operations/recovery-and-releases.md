@@ -101,8 +101,9 @@ To restore one:
    on [another machine](../../packages/runtime/README.md#where-an-attempt-runs): the Host
    takes such an Attempt for one of its own, and its step can begin again while the first
    still runs there. A restore into the same home leaves the directory as it is; for another
-   home, bring it from the old one, or see on that machine that no Attempt runs there before
-   you start. To read the records first with no Worker able to run, follow
+   home, bring it from the old one if you can. Either way, see on that machine that no Attempt
+   runs there before you start: the store does not know one that began after the backup.
+   To read the records first with no Worker able to run, follow
    [Open a copy of the store](#open-a-copy-of-the-store) on a second copy.
 5. **Start and look.** `systemctl --user start system-host`, then
    `system host status` is `ready` and `system work list` names the Works; until the
@@ -318,8 +319,14 @@ that the test opens the records of the release the next one replaces.
 
    It takes a few minutes and touches no installed Host
    ([what it runs and writes](../../packages/host/tests/fixtures/previous-release/make.ts)).
-   The release writes every record itself; none is built by hand.
+   The release writes every record itself; none is built by hand. So that it writes each
+   kind, the script gives a review inside a Work an important finding and its repair,
+   ends with an error when that repair did not run,
+   refuses and closes pull requests, submits a Work as another machine, has Checks run on
+   a second home of this machine through a stand-in for `ssh`, and lets an Attempt reach
+   its time limit.
 3. Run both tests: `node --test packages/host/tests/store.test.ts packages/host/tests/work.test.ts`.
+   The first is also red without a Work reviewed clean inside itself and one repaired there.
 4. Commit all it wrote.
 
 When the reading test is red on a change, the change cannot read the installed release's
@@ -399,8 +406,9 @@ candidate is named as the release. Neither touches the installed Host.
    echo "$store"
    ```
 
-   It takes a few minutes. The store has ended Works, one unfinished, and one whose
-   Host was killed under an Attempt that had written a file.
+   It takes a few minutes. The store has ended Works, among them ones reviewed and
+   repaired inside themselves, one unfinished, and one whose Host was killed under an
+   Attempt that had written a file.
 2. Write `cordis.patch.yml` in `<store>`, the directory it printed, as in step 2 of
    [a copy of the store](#open-a-copy-of-the-store), and beside it a `gh` that fails: `work show`
    would ask GitHub for the store's invented pull requests, with your login.

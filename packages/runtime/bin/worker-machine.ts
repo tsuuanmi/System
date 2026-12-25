@@ -101,7 +101,9 @@ function workerOf(config: Start['config'], token?: string, subprocess?: Subproce
   const own = ['attempts', 'tmp', 'accounts'].map((name) => join(ROOT, name))
   const denyRead = Array.isArray(config.denyRead) ? [...(config.denyRead as unknown[]), ...own] : (config.denyRead ?? own)
   const credentials = { resolve: async () => (token === undefined ? undefined : { value: token }) }
-  return claudeCodeWorkers({ ...config, denyRead }, { subprocess: subprocess!, credentials, stoppedLimitMs: STOPPED_LIMIT_MS })[0]!
+  // Quiet, so that an output which was cut ends where the CLI did: `withoutToken` looks there.
+  const namespace: typeof inNamespace = (argv, ...options) => inNamespace(argv, ...options, { profile: 'signals', quiet: true })
+  return claudeCodeWorkers({ ...config, denyRead }, { subprocess: subprocess!, credentials, namespace, stoppedLimitMs: STOPPED_LIMIT_MS })[0]!
 }
 
 /** `text` without the start of the token at its end, where a cut can have left one. */
@@ -114,11 +116,15 @@ function withoutStart(text: string, token: string): string {
 function withoutToken(subprocess: SubprocessRuntime, token: string): SubprocessRuntime {
   const spawn: SubprocessRuntime['spawn'] = (spec) => {
     const handle = subprocess.spawn(spec)
+    // Only the output of a command that a signal ended can end inside the token. The shell of the namespace gives 128 and the number for one.
+    let cut = true
+    handle.done.then(({ exitCode }) => (cut = exitCode === null || exitCode > 128), () => {})
     for (const reader of Object.values(handle.collected)) {
       const readFrom = reader.readFrom.bind(reader)
       reader.readFrom = (from: number) => {
         const read = readFrom(from)
-        let text = withoutStart(read.text.replaceAll(token, '[token]'), token)
+        let text = read.text.replaceAll(token, '[token]')
+        if (cut) text = withoutStart(text, token)
         // The service keeps the end of a long output, which can begin inside the token.
         for (let at = 1; read.lossy && at < token.length; at++) {
           if (!text.startsWith(token.slice(at))) continue
@@ -283,7 +289,8 @@ const failed = (result: Outcome['result'], reason: string): Outcome['result'] =>
 /** Keeps a result for `fetch`: within the bounds of an answer and without the token. */
 function finish(attempt: string, whole: WorkerResult, token?: string): void {
   // It can also be in the name of a file, or in the output as JSON has it.
-  const { change, log, prompt, ...said } = token === undefined ? whole : (JSON.parse(JSON.stringify(whole).replaceAll(JSON.stringify(token).slice(1, -1), '[token]')) as WorkerResult)
+  // The protocol has no `blocked`: the Host takes a block that is said here for a sign-out.
+  const { change, log, prompt, blocked: _, ...said } = token === undefined ? whole : (JSON.parse(JSON.stringify(whole).replaceAll(JSON.stringify(token).slice(1, -1), '[token]')) as WorkerResult)
   let result: Outcome['result'] = said
   // A name or a reason that was cut says so there.
   if (token !== undefined && result.reason !== undefined) result.reason = result.reason.split('…').map((part, at, parts) => (at < parts.length - 1 ? withoutStart(part, token) : part)).join('…')

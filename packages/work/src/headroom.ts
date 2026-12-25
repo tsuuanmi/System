@@ -7,7 +7,7 @@ import type { Quota, WorkerState } from '@system/api'
 export interface Candidate {
   ref: string
   reading?: Quota
-  /** The rest after its last failure: the state it shows and when it ends, in milliseconds since the epoch. */
+  /** The rest after its last failure: the state it shows and when it ends, in milliseconds since the epoch; `Infinity` for one that time does not end. */
   rest?: { state: WorkerState; until: number }
   /** The Account's own ceiling; absent, the one given for all. */
   ceiling?: number | undefined
@@ -37,7 +37,7 @@ export function rankByHeadroom(candidates: readonly Candidate[], sharedCeiling: 
   const blind: { ref: string; used: number; index: number }[] = []
   candidates.forEach((candidate, index) => {
     if (candidate.rest !== undefined && candidate.rest.until > now) {
-      states[candidate.ref] = { state: candidate.rest.state, until: new Date(candidate.rest.until).toISOString() }
+      states[candidate.ref] = { state: candidate.rest.state, ...(candidate.rest.until === Infinity ? {} : { until: new Date(candidate.rest.until).toISOString() }) }
       return
     }
     const windows = countingWindows(candidate.reading, now)
