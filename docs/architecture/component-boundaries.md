@@ -45,7 +45,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Raw text can be removed for good by the operator's limits; its record stays and says so. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
 | Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus the CLI Worker adapters; `website`: website session and private protocol | Runtime manages execution and cancellation; Work owns Attempt records and retries. The `gemini-website`, `chatgpt-website`, `deepseek-website`, `kimi-website` and `muse-website` rows carry text through a website's protocol (Muse through the muse-cli command), with no Worker without an Account. Live observations are in the package README; broader qualification and a browser transport remain separate ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md), [package](../../packages/website/README.md)). |
 | Check runner and Verifier implementations | `verification`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration; one that bubblewrap or the script that starts its command kept from running gives no Verdict ([what a run does](../../packages/verification/README.md#what-a-run-does)). The enabled `verifiers` row registers deterministic citation Workers through `Worker`; the output Artifacts of `citations.note` and `citations.gate` contain the text-bound Verdict for citation criteria version 5, and `citations.quote` writes into a text only passages such a Verdict lists as found, and says where it left a statement, a passage or a quotation of the text's own out; a passage absent at the last look fails an `attest` Work and is told to the reader of a `research` one ([rules](../../packages/verification/README.md#citation-workers)). The text of a page of more than 65,536 characters is made in a thread with a time and memory limit of its own, so it does not hold the Host's other work; a shorter page is parsed in the Host's process and can hold it for up to half a second on a loaded machine. It also registers the [engineering Workers](../../packages/verification/README.md#engineering-workers), which run the commands of a case and judge its limits. The controller binds the Check Verdict. Neither grants Approval or publishes. |
-| Attempt isolation | DSH's own Sandbox plugin, the `sandbox` row; not a System package | Reused, not built. A worktree is not a Sandbox. |
+| Attempt isolation | `runtime`: the CLI's own sandbox, by the `sandbox` setting of the `claude-code` and `codex` rows; `verification`: the containment of the Check, by that of the `checks` row | The sandbox of the [Workers](../../packages/runtime/README.md#confinement) is reused, not built. For the [Check](../../packages/verification/README.md#what-the-containment-enforces) System builds the policy, and bubblewrap or, on macOS, `sandbox-exec` enforces it. DSH's own Sandbox plugin, the `sandbox` row, is in the Profile but disabled, and no System package uses it. A worktree is not a Sandbox. |
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
 | Workflow definitions | Versioned YAML files, validated before `work` pins them; eight bundled: `development`, `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
@@ -105,7 +105,7 @@ gives the rationale. Three separate rows, and one separation no row turns off, d
 | --- | --- | --- |
 | `checks` | Enabled with one Check, the workspace's own, blocking the merge; this repository's is `pnpm check` in [`package.json`](../../package.json), with [these members](#full-set-of-checks) | The full set of Checks: when it [counts as on](#full-set-of-checks); branch updates remain serialized |
 | `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | On since the first Verifier; entailment is not judged |
-| `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | After `verifiers`, before the full set of Checks; qualify isolation in the target environment before admitting sensitive Work |
+| `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | The three settings: after `verifiers`, before the full set of Checks; qualify isolation in the target environment before admitting sensitive Work. The row itself: no condition asks for it, also not that of a stable release |
 | No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt, each Check and each command of a case | Always on, with no setting: a command sees and signals only the processes of its own. It is no file or network containment | From the start; a Host that cannot make one does not start |
 
 "Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is
@@ -129,7 +129,7 @@ not loaded. Nothing is deleted.
   Coordinator reviews and merges ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)).
   Approval returns before other external Effects or sensitive Work are admitted.
 
-The rows are enabled in this order: `verifiers`, then the sandbox, then the full set of
+The order is: the `verifiers` row, then the three `sandbox` settings, then the full set of
 Checks.
 
 <a id="full-set-of-checks"></a>The full set of Checks is these five, all in the one command `pnpm check`:
@@ -167,8 +167,11 @@ always have a macOS runner: they run once a day and before a release, and hold n
    - connecting to the Unix socket of the machine's container daemon
      ([why](../requirements/stability.md#release-gates)).
 
-What is off is off to keep development fast, not because it is
-unwanted: a [stable release](../requirements/stability.md) has every one of them on.
+What is off is off to keep development fast, not because it is unwanted. A
+[stable release](../requirements/stability.md) has these on: the `verifiers` row, the sandbox
+of the Workers' commands and of the Check, and the full set of Checks. It does not need the
+DSH `sandbox` row. Operator Approval returns on its own event: before other external Effects
+or sensitive Work are admitted.
 
 ## Dependency direction
 

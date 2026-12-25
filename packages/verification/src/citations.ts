@@ -265,7 +265,7 @@ function nearestPassages(text: string, passages: { plain: string; written: strin
   })
 }
 
-export async function openPage(address: string, attempt: AbortSignal, resolve: ResolveAddress = publicAddress): Promise<Page> {
+export async function openPage(address: string, attempt: AbortSignal, resolve: ResolveAddress = publicAddress, attemptId?: string): Promise<Page> {
   const timeout = AbortSignal.timeout(pageTimeLimit)
   const signal = AbortSignal.any([attempt, timeout])
   try {
@@ -309,7 +309,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           chunks.push(Buffer.from(chunk))
         }
         if (pdf) {
-          const read = await pdfText(Buffer.concat(chunks), { signal: attempt, seconds: pageTimeLimit / 1000, characters: pageSizeLimit })
+          const read = await pdfText(Buffer.concat(chunks), { signal: attempt, seconds: pageTimeLimit / 1000, characters: pageSizeLimit, attempt: attemptId })
           attempt.throwIfAborted()
           return 'text' in read ? { body: '', text: read.text, pdf } : read
         }
@@ -335,7 +335,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
  * One run has one page map; no page or failure survives into the next Attempt. `earlier` are texts of the same Work
  * with their checks: when those found all that is missing now, the block says so.
  */
-export async function checkCitations(input: { step: string; text: string }, signal: AbortSignal, resolve?: ResolveAddress, earlier: { text: string }[] = []) {
+export async function checkCitations(input: { step: string; text: string }, signal: AbortSignal, resolve?: ResolveAddress, earlier: { text: string }[] = [], attemptId?: string) {
   const quotations = readQuotations(input.text)
   // Of a page, the passages it does not hold, each with the nearest words there; its text is not kept.
   const pages = new Map<string, { reason: string } | ReturnType<typeof compare>>()
@@ -380,7 +380,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
     else if (pages.has(address)) page = pages.get(address)!
     else if (pages.size >= 20) page = { reason: 'address limit' }
     else {
-      const opened = await openPage(address, signal, resolve)
+      const opened = await openPage(address, signal, resolve, attemptId)
       page = 'reason' in opened ? opened : compare(address, opened)
       pages.set(address, page)
     }
