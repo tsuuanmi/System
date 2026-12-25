@@ -563,11 +563,16 @@ test('System says how many open pull requests are not shown, and Tasks how many 
   const health = text(cut('#system'))
   assert.match(health, /Open pull requests 3\+ At least 3 more open pull requests not shown\. The open pull requests of 2 more repositories are not shown\./)
   assert.match(text(cut('#tasks')), /The task lists of 4 more Projects are not shown\./)
-  assert.doesNotMatch(health, /Older answers/)
   const older = await page(made(undefined, { research: { result: { ...researchList(), next: RUNNING } } }))
-  assert.match(text(older('#system')), /not published\. Older answers of research are not read\./)
+  assert.match(text(older('#research')), /How do shops round tax\? .* Older answers of research are not read\. Schedules /)
+  assert.doesNotMatch(text(cut('#research')), /Older answers/)
   const whole = await page(made((answer) => { answer.pullRequests.items[0].open.omitted = 3 }))
   assert.match(text(whole('#system')), /Open pull requests 4 PR 41 A receipt shows the tax CI passed, waits for its merge 3 more open pull requests not shown\./)
+  // One that is not shown may have a failed CI too, whether its list was cut, left out or not read.
+  for (const [hide, says] of [[() => {}, '1 failing · 1'], [(all: any) => { all.items[0].open.omitted = 3 }, '1+ failing · 4'], [(all: any) => { all.omitted = 2 }, '1+ failing · 1+'], [(all: any) => { all.items.push({ repository: 'example/other', unknown: 'no' }) }, '1+ failing · 1+']] as const) {
+    const at = await page(made((answer) => { answer.pullRequests.items[0].open.items[0].checks = 'failing'; hide(answer.pullRequests) }))
+    assert.equal(opened(at('#system'), 'pulls').row, `Open pull requests ${says}`)
+  }
 })
 
 test('a Project named constructor shows its tasks and no text of a function', async () => {
@@ -1310,7 +1315,7 @@ test('the board shows the first 30 tasks of a state in its column, a phone the f
   const focused: string[] = []
   at.byId('view').querySelectorAll = (selector: string) => {
     const [, state] = /^#col-(\w+) :is\(\.card,\.an,\.acc\)$/.exec(selector)!
-    return titles(at.byId('view').innerHTML.split(`id="col-${state}">`)[1]!.split('</section>')[0]!).map((title) => ({ focus: () => focused.push(title) }))
+    return titles(at.byId('view').innerHTML.split(`id="col-${state}">`)[1]!.split('</section>')[0]!).map((title) => ({ id: title, focus: () => focused.push(title) }))
   }
   at.press({ more: 'todo' })
   assert.deepEqual(focused, ['t10'])
@@ -1748,6 +1753,10 @@ test('System begins with the sign of Home: that it is well, how many things need
   assert.deepEqual(looks(some.health), ['1 Host problem #host', '2 stalled, nobody on them #tasks', '1 result not published #failed'])
   assert.match(some.at(''), /<\/h1><p class="sign"><a id="how" class="d" href="#system"><i class="dot"><\/i>3 to check<svg /)
   assert.match(fine.at(''), /<a id="how" class="d" href="#system"><i class="dot ok"><\/i>System is well<svg /)
+  // Each says what it is about, and a result when its Work began.
+  assert.match(text(some.health), /Trouble: 1 Host problem the sandbox of codex is off To check: 2 stalled/)
+  const unsent = await of((answer) => { answer.ended.submitted.notPublished = 1; answer.ended.latest.items = [latestOf(2, 'Sent', 'not-published')] }, { works: { result: { works: [{ id: WORK(2), status: 'succeeded', title: 'Sent', workflow: 'development', project: 'shop', admittedAt: '2026-01-15T05:00:00.000Z' }] } } })
+  assert.match(text(unsent.health), /To check: 1 result not published Sent 4 h ago /)
   // The counts come after what they are about, and the parts have the whole of it.
   assert.ok(some.health.indexOf('id="look-unsent"') < some.health.indexOf('succeeded,'))
   assert.match(opened(some.health, 'host').part, /^Ready, release aaaaaaa .+codex/)
@@ -1758,18 +1767,25 @@ test('System begins with the sign of Home: that it is well, how many things need
   const settled = [[3, 8], [2, 5]].map(([n, hour]) => ({ id: WORK(n!), status: 'succeeded' as const, title: 'Sent', workflow: 'development', project: 'shop', admittedAt: `2026-01-15T0${hour}:00:00.000Z` }))
   both(await of((answer) => { answer.ended.submitted.notPublished = 1; answer.ended.latest.items = [latestOf(2, 'Sent', 'not-published')] }, { works: { result: { works: settled } } }), 'System is well')
 
-  // A Host that is not ready is said first.
+  // A Host that is not ready is said by the heading, and by the row of the Host where the heading says that the view is old.
   const down = await of((answer) => { three(answer); answer.host.ready = false })
   both(down, 'Host not ready')
   assert.match(down.at(''), /<a id="how" class="bad" /)
-  assert.equal(looks(down.health)[0], 'Host not ready #host')
+  assert.deepEqual(looks(down.health), looks(some.health))
+  assert.equal(opened(down.health, 'host').row, 'Host Not ready · aaaaaaa')
   both(await of((answer) => { answer.host.ready = false }), 'Host not ready')
 
   // What was not read may hide something.
   const gone = { failed: 'no' }
   both(await of(undefined, { host: gone }), '1 part not read')
   both(await of(undefined, { host: { ...gone, missing: true }, research: gone }), '2 parts not read')
-  both(await of(three, { host: gone }), '3+ to check')
+  // What was not read may hide more, and says that it is not known whether System is well only where nothing else tells that it is not.
+  const more = await of(three, { host: gone })
+  both(more, '3+ to check')
+  const downUnread = await of((answer) => { answer.host.ready = false }, { host: gone })
+  for (const { health } of [more, downUnread]) assert.match(opened(health, 'unread').part, /^More may need a look\. Schedules: no/)
+  // The sign of the row is a word to a screen reader.
+  assert.equal(opened(more.health, 'unread').row, 'To check: Not read 1 part')
   both(await of(undefined, {}, { error: 'the Host is gone' }), '1 part not read')
   const hidden: [(answer: any) => void, string][] = [
     [(answer) => { answer.todo.omitted = 2 }, 'The task lists of 2 more Projects'],
@@ -1786,13 +1802,13 @@ test('System begins with the sign of Home: that it is well, how many things need
     assert.equal(occurrences(what.toLowerCase(), text(one.health).toLowerCase()), 1, `${what}: ${text(one.health)}`)
   }
   both(await of(undefined, {}, { settings: { failed: 'The settings could not be read.', entries: [], aside: [] } }), '1 part not read')
-  assert.match(text((await of(hidden.at(-1)![0])).health), /Not read 1 part It is not known whether System is well\. task list of garden: TODO\.yml is not YAML Open/)
+  assert.match(text((await of(hidden.at(-1)![0])).health), /To check: Not read 1 part It is not known whether System is well\. task list of garden: TODO\.yml is not YAML Open/)
 
   // An old view tells how System was: at the limit of the line "This is 3 h old.", also while it is read again.
   for (const more of [{}, { reading: true }, { error: 'the Host is gone' }]) both(await of(undefined, {}, { at: '2026-01-15T06:00:00.000Z', ...more }), '3 h old, not known now')
   const oldThree = await of((answer) => { three(answer); answer.host.ready = false }, {}, { at: '2026-01-15T06:00:00.000Z' })
   both(oldThree, '3 h old, not known now')
-  assert.equal(looks(oldThree.health).length, 4)
+  assert.deepEqual([looks(oldThree.health), opened(oldThree.health, 'host').row], [looks(some.health), 'Host Not ready · aaaaaaa'])
   both(await of(undefined, {}, { at: '2026-01-15T08:50:00.000Z' }), 'System is well')
   // It turns old while the answers to the page stay the same.
   const { at: aging } = await of(undefined, {}, { at: '2026-01-15T08:55:00.000Z', reading: true })
@@ -1837,6 +1853,13 @@ test('a link to a part of System opens it and brings it into view, from there an
     assert.ok(done.includes(`${id} kept`), id)
     assert.deepEqual(parts(), [true, true, false, false])
   }
+  // Of a row that a read takes away the heading has it.
+  at.found.clear()
+  at.focus({ id: 'look-gone', tagName: 'A', closest: () => null })
+  at.byId('view').querySelector = (selector: string) => (selector === 'h1' ? { tagName: 'H1', focus: () => done.push('heading') } : null)
+  at.press({ now: '1' })
+  await at.settle()
+  assert.equal(done.at(-1), 'heading')
 })
 
 test('a failed Check reads as failed, a result that was not published says why, and earlier Attempts are counted', async () => {
@@ -2719,15 +2742,21 @@ test('System shows 20 failed Works and a button for the rest', async () => {
   const rows = () => at('#system').match(/data-fail=/g)!.length
   assert.equal(rows(), 20)
   assert.match(at('#system'), /data-more="failed">Show 3 more</)
-  // The first row that was not there has the focus.
-  const chosen: string[] = []
-  at.byId('view').querySelectorAll = (selector: string) => (assert.match(selector, /^#col-failed :is\(.*\.acc\)$/), Array.from({ length: at.byId('view').innerHTML.match(/data-fail=/g)!.length }, (_, n) => ({ focus: () => chosen.push(`row ${n}`) })))
   at.press({ more: 'failed' })
   assert.equal(rows(), 23)
-  assert.deepEqual(chosen, ['row 20'])
   // Those without a later success are among the first 20, also when one that has it is newer; a long text is cut.
   const mixed = await page(failing([[99, 'succeeded', 'Done', 9], [98, 'failed', 'Done', 8], ...Array.from({ length: 20 }, (_, n): Listed => [n + 1, 'failed', `${'x'.repeat(1000)}${n}`, 5, { reason: 'y'.repeat(1000) }])]))
   assert.doesNotMatch(mixed('#system'), /Settled since|x{301}|y{301}/)
+  // The first row that was not there has the focus, also where it stands above one that was: here a failed one above an unpublished one.
+  const above = await page(failing([[30, 'succeeded', 'Sent', 6], ...Array.from({ length: 22 }, (_, n): Listed => [n + 1, 'failed', `Work ${n + 1}`, 5])], (answer) => { answer.ended.submitted = { succeeded: 0, failed: 22, notPublished: 1 }; answer.ended.latest.items = [latestOf(30, 'Sent', 'not-published')] }))
+  const ids = () => [...above.byId('view').innerHTML.matchAll(/data-fail="([^"]*)"/g)].map(([, id]) => id!)
+  above('#system')
+  const before = ids()
+  const chosen: string[] = []
+  above.byId('view').querySelectorAll = (selector: string) => (assert.match(selector, /^#col-failed :is\(.*\.acc\)$/), ids().map((fail) => ({ dataset: { fail }, focus: () => chosen.push(fail) })))
+  above.press({ more: 'failed' })
+  assert.deepEqual([before.length, before.at(-1)], [20, WORK(30)])
+  assert.deepEqual(chosen, [ids().find((id) => !before.includes(id))])
 })
 
 test('a press on a failed Work reads it then and shows its steps, reason and pull request, with emails hidden', async () => {
@@ -3263,7 +3292,7 @@ test('the style for a phone and a finger holds its rules, which no browser of th
   // lines, and the heading of a dialog that stays with the button that closes it.
   for (const rule of [
     '\n.keep{white-space:nowrap}', '\n.rw{position:absolute;width:1px;height:1px;overflow:hidden;', '\n.round{flex:none;display:inline-grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%}',
-    '\n:is(.it,.card) .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;', '.it .t:not(:last-child){-webkit-line-clamp:1}', '.an .t:not(:last-child){-webkit-line-clamp:2}', '.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '\n.qh,.q{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,', '\n.off{color:var(--dim)}', '.it+.it{border-top:1px solid var(--line)}', '\n#dlg .say a[href]{display:inline;padding:14px 5px;margin:0 -5px}',
+    '\n:is(.it,.card) .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;', '.it .t:not(:last-child){-webkit-line-clamp:1}', '.an .t:not(:last-child){-webkit-line-clamp:2}', '.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '\n.qh,.q{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,', '\n.off{color:var(--dim)}', '.it+.it{border-top:1px solid var(--line)}', '.part .st{max-width:min(45vw,300px);overflow:hidden;text-overflow:ellipsis}', '\n#dlg .say a[href]{display:inline;padding:14px 5px;margin:0 -5px}',
     '\ndialog[open]{display:flex;flex-direction:column}dialog>*{flex:none}', '\ndialog>h2:first-child{position:sticky;top:0;', 'max-height:30dvh;overflow:auto', '\ndialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;',
   ]) assert.ok(style.includes(rule), rule)
   // Outside those queries the folded filters are the plain row, and the bar is not there.
@@ -3662,6 +3691,9 @@ test('a Schedule with only troubles is counted on System, and one kept aside is 
   const trouble = [{ kind: 'failing' as const, since: AT, message: 'two failed' }]
   const at = await page(made(undefined, { host: { result: { ...hostStatus(), schedules: [{ name: 'held', reason: 'calendar' }, { name: 'troubled', trouble }, { name: 'fine' }] } } }))
   assert.ok(looks(at('#system')).includes('2 Schedules in trouble #research'))
+  // The time is the next at which one of them asks, not one that has passed.
+  const times = await page({ ...made(), schedules: ['2026-01-15T15:00:00.000Z', '2026-01-15T08:00:00.000Z', '2026-01-15T12:00:00.000Z'].map((nextAt, n) => ({ name: `s${n}`, nextAt, reason: 'calendar', troubles: [] })) })
+  assert.match(text(times('#system')), /3 Schedules in trouble s0, s1, s2 next 12:00 /)
   const view = scheduled()
   view.schedules = [{ name: 'gone', nextAt: AT, reason: 'calendar', troubles: [] }] as never
   assert.doesNotMatch(text((await page(view))('#system')), /Schedules? in trouble/)

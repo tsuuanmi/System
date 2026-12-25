@@ -893,17 +893,15 @@ shows that part, and the address bar is not part of the page.
 - A press on a row opens a [dialog](#the-dialog-of-a-task) with its Works, read then, the pressed one
   unfolded. A pull request that a Work published to is a link.
 - A row cuts a reason after 300 characters and its dialog after 600.
-- System, the page, is [a heading and rows](#system). What was not read may hide a thing to look at, so the heading then
-  has a "+", or says how many parts were not read and never that System is well. The row "Not read" has their number and
-  names each when it is open, with why where the Host says it. Such a part is an operation that failed or that the Host
-  lacks, a task list, notes or pull requests that could not be read, a list that was cut, a task whose state could not be
+- What was not read may hide a thing to look at, so [System](#system) then has a "+" in its heading, or says how many
+  parts were not read and never that System is well. Such a part is an operation that failed or that the Host lacks, a task list, notes or pull requests that could not be read, a list that was cut, a task whose state could not be
   checked, the settings of the Schedules, and all that changed since the view when the last read failed.
 - A view over 10 minutes old tells nothing of now: the page then begins with "3 h old, not known now", also while System
   is read again, and never says that it is well.
-- Home has the same words with the same dot as its sign, which leads to System: green with "System is well", amber with
+- The words that begin System are, with their dot, also the sign of Home, which leads there: green with "System is well", amber with
   "3 to check" ("3+ to check" when a part was not read) or, with nothing to check, "2 parts not read", and in the colour of
   trouble, words too, "Host not ready" or "3 h old, not known now". The words alone tell each from the others.
-- System also says that older answers of research are not read, where `research.list` has more than one page; why the
+- System also says why the
   names file could not be read, which also counts as a part that was not read; and of an open pull request whose checks passed that it "waits for its merge", a draft
   too, unless it is known to belong to work
   that still runs: a running review of `work.list` names it, or it is the pull request of a running
@@ -1039,7 +1037,7 @@ Works, a limit reset that expires within 48 hours and, where it cannot work, why
 
 ### System
 
-System begins with whether it is well, in the words and the dot of [the sign of Home](#what-it-shows). Then comes one row for each kind
+System begins with whether it is well, in [a few words with a dot](#what-it-shows), "Host not ready" among them. Then comes one row for each kind
 of thing to look at, then what was not read, the open pull requests, the Host and the failed Works. A usual day, with four things to look
 at and eight open pull requests, has at most 120 words, which `tests/page.test.ts` holds.
 
@@ -1048,21 +1046,20 @@ in a second line what it is about, cut after 60 characters, and at the right a t
 
 | Row | Second line | Time | Leads to |
 | --- | --- | --- | --- |
-| "Host not ready" | | | The part "Host" |
 | "1 Host problem" | What the Host reports of itself | | The part "Host" |
 | "2 stalled, nobody on them" | The titles of the tasks | When the newest Work of them began | Tasks |
 | "3 failed Works", those that have not succeeded since | Their titles | When the newest began, or ended where that is not known | The part "Failed Works" |
 | "1 result not published" | The titles of the Works | The same | The part "Failed Works" |
-| "1 Schedule in trouble" | The titles or names of the Schedules | When the next of them asks | Research |
+| "1 Schedule in trouble" | The titles or names of the Schedules | When the next of them asks, where that is still to come | Research |
 
 Each row below those is one button that opens its part under it and closes it again, with a number or a state at the right. What is open
-stays open, and the focus stays on its row, when the page reads again.
+stays open, and the focus stays on its row, when the page reads again; the heading has the focus of a row that is gone.
 
 | Row | At its right | Its part |
 | --- | --- | --- |
-| "Not read", only where something was not | How many parts | Each part, with why where that is known |
-| "Open pull requests" | How many, those that a list left out included, with "+" where there may be more, or "not known"; before it how many have a failed CI | Each with its link, title, CI and [Review](#approve-a-merge-on-the-page); how many are not shown |
-| "Host" | Whether it is ready, and its release | The same, and each problem whole |
+| "Not read", only where something was not | How many parts | Each part, with why where the Host says it |
+| "Open pull requests" | How many, those that a list left out included, with "+" where there may be more, or "not known"; before it how many of those listed have a failed CI, with "+" where some are not listed | Each with its link, title, CI and [Review](#approve-a-merge-on-the-page); how many are not shown |
+| "Host" | Whether it is ready, and its release, cut where it is a long path | The same whole, and each problem whole |
 | "Failed Works" | How many of the period | The counts of the period, how many have not succeeded since and were not published, the Works, and "Most common reasons" |
 
 ### Research
@@ -1071,7 +1068,7 @@ Research begins with the latest answers of `research.list`, newest first: the fi
 those that were read. An answer is a row with its title on at most two lines and, below it, its Project and how long ago it was
 asked. A sign at its right, which a screen reader has as a word, says that it "Failed", or "Found nothing" where none of its points was found or its
 evidence was not. The Works that still run are one line with their number, which folds out their titles. With answers
-of several Projects, a filter shows those of one; it holds back no Schedule. Where `research.list` failed, the page says that the answers are not known.
+of several Projects, a filter shows those of one; it holds back no Schedule. Where `research.list` failed, the page says that the answers are not known, and where it has more than one page, that older ones are not read.
 
 **An answer.** A press opens its dialog: the title, the Project, the outcome, how many points were found, when it was asked and
 its whole text. The text is [read when the dialog opens](#what-it-reads), not before; until it is there the dialog shows
