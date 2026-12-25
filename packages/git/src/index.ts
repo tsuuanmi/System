@@ -176,9 +176,13 @@ const REMOVAL_MS = 30_000
  * `timeoutMs` and `REMOVAL_MS`: what a removal that hangs leaves is the caller's to settle. A process that ends in between
  * leaves a registered worktree without its files, which `removeWorktree` removes. An abort is heard before the registration
  * and during the checkout. It ends git and no filter that git started: that is the caller's to end.
+ *
+ * `git worktree add` gives the worktree the patterns of the sparse checkout of `repository`. With `whole` they are dropped, so
+ * every file of the commit comes, and no later git in the worktree leaves one out again, as it would after a mere
+ * `-c core.sparseCheckout=false` here.
  */
-export async function addWorktree(repository: string, path: string, commit: string, env: Record<string, string> = {}, options: Pick<GitOptions, 'signal' | 'timeoutMs'> = {}): Promise<void> {
-  const { signal, timeoutMs } = options
+export async function addWorktree(repository: string, path: string, commit: string, env: Record<string, string> = {}, options: Pick<GitOptions, 'signal' | 'timeoutMs'> & { whole?: boolean } = {}): Promise<void> {
+  const { signal, timeoutMs, whole } = options
   const worktree = resolvePath(repository, path)
   let made = false
   try {
@@ -195,6 +199,7 @@ export async function addWorktree(repository: string, path: string, commit: stri
         throw error
       }
     })
+    if (whole) rmSync(join(pointer(join(worktree, '.git'), 'gitdir: '), 'info', 'sparse-checkout'), { force: true })
     // What `git worktree add` itself runs for the files. Named, so that git looks for no repository around a worktree that is gone.
     await git(worktree, ['reset', '--hard', '--quiet', '--no-recurse-submodules'], { ...env, GIT_DIR: join(worktree, '.git'), GIT_WORK_TREE: worktree }, { signal, timeoutMs })
   } catch (error) {

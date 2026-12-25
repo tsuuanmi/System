@@ -58,7 +58,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Package | A unit of build, dependencies or distribution; it can contain multiple components, contracts or plugin entries. |
 | Plugin | A selectable implementation at a supported extension port with a declared lifecycle; loading it does not grant authority. |
 | Profile | The configuration that lists a Host's Plugins and says which are enabled. |
-| Development phase | The bootstrap period when one scoped Check gates integration and the first Verifier checks research quotations. Workers and Checks run without a sandbox, with the operator's own access, only in approved workspaces that hold nothing sensitive; isolation is proven before sensitive Work ([ADR-0009](docs/decisions/ADR-0009-development-phase.md)). See the Profile milestones in Component Boundaries. |
+| Development phase | The bootstrap period when one scoped Check gates integration and the first Verifier checks research quotations. Workers and Checks run only in approved workspaces that hold nothing sensitive, with the operator's own access where the sandbox, a setting, is off; isolation is proven before sensitive Work ([ADR-0009](docs/decisions/ADR-0009-development-phase.md)). See the Profile milestones in Component Boundaries. |
 | Capability | What an executor can do. Distinct from permission to do it and evidence that it can meet this task's acceptance criteria. |
 
 See [Component Boundaries](docs/architecture/component-boundaries.md) for placement, activation rules and the Development phase.

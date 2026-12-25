@@ -481,6 +481,10 @@ makes it again one second later, or sooner when it has other work, until it succ
 Until its outcome is written a publication is in flight, and `work.publish` waits for it. An outcome that does not fit
 the ledger is not written again: that of an Attempt ends the Attempt failed, and that of a publication fails
 `work.publish` and leaves no record of the try.
+The text of a [text step](#workflows) that cannot be stored as an Artifact is kept in memory, not in the ledger, and
+stored again one second later until it is: the Attempt stays running, the Worker is neither blamed nor run again, and
+stderr names the Attempt and the error once. A stop of the Host waits for it, as long as the Host's stop limit allows. A
+log or a prompt that cannot be stored is not tried again: its Attempt is recorded without it.
 An admission creates its record itself, so it does not wait for the lane, which
 may be asking a Worker for its quota. Admissions read repositories and the git
 host side by side and record one at a time, so one key makes one Work.
@@ -754,10 +758,10 @@ the review and replaces none of it. Right after it the text ends with one line, 
 Host reads the numbers for the comment:
 `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
 The numbers count its important findings, without the faults older than the change, which it lists apart, and the tests the
-change deleted, skipped, loosened or isolated. The kinds are those of `credentials`, `permissions`,
+change deleted, skipped, loosened (a changed time limit included) or isolated; one that only moved is none of them. The kinds are those of `credentials`, `permissions`,
 `merge-rule`, `check`, `ci` and `dependency` that the change touches, separated by a comma and a space, or `none`;
 [what each leads to](../gate/README.md#what-it-reads) is the gate's. A Work keeps the Workflow it was admitted with,
-so an earlier one can lack the short part or the line.
+so an earlier one can lack the short part or the line, and one before version 8 was not told when to name `credentials`, nor which lines that name a skip to count.
 
 **Admission.** `reviews` must name a Work of this Host whose pull request the Host
 recorded (for a repair, the pull request of the Work it repairs) and that is open on
@@ -909,7 +913,7 @@ A `resting` or `signed-out` Worker is not asked before its rest ends. A Worker t
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`), its login is refused (`signed-out`), the step's text is longer than it can
-send (`too-long`, as the [Muse row](../website/README.md#muse) reports), or the service behind it is
+send (`too-long`, as the [Muse row](../website/README.md#muse) and [Claude Code](../runtime/README.md#where-claude-code-says-why-it-failed) report), or the service behind it is
 overloaded or down (`overloaded`: a server fault, a timeout, a failed connection, or a website or client
 command that gave no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
 Each but the third makes the Account [rest](#how-long-an-account-rests). Too long
@@ -1093,7 +1097,8 @@ schema of each answer, the longest answer and the time of each call, so each cal
   answer in time. `Refused`: the program answered that it will not or cannot, with its words in `refused`. Any other error: an answer
   that cannot be used, such as one of another protocol, or an `ssh` that did not start. No message holds output of `ssh`, which names addresses; that goes to stderr.
 - **The commit.** `bundle` makes a git bundle without what the other side says it has, and writes nothing to the repository.
-  One over 256 MiB is an error.
+  One over 256 MiB is an error, and so is one that takes longer than the caller's limit. That limit and an abort end git
+  and what it started, and its temporary directory goes.
 
 ## Not here yet
 

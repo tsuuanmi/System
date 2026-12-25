@@ -3,9 +3,12 @@
  * and the cleaning of raw text. What a result says is read off the Work once and kept in the storage domain
  * `system_research`; the Work and its final text stay the evidence. The row starts no Work and publishes nothing.
  */
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { ApiError, operations, type Params, type Result } from '@system/api'
+import { hostHome } from '@system/api/socket'
 import { recordedPullRequestStates, type Facts } from '@system/work'
 import { z } from 'zod'
 import { choose, endedAt, type Chosen } from './clean.ts'
@@ -120,8 +123,19 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     overdueMs: config.overdueDays * 86_400_000,
   }
 
+  /** Refuse a Project of which there is no workspace, no directory in the Host home as `todo.list` takes one, no Work and no entry. */
+  function requireProject(project: string) {
+    const { works, projects } = work.facts()
+    if (projects.some(({ name }) => name === project) || existsSync(join(hostHome(), 'projects', project)) || works.some(({ view }) => view.project === project)
+      || [findings, insights].some((table) => [...table.entries()].some(([, kept]) => kept.project === project))) return
+    throw new ApiError('not_found', `project: this Host knows no Project ${project}`)
+  }
+
   ctx.provide('research', {
-    list: (params) => listResearch(work.facts().works, artifacts, store, params),
+    async list(params) {
+      if (params.project !== undefined) requireProject(params.project)
+      return listResearch(work.facts().works, artifacts, store, params)
+    },
     show: (id) => showResearch(work.facts().works, artifacts, store, id),
     change: ({ works: ids, handled: to, note }) => inTurn(async () => {
       // A mark that an earlier write still owes would replace this one later.
@@ -132,12 +146,19 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
       for (const id of ids) await (to === 'no' ? marks.delete(id) : marks.put(id, { at, to, ...(note === undefined ? {} : { note }) }))
       return { changed: ids }
     }),
-    findings: (params) => listFindings(findings, params),
-    insights: (params) => listInsights(insights, params),
+    findings(params) {
+      requireProject(params.project)
+      return listFindings(findings, params)
+    },
+    insights(params) {
+      requireProject(params.project)
+      return listInsights(insights, params)
+    },
     record: (params) => inTurn(async () => {
       await finishEarlier()
+      requireProject(params.project)
       ended(params.entries.handled ?? [])
-      const { write, changed } = planned(findings, insights, params)
+      const { write, changed } = planned(findings, insights, params, (id) => marks.get(id) !== undefined)
       await pending.put('record', write)
       await finish().catch((error: unknown) => {
         const ids = [...changed.findings, ...changed.insights].join(', ')

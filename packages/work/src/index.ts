@@ -686,6 +686,19 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
+  /** Store the text of a text step. It is the step's result, so a store that fails is asked again until it takes it. */
+  const keepOutput = async (text: string, work: string, attempt: string): Promise<string> => {
+    for (let said = false; ; said = true) {
+      try {
+        return (await artifacts.putText({ kind: 'worker-output', text, work, attempt })).id
+      } catch (error) {
+        if (!said) process.stderr.write(`work: the worker-output of Attempt ${attempt} could not be stored and is tried again until it is: ${message(error)}\n`)
+        // Between two tries the event loop is free, so a caller can bound a stop that waits here.
+        await new Promise<void>((done) => setTimeout(done, WRITE_RETRY_MS))
+      }
+    }
+  }
+
   /** What the Worker returned, bound to the repository: a success is exactly one commit on the base, or the base itself. */
   const bind = async (result: WorkerResult, base: GitTree): Promise<WorkerResult> => {
     if (result.status !== 'succeeded') return result
@@ -718,7 +731,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const pinned = work.admitted.repair?.record
     const begun = { at: Date.now(), login: await loginDigest(worker) }
     let result: WorkerResult
-    let output: string | undefined
     try {
       const evidence = review && move.repository === 'read' ? (await artifacts.readText(review.evidence))?.text : undefined
       if (review && move.repository === 'read' && evidence === undefined) throw new Error(`the evidence ${review.evidence} is missing from the Artifact store`)
@@ -749,7 +761,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (result.status === 'succeeded') {
           if (result.text === undefined || result.text.trim() === '') result = { ...result, status: 'failed', reason: 'the Worker finished without writing anything' }
           else if (Buffer.byteLength(result.text, 'utf8') > 256 * 1024) result = { ...result, status: 'failed', reason: 'the Worker text exceeds the limit of 256 KiB' }
-          else output = (await artifacts.putText({ kind: 'worker-output', text: result.text, work: id, attempt: move.attempt })).id
         }
       } else {
         if (result.status === 'succeeded' || result.report !== undefined) {
@@ -771,6 +782,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (registered(worker) && result.status === 'succeeded') probed.delete(worker.ref)
     if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) }, begun, Date.parse(result.quota?.observedAt ?? ''), move.attempt)
     if (registered(worker) && result.status === 'succeeded') succeeded(worker.ref)
+    // Outside the `try` above: a store that fails is no failure of the Worker. Before the log and the prompt, so that they find the store working again.
+    const output = move.produces === 'text' && result.status === 'succeeded' ? await keepOutput(result.text!, id, move.attempt) : undefined
     const log = await keep('worker-log', result.log === undefined ? undefined : boundedLog(result.log), id, move.attempt)
     const prompt = await keep('worker-prompt', result.prompt, id, move.attempt)
     return {

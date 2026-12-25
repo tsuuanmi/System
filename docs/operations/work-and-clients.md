@@ -24,8 +24,8 @@ ID, not a transcript or the previous operator's credentials.
   register one, follow [Add a Project](setup.md#add-a-project): you prepare the row and try it; the operator approves
   it and the restart. To take one off: [Remove a Project](setup.md#remove-a-project). In
   a sandbox or not (`status`, `host.sandbox`), an approved repository holds no sensitive data
-  ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does, do
-  not ask for its approval: do this repository's work without System.
+  ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does,
+  [no Work reads or changes it](../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say): work without System.
 - **The Check passes before the first Task.** For a repository's first `development` Task, first run the block
   of [Add a Project](setup.md#add-a-project), step
   "Prove the Check", and repair what it reports: a red Check found on a Worker's result reads as the Worker's
@@ -151,7 +151,9 @@ Its `case` is the ID of `cases/<id>.yml`, or the path of the file, `<directories
 Call `work_submit` with the `key` `<item id>/<n>`, the item of
 [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) and the next number not yet used for it
 (`status/1`), so that the item moves by itself, and keep the Work ID in `HANDOFF.md`. A repair or a review of a Work
-of the item needs no such key; a Work without a `repository` needs the `project` too. A full Host is no reason to do
+of the item needs no such key. Any other Work without a `repository` names the item's own `project` when the Host
+serves it and its Memory may go to outside websites; else leave `project` out and add the Work ID to the item's
+[`works`](coordinator-notes.md#the-list-of-the-work). A full Host is no reason to do
 the work by hand, a web search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
@@ -248,7 +250,8 @@ Keep a question small enough for the check to open all it quotes: it reads a
 limited number of quotations and addresses of each text
 ([limits](../../packages/verification/README.md#citation-workers)), and with many
 questions in one Task the later ones can go unchecked. One question and a cap on
-the quotations keep a report within them:
+the quotations keep a report within them. In a comparison, the points of `evidence`
+multiply by the things compared, so narrow the candidates first:
 
 ```yaml
 title: Which of two retry methods suits a client of a rate-limited service
@@ -472,11 +475,11 @@ acceptance.
    text, open the sources that carry the decision: the citation check of `research` and `attest` looks for the
    quoted words on the page and does not judge whether they support the claim; nothing checks the quotations
    of `investigate`.
-2. **Ask for a [`review`](#ask-for-a-review) Work** when the Work has an open pull request. An Account that did not
+2. **Ask for a [`review`](#ask-for-a-review) Work** when the Work has an open pull request, unless
+   [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks for none. An Account that did not
    write the change reads it, breaks code to try its tests, and is named in the pull request's one comment on its reviews. Read its [whole text](#ask-for-a-review), of which the comment shows only the important findings. Try a new test yourself only when no
    review did. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
-   with the base before the merge. A later push needs a new review, unless it is only a merge of the base that git
-   made without a conflict and nobody edited. Once as many reviews, by as many Accounts, as the merge needs have
+   with the base before the merge. Whether a later push needs a new review is in that step too. Once as many reviews, by as many Accounts, as the merge needs have
    read the change
    whole, the `context` of the next names the last head they all covered and the earlier findings: it reads what
    changed since, not the whole again. A fault that the reviewer lists as older than the change and not made
@@ -577,7 +580,8 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 `review` is a Workflow that changes no repository. A Worker whose login is
 [no writer of the change](../../packages/work/README.md#review) reads a pull request the Host recorded, at its head, against
 the Task, and the Host brings the one comment on the pull request's reviews and repairs up to date. A Coordinator submits it after
-a pull request is opened, and again after a repair or a human commit; the Host
+a pull request is opened, and again after a repair or a human commit, as far as
+[step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks for one; the Host
 starts none.
 
 1. **Let an Account take it.** Give the capability `review.finding` to an Account
@@ -602,9 +606,8 @@ A review informs whoever merges: whether each criterion's evidence holds, whethe
 [keeps the written architecture](../../packages/work/README.md#review), ranked findings and, apart from them, the faults it
 judges older than the change and not made worse by it. What else it reports is in its
 [instructions](../../packages/work/workflows/review.yml). It never runs the whole Check, whose recorded Verdict is in its Evidence. It is no Verdict, merges nothing and blocks
-nothing; the Coordinator still decides. It is about the head it read: a later push needs a new review, unless
-[step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) counts the
-earlier one. A review whose `context` names the last reviewed head reads what changed since
+nothing; the Coordinator still decides. It is about the head it read: whether it still counts after a later push, and whether that push
+needs a review, is in the same step 6. A review whose `context` names the last reviewed head reads what changed since
 then, the code that this touches and whether each earlier finding is closed. It leaves out
 only what a merge of the base brought in without a conflict, and it reads the whole
 change when more than half of it is new since then. Without that head it reads the whole. With
