@@ -250,8 +250,8 @@ request. It fetches and pins the remote head, including commits made by others.
 The passed repair is pushed plainly to the original branch. A branch that moved while the repair ran
 is refused and asks for a new repair. When the pushed commit is
 in the branch already, as after a stop of the Host before its record, the try goes on, whatever was pushed since. A push that a rule of
-the remote refuses is no moved branch: the reason is git's own text. After the push the Host reads the pull request again: when it is no longer open and was not merged with
-the pushed commit in its head, the try is `failed`, with that commit, and says so. Else the
+the remote refuses is no moved branch: the reason is git's own text. After the push the Host reads the pull request again: when it was closed, or merged without
+the pushed commit in its head, the try is `failed`, with that commit, and says which. Else the
 [one comment](#the-comment-on-reviews-and-repairs) on the pull request names the repair; its Task and its report stay in the Host.
 A repair whose push is recorded is not pushed again, also when somebody took its commit off the branch: another `work.publish`
 only brings that comment up to date, whatever the state of the pull request.
@@ -327,7 +327,7 @@ read are omitted, and values shorter than 20 characters are ignored. The Host lo
 - every commit the push would send, which is each commit of the candidate's history that the destination does not hold: its added
   lines, the name of each file it adds or renames, also of an empty one, and the commit object itself with its author, committer and
   message, as the push sends it and, where git can decode the encoding it declares, decoded, whatever `i18n.logOutputEncoding` is. Every file is read as
-  text and every patch whole, regardless of size. Of a merge, the added lines and names are those that no parent has;
+  text and every patch whole, up to the bound below. Of a merge, the added lines and names are those that no parent has;
 - the title, each requirement as submitted and both forms of the body, before rendering, also those of a repair, whose body is posted nowhere;
 - the whole text of a review, when it is published, and both forms of the comment, before every update.
 
@@ -339,7 +339,7 @@ A value is found only as its own characters in UTF-8, one after the other; a lin
 is not found: text in UTF-16 or UTF-32, a value in Base64, percent-encoded or with JSON or HTML escapes (unless `secrets()`
 returns that form too), one inside a compressed file such as a `.zip`, `.gz`, `.docx` or PDF, one split by other
 characters or over two files, and one that is encrypted or hashed.
-The Host reads at most 64 MiB of each answer of git about these commits: a change with a longer one is refused, and the reason says so.
+The Host reads at most 32 MiB of each answer of git about these commits: a change with a longer one is refused, and the reason says so.
 An unreadable list of what the destination holds, file list, diff or commit refuses publication, and so does an answer of git
 that lacks a commit of the range. A matching value refuses
 the whole publication: nothing is pushed, created or posted, and no value is masked. Only a value in the text of a review leaves
@@ -415,9 +415,7 @@ shown in `work show`, and publishes nothing.
 
 ### Paths in published text
 
-In a Worker's statement, a review, the command of a Check and the title of a pull request, the path of the repository or of an Attempt's directory is
-mapped only where its last name ends: a directory beside it, such as `<repository>-feat`, is outside. A line of the Memory is taken out before any path is replaced.
-An absolute path that is not in the repository
+In a Worker's statement, a review, the command of a Check and the title of a pull request, an absolute path that is not in the repository
 becomes `[path outside repository]` when its first slash stands at the start of a line or after:
 
 - a space, a quote, a backtick, `(`, `[`, `{`, `=`, `:`, `,`, `;`, `|`, `&`, an opening typographic quote or a dash (`–`, `—`);
@@ -431,10 +429,14 @@ after `=` or `:` in it (so `file:///srv/x` stays) and a brace that starts empty 
 A glob stays anywhere when its first name shows it, as in `**/*.ts`, `**/dir/**`, `*/src/**` and `src/**/x/**`. One that begins with `*/` or `**/`, such as `**/tests/a.ts`, stays only right after
 backticks that have the start of a line, white space, `(` or `[` before them; any other, such as a second one in a code span or one in a fenced block, is replaced as a path. Whether those backticks open or close a code span is not read.
 
+The path of an Attempt's directory, and that of the repository except in a review, is looked for first, whatever stands before it. Where its last
+name ends it is mapped to the path in the repository. Where the name goes on, as in `<repository>-feat`, the path is that of a directory
+beside it, and the whole word becomes `[path outside repository]`.
+
 A path under the home or the temporary directory is replaced also after most of these characters. Only that last
 rule holds for the comment of a [research Work](#investigate-and-research) on its round's pull request.
 
-Of the Memory the Host takes out only whole lines, so the instructions of a step whose text is published name it: `development.yml`
+Of the Memory the Host takes out only whole lines, before it replaces any path, so the instructions of a step whose text is published name it: `development.yml`
 and the synthesis of `research.yml` tell the Worker to say nothing of it, not in other words either, and `review.yml` only to quote
 nothing of it.
 

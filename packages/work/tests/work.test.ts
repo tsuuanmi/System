@@ -2788,11 +2788,14 @@ test('repositoryPaths maps a path of the machine wherever it stands and leaves a
     }
   }
   assert.equal(repositoryPaths(`${join(scratch, 'repo')}/a.ts and ${join(scratch, 'w')}/b.ts`, ['Your working directory is ' + join(scratch, 'w') + '.\n'], join(scratch, 'repo')), 'a.ts and b.ts')
-  // The repository's own path ends where its last name does: a directory beside it is outside.
-  for (const root of [join(scratch, 'repo'), '/srv/repo']) for (const [text, shown] of [
+  // The path of the repository or of an Attempt's directory ends where its last name does: a directory beside it is outside, whatever stands before it.
+  for (const root of [join(scratch, 'repo'), join(homedir(), 'repo'), '/srv/repo']) for (const [text, shown] of [
     [`${root}-feat/a.ts`, out], [`${root}.git/a`, out], [`${root}_2`, out], [`(${root}~old)`, `(${out})`],
     [`in ${root}.`, 'in ..'], [`**${root}**, ${root}:`, '**.**, .:'], [`_${root}_`, '_._'], [`${root}/a.ts`, 'a.ts'],
-  ]) assert.equal(repositoryPaths(text!, [], root), shown, text)
+    ...['-I', '-', '~', '2>', '<a>', ')', 'file://', 'https://example.org'].map((before) => [`${before}${root}-feat/x.h, b`, `${before}${out}, b`]),
+    [`**${root}-feat/x**.`, `**${out}**.`],
+  ]) for (const [prompts, repository] of [[[], root], [[`Your working directory is ${root}.\n`], undefined]] as const) assert.equal(repositoryPaths(text!, [...prompts], repository), shown, text)
+  assert.equal(repositoryPaths('-I/srv/repo/w-2/a.h', ['Your working directory is /srv/repo/w.\n'], '/srv/repo'), '-Iw-2/a.h', 'beside the directory of an Attempt, and in the repository')
   assert.equal(repositoryPaths('https://example.org/a/b', []), 'https://example.org/a/b')
   assert.equal(repositoryPaths(`https://example.org${tmpdir()}/b`, []), `https://example.org${tmpdir()}/b`)
   // A path that is under neither directory of the machine.

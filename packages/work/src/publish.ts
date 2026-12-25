@@ -552,6 +552,9 @@ function machinePaths(text: string): string {
   return text
 }
 
+/** The rest of the word of a path, without the marks and the punctuation at its end. */
+const WORD = /[^\s"'`<>)\],}|]*[^\s"'`<>)\],}|*_~.:;!?]/.source
+
 /**
  * Each absolute path with what stands before it, as `plain` or `before`, and each stretch that holds none, with neither. A
  * slash after a letter, a digit or one of `.~-)]}@` goes on a path, so it begins none. One after `<` may end a tag, and
@@ -567,17 +570,18 @@ const PATHS = new RegExp([
     /(?<=<(?<tag>[A-Za-z]\w*)(?:\s[^<>]*)?>)(?=\/[^<>]*<\/\k<tag>\s*>)/,
     // Emphasis, but not a glob: `**/dir/**` shows itself in its first name, any other by an opening backtick right before it.
     /(?<![\w/.)\]}\\*~-])(?!\*{1,2}\/(?:[^\s/*]+\/\*|(?<=(?:^|[\s(\[])`+\*+\/)))(?:[*_]|~~)+/,
-    // The path is the word without the marks and the punctuation at its end.
-  ].map(({ source }) => source).join('|')})\\/(?![/*])[^\\s"'\`<>)\\],}|]*[^\\s"'\`<>)\\],}|*_~.:;!?]`),
+  ].map(({ source }) => source).join('|')})\\/(?![/*])${WORD}`),
 ].map(({ source }) => source).join('|'), 'gm')
 
 /** Right after a directory's name: what follows in the same word has no letter or digit, so it is punctuation and not more of the name. */
 const NAME_ENDS = /(?![^\s"'`<>()[\]{},;:|*!?&=/\\–—“”‘’«»„…]*[\p{L}\p{N}])/u.source
 
-/** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path (`PATHS`) becomes `[path outside repository]`. */
+/** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; one beside such a directory, whose name goes on, and any other absolute path (`PATHS`) becomes `[path outside repository]`. */
 export function repositoryPaths(text: string, prompts: string[], repository?: string): string {
   const roots = [repository, ...prompts.map(prompt => /^Your working directory is (\/.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
   for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replace(new RegExp(escaped(root) + NAME_ENDS, 'gu'), '.')
+  // What is left of them is a name that goes on: a directory beside it. The rules below would show it after some characters.
+  for (const root of roots) text = text.replace(new RegExp(`${escaped(root)}${WORD}`, 'g'), OUTSIDE)
   text = machinePaths(text)
   const shown: string[] = []
   let from = 0
@@ -711,8 +715,8 @@ async function heldCommits(repository: string, url: string): Promise<string[]> {
   return tips.filter((_, index) => found[index] === 'commit').map(([oid]) => oid)
 }
 
-/** The most the look before a push reads of one answer of git. Of twice as much in very short lines, taking the lines apart needs all the memory Node has. */
-const LOOK_MIB = 64
+/** The most the look before a push reads of one answer of git. Taking twice as much apart, in very short lines, holds the Host for 20 seconds and needs more than 3 GB of memory. */
+const LOOK_MIB = 32
 
 /** A replacement ref changes what git shows, not what a push sends. */
 const asPushed = { GIT_NO_REPLACE_OBJECTS: '1' }
@@ -860,7 +864,8 @@ export async function publishCandidate(work: WorkState, repository: string, body
     pushed = view.candidate!.commit
     if (admitted.repair) {
       const now = await readPullRequest(repository, pr!.number)
-      if (now.state !== 'OPEN' && !await mergedWith(admitted.repository!, destination.remote, now, pushed)) throw new Error(`pull request ${now.url} is ${now.state.toLowerCase()}, and the pushed commit ${pushed} is not in it; a new Work is needed`)
+      if (now.state === 'CLOSED') throw new Error(`pull request ${now.url} is closed, not merged; the commit ${pushed} was pushed to its branch`)
+      if (now.state !== 'OPEN' && !await mergedWith(admitted.repository!, destination.remote, now, pushed)) throw new Error(`pull request ${now.url} is merged, and the pushed commit ${pushed} is not in it; a new Work is needed`)
       return { outcome: 'found', commit: pushed, number: pr!.number, url: pr!.url, comment: (await comment()).comment }
     }
     const opening = `System Host: Work ${view.id}`

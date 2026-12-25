@@ -148,7 +148,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   for (const [unreadable, argument, reason, partial] of [
     ['an unreadable candidate diff', '-p', unread, false],
     ['an unreadable list of what the destination holds', 'ls-remote', /destination holds could not be read/, false],
-    ['a candidate diff over the bound', '-p', /larger than the 64 MiB.*publication refused/, 'large'],
+    ['a candidate diff over the bound', '-p', /larger than the 32 MiB.*publication refused/, 'large'],
     ['a partial candidate diff', '-p', unread, true],
     ['a partial list of file names', '--name-status', unread, true],
     ['a partial answer of the commits', '--batch', unread, true],
@@ -165,7 +165,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
       writeFileSync(answer, `import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
-if (${partial === 'large'}) { process.stdout.write(Buffer.alloc(65 * 1024 * 1024)); await new Promise(done => setTimeout(done, 60_000)) }
+if (${partial === 'large'}) { process.stdout.write(Buffer.alloc(33 * 1024 * 1024)); await new Promise(done => setTimeout(done, 60_000)) }
 if (!${Boolean(partial)}) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
 const input = readFileSync(0, 'utf8')
 const result = spawnSync(${JSON.stringify(realGit)}, args, { input: args.includes('--batch') ? input.replace('${ref}\\n', '') : input + '^${ref}\\n', stdio: ['pipe', 'inherit', 'inherit'] })
@@ -503,18 +503,21 @@ test('a publication records what became of its push and its pull request', { tim
     return () => rmSync(file)
   }
 
-  for (const held of [false, true]) await t.test(`a pull request merged during the push ${held ? 'with' : 'without'} the repair`, async () => {
-    const original = await published(taskObject(`Merged ${held}.`))
+  for (const [state, held, said] of [
+    ['MERGED', false, /is merged, and the pushed commit [0-9a-f]{40} is not in it/], ['MERGED', true, undefined],
+    ['CLOSED', true, /is closed, not merged; the commit [0-9a-f]{40} was pushed to its branch/],
+  ] as const) await t.test(`a pull request ${state.toLowerCase()} during the push ${held ? 'with' : 'without'} the repair`, async () => {
+    const original = await published(taskObject(`${state} ${held}.`))
     const script = join(scratch, 'merge.mjs')
     writeFileSync(script, `import { updateState } from ${JSON.stringify(resolvePath(import.meta.dirname, 'fixtures/ghstate.ts'))}
-updateState(${JSON.stringify(join(home, 'github.json'))}, s => { s.prs.find(p => p.number === ${original.publication!.number}).state = 'MERGED'; ${held ? '' : `s.staleHead = '${original.candidate!.commit}'`} })
+updateState(${JSON.stringify(join(home, 'github.json'))}, s => { s.prs.find(p => p.number === ${original.publication!.number}).state = '${state}'; ${held ? '' : `s.staleHead = '${original.candidate!.commit}'`} })
 `)
     const unhook = hook('post-receive', `#!/bin/sh\nexec '${process.execPath}' '${script}'\n`)
     const repaired = await repairOf(original.id).finally(unhook)
     setGithub(s => { delete s.staleHead })
     const [first] = repaired.publication!.attempts
-    assert.deepEqual([first!.outcome, first!.commit], [held ? 'found' : 'failed', repaired.candidate!.commit], first!.reason)
-    if (!held) assert.match(first!.reason!, /is merged, and the pushed commit [0-9a-f]{40} is not in it/)
+    assert.deepEqual([first!.outcome, first!.commit], [said ? 'failed' : 'found', repaired.candidate!.commit], first!.reason)
+    if (said) assert.match(first!.reason!, said)
   })
 
   await t.test('a push of a repair that a rule of the remote refuses', async () => {
