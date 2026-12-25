@@ -59,6 +59,8 @@ the Task with what they said.
 - **One whole Task.** Split work only for a reason, such as parts that are independent.
 - **Scope.** `goal` says what must be true and why; `constraints` say what must stay as it is and what is out
   of scope.
+- **What a Task says about the code is checked in the code first, and names the file and line.** It states the
+  behaviour wanted, not the mechanism: a Check confirms that the code matches the Task, never that the Task is true.
 - **Every criterion is one the Worker can show by itself, with what it is
   given.** Its evidence is something a reader can open: a test, a file and line,
   a command and what it printed. What only the Host or the Coordinator can
