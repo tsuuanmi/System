@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { after, test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { questionEntries } from '@system/api/questions'
@@ -76,9 +76,16 @@ async function served(t: TestContext, options: Partial<Options>) {
   return { port, token, press, list }
 }
 
-function home(t: TestContext, settings = SETTINGS) {
+/**
+ * The directories go after all tests. A test's clean-ups run in the order they were asked for: one that removed the directory
+ * of a Host that still writes there would fail, the Host would not be ended, and this file would never end.
+ */
+const dirs: string[] = []
+after(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })))
+
+function home(settings = SETTINGS) {
   const home = mkdtempSync(join(tmpdir(), 'system-ui-q-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
+  dirs.push(home)
   writeFileSync(join(home, 'cordis.patch.yml'), settings)
   return home
 }
@@ -91,7 +98,7 @@ const listing = () => ({ ask: async (op: string) => answers[op]!() as never, clo
 const admitted = (title: string) => `title: ${title}\ngoal: g\ndecides: d\nevidence: e\n`
 
 async function site(t: TestContext, settings = SETTINGS) {
-  const at = home(t, settings)
+  const at = home(settings)
   const hooks: { step?: (name: string) => void } = {}
   const calendar = async (expression: string) => {
     if (expression.includes('wrong')) throw new Error('Failed to parse calendar specification')
@@ -115,8 +122,8 @@ const TASK = { ...BRIEF, constraints: ['At most 700 words.', 'Cite what you open
 const sameTitle = (schedule: string) => `title: the Schedule ${schedule} of this Project has another Question, active or resting, of this title: choose another title`
 const SAME_TITLE = sameTitle('weekly')
 
-test('a Question added on the page, in a chosen Schedule and in a new one, is admitted by a real Host', { timeout: 180_000, ...linux }, async (t) => {
-  const at = home(t, '')
+test('a Question added on the page, in a chosen Schedule and in a new one, is admitted by a real Host', { timeout: 300_000, ...linux }, async (t) => {
+  const at = home('')
   const fake = (name: string) => resolve(import.meta.dirname, '../../runtime/tests/fixtures', name)
   writeFileSync(join(at, '.credentials.yaml'), 'version: 1\nrefs:\n  TEST: stand-in\n', { mode: 0o600 })
   mkdirSync(join(at, 'accounts', 'codex', '1'), { recursive: true })

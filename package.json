@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --test \"packages/*/tests/*.test.ts\"",
+    "test": "NODE_COMPILE_CACHE=\"$PWD/node_modules/.cache/compile\" node --test \"packages/*/tests/*.test.ts\"",
     "docs": "python3 scripts/docs.py check && python3 scripts/docs.py sync --check",
     "check": "node --run docs && node --run typecheck && node --run test",
     "host": "node packages/host/bin/host.ts",

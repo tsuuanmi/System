@@ -464,10 +464,14 @@ const CLOSED=/^missing: the pull request is closed$/,CAUSE=[
 [/^the review Work \S+ of (this|an earlier) head is still running$/,'A review is still running'],
 [/^no review Work that succeeded has read this pull request$/,'No finished review yet'],
 [/^the review Work \S+ read \S+, and the commits after it are not all clean merges of /,'It changed after its last review'],
-[/^the review Work \S+ does not end with the fixed line, so what it found is not known$/,'What a review found is not known'],
-[/^the review Work \S+ names \d+ important finding\(s\)$/,'A review found an important problem'],
+[/^the review Work \S+( \(an earlier head\))? does not end with the fixed line, so what it found is not known$/,'What a review found is not known'],
+[/^the review Work \S+( \(an earlier head\))? names \d+ important finding\(s\)$/,'A review found an important problem'],
 [/^\d+ lines outside tests and documents are more than \d+: reviews by two Accounts are needed, /,'It is large and needs reviews by two Accounts'],
-[/^reviews of this head by two Accounts are needed, /,'It needs reviews by two Accounts']];
+[/^reviews of this head by two Accounts are needed, /,'It needs reviews by two Accounts'],
+[/^a review of this head that names no weakened test is needed: /,'It needs a review of its tests'],
+[/^a review of this head by version \d+ or later of its Workflow is needed, /,'It needs a review by the newer review rules'],
+[/^the repair Work \S+ is still running$/,'A repair is still running'],
+[/^the repair Work \S+ succeeded and has still to push its commit$/,'A repair is done but not yet pushed']];
 const causeOf=x=>x.startsWith('missing: ')?CAUSE.find(([form])=>form.test(x.slice(9))):undefined;
 // The forms of `ask:`, each with the words that name what it is about and the paths it is about. The lock file and the
 // workspace file are named in the words.
@@ -484,8 +488,8 @@ const DEPS={'pnpm-lock.yaml':'The lock file pnpm-lock.yaml','pnpm-workspace.yaml
 [/^a test may be skipped or isolated: (.+)$/,m=>['A test may be skipped or isolated',[m[1]]]],
 [/^the pull request goes into (.+), not (\S+)$/,m=>[`It goes into ${m[1]}, not ${m[2]}`]],
 [/^the review Work \S+ does not end with the fixed line, so what it found is not known$/,()=>['What a review found is not known']],
-[/^the review Work \S+ names (\d+) test\(s\) deleted, skipped, loosened or isolated$/,m=>[`A review names ${n(+m[1],'test')} deleted, skipped, loosened or isolated`]],
-[/^the review Work \S+ names what the operator is asked about: (.+)$/,m=>['A review names what you are asked about: '+m[1]]]];
+[/^the review Work \S+( \(an earlier head\))? names (\d+) test\(s\) deleted, skipped, loosened or isolated$/,m=>[`${m[1]?'An earlier':'A'} review names ${n(+m[2],'test')} deleted, skipped, loosened or isolated`]],
+[/^the review Work \S+( \(an earlier head\))? names what the operator is asked about: (.+)$/,m=>[`${m[1]?'An earlier':'A'} review names what you are asked about: ${m[2]}`]]];
 // What is yours to decide: lines that differ only in their path are one item. A line of no known form stands whole.
 const decisions=(L,num)=>{const items=[],same=new Map();for(const x of new Set(L)){const line=x.slice(5);let found;for(const[form,say]of ASK){const m=form.exec(line);if(m){found=say(m);break}}
 if(!found){items.push([x]);continue}const[words,paths]=found;if(!paths){items.push([words]);continue}
@@ -561,7 +565,7 @@ const dur=ms=>ms===undefined?'':ms<6e4?Math.max(1,Math.round(ms/1e3))+' s':ms<36
 const count=v=>v.toLocaleString('en-GB'),dim=t=>t?`<p class="d">${e(t)}</p>`:'',bad=t=>t?`<p class="bad">${e(t)}</p>`:'',out0=(u,t)=>link(u)?`<a href="${e(u)}">${t}</a>`:t;
 const fold=(k,name,h)=>`<details data-note="${e(k)}"${S.open[k]?' open':''}><summary>${name}</summary>${h}</details>`;
 const attempt=(a,k)=>{const tokens=[a.inputTokens!==undefined&&count(a.inputTokens)+' tokens in',a.outputTokens!==undefined&&count(a.outputTokens)+(a.inputTokens===undefined?' tokens out':' out')];
-return `<li>${e([a.worker&&called(a.worker),a.model,dur(a.ms),...tokens,a.status].filter(Boolean).join(', '))}${dim(a.unavailable&&'The Worker could not take it: '+times(a.unavailable))}${dim(a.reason&&because(a.reason))}${a.criteria?.length?`<ul>${a.criteria.map(c=>`<li><b class="${c.status==='met'?'':'bad'}">${e(cap(c.status))}</b> ${e(c.id)}${fold(`${k} ${c.id}`,'Evidence',`<div class="note">${e(c.evidence)}</div>`)}</li>`).join('')}</ul>`:''}${dim(a.criteriaLeft&&`${a.criteriaLeft} more ${a.criteriaLeft===1?'criterion':'criteria'}`)}</li>`};
+return `<li>${e([a.worker&&called(a.worker),a.model,dur(a.ms),...tokens,a.status].filter(Boolean).join(', '))}${dim(a.unavailable&&'The Worker could not take it: '+times(a.unavailable))}${dim(a.reason&&because(a.reason))}${a.criteria?.length?`<ul>${a.criteria.map(c=>`<li><b class="${c.status==='met'||c.status==='check'?'':'bad'}">${c.status==='check'?'Left to the Check':e(cap(c.status))}</b> ${e(c.id)}${fold(`${k} ${c.id}`,'Evidence',`<div class="note">${e(c.evidence)}</div>`)}</li>`).join('')}</ul>`:''}${dim(a.criteriaLeft&&`${a.criteriaLeft} more ${a.criteriaLeft===1?'criterion':'criteria'}`)}</li>`};
 const steps=w=>`<ol>${w.steps.map(s=>`<li><b>${e(stepName(s.id))}</b><span class="d">: ${s.state==='pending'?'not begun':e(s.state)}</span>${dim(s.reason&&times(s.reason))}${dim(s.earlier&&s.earlier+' earlier Attempts not shown.')}${s.attempts.length?`<ul>${s.attempts.map((a,i)=>attempt(a,`crit ${w.id} ${s.id} ${i}`)).join('')}</ul>`:''}${s.kind==='check'&&w.check?`<p class="${w.check.verdict==='pass'?'':'bad'}">Check ${w.check.verdict==='pass'?'passed':'failed'} in ${dur(w.check.ms)}</p>`:''}</li>`).join('')}</ol>`;
 const published=w=>{const p=w.published;return (p?`<p>Published: ${[p.url&&out0(p.url,p.number?`PR ${e(p.number)}`:'pull request'),p.comment&&out0(p.comment,'comment')].filter(Boolean).join(', ')}</p>`:'')+bad(w.notPublished&&'Not published: '+times(w.notPublished))};
 // A row of a Work: what the list says of it, and what was read of it once that is there.

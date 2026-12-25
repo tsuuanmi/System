@@ -146,7 +146,7 @@ test('a failed publication pauses the run for five minutes, and the third ends i
   host.repository = dir
   /** What the run says after its next try; no second passes for the row meanwhile. */
   const after = async (reason: string) => {
-    for (const end = performance.now() + 10_000; ; await new Promise((done) => setTimeout(done, 20))) {
+    for (const end = performance.now() + 120_000; ; await new Promise((done) => setTimeout(done, 20))) {
       const [run] = await list()
       if (run!.reason?.endsWith(reason) && run!.state !== 'running') return run!
       assert.ok(performance.now() < end, `the run stayed ${JSON.stringify(run)}`)

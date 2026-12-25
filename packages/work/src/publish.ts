@@ -10,7 +10,7 @@ import { git, GitError, resolve, snapshot, type GitOptions, type GitTree } from 
 import type { WorkView } from '@system/api'
 import type { Worker } from './ports.ts'
 import { oneProvider, type WorkState } from './record.ts'
-import type { Criterion, Task } from './task.ts'
+import { shownStatus, type Criterion, type Task } from './task.ts'
 
 const run = promisify(execFile)
 const fields = 'number,url,state,isDraft,baseRefName,headRefName,headRefOid'
@@ -625,7 +625,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
     const text = attempt.report?.criteria.length ? attempt.report.reason : attempt.summary ?? attempt.report?.reason
     return text?.trim() ? [{ by, text: statement(text) }] : []
   })
-  const reports = attempts.flatMap(({ by, attempt }) => attempt.report?.criteria.length ? [{ by, criteria: attempt.report.criteria }] : [])
+  const reports = attempts.flatMap(({ by, attempt }) => attempt.report?.criteria.length ? [{ by, criteria: attempt.report.criteria.map(one => ({ ...one, status: shownStatus(one.status, view.check) })) }] : [])
 
   // A cell is one line, and a pipe in it is escaped, also in a code span.
   const cell = (text: string): string => {
