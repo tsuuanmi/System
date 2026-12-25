@@ -5,10 +5,10 @@
  */
 import { spawn as start } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join, resolve as resolvePath, sep } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, inTurn, leftOutOf, pin, resolve, worktreeGitDirectory } from '@system/git'
 import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/work'
@@ -578,12 +578,38 @@ export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), jo
 /** Whether `path` is `directory` or lies in it, as written. */
 export const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
 
-/** The path without symlinks and in the case the disk has; as written where nothing can be resolved, such as a directory that does not exist. */
+/** Every place that `path` passes through, each symlink on the way included, a missing part as written; the last is where it leads. */
+export function placesOf(path: string): string[] {
+  const places: string[] = []
+  const left = path.split(sep)
+  let at: string = sep
+  // As many symlinks as Linux follows, so a loop ends.
+  for (let links = 0; left.length > 0;) {
+    const next = resolvePath(at, left.shift()!)
+    places.push(next)
+    let target: string | undefined
+    try {
+      if (links < 40) target = readlinkSync(next)
+    } catch {
+      // No symlink, or not there.
+    }
+    if (target === undefined) at = next
+    else {
+      links++
+      at = dirname(next)
+      if (isAbsolute(target)) at = sep
+      left.unshift(...target.split(sep))
+    }
+  }
+  return places
+}
+
+/** The path without symlinks and in the case the disk has. Where nothing is there, the place it leads to: no sandboxed command starts with a denied symlink, and one that leads to nothing is one. */
 export function resolved(path: string): string {
   try {
     return realpathSync.native(path)
   } catch {
-    return path
+    return placesOf(path).at(-1)!
   }
 }
 

@@ -300,7 +300,7 @@ The reason of a `signed-out` Attempt names the act that signs that login in agai
 | --- | --- |
 | An Account with a `tokenRef` | Run `claude setup-token` and store the token under the credential name, which the reason gives |
 | An Account with a login file in its `configDir`, [on macOS](#the-sandbox-on-macos) | Run `CLAUDE_CONFIG_DIR=<configDir> claude auth login` over SSH |
-| The operator's own | Run `claude` and log in. Its mark stays until [its rest ends](../work/README.md#routing) or the Host restarts |
+| The operator's own | Run `claude` and log in. It is given no step until [its rest ends](../work/README.md#routing) or the Host restarts, and `status` names it ([`signedOutSince`](../api/README.md)) until an Attempt on it succeeds |
 | The operator's own, [on macOS with the sandbox on](#the-sandbox-on-macos) | List an Account in the `claude-code` row: `claude` may put the login in the Keychain, which does not count there |
 
 #### Claude Code connection failures
@@ -425,8 +425,8 @@ With `sandbox: true` the `claude-code` and the `codex` row hide one list of logi
 - `~/.ssh`, and `~/.config/gh`, the directory of the GitHub command line.
 
 Each is hidden by its real path, on macOS for Claude Code by its path as written too. One that is not there is no obstacle.
-Any other login, also that of the GitHub command line where `GH_CONFIG_DIR` or `XDG_CONFIG_HOME` puts it elsewhere, goes in
-[`denyRead`](#paths-of-your-own-denyread).
+Where it is a link that leads to nothing, both rows name the place it leads to: with a denied link no command starts. Any other
+login, also that of the GitHub command line where `GH_CONFIG_DIR` or `XDG_CONFIG_HOME` puts it elsewhere, goes in [`denyRead`](#paths-of-your-own-denyread).
 
 **None of these logins may lie in a path that commands may write** (`allowWrite`, `commandHome`), on Linux or on macOS: a
 command could rename a directory around it, and the next command would read the login under the new name. Neither row checks
@@ -489,12 +489,15 @@ An Attempt fails before the CLI starts when an entry, its symlinks resolved and 
   it, and the next command would read the entry under the new name. The same holds for each symlink on the way to the entry,
   which a command could point elsewhere;
 - an entry whose path, its symlinks resolved, has one of `*?[]{}\`: the CLI reads it as a pattern, so `notes[1]` hides
-  `notes1` and leaves the file `notes[1]` open. Name the directory it is in;
-- an entry that holds the CLI's own program, its symlinks resolved. The CLI starts itself again inside the sandbox of each
-  command, so no command would start. The standalone installer puts it in `~/.codex/packages`: with `~/.codex` in the list,
-  install the CLI elsewhere, or name what is beside `packages` instead, such as `~/.codex/auth.json`. **Known limit**: where
-  `command` is a script that starts a program elsewhere, as an npm install is, an entry that holds only that program is
-  not refused, and no command starts.
+  `notes1` and leaves the file `notes[1]` open. Name the directory it is in.
+
+With the sandbox on, the Codex row is refused when it starts, with a reason that names both, when the CLI's own program, its
+symlinks resolved, lies in any path that is hidden: an entry, a Host home, [a login](#the-logins-that-are-hidden), `/tmp` or a
+[directory of the machine's sockets](#sockets-in-the-sandbox) that is always hidden. The CLI starts itself again inside the
+sandbox of each command, so no command would start. The standalone installer puts it in `~/.codex/packages`: with `~/.codex` in
+the list, or as the `home` of an Account, install the CLI elsewhere, or name what is beside `packages` instead, such as
+`~/.codex/auth.json`. **Known limit**: where `command` is a script that starts a program elsewhere, as an npm install is, a
+hidden path that holds only that program is not refused, and no command starts.
 
 An entry that goes during a turn can fail a command, as a [directory of a socket](#sockets-in-the-sandbox) can.
 

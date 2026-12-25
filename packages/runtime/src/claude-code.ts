@@ -489,7 +489,7 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
  * macOS, where it does not count with the sandbox on. It names a credential, never a value.
  */
 function signInAct(account?: Signed, onMac = false): string {
-  if (!account) return onMac ? 'list an Account in the claude-code row' : 'run `claude` and log in; its mark `signed-out` stays until its rest ends or the Host restarts'
+  if (!account) return onMac ? 'list an Account in the claude-code row' : 'run `claude` and log in; it is given no step until its rest ends or the Host restarts, and `status` names it until an Attempt on it succeeds'
   if (account.tokenRef === undefined) return `run ${signInWith(account.configDir)} over SSH, where the CLI cannot put the login in the Keychain`
   return `run \`claude setup-token\` and store the token as the credential ${account.tokenRef}`
 }
@@ -591,7 +591,7 @@ async function turnOf(
   // With the sandbox off, only the tools are refused what is named, and of the logins only the CLI's own.
   const logins = config.sandbox ? loginPaths() : [join(homedir(), '.claude', LOGIN_FILE), ...(account ? [account.configDir] : [])]
   const named = [...hostHomes(), ...config.denyRead]
-  // Seatbelt compares the path a file really has. bubblewrap may fail on a link, so there a login is named only by that path.
+  // Seatbelt compares the path a file really has. bubblewrap may fail on a link, so there a login is named only by the place it leads to.
   const denied = [...new Set(onMac ? [...named, ...logins].flatMap((path) => [path, resolved(path)]) : [...named, ...(config.sandbox ? logins.map(resolved) : logins)])]
   // The worktree is named by its real path; an entry may be a symlink or end in a slash.
   const inside = denied.find((path) => within(worktree, resolved(path)))

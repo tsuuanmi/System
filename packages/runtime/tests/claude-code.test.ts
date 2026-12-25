@@ -284,13 +284,13 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   const homes = quietHostHomes(t)
   const codexHome = scratch(t)
   codexWorkers({ accounts: [{ ref: 'codex/1', home: codexHome }] }, { subprocess })
-  // Links in the home, as dotfiles kept elsewhere are: a directory and a file.
+  // Links in the home, as dotfiles kept elsewhere are: to a directory, to a file and to nothing.
   const kept = scratch(t)
-  const [ssh, own] = [join(process.env.HOME!, '.ssh'), join(process.env.HOME!, '.claude', '.credentials.json')]
-  const links = new Map([[ssh, join(kept, 'ssh')], [own, join(kept, 'login.json')]])
+  const [ssh, own, gh] = ['.ssh', '.claude/.credentials.json', '.config/gh'].map((path) => join(process.env.HOME!, path)) as [string, string, string]
+  const links = new Map([[ssh, join(kept, 'ssh')], [own, join(kept, 'login.json')], [gh, join(kept, 'later', 'gh')]])
   mkdirSync(links.get(ssh)!)
   writeFileSync(links.get(own)!, '{}')
-  mkdirSync(dirname(own))
+  for (const link of [own, gh]) mkdirSync(dirname(link))
   for (const [link, target] of links) symlinkSync(target, link)
   const logins = operatorLogins().map((path) => links.get(path) ?? path)
   await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
@@ -298,7 +298,7 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   assert.deepEqual([settings.sandbox.network.allowAllUnixSockets, settings.sandbox.allowNestedUserNamespaces], [true, true])
   // Unix sockets are open or closed as a whole, so what may not be reached is hidden: those of an editor, tmux or ssh are in /tmp.
   for (const path of ['/run', '/tmp', ...homes, ...logins, codexHome, program, messages]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
-  assert.deepEqual([...links.keys()].filter((link) => settings.sandbox.filesystem.denyRead.includes(link)), [], 'a login is named by the place its link leads to: bubblewrap may fail on a denied link')
+  assert.deepEqual([...links.keys()].filter((link) => settings.sandbox.filesystem.denyRead.includes(link)), [], 'a login is named by the place its link leads to, there or not: bubblewrap may fail on a denied link')
   assert.equal(settings.sandbox.filesystem.denyRead.includes(opened), false, 'a socket in a directory that commands may write, here named through a symlink, does not hide it from them')
   assert.equal(settings.sandbox.filesystem.denyRead.includes(closed), false, 'a socket this user may not open hides nothing')
   // The sandbox reaches its own network proxy through a socket in /tmp, and the worktree stays open to it and to the Read tool.
@@ -985,7 +985,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     ['exit3', /exited with status 3: boom: the fake CLI crashed/],
     ['nostructured', /missing structured final result/],
     ['quota', /usage limit/, 'quota'],
-    ['signedout', /signed out \(run `claude` and log in; .*until its rest ends or the Host restarts\): .*401 Invalid bearer token/, 'signed-out'],
+    ['signedout', /signed out \(run `claude` and log in; .*until its rest ends or the Host restarts, and `status` names it until an Attempt on it succeeds\): .*401 Invalid bearer token/, 'signed-out'],
     ['overloaded', /overloaded.*529/, 'overloaded'],
   ]
   for (const [mode, reason, unavailable] of ends) {

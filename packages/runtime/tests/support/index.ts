@@ -3,10 +3,10 @@ import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
-import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import fs, { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import type { TestContext } from 'node:test'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -18,7 +18,10 @@ import { runAttempt, type Machine } from '../../src/index.ts'
 
 export const here = resolve(import.meta.dirname, '..')
 export const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs')
-export const fakeCodex = join(here, 'fixtures', 'fake-codex.mjs')
+/** A copy outside `/tmp`, where this checkout can be: the Codex row refuses a program that its sandbox hides. */
+export const fakeCodex = join(realpathSync(mkdtempSync('/var/tmp/system-runtime-codex-')), 'fake-codex.mjs')
+copyFileSync(join(here, 'fixtures', 'fake-codex.mjs'), fakeCodex)
+process.on('exit', () => rmSync(dirname(fakeCodex), { recursive: true, force: true }))
 
 /**
  * A Work of this run alone, for the ID of every Attempt a test cancels or settles: that ends each process of the user that

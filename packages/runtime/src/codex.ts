@@ -3,13 +3,13 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  * The Profile row `codex`: one Worker for each Codex Account it lists, each running the Codex CLI (`codex exec`) in the
  * Attempt's worktree and returning what it changed as one commit.
  */
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { delimiter, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { absolute, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
+import { absolute, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, placesOf, prompt, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -91,6 +91,10 @@ function parse(stdout: string): Parsed {
 /** A string as a TOML value: a JSON string is a TOML basic string. */
 const toml = (value: string) => JSON.stringify(value)
 
+/** The paths hidden from every command, each by the place it leads to. The directories of other programs' sockets are found for each turn (`listeningDirectories`). */
+const hiddenPaths = (config: Settled, machine: Machine): string[] =>
+  ['/tmp', ...hostHomes(), ...loginPaths(), ...(seatbelt(config, machine) ? [] : SOCKET_DIRECTORIES), ...config.denyRead].map(resolved)
+
 /**
  * The sandbox on the command line: a permission profile, which hides every login, the Host homes, `denyRead` and `/tmp`. On
  * Linux it also has the CLI's proxy, which gives commands a network of their own and, with no domain allowed, reaches nothing;
@@ -111,7 +115,7 @@ function sandboxArgs(config: Settled, machine: Machine): string[] {
   const env = config.commandHome === undefined ? [] : ['-c', `shell_environment_policy.set={HOME=${toml(config.commandHome)}}`]
   const onMac = seatbelt(config, machine)
   const tmp = resolved('/tmp')
-  const hidden = [tmp, ...[...hostHomes(), ...loginPaths(), ...(onMac ? [] : SOCKET_DIRECTORIES)].map(resolved), ...config.denyRead.map((entry) => placesOf(entry).at(-1)!)]
+  const hidden = hiddenPaths(config, machine)
   const denied = onMac ? hidden : [...hidden, ...listeningDirectories(hidden, writable)]
   const opened = writable.filter((path) => !denied.includes(path))
   const covers = (outer: string, path: string) => outer !== path && within(path, outer) && !opened.some((open) => within(path, open) && within(open, outer))
@@ -140,43 +144,15 @@ function programOf(command: string): string | undefined {
   return undefined
 }
 
-/** Every place that `path` passes through, each symlink on the way included, a missing part as written; the last is where it leads. */
-function placesOf(path: string): string[] {
-  const places: string[] = []
-  const left = path.split(sep)
-  let at: string = sep
-  // As many symlinks as Linux follows, so a loop ends.
-  for (let links = 0; left.length > 0;) {
-    const next = resolve(at, left.shift()!)
-    places.push(next)
-    let target: string | undefined
-    try {
-      if (links < 40) target = readlinkSync(next)
-    } catch {
-      // No symlink, or not there.
-    }
-    if (target === undefined) at = next
-    else {
-      links++
-      at = dirname(next)
-      if (isAbsolute(target)) at = sep
-      left.unshift(...target.split(sep))
-    }
-  }
-  return places
-}
-
 /**
  * Why the sandbox cannot hide an entry of `denyRead`, and what to change; undefined when it hides them all. Commands could move
  * a directory around an entry that lies where they may write, and the next command would read the entry under its new name; a
  * symlink there on the way to it they could point elsewhere, and the next Attempt would hide that place instead. The CLI reads
  * a denied path as a pattern: `notes[1]` hides `notes1` and leaves the file of that name open.
- * The CLI starts itself again inside the sandbox of each command, so none starts where its program is hidden, and a program
- * opened for reading inside a denied directory is not found. The writable paths are resolved (`resolveWritable`).
+ * The writable paths are resolved (`resolveWritable`).
  */
 function unhidden(config: Settled, worktree: string): string | undefined {
   if (!config.sandbox) return undefined
-  const program = programOf(config.command)
   for (const entry of config.denyRead) {
     const refuse = (why: string) => `the codex row's denyRead names ${entry}, ${why}`
     const places = placesOf(entry)
@@ -185,10 +161,23 @@ function unhidden(config: Settled, worktree: string): string | undefined {
     if (within(worktree, path)) return refuse(`which holds the worktree: set root elsewhere than ${config.root}, or name less`)
     const open = [...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])].find((writable) => places.some((place) => within(place, writable)))
     if (open !== undefined) return refuse(`which commands may write ${open === path ? 'as' : 'in'} ${open}: take one of the two out of the row`)
-    if (program !== undefined && within(program, path)) return refuse(`which holds the CLI, ${program}, without which no command starts: install it elsewhere, or name what is beside it`)
   }
   return undefined
 }
+
+/**
+ * Refuses the row when the sandbox hides the CLI's own program: the CLI starts itself again inside the sandbox of each command,
+ * so none would start, and a program opened for reading inside a denied directory is not found.
+ */
+function checkProgram(config: Settled, machine: Machine): void {
+  const program = config.sandbox ? programOf(config.command) : undefined
+  if (program === undefined) return
+  const hidden = hiddenPaths(config, machine).find((path) => within(program, path))
+  if (hidden !== undefined) throw new Error(`the command of the codex row is ${program}, which lies in ${hidden}, a path that its sandbox hides, so no command would start: install it elsewhere, or, where denyRead names that path, name what is beside it`)
+}
+
+/** What the operator does to sign the Account in again. */
+const signInAct = ({ home }: Signed) => `run CODEX_HOME=${home} codex login --device-auth`
 
 /** The command line of one run: the prompt is on stdin (`-`), not here. */
 function argvFor(config: Settled, machine: Machine, model: string | undefined, worktree: string, schemaFile: string, resultFile: string): string[] {
@@ -227,24 +216,25 @@ export function codexWorkers(input: unknown, deps: Deps): Worker[] {
   if (!parsed.success) throw new Error(`the config of the codex row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
   checkAccounts('codex', config.accounts)
-  return config.accounts.map((account) => {
-    const signed: Signed = { ...account, home: openLogin(account.home ?? account.ref) }
+  const accounts: Signed[] = config.accounts.map((account) => ({ ...account, home: openLogin(account.home ?? account.ref) }))
+  checkProgram(config, deps)
+  return accounts.map((account) => {
     const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
     return {
       ref: account.ref,
       runtime: 'codex',
       concurrency: account.maxConcurrentAttempts ?? config.maxConcurrentAttempts,
-      login: signed.home,
+      login: account.home,
       settle: (attempt, ended) => settleIn(config.root, attempt, ended),
       // oauth_provenance is public and the same for every login; last_refresh is a time.
-      secrets: async () => loginValues(join(signed.home, 'auth.json'), ['oauth_provenance', 'last_refresh']),
+      secrets: async () => loginValues(join(account.home, 'auth.json'), ['oauth_provenance', 'last_refresh']),
       capabilities: [...account.capabilities, ...tiers],
       ...(account.standby === undefined ? {} : { standby: account.standby }),
       ...(account.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
       run(request) {
-        return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, signed) })
+        return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, account) })
       },
-      quota: (signal) => quotaOf(config, deps, signed, signal),
+      quota: (signal) => quotaOf(config, deps, account, signal),
     }
   })
 }
@@ -363,7 +353,7 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   // The CLI is run without keeping its sessions, so there is none to go on in.
   const text = prompt({ ...request, continues: undefined }, worktree, limit)
   if (!existsSync(join(account.home, 'auth.json')))
-    return { failure: `the Account ${account.ref} is signed out: run CODEX_HOME=${account.home} codex login --device-auth`, unavailable: 'signed-out', prompt: text }
+    return { failure: `the Account ${account.ref} is signed out: ${signInAct(account)}`, unavailable: 'signed-out', prompt: text }
   config = resolveWritable(config)
   const refusal = unhidden(config, worktree)
   if (refusal !== undefined) return { failure: refusal, prompt: text }
@@ -410,7 +400,7 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
     const kind = vendorFailure(parsed.failure, 'codex')
     // Out of quota, signed out or overloaded is not about the Task: the controller may ask another Worker.
     const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' ? { unavailable: kind } : {}
-    return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'codex', 'run `codex login --device-auth` with the Account\'s CODEX_HOME')}: ${parsed.failure}` : parsed.failure) }
+    return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'codex', signInAct(account))}: ${parsed.failure}` : parsed.failure) }
   }
   if (parsed.turns === 0) return { ...kept, failure: ended }
   let value: unknown

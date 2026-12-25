@@ -1,6 +1,6 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -114,7 +114,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
 })
 
 test('how the CLI ends decides the Attempt', BOUND, async (t) => {
-  const { repo, run, seen } = await setup(t)
+  const { repo, home, run, seen } = await setup(t)
   const base = (await makeRequest(repo)).base.commit
   const failed = (message: string) => run({ mode: 'failed', message })
   const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
@@ -148,7 +148,7 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
 
   const out = await failed('Your refresh token was already used. Please log out and sign in again.')
   assert.deepEqual([out.status, out.unavailable], ['failed', 'signed-out'])
-  assert.match(out.reason!, /run `codex login --device-auth` with the Account's CODEX_HOME/, 'a refused login is told how to sign in again')
+  assert.ok(out.reason!.includes(`(run CODEX_HOME=${home} codex login --device-auth)`), out.reason)
 
   const other = await failed('the model exploded')
   assert.deepEqual([other.reason, other.unavailable, other.change], ['the model exploded', undefined, undefined])
@@ -246,6 +246,13 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
   const homes = quietHostHomes(t)
   const configDir = scratch(t, undefined, '/var/tmp')
   claudeCodeWorkers({ accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir }] }, { subprocess, credentials: { resolve: async () => undefined } })
+  // Links in the home, as dotfiles kept elsewhere are: one to a directory, and one that leads to nothing.
+  const kept = scratch(t, undefined, '/var/tmp')
+  const links = new Map([[join(process.env.HOME!, '.ssh'), join(kept, 'ssh')], [join(process.env.HOME!, '.config', 'gh'), join(kept, 'later', 'gh')]])
+  mkdirSync(join(kept, 'ssh'))
+  mkdirSync(join(process.env.HOME!, '.config'))
+  for (const [link, target] of links) symlinkSync(target, link)
+  const logins = operatorLogins().map((path) => links.get(path) ?? path)
   // Its program removes this one as soon as the row has found it.
   interpose(t, 'realpathSync', (real) => (path, ...rest) => {
     const found = real(path, ...rest)
@@ -260,7 +267,8 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
   assert.equal(env.TMPDIR, tmp, 'a temporary directory of the Attempt, because /tmp is hidden')
   const [selected, proxy, profile, ...rest] = overrides(argv)
   assert.deepEqual([selected, proxy, rest], ['default_permissions="system"', 'features.network_proxy=true', [`shell_environment_policy.set={HOME="${house}"}`]], 'the home by its real path, here named through a symlink')
-  for (const part of ['extends=":workspace"', '"/run"="deny"', '":slash_tmp"="deny"', ...[...homes, ...operatorLogins(), home, configDir].map((path) => `"${path}"="deny"`), `"${program}"="deny"`, `"${opened}"="write"`, `"${house}"="write"`, '"/absent"="write"', 'network={enabled=true,dangerously_allow_all_unix_sockets=true}']) assert.ok(profile!.includes(part), part)
+  for (const part of ['extends=":workspace"', '"/run"="deny"', '":slash_tmp"="deny"', ...[...homes, ...logins, home, configDir].map((path) => `"${path}"="deny"`), `"${program}"="deny"`, `"${opened}"="write"`, `"${house}"="write"`, '"/absent"="write"', 'network={enabled=true,dangerously_allow_all_unix_sockets=true}']) assert.ok(profile!.includes(part), part)
+  assert.deepEqual([...links.keys()].filter((link) => profile!.includes(`"${link}"`)), [], 'a login is named by the place its link leads to, there or not: no command starts with a denied link')
   assert.equal(profile!.includes(`"${opened}"="deny"`), false, 'a socket in a directory that commands may write, here named through a symlink, does not hide it from them')
   assert.equal(profile!.includes(gone), false, 'a directory that is gone before the CLI starts is not named')
 
@@ -362,17 +370,34 @@ test('on macOS with the sandbox on, the CLI runs in its job without sandbox-exec
   assert.deepEqual([confined(), off.argv[off.argv.indexOf('-s') + 1], overrides(off.argv)], [1, 'danger-full-access', []])
 })
 
-test('a denyRead that the sandbox cannot hide fails the Attempt before the CLI starts, and names the entry and what to change', SANDBOXED, async (t) => {
+test('a program that lies in a path the sandbox hides is refused when the row starts, and the reason names both', SANDBOXED, async (t) => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  const [hostHome] = quietHostHomes(t)
   const path = process.env.PATH
   t.after(() => (process.env.PATH = path))
+  const place = () => scratch(t, undefined, '/var/tmp')
+  const [bin, home, configDir, entry] = [place(), place(), place(), place()]
+  process.env.PATH = `${bin}:${path}`
+  claudeCodeWorkers({ accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir }] }, { subprocess, credentials: { resolve: async () => undefined } })
+  const start = (config: CodexConfig = {}) => codexWorkers({ sandbox: true, allowLocalSockets: true, denyRead: [entry], accounts: [{ ref: 'codex/1', home }], ...config }, { subprocess })
+  for (const hidden of [entry, home, configDir, hostHome!, '/tmp']) {
+    // As an installer leaves it: a link on the PATH to the program, which is in a directory that the hidden one holds.
+    const program = join(realpathSync(mkdtempSync(join(hidden, 'packages-'))), 'codex')
+    t.after(() => rmSync(dirname(program), { recursive: true, force: true }))
+    copyFileSync(fakeCodex, program)
+    rmSync(join(bin, 'codex'), { force: true })
+    symlinkSync(program, join(bin, 'codex'))
+    assert.throws(start, (error: Error) => error.message.includes(`${program}, which lies in ${realpathSync(hidden)}, `) && /install it elsewhere/.test(error.message), hidden)
+    assert.equal(start({ sandbox: false }).length, 1, 'with the sandbox off nothing is hidden')
+  }
+})
+
+test('a denyRead that the sandbox cannot hide fails the Attempt before the CLI starts, and names the entry and what to change', SANDBOXED, async (t) => {
   const own = scratch(t, undefined, '/var/tmp')
   const at = (name: string) => join(own, name)
-  for (const directory of ['root', 'store', 'house', 'bin']) mkdirSync(at(directory), { mode: 0o700 })
+  for (const directory of ['root', 'store', 'house']) mkdirSync(at(directory), { mode: 0o700 })
   symlinkSync(at('store'), at('alias'))
   symlinkSync(at('other'), join(at('store'), 'link'))
-  // As an installer leaves it: a link on the PATH to the program, which is in a directory that the entry holds.
-  symlinkSync(fakeCodex, join(at('bin'), 'codex'))
-  process.env.PATH = `${at('bin')}:${path}`
   const open = { sandbox: true, allowLocalSockets: true, root: at('root') }
   const refused: [string, CodexConfig, RegExp][] = [
     [at('root'), open, /holds the worktree.*set root elsewhere/],
@@ -382,7 +407,6 @@ test('a denyRead that the sandbox cannot hide fails the Attempt before the CLI s
     [join(at('alias'), 'later'), { ...open, allowWrite: [at('store')] }, /may write in \S+\/store: take one of the two out/],
     [at('notes[1]'), open, /as a pattern.*rename it/],
     [at('house'), { ...open, commandHome: at('house') }, /may write as \S+\/house: take one of the two out/],
-    [dirname(dirname(fakeCodex)), { ...open, command: 'codex' }, /holds the CLI.*install it elsewhere/],
   ]
   mkdirSync(join(at('store'), 'entry'))
   for (const [entry, config, change] of refused) {
