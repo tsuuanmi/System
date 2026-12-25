@@ -123,7 +123,8 @@ export function view(answers: Answers) {
    * The pull requests an asked text names: by number as above, as "pull request 41" or "PR 41", or by address. One that
    * `status` does not list, of a repository whose list is not whole, is `unlisted`: named in one of those two ways, or,
    * with one repository, by a spoken number that the text does not say to be of another one. The page shows an unlisted
-   * one only for the repository it may approve in.
+   * one only for the repository it may approve in. One that a whole list does not hold is `gone`: not open any more, or, by a
+   * number alone, an issue or an option. `unsure`: a spoken number is of a repository that is not known.
    */
   const linkedIn = (text: string) => {
     const spoken = [...text.matchAll(SPOKEN)].map((match) => ({ match, numbers: match[2]!.match(/\d+/g)!.slice(0, match[1] ? undefined : 1).map(Number) }))
@@ -132,6 +133,7 @@ export function view(answers: Answers) {
     /** Those that the text names with their repository. */
     const full = new Map([...text.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g), ...text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?![\d…])/g)]
       .map(([, repository, number]) => [keyOf(repository!, Number(number)), { repository: repository!, number: Number(number) }]))
+    const gone: { repository: string; number: number }[] = []
     const found: { repository: string; number: number; unlisted?: true }[] = pulls.flatMap(({ repository, number, url }) => {
       const by = refs.filter((ref) => ref.url === url)
       // Not an address that only starts another, such as that of 41 in that of 410.
@@ -140,9 +142,10 @@ export function view(answers: Answers) {
     })
     const seen = new Set(found.map(({ repository, number }) => keyOf(repository, number)))
     const add = (repository: string, number: number) => {
-      if (seen.has(keyOf(repository, number)) || whole.has(repository.toLowerCase())) return
+      if (seen.has(keyOf(repository, number))) return
       seen.add(keyOf(repository, number))
-      found.push({ repository, number, unlisted: true })
+      if (whole.has(repository.toLowerCase())) gone.push({ repository, number })
+      else found.push({ repository, number, unlisted: true })
     }
     for (const { repository, number } of full.values()) add(repository, number)
     if (sole) {
@@ -156,8 +159,9 @@ export function view(answers: Answers) {
         if (other(before) || other(after)) for (const number of numbers) foreign.add(number)
       }
       for (const number of spoken.flatMap(({ numbers }) => numbers)) if (!foreign.has(number)) add(only, number)
+      if (whole.has(only.toLowerCase())) for (const { ref, number } of refs) if (ref === `#${number}` && !foreign.has(number)) add(only, number)
     }
-    return found
+    return { found, gone, unsure: spoken.some(({ numbers }) => numbers.some((number) => ![...found, ...gone].some((one) => one.number === number))) }
   }
 
   const running = status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
@@ -770,10 +774,11 @@ function noteOf(text: string, head: number): { note: string; rest?: string } {
   return { note, rest: text.slice(end).trim() || undefined }
 }
 
-/** With the open pull requests that its texts name; without, when they name none. */
-function linked(asked: Asked, linkedIn: (text: string) => { repository: string; number: number }[]) {
-  const found = linkedIn([asked.question, asked.options, asked.recommend, asked.note, asked.rest].filter(Boolean).join('\n'))
-  return found.length ? { ...asked, linked: found } : asked
+type Pulls = { repository: string; number: number }[]
+/** With the pull requests that its texts name: `linked` may be open, and `gone` are not; `unsure` where it may name another. */
+function linked(asked: Asked, linkedIn: (text: string) => { found: Pulls; gone: Pulls; unsure: boolean }): Asked & { linked?: Pulls; gone?: Pulls; unsure?: true } {
+  const { found, gone, unsure } = linkedIn([asked.question, asked.options, asked.recommend, asked.note, asked.rest].filter(Boolean).join('\n'))
+  return { ...asked, ...(found.length ? { linked: found } : {}), ...(gone.length ? { gone } : {}), ...(unsure || (asked.cut && (found.length || gone.length)) ? { unsure: true } : {}) }
 }
 
 function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'status'>['host']): string[] {

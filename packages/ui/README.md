@@ -630,9 +630,8 @@ asks for the state, with no button until it has it. A refusal in plain text, wit
 the dialog says that the dashboard cannot approve now, and, where it was watching a merge or
 had an unanswered press of one, that the outcome is not known. An end of a merge is kept
 until the server stops or the pull request is read again. Opening the dialog on an end that
-is over 30 minutes old starts a new read. After a server that was started again with
-the button, the state is gone: a dialog
-that was watching a merge says that the outcome is not known. When a merge ends, the server
+is over 30 minutes old starts a new read. After a new start of the server
+the state is gone: a dialog that was watching a merge says that the outcome is not known. When a merge ends, the server
 [reads System again](#what-it-reads) by itself, and the page asks for the view until that one is there.
 
 `/view.json` tells a page that may approve, in `approve`, what the server knows of all of them:
@@ -654,17 +653,18 @@ when the dialog is closed, on every page, in every browser and after a reload.
 | "Waiting for dev", "Waiting for PR 7" | It waits for the check of the newest `dev`, or for the merge that runs |
 | "Merged", "Closed" | The command or a read said so |
 | "Not merged" | The command merged nothing. The second line says why |
-| "Not sent" | Nothing was sent: the 30 minutes were over, the dashboard was stopped or it refused the press. It does not say what became of the pull request |
-| "Not known" | The command does not know, the press got no answer, or the dashboard was started again meanwhile |
+| "Not sent" | Nothing was sent: the 30 minutes were over, the dashboard was stopped or it refused the press |
+| "Not known" | The command does not know, or the press got no answer |
 
-A row keeps its end for 30 minutes, and the dialog it opens has the reason whole. A question that names several pull
-requests says first what goes on, then what went wrong, with the number, and else how many are over: "1 of 2 merged".
+The dialog of the row has the reason whole. The page itself holds only that a press was sent, until the view tells of
+it, or was refused or got no answer, until the view tells of a later press or end. After a start of the dashboard
+the row is as before the press. A question that names several says first what goes on, then what went wrong,
+with the number, and else how many are over: "1 of 2 merged".
 
-A question is settled when a pull request it names was merged by a press or found merged or closed by a read of the
-dialog, and none of the others is open: each is over in the same way, or missing from the list of a repository of which
-`status` lists all open ones. It no longer counts among what waits, and leaves Home with the view that began after that,
-although the notes still hold it. The server tells of an end for 30 minutes. A browser that saw one keeps it, in its own
-storage, for the last 50 pull requests; one that did not shows the question again after that, until the notes change.
+[`src/view.ts`](src/view.ts) reads which pull requests a question names: `linked` may be open, `gone` are not in the whole
+list of their repository, and `unsure` says that it may name another. A question is settled when one was merged by a press,
+or found merged or closed by a read of the dialog, and no other may be open. It then does not count, and leaves Home with
+the view that began after that. One still in the notes 30 minutes after the end is shown again.
 
 ### What can still reach it
 
@@ -1147,7 +1147,10 @@ nothing more. After a failed read the page shows the last good view and says why
 asks again every 5 minutes while it is visible, and when it becomes visible with an old
 view. While it is visible and shows a pull request that it [may approve](#approve-a-merge-on-the-page), it asks 8 seconds after
 each answer, so that a press in another browser shows, and 3 seconds after it while a press goes on
-or ended after the view began. Each such answer is the whole view. The page says "Reading…" only when the server reads.
+or ended after the view began.
+
+An ask names the view that the page holds by its `tag`, as `have=<tag>`. While nothing in that changed, the answer
+is the tag, `reading`, `error` and `approve`.
 
 While the answer says `reading`, the page shows the view with its time and "Reading…", and
 asks again 3 seconds after each answer, or 15 seconds after a request that failed, which it

@@ -160,7 +160,9 @@ test('with a command after --, the view is the one over the socket, read over MC
   const { port } = await command(t, elsewhere, ['--', '/usr/bin/env', `SYSTEM_HOME=${home}`, process.execPath, MCP, '--read-only'])
   const overCommand = await viewOf(port)
   assert.equal(overCommand.error, undefined)
-  assert.deepEqual(overCommand, overSocket)
+  // Two reads, which began at their own times.
+  const read = ({ began, tag, ...view }: any) => [typeof began, typeof tag, view]
+  assert.deepEqual(read(overCommand), read(overSocket))
   assert.deepEqual([...new Set(asked.map(([name]) => name))].sort(), ['host.status', 'research.list', 'status', 'todo.list', 'work.list', 'work.show', 'worker.list'])
 })
 
@@ -285,6 +287,30 @@ test('a view that is read again is given at once, says that a read runs, and the
   assert.deepEqual([pressed.running[0].title, pressed.reading], ['read 2', true])
   release()
   assert.equal((await readOf(port)).running[0].title, 'read 3')
+})
+
+test('an ask that names the view it holds is answered without it while nothing in it changed, and still with what is beside it', async (t) => {
+  let title = 'read 1'
+  const stand = await host(t, { status: (async () => (clock += 1000, status((answer) => { answer.running.items[0]!.title = title }))) as never })
+  let clock = Date.parse('2026-01-15T10:00:00.000Z')
+  const port = await server(t, stand.home, { now: () => clock })
+  const first = await viewOf(port)
+  // The time is that of the beginning, not of the end: a press that ended meanwhile may be missing in it.
+  assert.deepEqual([first.running[0].title, first.began], ['read 1', '2026-01-15T10:00:00.000Z'])
+  assert.deepEqual(await viewOf(port, `?have=${first.tag}`), { tag: first.tag })
+  for (const query of ['', '?have=other']) assert.deepEqual(await viewOf(port, query), first)
+  clock += 15_000
+  title = 'read 2'
+  assert.deepEqual(await viewOf(port, `?open&have=${first.tag}`), { tag: first.tag, reading: true })
+  await readOf(port)
+  const next = await viewOf(port, `?have=${first.tag}`)
+  assert.deepEqual([next.running[0].title, next.began, next.tag === first.tag], ['read 2', '2026-01-15T10:00:16.000Z', false])
+  await stand.close()
+  clock += 15_000
+  await viewOf(port, '?refresh')
+  await readOf(port)
+  const failed = await viewOf(port, `?have=${next.tag}`)
+  assert.deepEqual(Object.keys(failed).sort(), ['error', 'tag'])
 })
 
 test('a Host that fails slowly is not read back to back by a page that asks again: a minute passes after a failure, but for a press on Refresh', { timeout: 300_000 }, async (t) => {

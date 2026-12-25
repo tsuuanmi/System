@@ -87,7 +87,8 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
       }
       if (options?.method !== 'POST') {
         views.push(url)
-        const then = JSON.stringify(shown)
+        const { tag, reading, error, approve } = shown as any
+        const then = JSON.stringify(tag && url.includes(`have=${tag}`) ? { tag, reading, error, approve } : shown)
         await gate.held
         return { ok: true, json: async () => JSON.parse(then) }
       }
@@ -3784,7 +3785,7 @@ async function pressing(questions: string[], open = [41, 365], { repositories = 
     answer.at = at
     answer.pullRequests.items = repositories.map((repository, n) => ({ repository, open: { omitted: 0, items: n ? [] : numbers.map((number) => pullOf(number)), ...(n ? {} : cut) } }))
     answer.operator.asked.items = [{ project: 'shop', changedAt: AT, text: questions.map((one) => `- 2026-01-15 07:00 UTC: ${one}`).join('\n'), omitted: 0 }]
-  }, noAccounts), approve: { repository: 'Example/Shop', token: 'made-up', presses: [] as object[], closed: [] as object[] } })
+  }, noAccounts), began: at, approve: { repository: 'Example/Shop', token: 'made-up', presses: [] as object[], closed: [] as object[] } })
   const shown: any = made0(open, AT)
   /** A new view, read at `at`, in which these are open; the presses stay. */
   const next = (numbers: number[], at: string) => Object.assign(shown, made0(numbers, at), { approve: shown.approve })
@@ -3792,12 +3793,12 @@ async function pressing(questions: string[], open = [41, 365], { repositories = 
   let state = {}
   const sent: any[] = []
   const storage = new Map<string, string>()
-  const opened = (options: { storage?: Map<string, string> } = {}) => page(shown, { ...options, approve: async (url, body) => {
+  const opened = () => page(shown, { storage, approve: async (url, body) => {
     sent.push(body ?? url)
     if (body?.do === 'merge') return answer
     return { status: 200, body: { number: 41, read: read('merge'), ...state } }
   } })
-  const at = await opened({ storage })
+  const at = await opened()
   /** The whole way of the operator, up to the press. */
   const approve = async () => {
     at.press({ review: '41' })
@@ -3805,7 +3806,7 @@ async function pressing(questions: string[], open = [41, 365], { repositories = 
     at.press({ merge: HEAD })
     await at.settle()
   }
-  return { at, shown, next, sent, opened, storage, approve, answers: (to: typeof answer) => (answer = to), knows: (merge: object) => (state = { merge }), finds: (found: object) => (state = { read: found }), row: () => following(at.byId('view').innerHTML)[0] }
+  return { at, shown, next, sent, opened, storage, approve, answers: (to: typeof answer) => (answer = to), finds: (found: object) => (state = { read: found }), row: () => following(at.byId('view').innerHTML)[0] }
 }
 
 test('from the press on the rows of the pull request say what becomes of it, in every window, and end as merged, not merged and why, or not sent', async () => {
@@ -3858,25 +3859,38 @@ test('a press that the dashboard refused, did not answer or forgot is said for w
   refused.answers({ status: 409, body: { refused: 'another read gave another answer' } })
   await refused.approve()
   assert.deepEqual(refused.row(), { lines: ['Merge PR 41?', 'Another read gave another answer'], state: 'Not sent' })
-  // The press of another page is newer than that.
+  // It stays until the view tells of a press or an end after it, not of one from before.
+  refused.shown.approve.presses = [pressOf(365, 'runs')]
+  await refused.at.later()
+  assert.equal(refused.row()!.state, 'Not sent')
   refused.shown.approve.presses = [pressOf(41, 'runs')]
   await refused.at.later()
   assert.equal(refused.row()!.state, 'Merging…')
-  // The dashboard was started again and knows no press any more.
+  // A dashboard that was started again knows no press: the row is as before it.
   Object.assign(refused.shown.approve, { token: 'another', presses: [] })
   await refused.at.later()
-  assert.equal(refused.row()!.state, 'Not known')
+  assert.deepEqual(refused.row(), { lines: ['Merge PR 41?', 'Pull 41'], state: '' })
+  // An end that the view tells later stands for what was refused before it.
+  const [early, late] = ['2026-01-15T09:01:00.000Z', '2026-01-15T09:02:00.000Z']
+  for (const [before, after] of [[{ presses: [pressOf(41, 'runs')] }, { presses: [pressOf(41, 'merged', { ended: late })] }], [{ closed: [{ number: 41, at: early, merged: true }] }, { closed: [{ number: 41, at: late, merged: true }] }]]) {
+    const one = await pressing(['Merge PR 41?'])
+    one.answers({ status: 409, body: { refused: 'busy' } })
+    Object.assign(one.shown.approve, before)
+    await one.at.later()
+    await one.approve()
+    await one.at.later()
+    assert.equal(one.row()!.state, 'Not sent')
+    Object.assign(one.shown.approve, after)
+    await one.at.later()
+    assert.equal(one.row()!.state, 'Merged')
+  }
+  // So it is with a press that was taken and that the next view does not tell.
+  const taken = await pressing(['Merge PR 41?'])
+  taken.answers({ status: 200, body: { number: 41, merge: { head: HEAD, url: PULL } } })
+  await taken.approve()
+  assert.equal(taken.row()!.state, '')
 
   const lost = await pressing(['Merge PR 41?'])
-  // A window that slept until the view no longer tells of the end asks the dashboard that still knows it.
-  const slept = await pressing(['Merge PR 41?'])
-  slept.shown.approve.presses = [pressOf(41, 'runs')]
-  await slept.at.later()
-  slept.shown.approve.presses = []
-  slept.knows({ head: HEAD, url: PULL, ok: true, merged: true, ended: '2026-01-15T09:05:00.000Z', old: true })
-  await slept.at.later()
-  assert.equal(slept.row()!.state, 'Merged')
-
   const none = Promise.reject(new TypeError('no connection'))
   none.catch(() => {})
   lost.answers(none)
@@ -3919,9 +3933,14 @@ test('a question is over when each pull request it names is, and leaves with the
   both.next([], '2026-01-15T09:08:00.000Z')
   await both.at.later()
   assert.match(both.at.byId('view').innerHTML, /^<h1>All quiet/)
+  // One that is not open any more, whatever became of it, holds nothing back and is not counted.
+  const unknown = pressOf(365, 'not-known', { ended })
+  assert.deepEqual((await seen(['Merge PRs 41 and 365?'], { presses: [merged, unknown] }, [])).after, ['1 All quiet', []])
+  assert.deepEqual((await seen(['Merge PRs 41 and 370?'], { presses: [merged] }, [365])).before, ['1 All quiet', ['Merged']])
   // The same number of another repository is another pull request, and so is one of a list that was cut.
   for (const [words, more] of [
     ['Merge PR 41 of example/other?', {}], ['Merge https://github.com/example/other/pull/41?', {}], ['Merge PR 41?', { repositories: ['example/shop', 'example/other'] }], ['Merge PR 41 and PR 370?', { cut: { omitted: 4 } }],
+    ['Merge example/shop#41 and PR 7?', { repositories: ['example/shop', 'example/other'] }],
   ] as const) assert.equal((await seen([words], { presses: [merged] }, [365], more)).after[0], '1 1 thing for you', words)
   const refused = await seen(['Merge PR 41?'], { presses: [pressOf(41, 'not-merged', { ended, reason: 'refused' })] }, [41, 365])
   assert.deepEqual(refused.after, ['1 1 thing for you', ['Not merged']])
@@ -3936,12 +3955,12 @@ test('a question is over when each pull request it names is, and leaves with the
   found.at.press({ review: '41' })
   await found.at.settle()
   assert.equal(found.at.viewed().at(-1), 'view.json?refresh')
-  // The server forgets an end after 30 minutes; the browser that saw it does not.
+  // The server tells an end for 30 minutes. A question that the notes still hold after that is shown again.
   const old = await seen(['Merge PR 41?'], { presses: [merged] }, [365])
   old.shown.approve.presses = []
   await old.at.later()
-  assert.match(old.at.byId('view').innerHTML, /^<h1>All quiet/)
-  assert.match((await old.opened({ storage: old.storage }))(), /^<h1>All quiet/)
+  assert.match(old.at.byId('view').innerHTML, /^<h1>1 thing for you/)
+  assert.equal(old.storage.size, 0)
 })
 
 test('a page that is seen asks again within ten seconds, without saying that it reads and without losing what is open, and reads System anew when it is seen again after 15 seconds', async () => {
@@ -3996,6 +4015,18 @@ test('a page that is seen asks again within ten seconds, without saying that it 
   assert.equal(sync(), '')
   await at.later()
   assert.equal(at.viewed().at(-1), 'view.json')
+  // It names the view it holds. An answer without the view leaves that as it is, and what it tells beside is new.
+  shown.tag = 'abc'
+  shown.error = 'gone'
+  await at.later()
+  delete shown.error
+  shown.approve.presses = [pressOf(41, 'runs')]
+  await at.later()
+  assert.equal(at.viewed().at(-1), 'view.json?have=abc')
+  assert.deepEqual([one.row(), at.byId('old').hidden], [{ lines: ['Merge PR 41?', 'Pull 41'], state: 'Merging…' }, true])
+  at.press({ now: '1' })
+  await at.settle()
+  assert.equal(at.viewed().at(-1), 'view.json?refresh&have=abc')
 })
 
 test('Quota has one row for each Account that a command signs in, those that can work first, and why another cannot in few words', async () => {

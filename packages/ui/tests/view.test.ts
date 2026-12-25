@@ -203,6 +203,31 @@ test('a dated note keeps its time, and a date that is none, or has no time, is k
   ])
 })
 
+test('a question tells the pull requests it names that may be open and those that are not any more, and when it names one that nobody can tell', () => {
+  const pull = (number: number) => ({ number, title: 'x', url: `https://github.com/example/shop/pull/${number}`, draft: false, checks: 'passed' })
+  const told = (question: string, { others = [] as object[], open = {} as object, omitted = 0 } = {}) => {
+    const { asked } = made({}, (answer) => {
+      answer.pullRequests.items = [{ repository: 'example/shop', open: { items: [pull(41)], omitted: 0, ...open } }, ...others]
+      answer.operator.asked.items = [{ project: 'shop', text: `- 2026-01-15 07:00 UTC: ${question}`, omitted }]
+    })
+    const numbers = (list: any[] | undefined) => (list ?? []).map(({ repository, number }) => `${repository}#${number}`)
+    return [numbers(asked[0].linked), numbers(asked[0].gone), asked[0].unsure]
+  }
+  const other = { others: [{ repository: 'example/other', open: { items: [], omitted: 0 } }] }
+  const [o, g] = ['example/shop#41', 'example/shop#39']
+  for (const [question, linked, gone, unsure, more] of [
+    ['Merge PRs 41 and 39?', [o], [g]], ['Merge PR 39?', [], [g]], ['Merge #39?', [], [g]], ['Merge example/shop#39 (https://github.com/example/shop/pull/39)?', [], [g]], ['Raise it?', [], []],
+    // A list that is not whole, or was not read, does not tell that one is over.
+    ['Merge PR 39?', [g], [], undefined, { open: { omitted: 2 } }], ['Merge #39?', [], [], undefined, { open: { omitted: 2 } }],
+    ['Merge PR 39?', [g], [], undefined, { open: { atLeast: true } }],
+    // With several repositories a number alone is of none, and one said to be of another is not of this one.
+    ['Merge PR 39?', [], [], true, other], ['Merge example/other#39?', [], ['example/other#39'], undefined, other], ['Merge PR 39 of example/far?', [], [], true],
+    ['Merge https://github.com/example/far/pull/39?', ['example/far#39'], []],
+    // What the notes were cut before may name another.
+    ['Merge PR 39? Recommend: ye', [], [g], true, { omitted: 9 }],
+  ] as [string, string[], string[], true?, object?][]) assert.deepEqual(told(question, more), [linked, gone, unsure], question)
+})
+
 test('only the last item of a cut text is marked as cut, and a glob keeps its stars', () => {
   assert.deepEqual(askedOf(['- Read src/**/*.ts first.\n- 2026-01-14 07:30 UTC: Raise it? Recommend: ye', 40]).map(({ question, note, cut }: any) => [question ?? note, cut]), [
     ['Raise it?', true], ['Read src/**/*.ts first.', undefined],
