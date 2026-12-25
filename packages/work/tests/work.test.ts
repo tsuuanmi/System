@@ -1107,7 +1107,24 @@ test('the controller refuses wrong criterion IDs and unmet criteria before the C
     assert.equal(view.candidate, undefined)
     assert.deepEqual(attempt.change, made, 'the change stays on the failed Attempt')
   }
+  // While the Host stops, such an Attempt is cancelled as any that fails then, and another Worker goes on from its change.
+  let left: string | undefined
+  behave.worker = async request => {
+    work.holdMoves()
+    const made = await change(request.base!, 'left.txt')
+    left = made.commit
+    return { status: 'succeeded', report: { ...report, criteria: [] }, change: made }
+  }
+  const { work: id } = await submit()
+  await until(() => work.show(id)!.steps[0]!.attempts[0]?.status === 'cancelled')
   assert.equal(seen.check.length, 0)
+  await ctx.fiber.dispose()
+  behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base!) })
+  await start(undefined, [], false, undefined, 'fake/2')
+  const carried = await finished(id)
+  assert.deepEqual([carried.status, carried.steps[0]!.attempts.map(attempt => [attempt.status, attempt.startedFrom])], ['succeeded', [['cancelled', undefined], ['succeeded', left]]], carried.reason)
+  await ctx.fiber.dispose()
+  await start()
 })
 
 test('a change step that reached the time limit runs once more from its kept change, also after a stop of the Host, and does not rest its Account', async () => {
@@ -1897,6 +1914,30 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   wakeLane()
   const resumed = await finished(kept)
   assert.deepEqual([resumed.status, attempts(resumed)], ['succeeded', [['rests/1', 'overloaded'], ['rests/1', undefined]]], resumed.reason)
+  unregister.worker()
+
+  // An Attempt that reached the time limit used the hour up: the step has a new one from its end, which a restart keeps.
+  const due = inMs(65 * 60_000)
+  remove = [port('limit/1', reading(5))]
+  behave.worker = async (request) => {
+    minutes(60)
+    quotas['limit/1'] = reading(90, due)
+    return { status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut: true, change: await change(request.base!, 'half.txt'), quota: reading(90, due) }
+  }
+  const limited = (await submit()).work
+  await waitsFor(limited, 'limit/1', due)
+  await ctx.fiber.dispose()
+  behave.worker = succeed
+  await start(undefined, [], false, undefined, 'none/1', ['other'], false)
+  remove = [port('limit/1', reading(90, due))]
+  work.rowsMounted()
+  await waitsFor(limited, 'limit/1', due)
+  quotas['limit/1'] = reading(5)
+  minutes(5)
+  wakeLane()
+  const second = await finished(limited)
+  assert.deepEqual([second.status, attempts(second)], ['succeeded', [['limit/1', undefined], ['limit/1', undefined]]], second.reason)
+  remove.forEach((one) => one())
   unregister.worker()
 
   // So does one that waits for a Worker over its ceiling: a restarted Host asks it its quota again, once every row is

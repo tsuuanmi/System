@@ -513,7 +513,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       .filter((worker) => !move.tried.includes(worker.ref))
       .flatMap((worker) => { const at = returnOf(worker, from); return at === undefined ? [] : [{ worker, at }] })
       .sort((a, b) => a.at - b.at)
-  /** The latest return a step waits for. The record says when the step became ready, so a restart keeps the bound. */
+  /** The latest return a step waits for. The record says when the step became ready, or that its Attempt reached the time limit, so a restart keeps the bound. */
   const latestReturn = (work: WorkState, step: string): number => Date.parse(readySince(table.get(work.view.id)!, step)) + RETURN_MS
   /**
    * For a repair, the Worker of the login that changed the pull request last, as a regular Worker or as a stand-by, while
@@ -528,15 +528,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (order.length > 0) return { worker: own.find((worker) => worker.ref === order[0])! }
     const resting = own.filter((worker) => states[worker.ref]!.state === 'resting')
     if (resting.length === 0) return undefined
-    // The wait for a place of that login has no bound, so it uses none of the time: once asked, the login has it from then.
+    // The wait for a place of that login has no bound, so it uses none of the time: once asked, the login has it from then,
+    // or from the end of a later Attempt that reached the time limit.
     const asked = table.get(work.view.id)!.events.findLast((event) => event.type === 'dispatched' && event.step === move.step && (event.login ?? event.worker) === last.login)
-    const latest = asked ? Date.parse(asked.at) + RETURN_MS : latestReturn(work, move.step)
+    const latest = Math.max(latestReturn(work, move.step), asked ? Date.parse(asked.at) + RETURN_MS : 0)
     const [first] = resting.flatMap((worker) => { const back = returnOf(worker, at); return back === undefined || back > latest ? [] : [{ worker, back }] }).sort((a, b) => a.back - b.back)
     return first
   }
   /**
    * The Worker a step outside a pool waits for when none it may go to can work now: the first one back, unless that is
-   * more than RETURN_MS after the step became ready. A repair waits for the login that wrote the change, whoever can work now, as `writerFor` says.
+   * later than `latestReturn`. A repair waits for the login that wrote the change, whoever can work now, as `writerFor` says.
    */
   const awaited = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, at: number): { ref: string; step: string; at: number; wrote?: true } | undefined => {
     if (inPool(work.admitted.workflow, move.step)) return undefined

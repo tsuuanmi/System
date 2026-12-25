@@ -269,8 +269,8 @@ export function fold(stored: WorkRecord): WorkState {
         // another Worker or, outside a pool, once more for one that was out of quota or overloaded, when it is back.
         const open = step.kind === 'worker' && event.status === 'failed' && event.unavailable !== undefined
         if (open) attempt.unavailable = event.unavailable
-        // One that reached the time limit with a change is gone on from once; a second ends the step, whatever else ended it.
-        const secondLimit = event.timedOut === true && step.attempts.some((other) => other !== attempt && other.timedOut === true)
+        // One that reached the time limit with a change is gone on from once; the next to reach it ends the step, whatever else ended it.
+        const secondLimit = event.timedOut === true && step.attempts.some((other) => other !== attempt && other.timedOut === true && other.change !== undefined)
         const goesOn = timedOutWithChange(event, first.base) && !secondLimit
         if (secondLimit) attempt.reason = `${event.reason ?? 'the Attempt reached the time limit'}; it is the second Attempt of the step that reached the time limit`
         if (event.status !== 'succeeded' && event.change !== undefined && event.change.commit !== first.base?.commit) attempt.change = event.change
@@ -518,7 +518,8 @@ export const nextMove = (state: WorkState): Move => nextMoves(state)[0]!
 
 /**
  * Since when a step that can start now could: the time of the event after which it was never anything but ready or
- * running. Its own Attempts that left it open, and events of steps it does not wait for, do not move that time.
+ * running. Its own Attempts that left it open, and events of steps it does not wait for, do not move that time, but for
+ * one that reached the time limit with a change: the step could start again from its end.
  */
 export function readySince(record: WorkRecord, step: string): string {
   const [first, ...later] = record.events
@@ -526,7 +527,9 @@ export function readySince(record: WorkRecord, step: string): string {
   for (let count = later.length; count >= 0; count--) {
     const state = fold({ ...record, events: [first, ...later.slice(0, count)] })
     if (state.view.steps.find((one) => one.id === step)!.state !== 'running' && !nextMoves(state).some((move) => move.kind === 'worker' && move.step === step)) break
-    since = record.events[count]!.at
+    const event = record.events[count]!
+    since = event.at
+    if (event.type === 'observed' && event.step === step && timedOutWithChange(event, first.base)) break
   }
   return since
 }
