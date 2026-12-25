@@ -51,6 +51,11 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
     })
     return id
   }
+  /** A running Work succeeds. */
+  const finish = (id: string, result: string): void => {
+    artifacts.set(`result-${id}`, result)
+    Object.assign(works.get(id)!, { status: 'succeeded', result: `result-${id}` })
+  }
   const handlers = {
     'work.submit': (params) => {
       submitted.push(params)
@@ -84,12 +89,19 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
     rmSync(dir, { recursive: true, force: true })
   })
   return {
-    home, remote, submitted, shown, opened, lost, works, work, github,
+    home, remote, submitted, shown, opened, lost, works, work, finish, github,
     ask: (file: string, task: unknown, directory = 'garden/weekly') => {
       const [project, schedule] = directory.split('/') as [string, string]
       const path = join(home, 'projects', project, 'schedules', schedule)
       mkdirSync(path, { recursive: true })
       writeFileSync(join(path, file), typeof task === 'string' ? task : JSON.stringify(task))
+    },
+    /** A person puts a Question to rest. */
+    rest: (file: string, directory = 'garden/weekly') => {
+      const [project, schedule] = directory.split('/') as [string, string]
+      const path = join(home, 'projects', project, 'schedules', schedule)
+      mkdirSync(join(path, 'retired'), { recursive: true })
+      renameSync(join(path, file), join(path, 'retired', file))
     },
     change: (edit: (state: any) => void) => { const value = github(); edit(value); save(value) },
     /** A commit a person pushes. */
@@ -295,6 +307,33 @@ test('the results of a Topic are commits on one branch with one pull request, an
   const quiet = await s.run()
   assert.deepEqual([quiet.writes, s.submitted.map(one => one.project)], [[], ['kitchen']])
   assert.ok(!quiet.calls.some(call => call.path.includes('/reports/')), JSON.stringify(quiet.calls))
+
+  // A Question that rests while its Work runs has its result carried after, and is never asked, nor is one that no Work was given.
+  s.ask('beans--seed.yml', question('How deep?'))
+  await s.run()
+  const deep = [...s.works.keys()].at(-1)!
+  s.rest('beans--seed.yml')
+  s.ask('beans--never.yml', question('Never asked?'))
+  s.rest('beans--never.yml')
+  s.finish(deep, 'Two deep.')
+  const asked = s.submitted.length
+  const rested = await s.run()
+  assert.deepEqual([rested.status, rested.stderr], [0, ''])
+  assert.ok(s.read('research/beans', 'beans/known.md').includes('Two deep.'))
+  // Its Task is changed, so that no Work was given it: an active one would be asked again.
+  s.ask('retired/beans--seed.yml', { ...question('How deep?'), context: 'In clay.' })
+  assert.deepEqual([(await s.run()).writes, s.submitted.length], [[], asked])
+
+  // What cannot be read of the resting ones is named and holds back nothing else.
+  s.ask('retired/beans--broken.yml', '- a list\n')
+  s.ask('retired', 'No directory.', 'kitchen/weekly')
+  s.work(question('How deep?'), '2026-12-14T01:00:00.000Z', 'Three deep.')
+  s.work(question('Do peas climb?'), '2026-12-14T01:00:00.000Z', 'They climb.', { project: 'kitchen' })
+  const partly = await s.run()
+  assert.equal(partly.status, 1)
+  assert.match(partly.stderr, /^garden\/weekly retired\/beans--broken\.yml: is not a YAML map\nkitchen\/weekly retired: ENOTDIR.*\n$/)
+  assert.ok(s.read('research/beans', 'beans/known.md').includes('Three deep.'))
+  assert.ok(s.read('research/peas', 'peas/known.md').includes('They climb.'))
 })
 
 test('while the Task of a Work cannot be read nothing is asked for its Project, and the results are carried', async t => {
@@ -470,7 +509,7 @@ test('of two entries whose answers would go to one place the second is refused b
   assert.deepEqual(git(s.remote, ['ls-tree', '--name-only', 'research/beans:notes/topics/beans']).trim().split('\n'), ['known.md', 'own.md', 'own', 'reports'])
 })
 
-test('of two Questions of a Project with one title in two directories the second is refused by name, and two entries may name one directory', async t => {
+test('of two Questions of a Project with one title in two directories the second is refused by name, two entries may name one directory, and a resting one takes no result that an active one or another resting one could have', async t => {
   const s = await site(t, [SETTINGS, { ...SETTINGS, directory: 'notes/copy' }, { ...SETTINGS, schedule: 'monthly' }, { ...SETTINGS, project: 'kitchen' }])
   s.push('main', { 'README.md': 'Mine.\n' })
   s.ask('beans--water.yml', question('How much water?'))
@@ -484,6 +523,48 @@ test('of two Questions of a Project with one title in two directories the second
   assert.deepEqual(s.submitted.map(one => one.project), ['kitchen'])
   assert.deepEqual(pulls(s).map(pr => pr.head), ['research/beans'])
   for (const directory of ['topics', 'copy']) assert.ok(git(s.remote, ['show', `research/beans:notes/${directory}/beans/known.md`]).includes('Two litres.'))
+
+  // The active one has the title, in the same directory and in that of a later entry, and nothing is said of the resting one.
+  s.ask('peas--water.yml', question('Which soil?'), 'garden/monthly')
+  s.ask('beans--soil.yml', question('Which soil?'))
+  s.rest('beans--soil.yml')
+  s.ask('retired/beans--litres.yml', question('How much water?'))
+  s.work(question('How much water?'), '2026-12-11T01:00:00.000Z', 'Three litres.')
+  s.work(question('Which soil?'), '2026-12-11T01:00:00.000Z', 'Loam.')
+  const active = await s.run()
+  assert.deepEqual([active.status, active.stderr], [0, ''])
+  const parts = (branch: string, path: string) => [...s.read(branch, path).matchAll(/system:result (\S+) (\S+) -->\n/g)].map(match => match[1]).sort()
+  assert.deepEqual([parts('research/beans', 'beans/known.md'), parts('research/peas', 'peas/known.md')], [['water'], ['water']])
+  assert.ok(s.read('research/beans', 'beans/known.md').includes('Three litres.') && s.read('research/peas', 'peas/known.md').includes('Loam.'))
+
+  // Of two resting ones neither has a result, and one that rests under the file name of an active one does not write over its part. Each is said while the result is not held.
+  s.ask('retired/beans--seed.yml', question('How deep?'))
+  s.ask('retired/beans--deep.yml', question('How deep?'))
+  s.ask('retired/beans--water.yml', question('How little water?'))
+  const doubted = [s.work(question('How deep?'), '2026-12-12T01:00:00.000Z', 'Two deep.'), s.work(question('How little water?'), '2026-12-12T01:00:00.000Z', 'A sip.')]
+  s.work(question('How much water?'), '2026-12-12T02:00:00.000Z', 'Four litres.')
+  const doubt = await s.run()
+  assert.equal(doubt.status, 1)
+  for (const file of ['beans/known.md', 'beans/reports/2026-12-12.md']) {
+    const text = s.read('research/beans', file)
+    assert.ok(text.includes('Four litres.') && doubted.every(work => !text.includes(work)), text)
+  }
+  const lines = doubt.stderr.trim().split('\n')
+  // Two entries carry this directory.
+  assert.equal(lines.length, 4, doubt.stderr)
+  assert.equal(lines.filter(line => line.includes(`Question retired/beans--deep.yml, Work ${doubted[0]}: `) && line.includes('garden/weekly retired/beans--seed.yml')).length, 2, doubt.stderr)
+  assert.equal(lines.filter(line => line.includes(`Question retired/beans--water.yml, Work ${doubted[1]}: `) && line.includes('garden/weekly beans--water.yml')).length, 2, doubt.stderr)
+  // With one of the two gone the result is carried, and a second one that comes after is no doubt about it.
+  rmSync(join(s.home, 'projects', 'garden', 'schedules', 'weekly', 'retired', 'beans--deep.yml'))
+  rmSync(join(s.home, 'projects', 'garden', 'schedules', 'weekly', 'retired', 'beans--water.yml'))
+  assert.equal((await s.run()).status, 0)
+  assert.ok(s.read('research/beans', 'beans/known.md').includes('Two deep.'))
+  s.ask('retired/beans--deep.yml', question('How deep?'))
+  s.work(question('How much water?'), '2026-12-13T01:00:00.000Z', 'Five litres.')
+  const held = await s.run()
+  assert.deepEqual([held.status, held.stderr], [0, ''])
+  assert.ok(s.read('research/beans', 'beans/known.md').includes('Five litres.') && s.read('research/beans', 'beans/known.md').includes('Two deep.'))
+  assert.deepEqual(s.submitted.map(one => one.project), ['kitchen'])
 })
 
 test('what a person wrote outside the markers stays, on the base and on the branch', async t => {

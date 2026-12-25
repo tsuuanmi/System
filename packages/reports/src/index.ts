@@ -31,7 +31,8 @@ const entrySchema = z.object({
 type Entry = z.infer<typeof entrySchema>
 
 type Task = Record<string, unknown>
-interface Question { topic: string; question: string; title: string; file: string }
+/** `doubt` says why a result could belong to another file, or go where another's does: it is not written. */
+interface Question { topic: string; question: string; title: string; file: string; doubt?: string }
 interface Asked { id: string; project: string; at: string; task: Task; result?: string }
 /** What the Host holds of the Projects. `unsure` has the Works whose Task could not be read, so what they asked is not known. */
 interface Past { works: Asked[]; unsure: Map<string, Pick<Asked, 'project' | 'at'>> }
@@ -59,6 +60,13 @@ function namesOf(file: string, schedule: string): Pick<Question, 'topic' | 'ques
   const words = stem.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
   return { topic: schedule, question: `${words}-${createHash('sha256').update(file).digest('hex').slice(0, 12)}`, paired: false }
 }
+
+/** The places for an answer: the Question's part of the page and of the directory of reports. */
+const placesOf = (entry: Entry, { topic, question }: Pick<Question, 'topic' | 'question'>): string[] =>
+  // GitHub takes the name of a repository in either case.
+  [entry.page, entry.reports].map(name => `${entry.repository.toLowerCase()}/${entry.directory}/${topic}/${name} ${question}`)
+
+const directoryOf = ({ project, schedule }: Entry): string => join(home, 'projects', project, 'schedules', schedule)
 
 /** The day of a time, in the time zone of the machine. */
 function dayOf(at: string): string {
@@ -107,9 +115,8 @@ export async function run(): Promise<number> {
   const holders = new Map<string, string>()
 
   /** The other directory of Questions whose answer goes where this one would. The first one asked about holds the place, also when it is held back itself. */
-  const holderOf = (entry: Entry, own: string, { topic, question }: Pick<Question, 'topic' | 'question'>): string | undefined => {
-    // GitHub takes the name of a repository in either case.
-    const places = [entry.page, entry.reports].map(name => `${entry.repository.toLowerCase()}/${entry.directory}/${topic}/${name} ${question}`)
+  const holderOf = (entry: Entry, own: string, one: Pick<Question, 'topic' | 'question'>): string | undefined => {
+    const places = placesOf(entry, one)
     for (const one of places) if (!holders.has(one)) holders.set(one, own)
     return places.map(one => holders.get(one)).find(holder => holder !== own)
   }
@@ -117,10 +124,9 @@ export async function run(): Promise<number> {
   /** The Questions of a Schedule's directory. One that no Work ever asked is submitted now, unless that is not known. */
   const questions = async (entry: Entry, { works, unsure }: Past): Promise<Question[]> => {
     const own = `${entry.project}/${entry.schedule}`
-    const directory = join(home, 'projects', entry.project, 'schedules', entry.schedule)
     const found: Question[] = []
     const files: (QuestionEntry & ReturnType<typeof namesOf>)[] = []
-    for await (const one of questionEntries(directory, parse)) files.push({ ...one, ...namesOf(one.file, entry.schedule) })
+    for await (const one of questionEntries(directoryOf(entry), parse)) files.push({ ...one, ...namesOf(one.file, entry.schedule) })
     // Those with a Topic in their name go first, so that a copy under another name takes no title from them.
     for (const one of files.sort((a, b) => Number(b.paired) - Number(a.paired))) {
       const { file, topic, question, paired } = one
@@ -149,6 +155,47 @@ export async function run(): Promise<number> {
       }
     }
     return found
+  }
+
+  /** The Questions at rest in a Schedule's directory: their results are carried, and none is ever asked. One whose title an active file has is left to that one. */
+  const resting = async (entry: Entry): Promise<Question[]> => {
+    const own = `${entry.project}/${entry.schedule}`
+    const files: (QuestionEntry & { refusal?: undefined } & ReturnType<typeof namesOf>)[] = []
+    try {
+      for await (const one of questionEntries(join(directoryOf(entry), 'retired'), parse)) {
+        if (one.refusal !== undefined) fail(`${own} retired/${one.file}`, one.refusal)
+        else files.push({ ...one, ...namesOf(one.file, entry.schedule) })
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') fail(`${own} retired`, error)
+    }
+    if (!files.length) return []
+    /** The files of every entry, later ones too, so that no order decides between a resting one and another. */
+    const all: { path: string; name: string; rests: boolean; project: string; title: unknown; places: string[] }[] = []
+    for (const { entry: other } of entries) {
+      if (!other) continue
+      for (const rests of [false, true]) {
+        try {
+          for await (const one of questionEntries(join(directoryOf(other), rests ? 'retired' : ''), parse)) {
+            // An active file keeps its place while it is broken.
+            if (rests && one.refusal !== undefined) continue
+            all.push({ path: one.path, name: `${other.project}/${other.schedule} ${rests ? 'retired/' : ''}${one.file}`, rests, project: other.project, title: one.refusal === undefined ? one.task.title : undefined, places: placesOf(other, namesOf(one.file, other.schedule)) })
+          }
+        } catch {
+          // Its own entry names the directory.
+        }
+      }
+    }
+    return files.flatMap(({ path, file, topic, question, task }) => {
+      const title = task.title as string
+      const others = all.filter(one => one.path !== path)
+      const twins = others.filter(one => one.project === entry.project && one.title === title)
+      if (twins.some(one => !one.rests)) return []
+      const places = placesOf(entry, { topic, question })
+      const holder = others.find(one => one.places.some(place => places.includes(place)))
+      const doubt = twins[0] ? `${twins[0].name} rests with the same title, so it could belong to either` : holder && `it would overwrite the answers of ${holder.name}`
+      return [{ topic, question, title, file: `retired/${file}`, ...(doubt === undefined ? {} : { doubt }) }]
+    })
   }
 
   /** Bring what the repository lacks of one Topic's answers onto the Topic's branch, and see that a pull request is open for it. */
@@ -181,11 +228,11 @@ export async function run(): Promise<number> {
     const worksAt = (commit: string) => async (path: string) => (await held(commit, path)).works
 
     const texts = new Map<string, Promise<string | undefined>>()
-    /** The result of an answer. One that cannot be read is named, and left out of this run. */
-    const textOf = ({ work, file, result }: Answer): Promise<string | undefined> => {
-      if (!texts.has(work)) texts.set(work, artifact(result).catch(error => {
+    /** The result of an answer. One that cannot be read, or is in doubt, is named and left out of this run. */
+    const textOf = ({ work, file, result, doubt }: Answer): Promise<string | undefined> => {
+      if (!texts.has(work)) texts.set(work, (doubt === undefined ? artifact(result) : Promise.reject(new Error(doubt))).catch(error => {
         if (hostLost(error)) throw error
-        fail(`${entry.repository}, Topic ${topic}, Question ${file}, Work ${work}: its result cannot be read and is left out`, error)
+        fail(`${entry.repository}, Topic ${topic}, Question ${file}, Work ${work}: its result ${doubt === undefined ? 'cannot be read and ' : ''}is left out`, error)
         return undefined
       }))
       return texts.get(work)!
@@ -266,7 +313,7 @@ export async function run(): Promise<number> {
       const present = await file(from, pagePath)
       const { parts, works } = await held(from, pagePath)
       // The newest day goes first, so that no result is read for a Question that already shows a newer one.
-      for (let one of answers.toReversed() as (Answer | undefined)[]) while (one && !await put(parts, one)) one = one.older
+      for (let one of answers.filter(answer => answer.doubt === undefined).toReversed() as (Answer | undefined)[]) while (one && !await put(parts, one)) one = one.older
       for (const { work } of [...kept, ...due]) works.add(work)
       writes.set(pagePath, place(present, topic, parts, works))
       const commit = await repository.commit(from, writes, `Research results: ${topic}`)
@@ -315,12 +362,14 @@ export async function run(): Promise<number> {
         unread.push({ what: own, value })
         throw error
       })
+      known.push(...await resting(entry))
       for (const { id, project, at, task, result } of past.works.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
         const question = known.find(one => one.title === task.title)
         if (project !== entry.project || !question || result === undefined) continue
         const day = dayOf(at)
         const days = topics.get(question.topic) ?? new Map<string, Answer>()
-        const key = `${day} ${question.question}`
+        // One in doubt can have the name of another Question, and stands in for none of its answers.
+        const key = `${day} ${question.question}${question.doubt === undefined ? '' : ` ${id}`}`
         topics.set(question.topic, days.set(key, { ...question, day, at, work: id, result, older: days.get(key) }))
       }
       if (!topics.size) continue

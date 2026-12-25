@@ -61,6 +61,22 @@ carry many Topics. The command does not need the Schedule to exist.
   directory cannot be listed, the second is asked and carried: this is accepted.
   Two entries may name one directory, to carry its results to two places. A link to a directory
   counts as another directory, so its files have the titles of the first. A replay is no result.
+- **At rest.** The files in the directory's `retired/` are Questions
+  [at rest](../../.agents/skills/research/schedules.md): none is ever asked, and a result the repository does not
+  hold yet is carried as that of any other, also when its Work ended after the move. A missing
+  `retired/` is nothing to say. One that cannot be listed, or a file in it that cannot be read, is
+  named and holds back nothing else.
+- **At rest, with a title or a name of another.** All entries are looked at, whatever their order:
+
+  | Another file has | What the run does |
+  | --- | --- |
+  | The same title, and is active in the same Project | The active one has the title and its results. Nothing is said of the resting one |
+  | The same title, and rests too in the same Project | It cannot tell whose the result is: neither gets it |
+  | Another title and the same place for its answers, as an active file of the same name | The other file is not held back, and the resting one's result is not written over its part |
+
+  In the last two, a result that the resting file's Topic does not hold is named with its Work and
+  both files, in each run until one of the files is renamed, given another title or taken away. A
+  result carried before is no doubt. An active file that cannot be read holds its place and no title.
 
 ## What it writes
 
@@ -108,7 +124,7 @@ the place on a page, write the two lines there yourself, with any one word of le
 digits in both. Inside, `system:result <question> <Work ID>` opens each Question's part, where a name
 that gives no Topic stands in lowercase letters and digits with a digest,
 and `system:written` on the page lists every Work written for the Topic, which is how the
-next run knows what the repository holds. The part of a Question whose file is gone stays.
+next run knows what the repository holds. The part of a Question whose file is gone or at rest stays.
 
 **A refused file.** The marker lines of a file must be exactly one whole part: one opening,
 one closing with the same word, and whole Questions between them. Any other file is refused
