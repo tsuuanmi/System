@@ -126,8 +126,8 @@ not loaded. Nothing is deleted.
   it is called, through MCP or the command line, without a confirmation, a hold
   or an Approval record. After recording the final result, the Host may publish
   the passed candidate as a draft pull request to the workspace's explicit
-  destination. The Task must be fit to publish, Memory is excluded, and the
-  Coordinator reviews and merges ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)).
+  destination. The Task must be fit to publish, Memory is excluded, and
+  review and merge follow [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#review-and-merge).
   Approval returns before other external Effects or sensitive Work are admitted.
 
 The order is: the `verifiers` row, then the three `sandbox` settings, then the full set of

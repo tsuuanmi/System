@@ -539,7 +539,7 @@ A pull request that is closed or merged when the Host publishes a review ends th
 ([the steps](../../packages/work/README.md#review-and-repairs-inside-a-work)). Some Account other than the writer's must offer
 `review.finding` ([setup](setup.md#ask-for-a-brainstorm)): when no Account offers it the submission is refused, and when only
 an Account that wrote a part does, the Work ends `failed` after its pull request was opened.
-What stays with the Coordinator: the Task, a second review of a large change, a Work that ended `failed`, and the merge.
+What stays with the Coordinator: the Task, a second review of a large change, a Work that ended `failed`, and the merge, by hand or through the [merge program](../../packages/merge/README.md).
 
 1. Reopen with `system work show --work <id>`. Read the Work's result and the
    `publication` attempts separately. Its number and URL are recorded; its
@@ -570,7 +570,7 @@ What stays with the Coordinator: the Task, a second review of a large change, a 
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the
    merge or the operator said yes to it, the Coordinator marks the pull request
-   ready and squash-merges it, or leaves that to the
+   ready and squash-merges it, or, when the gate answers `merge` for it, leaves that to the
    [merge program](../../packages/merge/README.md). A yes does not lift the hold of a noted correction;
    the merge rule says when that hold ends. The Host never merges, deletes a remote branch,
    or edits or closes a pull request.

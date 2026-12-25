@@ -126,9 +126,9 @@ approved workspace. The Host records the version of the schema itself.
   holds for administrators too. So an open comment of any reader holds the merge.
   CI tests the join with `dev`, not the Coordinator.
 - **Three records stay distinct.** The Check Verdict is the Host's evidence for
-  the exact candidate. The required check is GitHub's gate on the merge. The merge
-  is the Coordinator's acceptance on the operator's behalf, or through the command
-  the operator's own: a Work counts as accepted when its pull request is merged into
+  the exact candidate. The required check is GitHub's gate on the merge. The merge,
+  also by the merge program, is the Coordinator's acceptance on the operator's behalf, or
+  through the command the operator's own: a Work counts as accepted when its pull request is merged into
   `dev`. None of them is a Verifier
   Verdict ([ADR-0009](ADR-0009-development-phase.md)).
 

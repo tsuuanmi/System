@@ -38,7 +38,7 @@ worktree to prove a result,
 commenting on a pull request, and answering the operator.
 These stay by hand, because no Work can do them yet:
 
-- merging ([step 6](#6-merge)), a release and any step on the installed Host ([`release`](../release/SKILL.md), [setup guide](../../../docs/operations/setup.md));
+- a merge that the merge program does not make ([step 6](#6-merge)), a release and any step on the installed Host ([`release`](../release/SKILL.md), [setup guide](../../../docs/operations/setup.md));
 - signing a real Account in or out, changing its settings, or a trial on a real
   Account that the operator must allow.
 
@@ -145,7 +145,8 @@ down as work of its own, and a red `dev`.
 
 When you merge by hand, mark the draft ready first: GitHub refuses to merge a draft. Delete the
 branch only after `gh pr view <number> --json state` says `MERGED`: without its branch an open
-pull request is closed.
+pull request is closed. When GitHub refused the merge, make the pull request a draft again, so
+that the program does not join `dev` into a member of a group.
 
 The conditions are:
 

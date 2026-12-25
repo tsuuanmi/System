@@ -94,6 +94,8 @@ const PARTS: [string, string, string[]][] = [
   // Who may press the merge button of the dashboard.
   [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'same', 'createUi', 'guard']],
   [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'GUARD', 'approveConfig', 'rowConfig']],
+  // Which file is the code that the merge program merges with.
+  [RULE, 'packages/ui/package.json', ['exports']],
   // What keeps a login that wrote the change from reviewing it.
   [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'writes', 'gaveNone', 'writersIn', 'chainOf', 'reportsOn', 'admitReview', 'changesOf', 'ownChange', 'changeBefore', 'writerFor', 'landed', 'withoutLogins', 'publishStep', 'admit']],
   // What records the logins barred from a review and those that made an Attempt, and reads them back from the store.
