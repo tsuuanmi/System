@@ -18,7 +18,7 @@ const LINE = new RegExp(`^(\`?)Merge evidence: important=(\\d+); tests-weakened=
 
 export interface Evidence { important: number; weakened: number; kinds: string }
 
-/** The kinds of the line that need reviews by two Accounts. The operator is asked about each other one. */
+/** The kinds of the line that need clean reviews by two Accounts. The operator is asked about each other one. */
 export const TWICE = ['permissions', 'check']
 
 export function evidenceOf(text: string): Evidence | undefined {
@@ -53,16 +53,26 @@ const CHECK = 'the code that runs or contains the Check'
 const LOGINS = 'logins or credentials'
 const PERMISSIONS = 'permissions'
 const RULE = 'the merge rule'
+const UNRUN = 'a script that neither CI nor `pnpm check` runs'
 
 /** What needs reviews by two Accounts. The operator is asked about each other kind. */
-const REREAD = new Set([CHECK, PERMISSIONS])
+const REREAD = new Set([CHECK, LOGINS, PERMISSIONS, UNRUN])
+
+/**
+ * The scripts that neither CI nor `pnpm check` runs, but a test that runs one as the thing it tests; `workflow.test.ts` holds
+ * the list to that. `scripts/tests.ts` is none of them: a test file with a rule of its own imports it, so its code runs beside that rule.
+ */
+export const SCRIPTS = ['scripts/analysis-check.py', 'scripts/reopen-remote-control.sh']
 
 /** The files that count whenever they change, by what they hold. */
-const FILES: [string, RegExp][] = [
-  [CI, /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|\.nvmrc$)/],
+const FILES: [string, { test(path: string): boolean }][] = [
+  [UNRUN, { test: path => SCRIPTS.includes(path) }],
+  [CI, { test: path => !SCRIPTS.includes(path) && /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|\.nvmrc$)/.test(path) }],
   [CHECK, /^(?:packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:macos|processes|ssh|workflows)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/)/],
-  [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex)\.ts|website\/src\/(?:row|secrets|providers\/[^/]+\/(?:http|index))\.ts|work\/src\/accounts\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts)$/],
-  [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$)/],
+  // `publish.ts` keeps a login value out of what is published.
+  [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex|index)\.ts|website\/src\/(?:row|secrets|providers\/[^/]+\/(?:http|index))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts)$/],
+  // The three files of the runtime hold the settings of a sandbox beside those of a login.
+  [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$|packages\/runtime\/src\/(?:claude-code|codex|index)\.ts$)/],
   [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
 ]
@@ -77,16 +87,14 @@ const PARTS: [string, string, string[]][] = [
   [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf']],
   // The Check a Work pins, and what a failed one blocks.
   [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'nextMove']],
-  [LOGINS, 'packages/runtime/src/index.ts', ['hostHome', 'accountDirectory', 'known', 'loginPaths', 'openLogin', 'loginValues', 'spawn', 'KEEP', 'workerEnv']],
   // Where the cookie of the Account is sent.
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
-  [LOGINS, 'packages/work/src/publish.ts', ['publicationGuard']],
+  // What makes the guard of `publish.ts`, of which Workers, what passes it on, and what cleans the texts given to a Worker or published.
+  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewText', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'publish', 'service']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
-  // With the refusal to push, what the sandbox of a Worker hides and lets it write.
-  [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL', 'seatbelt', 'hostHomes', 'SOCKET_DIRECTORIES', 'within', 'placesOf', 'resolved', 'resolveWritable', 'listeningDirectories', 'rowFields']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
-  [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '4. Move `main`, update the Host']],
+  [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
   [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
   [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
@@ -173,32 +181,42 @@ function parts({ path, before, after }: Change, names: string[]): string[] {
 const COMMENTS = /^[ \t]*(?:\/\/.*|\/\*[\s\S]*?\*\/)/gm
 const TESTS = /(?<![\w.$])(?:(?:test|it)(?:\.\w+)?|(?:await\s+[\w$]+|t|context)\.test)\s*\(/g
 const ASSERTIONS = /\bassert(?:\.\w+)*\s*\(/g
-/** `test.skip` and `context.skip()`, and the option as `skip: ...`, `'skip': ...` or `skip` alone. */
-const SKIPS = /\.(?:skip|only|todo)\b|(?<=[{,]\s*|^[ \t]*)(?:(?:skip|only|todo)\s*(?=[,:}])|(['"])(?:skip|only|todo)\1\s*:)/gm
+
+/** Read of a line without the space around it: one that begins with the call of a test function that skips or isolates. */
+const SKIPS = /^(?:test|it|describe|suite|t|context)\.(?:skip|only|todo)\s*\(/
+/** A line that names one of the words as code does: as a property, in brackets or as an option. In a string it looks the same. */
+const NAMES = /\.(?:skip|only|todo)\b|(?:^|[{,[]\s*)(['"`]?)(?:skip|only|todo)\1\s*(?:[\]},:(]|$)/
+const DECLARED = /^(?:export )?(?:const|let|var|function) ([\w$]+)/
+
+/** The new lines of a test file that name a skip, or declare what a `skip:` of the file names. */
+function skips(before: string, after: string): string[] {
+  const guards = new Set(['skip', ...[...after.matchAll(/\bskip\W{0,3}:(.*)/g)].flatMap(([, condition]) => condition!.match(/[\w$]+/g) ?? [])])
+  const [had, now] = [before, after].map(text => text.split('\n').map(line => line.trim()).filter(line => NAMES.test(line) || guards.has(DECLARED.exec(line)?.[1] ?? '')))
+  return now!.filter(line => {
+    const at = had!.indexOf(line)
+    if (at >= 0) had!.splice(at, 1)
+    return at < 0
+  })
+}
 
 const count = (text: string, what: RegExp): number => text.replace(COMMENTS, '').match(what)?.length ?? 0
 
-/** The lines of a test file that skip or isolate a test. */
-function skips(text: string): string[] {
-  const lines = text.split('\n')
-  return [...text.matchAll(SKIPS)].map(({ index }) => lines[text.slice(0, index).split('\n').length - 1]!.trim())
-}
-
-/** What of one test file asks the operator. An edited assertion gives nothing: whether it is looser is for the review to say. */
-function weakened({ path, before = '', after }: Change): string[] {
-  if (after === undefined && path.endsWith('.test.ts')) return [`a test file is removed: ${path}`]
+/**
+ * What one test file gives: `ask` is for the operator; `fewer` and `named` need a review of the head that names no weakened test. An
+ * edited assertion gives nothing: whether it is looser is for the review to say.
+ */
+function weakened({ path, before = '', after }: Change): { ask: string[]; fewer: string[]; named: string[] } {
+  if (after === undefined && (path.endsWith('.test.ts') || count(before, TESTS))) return { ask: [`a test file is removed: ${path}`], fewer: [], named: [] }
   const now = after ?? ''
-  const kept = skips(before)
-  const added = skips(now).filter(line => {
-    const at = kept.indexOf(line)
-    if (at >= 0) kept.splice(at, 1)
-    return at < 0
-  })
-  return [
-    ...(count(now, TESTS) < count(before, TESTS) ? [`fewer tests are in ${path}`] : []),
-    ...(count(now, ASSERTIONS) < count(before, ASSERTIONS) ? [`fewer assertions are in ${path}`] : []),
-    ...(added.length ? [`a test may be skipped or isolated: ${path}`] : []),
-  ]
+  const added = skips(before, now)
+  return {
+    ask: added.some(line => SKIPS.test(line)) ? [`a test may be skipped or isolated: ${path}`] : [],
+    fewer: [
+      ...(count(now, TESTS) < count(before, TESTS) ? [`fewer tests are in ${path}`] : []),
+      ...(count(now, ASSERTIONS) < count(before, ASSERTIONS) ? [`fewer assertions are in ${path}`] : []),
+    ],
+    named: added.some(line => !SKIPS.test(line)) ? [`a new line names a skip or its guard: ${path}`] : [],
+  }
 }
 
 const map = z.record(z.string(), z.unknown())
@@ -268,26 +286,35 @@ function dependencies({ path, before, after }: Change): string[] {
   }
 }
 
-/** What of the listed files and parts the changes touch, by kind: the kinds that need reviews by two Accounts, or the others. */
-function touches(changes: Change[], reread: boolean): string[] {
+/** What of the listed files and parts the changes touch, by kind, for the kinds that `wanted` names. */
+function touches(changes: Change[], wanted: (kind: string) => boolean): string[] {
   const touched = new Map<string, string[]>()
   const touch = (kind: string, what: string[]) => void (what.length && touched.set(kind, [...touched.get(kind) ?? [], ...what]))
   for (const change of changes) {
     for (const [kind, files] of FILES) if (files.test(change.path)) touch(kind, [change.path])
     for (const [kind, path, names] of PARTS) if (path === change.path) touch(kind, parts(change, names))
   }
-  return [...touched].filter(([kind]) => REREAD.has(kind) === reread).map(([kind, what]) => `the change touches ${kind}: ${what.join('; ')}`)
+  return [...touched].filter(([kind]) => wanted(kind)).map(([kind, what]) => `the change touches ${kind}: ${what.join('; ')}`)
 }
 
 /** Every reason the change itself gives for reviews of its head by two Accounts, whatever its size. */
-export const rereads = (changes: Change[]): string[] => touches(changes, true)
+export const rereads = (changes: Change[]): string[] => touches(changes, kind => REREAD.has(kind))
+
+/** Those of them that are logins, for which fewer reviews count. */
+export const logins = (changes: Change[]): string[] => touches(changes, kind => kind === LOGINS)
+
+/** Every reason the change itself gives for one review of its head that names no weakened test, whatever its size. */
+export const recounts = (changes: Change[]): string[] => changes.filter(({ path }) => isTest(path)).flatMap(change => { const { fewer, named } = weakened(change); return [...fewer, ...named] })
+
+/** Those of them that are lines that name a skip, for which fewer reviews count. */
+export const guards = (changes: Change[]): string[] => changes.filter(({ path }) => isTest(path)).flatMap(change => weakened(change).named)
 
 /** Every reason the change itself gives to ask the operator. */
 export function asks(changes: Change[]): string[] {
   return [
-    ...touches(changes, false),
+    ...touches(changes, kind => !REREAD.has(kind)),
     ...changes.flatMap(dependencies),
     ...changes.filter(({ added }) => added === undefined).map(({ path }) => `${path} is binary, so what changed in it cannot be read`),
-    ...changes.filter(({ path }) => isTest(path)).flatMap(weakened),
+    ...changes.filter(({ path }) => isTest(path)).flatMap(change => weakened(change).ask),
   ]
 }

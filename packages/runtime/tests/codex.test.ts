@@ -4,11 +4,12 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { usage as attemptUsage } from '@system/api'
 import { apply, codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
-import { loginPaths } from '../src/index.ts'
+import { loginNames, loginPaths } from '../src/index.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
-import { abandoned, bootTree, changeSchema, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, WORK } from './support/index.ts'
+import { abandoned, bootTree, changeSchema, LEFT_TO_CHECK, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, WORK } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the arguments of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -61,6 +62,17 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
     const { usage } = await run({ mode: 'noop', cached, out: undefined })
     assert.deepEqual({ ...usage, durationMs: 0 }, { inputTokens: 2 * 13463, ...figure, outputTokens: 2 * 19, durationMs: 0 }, 'the turns add up, and one that does not say what it read from the cache leaves that figure out')
   }
+  const until = join(scratch(t), 'go')
+  const timed = join(scratch(t), 'timed.json')
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const running = run({ mode: 'noop', out: timed, run: ['sh', '-c', `for i in $(seq 2000); do [ -e '${until}' ] && exit; sleep 0.05; done`] })
+  while (!existsSync(timed)) await delay(20, undefined, { signal: t.signal })
+  t.mock.timers.setTime(Date.now() - 3_600_000)
+  writeFileSync(until, '')
+  const { durationMs, ...used } = attemptUsage.parse((await running).usage)
+  t.mock.timers.reset()
+  assert.ok(durationMs! > 0)
+  assert.deepEqual(used, { inputTokens: 13463, cacheReadTokens: 9000, outputTokens: 19 }, 'a clock set back while the CLI runs costs nothing of it')
   assert.match(result.log!, /"type":"turn.completed"/)
   assert.deepEqual(readdirSync(root), [], 'nothing is left behind')
 
@@ -70,6 +82,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
   assert.ok(prompt.includes('Change the README.') && prompt.includes(cwd))
   assert.match(prompt, /^This Attempt is stopped at \d{4}-\d\d-\d\d \d\d:\d\d UTC, 45 minutes after it started, /m, 'the Worker is told when the time limit of the row stops it')
+  assert.match(prompt, LEFT_TO_CHECK)
   assert.ok(!prompt.includes('c0ffee'), 'the CLI keeps no session, so the Worker is told of none')
   assert.deepEqual([flag('-m'), flag('-s'), flag('-C'), argv.at(-1)], ['small', 'danger-full-access', cwd, '-'])
   assert.deepEqual([overrides(argv), env.TMPDIR], [[], undefined], 'the options of the sandbox do nothing while it is off')
@@ -130,10 +143,13 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
     [await run({ mode: 'edit', criteria }), 'README.md', 'edited by the worker\n'],
   ] as const) {
     assert.equal(result.status, 'failed')
-    assert.equal(result.reason, result === blocked ? 'the Worker is blocked: the schema is missing' : 'the Worker is blocked')
+    assert.equal(result.reason, result === blocked ? 'the Worker is blocked: the schema is missing' : 'the Worker finished without meeting every criterion')
     assert.ok(result.change, 'a final result keeps the change')
     assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
   }
+  const left = [{ id: 'finish-edit', status: 'check', evidence: 'ran the test alone' }]
+  const toCheck = await run({ mode: 'edit', criteria: left })
+  assert.deepEqual([toCheck.status, toCheck.report?.criteria], ['succeeded', left], 'what is left to the Check does not end the step')
   // A CLI that did not end normally was interrupted, whatever it printed: nothing is kept.
   const badExit = await run({ mode: 'blocked', criteria, exit: 2 })
   assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
@@ -420,7 +436,7 @@ test('a refused config of either row makes no directory and hides nothing more, 
     assert.equal(result.status, 'succeeded', result.reason)
     return Object.entries(access(JSON.parse(readFileSync(out, 'utf8')).argv)).filter(([path]) => path.startsWith(own))
   }
-  const [logins, entries] = [loginPaths(), readdirSync(own)]
+  const [logins, entries] = [loginNames(), readdirSync(own)]
   assert.deepEqual(await profile(), [[at('login'), 'deny']])
   const inFile = join(at('file'), 'login')
   for (const [name, refused, why] of [
@@ -430,7 +446,7 @@ test('a refused config of either row makes no directory and hides nothing more, 
     ['claude-code, a login that cannot be made', () => startClaude(at('new/login'), inFile), /ENOTDIR/],
   ] as const) {
     assert.throws(refused, why, name)
-    assert.deepEqual([loginPaths(), readdirSync(own)], [logins, entries], name)
+    assert.deepEqual([loginNames(), readdirSync(own)], [logins, entries], name)
     assert.deepEqual(await profile(), [[at('login'), 'deny']], name)
     assert.equal(start().length, 1, name)
   }
@@ -630,6 +646,26 @@ test('a text step runs in an empty directory and returns the text from the final
 
   const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' }, { produces: 'text', base: undefined, check: undefined, step: 'synthesis' })
   assert.deepEqual([blocked.status, blocked.reason, blocked.text], ['failed', 'the Worker is blocked: needs a decision', undefined])
+
+  // The time limit comes once the CLI has printed everything and stays alive.
+  const short = await setup(t, { timeoutMinutes: 0.03 })
+  const set = globalThis.setTimeout
+  let stop = () => {}
+  const mocked = t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms === 1_800) stop = act
+    return set(ms === 1_800 ? () => {} : act, ms, ...rest)
+  }) as typeof setTimeout)
+  const stopped = async (after: unknown[]) => {
+    const stays = join(scratch(t), 'stays')
+    const running = short.run({ mode: 'text', text: 'A review.', stays, after }, { produces: 'text' })
+    while (!existsSync(stays)) await delay(20, undefined, { signal: t.signal })
+    stop()
+    const { status, text, reason } = await running
+    return [status, text, reason]
+  }
+  assert.deepEqual(await stopped([]), ['succeeded', 'A review.', undefined], 'a finished text is an answer')
+  assert.deepEqual(await stopped([{ type: 'turn.started' }]), ['failed', undefined, 'attempt timed out after 1.8 s'], 'that of an earlier turn is none')
+  mocked.mock.restore()
 
   const lost = await makeRequest(repo, { produces: 'text', attempt: `${WORK}.idea.1` })
   delete (lost as { base?: unknown }).base

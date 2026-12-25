@@ -8,6 +8,8 @@ NODE_VERSION=24.24.0
 NODE_SHA256_x64=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 NODE_SHA256_arm64=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
 APPARMOR_BWRAP=/usr/bin/bwrap
+# The last line of a unit: a file without it was cut short, as on a full disk.
+UNIT_END=WantedBy=default.target
 TEMPORARY=()
 
 say() { printf 'install: %s\n' "$*" >&2; }
@@ -207,11 +209,16 @@ refuse_to_start_again() {
   bin=$(printf %q "$HOME_DIR/bin/system")
   die "$HOME_DIR has served before (it holds a state.sqlite) and has no unit system-host, so nothing was changed.
 To write the unit and start it, in a shell whose PATH finds claude, git and Node 24 ($SETUP#install-the-host):
-  mkdir -p $(printf %q "$unit")
-  $bin unit > $(printf %q "$unit/system-host.service")
-  chmod go-w $(printf %q "$unit") $(printf %q "$unit/system-host.service")
-  systemctl --user daemon-reload
-  systemctl --user enable --now system-host
+  (
+    set -e
+    mkdir -p $(printf %q "$unit")
+    $bin unit > $(printf %q "$unit/system-host.service.new")
+    tail -n 1 $(printf %q "$unit/system-host.service.new") | grep -qx $UNIT_END || { echo 'the unit was not written whole: free space on the disk' >&2; exit 1; }
+    mv $(printf %q "$unit/system-host.service.new") $(printf %q "$unit/system-host.service")
+    chmod go-w $(printf %q "$unit") $(printf %q "$unit/system-host.service")
+    systemctl --user daemon-reload
+    systemctl --user enable --now system-host
+  )
 Do not run these if the Host was moved to another machine: two Hosts would then run on copies of one store."
 }
 
@@ -239,7 +246,8 @@ Do not run that if the Host was moved to another machine: two Hosts would then r
   chmod go-w "${unit%/*}"
   new=$(mktemp "$unit.XXXXXX")
   TEMPORARY+=("$new")
-  PATH=$path "$HOME_DIR/bin/system" unit >"$new"
+  PATH=$path "$HOME_DIR/bin/system" unit >"$new" && [[ $(tail -n 1 "$new") == "$UNIT_END" ]] ||
+    die "the unit could not be written whole, so $unit was not made and nothing was started: free space on the disk, or mend what is said above, and run this again."
   mv "$new" "$unit"
   systemctl --user daemon-reload
   systemctl --user enable --now system-host
@@ -277,6 +285,8 @@ list_what_is_left() {
   printf -- '- Back up every day: %s#back-up-every-day\n' "$SETUP"
   [[ :$GIVEN_PATH: == *":$HOME/.local/bin:"* ]] ||
     printf -- '- Put ~/.local/bin on your PATH: export PATH="$HOME/.local/bin:$PATH" in your shell profile\n'
+  [[ $(PATH=$GIVEN_PATH node --version 2>/dev/null) == v"${NODE_VERSION%%.*}".* ]] ||
+    printf -- '- In a shell where a command of the guide calls node, put this Node first: export PATH=%q:"$PATH"\n' "${NODE%/*}"
   printf -- '- Schedules are read in the time zone of this machine: %s%s\n' "$zone" "$(date '+%Z, UTC%z')"
 }
 
@@ -302,7 +312,8 @@ main() {
     say "an install is in $HOME_DIR; it is not updated here (system update does that)."
     [[ -z $TO ]] || say "--to $TO is ignored: to move this install, run system update --to $TO"
   elif [[ -e $HOME_DIR/state.sqlite ]]; then
-    die "$HOME_DIR holds a state.sqlite and no install, so its store belongs to a Host installed another way: see $SETUP#install-the-host."
+    die "$HOME_DIR holds a state.sqlite and no install, so nothing was changed: \`host check\` or \`host serve\`, run from a checkout without a SYSTEM_HOME of its own, makes one.
+If a Host carried Works on it, keep it and follow $SETUP#install-the-host. If not, move $HOME_DIR/state.sqlite away and run this again."
   fi
 
   find_unit

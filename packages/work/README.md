@@ -119,14 +119,24 @@ object itself as `task`, for a Worker that is a program, and for a change step t
 the criteria as `criteria`, for the [schema of the final result](../runtime/README.md#the-attempt).
 
 A change Attempt keeps the Worker's `report`: `status`, `reason` and `criteria`,
-each with `id`, `status` (`met`, `unmet`, `blocked`) and nonempty `evidence`.
+each with `id`, `status` (`met`, `unmet`, `blocked`, `check`) and nonempty `evidence`.
 The Runtime validates the shape. Only the controller
 matches the report to the pinned Task: unknown, missing or repeated IDs fail as an
-invalid final result. Any criterion not met blocks the step, even with
+invalid final result. A criterion that is `unmet` or `blocked` blocks the step, even with
 `status: done`; no candidate or Check follows. If the Worker itself ends blocked,
-the Attempt keeps its reason followed by the IDs of criteria not met. `work.show` returns
+the Attempt keeps its reason followed by the IDs of those criteria. `work.show` returns
 the report on the Attempt, including a blocked one. System checks presence and IDs, never the
 truth of evidence. Text steps report no criteria.
+
+`check` says that the change is complete for the criterion as far as the Worker could see, and that what is
+left is only what the Check runs: the criterion asks that the Check passes, or names a test that fails without the
+change too, or only because of the Worker's sandbox. Such a test that no criterion names is only told in `reason`. The Check answers it, not the Worker: the step
+goes on to the Check, and only a pass lets the Work go on. The evidence names what the Worker ran in its place, or how
+the test fails on the base commit. `work.show` gives the status as `check`, beside the Verdict in the Work's
+`check`; the body of the pull request and the evidence of a review or a repair write it as answered by the
+Check, with its Verdict. The record stores it as `blocked` with `answeredBy: check`, because a release that does not
+know the status refuses a record that holds it, and passes over a field it does not know: that release reads
+the criterion as `blocked`.
 
 A failed, `cancelled` or `lost` Attempt can leave the files it had written as one captured commit,
 `change` on that Attempt. It is never the Work's candidate: no Check, branch or pull request follows
@@ -351,7 +361,7 @@ sections, each left out with its heading when it has nothing in it:
 | Section | Holds |
 | --- | --- |
 | What changes | The Task's goal, then the Worker's summary, marked as its own statement and not a Verdict. The Task's title is that of the pull request |
-| Acceptance criteria | A table row for each criterion: its ID, the status the Worker reported last and the requirement |
+| Acceptance criteria | A table row for each criterion: its ID, the status the Worker reported last ([`check`](#the-task-and-criterion-report) with the Verdict of the Check) and the requirement |
 | Check | One line: its name, Verdict, commit and minutes |
 | Details | Folded, each under a line that says what is inside: the other fields of the Task, the Worker's evidence for each criterion, and the record of the Work |
 
@@ -600,7 +610,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 8
+version: 9
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -748,10 +758,10 @@ the review and replaces none of it. Right after it the text ends with one line, 
 Host reads the numbers for the comment:
 `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
 The numbers count its important findings, without the faults older than the change, which it lists apart, and the tests the
-change deleted, skipped, loosened or isolated. The kinds are those of `credentials`, `permissions`,
+change deleted, skipped, loosened (a changed time limit included) or isolated; one that only moved is none of them. The kinds are those of `credentials`, `permissions`,
 `merge-rule`, `check`, `ci` and `dependency` that the change touches, separated by a comma and a space, or `none`;
 [what each leads to](../gate/README.md#what-it-reads) is the gate's. A Work keeps the Workflow it was admitted with,
-so an earlier one can lack the short part or the line.
+so an earlier one can lack the short part or the line, and one before version 8 was not told when to name `credentials`, nor which lines that name a skip to count.
 
 **Admission.** `reviews` must name a Work of this Host whose pull request the Host
 recorded (for a repair, the pull request of the Work it repairs) and that is open on
@@ -903,7 +913,7 @@ A `resting` or `signed-out` Worker is not asked before its rest ends. A Worker t
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`), its login is refused (`signed-out`), the step's text is longer than it can
-send (`too-long`, as the [Muse row](../website/README.md#muse) reports), or the service behind it is
+send (`too-long`, as the [Muse row](../website/README.md#muse) and [Claude Code](../runtime/README.md#where-claude-code-says-why-it-failed) report), or the service behind it is
 overloaded or down (`overloaded`: a server fault, a timeout, a failed connection, or a website or client
 command that gave no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
 Each but the third makes the Account [rest](#how-long-an-account-rests). Too long
