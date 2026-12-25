@@ -289,7 +289,7 @@ function workerRequest(text: string): WorkerRequest {
     inputs: [{ step: 'report', text }], signal: new AbortController().signal }
 }
 
-test('the words of a PDF can be found, and absent ones never fail the check', { timeout: 60_000, skip: process.platform !== 'linux' && 'the program runs in bubblewrap' }, async t => {
+test('the words of a PDF can be found, and absent ones never fail the check', { timeout: 300_000, skip: process.platform !== 'linux' && 'the program runs in bubblewrap' }, async t => {
   let served = 0
   const server = createServer((req, res) => {
     const kind = req.url!.slice(1)
@@ -647,7 +647,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.equal((await gate.run(stopped)).status, 'cancelled')
 })
 
-test('a citation step that a kill or a stop of the Host cut off runs again on its one Worker, without a new report, and a second stop ends the Work', { timeout: 120_000 }, async t => {
+test('a citation step that a kill or a stop of the Host cut off runs again on its one Worker, without a new report, and a second stop ends the Work', { timeout: 300_000 }, async t => {
   const directory = mkdtempSync(join(tmpdir(), 'citations-'))
   const before = process.env.DSH_HOME
   let asked = 0

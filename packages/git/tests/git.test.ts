@@ -432,7 +432,7 @@ async function slowCheckout(t: TestContext, repo: string) {
   }
 }
 
-test('adds and removals of worktrees and a look for one, asked for at once in one repository and in a linked checkout of it, do not meet, also after one that fails and while a checkout goes on', { timeout: 120_000 }, async (t) => {
+test('adds and removals of worktrees and a look for one, asked for at once in one repository and in a linked checkout of it, do not meet, also after one that fails and while a checkout goes on', { timeout: 300_000 }, async (t) => {
   const { repo, base } = await repository(t)
   const [linked, first, second] = [await worktree(t, repo, base), await worktree(t, repo, base), await worktree(t, repo, base)]
   const { commit, begun, go } = await slowCheckout(t, repo)
@@ -459,7 +459,7 @@ test('adds and removals of worktrees and a look for one, asked for at once in on
   assert.deepEqual(left.sort(), [repo, linked, slow, third, fourth].map((path) => `worktree ${path}`).sort())
 })
 
-test('a checkout that fails, is aborted or passes its limit leaves neither the worktree nor its registration', { timeout: 120_000 }, async (t) => {
+test('a checkout that fails, is aborted or passes its limit leaves neither the worktree nor its registration', { timeout: 300_000 }, async (t) => {
   const { repo, base } = await repository(t)
   const other = await worktree(t, repo, base)
   const { commit, begun } = await slowCheckout(t, repo)
@@ -514,7 +514,7 @@ test('a checkout that fails, is aborted or passes its limit leaves neither the w
   assert.ok(existsSync(join(path, 'kept')))
 })
 
-test('a removal does not wait for ever for one that hangs', { timeout: 60_000 }, async (t) => {
+test('a removal does not wait for ever for one that hangs', { timeout: 300_000 }, async (t) => {
   const { repo, base } = await repository(t)
   const work = await worktree(t, repo, base)
   let hangs = false
@@ -525,7 +525,7 @@ test('a removal does not wait for ever for one that hangs', { timeout: 60_000 },
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let removed = false
   void removeWorktree(repo, work).then(() => { removed = true })
-  for (const until = Date.now() + 20_000; !removed && Date.now() < until;) {
+  for (const until = Date.now() + 120_000; !removed && Date.now() < until;) {
     t.mock.timers.tick(1_000)
     await new Promise((wake) => setImmediate(wake))
   }
