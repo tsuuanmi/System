@@ -633,7 +633,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * Rest an Account after a failure seen at `at`, of an Attempt or a question that began at `begun`. One that began before
    * the last counted failure ran beside it and is the same failure: it lengthens nothing, and rests the Account again only
    * when the rest has ended. With `named` the service said when the Account is back, and its reading keeps it until then.
-   * A block outlasts time and every later failure. It is of the login that `endRenewed` finds next: a CLI can renew its own as it runs.
+   * A block outlasts time and every later failure, whatever that says. It is of the login that `endRenewed` finds next: a CLI can renew its own as it runs.
    */
   const rest = (ref: string, failure: AccountFailure, begun: { at: number; login?: string | undefined }, at: number, named = false, blocked = false): void => {
     const before = rests.get(ref)
@@ -645,8 +645,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     // A named end replaces a guess of the same kind only: it says nothing of a login or of an overloaded service.
     if (rested && failure !== 'signed-out' && !(named && before.state === 'over')) return
     const failures = beside ? Math.max(before.failures, 1) : (before?.failures ?? 0) + 1
-    const until = held && failure === 'signed-out' ? Infinity : named ? at : rested ? before.until : at + REST_MS * 2 ** Math.min(failures - 1, REST_DOUBLINGS)
-    rests.set(ref, { state: REST_STATE[failure], began: at, until, failures, login: !held ? begun.login : beside && before.blocked ? before.login : undefined, renewed: before?.renewed, ...(held ? { blocked: true } : {}) })
+    const until = held ? Infinity : named ? at : rested ? before.until : at + REST_MS * 2 ** Math.min(failures - 1, REST_DOUBLINGS)
+    rests.set(ref, { state: REST_STATE[held ? 'signed-out' : failure], began: at, until, failures, login: !held ? begun.login : beside && before.blocked ? before.login : undefined, renewed: before?.renewed, ...(held ? { blocked: true } : {}) })
   }
   /** A success ends the row of failures: the next rest is the shortest again. It also shows a login that works, but not after a block that was said since it began. */
   const succeeded = (ref: string, begun: { at: number }, at = Date.now()): void => {

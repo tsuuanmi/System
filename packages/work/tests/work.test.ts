@@ -2731,11 +2731,14 @@ test('a block of one Account pauses its provider, over time and a restart, until
   await restart('blocked/1', 'blocked/2')
   assert.deepEqual(states(), ['blind', 'paused'])
   asked.length = 0
-  fails({ unavailable: 'signed-out' })
-  assert.deepEqual([await refs(), states(), asked], [['blocked/1', 'spare/1'], ['signed-out', 'paused'], []])
-  minutes(24 * 60)
-  assert.deepEqual(await refs(), ['spare/1'], 'it is tried once')
-  await restart('blocked/1', 'blocked/2')
+  for (const unavailable of ['signed-out', 'overloaded', 'quota'] as const) {
+    fails({ unavailable, ...(unavailable === 'quota' ? { quota: reading(100, 30) } : {}) })
+    assert.deepEqual([await refs(), states(), asked], [['blocked/1', 'spare/1'], ['signed-out', 'paused'], []], unavailable)
+    minutes(24 * 60)
+    assert.deepEqual(await refs(), ['spare/1'], `it is tried once, also when that try ends ${unavailable}`)
+    await restart('blocked/1', 'blocked/2')
+    assert.deepEqual(states(), ['blind', 'paused'], unavailable)
+  }
   behave.worker = succeed
   minutes(1)
   assert.deepEqual([await refs(), states()], [['blocked/1'], ['blind', 'blind']])

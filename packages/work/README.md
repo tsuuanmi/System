@@ -283,7 +283,7 @@ for this step, and is neither `over` nor `signed-out`:
   [reached the time limit](#an-attempt-that-reached-the-time-limit) with a change. So a wait for a place before its first Attempt
   of the step uses some of that time, and that Attempt starts the 60 minutes anew.
   `waiting` names the Worker and the time, and says that it wrote the change.
-- Otherwise (out of quota, signed out, no longer registered, resting for longer, or no such login known) the repair is routed like any step.
+- Otherwise (out of quota, signed out, paused with its provider, no longer registered, resting for longer, or no such login known) the repair is routed like any step.
 
 When git fails while the Host reads which change is in that head, the answer is not known: the repair is given to nobody, `waiting` says
 `the Host to read which Account wrote the change` with what git said, and the Host asks git again about a second later. When git has failed so for 60 minutes, which a restart counts anew, the Host stops asking
@@ -538,7 +538,7 @@ what is full: `a slot: n of m taken`, `an Account: <login> runs k of k Attempts`
 An earlier Host's unconfirmed Attempt is named when it prevents progress.
 
 No free Slot, full untried capable Accounts, a missing capable Worker, or the full
-Check count means waiting. When every Worker is over the quota ceiling, resting, signed out
+Check count means waiting. When every Worker is over the quota ceiling, resting, signed out, paused
 or already tried, the step [waits for one that is back in time](#waiting-for-a-worker-to-be-back),
 or fails.
 
@@ -1127,7 +1127,9 @@ Time does not end the pause. It ends when the blocked Account
 - **holds another login** than the one it held when the lane first looked after the block or, for a block read back from the records,
   after the start of the Host. So a login stored before that look counts as the blocked one, and one that a command renews
   by itself after it counts as another. One that shows no values never counts as another;
-- **works**: after a restart the blocked Account is tried once, and a success ends the pause. One of an Attempt that began
+- **works**: after a restart the blocked Account is tried once, and a success ends the pause. A try that ends `unavailable`
+  for any reason but `too-long` leaves it `signed-out` until the next restart or another login; one that fails for the Task's own reason, or is
+  cancelled, says nothing, and the next step may try it again. A success of an Attempt that began
   before the block does not;
 - **is out of the settings**.
 
@@ -1217,7 +1219,7 @@ a time limit. Once at least two providers have running or succeeded report Attem
 Account of an unused provider, then to an idle Account of a used provider, without waiting for the unused one.
 Within these preferences, Accounts follow the routing order above.
 
-Only an Account that can work counts: a provider whose Accounts are all `over`, `signed-out`, `resting` or already tried
+Only an Account that can work counts: a provider whose Accounts are all `over`, `signed-out`, `resting`, `paused` or already tried
 by the lane is not waited for. A lane whose Worker ends `unavailable` goes on to the next Account by the same rule,
 in the same Work.
 

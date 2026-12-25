@@ -293,7 +293,7 @@ A failed turn ends the Attempt, and why it failed says what happens to the step,
   put there; no request is made and the reason does not show it), 401/403, a redirect, a Gemini token answer that is no XSRF token (empty, beginning with `<`,
   holding a line break or longer than 512 characters) and an HTML or Cloudflare (`cf-mitigated`) challenge. A person
   must sign in again. An error of ChatGPT that says the account is blocked also [pauses the provider](../work/README.md#when-a-provider-blocks-an-account);
-  the body of a 401 or 403 is not read for that.
+  so does the body of a 401 or 403 to the turn itself, and that to a call before the turn is not read.
 - **`quota`**: HTTP 429 (but for a connection [Muse](#muse) refuses) and an error that names a usage limit. One that names
   only the website's usage policies is not of this kind.
 - **`too-long`**: HTTP 413 and an error that says the text is longer than the website takes. Another provider may take the step.

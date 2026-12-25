@@ -19,17 +19,16 @@ const SIGNED_OUT =
   /authentication (?:failed|required)|not (?:logged|signed) in|please run \/login|invalid api key|oauth (?:access )?token (?:has )?(?:expired|revoked)|oauth session expired and could not be refreshed|this login reached its time limit|claude\.ai login expired|profile login expired|login expired · (?:run \/login to )?sign in again|your account does not have access to claude|your account is on hold|belongs to a disabled organization|this organization has been disabled|your organization has disabled (?:api key authentication|claude subscription access)|could not resolve authentication method|authentication_error|\b401 unauthori[sz]ed|log out and sign in again|refresh token (?:was|has been) (?:already used|revoked|expired)/i
 
 /**
- * The provider's words that the account or its organization itself is disabled, deactivated, suspended or banned; not those of
- * a feature ("access for your account has been disabled") or of a case ("if your account was suspended").
+ * A sentence, or a code, of the provider that says the account or its organization itself is disabled, deactivated, suspended or
+ * banned: not a case ("when your account is disabled"), a feature ("disabled for this feature") or an account elsewhere.
  */
 const BLOCKED = (() => {
-  const [words, one, before] = ['(?:disabled|deactivated|suspended|banned)', '(?:account|organi[sz]ation)', '(?:if|whether|unless|when|once|for|in|by|of|on|to|from|with)']
-  const named = `(?:(?<!\\b${before} )\\b(?:your|this|the) (?:(?!${before} )[\\w.'’-]{1,40} ){0,2}|(?:^|[:.·] ))${one}(?: org-[\\w-]{1,80}| [\\w.+-]{1,80}@[\\w.-]{1,80})?`
-  const said = `${named} (?:(?:has been|is|was) (?:(?:temporarily|permanently|currently) )?${words}\\b|${words}(?=$|[.:,·]))`
-  return new RegExp(`${said}|\\bwe(?:['’]ve| have) (?:(?:temporarily|permanently) )?${words} (?:your|this|the) ${one}\\b|\\bbelongs to a ${words} ${one}\\b|\\b${one}_${words}\\b`, 'im')
+  const [words, one, named] = ['(?:disabled|deactivated|suspended|banned)', '(?:account|organi[sz]ation)', '(?:(?:your|this|the) (?:(?:openai|chatgpt|codex|claude(?: code)?|anthropic) )?)?']
+  const said = `(?:has been|is|was) (?:(?:temporarily|permanently|currently) )?${words}\\b(?! (?:from|(?:for|in|on) (?:this|that|the))\\b)|${words}(?=$|[.:,·])`
+  return new RegExp(`(?:^|[:.;·"] ?|\\b\\d{3} )(?:${named}${one}(?: org-[\\w-]{1,80}| [\\w.+-]{1,80}@[\\w.-]{1,80})? (?:${said})|we(?:['’]ve| have) (?:(?:temporarily|permanently) )?${words} (?:your|this|the) ${one}\\b|your [\\w-]{1,40} belongs to a ${words} ${one}\\b)|\\b${one}_${words}\\b(?!"?:)`, 'im')
 })()
-/** Whether the provider says that it blocked the account. A page, such as a proxy's or a challenge, is not the provider's word. */
-export const saysBlocked = (text: string): boolean => BLOCKED.test(text) && !/<(?:!doctype|html)\b/i.test(text)
+/** Whether the provider says that it blocked the account. A page, such as a proxy's, or a line about an MCP server is not its word. */
+export const saysBlocked = (text: string): boolean => BLOCKED.test(text) && !/<(?:!doctype|html)\b|\bmcp\b/i.test(text)
 
 /** The sandbox lacked the toolchain the repository asks for (printed by the CLI's own shell, so only its words say so). */
 const TOOLCHAIN =

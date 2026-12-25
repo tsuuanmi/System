@@ -1055,6 +1055,9 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     ...said.flatMap(([, messages]) => messages).filter((message) => !message.includes('disabled organization') && !message.includes('This organization has been disabled')),
     'API Error: 403 Forbidden', 'If your account was suspended, contact support.', 'access for your account has been disabled',
     'this feature for account one@example.org is disabled', 'your account is not disabled', 'add a test for a disabled account',
+    'When your account is disabled, contact your admin.', 'Check whether your API key belongs to a disabled organization',
+    'Your account is disabled from using this model.', 'This organization has been disabled from using fast mode.', 'Your account is disabled for this feature',
+    'MCP server github: the GitHub account is suspended', 'MCP server github: Account suspended', '{"account_disabled":false}',
     'API Error: 403 <!DOCTYPE html><title>Sign in</title><p>This account has been suspended.</p>',
   ]) assert.equal(saysBlocked(message), false, message)
   const { repo, root, worker, instructions } = await setup(t)

@@ -373,9 +373,17 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     assert.equal(posts(), 'turn' in options ? 1 : 0, 'a refused turn is not sent again')
     assert.equal(result.blocked, undefined, 'none of these says that the account is blocked')
   }
+  // A status that says the Account is refused is a block only where the body of the turn says so.
+  for (const [status, unavailable, blocked] of [[401, 'signed-out', true], [403, 'signed-out', true], [429, 'quota', undefined], [500, 'overloaded', undefined]] as const) {
+    const result = await (await setup(t, { turn: (res: ServerResponse) => res.writeHead(status).end('{"detail":{"code":"account_deactivated"}}') })).worker.run(request())
+    assert.deepEqual([result.unavailable, result.blocked], [unavailable, blocked], `${status}`)
+  }
   for (const [error, blocked] of [
     ['Your account has been deactivated.', true], ['Too many requests: this organization was suspended', true], [{ code: 'account_deactivated' }, true],
     ['this model is deactivated', undefined], ['unauthorized: if your account was suspended, contact support', undefined],
+    ['Your ChatGPT account has been banned.', true],
+    ...['When your account is disabled, contact your admin.', 'Unless your account was suspended, retry.', 'Access to this feature for your ChatGPT account is disabled.',
+      'Your account is disabled from using this model.', '{"account_disabled":false}'].map(error => [`unauthorized. ${error}`, undefined] as const),
     ['<html>unauthorized: this account has been suspended</html>', undefined],
   ] as const) {
     const result = await (await setup(t, reported(error))).worker.run(request())
