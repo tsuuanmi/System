@@ -77,6 +77,11 @@ record of the old name, and a server started under the new one would not bring t
 Either give the directory its old name back for the move, and list that name, or let its
 threads finish their work first and end the server by hand.
 
+**A directory renamed or removed and then made again** has no server that works in it, while
+the one that was started there may still serve its record. When a running process is named by
+the record of the listed directory, by `pid` and `procStart`, and is not the server found
+there, the script stops: a second server would serve the same threads.
+
 ## What right looks like
 
 ```text
@@ -88,9 +93,10 @@ DONE
 
 `N open threads are back` says that the new record names each thread that was open, as open or
 as suspended: one that came back suspended is counted too. `done` without a count means that no
-open thread was waited for. A line `cannot be read: suspended threads could not be checked`
-names a record that says nothing, of a server with no running session; the run goes on. Then
-wake one suspended thread from the Claude app. A second run leaves every server that runs the installed version
+open thread was waited for. A line that ends in `suspended threads could not be checked` is
+about a server with no running session whose record cannot be read, is missing, is another
+directory's or is older than 3.5 hours; the run goes on. Then wake one suspended thread from
+the Claude app. A second run leaves every server that runs the installed version
 as it is.
 
 ## An ERROR line
@@ -111,6 +117,7 @@ for its threads in the Claude app first.
 | `--no-create-session-in-dir` | By the official documentation, ending this server archives its sessions. Have them finish and save their work first, then end it by hand and start it without the option |
 | `does not have the form this script knows` | The record is not as [below](#the-record). Do not stop the server until you know what changed |
 | `names the server ..., so its threads would not come back here` | The directory was renamed after the server started, or its record is another's: see [above](#run). The line gives the path of the record that names the server |
+| `names process ..., which still runs and works in` | The server serving this directory's record is not one the script found there: its directory was renamed or removed, or it was started under another program name. Have its threads save their work, end that process by hand, then run again |
 | `older than 3.5 hours` | Its open threads may not come back. Stop it by hand only when their work is saved |
 | `running sessions and no record of this directory`, `running sessions and its record ... cannot be read` | Nothing says which threads it serves. Stop it by hand only when their work is saved |
 | `did not end within 60 seconds`, `another server is there` | Find what holds or restarts the server, a service for example |
@@ -145,12 +152,13 @@ An update of Claude Code moves the link again.
 - One in a directory that is not listed.
 - One started under another program name, such as by the path of a version file, or with
   anything before `remote-control`.
-- One whose directory was removed, also when a directory of the same name was made again.
+- One whose directory was renamed or removed. When a directory of the same name is listed,
+  the script stops at it as long as its record names that server.
 - One of another user. An interactive `claude --remote-control` is no server and is never
   touched.
 
 In the listed directory of a server it does not find, the script starts a second one beside
-it: end such a server by hand first. It reads records under `~/.claude` only, also when
+it, unless the directory's record names that server: end such a server by hand first. It reads records under `~/.claude` only, also when
 `CLAUDE_CONFIG_DIR` is set. It is made for the installer's link: where the link leads to a
 script, every run moves every server again.
 
@@ -187,9 +195,8 @@ its server no longer keeps.
   `--no-create-session-in-dir`.
 - **Read from real records and running servers**, on one machine: the form
   [above](#the-record), and that idle servers wrote their record once an hour.
-- **The script has not run against real Claude Code servers.** What it does is shown by tests,
-  and by a real `tmux` with stand-in servers.
-- **Tests with stand-ins** for `claude` and `tmux` show how the script finds servers and when
-  it refuses. They say nothing of what Claude Code does.
+- **The script has not run against real Claude Code servers.** How it finds servers and when
+  it refuses is shown by tests with stand-ins for `claude` and `tmux`, which say nothing of
+  what Claude Code does, and by a real `tmux` with stand-in servers.
 - **Not tried with Claude Code:** a stop halfway, a record that is too old, a renamed
   directory.

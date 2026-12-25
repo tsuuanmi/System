@@ -4,6 +4,7 @@
 S=claude-rc BIN=$HOME/.local/bin/claude LOCK=$HOME/.local/share/claude-rc.lock
 SYS=${SYSTEM_HOME:-$HOME/.system} LIVE=projectThreadSessionIds PARKED=parkedProjectThreadSessionIds
 SAVE=$HOME/.local/share/claude-backup/rc-$(date +%m%d-%H%M%S)-$$
+ROUNDS=${REOPEN_ROUNDS:-60} # how often each wait looks, a second apart; the tests set it low
 
 refuse() { echo "ERROR: $*"; exit 1; }
 end() { exec 9>&-; exec bash; }
@@ -19,6 +20,7 @@ servers() { # the servers that work in directory $1, under the name it has now
     server "$p" && [ "$(readlink "/proc/$p/cwd")" = "$1" ] && echo "$p"
   done
 }
+busy() { local _; for _ in {1..5}; do pgrep -P "$1" >/dev/null || return 1; sleep 1; done; } # pane shell $1 keeps a child: a starting one is soon without
 live() { local c; for c in $(pgrep -P "$1"); do server "$c" && echo "$c" && return 0; done; return 1; }
 wide() { tmux set-option -w -t "=$S:rc" window-size manual && tmux resize-window -t "=$S:rc" -x 200 -y 60; } # room for every pane, also when the screen is a phone
 pane() { # the pane tagged $1; -u keeps a path's letters outside ASCII in any locale
@@ -72,7 +74,7 @@ else # opens the tmux session itself, so it runs to its end when the pane it was
   exec 9>&-
   run="SYSTEM_HOME=$(printf %q "$SYS") bash $(printf %q "$(readlink -f "$0")") run"
   read -r id pid <<< "$(pane move)"
-  [ -n "$id" ] && [ "$TMUX_PANE" != "$id" ] && pgrep -P "$pid" >/dev/null && id= # as for a server's pane, below
+  [ -n "$id" ] && [ "$TMUX_PANE" != "$id" ] && busy "$pid" && id= # as for a server's pane, below
   if [ -n "$id" ]; then tmux respawn-pane -k -t "$id" "$run"
   else
     if tmux has-session -t "=$S" 2>/dev/null; then id=$(tmux new-window -d -P -F '#{pane_id}' -t "=$S:" -n move "$run")
@@ -101,15 +103,23 @@ for n in "${!DIRS[@]}"; do
     there=$(naming "$old") # a directory renamed since its server started, or a record that is another's
     [ -z "$there" ] || stop "$dir: the record $there names the server $old, so its threads would not come back here: give the directory the name it had for the move, or let them finish their work"
   fi
+  if [ $is = ok ]; then # whatever its command line says, a live process the record names still serves it
+    pid=$(field "$rec" pid)
+    [ "$pid" != "$old" ] && there=$(readlink "/proc/$pid/cwd") && [ -n "$(naming "$pid" "$rec")" ] &&
+      stop "$dir: the record $rec names process $pid, which still runs and works in $there: a server started here would serve the same threads. End it first, once their work is saved"
+  fi
   case $is in
     ok)
       if [ -z "$(find "$rec" -mmin +210)" ]; then recent=1
       elif [ -z "$old" ]; then echo "$dir: no server runs and its record is older than 3.5 hours: its threads are not waited for"
-      elif [ -n "$(threads "$rec" $LIVE)" ]; then stop "$dir: the record that reconnects its open threads is older than 3.5 hours"; fi ;;
+      elif [ -n "$(threads "$rec" $LIVE)" ]; then stop "$dir: the record that reconnects its open threads is older than 3.5 hours"
+      else echo "$dir: the record is older than 3.5 hours: suspended threads could not be checked"; fi ;;
     unread)
       [ -z "$busy" ] || stop "$dir: the server $old has running sessions and its record $rec cannot be read"
       echo "$dir: $rec cannot be read: suspended threads could not be checked" ;;
-    none | other) [ -z "$busy" ] || stop "$dir: the server $old has running sessions and no record of this directory at $rec" ;;
+    none | other)
+      [ -z "$busy" ] || stop "$dir: the server $old has running sessions and no record of this directory at $rec"
+      [ -z "$old" ] || echo "$dir: no record of this directory at $rec: suspended threads could not be checked" ;;
     *) stop "$dir: $rec does not have the form this script knows" ;;
   esac
   if [ $is != none ]; then
@@ -118,14 +128,14 @@ for n in "${!DIRS[@]}"; do
   if [ -n "$old" ]; then
     echo "$dir: stopping the old server $old"
     kill -INT "$old"
-    for _ in {1..60}; do server "$old" || break; sleep 1; done
-    server "$old" && stop "$dir: the old server $old did not end within 60 seconds"
+    for ((i = 0; i < ROUNDS; i++)); do server "$old" || break; sleep 1; done
+    server "$old" && stop "$dir: the old server $old did not end within $ROUNDS seconds"
   fi
   other=$(servers "$dir")
   [ -z "$other" ] || stop "$dir: another server is there, process $other"
   run="$(printf %q "$BIN") remote-control; exec bash" cwd=${dir//\#/##} # tmux reads a `#` of -c as a format
   read -r id pid <<< "$(pane "$dir")"
-  [ -n "$id" ] && pgrep -P "$pid" >/dev/null && id= # something of the person's runs in that pane
+  [ -n "$id" ] && busy "$pid" && id= # something of the person's runs in that pane
   if [ -n "$id" ]; then # its history goes: what an earlier server showed says nothing of the new one
     tmux respawn-pane -k -t "$id" -c "$cwd" "$run" && tmux clear-history -t "$id"
   elif tmux list-windows -t "=$S" -F '#W' | grep -qx rc; then
@@ -133,15 +143,15 @@ for n in "${!DIRS[@]}"; do
   else id=$(tmux new-window -d -P -F '#{pane_id}' -t "=$S:" -n rc -c "$cwd" "$run") && wide; fi || stop "$dir: no pane could be opened"
   tmux set-option -p -t "$id" @rc "$dir"
   ok=
-  for _ in {1..60}; do
+  for ((i = 0; i < ROUNDS; i++)); do
     sleep 1
     pid=$(live "$(tmux display-message -p -t "$id" '#{pane_pid}')") || continue
     if [ "$(field "$rec" pid)" = "$pid" ] || tmux -u capture-pane -p -S -200 -t "$id" | grep -qE '(Ready|Connected) ·'; then ok=1; break; fi
   done
-  [ -n "$ok" ] || stop "$dir: not ready after 60 seconds, see the window rc"
+  [ -n "$ok" ] || stop "$dir: not ready after $ROUNDS seconds, see the window rc"
   if [ -n "$recent" ] && [ -n "$(threads "$keep" $LIVE)" ]; then
     ok=
-    for _ in {1..60}; do
+    for ((i = 0; i < ROUNDS; i++)); do
       if [ "$(field "$rec" pid)" = "$pid" ] && [ -z "$(lost $LIVE)" ]; then ok=1; break; fi
       sleep 1
     done
