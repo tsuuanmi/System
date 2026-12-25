@@ -63,7 +63,8 @@ function site(t: { after(fn: () => void): unknown }, change: (state: State) => v
   writeFileSync(join(bin, 'gh'), `#!/bin/sh\nexec '${process.execPath}' '${GH}' "$@"\n`)
   chmodSync(join(bin, 'gh'), 0o755)
   symlinkSync(realpathSync(execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()), join(bin, 'git'))
-  const env = { HOME: dir, PATH: bin, GH_STATE: file }
+  const cache = process.env.NODE_COMPILE_CACHE
+  const env = { HOME: dir, PATH: bin, GH_STATE: file, ...(cache && { NODE_COMPILE_CACHE: cache }) }
   // Merges of one repository wait for each other across the machine, so each test has a repository of its own.
   const repository = `example/system-${randomUUID()}`
   execFileSync(join(bin, 'git'), ['init', '--quiet', checkout], { env })
