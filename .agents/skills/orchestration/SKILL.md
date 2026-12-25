@@ -38,7 +38,7 @@ worktree to prove a result,
 commenting on a pull request, and answering the operator.
 These stay by hand, because no Work can do them yet:
 
-- merging ([step 6](#6-merge)), a release and any step on the installed Host ([`release`](../release/SKILL.md), [setup guide](../../../docs/operations/setup.md));
+- a merge that the merge program does not make ([step 6](#6-merge)), a release and any step on the installed Host ([`release`](../release/SKILL.md), [setup guide](../../../docs/operations/setup.md));
 - signing a real Account in or out, changing its settings, or a trial on a real
   Account that the operator must allow.
 
@@ -129,9 +129,26 @@ Follow [From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-
 For a pull request that conflicts with `dev`,
 [clear the conflict](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev).
 Where `coordinator.md` records the operator's standing yes, a pull request that
-meets every condition below is merged without asking, whatever its size and also
+meets every condition below is merged without asking, by you or, once the operator turned
+it on, by the [merge program](../../../packages/merge/README.md), whatever its size and also
 when it changes a skill or another document that steers people or Workers. Tell
-the operator afterwards, with the link. The conditions are:
+the operator afterwards, with the link, also of what the program merged.
+
+**The ready mark gives a pull request to the program**, which merges it when its gate
+answers `merge`, whatever was pushed since. Mark it (`gh pr ready <number>`) only when you
+read the change, no noted correction holds it and nothing is still to be asked that the
+[gate cannot tell](../../../packages/gate/README.md#what-it-cannot-tell). Make it a draft
+again (`gh pr ready --undo <number>`) before a repair and to take it back. Keep as a draft
+one that waits in the merge order or for a release, and each member of a group until its
+own merge. With you stay what the operator is told, the list of the trial, a fault to write
+down as work of its own, and a red `dev`.
+
+When you merge by hand, mark the draft ready first: GitHub refuses to merge a draft. Delete the
+branch only after `gh pr view <number> --json state` says `MERGED`: without its branch an open
+pull request is closed. When GitHub refused the merge, make the pull request a draft again, so
+that the program does not join `dev` into a member of a group.
+
+The conditions are:
 
 - CI passes on its exact head: every check that ran, not only the required one, and
   at least the Check ran;
@@ -173,13 +190,15 @@ the operator afterwards, with the link. The conditions are:
   - What judges Research or Engineering, or a skill, as the
     [gate lists](../../../packages/gate/README.md#listed-files-and-parts) them, needs one clean
     review of the exact head, whatever the size. The operator is not asked for this reason.
+  - A change of a test file with 0 lines needs one clean review of the exact head.
   - At most 20 lines need no review, as a trial, when the change touches nothing of the
-    three points before and nothing always asked. All else here holds. Your own reading of the
+    four points before and nothing always asked. All else here holds. Your own reading of the
     diff is then the only one: look for what the gate does not see, a loosened test, a changed
     time limit, and a login, a permission or a part of this rule in a file it does not list.
     A finding of an earlier review is still closed as below. The trial is the first 20 such pull requests:
     list them in the project's notes. After the 20th, or once the reading of a
-    release as a whole finds two or more faults of behaviour from them, they are reviewed again until the operator decides.
+    release as a whole finds two or more faults of behaviour from them, they are reviewed again until the operator decides:
+    the gate does not know that, so mark none ready before its review.
 
   For a second review another provider is preferred when one is free, and nobody waits
   for it. A review of an earlier
@@ -233,7 +252,8 @@ nothing that all packages share; a release waits for the last run. While it is r
 merge nothing but its repair or revert, and release nothing. When it is red because
 two pull requests that were each green do not work together, even once, tell the
 operator and write in the project's `coordinator.md` that from then on CI tests the
-join with the newest `dev` before every merge.
+join with the newest `dev` before every merge. The program reads no notes: from then on
+mark one pull request at a time ready, once CI tested that join.
 
 Always asked, whatever the size:
 
