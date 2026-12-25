@@ -44,6 +44,8 @@ export interface Options {
   table?: string
 }
 
+type Send = (status: number, type: string, body: string | Buffer) => void
+
 /** A view this old is read again when it is asked for. Under the 5 minutes after which the page asks again, so that a view that one ask read is read again by the next. */
 const STALE_MS = 4.5 * 60_000
 /** No read begins sooner than this after the one before began. */
@@ -165,6 +167,9 @@ function policyOf(page: string): string {
 const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
 const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
 
+/** The routes that the log names; any other could hold what somebody typed, or the path of the page. */
+const ROUTES = ['/', '/view.json', '/questions.json', '/item.json', '/failed.json', '/approve', '/label', '/schedule', ...HOME_SCREEN.keys()]
+
 /**
  * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
  * name this machine or one of a tailnet, so that a website whose name resolves here reads nothing; without a login to
@@ -188,13 +193,22 @@ export function createUi(options: Options): Server {
   const guarded = options.allow !== undefined && (options.platform ?? process.platform) === 'linux'
   /** May this server write: only behind a login that no other user of the machine can send. A socket has a path for address. */
   const mayWrite = () => options.allow !== undefined && (typeof server.address() === 'string' || guarded)
-  const server = createServer(async (request, response) => {
-    const send = (status: number, type: string, body: string | Buffer) => {
+  const under = options.path === undefined ? '' : `/${options.path}`
+  const server = createServer((request, response) => {
+    const send: Send = (status, type, body) => {
       response.writeHead(status, { 'content-type': type === 'image/png' ? type : `${type}; charset=utf-8`, 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
       response.end(body)
     }
+    // Without this an exception would end the process, and with it a merge that runs. Its message can hold a line of a file.
+    answer(request, send).catch((error: unknown) => {
+      const route = (request.url ?? '').slice(under.length).split('?')[0]!
+      process.stderr.write(`ui: ${error instanceof Error ? error.name : 'an exception'} in ${ROUTES.includes(route) ? route : 'another route'}\n`)
+      if (response.headersSent) response.end()
+      else send(500, 'text/plain', 'The page could not answer.\n')
+    })
+  })
+  async function answer(request: IncomingMessage, send: Send): Promise<void> {
     const url = request.url ?? ''
-    const under = options.path === undefined ? '' : `/${options.path}`
     if (!allowed(request, options.allow, typeof server.address() !== 'string') || (under !== '' && !same(url.slice(0, under.length + 1), `${under}/`))) return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = url.slice(under.length).split('?')
     const writes = mayWrite() ? options.names : undefined
@@ -225,7 +239,7 @@ export function createUi(options: Options): Server {
     const number = /^number=([1-9]\d{0,14})$/.exec(query ?? '')?.[1]
     if (approve && path === '/approve' && number) return json([200, approve.state(Number(number))])
     send(404, 'text/plain', 'Not found.\n')
-  })
+  }
   /** The body of a write that comes from this page, or the status and the reason of its refusal. */
   async function written(request: IncomingMessage, most = MOST_BODY): Promise<{ body: Record<string, unknown> } | [number, { refused: string }]> {
     const { origin, 'x-forwarded-host': name, 'content-type': type } = request.headers

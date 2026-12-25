@@ -19,6 +19,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, request, socketPath } from '@system/api/socket'
+import { workflows } from '@system/work/workflows'
 import { acquireLock, defaultPlatform } from '../src/lock.ts'
 import { prepareScratch } from '../src/scratch.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
@@ -1074,11 +1075,10 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   assert.equal(github(home).prs.length, 1)
   assert.equal(github(home).prs[0].comments.length, 1)
   const comment: string = github(home).prs[0].comments[0].body
-  assert.ok(comment.startsWith(`System Host: Work ${repair.work}\n\n## What changes\n\n### Title\n\nRepair sum.\n\n### Goal\n\n`), comment)
-  assert.deepEqual(parts(comment), ordered, comment)
+  assert.ok(comment.startsWith('System Host: the reviews and repairs of this pull request\n\n**Not reviewed:**') && comment.includes(`\n- Repair \`${repair.work}\`, head \`${repaired.candidate!.commit.slice(0, 12)}\`\n`), comment)
 })
 
-test('a review by another Account reads the pull request of a Work at its head and is posted as one signed comment', { timeout: 300_000 }, async t => {
+test('a review by another Account reads the pull request of a Work at its head and stands in the one comment of the Host', { timeout: 300_000 }, async t => {
   const { home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'WRITER' }, { ref: 'claude-code/2', tokenRef: 'READER', capabilities: ['review.finding'], models: { standard: 'reader-model' } }], 1, true)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  READER: stand-in\n', { mode: 0o600 })
   await serve(t, home)
@@ -1086,7 +1086,7 @@ test('a review by another Account reads the pull request of a Work at its head a
   const original = await publication(home, written.work)
   assert.equal(original.publication?.attempts[0]?.outcome, 'opened', original.reason)
   const branches = git(repo, 'branch', '--list')
-  writeFileSync(join(home, 'review-task.json'), JSON.stringify({ title: 'Review the sum', reviews: original.id, context: `Look at it.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The evidence holds. @someone See [sum]($CWD/sum.mjs:3) and /home/someone/notes' })}` }))
+  writeFileSync(join(home, 'review-task.json'), JSON.stringify({ title: 'Review the sum', reviews: original.id, context: `Look at it.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The evidence holds.\n\nShort findings:\n- important: $CWD/sum.mjs:3: @someone See /home/someone/notes\nMerge evidence: important=1; tests-weakened=0; always-asked=none' })}` }))
   const review = await system(home, 'work', 'submit', '--workflow', 'review', '--task', join(home, 'review-task.json'))
   assert.equal(review.status, 0, review.stderr)
   const view = await publication(home, JSON.parse(review.stdout).work)
@@ -1095,8 +1095,8 @@ test('a review by another Account reads the pull request of a Work at its head a
   assert.equal(view.steps[0]!.attempts[0]!.model, 'reader-model')
   const [pr] = github(home).prs
   assert.equal(pr.comments.length, 1)
-  assert.equal(pr.comments[0].body.split('\n')[0], `Reviewer: claude-code/2, model reader-model; review Work ${view.id}; head ${original.candidate!.commit}`)
-  assert.ok(pr.comments[0].body.includes('The evidence holds. `@someone` See [sum](sum.mjs:3) and [path outside repository]'), pr.comments[0].body)
+  assert.ok(pr.comments[0].body.includes(`**Not clean:** 1 of 1 review(s) name an important finding on the newest head \`${original.candidate!.commit}\`.`), pr.comments[0].body)
+  assert.ok(pr.comments[0].body.includes(`\n- \`${view.id}\`: sum.mjs:3: \`@someone\` See [path outside repository]\n`), pr.comments[0].body)
   assert.ok(!pr.comments[0].body.includes('/home/someone') && !pr.comments[0].body.includes(home), 'no path of the machine is posted')
   assert.equal(JSON.parse((await system(home, 'work', 'show', '--work', view.id)).stdout).publication.comment, pr.comments[0].url)
   const told = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
@@ -1370,7 +1370,7 @@ test('a machine the settings name submits Works for items of the work list throu
   assert.deepEqual(from((await call(socketPath(home), 'status', {})).ended.latest.items), { ...recorded, [repair.work]: machine })
 
   const { prs } = github(home)
-  assert.deepEqual([prs.length, prs.flatMap((pr: any) => pr.comments ?? []).length], [5, 1], 'each Work was published, the repair as a comment')
+  assert.deepEqual([prs.length, prs.flatMap((pr: any) => pr.comments ?? []).length], [5, 1], 'each Work was published, the repair in a comment')
   const prompts = await Promise.all(views.map(async (view) => (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text))
   for (const text of [readFileSync(join(home, 'github.json'), 'utf8'), git(join(dir, 'remote.git'), 'log', '--all', '--format=%D %an %ae %cn %ce %B'), ...prompts]) {
     assert.ok(text.length > 0)
@@ -1391,6 +1391,39 @@ test('a machine the settings name submits Works for items of the work list throu
   allow({ names: ['another'] })
   assert.match(await refusal('work_list', {}), /do not list the machine laptop-7q/)
   assert.equal((await call(socketPath(home), 'host.status', {})).pid, child.pid)
+})
+
+test('a machine is refused the Workflow whose commands run outside every sandbox, which the Host admits on its own machine, and is admitted with every other bundled one', { timeout: 300_000 }, async t => {
+  const machine = 'laptop-7q'
+  const capabilities = [...new Set(Object.values(workflows).flatMap(({ steps }) => steps.flatMap((step) => (step.kind === 'pool' ? step.steps : step.kind === 'worker' ? [step] : []))).filter((step) => step.instructions !== undefined).map((step) => step.capability))]
+  const { home, repo } = site(t, [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}`, capabilities })), 2, true)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: one\n  TOKEN_2: two\n', { mode: 0o600 })
+  mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
+  writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: each, title: Each Workflow, when: now }\n')
+  const path = join(home, 'cordis.patch.yml')
+  writeFileSync(path, JSON.stringify([...JSON.parse(readFileSync(path, 'utf8')), { id: 'machines', config: { names: [machine], works: 20 } }]))
+  await serve(t, home)
+  const submit = (params: object, from?: string) => request(socketPath(home), 'work.submit', params, undefined, from) as Promise<Result<'work.submit'>>
+
+  const judged = { workflow: 'engineering', repository: repo, key: numbered('each/1'), task: { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' } }
+  await assert.rejects(submit(judged, machine), (error) => error instanceof ApiError && error.code === 'refused' && /workflow: engineering .*outside every sandbox.*submit it on the Host's own machine/.test(error.message))
+  assert.equal((await submit(judged)).duplicate, false, 'the refused submission left no Work')
+
+  const text = { title: 'T', goal: `FAKE ${JSON.stringify({ mode: 'text', text: 'Done.' })}` }
+  const asks = { ...text, decides: 'D', evidence: 'E' }
+  const developed = await submit({ workflow: 'development', repository: repo, key: numbered('each/2'), task: task('Add sum.', adds) }, machine)
+  await publication(home, developed.work)
+  const others: Record<string, object> = {
+    attest: { project: 'repo', task: { title: 'T', report: 'R' } },
+    brainstorm: { project: 'repo', task: text },
+    investigate: { repository: repo, task: asks },
+    research: { project: 'repo', task: asks },
+    review: { task: { title: 'T', reviews: developed.work } },
+    sort: { project: 'repo', task: { ...text, known: 'None.', results: 'R' } },
+  }
+  assert.deepEqual([...Object.keys(others), 'development', 'engineering'].sort(), Object.keys(workflows).sort(), 'each bundled Workflow is tried')
+  const admitted = await Promise.all(Object.entries(others).map(async ([workflow, params], index) => (await submit({ workflow, key: numbered(`each/${index + 3}`), ...params }, machine)).work))
+  for (const work of [developed.work, ...admitted]) assert.equal((await call(socketPath(home), 'work.show', { work })).submittedFrom, machine)
 })
 
 test('an Account whose last Attempts were signed out stays named for the operator when its state has expired, until an Attempt succeeds', { timeout: 300_000 }, async t => {

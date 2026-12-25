@@ -45,7 +45,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 7 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 8 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -2907,14 +2907,18 @@ test('a research round is asked for with a Project that names a destination, and
   assert.ok(tail.split('\n').at(-1)!.startsWith('line ') && /^line \d+ of the result$/.test(tail.split('\n').at(-1)!))
 
   // A credential is not posted; a closed pull request is `failed` until it is open again; a failed Work posts nothing.
-  const removeLogin = work.registerWorker({ ref: 'research/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [credential], run: async () => ({ status: 'failed' }) })
-  behave.worker = async () => ({ status: 'succeeded', text: `Holds ${credential}` })
-  const leaked = await finished((await ask('Leak it.')).work)
-  const refusedView = await posted(leaked.id)
-  assert.match(refusedView.publication!.reason!, /research\/login.*replace/)
-  assert.equal(refusedView.publication!.attempts.at(-1)!.outcome, 'failed')
-  assert.equal(mine(leaked.id).length, 0)
-  assert.equal(JSON.stringify(work.show(leaked.id)).includes(credential), false)
+  // The usual form splits the second value with a code span at its mention: only the form shown as written holds it whole.
+  const split = 'made-up-cookie-@alice-value-1234567890'
+  const removeLogin = work.registerWorker({ ref: 'research/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [credential, split], run: async () => ({ status: 'failed' }) })
+  for (const value of [credential, split]) {
+    behave.worker = async () => ({ status: 'succeeded', text: `Holds ${value}` })
+    const leaked = await finished((await ask(`Leak ${value === split ? 'the second' : 'it'}.`)).work)
+    const refusedView = await posted(leaked.id)
+    assert.match(refusedView.publication!.reason!, /research\/login.*replace/)
+    assert.equal(refusedView.publication!.attempts.at(-1)!.outcome, 'failed')
+    assert.equal(mine(leaked.id).length, 0)
+    assert.equal(JSON.stringify(work.show(leaked.id)).includes(value), false)
+  }
   removeLogin()
   behave.worker = async () => { setGithub(s => { s.prs.find((p: any) => p.number === round).state = 'CLOSED' }); return { status: 'succeeded', text: 'Closed.' } }
   const closed = await finished((await ask('Closed round.')).work)
@@ -3394,7 +3398,7 @@ test('research asks by default one report for each provider at once, each from a
   const receipt = await work.submit({ workflow: 'research', task: question })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
-  assert.equal(done.workflow.version, 11)
+  assert.equal(done.workflow.version, 12)
   assert.equal(most, 3, 'the three reports run at once')
   const lanes = ['reports-1', 'reports-2', 'reports-3']
   assert.deepEqual(new Set(dispatched.slice(0, 3).map(([step]) => step)), new Set(lanes.map(lane => `${lane}.report`)))

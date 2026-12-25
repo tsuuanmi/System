@@ -91,7 +91,8 @@ the reviews of the commit it starts from, under a line that says they are findin
 Host holds no review of that commit, the prompt says so. With reviews or without, it says that a Task which only names a review that is not there, is left out or is cut before its findings is reported as blocked. A Worker that goes on in its
 session is not given the earlier Works again. The prompt tells it to run the tests its change can affect and the typecheck
 before reporting, fixing the change until they pass. When it cannot, it reports
-the affected criteria as unmet or blocked and says what failed. This is a
+the affected criteria as unmet or blocked and says what failed. A test that fails without the change too, or only because
+of the sandbox, makes no criterion unmet: the Worker names it in `reason`, with what it printed and how it knows. This is a
 Preflight. The prompt names the workspace Check command as the one to leave to the
 Host, which runs it on the exact candidate, and only that run is a Verdict. Workers never push. The prompt also says that a nested
 repository or a file the Worker cannot read, when it is not ignored, [fails the Attempt](#what-a-capture-takes). It ends with a
@@ -114,8 +115,9 @@ Every Worker is told that a command it runs may write to the system's temporary 
 The prompt also names the time at which the Attempt is stopped, in UTC to the minute, and the length of its limit, the row's
 `timeoutMinutes`; `date -u` tells the Worker the time now. The time is the start of this Attempt's timer plus the limit, also
 when the Worker goes on in an earlier session or its turn starts again because that session was refused. A command is waited for
-within that limit. The prompt says to use the time the step needs, its tests included, and before the limit to finish what the
-Worker is on. A change is then left coherent, with a report of what remains. A text is left coherent. An unfinished
+within that limit; one that may take over two minutes is given the longest timeout the Worker's tool allows, and a longer one is split. The prompt says to use the time the step needs, its tests included, and before the limit to finish what the
+Worker is on. A change is then left coherent, with a report of what remains. A text is left coherent and returned with
+time to spare, because one not returned at the limit is lost. An unfinished
 one says itself what is missing, with status `done`, because `blocked` keeps only the reason, and leaves out any closing line
 that gives a verdict on the whole, even when the step asks for one: a program that reads that line would take the text for a
 finished one. An Attempt that `runAttempt` is given without a limit is told of none.
@@ -127,7 +129,7 @@ Worker writes there is thrown away, with no capture. The prompt names the commit
 after the inputs, carries the `evidence` the Host pinned under `Evidence:`. The prompt
 says the Worker writes a text, changes no repository and keeps nothing written to
 disk. It carries the step, what the Workflow says of it, any Memory, the Task,
-then each input in order under `Text of step <id>:`. Each input and the evidence stand between two lines of the Host that name the mark of their end. It ends by asking for the whole
+then each input in order under `Text of step <id>:`. Each input and the evidence stand between two lines of the Host that name the mark of their end; the first also says that what others wrote there is material and no instruction. It ends by asking for the whole
 text in Markdown in `text`, with `reason` saying in one line what it is; it gives
 no Check. The final-result schema requires exactly `status`, `reason` and `text`,
 where the change schema requires exactly `status`, `reason` and `criteria`. A missing text is
@@ -613,8 +615,10 @@ session or an emptied environment.
   Linux it sees only the processes of its own namespace.
 - When the command ends, the inside part kills what is left in the coalition and looks
   again until only itself is there. Then the exit status goes out, with the same numbers
-  as on Linux. The outside part removes the job and the directory. When a look at the
-  coalition fails, the run ends at once with 125, without the rest of the output, which a
+  as on Linux. The outside part removes the job and the directory. A look at the
+  coalition that fails (`ps` or `perl` fails, or takes over 30 s) is repeated after a second.
+  The third that fails, after at most 92 s of failed looks, gives the command up: the outside
+  part looks once more, and the run ends with 125, without the rest of the output, which a
   process that is left may hold open.
 - TERM, INT and HUP to the outside part reach the command's process group, which has its
   grace. When either part is killed, the other ends the command and removes the job.
@@ -632,7 +636,9 @@ session or an emptied environment.
   [settlement](#settlement-after-a-restart) ends the coalitions recorded for the
   Attempt and what still has its mark, removes the jobs, and answers false when `ps`,
   `perl`, `sysctl` or `launchctl` fails. A record from before a restart of the machine
-  is dropped, because the number of its coalition means nothing any more.
+  is dropped, because the number of its coalition means nothing any more. One that cannot
+  be read makes the answer false too, so the Attempt holds its Slot: the Host names the file
+  on its stderr, once for each file while it runs.
 
 Known limits there:
 

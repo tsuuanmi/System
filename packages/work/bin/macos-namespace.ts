@@ -33,6 +33,8 @@ const START_MS = 20_000
 /** As of a command a KILL ended: what a caller of bubblewrap sees when the first process of a namespace is killed. */
 const LOST = 128 + constants.signals.SIGKILL
 const NOT_RUN = 125
+/** The looks that may fail after the command: one that passes later keeps its result. With the limit of a look, 92 s at most. */
+const FAILED_LOOKS = 3
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const quiet = () => {}
@@ -128,8 +130,8 @@ async function outside({ tools, records, profile, parent }: Outside, argv: strin
   const keep = () => {
     if (!record) return
     mkdirSync(records, { recursive: true, mode: 0o700 })
-    // Renamed, so that a crash leaves a whole one.
-    writeFileSync(`${record}.new`, JSON.stringify(job), { mode: 0o600 })
+    // On the disk before it is renamed, so that a crash, of the machine too, leaves a whole one.
+    writeFileSync(`${record}.new`, JSON.stringify(job), { mode: 0o600, flush: true })
     renameSync(`${record}.new`, record)
   }
   const maker = apart(MAKE, [tools.launchctl, domain(), directory, record ?? ''])
@@ -274,7 +276,7 @@ async function inside({ tools, profile, label, directory, record }: Inside): Pro
     command.on('error', error => exited.reject(new Error(`${file} could not be run: ${error.message}`)))
     command.on('exit', (code, signal) => exited.resolve(code ?? 128 + constants.signals[signal!]))
     const emptied = exited.promise.then(async status => {
-      await emptyCoalition(tools, own, process.pid)
+      await emptyCoalition(tools, own, process.pid, FAILED_LOOKS)
       return status
     })
     ended = emptied.catch(quiet)

@@ -18,6 +18,7 @@ that enable them.
 | [`git`](git/README.md) | Exact Git identity, snapshots and isolated worktrees. A worktree is not a Sandbox and grants no merge or publication authority. | None; a library. |
 | [`host`](host/README.md) | Host lifecycle (readiness, serving, shutdown), the composition root, the readiness report, and the install and its update. It keeps no second Work ledger. | `machines`, the [other machines](host/README.md#other-machines) that may submit Works. It also loads the Profile. |
 | [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a client. |
+| [`merge`](merge/README.md) | One pass over the ready pull requests into `dev`: merging one that the gate answers `merge` for, or joining `dev` into one. It decides nothing that the gate does not answer, and only prints without `--merge`. One command for a timer. | None; a client. |
 | [`reports`](reports/README.md) | Carrying the results of research Topics into private repositories, one pull request a Topic, and asking a Question that was never asked. One command for a timer. | None; a client. |
 | [`research`](research/README.md) | The stored fields of each research result, the mark of what became of it, the findings and insights of each Project, and the choice of raw text that may be removed. The Work and its final text stay the evidence. | `research`, which provides the store of results. It starts no Work. |
 | [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code and Codex. Work owns Attempt records. | One row per CLI adapter, today `claude-code` and `codex`. It registers a Worker through the port of `work`, not a second registry. |
@@ -39,13 +40,14 @@ someone else. What System writes itself is what the package owns, above.
 | Package | Built on |
 | --- | --- |
 | `api` | [zod](https://zod.dev) for schemas, validation and JSON Schema; JSON-RPC 2.0 over a Unix socket of `node:net` |
-| `artifacts` | DSH attachments for the bytes and the DSH storage domain for the records, both on SQLite; SHA-256 of `node:crypto` |
+| `artifacts` | DSH attachments for the bytes, as files in the Host home, and the DSH storage domain for the records, on SQLite; SHA-256 of `node:crypto` |
 | `cli` | The operation table of `api`; zod's JSON Schema for flags and help; `yaml` for Task files. No command-line framework |
 | `evolution` | Cordis; the DSH storage domain; the Work service and its Workflows; the merge rule of `gate`; `git` and the `gh` command; zod |
 | `gate` | The operations of `api`; `git` and its `merge-tree`; the `gh` reader of `reports`; `yaml`; zod |
 | `git` | The `git` executable |
 | `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox |
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk); the operation table of `api` |
+| `merge` | The merge command of `ui`, from its lock to its merge call; the `gate`, `gh` and `git` commands, run as processes. No scheduler: a systemd timer starts it |
 | `reports` | The operations of `api`; the `gh` command for the GitHub REST API; `yaml`; zod |
 | `research` | The DSH storage domain; `artifacts` for the removal of bytes; `work` for the records and the state of pull requests; zod |
 | `runtime` | The Claude Code CLI and the Codex CLI: the agents, their own sandboxes and permission rules, their structured results; the DSH subprocess and credentials services; `git` |
@@ -53,7 +55,7 @@ someone else. What System writes itself is what the package owns, above.
 | `ui` | The operations of `api`; the calendar of `schedule` and its check of an entry; the Task check and Workflow files of `work`; [`yaml`](https://github.com/eemeli/yaml); `node:http`; the official MCP SDK, [`@modelcontextprotocol/client`](https://github.com/modelcontextprotocol/typescript-sdk), for a Host behind a command; for the merge command, the `gh` and `git` commands and the `gate`, run as processes; `/proc/net/tcp` of Linux for the user of a connection. No framework, bundler or build step |
 | `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for the containment, on macOS `sandbox-exec`; `timeout` of coreutils or, on macOS, a `perl` script; the DSH subprocess service; `git`; the OpenSSH client; `undici`, `net.BlockList` and `html-to-text` for citations; `yaml` and zod |
 | `website` | [AGX's MIT HTTP protocol](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0) for Gemini and [chat2api's MIT proof-of-work](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) for ChatGPT, ported to TypeScript; DeepSeek's and Kimi's web protocols read from their own traffic; the [muse-cli](https://github.com/nikships/muse-cli) command (MIT) for Muse, run as a process; Node's `fetch` with an `undici` agent; the DSH credentials service; zod ([source, revision, license and limits](website/README.md#protocol-and-qualification)) |
-| `work` | The DSH storage domain; zod; the `yaml` parser, which DSH's boot library also reads the Profile with; `artifacts` and `git` |
+| `work` | The DSH storage domain; zod; the `yaml` parser, which DSH's boot library also reads the Profile with; `artifacts` and `git`; the OpenSSH client |
 
 The toolchain is reused the same way: Node runs the TypeScript sources, so there is
 no build step and no bundler; `node:test` is the test runner; pnpm's catalog holds
@@ -79,6 +81,7 @@ name with a path only that entry. The general rule of dependency direction is in
 | Clients, outside the Host | `mcp`, `cli`, `reports` | `api`; they reach a Host through its socket |
 | A client that also edits the Schedules | `ui` | `api`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of `work` only what checks a Task, `work/task` and `work/workflows`; it reaches a Host through its socket, or through `mcp` run as a command |
 | A client that reads a change | `gate` | `api`, `git` and the GitHub reader, `reports/github` |
+| A client that merges what the gate allows | `merge` | the merge command of the dashboard, `ui/approve`; it reaches the Host only through the `gate`, run as a process |
 
 The `ui` package is a client also where the Profile names its row: the row runs the page as a
 process of its own and loads no code of the `work` service. When the settings file changes, the Host asks the
@@ -119,9 +122,9 @@ process or is stored, as a schema that is checked at run time.
 
 ## Before a deferred part is added
 
-- **Unattended use of a website Worker:** a scheduled probe of the real site is required first, and
-  [none is there](website/README.md#known-limits). A browser transport is
-  [optional, not planned](../docs/research/RES-0013-website-workers.md#chatgpt).
+- **A browser transport for a website Worker:** [optional, not planned](../docs/research/RES-0013-website-workers.md#chatgpt).
+  Schedules use website Workers unattended as they are, with a known limit:
+  [no scheduled probe](website/README.md#known-limits) of the real site tells when one stops working.
 - **A release distributed another way** than [the install](host/README.md#the-install), a worktree of the
   repository in the Host home, needs the exact release and a compatible rollback tested first. Rollback switches
   code, never restores or rewrites records.

@@ -473,7 +473,7 @@ acceptance.
    quoted words on the page and does not judge whether they support the claim; nothing checks the quotations
    of `investigate`.
 2. **Ask for a [`review`](#ask-for-a-review) Work** when the Work has an open pull request. An Account that did not
-   write the change reads it, breaks code to try its tests, and posts one comment. Try a new test yourself only when no
+   write the change reads it, breaks code to try its tests, and is named in the pull request's one comment on its reviews. Read its [whole text](#ask-for-a-review), of which the comment shows only the important findings. Try a new test yourself only when no
    review did. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
    with the base before the merge. A later push needs a new review, unless it is only a merge of the base that git
    made without a conflict and nobody edited. Once as many reviews, by as many Accounts, as the merge needs have
@@ -518,7 +518,7 @@ that one quotes verbatim is replaced, a paraphrase is not caught.
    `system work publish --work <id>` (MCP: `work_publish`). No timer retries it.
    The Host finds an existing pull request before creating anything and never
    replaces a closed or merged one. Multiple matches or another base stop the try.
-   It retries a review's and a research round's comment too, and never publishes a
+   It retries the comment for a review, a repair or a research round too, and never publishes a
    replay, or a `development` Work admitted without a destination.
 3. Review on the pull request with a comment review. The first line of a comment
    an agent writes names its role and model, such as `**Coordinator (model name)**`.
@@ -527,7 +527,7 @@ that one quotes verbatim is replaced, a paraphrase is not caught.
 4. To fix what review found, submit a new development Task with `repairs: <work id>`
    naming the Work that owns the pull request. Omit `ref`: the Host fetches and pins
    its remote head, including human commits. A passed repair pushes to that branch
-   and posts one comment with its own Task and evidence. It
+   and gets its line in the [one comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) on the pull request's reviews and repairs; its Task and report are read with `system work show --work <id>`. It
    [waits for the Account that wrote the change](../../packages/work/README.md#repairs-and-publication-safety), also while others are idle,
    and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
    Another Worker takes it when that Account is out of quota, signed out, gone from the settings, resting for longer than
@@ -552,8 +552,8 @@ A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft
 by hand, with a body of the same form. Failed Works and failed Checks
 publish nothing. Of the Workflows that change no repository, a
-[review](#ask-for-a-review) and a research with a
-[`round`](#follow-research-on-a-round) post one comment; the others publish nothing.
+[review](#ask-for-a-review) is named in the one comment on its pull request and a research with a
+[`round`](#follow-research-on-a-round) posts a comment; the others publish nothing.
 
 ### Clear a conflict with `dev`
 
@@ -576,7 +576,7 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 
 `review` is a Workflow that changes no repository. A Worker whose login is
 [no writer of the change](../../packages/work/README.md#review) reads a pull request the Host recorded, at its head, against
-the Task, and the Host posts its text as one comment. A Coordinator submits it after
+the Task, and the Host brings the one comment on the pull request's reviews and repairs up to date. A Coordinator submits it after
 a pull request is opened, and again after a repair or a human commit; the Host
 starts none.
 
@@ -590,9 +590,13 @@ starts none.
    ref. The Host refuses a Work that is unknown, has no recorded pull request or
    whose pull request is not open, and pins the head it reads.
 3. **Read it.** `system work show --work <id>` gives the pull request, the comment's
-   URL and the model that wrote the review. The comment's first line names the role,
-   the Worker, its model, the review Work and the head. If posting failed, fix the
-   cause and run `system work publish --work <id>`; it posts one comment only.
+   URL, the Worker and model that wrote the review, and its `result`:
+   `system artifact read --artifact <result>` opens the whole text. The
+   [comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) says whether the
+   newest head is clean, has one line for each review and repair, and shows the important findings on that head,
+   as far as 2,500 characters hold them. Its state is that of the head it names: a push by somebody else changes it only when the
+   Host writes the comment again. If writing it failed, fix the
+   cause and run `system work publish --work <id>`; the comment stays one.
 
 A review informs whoever merges: whether each criterion's evidence holds, whether the change
 [keeps the written architecture](../../packages/work/README.md#review), ranked findings and, apart from them, the faults it

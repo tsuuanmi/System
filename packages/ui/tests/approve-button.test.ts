@@ -677,3 +677,44 @@ test('--approve needs --socket, --allow and a file that is right, and the row\'s
   writeFileSync(file, JSON.stringify(good))
   assert.deepEqual(readSetup(file), good)
 })
+
+test('an exception in a request is answered with 500 and logged by its name and route alone, and the page and its merge go on', { timeout: 60_000 }, async (t) => {
+  const stand = standIn()
+  const gate = join(stand.dir, 'go')
+  stand.says({ read: readAnswer('merge'), merge: { ...MERGED, after: gate } })
+  const file = join(stand.dir, 'approve.json')
+  writeFileSync(file, JSON.stringify(stand.setup))
+  const path = join(stand.dir, 'ui.sock')
+  // Loaded into the page's process: an answer fails once, before it begins or after, where the query says so.
+  const failing = `import { ServerResponse } from 'node:http'
+    for (const name of ['writeHead', 'end']) {
+      const real = ServerResponse.prototype[name]
+      ServerResponse.prototype[name] = function (...args) {
+        if (this.req.url.endsWith('fail=' + name) && !this.failed) {
+          this.failed = true
+          throw new RangeError('made-up secret')
+        }
+        return real.apply(this, args)
+      }
+    }`
+  const { child } = await ui(t, ['--socket', path, '--allow', LOGIN, '--approve', file], stand.dir, ['--import', `data:text/javascript,${encodeURIComponent(failing)}`])
+  let log = ''
+  child.stderr!.on('data', (chunk) => (log += chunk))
+  const page = await client(path)
+  await page.read()
+  await page.press({ do: 'merge', number: 41, head: HEAD, shown: shownAs('merge') })
+  await until(() => stand.asked().some((one) => one.do === 'merge'))
+
+  const fail = (url: string, method?: string) => over(path, url, method ? WRITER : READER, method, method && '{}').catch((error: Error) => error.message)
+  assert.deepEqual(await fail('/view.json?fail=writeHead'), { status: 500, body: 'The page could not answer.\n' })
+  assert.deepEqual(await fail('/approve?fail=writeHead', 'POST'), { status: 500, body: 'The page could not answer.\n' })
+  assert.deepEqual(await fail('/a-secret?fail=writeHead'), { status: 500, body: 'The page could not answer.\n' })
+  // One that has begun is ended as it is.
+  assert.deepEqual(await fail('/?fail=end'), { status: 200, body: '' })
+  await until(() => log.split('\n').length > 4, () => log)
+  assert.equal(log, 'ui: RangeError in /view.json\nui: RangeError in /approve\nui: RangeError in another route\nui: RangeError in /\n')
+
+  assert.equal((await page.state()).merge!.merged, undefined)
+  writeFileSync(gate, '')
+  assert.equal((await page.ended('merge')).merge!.merged, true)
+})
