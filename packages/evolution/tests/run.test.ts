@@ -51,7 +51,8 @@ const cases: [name: string, works: Record<string, Step>, expected: string | RegE
   ['a review of another head stops it', { ...change, 'review-1': read('other', clean) }, /^stop .*something else changed the branch$/],
   ['a review without its line stops it', { ...change, 'review-1': { ...read('c1', clean), text: 'Fine.' } }, /^stop .*what it found is not known$/],
   ['a weakened test stops it', { ...change, 'review-1': read('c1', 'important=1; tests-weakened=1; always-asked=none') }, /^stop .*names 1 test/],
-  ['a kind that is always asked stops it', { ...change, 'review-1': read('c1', 'important=0; tests-weakened=0; always-asked=check, dependency') }, /^stop .*always asked about: check, dependency$/],
+  ...['credentials', 'permissions', 'merge-rule', 'check', 'ci', 'dependency', 'check, dependency'].map((kinds): (typeof cases)[number] =>
+    [`a review that names ${kinds} stops it`, { ...change, 'review-1': read('c1', `important=0; tests-weakened=0; always-asked=${kinds}`) }, new RegExp(`^stop .*names what a run may not touch: ${kinds}$`)]),
   ['an important finding is repaired', { ...change, 'review-1': read('c1', important) }, 'submit repair-1'],
   ['a repair is reviewed again', repaired, 'submit review-2'],
   ['a repair that is not published is no change to review', { ...repaired, 'repair-1': made('r1', 'failed') }, 'publish w-r1'],
@@ -123,6 +124,13 @@ test('a view says whether a Worker was wanting, and who answered', () => {
 test('a change is stopped by a decision record and by the limits themselves', () => {
   for (const path of ['docs/decisions/ADR-0003-host-and-caller.md', 'packages/evolution/src/run.ts']) assert.match(forbidden(['c.ts', path]) ?? '', /decision records or the limits/)
   assert.equal(forbidden(['c.ts']), undefined)
+})
+
+test('a run stops at what the merge rule asks about and at what it wants two reviews for', async () => {
+  const code = 'packages/work/src/index.ts'
+  const files = ['.claude/settings.json', '.github/workflows/check.yml', 'CLAUDE.md', 'packages/git/src/index.ts', 'packages/host/cordis.yml', 'packages/runtime/src/codex.ts', 'packages/work/workflows/development.yml']
+  for (const path of files) assert.match((await asksOf([{ path, added: 1, deleted: 1 }])).join('; '), new RegExp(`^the change touches .*: ${path}$`))
+  assert.match((await asksOf([{ path: code, added: 1, deleted: 1, before: 'const runCheck = 1\n', after: 'const runCheck = 2\n' }])).join('; '), /\(runCheck\)$/)
 })
 
 test('a text the merge rule cannot read in time ends the reading, and holds nothing else up meanwhile', async () => {

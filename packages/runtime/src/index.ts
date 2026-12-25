@@ -166,9 +166,11 @@ export async function removeDirectory(path: string, attempt: string, source: str
 }
 
 const CANCELLED = 'cancelled; the Worker was stopped'
+/** What a result says where the processes of the Attempt could not all be ended. */
+const MAY_RUN = 'a process of the Attempt may still run'
 /**
  * How long the change of a cancelled Attempt may take. The Host gives its whole stop 10 seconds, and a Worker may use 5 of
- * them to end: this leaves 2 to remove the worktree and record the Attempt.
+ * them to end: this leaves 2 to end what a failed capture left, remove the worktree and record the Attempt.
  */
 const CANCELLED_LIMIT_MS = 3_000
 /**
@@ -300,11 +302,12 @@ async function clear(place: Place, attempt: string, base: GitTree | undefined): 
 }
 
 /**
- * End what a killed Host left of an Attempt in `root`: its processes, then its files. False while a process may remain;
- * after that nothing makes it wait or fail: a change that cannot be kept in time is a `reason`, and files that cannot be
+ * End what a killed Host left of an Attempt in `root`: its processes, then its files. False while a process may remain, also
+ * one that a failed capture left; nothing else makes it wait or fail: a change that cannot be kept in time is a `reason`, and files that cannot be
  * removed are reported. A `work` directory that is not a worktree of the repository is left alone.
+ * `removeBeside` removes what the Runtime made for the Attempt outside its directory; it goes also when the directory is left.
  */
-export async function settleIn(root: string, attempt: string, ended: EndedAttempt): Promise<false | Left> {
+export async function settleIn(root: string, attempt: string, ended: EndedAttempt, removeBeside?: () => Promise<void>): Promise<false | Left> {
   if (!(await settleAttempt(attempt))) return false
   const place = placeOf(resolved(root), attempt)
   const { base } = ended
@@ -325,11 +328,16 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
       return captureStopped(attempt, ended, place, signal)
     })
   } catch (error) {
+    // A capture that failed or ran out of time can leave what git started, such as a filter.
+    if (!(await settleAttempt(attempt))) return false
     if (!text) left = { reason: `nothing was kept: ${clip(message(error))}` }
   }
   try {
-    if (!ours) throw new Error('it is not known to be a worktree of the repository')
-    await limited(LOST_LIMIT_MS, () => clear(place, attempt, base))
+    await limited(LOST_LIMIT_MS, async () => {
+      await removeBeside?.()
+      if (!ours) throw new Error('it is not known to be a worktree of the repository')
+      await clear(place, attempt, base)
+    })
   } catch (error) {
     process.stderr.write(`runtime: ${place.dir} of the lost Attempt ${attempt} is left: ${message(error)}\n`)
   }
@@ -379,13 +387,15 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     if (text) return cancelled()
     try {
       const { change, reason } = await limited(CANCELLED_LIMIT_MS, async (signal) => {
-        if (!(await settleAttempt(request.attempt))) throw new Error('a process of the Attempt may still run')
+        if (!(await settleAttempt(request.attempt))) throw new Error(MAY_RUN)
         signal.throwIfAborted()
         return captureStopped(request.attempt, request, place, signal)
       })
       return { ...cancelled(), ...(change ? { change } : {}), ...(reason === undefined ? {} : { reason: `${CANCELLED}; ${reason}` }) }
     } catch (error) {
-      return { ...cancelled(), reason: `${cancelled().reason}; nothing was kept: ${clip(message(error))}` }
+      // As in `settleIn`: end what the capture left, before the answer and the removal of the directory.
+      const why = (await settleAttempt(request.attempt)) ? clip(message(error)) : MAY_RUN
+      return { ...cancelled(), reason: `${CANCELLED}; nothing was kept: ${why}` }
     }
   }
   try {
@@ -444,7 +454,8 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       if (failure !== undefined) return { ...failed(failure), change }
       return { ...carry(outcome), status: 'succeeded', change }
     } catch (error) {
-      return failed(`${failure === undefined ? '' : `${failure}; `}could not capture the change: ${message(error)}`)
+      const remains = (await settleAttempt(request.attempt)) ? '' : `; ${MAY_RUN}`
+      return failed(`${failure === undefined ? '' : `${failure}; `}could not capture the change: ${message(error)}${remains}`)
     }
   } finally {
     clearTimeout(timer)

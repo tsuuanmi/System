@@ -1,6 +1,6 @@
 ---
 name: release
-description: Use before merging a batch of pull requests into dev for a release, moving main, updating the installed Host or going back to an earlier release. Orders the steps, puts them to the operator as one question and names the document that owns each one.
+description: Use before merging a batch of pull requests into dev for a release, moving main, updating the installed Host or going back to an earlier release, and after Claude Code was updated, when a suspended thread does not wake or another Claude Code version is wanted (reopening `claude remote-control`). Orders the steps, puts them to the operator as one question and names the document that owns each one.
 ---
 
 # Release
@@ -134,3 +134,10 @@ When the new release runs and misbehaves, go back by hand, and say so:
    with the one noted in step 4 of the update. After any other failure restore nothing; report the reason.
 5. Only now steps 6 to 9 of the update, in step 9 the Schedules before the timer: a restore
    after them would lose what was submitted.
+
+## 7. Reopen Remote Control
+
+A release of System does not move the `claude remote-control` servers of the machine.
+[Reopen Remote Control](../../../docs/operations/reopen-remote-control.md) when Claude Code
+was updated, a thread does not wake or another version is wanted. It interrupts what runs in
+every listed project, so follow the page from "Before".

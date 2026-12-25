@@ -4,9 +4,10 @@ related: [governance/documentation]
 
 # Operations
 
-Operator checklists for running, observing and recovering System. Apart from the
-setup guide, the guides to another machine, to other devices and to signing in, the analysis Check and the project notes,
-these describe the intended operating contract, not a shipped install.
+Guides for setting up, running, observing and recovering System.
+Two are drafts, as their `status` says: [Use System through a client](work-and-clients.md) and
+[Recover Work or change a release](recovery-and-releases.md) describe the intended operating
+contract, not steps that have all been tried.
 Publish provider commands, service units and release-specific troubleshooting only
 when they are supported and tested.
 
@@ -16,6 +17,8 @@ when they are supported and tested.
   connection to another Linux machine or Mac, and take it back.
 - [Sign in an Account](sign-in-an-account.md): add an Account or sign one in again,
   step by step, for every kind of login.
+- [Reopen Remote Control](reopen-remote-control.md): move every project's
+  `claude remote-control` server to the installed Claude Code with one command.
 - [Use System through a client](work-and-clients.md): submit or reopen Work,
   follow evidence and hand off safely.
 - [Keep a project's notes](coordinator-notes.md): what a Coordinator of any product reads
@@ -24,8 +27,10 @@ when they are supported and tested.
   machine, the keys, taking a device away and a check that nothing is open to others.
 - [Run an analysis again as a Check](check-an-analysis.md): a project's Work passes only
   when the Host's own run of its analysis gives the recorded outputs.
-- [Choose an execution environment](execution-and-portability.md): place Work on
-  eligible Workers, connect Machines and prove transport and storage readiness.
+- [Try a new environment](execution-and-portability.md#try-a-new-environment): prove it with
+  made-up input before real material goes there, and report what does not work.
+- [Schedules](execution-and-portability.md#schedule-as-a-coordinator): declare one, write its
+  Questions, read its status and act on each reason.
 - [Recover Work or change a release](recovery-and-releases.md): reconcile
   interrupted operations, protect the store and verify a release or rollback.
 

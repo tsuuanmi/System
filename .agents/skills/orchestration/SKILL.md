@@ -85,20 +85,22 @@ A Worker's report and a passing Check are not acceptance.
 
 1. Read the diff against each acceptance criterion.
 2. Submit a [`review`](../../../docs/operations/work-and-clients.md#ask-for-a-review)
-   Work, which another Account carries, and read it.
+   Work, which another Account carries, and read it, unless [step 6](#6-merge) asks for none.
 3. Break the code yourself only for a new test that no review says it broke, and see
    the test go red ([`lean.md`](../test/lean.md), [`verify`](../verify/SKILL.md)).
 4. For what is wrong, wait for every review of the head, then submit one repair Task
    that names the Work and which findings of which review to repair: the Worker is given the review texts.
-   A pull request gets at most two repairs of review findings; a join with `dev` or a
-   new run of CI is not a repair. When the review after the second still names an important finding, cut
+   A pull request gets at most two repairs of review findings; a join with `dev`, a
+   new run of CI and a commit that only adds a test or changes wording are not repairs, but
+   such a commit is still read and CI is green on it. When the review after the second still names an important finding, cut
    the change, write the Task anew or ask the operator. A repair waits for the Account
    that wrote the change where that is possible, because every Account that wrote a
    part is lost as a reviewer.
-5. Submit new `review` Works of the new head. Only when as many reviews, by as many
-   Accounts, as [step 6](#6-merge) asks for the present change have each read an earlier
-   head whole, their `context` names the last head that all of them covered and the
-   earlier findings, so that they
+5. Submit as many new `review` Works of the new head as [step 6](#6-merge) still asks for.
+   Only when as many Accounts as it asks for have each read an earlier head whole, and
+   at most 200 lines outside tests and documents came after it, without the merges of
+   `dev` that git makes alone, their `context` names the last head that all of them
+   covered and the earlier findings, so that they
    [read the repair](../../../docs/operations/work-and-clients.md#ask-for-a-review).
    A review that is still missing gets no such head and reads the whole change.
 
@@ -132,15 +134,30 @@ the operator afterwards, with the link. The conditions are:
   Wait while a repair Work of it runs or has still to push: that push would be refused.
   Join before asking the operator to approve a head. A conflict is
   [cleared by hand](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev)
-  and needs a new review. Never close and reopen, rebase or force-push for a run, nor
+  and makes a new head to review. Never close and reopen, rebase or force-push for a run, nor
   push to `dev` or `main`. Running a finished run again does not help: it
   [tests the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
   the old join;
 - it has an [independent review](#5-prove-the-result) of that exact head: a `review`
-  Work carried by another Account than the one that wrote the change. A change of
-  more than 200 lines added or deleted outside tests and documents needs two such
-  reviews of its exact head, by two different Accounts that wrote none of it; another
-  provider than the first review's is preferred when one is free, and nobody waits
+  Work carried by an Account that wrote none of the change. Lines below are those added
+  or deleted outside tests and documents:
+  - More than 200 lines need two whole readings in all, by two such Accounts, and one of
+    the reviews reads the exact head. A whole reading of an earlier head counts while at
+    most 200 lines came after that head, without the merges of `dev` that git makes alone.
+    When two count, the review of the exact head is by either of them or another such
+    Account, and may read only the repair.
+  - A change of permissions, the sandbox of a Worker included, or of code that runs or
+    contains the Check needs clean reviews of the exact head by two such Accounts,
+    whatever its size.
+  - At most 20 lines need no review, as a trial, when the change touches nothing of the
+    point before and nothing always asked. All else here holds. Your own reading of the
+    diff is then the only one: look for what the gate does not see, a loosened test, and a
+    login, a permission or a part of this rule in a file it does not list. A finding of an
+    earlier review is still closed as below. The trial is the first 20 such pull requests:
+    list them in the project's notes. After the 20th, or once the reading of a
+    release as a whole finds two or more faults of behaviour from them, they are reviewed again until the operator decides.
+
+  For a second review another provider is preferred when one is free, and nobody waits
   for it. A review of an earlier
   commit counts for the head when only merges of `dev` came after it that git makes
   without a conflict and that nobody edited
@@ -195,10 +212,12 @@ join with the newest `dev` before every merge.
 Always asked, whatever the size:
 
 - logins or credentials;
-- permissions, this rule included wherever it is written;
-- CI, the Check, or the code that runs or contains the Check;
+- this rule wherever it is written, what keeps a reviewer independent, and who may press
+  the merge button of the dashboard;
+- CI, all of `scripts/`, and what says which commands `pnpm check` runs;
 - a new dependency, a raised version, or an install script allowed to run;
-- a test deleted, skipped, loosened, or isolated so that it hides the machine;
+- a test deleted, skipped, loosened, a raised time limit included, or isolated so that
+  it hides the machine;
 - every release and every step on the installed Host;
 - a pull request of the
   [findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop)

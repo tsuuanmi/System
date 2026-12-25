@@ -505,7 +505,9 @@ confirms only when a fresh scan finds none. However long a scan takes, a process
 scan that started at least a second after the first KILL. That takes at most about two seconds and the time of
 four scans, and up to five scans more when new marked processes keep appearing. Only processes whose environment
 this user can read are looked at: a process that hides its environment from its own user is not seen and never
-keeps an Attempt unconfirmed. Where the processes cannot be listed at all, or one cannot be signalled, the answer is
+keeps an Attempt unconfirmed. One that cleared its environment is not found either; it ends with the
+[process namespace](../runtime/README.md#the-process-namespace) it is in. The mark is cleanup identity, not containment
+against a hostile process. Where the processes cannot be listed at all, as on Linux without `/proc`, or one cannot be signalled, the answer is
 `false`: the controller keeps the Attempt's resources and asks again, as above. On macOS it finds the processes
 [in another way](../runtime/README.md#in-place-of-the-namespace-on-macos).
 
@@ -730,8 +732,9 @@ The file holds what the Worker is asked, such as which written rules of the arch
 The text ends with one line, which the [`gate`](../gate/README.md) reads and the Host does not:
 `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
 The numbers count its important findings, without the faults older than the change, which it lists apart, and the tests the
-change deleted, skipped, loosened or isolated. The kinds are those of `credentials`, `permissions`, `check` and
-`dependency` that the change touches, separated by a comma and a space, or `none`.
+change deleted, skipped, loosened or isolated. The kinds are those of `credentials`, `permissions`,
+`merge-rule`, `check`, `ci` and `dependency` that the change touches, separated by a comma and a space, or `none`;
+[what each leads to](../gate/README.md#what-it-reads) is the gate's.
 
 **Admission.** `reviews` must name a Work of this Host whose pull request the Host
 recorded (for a repair, the pull request of the Work it repairs) and that is open on

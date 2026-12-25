@@ -979,7 +979,9 @@ existing Host's store to this machine, follow
    Reload systemd, enable and start the unit, and let it run without a login.
 4. **Look.** The Host can take a minute or longer until it answers; before that a call says
    `not connected`. The block asks for a minute; when it ends without an answer, ask
-   again with `system host status`. `root` in its status is the release it runs from.
+   again with `system host status`. A Host that crashed at its first start is not back
+   within that minute ([After a failure](#install-the-host), in the table below).
+   `root` in the status is the release the Host runs from.
 5. **[Connect a Coordinator](#connect-a-coordinator)**, so that a session of any
    repository can use the Host.
 
@@ -1528,9 +1530,15 @@ The update boots the new release once on a copy of your settings and waits, with
 no way to force it, until the Host has no unfinished Work; one that waits for a Worker to be
 [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back) is unfinished too.
 Then it switches and, when the unit `system-host` runs the Host, restarts it, and goes back by itself
-when the Host does not come up on the new release. It keeps the release before, for `--to`. It switches code only and never
+when the Host does not come up on the new release within five minutes. It keeps the release before, for `--to`, and removes
+the older ones; it removes none when no ready Host answered from a release before the switch, or when the release before is
+not known ([Removal](../../packages/host/README.md#the-install)). It switches code only and never
 reads or rewrites the store, so it does not make it safe to go back to a release that cannot read what
-a newer one wrote. Interrupting it while it waits is safe: running it again finishes it.
+a newer one wrote. Interrupting it while it waits for the Works is safe: running it again finishes it.
+One interrupted after the switch, as while it waits for the new Host, does not go back, and neither does the next run:
+`current` stays on the new release. When that Host does not come up, run `system update --to <commit>` with the release
+before, which is still under `~/.system/releases`; when that prints `"restarted": false`, also run
+`systemctl --user restart system-host`, because an update that finds no Host only switches.
 The [host package](../../packages/host/README.md#the-install) has each step, the layout of the install
 and the exit statuses; what to do when an update fails is [below](#when-something-fails).
 

@@ -87,7 +87,7 @@ const ANSWER = [
   `Your whole answer has at most ${ANSWER_LENGTH} characters: a longer one is not read.`,
   'End your answer, after every other section, with one fenced block marked json that holds one object and nothing else:',
   '{"verdict", "reason", "passage", "files": [...], "task": {"title", "goal", "context", "constraints": [...], "acceptance": [{"id", "requirement"}]}}.',
-  'verdict is "go" only when you show the gap in this checkout with its file and line, and there is one failed Work of the Host\'s record, a recorded act that the operator had to do by hand, or the answer of a research Work that names the gap, with a number of the Host\'s record from before the change, the way to read it again and the value that counts as better. The change must also touch nothing that is always asked of the operator.',
+  'verdict is "go" only when you show the gap in this checkout with its file and line, and there is one failed Work of the Host\'s record, a recorded act that the operator had to do by hand, or the answer of a research Work that names the gap, with a number of the Host\'s record from before the change, the way to read it again and the value that counts as better. The change must also touch nothing that is always asked of the operator, no permission and no code that runs or contains the Check.',
   'A file that another open pull request changes is no reason against "go": the run waits for that pull request. Any other word ends the run, and then verdict and reason are enough.',
   'passage is the file, the line and the code that show the gap. files names every file the change writes, by its path in the repository, tests and documents included.',
   'task is the Task of the change, which quotes no web page. A large change may be made in parts that are each useful: then task is the Task of the first part, and reason says what is left.',
@@ -208,7 +208,7 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
     const evidence = evidenceOf(review.text ?? '')
     if (!evidence) return stop(`the review ${review.work} does not end with the line of its merge evidence, so what it found is not known`)
     if (evidence.weakened) return stop(`the review ${review.work} names ${evidence.weakened} test(s) deleted, skipped, loosened or isolated`)
-    if (evidence.kinds !== 'none') return stop(`the review ${review.work} names what the operator is always asked about: ${evidence.kinds}`)
+    if (evidence.kinds !== 'none') return stop(`the review ${review.work} names what a run may not touch: ${evidence.kinds}`)
     if (!evidence.important) return { kind: 'ready' }
     if (repairs === REPAIRS) return stop(`the review ${review.work} names ${evidence.important} important finding(s) after ${REPAIRS} repairs, and a run has no third`)
     const said = clean(review.work, review.text!.trimEnd())

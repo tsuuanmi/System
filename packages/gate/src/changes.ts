@@ -4,7 +4,7 @@ import { isRead, type Change } from './rule.ts'
 export type Run = (...args: string[]) => Promise<string>
 
 /** The files that differ, with their counts and without their text. */
-async function changedFiles(run: Run, from: string, to: string): Promise<Change[]> {
+export async function changedFiles(run: Run, from: string, to: string): Promise<Change[]> {
   return (await run('diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--numstat', '-z', from, to)).split('\0').filter(Boolean).map((entry) => {
     const [added, deleted, ...rest] = entry.split('\t')
     return { path: rest.join('\t'), ...(added === '-' ? {} : { added: Number(added), deleted: Number(deleted) }) }

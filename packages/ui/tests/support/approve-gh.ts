@@ -21,7 +21,7 @@ const at = all.toLowerCase().indexOf(state.repository.toLowerCase())
 const repository = at < 0 ? state.repository : all.slice(at, at + state.repository.length)
 const number = String(pull.number)
 
-const step = is('pr', 'view', number, '--repo', repository, '--json', 'number,title,url,state,isDraft,baseRefName,headRefOid') ? 'view'
+const step = is('pr', 'view', number, '--repo', repository, '--json', 'number,title,url,state,isDraft,baseRefName,headRefOid,mergeCommit') ? 'view'
   : is('api', '--method', 'GET', `repos/${repository}/commits/heads/dev/check-runs?check_name=check&filter=all&per_page=100`) ? 'checks'
   : is('pr', 'ready', number, '--repo', repository) ? 'ready'
   : is('pr', 'merge', number, '--repo', repository, '--squash', '--match-head-commit', /^[0-9a-f]{40}$/) ? 'merge'
