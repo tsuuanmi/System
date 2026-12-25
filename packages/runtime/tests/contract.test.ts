@@ -9,7 +9,7 @@ import { coversProfile, workerContract, type Answer, type Step, type Subject } f
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { codexWorkers } from '../src/codex.ts'
 import { gitMounts } from '../src/index.ts'
-import { bootTree, fakeClaude, fakeCodex, git, here, makeRepo, makeRequest, onPath, scratch, shortRoot, WORK } from './support/index.ts'
+import { bootTree, fakeClaude, fakeCodex, flushing, git, here, makeRepo, makeRequest, onPath, scratch, shortRoot, WORK } from './support/index.ts'
 
 const hangingCodex = join(here, 'fixtures', 'hanging-codex.mjs')
 
@@ -203,6 +203,21 @@ test('with the sandbox on, a git that cannot name the git directory fails the At
     const result = await worker!.run(await makeRequest(makeRepo(t), { instructions: `FAKE ${JSON.stringify({ mode: 'edit', out })}` }))
     assert.deepEqual([result.status, existsSync(out)], ['failed', false], result.reason)
     assert.match(result.reason!, /needs git 2\.31 or later/)
+  })
+})
+
+test('what a Worker stores with its own `git add` and `git commit` is flushed to the disk by that git', async t => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  for (const [row, { workers, config }] of Object.entries(rows)) await t.test(row, async t => {
+    const repo = makeRepo(t)
+    // So only what the environment asks for is flushed.
+    git(repo, 'config', 'core.fsync', 'none')
+    const trace = join(scratch(t), 'trace')
+    const script = 'export GIT_TRACE2_EVENT="$0"; echo new > new.txt; git add new.txt && git commit -q -m new'
+    const [worker] = workers(await config(t, 'succeeds', scratch(t)), { subprocess })
+    const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ mode: 'edit', run: ['sh', '-c', script, trace], ran: join(scratch(t), 'ran') })}` }))
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.deepEqual(flushing(trace).map(([, command]) => command), ['add', 'commit'])
   })
 })
 

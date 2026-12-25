@@ -73,7 +73,8 @@ A **cancelled** change Attempt, stopped because the Host stops, keeps what it ha
 written too. No process that carries its mark may be left before the files are read.
 Finding that out and the capture have 3 seconds together (`CANCELLED_LIMIT_MS`): the
 Host gives its whole stop 10, a Worker may use 5 of them to end, and 2 are left to
-remove the worktree and record the Attempt. After a capture that failed or ran out of time, at a cancel
+remove the worktree and record the Attempt. So the capture of a stopped Attempt
+[asks for no flush to the disk](../git/README.md#what-is-flushed-to-the-disk). After a capture that failed or ran out of time, at a cancel
 or at the end of a turn, the processes of the Attempt are ended once more, before the answer and the
 removal; where one cannot be ended, the reason says that it may still run. A capture that fails or takes longer leaves
 the Attempt cancelled with no change, and its reason ends with
@@ -473,7 +474,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | The CLI's own tools | `--tools` names the ones a Worker is offered, in a change step and a text step alike: `Bash`, `Read`, `Edit`, `Write`, `Skill` and `Task`, the subagent tool, whose calls show as `Agent`. The CLI adds `StructuredOutput` for the report. No other tool is offered, one that a later CLI adds included: none that searches the web, asks the operator, schedules a run or publishes. This limits tools, not commands: what a command may reach is in the other rows. |
 | Programs that the repository's `.claude/settings.json` names, with the sandbox on | Hooks, the `apiKeyHelper` and `env` are taken back by the settings of the run: [Project settings](#project-settings). |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
-| Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
+| Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ`, System's commit identity, and `GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`, by which the Worker's own git [flushes what it stores to the disk](../git/README.md#what-is-flushed-to-the-disk). Nothing else of the Host's. |
 | An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get `CLAUDE_CONFIG_DIR`, which only names the directory, and not the token: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets it before each command. The Read and Edit tools are refused the directory, and with the sandbox on so are commands. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` is the same on every Account, the operator's or, with the sandbox on, `commandHome`, so a command finds the same toolchain. |
 
 ### The logins that are hidden
@@ -907,6 +908,9 @@ Claude Code 2.1.353 and 2.1.354, 2026-12-19 to 2026-12-24, the sandbox on where 
 - `denyWrite` is not used for the git directory on Linux: with it `git add` failed, also with `objects` in
   `allowWrite`, and with a `commondir` denied that is not there git failed in the worktree.
 - `git commit` works, with a line on standard error about `packed-refs.lock`.
+- 2.1.358 adds its own `GIT_CONFIG_` entries after those it was given (one run on Linux, 2026-12-25). Given two, `core.fsync=committed`
+  and `core.fsyncMethod=batch`, a sandboxed command had `GIT_CONFIG_COUNT=4`: those two as numbers 0 and 1, and two of
+  `safe.directory` as 2 and 3. `git config` read `committed` and `batch` there. The flush of an object in that sandbox was not traced.
 - The list of tools in [Confinement](#confinement) binds a subagent too: seen with the sandbox off. Not tried with the sandbox
   on: what a subagent lists as its tools, and what a Worker lists as its skills and instruction files; nor that
   listing by a Worker of another model.
@@ -1081,6 +1085,7 @@ The sandbox alone, through `codex sandbox` with no login and the permission prof
   that command does not start. That the CLI looks again for each command is read in its source (`bwrap.rs`,
   `append_unreadable_root_args`), not tried in a turn of `codex exec`.
 - A denied file or socket is there and refused: "Permission denied".
+- A command gets the `GIT_CONFIG_` variables of a Worker's environment, those with `KEY` in their name too.
 - A denied file in a directory inside a writable one: `mv` of that directory works, and the next command reads the file under
   the new name.
 - A denied directory inside a writable one inside a denied one: the command starts, the writable one is open and the inner
@@ -1100,7 +1105,8 @@ Attempt on the same Account.
 `bin/worker-machine.ts` runs one Attempt of the row `claude-code` at a time for whoever calls it on a second Linux machine, from a
 checkout of System there, with the same `run`, `settle` and sandbox as on the Host's machine.
 
-**No Host uses it yet.** No row names a machine for Workers, so every Attempt of a Work runs on the Host's machine. The program is
+**No Host uses it yet.** No row names a machine for this program, so every `claude-code` Attempt of a Work runs on the Host's
+machine; [website turns](../website/README.md#turns-on-another-machine) can run elsewhere. The program is
 the sibling of the one for [Checks on other machines](../verification/README.md#checks-on-other-machines), and what the two do alike is
 [`@system/work/elsewhere`](../work/src/elsewhere.ts).
 

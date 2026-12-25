@@ -24,6 +24,7 @@ const row = websiteRow({
 export type KimiConfig = z.input<typeof row.schema>
 export const kimiWorkers = row.workers
 export const rowWorkers = row.rowWorkers
+export const spec = row.spec
 export const apply = row.apply
 
 /** The website a token was issued for: its audience is kimi.ai or kimi.com, and each has its own hosts. */
