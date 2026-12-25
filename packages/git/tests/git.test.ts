@@ -380,12 +380,9 @@ test('no hook of the repository runs, nor one that its configuration names, noth
   const bin = scratch(t)
   const log = join(bin, 'marks')
   const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
-  writeFileSync(join(bin, 'git'), String.raw`#!${process.execPath}
-const fs = require('node:fs')
-const { spawnSync } = require('node:child_process')
-fs.appendFileSync(${JSON.stringify(log)}, (process.env.SYSTEM_ATTEMPT ?? 'missing') + '\n')
-const result = spawnSync(${JSON.stringify(realGit)}, process.argv.slice(2), { stdio: 'inherit', env: process.env })
-process.exit(result.status ?? 1)
+  writeFileSync(join(bin, 'git'), `#!/bin/sh
+echo "\${SYSTEM_ATTEMPT-missing}" >> '${log}'
+exec '${realGit}' "$@"
 `)
   chmodSync(join(bin, 'git'), 0o755)
   const savedPath = process.env.PATH

@@ -72,9 +72,10 @@ the Task with what they said.
   publication failed; `system work show --work <id>` then reports one pull request
   number." The operator decided to judge this rule after ten pull requests whose
   Tasks follow it: six or more merged without a repair is a sign that it helps.
-- **Three more cases each get a criterion that says what the reader sees:** the action fails or is
+- **Four more cases each get a criterion that says what the reader sees:** the action fails or is
   cancelled halfway; the input is not of the form; there is more than the answer can hold, also as many
-  small items. The Worker shows each by a run. Leave out a case that cannot happen, and say why in the Task.
+  small items; something else changes the same thing at the same time, arrives out of order, or was left
+  by an earlier run. The Worker shows each by a run. Leave out a case that cannot happen, and say why in the Task.
 - **A Task does not contradict what the Host tells every Worker.** The prompt
   says where the Worker works and what it runs before it reports
   ([runtime](../../packages/runtime/README.md)). Where a Task says otherwise, the
@@ -392,13 +393,14 @@ opens no pull request, commits nothing and never merges it: read it for its find
    hold the end of what each command printed. The report's proposals are for you to turn into Tasks.
 
 A Work whose Host stops during a program step fails, because no second Worker offers that step: submit it again with
-another `--key`.
+another `--key`. The same holds for a [citation step](../../packages/verification/README.md#citation-workers), unless it is
+of a pool that goes on without it.
 
 ## Reopen and decide
 
 | What the record says | What to do |
 |---|---|
-| Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel Work. After a Host stop, follow this same Work ID: a lost or cancelled Attempt reopens its step once, after settlement for a killed Host, with another Worker or the Check on the same candidate. Do not submit the Task again to recover it. |
+| Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel Work. After a Host stop, follow this same Work ID: a lost or cancelled Attempt reopens its step once, after settlement for a killed Host, with another Worker or the Check on the same candidate. Do not submit the Task again while the Work is running. Where no other Worker offers the step, as for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](#judge-a-running-system) of an Engineering Work, the Work [ends failed](recovery-and-releases.md#recover-safely), unless a pool goes on without the step, and is then submitted again. |
 | Held | Identify the missing evidence or authorized decision, who can supply it and what exact subject it concerns. A hold is not a pass. |
 | Terminal | Read the exact Artifact and any applicable Verdict. In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge. |
 | Cannot reach the same Host | Say **not connected**. Do not infer state from a previous chat or start a new Work to recover the old one. |
@@ -575,8 +577,9 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
    and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
    Another Worker takes it when that Account is out of quota, signed out, gone from the settings, resting for longer than
    a step waits, or does not offer the tier, and also when that Account may not be asked again for this step: its Attempt was
-   stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved after
-   admission, a plain push is refused; submit a new repair. Nothing is forced.
+   stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved or the
+   pull request was closed or merged while the repair waited, the Work [ends as `failed` before a Worker starts](../../packages/work/README.md#repairs-and-publication-safety),
+   and `reason` says which. If the branch moves later, the plain push is refused. Submit a new repair while the pull request is open. Nothing is forced.
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the
    merge or the operator said yes to it, the Coordinator marks the pull request

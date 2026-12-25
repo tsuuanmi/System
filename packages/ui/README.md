@@ -420,7 +420,16 @@ Before anything is written, the brief is checked with the schema of the Workflow
 admission; a new Schedule with the Host's check of its entry, its `at` as "Change" does, and its Project against the
 workspaces that the row `work` of the settings file lists: without one it lists none, and no Project takes a new
 Schedule. A new Schedule cannot take the name of an entry that is paused or deleted, nor of one in the settings,
-unless that is this very entry and its directory holds this brief.
+unless that is this very entry and its directory holds this brief. Nor can it take, unless the settings hold this
+very entry, a name that has a state file in `<Host home>/schedules/`: an entry taken out of the settings by hand leaves
+one, and the Host would take it up, so that a stored time that has passed fires at once. The refusal names the name and
+says to take another.
+
+A title that an active Question of the Schedule has is refused, unless the brief is the whole text of one:
+[reports](../reports/README.md) matches a result to a Question by its title alone, so the titles are compared as it
+compares them, character for character. The refusal names the title and says to rest the other one or to choose another
+title, and the form keeps what was typed. A title of a resting Question, or of another Schedule, is taken. The page
+does not compare with a file it does not read: one over 1 MiB, or a link out of `schedules/`.
 
 A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
 What was typed for a Project stays in the page, also after "Close" or Escape, until its Question is added or the page
@@ -449,7 +458,8 @@ already holds Questions asks those too, and the answer says how many are there. 
 with why, and the resting ones folded away; at most 200 of each, with the number of the rest. "Rest" moves a file into
 `retired/` and "Wake" moves it back. Neither overwrites a file. A Question rests only beside another that the page
 reads and whose Task the Workflow of the entry takes, its `round` included; a link to the file that is to rest does
-not count. Otherwise pause the Schedule. A file that is a link is moved by hand. One rest or wake is sent at a time,
+not count. Otherwise pause the Schedule. A Question does not wake beside an active one of its title, and is refused in
+the same words as a new one. A file that is a link is moved by hand. One rest or wake is sent at a time,
 the resting ones stay folded or unfolded, and the focus stays in the dialog.
 
 The page reads no file over 1 MiB. For a Question it writes nothing outside
@@ -461,7 +471,9 @@ file, may be a link only to a place below that `schedules/`.
 With `--socket`, `--allow` and `--approve` together, or on Linux with the setting `approve` of
 [the row](#the-row-of-the-host), which needs `serve`, "Review" stands on each open pull
 request of one repository: in the list on Health, on each [ready one of Home](#home), and on an
-asked item of Home that [names one](#home). Otherwise the page has no such button and
+asked item of Home that [names one](#home), listed or not. Where Health says that open pull
+requests of that repository are not shown, a field there takes the number of one, 1 to 9 digits,
+and "Review" or Enter opens its dialog. Otherwise the page has no such button and
 every such request is refused. `--approve` without `--socket` and `--allow`, or with a file that
 is not right, stops the start with the reason: a proxy to a port can stay when the page has ended,
 and [then serves whoever listens there](#on-a-phone). The row's page on another system than Linux
@@ -740,9 +752,11 @@ shows that part, and the address bar is not part of the page.
 - A failed Work is settled when a later success of the same work is known, when a later repair of
   the same Work succeeded, or when an item of the work list that names it is done. Where that list says on which day
   the item was done, this holds for a Work that ended before that day, or on it unless the Host says it is the item's
-  last Work and failed or was not published: else which came first is not known. The day a Work ended is taken in the
-  time zone of the Host, and a Work whose end time `status` does not give is not settled by a day. A row is settled
-  when all its Works are, and says which: "succeeded later", "repaired later" or "its task is done".
+  last Work and failed: else which came first is not known. Such a day settles no unpublished Work, since the Host does
+  not tell when a publication failed; its item settles it where its merged pull requests alone make it done. The day a
+  Work ended is taken in the time zone of the Host, and a Work whose end time `status` does not give is not settled by
+  a day. A row is settled when all its Works are, and says which: "succeeded later", "repaired later" or "its task is
+  done".
   The page takes what a Work repairs from the lists of `todo.list`, and a repair counts under the same rule of
   unpublished Works as a success. A Work whose publication is still open counts as running. It cannot
   see: a task that went on in a Work that neither repairs the failed one nor has its title (a second
@@ -850,11 +864,21 @@ the page can [approve](#approve-a-merge-on-the-page), and else its link.
 
 A question or note that names open pull requests of `status` has, in its own row, each with its
 repository, number and title, then "Review", or only its link where the page cannot approve. It
-names one by its address, as `owner/name#41`, or, where `status` lists only one repository, as
-`#41`, "pull request 41" or "PR 41", and after "pull requests" or "PRs" each number of a list. A
-bare number can be that of another repository, which no rule on words can rule out, so the row
+names one by its address or as `owner/name#41`, with the letters of `owner/name` in either case.
+Where `status` lists only one repository and leaves none out, it also names one by number alone:
+as `#41`, "pull request 41" or "PR 41", and after "pull requests" or "PRs" each number of a list.
+A bare number can be that of another repository, which no rule on words can rule out, so the row
 says which pull request "Review" reads, and the fold lists it too. One named by its address or as
-`owner/name#41` leaves the fold.
+`owner/name#41` leaves the fold. With several repositories a number alone names none: whoever
+writes the question gives the address or `owner/name#41`.
+
+Where the page can approve, a question also has a row for a pull request of that repository that
+`status` does not list, unless it lists all of its open ones: with the repository, the number, that
+the Host does not list it, and "Review", and no link. It is named by its address or as
+`owner/name#41`, and, with one repository, as "pull request 41" or "PR 41", but not as `#41`,
+which may be an option or an issue. A spoken number gives no such row where the question says it is
+of another repository: it also stands in that one's address or as its `owner/name#41`, or that
+`owner/name` comes just before "PR 41", or just after it with "of", "in", "on", "from" or "at".
 
 Under the section, in small text, are the lines on stalled tasks, the Host, failed and
 unpublished Works, Schedules that report a problem and limit resets that expire.
