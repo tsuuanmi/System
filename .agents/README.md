@@ -44,20 +44,11 @@ has it; a Worker is offered no skill of a plugin.
 
 ## Where `test` and `verify` come from
 
-`skills/test/SKILL.md`, `skills/test/standard.md` and `skills/verify/SKILL.md` are the
-files of the `craft` plugin, version 0.1.0, from `github.com/tsuuanmi/craft` at
-revision `dc257bc60e65957dd6aa5bc31db3f61258e8bf90` (`skills/test/SKILL.md`,
-`skills/test/standard.md`, `skills/verify/SKILL.md`). That repository has no license
-file and has the same author as this one. The text is the plugin's, so that a later
-revision can be compared with it. Deleted here: the paragraph of `test` for a
-repository without a profile, with its offer of `/craft:setup`, and the section
-"Scientific and numeric code" of `standard.md`. Changed here: in `test`, "Read
-`.agents/project.md` when the repository has one:" is "Read `.agents/project.md`:";
-the `description` of `test` also names the occasions of
-[`lean.md`](skills/test/lean.md), and one paragraph of `skills/test/SKILL.md` points
-to that file, which is this repository's own; step 1 of its "Baseline" says that a Worker
-stays in the worktree it was given; and in `verify`, the row "Tests pass" says which tests a
-Worker runs and which the Host.
+`skills/test/SKILL.md`, `skills/test/standard.md` and `skills/verify/SKILL.md` began as the
+files of the same names in the `craft` plugin, version 0.1.0, from `github.com/tsuuanmi/craft` at
+revision `dc257bc60e65957dd6aa5bc31db3f61258e8bf90`, and have been rewritten here since. That
+repository has no license file and has the same author as this one.
+[`lean.md`](skills/test/lean.md) is this repository's own.
 
 ## Which skill when
 

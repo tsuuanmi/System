@@ -22,7 +22,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. The dashboard checks a Task with it and `src/workflows.ts`, exported as `@system/work/task` and `@system/work/workflows`. |
 | `src/workflows.ts`, `workflows/` | The reader of the [Workflows](#workflows), and the Workflows distributed with the Host, one YAML file each. |
 | `src/publish.ts` | The git host through `gh`: open pull requests and the states of given ones, for [`status`](../api/README.md#the-status) too, draft publishing, the one comment on the reviews and repairs of a pull request and that of a research round, and the body made from Task and evidence. |
-| `src/report.ts`, `src/pull-requests.ts` | `ctx.work.report`: the statistics of a period, a pure function of the Works and the states of their pull requests, which the second file reads from the git host. [How to read it](../../docs/operations/work-and-clients.md#read-the-report). |
+| `src/report.ts`, `src/pull-requests.ts` | `ctx.work.report`: the statistics of a period, a pure function of the Works and the states of their pull requests, which the second file reads from the git host. `groupFailures`, which groups failures by reason, is shared with `status` of the Host through `@system/work/report`. [How to read it](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/readings.ts` | The [quota readings](#quota-readings) the Host keeps, and `weeksOf`: the `weeks` of the report, a pure function of them. |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
 | `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
@@ -603,7 +603,8 @@ again on the same candidate; the ended Attempt has no Verdict.
 The bound is one reopening per step, read from its recorded Attempts. A second
 `lost` or `cancelled` Attempt of that step fails the Work with the ended Attempt's
 reason (no Verdict for a Check). Other failures still end the Work, but for an [`unavailable`](#routing) Worker and the
-time limit below. A stored terminal event stays terminal.
+time limit below. A stored terminal event stays terminal: where its reason is that of a first such Attempt, the step reads as
+failed, not as open.
 
 #### An Attempt that reached the time limit
 
@@ -666,7 +667,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 9
+version: 10
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -682,6 +683,7 @@ steps:
     instructions: |
       Before you change anything, read the skills of the repository whose description fits your Task ...
       Write the test first: a change of behaviour starts with a test you have seen fail ...
+      In the `evidence` of each criterion, name the test that holds it and say why that test was red ...
   - id: check
     kind: check
 ```

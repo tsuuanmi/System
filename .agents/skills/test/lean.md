@@ -1,20 +1,14 @@
 # Lean
 
-Read this before adding or changing a test, and before calling a change done. It decides
-which tests a change needs, which existing test to extend instead of adding one, and what to
-delete: tests that repeat another, and files and logic nothing uses.
-
-A test earns its place by being the one test that goes **red** for some way the
-behaviour can break. A file, an export or a branch earns its place by having a
-caller. The rest is **surplus**, and surplus is deleted in the same change.
-
-How a test is written and seen red is [the skill itself](SKILL.md). This file decides which
-tests exist, and [`verify`](../verify/SKILL.md) decides what a claim of done needs.
+How a test is written and seen red, and when it earns its place, is
+[the skill itself](SKILL.md). This file is the method that decides which tests exist and
+what is **surplus**: a file, an export or a branch earns its place by having a caller.
+What a claim of done needs is in [`verify`](../verify/SKILL.md).
 
 ## 1. List the behaviours
 
-Write one line for each thing the change makes observable at a package's seam:
-a function's result, a row's service, an exit status, a stored record. Use the
+Take the list of the skill's step 2. Each line is one thing the change makes observable at a
+package's seam: a function's result, a row's service, an exit status, a stored record. Use the
 [glossary](../../../GLOSSARY.md)'s words. A private helper gets no line: the seam
 covers it.
 
@@ -33,9 +27,8 @@ Done when each line maps to exactly one test.
 
 ## 3. Right, then enough
 
-- **Right:** the test went red for the reason you predicted before the code
-  existed. For code that came first, break the behaviour (a mutation) and see
-  the test go red.
+- **Right:** seen red as the skill says. For code that came first, break the
+  behaviour (a mutation) and see the test go red.
 - **Enough:** break each behaviour on the list once. A mutation no test catches
   is a missing assertion: add it to that behaviour's test.
 - **Then stop.** Two tests that go red for the same mutations are one test: keep
