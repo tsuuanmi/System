@@ -10,7 +10,7 @@ import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { checkCeilings, clip, finalResult, FINAL_RESULT_SCHEMA, gitMounts, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
+import { checkCeilings, clip, finalResult, finalResultSchema, gitMounts, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -409,7 +409,8 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   const model = (request.tier ? account.models[request.tier] : account.models.standard) ?? undefined
   const schemaFile = join(dir, 'result-schema.json')
   const resultFile = join(dir, 'result.json')
-  writeFileSync(schemaFile, request.produces === 'text' ? TEXT_FINAL_RESULT_SCHEMA : FINAL_RESULT_SCHEMA, { mode: 0o600 })
+  // That the service behind this CLI takes `minItems` and `maxItems` is not known, and a keyword it refuses fails the turn.
+  writeFileSync(schemaFile, finalResultSchema(request, { counts: false }), { mode: 0o600 })
   // The profile hides `/tmp`, so commands get a temporary directory of the Attempt, which `:workspace` lets them write.
   const temporary: Record<string, string> = {}
   if (config.sandbox && (config.allowLocalSockets || seatbelt(config, deps))) mkdirSync((temporary.TMPDIR = join(dir, 'tmp')), { mode: 0o700 })

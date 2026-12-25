@@ -41,7 +41,7 @@ after(async () => {
 const check = (run: string, timeoutSeconds = 60): Check => ({ name: 'unit', run, timeoutSeconds })
 /** A runner with the sandbox on: what these tests are about. It is off unless the row says otherwise. */
 const runner = (config: ChecksConfig = {}, deps: Record<string, number | NodeJS.Platform> = {}) => checkRunner({ sandbox: true, ...config }, { subprocess: tree.subprocess, ...deps })
-const request = (subject: CheckRequest['subject'], c: Check, signal = new AbortController().signal, attempt = 'a-1'): CheckRequest => ({ work: 'w-1', attempt, subject, check: c, signal })
+const request = (subject: CheckRequest['subject'], c: Check, signal = new AbortController().signal, attempt = `a-${RUN}`): CheckRequest => ({ work: 'w-1', attempt, subject, check: c, signal })
 const scratches = () => readdirSync(tmp).filter((name) => name.startsWith('system-check-'))
 const worktrees = async (repository: string) => (await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').filter((l) => l.startsWith('worktree '))
 
@@ -79,8 +79,12 @@ function secretDir(t: TestContext): string {
   return dir
 }
 
-/** A sleep no other process has: its length carries a number of this run. A process ID would repeat in another namespace. macOS's sleep takes at most 2147483647 s. */
+/**
+ * A number of this run alone, for the ID of its Attempts too: the end of an Attempt ends every process of the user that carries
+ * its ID, also in another run of these tests on the machine. A process ID would repeat in another namespace.
+ */
 const RUN = randomInt(1e7, 1e8)
+/** A sleep no other process has: its length carries the number of this run. macOS's sleep takes at most 2147483647 s. */
 const nap = (seconds: number) => `sleep ${seconds}${RUN}`
 const spawnPgrep = (pattern: string): string => {
   try {
@@ -1171,6 +1175,7 @@ test('the block of the setup guide runs a red Check on the base commit, not on a
 
   assert.equal(red.status, 7, red.stderr)
   assert.match(red.stderr, /^broken$/m)
+  assert.match(red.stderr, /^\?\? left-behind$/m, 'what the Check leaves in the checkout is listed')
   assert.equal(red.stdout, 'secret=unset ci=1 name=unit tests file=skip-lfs=1\nuntracked=absent\nextra=absent\nextra=unseen\ntool=absent\nkept $CALLER_SECRET\nit\'s "unset"\n')
   assert.deepEqual(state(), before)
 

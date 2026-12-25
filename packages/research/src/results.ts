@@ -206,8 +206,8 @@ function sectionOf(lines: string[]): string[] | undefined {
 
 /**
  * The findings of their section: each item of a list and each paragraph. Below a heading of its own the text before a
- * list is one, with the heading. A heading with nothing below it is one too; over a list or a deeper heading it is one
- * only when it is numbered, and over only what the Host left out it is none.
+ * list is one, with the heading. A heading with nothing below it but quotations and `Source:` lines is one too; over a
+ * list or a deeper heading it is one only when it is numbered, and over only what the Host left out it is none.
  */
 function findingsOf(lines: string[]): string[] {
   const parts: string[][] = [[]]
@@ -220,7 +220,7 @@ function findingsOf(lines: string[]): string[] {
     const own = (title === undefined ? part : part.slice(1)).filter((line) => !LEFT_OUT.test(line))
     const [before, ...items] = joined(own).split(ITEMS)
     if (title === undefined) return [...before!.split(/\n\n/), ...items]
-    const alone = part.slice(1).every((line) => !line.trim()) && level(parts[i + 1]?.[0] ?? '') <= level(title)
+    const alone = prose(part.slice(1)).every((line) => !line.trim()) && level(parts[i + 1]?.[0] ?? '') <= level(title)
     const numbered = NUMBERED.test(title) && (items.length > 0 || !part.some((line) => LEFT_OUT.test(line)))
     return before!.trim() || alone || numbered ? [`${title.replace(/^#+/, '')}\n${before}`, ...items] : items
   }).map((finding) => withoutMarks(finding).replace(/\s+/g, ' ').trim()).filter(Boolean)
@@ -341,7 +341,7 @@ const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 
 /** Whether the Workflow asks for an outcome and a count of points, in place of the label that says whether evidence was found. */
 const isCounted = (work: Work) => isResearch(work) && work.view.workflow.version >= 11
 /** Which reader takes a result. Raise a number when that form is read differently, so that what is kept of it is read again. */
-const readerOf = (work: Work) => (isCounted(work) ? 4 : 3)
+const readerOf = (work: Work) => (isCounted(work) ? 5 : 4)
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 

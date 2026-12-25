@@ -117,7 +117,8 @@ The Task Artifact is canonical JSON of the object, read through `artifact.read` 
 JSON text. Changing key order changes neither the request nor its default key.
 The Worker sees plain field headings in declaration order; omitted fields have no
 heading and criteria are listed as `id: requirement`. `WorkerRequest` also carries the
-object itself as `task`, for a Worker that is a program.
+object itself as `task`, for a Worker that is a program, and for a change step the IDs of
+the criteria as `criteria`, for the [schema of the final result](../runtime/README.md).
 
 A change Attempt keeps the Worker's `report`: `status`, `reason` and `criteria`,
 each with `id`, `status` (`met`, `unmet`, `blocked`) and nonempty `evidence`.

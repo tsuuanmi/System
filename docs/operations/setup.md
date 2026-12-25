@@ -18,7 +18,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 
 | Need | Version | Note |
 | --- | --- | --- |
-| Linux | | The only platform exercised so far. |
+| Linux | | The supported platform. [What has run on a Mac](add-a-machine.md#what-has-been-tried). |
 | Node.js | 24.22.3 or a later 24 release | The floor DSH declares. `.nvmrc` names the line. |
 | Corepack | the one shipped with Node | Provides the pnpm version named in `package.json`. |
 | bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Every Attempt and Check runs in a [process namespace](../../packages/runtime/README.md#the-process-namespace) it makes, so a Host does not start without it; the sandbox uses it too. `bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0. |
@@ -36,7 +36,7 @@ Run from the repository root.
 ```sh
 nvm install && nvm use            # or select Node 24 your own way
 corepack enable                   # puts the pinned pnpm on PATH
-pnpm install --frozen-lockfile    # about 70 packages; no dependency install script runs
+pnpm install --frozen-lockfile    # no dependency install script runs
 pnpm check                        # the Check: documentation check, typecheck, then every test
 pnpm host check                   # boot the Host's Profile and print its readiness
 ```
@@ -64,10 +64,22 @@ with one entry for each row the
 
 ## Run a Work
 
-1. **Approve a workspace.** Follow [Add a Project](#add-a-project) for the
-   workspace row and its fields. For this first Host from a checkout, write the
-   settings before serving; the trial, restart and proof below are for adding a
-   Project to a Host that already carries Works.
+1. **Approve a workspace.** Create `~/.system/cordis.patch.yml`. The whole file for one workspace is:
+
+   ```yaml
+   - id: work
+     config:
+       workspaces:
+         - path: /home/me/workspaces/System
+           pullRequest: { remote: origin, base: dev }
+           check:
+             name: check
+             run: corepack pnpm install --frozen-lockfile && node --run check
+             timeoutSeconds: 600
+   ```
+
+   [Add a Project](#add-a-project) says what you approve and what each field means.
+   Try the file with `pnpm host check`, then run the Check once by hand (step 5 there).
 
 2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. One Host
    runs per home; a second one exits 3. For a Host that outlives the shell, see
@@ -87,8 +99,7 @@ with one entry for each row the
    ```
 
    `title`, `goal` and `acceptance` are required by development; `context` and
-   `constraints` are optional. Admission refuses all wrong fields at once, naming
-   paths and declared fields. Every object parameter reads a YAML map from its
+   `constraints` are optional. Every object parameter reads a YAML map from its
    file, or from standard input with `-`. MCP takes the same object directly.
 
    ```sh
@@ -97,16 +108,15 @@ with one entry for each row the
    claude mcp add system -- node /home/me/workspaces/System/packages/mcp/bin/mcp.ts
    ```
 
-   A change Worker reports each acceptance criterion as `met`, `unmet` or
-   `blocked`, with nonempty evidence. `work show` includes that report with the
-   Attempt, including blocked ones. Missing, unknown or repeated IDs or empty
-   evidence fail the Attempt; any criterion not met blocks the step before a
-   candidate or Check. The Host matches IDs and presence, not evidence truth.
-   `artifact read` returns the Task's canonical JSON text.
+   A change Worker [reports each acceptance criterion](../../packages/work/README.md#the-task-and-criterion-report)
+   as `met`, `unmet` or `blocked`, with evidence, and `work show` includes the report.
+   Any criterion not met blocks the step before a candidate or Check.
 
    Both routes offer the same operations and neither asks for a confirmation.
    Submit once and keep the Work ID; `work show` reopens the Work from any
-   session. A Work that passes its Check leaves its [recorded branch](../../packages/work/README.md#branch-names)
+   session. The same request on the same commit returns the same Work, a failed one
+   too: to repeat it after repairing the cause, give a new `--key`. A Work that
+   passes its Check leaves its [recorded branch](../../packages/work/README.md#branch-names)
    in the repository at the candidate: the Task's `branch` with its Work suffix,
    or `system/<work id>` without that field. With a destination the Host then pushes it and
    opens a draft pull request. `work show` reports publishing attempts and live
@@ -130,17 +140,15 @@ to that home before starting.
    keep secrets out of both.
 
    With the sandbox on, a Claude Code Worker's commands reach only the hosts of
-   `allowedDomains`, and a Codex Worker's none
-   ([the sandbox](#turn-the-sandbox-on-or-off)). For a repository of another
+   `allowedDomains`, and a Codex Worker's none. For a repository of another
    language, fill its package store or cache under `commandHome` before the first
    Task, or, for Claude Code, have the operator add its registry to
    `allowedDomains`.
 
 2. **The row.** Edit `cordis.patch.yml` in the Host home. Add the workspace to the
-   existing `workspaces` list under the `work` row's `config`; keep every approved
-   workspace and the other settings there. A patch's `config` replaces the whole
-   row config, rather than merging it. For example, the whole `work` entry with
-   an existing workspace and the new `Website` workspace is:
+   existing `workspaces` list under the `work` row's `config`, and keep all else
+   there: a patch's `config` replaces the whole row config. With an existing
+   workspace and the new `Website`, the whole `work` entry is:
 
    ```yaml
    - id: work
@@ -161,47 +169,41 @@ to that home before starting.
              timeoutSeconds: 600
    ```
 
-   The first workspace of a new Host uses the same entry with one workspace.
-
    | Field | Required | Meaning |
    | --- | --- | --- |
    | `path` | Yes | Absolute path to the repository the operator approves. |
    | `name` | No | Project name; defaults to the last segment of `path`. Use letters, digits, `.`, `_` and `-`, without a leading dot. Names must be unique on the Host; duplicate names refuse boot. It also names the Project's directory under `projects/` in the Host home. |
-   | `pullRequest` | No | Explicit destination for draft pull requests. Without it, a passed Work keeps a local branch and reports why no pull request was opened. |
+   | `pullRequest` | No | Explicit destination for draft pull requests. Without it, a passed Work keeps a local branch, and `review` and `repairs` are refused: read the branch's difference and merge it yourself, or give the branch as `ref` to the next Task ([Prove the result](work-and-clients.md#prove-the-result)). |
    | `pullRequest.remote` | Yes, with `pullRequest` | Named git remote with a GitHub URL. Nothing is inferred. |
    | `pullRequest.base` | Yes, with `pullRequest` | Destination branch for the pull request. Nothing is inferred. |
    | `check` | Yes | The repository's one Check. |
    | `check.name` | Yes | Nonempty name recorded with the Check Verdict. |
-   | `check.run` | Yes | Nonempty shell command run on the exact candidate. Choose the repository's own Check; the example is System's. |
-   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out, at most 2147463 (some 24 days); default 600. The `work` row refuses a longer one and names the field. |
+   | `check.run` | Yes | Nonempty shell command run on the exact candidate, chosen as below. |
+   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out, at most 2147463 (some 24 days); default 600. |
+
+   For `check.run`, take the repository's own Check; the example is System's. With no
+   tests, take the smallest command that fails when the project is broken: a syntax
+   check, a build, one run of the program. One that always passes, such as `true`,
+   proves nothing. A Check gets a fresh checkout, without an ignored folder such as
+   `.venv`, so the command builds it:
+   `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python -m pytest`.
+   For an analysis: [Run an analysis again as a Check](check-an-analysis.md).
 
    Publishing needs the Host's environment to let `git` fetch and push branches,
    and a signed-in `gh` on its `PATH` to list, view and create draft pull requests
-   and post comments in the destination repository. The Host passes the repository
-   explicitly to `gh`. Missing or signed-out `gh` fails publishing, without
-   preventing startup. The [`work` package](../../packages/work/README.md#config)
+   and post comments in the destination repository. Missing or signed-out `gh` fails
+   publishing, not startup. The [`work` package](../../packages/work/README.md#config)
    owns the schema.
 
-The `work` row, which holds the workspaces, needs the trial and restart below. So
-does every edit that [does not apply live](../../packages/host/README.md#edits-while-the-host-serves).
-The config of the `schedule` row and of the Worker rows (`claude-code`, `codex` and
-the website rows, with their Accounts) applies within a few seconds and interrupts
-no running Work.
-`system host status` names the rows that wait for a restart in
-`settings.pendingRestart`; after a restart that list is empty. Invalid YAML changes
-nothing, a refused row goes on as it was, and `settings.reason` says why until the
-file is fixed; for invalid YAML it gives the kind, line and column of the error.
-See [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator)
-and [Add an Account](#add-an-account).
+   The `work` row needs the trial and restart below, as does
+   every edit that [does not apply live](../../packages/host/README.md#edits-while-the-host-serves);
+   `system host status` names the rows that wait in `settings.pendingRestart`, and
+   `settings.reason` says why it refused an edit of a row that applies live.
 
 3. **Try the settings before the restart.** Run the installed release's launcher
-   directly: the installed `system` launcher fixes its Host home, so overriding
-   its environment is not a boot trial. These commands copy only the edited
-   settings into a private temporary home; the
-   [update's boot trial](../../packages/host/README.md#the-install) also copies
-   credentials. This trial needs no credentials, because a row is read without
-   asking a Worker anything. The commands neither open the real store nor start
-   a serving Host:
+   directly: the installed `system` launcher fixes its Host home. These commands
+   copy only the edited settings into a private temporary home, need no
+   credentials, and neither open the real store nor start a serving Host:
 
    ```sh
    project_host=${SYSTEM_HOME:-"$HOME/.system"}
@@ -213,10 +215,9 @@ and [Add an Account](#add-an-account).
 
    Success is exit 0 and JSON with `"ready": true`. A refused workspace row gives
    exit 1, `"ready": false`, and `"state": "not mounted"` for `work` and rows
-   depending on it; stderr identifies the invalid setting. An unreadable or
-   malformed patch can stop boot before any readiness JSON is printed. Fix the
-   settings and repeat the trial until it succeeds.
-   After either result, remove the trial home:
+   depending on it; stderr identifies the invalid setting. A malformed patch can
+   stop boot before any JSON is printed. Fix the settings and repeat the trial
+   until it succeeds. After either result, remove the trial home:
 
    ```sh
    rm -rf "$project_trial"
@@ -284,6 +285,7 @@ and [Add an Account](#add-an-account).
      wait "$group" || status=$?
      kill -s KILL -- "-$group" 2>/dev/null
      group=
+     git -C "$scratch/work" status --porcelain >&2
      case $status in
        0) echo "the Check passed" >&2 ;;
        124|137) echo "the Check was ended with status $status: the limit of $limit s, or a kill from outside" >&2 ;;
@@ -313,9 +315,11 @@ and [Add an Account](#add-an-account).
    )
    ```
 
-   It ends with the Check's status, or 1 when only the destination is wrong. It
-   runs the repository's code with your access: use it only on a repository you
-   would [approve](#add-a-project). The `env` of the `checks` row reaches the
+   Lines such as `?? __pycache__/` before the result name what the Check left behind. A
+   Worker who runs the same tests can leave these files in its change: ignore them in
+   the repository before the first Task. The block ends with the Check's status, or 1
+   when only the destination is wrong. It runs the repository's code with your access:
+   use it only on a repository you would [approve](#add-a-project). The `env` of the `checks` row reaches the
    Check of **every** repository, so put no secret there that one of them should
    not see. **This is not the Host's Check:**
 
@@ -339,34 +343,22 @@ and [Add an Account](#add-an-account).
      system work submit --workflow brainstorm --project Website --task -
    ```
 
-   `refused: the Project Nowhere is not a workspace of this Host` means the
-   supplied Project name is not an approved workspace name on this Host.
-   `refused: no Worker with brainstorm.idea is ready on this Host` means the
-   Project name is known, but no Worker is ready to take the brainstorm idea
-   step; check the Accounts' capabilities and readiness.
+   `refused: no Worker with brainstorm.idea is ready on this Host` means that the
+   Project is known: check the Accounts' capabilities and readiness.
 
-   Keep the returned Work ID. Reopen it with the command below, replacing the
-   example ID with that ID:
-
-   ```sh
-   system work show --work <work id>
-   ```
-
-   `project` must match the row's name. `memory` names the pinned Memory Artifact
-   when the file is nonempty. Read the Work's status, reason, step Attempts and
+   Reopen the Work with `system work show --work <work id>`. `memory` names the
+   pinned Memory Artifact when the file is nonempty. Read the Work's status, reason, step Attempts and
    `result` Artifact as in [Ask for a brainstorm](#ask-for-a-brainstorm); the
    [Memory section](#give-a-project-its-memory) explains how to read what each
-   Worker received. Admission with the expected `project` proves the name is
-   known; a succeeded result also proves the Workers answered. This text Work
-   does not exercise the repository Check or publishing. To prove those, carry a
-   small [development Work](#run-a-work) on the approved workspace and read its
-   Check Verdict and publication in `work show`.
+   Worker received. This text Work does not exercise the repository Check or
+   publishing: to prove those, carry a small [development Work](#run-a-work) and
+   read its Check Verdict and publication in `work show`. A question about the
+   repository (`investigate`) needs an Account with `investigate.report`
+   ([how to ask](work-and-clients.md#ask-for-research)).
 
 8. **Two Projects on one Host.** They share the Host's Slots, the limit of Checks
    at once (`checks` on the `work` row, and the places on
-   [other machines](../../packages/verification/README.md#checks-on-other-machines)), and Accounts. These are Host-wide pools,
-   not allocations per Project. Each Project has its own workspace, Check,
-   Memory and optional pull request destination.
+   [other machines](../../packages/verification/README.md#checks-on-other-machines)), and Accounts.
 
 9. **Questions on a schedule.** Continue with
    [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
@@ -655,7 +647,7 @@ uses your own `~/.codex`.
 
 3. **Look**, as above. `worker list` shows a Codex
    Worker's reading, a `five_hour` and a `seven_day` window with the share used
-   and when it resets, and a step goes to the Account that runs the fewest Attempts, then to one whose week resets within 48 hours, then to the one with the most headroom
+   and when it resets, and a step other than a repair goes to the Account that runs the fewest Attempts, then to one whose week resets within 48 hours, then to the one with the most headroom
    ([routing](../../packages/work/README.md#routing)).
    A signed-out Account shows `signed-out` instead.
 
@@ -697,7 +689,7 @@ one ([the row](../../packages/website/README.md#muse)).
    choose, such as `MUSE_WEBSITE_COOKIES_1`.
 
 3. **List the Account** in `cordis.patch.yml`. Name the command by its full path:
-   a Host started by systemd does not have `~/.local/bin` on its `PATH`.
+   a Host started by systemd may not have `~/.local/bin` on its `PATH`.
 
    ```yaml
    - id: muse-website
@@ -718,19 +710,9 @@ with no connected apps.
 ### Renew a login
 
 Store the new token or cookie under the same credential name, or sign in again into
-the same directory. An Account that carries no mark uses it from its next Attempt.
-One marked `signed-out` takes steps again at the next step routed, without an edit and
-without a restart; only the mark of Claude Code on your own login stays until its rest ends or the Host restarts. Any other mark stays for as long as the
-[host README](../../packages/host/README.md#edits-while-the-host-serves) says. Meanwhile a step goes to another capable Account or
-waits while one is busy or
-[back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back); with none left the step fails, and a failed step ends its
-Work unless a pool can go on without it.
-
-To clear such a mark sooner, remove the Account from its row in `cordis.patch.yml` and
-add it back, as two edits: save the removal, see that `system worker list` no
-longer names the Account, then save it again. Editing another Account keeps the
-mark. While the `claude-code` row lists no Account, its steps can go to your own
-login.
+the same directory: an Account without a mark, or marked `signed-out`, uses it from the next step
+routed to it. The exception for Claude Code on your own login, how long another mark stays and how to
+clear it sooner are in the [host README](../../packages/host/README.md#edits-while-the-host-serves).
 
 ### Send a login to the Host's machine
 
@@ -758,10 +740,8 @@ typed on a command line or pasted into a chat.
    | ChatGPT | `grep -c cf_clearance` |
    | Claude Code, DeepSeek, Kimi | `wc -c <`, which counts the length: a bare token has no name |
 
-   On 2026-12-23 four Muse logins and one Gemini login were sent from a Mac with the
-   second line; the first line, and the counts for other kinds, were not run. On
-   Linux, `wl-paste` or `xclip -selection clipboard -o` stands for `pbpaste` (not
-   tried).
+   On Linux, `wl-paste` or `xclip -selection clipboard -o` stands for `pbpaste`. Not tried: that, the
+   first line, and the counts for ChatGPT, Claude Code, DeepSeek and Kimi.
 
 2. **Store it.** On the Host's machine, with the file and the credential name. It
    takes off a leading `Cookie:` and the line ends, changes that one entry, keeps
@@ -851,7 +831,8 @@ recommends one course.
 
    The two idea steps go to Accounts of different providers (the part of a `ref` before
    the slash) when two providers offer `brainstorm.idea`. To put both on one provider,
-   give `brainstorm.idea` to that provider's Accounts only.
+   give `brainstorm.idea` to that provider's Accounts only
+   ([routing](../../packages/work/README.md#routing)).
 
 2. **Submit**, with no repository. Write `brainstorm.yml`:
 
@@ -880,12 +861,7 @@ recommends one course.
    pnpm --silent system artifact read --artifact <result>
    ```
 
-| Topic | Behaviour |
-| --- | --- |
-| Where a step runs | In an empty directory of its own, removed afterwards. Nothing a Worker writes there is kept: its text comes back in its final result. |
-| Who writes which step | Each step goes to the Worker whose Account runs the fewest Attempts, then by [routing](../../packages/work/README.md#routing)'s order (a week about to reset, then the most headroom), among those that offer its capability. When two providers offer `brainstorm.idea`, the two proposals come from different providers (the part of an Account `ref` before the slash). To put both on one provider, give `brainstorm.idea` to the Account rows of that provider only. |
-| A step that fails | A missing, blank or over-256-KiB text fails the step and the Work. An Account out of quota hands the step to another. |
-| What such a Work lacks | A base, a candidate, a Check Verdict and a branch: its `integration` is `none`, and its `acceptance` stays `unverified`. |
+A missing, blank or over-256-KiB text fails the step and the Work.
 
 The [`work`](../../packages/work/README.md#workflows) package owns the Workflow,
 and [`runtime`](../../packages/runtime/README.md#the-attempt) what an Attempt of a
@@ -894,39 +870,17 @@ text step is.
 ## Let an Account explain an engineering result
 
 The program steps of the `engineering` Workflow need no setting. Its `report` step goes only to an Account that offers
-`engineering.report`, and until one does the Host refuses the Workflow. Add the capability in `cordis.patch.yml` to a
-Claude Code or Codex Account, whose Worker reads a checkout:
-
-```yaml
-- id: claude-code
-  config:
-    accounts:
-      - ref: claude-code/2
-        tokenRef: CLAUDE_CODE_OAUTH_TOKEN_2
-        capabilities: [develop.implement, engineering.report]
-```
-
-The edit applies without a restart; `worker list` shows the capability. Then [submit a Work](work-and-clients.md#judge-a-running-system).
+`engineering.report`, and until one does the Host refuses the Workflow. [Add the capability](#ask-for-a-brainstorm), as in
+step 1 there, to a Claude Code or Codex Account, whose Worker reads a checkout. Then
+[submit a Work](work-and-clients.md#judge-a-running-system).
 
 ## Let an Account sort research results
 
 The `sort` Workflow merges research results given in its Task into findings and says which are new. Its step reads no
 repository, so any Account whose Worker writes a text can take it, and no Account offers `findings.sort` by default:
 until one does the Host refuses the Workflow. The input is text from outside, so give it to website Accounts and not to a
-coding agent. Add it in `cordis.patch.yml`, keeping what an Account already offers, here a Muse
-Account, which must be one [with no connected apps](#a-muse-account):
-
-```yaml
-- id: muse-website
-  config:
-    accounts:
-      - ref: muse-website/1
-        cookiesRef: MUSE_WEBSITE_COOKIES_1
-        command: /home/<you>/.local/bin/muse-cli
-        capabilities: [brainstorm.idea, findings.sort]
-```
-
-The edit applies without a restart; `worker list` shows the capability. A `sort` Task given to a website Account goes to
+coding agent. [Add the capability](#ask-for-a-brainstorm), as in step 1 there, beside what the Account already offers; a
+Muse Account must be one [with no connected apps](#a-muse-account). A `sort` Task given to a website Account goes to
 that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 
 ## Carry findings through as runs
@@ -936,7 +890,8 @@ change, review and repairs, up to a draft pull request that waits for you
 ([what a run does and what stops it](../../packages/evolution/README.md)). It is off until
 you turn it on:
 
-1. **The Project** needs a `pullRequest` destination, and the Host Accounts that offer
+1. **The Project** is System: [the grant](../decisions/ADR-0003-host-and-caller.md#the-findings-loop)
+   covers no other. It needs a `pullRequest` destination, and the Host Accounts that offer
    `investigate.report`, `develop.implement` with a model for the tier `frontier`, and
    `review.finding`. A `go` on a finding with `proposedBy` must come from another provider
    than the one that proposed it, so that needs an Account of one.
@@ -994,35 +949,14 @@ the script says that `--to` is ignored and names `system update --to`.
 | Topic | Behaviour |
 | --- | --- |
 | Which machines | Linux on x86_64 or aarch64 (macOS is not supported yet), with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. |
-| Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used. A complete install (`current` and `bin/system`) runs on the Node its launcher names, and none is downloaded. |
-| sudo | Only to install a missing git or bubblewrap, where Ubuntu's AppArmor restricts user namespaces to allow them to `/usr/bin/bwrap` alone, and, where `loginctl` refuses it, to enable linger. With `apt-get`, it reads the package lists first. Before the AppArmor commands it says that with that profile any program of the machine can make user namespaces through `/usr/bin/bwrap`, which the restriction otherwise prevents; when the first `bwrap` on `PATH` is another one, it says so and stops without asking. When bubblewrap still fails after those commands ran, it says that `/etc/apparmor.d/system-bwrap` was written and how to remove it: unload it with `sudo apparmor_parser -R`, then delete the file. It prints the commands and runs them after your `y`; without a terminal it prints them and stops, except for linger: there, and on any other answer, the install goes on. |
-| Linger | Without it, systemd stops the Host when you log out. When `loginctl` grants it, the script says so in one line. While it is off, the script says so with `sudo loginctl enable-linger <user>` before the list of what is left; a run that finds the unit file there does not ask. |
-| What it does not do | It signs in no Account and restores no store. It refuses a home that holds a `state.sqlite` and no install. |
-| Running it again | It never updates or moves an install, replaces a unit file or restarts a serving Host; [update](#update-and-go-back) does the first. A run cut short before it wrote the unit file is finished by the next, except in the cases below. |
-| A unit `system-host` is there | The unit file, or one that systemd knows from another directory. If its text does not name `current/` in this Host home, the script says whose Host it runs, changes nothing and exits 1. Otherwise it writes, enables, starts and reloads nothing: when the Host does not answer and the unit is active, it waits, one minute at most; when the unit is not active, it prints `systemctl --user enable --now system-host` and exits 1. So a run cut after the unit file and before the unit was enabled is not finished: the next one names that command. Do not run it when the Host was moved to another machine: two Hosts would run on copies of one store. |
-| A Host has served, and no unit | With `current` and `state.sqlite` in the home, a unit that is gone was removed, perhaps because the Host was moved. The script changes nothing, prints the commands that write and start the unit and the same warning, and exits 1. |
-| `current` without `bin/system` | Without a `state.sqlite`, it runs `host update --to` the commit `current` names, which writes the launcher, and goes on. With one, it prints that command, to paste into a shell, and exits 1. That update needs git 2.31 or later: with an older one the script says so and exits 1, before it runs the update or prints its command. |
-| A clone cut short | With neither `current` nor `state.sqlite`, a `source/` in which `origin/main` names no commit is renamed to `source.set-aside-<UTC time>` beside it (with a number after it when that name is taken), and the script says so and clones again. Nothing in it is deleted. |
-| `~/.local/bin/system` is something else | It is left as it is, and the script names the command to use. |
+| Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used. |
+| sudo | Only to install a missing git or bubblewrap, to [allow bubblewrap its namespaces](#allow-bubblewrap-its-namespaces-on-ubuntu-2404), and to enable linger where `loginctl` refuses it. It prints the commands and runs them after your `y`. On any other answer, and without a terminal, it stops, except for linger, without which it goes on. |
+| Linger | Without it, systemd stops the Host when you log out. While it is off, the script says so with the command that enables it. |
+| Running it again | It never updates or moves an install, replaces a unit file or restarts a serving Host; [update](#update-and-go-back) does the first. A run cut short is finished by the next, or the script says what it found and exits 1. Before you start a stopped Host with a command it prints, be sure that the Host was not moved to another machine: two Hosts would run on copies of one store. |
 
-How far it has been run: its tests use stand-ins for systemd, sudo, curl and
-bubblewrap, and answer its sudo question on a pseudo-terminal. Runs were made
-over SSH on a clean x86_64 virtual machine with a minimal Ubuntu 24.04 cloud
-image, as an ordinary user with sudo. In one, the package install, the AppArmor
-profile for `/usr/bin/bwrap` with the restriction left on, the Node download and
-its checksum, the release, the unit, a second run that changed nothing and a
-reboot worked. `loginctl` refused linger with "Access denied", and the Host
-stopped at logout; after `sudo loginctl enable-linger` and a reboot, the unit
-started before any login. The Host took about 40 seconds from the start of its
-unit until it answered. The script at commit `c6e2659` was run there with the
-linger question answered `y`, followed by a logout after which the Host went on,
-a second run and a run on a stopped Host. Commit `cd04e75` was also run there:
-an install, a logout, a second run that recognised its own unit, a stopped Host
-and a removed unit. The wait for an active unit has not been run there, nor has
-what the script does with another Host's unit, a missing launcher, an old git, a
-`source/` with no `origin/main`, `--to` on an install, another `bwrap` or a
-bubblewrap that still fails with the AppArmor profile. aarch64, other
-distributions and a run with real Accounts have not been tried.
+It ran on a clean x86_64 virtual machine with Ubuntu 24.04, a reboot included, after which, with linger
+on, the unit started before any login. Not tried: aarch64, other distributions, real Accounts, and most of
+what the script does when it finds something unexpected (its tests use stand-ins).
 
 ## Install the Host
 
@@ -1076,7 +1010,7 @@ What to know about the unit:
 | Topic | Behaviour |
 | --- | --- |
 | Which code runs | The release `current` names when the unit starts. `system unit` and `host unit` boot nothing and write only to stdout. |
-| A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on a scratch home, not for the Host that carries Works. |
+| A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on [a scratch home](recovery-and-releases.md#rehearse-a-release-on-a-machine), not for the Host that carries Works. |
 | Moving or changing | Write the unit again after changing Node or `PATH`, then run `daemon-reload` and restart. |
 | Stop | A stop or restart sends SIGTERM to the Host alone (`KillMode=mixed`), which cancels its Attempts, keeps their changes and records them. systemd kills what is left of the service when the Host has ended or after 30 s. |
 | A unit without `KillMode=mixed` | No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the line only when it is written again. After `system update`, in a shell as in step 3 and with no Work running: `system unit > ~/.config/systemd/user/system-host.service`, `chmod go-w ~/.config/systemd/user ~/.config/systemd/user/system-host.service`, `systemctl --user daemon-reload`, `systemctl --user restart system-host`. |
@@ -1123,11 +1057,6 @@ ln -sfn ~/.system/current/packages/mcp/skills/system ~/.gemini/config/skills/sys
 ln -sfn ~/.system/current/packages/mcp/skills/intent ~/.gemini/config/skills/intent
 ```
 
-With Antigravity CLI 1.6.1, a session has loaded a repository's `AGENTS.md` and
-`.agents/skills`, called the server and read its instructions. With 1.6.x, a
-session in print mode has loaded the skill `system` from the personal skills folder
-and followed it.
-
 Without settings the CLI can start in the mode `auto`, which can run commands
 outside its sandbox without asking. With these in
 `~/.gemini/antigravity-cli/settings.json` a command asks first, and each allow rule
@@ -1143,9 +1072,7 @@ lets one reading tool run without asking
 }
 ```
 
-In a session of Antigravity CLI 1.6.x on 2026-12-22 with these settings, the
-command `date` and the server's `work_submit` both asked before they ran. In print
-mode, where nobody can answer, both were refused.
+In print mode, where nobody can answer, a command or tool that asks is refused.
 
 **Codex CLI.** What follows was verified as a Coordinator with Codex CLI 0.171.0
 and 0.179.0 on 2026-12-22, except where it says otherwise. Register the server:
@@ -1194,11 +1121,8 @@ reaches Workers, and the Task files of
 [Schedules](execution-and-portability.md#schedule-as-a-coordinator). For a session
 that keeps one Project's notes, name `~/.system/projects/<name>` instead.
 
-The session of 2026-12-22 verified this profile with its six denies, without the
-`write` line. That line was tried only with `codex sandbox` of 0.171.0 on
-2026-12-23, on a profile that extends `:read-only`: a command wrote a file under
-`projects` while the working repository stayed read-only. Only the listed paths are
-denied: any other login file on the machine needs a line of its own.
+Only the listed paths are denied: any other login file on the machine needs a line of its own.
+Not tried in a session: the `write` line.
 
 The skills are for a Coordinator. A Claude Code Worker is offered no personal skill,
 but a Codex Worker is offered those in `~/.agents/skills`
@@ -1211,9 +1135,8 @@ System; that skill leads to `intent`. The Host's Codex Workers have [another `CO
 
 A dedicated login for the Coordinator keeps it apart from the Workers. Its
 `~/.codex/auth.json` is a regular file that a command can read unless the
-filesystem table also has `"~/.codex/auth.json" = "deny"`. That line was tried only
-with `codex sandbox` of 0.171.0 on 2026-12-23, on a dummy file; an interactive
-session, and whether Codex stays logged in with this line, were not tried. To reuse
+filesystem table also has `"~/.codex/auth.json" = "deny"`. Not tried: that line in an
+interactive session, and whether Codex stays logged in with it. To reuse
 the login of a [Codex Account](#a-codex-account) instead, link its `auth.json`,
 never copy it, where `~/.codex` holds none:
 
@@ -1372,20 +1295,8 @@ mode, revoke the key: such a release serves every tool to it.
 3. **Look again** with the `pgrep` of step 2, from the machine itself or a new
    connection: it lists only what you kept or opened since.
 
-Tried by hand on 2026-12-23 with OpenSSH 8.2 and `sshd -i`, which serves one
-connection without a port:
-
-- With such a line, the seven read-only tools were served over `ssh -T`, and
-  another command asked for with the key (`id`) was not run.
-- Forwarding a port, and the Host's Unix socket with `-L`, was refused.
-- A key past its `expiry-time` was refused.
-- After the line was removed, a new connection was refused, but a new session over
-  a connection held open without one (`ssh -M -N`) was still served.
-- The `pgrep` of step 2 listed such a connection without a session, and `kill` on
-  the PIDs it listed ended it. That `sshd` ran as the user; one that the system
-  runs as root, and the `pkill` line, have not been tried.
-
-Not tried: the three registrations over SSH from another machine.
+Not tried: the three registrations over SSH from another machine, an `sshd` that the system
+runs as root, and the `pkill` line.
 
 ### Submit from another device
 
@@ -1474,8 +1385,7 @@ or in place of it. The steps there hold here, with these differences:
 3. [**Revoke the key**](#revoke-a-key) as well, so that the name can be used again later
    without letting the old key in.
 
-Tried with a real Host in a temporary home and the real `system mcp --submit`, without
-SSH, on 2026-12-23. Not tried: such a key over SSH, and the three registrations.
+Not tried: such a key over SSH, and the three registrations.
 
 ## Open the dashboard
 
@@ -1590,8 +1500,6 @@ login and shows their page at your address.
 
 ## Update and go back
 
-An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
-
 A release whose `ui` row has no setting `approve` or `schedules` refuses a config that names it, and
 a Host does not boot with a row that is refused: remove such lines from `cordis.patch.yml` before you
 go back to one.
@@ -1617,47 +1525,15 @@ older one [cannot read](#what-closes-the-way-back), and it holds nothing that ca
 In a directory of its own it is not among the backups that a [daily one](#back-up-every-day)
 prunes. Make none when you go back to an earlier release: enough of them would remove it.
 
-An update never changes the release that is serving until the new one has shown
-it boots:
-
-1. It fetches `origin`, adds `releases/<commit>` and installs its dependencies
-   from the lockfile. A directory already there is used only when it is a
-   worktree at that commit with its tracked files unchanged; otherwise it is
-   replaced, unless `current` names it: then the update exits 1 before it
-   installs anything, and a Host may be running from that directory.
-2. It boots the new release once, on a copy of your `cordis.patch.yml` and
-   `.credentials.yaml` in a temporary home. A release that does not boot with
-   your settings stops the update here; `current` is untouched, and the reason
-   names the rows that did not mount.
-3. It asks systemd which process the unit `system-host` runs. Only when that is
-   the Host of this home does it restart anything: it waits until the Host has
-   no unfinished Work, points `current` at the new release and restarts the unit.
-   A Work that waits for a Worker to be
-   [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back)
-   is unfinished too, so the update waits for it as well, for up to an hour before
-   its step starts or fails.
-4. The Host must answer `ready` from the new release. When the unit stops, or
-   answers from another release, or a minute passes, `current` goes back to the
-   release the Host ran before, the unit is restarted again, and the update
-   exits 1.
-
-It prints `{ "release", "previous", "restarted" }` and keeps two releases: the
-one `current` names and the one before it, which is what `--to` goes back to
-without a new install. An update switches code only. It never reads or rewrites
-the store, so going back to a release that cannot read what a newer one wrote is
-not made safe by it ([Recovery and releases](recovery-and-releases.md)).
-
-| Case | What the update does |
-| --- | --- |
-| No Host serves the home | Switches `current` and restarts nothing. |
-| The Host of the home is not the unit `system-host` (started by hand, or from a checkout) | Switches `current`, restarts nothing and says so: whoever started that Host restarts it. |
-| A Work is unfinished | Waits, without a limit; there is no force. Interrupting the update is safe, and running it again finishes it. |
-| systemd cannot be asked which process the unit runs (a shell without `XDG_RUNTIME_DIR`, such as one started by `cron` or `sudo -u`) | Exits 1 before it switches, with what `systemctl` said. Run the update from a login session of the user. |
-| A Host listens on the home and does not answer | Asks again; after three unanswered asks in a row it exits 1 before it switches. Run the update again once the Host answers or is stopped. |
-| Another update is running | Exits 3. |
-
-The [host package](../../packages/host/README.md#the-host-home) owns the layout
-of the install and the exit statuses.
+The update boots the new release once on a copy of your settings and waits, without a limit and with
+no way to force it, until the Host has no unfinished Work; one that waits for a Worker to be
+[back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back) is unfinished too.
+Then it switches and, when the unit `system-host` runs the Host, restarts it, and goes back by itself
+when the Host does not come up on the new release. It keeps the release before, for `--to`. It switches code only and never
+reads or rewrites the store, so it does not make it safe to go back to a release that cannot read what
+a newer one wrote. Interrupting it while it waits is safe: running it again finishes it.
+The [host package](../../packages/host/README.md#the-install) has each step, the layout of the install
+and the exit statuses; what to do when an update fails is [below](#when-something-fails).
 
 **Machines that run Checks.** An update does not move the checkout of System on a
 machine under `machines` of the [`checks` row](../../packages/verification/README.md#checks-on-other-machines).
@@ -1815,17 +1691,6 @@ systemctl --user list-timers system-backup.timer
 run without a login. A failed backup leaves the unit `failed`
 (`systemctl --user status system-backup`) and every older copy in place.
 
-## Where a Host keeps its state
-
-In the Host home: `SYSTEM_HOME`, or `~/.system`. A Host creates `state.sqlite`,
-its attachments, `host.sock` and a directory for each Account there, and leaves
-anything else in it alone. Set
-`SYSTEM_HOME` to a scratch directory to try something without touching that home;
-the tests always do; a release is rehearsed that way
-([steps](recovery-and-releases.md#rehearse-a-release-on-a-machine)). The launcher never uses `~/.dsh` or a `DSH_HOME` from the
-environment, so a DSH installation on the same machine is left alone. The
-[host package](../../packages/host/README.md#the-host-home) owns the details.
-
 ## Keep the Host home under version control
 
 Keep settings and Project files, including Questions, in a private local Git
@@ -1888,13 +1753,31 @@ uses in this repository and the one plugin to install.
 | A Host test fails with status `null` | The Host did not exit within the test's bound. Run `SYSTEM_HOME=$(mktemp -d) pnpm host check` to see why. |
 | The boot stops on `cordis.patch.yml` | Your settings in the Host home cannot be applied. The message names the file; fix or remove it. |
 | After a run with `sandbox: true`, a new login shell has lost its `PATH` (an older `tmux`, no `claude`) | The CLI's sandbox leaves an empty file in the home for each path it protects and that did not exist, among them `~/.bash_profile`, and bash then skips `~/.profile`. Seen with bubblewrap 0.4.0. Delete the empty `~/.bash_profile`; the other empty files (`~/.zshrc`, `~/.npmrc`, `~/.netrc` and the like) do no harm and can go too. |
-| The Host does not start, a Check is not run or a step of a case fails, with "no process namespace can be made"; with `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
+| The Host does not start, a Check is not run or a step of a case fails, with "no process namespace can be made"; with `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04, [allow them to `bwrap` alone](#allow-bubblewrap-its-namespaces-on-ubuntu-2404). |
 | `not connected` from the command line or an MCP tool | No Host is serving this home, or one is still starting, which can take a minute or longer. Run `systemctl --user is-active system-host`: when it prints `active` or `activating`, start nothing and ask again; `journalctl --user -u system-host` says why when no answer comes. Otherwise start the service, or `pnpm host serve` where no unit runs the Host; do not submit a new Work to recover an old one. |
+| A Work failed | Follow [After a failure](work-and-clients.md#after-a-failure). With one Account for a step, a Host stop can end the Work (`stopped with the Host`): submit it again with a new `--key`. |
 | `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
 | `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before; when the release was installed already, `current` stays on it. `journalctl --user -u system-host` has the reason. |
 | `system update` exits 1 with "the launcher bin/system could not be written" | The update did switch: `current` names the new release. Fix what the message names under `bin/` in the Host home and run the update again to write the launcher. |
-| `system update` exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, so the update cannot tell whether the unit runs the Host. Nothing was switched. Run it from a login session of the user, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)`. |
+| `system update` exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, such as one started by `cron` or `sudo -u`, so the update cannot tell whether the unit runs the Host. Nothing was switched. Run it from a login session of the user, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)`. |
+| `system update` exits 1 with "listens and does not answer" | A Host serves the home and left three asks in a row unanswered. Nothing was switched. Run the update again once the Host answers or is stopped. |
+| `system update` exits 3 | Another update of this home is running. |
+| `system update` says that the Host is not the unit, or runs from a checkout | It switched `current` and restarted nothing. A Host that runs from the install is restarted by whoever started it; one from a checkout moves to the install when you stop it, [write the unit](#install-the-host) and restart the unit. |
 | `system`: "No such file or directory" under `current` | No install yet, or `current` was removed. Run the first update from a checkout: `pnpm --silent host update`. |
 
 An older Node only warns outside the install: a Host was seen to boot on
 Node 22, which DSH does not support. Check `node --version` before trusting a run.
+
+### Allow bubblewrap its namespaces on Ubuntu 24.04
+
+`cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns` prints 1 where AppArmor restricts
+them. These two commands of [`install.sh`](../../install.sh) allow them to `/usr/bin/bwrap`, which must
+be the first `bwrap` on `PATH`. The restriction stays on for every other program, but any program
+can then make user namespaces through `/usr/bin/bwrap`:
+
+```sh
+printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/system-bwrap >/dev/null
+sudo apparmor_parser -r /etc/apparmor.d/system-bwrap
+```
+
+To undo it: `sudo apparmor_parser -R /etc/apparmor.d/system-bwrap && sudo rm /etc/apparmor.d/system-bwrap`.

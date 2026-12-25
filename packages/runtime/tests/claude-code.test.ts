@@ -14,7 +14,7 @@ import { prompt, removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { codexWorkers } from '../src/codex.ts'
-import { abandoned, bootTree, datagram, fakeClaude, git, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot } from './support/index.ts'
+import { abandoned, bootTree, changeSchema, datagram, fakeClaude, git, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot, TEXT_SCHEMA } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the settings of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -199,7 +199,6 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   // The repository's skills reach the Worker: slash commands are not disabled.
   assert.equal(argv.includes('--disable-slash-commands'), false)
   assert.deepEqual(toolsOf(argv), TOOLS)
-  assert.equal(Object.hasOwn(JSON.parse(flag('--json-schema')!), '$schema'), false)
   assert.doesNotMatch(prompt, /Run this Check/)
   assert.match(prompt, /Before you report, run the tests your change can affect and the typecheck/)
   assert.match(prompt, /Do not run the whole Check, `pnpm check`, unless that command is the only way to run the tests: System runs it on the exact candidate, and only that run is a Verdict\./)
@@ -208,7 +207,16 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.match(prompt, /unmet.*blocked/)
   assert.match(prompt, /Name a file by its path in the repository\./)
   assert.ok(prompt.includes(`\n${TOLD('change', 45, started())}\n`), 'the Worker is told when the time limit of the row stops it')
-  assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
+  const schemaOf = async (criteria: string[]) => {
+    const ran = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }), criteria }))
+    assert.equal(ran.status, 'succeeded', ran.reason)
+    const { argv } = seen()
+    return JSON.parse(argv[argv.indexOf('--json-schema') + 1]!)
+  }
+  assert.deepEqual(JSON.parse(flag('--json-schema')!), changeSchema(), 'a request that names no criteria')
+  const ids = [`a "quoted" 'one'`, 'long-'.repeat(1000), ...Array.from({ length: 98 }, (_, n) => `criterion-${n}`)]
+  assert.deepEqual(await schemaOf(ids), changeSchema({ enum: ids }, { minItems: 100, maxItems: 100 }), 'one entry for each criterion, under its ID')
+  assert.deepEqual(await schemaOf(['x'.repeat(200_000)]), changeSchema(), 'IDs too long for one argument of a command line are left out')
 
   // The commands can read the settings file, so the token of an Account is not in it, whatever the repository names.
   projectSettings(JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'other' } }))
@@ -1543,10 +1551,7 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   assert.equal(result.prompt, observed.prompt)
   assert.deepEqual(toolsOf(observed.argv), TOOLS)
   assert.equal(observed.argv[observed.argv.indexOf('--permission-mode') + 1], 'acceptEdits')
-  const schema = JSON.parse(observed.argv[observed.argv.indexOf('--json-schema') + 1]!)
-  assert.deepEqual(schema.required, ['status', 'reason', 'text'])
-  assert.equal(schema.additionalProperties, false)
-  assert.equal(Object.hasOwn(schema, '$schema'), false)
+  assert.deepEqual(JSON.parse(observed.argv[observed.argv.indexOf('--json-schema') + 1]!), TEXT_SCHEMA)
   if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [shared])
   assert.equal(observed.settings.sandbox.enabled, sandbox)
   assert.deepEqual(readdirSync(root), [])

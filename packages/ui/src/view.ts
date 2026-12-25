@@ -34,6 +34,9 @@ const STOPPED = /^(?:its last Work w-[0-9a-f]{16} failed|the result of its last 
 /** A further part of such a reason that tells of nothing that goes on. */
 const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged)$/
 
+/** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
+const SPOKEN = /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
+
 /** The runtimes whose Workers are programs of the Host, not Accounts. */
 const PROGRAMS = ['citations', 'engineering']
 
@@ -62,7 +65,7 @@ export function view(answers: Answers) {
     if (!work) return []
     const running = work.steps.flatMap((step) => step.attempts.filter((attempt) => attempt.status === 'running' && !unconfirmed.has(attempt.id)))
     const ended = new Set(work.steps.flatMap((step) => (step.state === 'succeeded' || step.state === 'failed' ? [step.id] : [])))
-    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended }] as const]
+    return [[id, { step: work.steps.find((step) => step.state === 'running')?.id, running, ended, url: work.publication?.url }] as const]
   }))
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
@@ -107,12 +110,19 @@ export function view(answers: Answers) {
     })
   }
 
-  /** The open pull requests a text names, by number as above or by address. */
+  /**
+   * The open pull requests an asked text names: by number as above, as "pull request 41" or "PR 41", or by address. One
+   * named by its address or as `owner/name#41` is `named`: a number alone may be that of another repository.
+   */
   const linkedIn = (text: string) => {
-    const refs = pullsIn(text, [])
-    // Not an address that only starts another, such as that of 41 in that of 410.
-    return pulls.filter((pull) => refs.some(({ url }) => url === pull.url) || text.split(pull.url).slice(1).some((after) => !/^[\d…]/.test(after)))
-      .map(({ repository, number }) => ({ repository, number }))
+    const spoken = [...text.matchAll(SPOKEN)].flatMap(([, many, list]) => list!.match(/\d+/g)!.slice(0, many ? undefined : 1)).map((number) => `#${number}`)
+    const refs = pullsIn(`${text}\n${spoken.join(' ')}`)
+    return pulls.flatMap(({ repository, number, url }) => {
+      const by = refs.filter((ref) => ref.url === url)
+      // Not an address that only starts another, such as that of 41 in that of 410.
+      const named = by.some(({ ref }) => !ref.startsWith('#')) || text.split(url).slice(1).some((after) => !/^[\d…]/.test(after))
+      return named || by.length ? [{ repository, number, ...(named ? { named } : {}) }] : []
+    })
   }
 
   const running = status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
@@ -139,6 +149,28 @@ export function view(answers: Answers) {
   }))
   const left = status.running.omitted > 0
 
+  /** The address of the pull request a Work published to or reads, where an answer tells it. */
+  const published = new Map(status.ended.latest.items.map(({ id, pullRequest }) => [id, pullRequest]))
+  const urlOf = (id: string) => works.get(id)?.reviews?.url ?? shown.get(id)?.url ?? published.get(id)
+
+  /**
+   * The addresses of the pull requests that a running Work of a task is on. A repair or a review is on that of its change,
+   * which any Work of the change may tell; `undefined` where none does.
+   */
+  const pullsOfWork = (work: NonNullable<ListItem['works']>[number], made: ListItem['works']) => {
+    const read = work.reviews === undefined ? undefined : made.find(({ id }) => id === work.reviews)
+    const change = work.repairs ?? read?.repairs ?? work.reviews
+    // A change that is new has no pull request before it publishes one.
+    if (change === undefined) return [urlOf(work.id)].filter((url) => url !== undefined)
+    const of = new Set([work.id, change, ...made.filter(({ repairs }) => repairs === change).map(({ id }) => id)])
+    for (const { id, reviews } of made) if (reviews !== undefined && of.has(reviews)) of.add(id)
+    const urls = [...of].flatMap((id) => urlOf(id) ?? [])
+    return urls.length ? urls : undefined
+  }
+
+  /** The addresses of the pull requests of work that still runs, as far as that is known: a running review's, and a task's. */
+  const inWork = new Set([...works.values()].flatMap((work) => (work.status === 'running' && work.reviews ? [work.reviews.url] : [])))
+
   const tasks = status.todo.items.flatMap(({ project, list }) => {
     const items = lists.get(project)?.items ?? list?.items ?? []
     /** The repositories that a reason of the Project names before a number: not the Project's own. Once for a Project. */
@@ -159,6 +191,10 @@ export function view(answers: Answers) {
     const merged = own?.filter((pull) => pull.state === 'merged') ?? []
     const stopped = STOPPED.test(first!) && others.every((part) => IDLE.test(part) || isMergedList(part, merged)) && byHand !== 'doing' && !busy.length
       && (own ?? []).every((pull) => pull.state === 'merged' || pull.state === 'closed')
+    // Without the Works of the item, or where a running one does not tell, each pull request of it may be in work.
+    const on = made?.filter((work) => work.status === 'running').map((work) => pullsOfWork(work, made))
+    const held = on?.every((urls) => urls !== undefined) ? on.flat() : busy.length ? (own?.map(prOf) ?? pullsIn(because)).map(({ url }) => url) : []
+    for (const url of held) if (url !== undefined) inWork.add(url)
     return {
       project, id, title, when, because,
       // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
@@ -185,6 +221,15 @@ export function view(answers: Answers) {
 
   const failures = failuresOf(status, works, 'result' in answers.works, [...lists.values()].flatMap(({ items }) => items))
 
+  // A Work of a Schedule is not in `latest`, and `status` only counts those: one that no answer says is of another
+  // Workflow may have published a change. Those that `latest` left out may be among these.
+  const byCoordinator = new Set(status.ended.latest.items.map(({ id }) => id))
+  const others = new Set([
+    ...[...works.values()].flatMap((work) => (work.status === 'succeeded' && work.admittedAt >= status.ended.since && work.workflow !== undefined && work.workflow !== 'development' ? [work.id] : [])),
+    ...research.flatMap((one) => (one.status === 'succeeded' && (one.endedAt ?? '') >= status.ended.since ? [one.work] : [])),
+  ].filter((id) => !byCoordinator.has(id)))
+  const untold = status.ended.schedules.succeeded - Math.max(0, others.size - status.ended.latest.omitted)
+
   return {
     at: status.at,
     failures,
@@ -200,10 +245,12 @@ export function view(answers: Answers) {
     // Questions newest first; after them the items that tell no time, in the order of `status`.
     asked: asked.items.flatMap(askedIn).map((row) => linked(row, linkedIn)).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')),
     askedLeft: asked.omitted,
-    askedUnknown: asked.unknown !== undefined || undefined,
+    /** Why the Projects that have notes are not known. */
+    askedUnknown: asked.unknown,
     // A missing file or heading says that nothing is asked there; every other cause may hide a question.
     askedUnread: asked.items.flatMap(({ project, unknown }) => (unknown === undefined || /there is no HANDOFF\.md$|has no heading "/.test(unknown) ? [] : [project])),
     signedOut: status.operator.signedOut.items,
+    signedOutLeft: status.operator.signedOut.omitted,
     running,
     runningLeft: status.running.omitted,
     ended: {
@@ -217,6 +264,12 @@ export function view(answers: Answers) {
         const words = inWords(reason)
         return [{ reason: atWord(words, 300), full: words.length > 300 ? short(words) : undefined, count }]
       }),
+      /** The Works a Coordinator submitted that succeeded, with the pull request each published to or read. */
+      done: status.ended.latest.items.flatMap(({ id, title, project, workflow, status: how, endedAt, pullRequest }) => (how === 'succeeded' ? [{ id, title, project, workflow, at: endedAt, url: pullRequest }] : [])),
+      /** How many Works of Schedules that succeeded may have published a change, which no row shows. */
+      scheduled: untold > 0 ? untold : undefined,
+      /** Where `status` left Works out of its latest, when the oldest it gave ended: those left out ended before. */
+      cutAt: status.ended.latest.omitted ? status.ended.latest.items.at(-1)?.endedAt : undefined,
       latest: status.ended.latest.items.flatMap(({ id, title, project, status: how, endedAt, reason }) => (how === 'succeeded' ? [] : [{ id, title, project, at: endedAt, status: how, reason: reason ?? reasonOf(id) }])),
     },
     tasks,
@@ -225,6 +278,8 @@ export function view(answers: Answers) {
       const count = (lists.get(project) ?? list)?.doneEarlier
       return count ? [[project, count]] : []
     })),
+    /** The Projects of whose list only that of `status` is here, which left done tasks out. */
+    doneCut: status.todo.items.flatMap(({ project, list }) => (!lists.has(project) && list && list.omitted > list.omittedNotDone ? [project] : [])),
     /** The Projects whose tasks are all here, so that a task that is not among them is in none. */
     tasksWhole: status.todo.items.flatMap((one) => (lists.has(one.project) || one.none || (one.list && !one.list.omitted) ? [one.project] : [])),
     /** Where `work.list` has more than the page that was read, what to ask it for after. */
@@ -248,8 +303,11 @@ export function view(answers: Answers) {
       const work = last && works.get(last.work)
       return { name, title: work?.title, project: work?.project, nextAt, reason: short(reason), last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
     }),
-    results: research.map(({ work, title, project, admittedAt, status, outcome, points, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, outcome, points: points && { found: points.found, asked: points.asked }, evidence, conclusion })),
-    pulls,
+    results: research.map(({ work, title, project, admittedAt, endedAt, status, outcome, points, evidence, conclusion }) => ({ id: work, workflow: works.get(work)?.workflow, title, project, at: admittedAt, ended: endedAt, status, outcome, points: points && { found: points.found, asked: points.asked }, evidence, conclusion })),
+    /** Set when `research.list` has more than the page that was read. */
+    resultsMore: ('result' in answers.research && answers.research.result.next !== undefined) || undefined,
+    researchUnknown: 'failed' in answers.research || undefined,
+    pulls: pulls.map((pull) => ({ ...pull, busy: inWork.has(pull.url) || undefined })),
     /** What `status` left out of the open pull requests and of the Projects' task lists. */
     pullsLeft: {
       count: status.pullRequests.items.reduce((sum, one) => sum + (one.open?.omitted ?? 0), 0),
