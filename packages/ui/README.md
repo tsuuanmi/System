@@ -1222,8 +1222,10 @@ So no merge of this command is without its record. A merge that fails or is refu
 pull request ready, not a draft again.
 
 **A comment without a merge** says that the operator approved the merge of the head it names,
-and when. It does not say that the pull request was merged, and it holds for that head alone:
-whether it was merged is what GitHub shows. It is left when a step after it refused or failed,
+and when: the time, in UTC, at which the command read its request, before it waited for the lock
+and ran the gate. A review that ended after that time was not there at the press. The comment
+does not say that the pull request was merged, and it holds for that head alone: whether it was
+merged is what GitHub shows. It is left when a step after it refused or failed,
 or the command was ended there. When the head has moved since and the command reads the pull
 request, also one that was closed or retargeted, the reason says that the approval was written
 for the earlier head, where the command saw the comment written. The answer then has
