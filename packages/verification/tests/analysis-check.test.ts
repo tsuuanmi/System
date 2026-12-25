@@ -1,7 +1,7 @@
 /** The example Check of scripts/analysis-check.py, run by `python3` on real git repositories and by the real Check runner. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomInt } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -13,6 +13,7 @@ import { bootTree, makeRepo, type Tree } from './support/index.ts'
 const root = resolve(import.meta.dirname, '../../..')
 const SCRIPT = readFileSync(join(root, 'scripts/analysis-check.py'), 'utf8')
 const BASE = 'refs/heads/main'
+const RUN = randomInt(1e6, 1e7)
 
 let tree: Tree
 before(async () => {
@@ -313,12 +314,12 @@ test('in the Check runner an analysis of an input outside git passes, and a miss
   const input = join(outside, 'data.txt')
   writeFileSync(input, DATA)
   const { trees } = await makeRepo(t, project(input).files)
-  const passed = await runCheck(trees[0]!, 'a-pass')
+  const passed = await runCheck(trees[0]!, `a-pass-${RUN}`)
   assert.equal(passed.exitCode, 0, passed.stdout + passed.stderr)
   assert.match(passed.stdout, /^same: table\.csv /m)
 
   rmSync(input)
-  const failed = await runCheck(trees[0]!, 'a-missing')
+  const failed = await runCheck(trees[0]!, `a-missing-${RUN}`)
   assert.equal(failed.exitCode, 1, failed.stdout + failed.stderr)
   assert.ok(failed.stdout.includes(`MISSING: ${input} `), failed.stdout)
 })
@@ -332,7 +333,7 @@ test("the documented command runs the base branch's script, so a candidate that 
   writeFileSync(join(repository, 'analysis.json'), edited((m) => { m.outputs['fit.txt']!.sha256 = sha('mean = 9\n') }))
   await git(repository, ['add', '--all'])
   await git(repository, ['commit', '--quiet', '-m', 'candidate'])
-  const result = await runCheck(await snapshot(repository), 'a-own')
+  const result = await runCheck(await snapshot(repository), `a-own-${RUN}`)
   assert.equal(result.exitCode, 1, result.stdout + result.stderr)
   assert.match(result.stdout, /^DIFFERS: fit\.txt /m)
 })
