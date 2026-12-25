@@ -1,7 +1,7 @@
 /** Every test runs real git on a repository it creates in a temporary directory. */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -576,19 +576,8 @@ test('the objects of a capture are flushed to the disk, in one batch for its fil
   assert.deepEqual(ran('update-ref').map(({ flushes }) => flushes > 0), [true], 'the branch')
 })
 
-test('a capture flushes what the Worker stored with its own git, which git does not write again, loose or packed', async (t) => {
-  const { repo, base } = await repository(t)
-  const work = await worktree(t, repo, base)
-  // As a Worker runs it: without the settings of `git()`.
-  const own = (...args: string[]) => execFileSync('git', ['-C', work, '-c', 'user.name=Worker', '-c', 'user.email=worker@localhost', ...args], { encoding: 'utf8' }).trim()
-  mkdirSync(join(work, 'dir'))
-  writeFileSync(join(work, 'dir', 'committed.txt'), 'committed\n')
-  own('add', 'dir')
-  own('commit', '--quiet', '-m', "the Worker's own commit")
-  writeFileSync(join(work, 'added.txt'), 'added\n')
-  own('add', 'added.txt')
-  const stored = ['HEAD', 'HEAD:dir', 'HEAD:dir/committed.txt', ':added.txt'].map((name) => own('rev-parse', name))
-
+/** The paths that are flushed from here on; `before` runs ahead of each flush. */
+function watchFlushes(t: TestContext, before = () => {}): string[] {
   const flushed: string[] = []
   const open = fs.promises.open
   t.after(() => syncBuiltinESMExports())
@@ -596,12 +585,34 @@ test('a capture flushes what the Worker stored with its own git, which git does 
     const file = await open(...args)
     const sync = file.sync.bind(file)
     file.sync = async () => {
+      before()
       await sync()
       flushed.push(String(args[0]))
     }
     return file
   })
   syncBuiltinESMExports()
+  return flushed
+}
+
+test('a capture flushes what the Worker stored with its own git, which git does not write again, loose or packed', async (t) => {
+  const { repo, base } = await repository(t)
+  const work = await worktree(t, repo, base)
+  // As a Worker runs it: without the settings of `git()`.
+  const own = (...args: string[]) => execFileSync('git', ['-C', work, '-c', 'user.name=Worker', '-c', 'user.email=worker@localhost', ...args], { encoding: 'utf8' }).trim()
+  mkdirSync(join(work, 'dir'))
+  writeFileSync(join(work, 'dir', 'committed.txt'), 'committed\n')
+  // More files than are flushed at once, and one whose name git could take for the revision.
+  for (let at = 0; at < 40; at++) writeFileSync(join(work, 'dir', `${at}.txt`), `${at}\n`)
+  writeFileSync(join(work, 'HEAD'), 'a file\n')
+  own('add', 'dir', 'HEAD')
+  own('commit', '--quiet', '-m', "the Worker's own commit")
+  writeFileSync(join(work, 'added.txt'), 'added\n')
+  own('add', 'added.txt')
+  const stored = ['HEAD', 'HEAD:dir', 'HEAD:dir/committed.txt', ':added.txt'].map((name) => own('rev-parse', name))
+  stored.push(...own('ls-tree', '--object-only', 'HEAD:dir').split('\n'), own('rev-parse', 'HEAD:HEAD'))
+
+  const flushed = watchFlushes(t)
   const objects = join(repo, '.git', 'objects')
   const missing = (ids: string[]) => ids.filter((id) => !flushed.includes(join(objects, id.slice(0, 2), id.slice(2))))
 
@@ -615,4 +626,66 @@ test('a capture flushes what the Worker stored with its own git, which git does 
   const packs = readdirSync(join(objects, 'pack')).filter((name) => /\.(pack|idx)$/.test(name)).map((name) => join(objects, 'pack', name))
   assert.deepEqual(packs.filter((path) => !flushed.includes(path)), [], 'the packs')
   assert.equal(packs.length, 2)
+})
+
+test('an object that cannot be flushed costs a capture nothing and keeps no other from the disk, and a stop still ends it', { timeout: 60_000 }, async (t) => {
+  const { repo, base } = await repository(t)
+  const work = await worktree(t, repo, base)
+  for (let at = 0; at < 40; at++) writeFileSync(join(work, `${at}.txt`), `${at}\n`)
+  execFileSync('git', ['-C', work, 'add', '--all'])
+  const ids = execFileSync('git', ['-C', work, 'ls-files', '--stage'], { encoding: 'utf8' }).split('\n').filter((line) => /\t\d/.test(line)).map((line) => line.split(' ')[1]!)
+  const paths = ids.map((id) => join(repo, '.git', 'objects', id.slice(0, 2), id.slice(2)))
+  // One may not be opened, and the open of a pipe waits for a writer.
+  const [closed, pipe, ...others] = paths as [string, string, ...string[]]
+  chmodSync(closed, 0)
+  rmSync(pipe)
+  execFileSync('mkfifo', [pipe])
+  t.after(() => { try { closeSync(openSync(pipe, constants.O_WRONLY | constants.O_NONBLOCK)) } catch {} })
+  let stop: AbortController | undefined
+  const flushed = watchFlushes(t, () => stop?.abort())
+
+  const { commit } = await captureTree(repo, work, base, 'system: capture')
+  assert.notEqual(commit, base)
+  assert.deepEqual(others.filter((path) => !flushed.includes(path)), [])
+
+  stop = new AbortController()
+  await assert.rejects(captureTree(repo, work, base, 'system: capture', {}, stop.signal), { name: 'AbortError' })
+
+  // Nor does a commit of the Worker's that git cannot list: here a pipe is in place of the tree of one before its `HEAD`,
+  // and git waits at it until the listing is given up.
+  stop = undefined
+  const own = (...args: string[]) => execFileSync('git', ['-C', work, '-c', 'user.name=Worker', '-c', 'user.email=worker@localhost', ...args], { encoding: 'utf8' }).trim()
+  own('commit', '--quiet', '-m', 'one')
+  const damaged = own('rev-parse', 'HEAD^{tree}')
+  own('rm', '--quiet', '2.txt')
+  own('commit', '--quiet', '-m', 'two')
+  const file = join(repo, '.git', 'objects', damaged.slice(0, 2), damaged.slice(2))
+  rmSync(file)
+  execFileSync('mkfifo', [file])
+  assert.notEqual((await captureTree(repo, work, base, 'system: capture')).commit, base)
+})
+
+test('a capture flushes what is there of a partial clone whose Worker moved on past a commit that was never fetched whole', async (t) => {
+  const { repo: origin, base } = await repository(t)
+  for (const text of ['middle', 'newer']) {
+    writeFileSync(join(origin, 'tracked.txt'), `${text}\n`)
+    await git(origin, ['commit', '--quiet', '-am', text])
+  }
+  await git(origin, ['config', 'uploadpack.allowFilter', 'true'])
+  const repo = join(scratch(t), 'clone')
+  // Plain git fetches what a checkout lacks.
+  const plain = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
+  plain(origin, 'clone', '--quiet', '--no-checkout', '--filter=tree:0', `file://${origin}`, repo)
+  plain(repo, 'checkout', '--quiet', base)
+  const work = await worktree(t, repo, base)
+  plain(work, 'checkout', '--quiet', 'origin/main')
+  writeFileSync(join(work, 'added.txt'), 'added\n')
+  plain(work, 'add', 'added.txt')
+  const added = plain(work, 'rev-parse', ':added.txt')
+  const flushed = watchFlushes(t)
+
+  await captureTree(repo, work, base, 'system: capture')
+  const objects = join(repo, '.git', 'objects')
+  const packs = readdirSync(join(objects, 'pack')).filter((name) => /\.(pack|idx)$/.test(name)).map((name) => join(objects, 'pack', name))
+  assert.deepEqual([join(objects, added.slice(0, 2), added.slice(2)), ...packs].filter((path) => !flushed.includes(path)), [])
 })

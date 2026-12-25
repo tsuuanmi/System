@@ -379,10 +379,13 @@ export async function leftOutOf(repository: string, commit: string): Promise<str
 
 /** How many files a capture flushes at a time. */
 const FLUSHES = 32
+/** How long a capture waits for git to list what it flushes. A pipe in place of a tree would hold git for ever. */
+const LISTING_MS = 10_000
 
 /**
  * Flushes the objects `ids` names in the object directory, whoever wrote them: git does not write, and so does not flush, one
- * that is there already. One that is not loose is in a pack, and which one is not asked: every pack is flushed.
+ * that is there already. One that is not loose is in a pack, and which one is not asked: every pack is flushed. A file that
+ * cannot be flushed keeps no other from it.
  */
 async function flush(objects: string, ids: string[], signal?: AbortSignal): Promise<void> {
   /** Whether one of `paths` is not there. */
@@ -392,15 +395,15 @@ async function flush(objects: string, ids: string[], signal?: AbortSignal): Prom
       signal?.throwIfAborted()
       await Promise.all(paths.slice(at, at + FLUSHES).map(async (path) => {
         try {
-          const file = await open(path, 'r')
+          // What is at the path can be a pipe, and the open of one would wait for a writer.
+          const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
           try {
             await file.sync()
           } finally {
             await file.close()
           }
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-          gone = true
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') gone = true
         }
       }))
     }
@@ -554,9 +557,16 @@ export async function captureTree(repository: string, worktree: string, base: st
     const leftOut = left.size > 0 ? { leftOut: named(left) } : {}
     if (tree === baseTree) return { repository, commit: base, tree, parent: base, ...leftOut }
     const commit = (await inside(['commit-tree', tree, '-p', base, '-m', message, ...(leftOut.leftOut === undefined ? [] : ['-m', `${LEFT_OUT}${leftOut.leftOut}`])])).trim()
-    // With `HEAD`, whose commits are flattened into this one: those are the Worker's own.
-    const stored = await call(['rev-list', '--objects', '--no-object-names', commit, 'HEAD', `^${base}`], { GIT_DIR: own })
-    await flush(join(common, 'objects'), stored.split('\n').filter(Boolean), signal)
+    // A capture that is not flushed is better than one that is lost: only its end by `signal` gets out of here.
+    try {
+      // With `HEAD`, whose commits are flattened into this one: those are the Worker's own. A partial clone lacks some of
+      // what they name, and a file can be named `HEAD`.
+      const list = ['rev-list', '--objects', '--no-object-names', '--missing=allow-any', commit, 'HEAD', `^${base}`, '--']
+      const stored = await git(top, list, { ...places, GIT_DIR: own }, { signal, timeoutMs: LISTING_MS })
+      await flush(join(common, 'objects'), stored.split('\n').filter(Boolean), signal)
+    } catch (error) {
+      if (signal?.aborted) throw error
+    }
     return { repository, commit, tree, parent: base, ...leftOut }
   } finally {
     rmSync(scratch, { recursive: true, force: true })

@@ -50,6 +50,8 @@ of `git()` sets, on its command line and in no configuration file:
 Git does not write again, and so does not flush, an object that the repository has: a Worker's own `git add` or
 `git commit` leaves such objects. `captureTree` therefore flushes, itself, every object between the base and its commit,
 whoever wrote it, and those of the commits on the worktree's `HEAD`. When one of them is in a pack it flushes every pack.
+A failure of this flush fails no capture, and only a stop or a time limit that ends the capture ends it too. A file that
+cannot be flushed keeps no other from it; when git cannot list the objects, or has not listed them within 10 seconds, this step flushes none.
 
 The method is `batch` because a stopped Attempt has [3 seconds for its capture](../runtime/README.md#the-attempt).
 A capture of 300 new files of 4 kB with its `pin`, on ext4 on a loaded machine, took about 0.4 s without a flush,
@@ -58,6 +60,7 @@ A capture of 300 new files of 4 kB with its `pin`, on ext4 on a loaded machine, 
 
 What this does not cover:
 
+- Objects that the repository takes from another one (`objects/info/alternates`).
 - The content that a Git LFS filter stores itself, outside the objects of git.
 - A git older than the one that added `core.fsync` ignores both settings (which version that is, is not known here): there
   only the objects that a capture flushes itself are sure to be on the disk.
