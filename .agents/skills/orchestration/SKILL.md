@@ -160,7 +160,8 @@ The conditions are:
   join the newest `dev` into its branch once it is the next to merge:
   `gh api -X PUT repos/<owner>/<repository>/pulls/<number>/update-branch -f expected_head_sha=<head>`
   adds a merge commit, on which CI runs and for which earlier reviews count as below.
-  Wait while a repair Work of it runs or has still to push: that push would be refused.
+  Wait while its `development` Work or a repair Work of it runs or has still to push: that push
+  would be refused.
   Join before asking the operator to approve a head. A conflict is
   [cleared by hand](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev)
   and makes a new head to review. Never close and reopen, rebase or force-push for a run, nor

@@ -43,8 +43,7 @@ request to the workspace's explicit destination
 nothing private by rule, the Memory is excluded, GitHub refuses secrets it recognises,
 and review and merge follow [ADR-0010](ADR-0010-task-and-pull-request.md#review-and-merge).
 The Host never merges. A publishing failure
-leaves the Work's terminal result unchanged and is retried by an explicit command
-or, for a Work of an `evolution` run, [by the Host](../../packages/evolution/README.md#a-run).
+after a Work's end leaves its result unchanged and is retried by an explicit command.
 Approval as [ADR-0008](ADR-0008-mcp-tasks-events-and-operator-approval.md)
 describes it returns before other external Effects or sensitive Work are admitted.
 
