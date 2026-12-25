@@ -169,7 +169,8 @@ describe('without --merge', { concurrency: 4 }, () => {
 
 describe('with --merge', LINUX, () => {
   test('one pull request is merged at the head the gate judged, after a comment with the program, the head and what is met', async t => {
-    const here = site(t, { 7: merges, 8: merges, 3: stale })
+    // The head of 7 moved between the list and the gate.
+    const here = site(t, { 7: { ...merges, listed: { headRefOid: 'b'.repeat(40) } }, 8: merges, 3: stale })
     const got = await here.act()
     assert.equal(got.status, 0, got.lines.join('\n') + got.err)
     assert.match(of(got.lines, 7), /^merged: /)
@@ -183,11 +184,15 @@ describe('with --merge', LINUX, () => {
 
   test('what changed after the answer of the gate is not merged, nor joined, and the next one is taken', async t => {
     const moved = 'b'.repeat(40)
-    await Promise.all([{ headRefOid: moved }, { isDraft: true }, { baseRefName: 'main' }, { state: 'CLOSED' }].map(async after => {
+    const cases: [object, RegExp][] = [
+      [{ headRefOid: moved }, /^wait: the head is now b{40}/], [{ isDraft: true }, /^wait: .* a draft again/], [{ baseRefName: 'main' }, /^wait: .* goes into main/],
+      [{ state: 'CLOSED' }, /^wait: the pull request is closed/], [{ state: 'MERGED' }, /^wait: the pull request is merged/],
+    ]
+    await Promise.all(cases.map(async ([after, why]) => {
       const here = site(t, { 6: { gate: { ...merges.gate, after } }, 7: merges })
       const got = await here.act()
       assert.equal(got.status, 0, got.lines.join('\n'))
-      assert.match(of(got.lines, 6), /^wait: .*(head is now b{40}|a draft again|goes into main|is closed)/)
+      assert.match(of(got.lines, 6), why)
       assert.deepEqual(here.writes(), ['comment 7', 'merge 7'])
       const join = site(t, { 6: { gate: { ...stale.gate, after } }, 7: stale })
       await join.act()
@@ -203,6 +208,10 @@ describe('with --merge', LINUX, () => {
     const other = site(t, { 7: { ...merges, onComment: { state: 'MERGED' } } })
     assert.match(of((await other.act()).lines, 7), /^merged: it was merged already; only the comment was sent/)
     assert.deepEqual(other.writes(), ['comment 7'])
+    const elsewhere = site(t, { 7: { ...merges, onComment: { state: 'MERGED', headRefOid: 'b'.repeat(40) } }, 8: merges })
+    const { lines } = await elsewhere.act()
+    assert.match(of(lines, 7), /^wait: merged, but not as judged: it was merged already, at the head b{40}/)
+    assert.match(of(lines, 8), /^wait: #7 was merged/)
   })
 
   test('nothing is written for a draft, for `ask`, for another base, for another repository, or for an answer that is none', async t => {
@@ -254,8 +263,13 @@ describe('with --merge', LINUX, () => {
     assert.match(of((await refused.act()).lines, 7), /^merged: /)
     // Neither the words of a stranger nor a Coordinator's quote of the comment are the program's. One of a Coordinator's other account is.
     const [body] = refused.pull(8).comments
-    const said = (authorAssociation: string, text = body) => ({ ...merges, comments: [{ body: text.replaceAll(head(8), head(7)), viewerDidAuthor: false, authorAssociation }] })
-    const cases: [object, string[]][] = [[said('NONE'), ['comment 7', 'merge 7']], [said('OWNER', `> ${body}`), ['comment 7', 'merge 7']], [said('COLLABORATOR'), []]]
+    const said = (authorAssociation: string, text = body, viewerDidAuthor = false) => ({ ...merges, comments: [{ body: text.replaceAll(head(8), head(7)), viewerDidAuthor, authorAssociation }] })
+    // More than the 4 MiB that a program may print.
+    const flood = { ...merges, comments: Array(70).fill(said('NONE', body + 'x'.repeat(64 * 1024)).comments[0]) }
+    const cases: [object, string[]][] = [
+      [said('NONE'), ['comment 7', 'merge 7']], [said('OWNER', `> ${body}`), ['comment 7', 'merge 7']], [flood, ['comment 7', 'merge 7']],
+      [said('COLLABORATOR'), []], [said('NONE', body, true), []],
+    ]
     await Promise.all(cases.map(async ([pull, writes]) => {
       const here = site(t, { 7: pull })
       await here.act()
@@ -265,6 +279,28 @@ describe('with --merge', LINUX, () => {
     const got = await unread.act()
     assert.match(of(got.lines, 7), /^wait: .*could not reach github\.com/)
     assert.deepEqual([got.status, unread.writes()], [1, []])
+  })
+
+  test('a head that a run tried gets no join either, whatever the gate answers, and holds back no join of another', async t => {
+    const tried = /^wait: an earlier run tried this head, and a Coordinator looks/
+    const here = site(t, { 7: merges, 8: lacks }, { fail: { merge: 'Pull request is not mergeable: the base branch policy prohibits the merge.' } })
+    await here.act()
+    here.set(state => { for (const number of [7, 8]) state.pulls[number].gate = stale.gate })
+    const got = await here.act()
+    assert.deepEqual([got.status, here.writes()], [0, ['comment 7', 'merge 7', 'join 8']])
+    assert.match(of(got.lines, 7), tried)
+    const { comments } = here.pull(7)
+    const cases: [Record<number, object>, object, string[]][] = [
+      [{ 7: { ...asks, comments } }, {}, []],
+      [{ 7: { ...joined, comments }, 8: stale }, {}, ['join 8']],
+      [{ 6: merges, 7: { ...merges, comments } }, {}, ['comment 6', 'merge 6']],
+      [{ 7: { ...merges, comments } }, { dev: run('completed', 'failure') }, []],
+    ]
+    await Promise.all(cases.map(async ([pulls, more, writes]) => {
+      const one = site(t, pulls, more)
+      assert.match(of((await one.act()).lines, 7), tried)
+      assert.deepEqual(one.writes(), writes)
+    }))
   })
 
   test('a run that is stopped during a merge or a join names the pull request, and the next run leaves the one it tried', async t => {
@@ -365,14 +401,18 @@ describe('with --merge', LINUX, () => {
     assert.match(of(got.lines, 7), /^merged: /)
     const whole = site(t, { 6: hangs, 7: merges })
     const cut = await whole.act({ limits: { total: 3 } })
-    assert.match(cut.lines.at(-1)!, /^stopped after 3 s, during the gate/)
+    assert.match(cut.lines.at(-1)!, /^stopped after 3 s, during the gate for #6;/)
     const told = site(t, { 6: hangs })
     const stopped = await told.act({ started: child => void until(() => told.pids().length === 2, 'the gate runs').then(() => child.kill('SIGTERM')) })
     assert.match(stopped.lines.at(-1)!, /^stopped by SIGTERM, during the gate/)
-    const late = site(t, { 6: { gate: { ...lacks.gate, delay: 1500 } }, 7: merges })
-    const slow = await late.act({ limits: { pass: 1 } })
-    assert.match(of(slow.lines, 7), /^wait: not judged: the 1 s for judging were over/)
-    assert.deepEqual([got.status, cut.status, stopped.status, slow.status, whole.writes(), late.writes()], [1, 1, 1, 1, [], []])
+    // After the time for judging nothing is joined, also when every pull request was judged.
+    const late = site(t, { 3: stale, 6: { gate: { ...lacks.gate, delay: 6500 } }, 7: merges })
+    const last = site(t, { 3: { gate: { ...stale.gate, delay: 6500 } } })
+    const [slow, judged] = await Promise.all([late, last].map(here => here.act({ limits: { pass: 6 } })))
+    assert.match(of(slow!.lines, 7), /^wait: not judged: the 6 s for judging were over/)
+    for (const { lines } of [slow!, judged!]) assert.match(of(lines, 3), /^wait: the 6 s for judging were over; the gate answers not-yet/)
+    assert.deepEqual(last.writes(), [])
+    assert.deepEqual([got.status, cut.status, stopped.status, slow!.status, whole.writes(), late.writes()], [1, 1, 1, 1, [], []])
     const pids = [...next.pids(), ...whole.pids(), ...told.pids()]
     assert.equal(pids.length, 6)
     await until(() => pids.every(ended), `still running: ${pids}`)

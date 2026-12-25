@@ -50,9 +50,9 @@ run, and one line for each ready pull request:
 | `<what>` | Means |
 | --- | --- |
 | `merge`, with `--merge` `merged` | The gate answers `merge`, and it is the lowest number of those that no run tried at this head and that did not change since the answer. |
-| `join`, with `--merge` `joined` | The run of `check` no longer covers the join with `dev`, by the gate's line that names the commit it tested, and that is its only `missing:`. It is the lowest number of those that did not change since and that GitHub did not refuse. |
-| `wait` | Something is missing, another goes first, an earlier run tried this head, its head branch is `main` or `dev` and needs a join, or it could not be judged, merged or joined. |
-| `ask` | The gate answers `ask`, it goes into another branch than `dev`, or it comes from another repository. |
+| `join`, with `--merge` `joined` | The run of `check` no longer covers the join with `dev`, by the gate's line that names the commit it tested, and that is its only `missing:`. It is the lowest number of those that no run tried at this head, that did not change since and that GitHub did not refuse. |
+| `wait` | Something is missing, another goes first, an earlier run tried this head, its head branch is `main` or `dev` and needs a join, somebody closed, merged or changed it meanwhile, or it could not be judged, merged or joined. |
+| `ask` | The gate answers `ask` and no run tried this head, it goes into another branch than `dev`, or it comes from another repository. |
 
 The exit status is 0 when every pull request was judged and nothing that was tried failed. It is 1 when
 something could not be read, when a merge or a join failed or its outcome is not known, also of a pull
@@ -67,7 +67,8 @@ as for a conflict, and a head that an earlier run tried.
    end. So neither merges while the other works. It waits up to 120 seconds, then ends and has
    written nothing.
 2. It reads `check` on the newest `dev`. Unless it succeeded, nothing is merged and nothing joined.
-3. It asks the gate about each ready pull request into `dev`, the lowest number first. The first that
+3. It asks the gate about each ready pull request into `dev` that is not from another repository, the
+   lowest number first, and reads whether a run tried the head that the gate judged. The first that
    may be merged and whose head no run tried is merged at once, with the code of `approve.ts`: the pull request and `check` on
    `dev` are read again, a comment names this program, the head and the `met:` lines, and the squash
    merge has the head as its condition. One that changed since the gate answered, or whose merge
@@ -77,17 +78,25 @@ as for a conflict, and a head that an earlier run tried.
    with GitHub's
    [update-branch](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request-branch) and the
    expected head. It joins none while the head of another ready pull request into `dev` is a merge commit whose
-   `check` has not run or still runs: that join is not to go out of date.
+   `check` has not run or still runs, unless this run found that head tried: that join is not to go out of date.
+   After the time for judging it joins none.
    One that changed, or that GitHub refused with status 422, is passed over for the next number. It
    joins nothing into a head branch named `main` or `dev`, because the join is a commit on that branch.
 
 **Each head is tried once.** The comment is written before the merge, and a later run that finds it for
-the present head neither comments nor merges again. So a merge that GitHub refused, one whose
-outcome is not known and a run stopped between the two leave one comment, a line in each later run that
-a Coordinator looks, and hold back no other pull request. The Coordinator merges it by hand, pushes a
-new head, which is tried anew, or deletes the comment, after which the same head is. Only a comment by
-the program's own account or by one that GitHub calls an owner, member or collaborator of the repository
-counts. When the comments cannot be read, nothing is written for that pull request.
+the present head writes nothing for that pull request, whatever the gate answers: no comment, no merge
+and no join, which would make a new head to try. So a merge that GitHub refused, one whose outcome is
+not known and a run stopped between the two leave one comment, and hold back no other pull request. Each
+later run in which the gate gives an answer for that head says `wait`, that an earlier run tried it and
+that a Coordinator looks. The Coordinator merges it by hand, pushes a new head or joins `dev` into it,
+which is tried anew, or deletes the comment, after which the same head is.
+
+Only a comment by the program's own account or by one that GitHub calls an owner, member or collaborator
+of the repository counts, and `gh` hands over only who wrote those with the program's words, so other
+comments hold nothing back, however many or long. The comment is known by its first line and by the words
+that name the head. An edit that leaves both changes nothing; one that breaks either is as if the comment
+were deleted, and one that names another head there marks that head as tried instead. When the comments
+cannot be read, nothing is written for that pull request.
 
 **It ends** within 15 minutes. `git` has 30 seconds, each call of `gh` 60 and each run of the gate 120.
 After 8 minutes no further pull request is judged; each of the rest gets a line that says so. After
@@ -155,7 +164,13 @@ does. The change that names it there is to say who does each:
   20th or by its faults: the gate goes on answering `merge` for them, and this program goes on merging them;
 - telling the operator when two pull requests that were each green make `dev` red, and following the note
   in `coordinator.md` that CI is then to test the join with the newest `dev` before every merge. This
-  program reads no notes, and merges on a run that the gate says still covers the join.
+  program reads no notes, and merges on a run that the gate says still covers the join;
+- writing down, as work of its own, a fault that a review lists as older than the change: the gate does
+  not count it, so this program merges and tells nobody of it.
+
+The same change names the program in the sentence of [AGENTS.md](../../AGENTS.md#boundaries) on who merges
+into `dev`, and in the table of what is approved in
+[component boundaries](../../docs/architecture/component-boundaries.md#who-may-grant-an-approval).
 
 ## Tests
 
