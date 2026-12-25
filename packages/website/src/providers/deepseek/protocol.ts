@@ -2,6 +2,7 @@
  * The pieces of chat.deepseek.com's web protocol that need no network: the DeepSeekHashV1 proof-of-work
  * and the folding of the answer stream. Read from the website's own traffic on 2026-12-21.
  */
+import { joinTexts } from '../../answer.ts'
 
 // Keccak-f[1600] round constants, as high and low 32-bit halves.
 const RC = [
@@ -137,7 +138,7 @@ export class DeepSeekStream {
   get answer(): string {
     const fragments: any[] = Array.isArray(this.response.fragments) ? this.response.fragments : []
     const opened = fragments.filter(f => f?.type === 'TOOL_OPEN').map(f => typeof f.result?.url === 'string' ? f.result.url.replace(/#\d+$/, '') : '')
-    const text = fragments.filter(f => f?.type === 'RESPONSE' && typeof f.content === 'string').map(f => f.content).join('')
+    const text = joinTexts(fragments.map(f => f?.type !== 'RESPONSE' ? undefined : typeof f.content === 'string' ? f.content : ''))
     return text.replace(/\s*\[reference:(\d+)\]/g, (_, n: string) => {
       const url = opened[Number(n)]
       return url && /^https?:\/\//.test(url) ? ` (${url})` : ''
