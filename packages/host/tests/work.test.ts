@@ -1746,7 +1746,7 @@ function reuse(freed, freedText, path, text) {
     made.push(freed + '.' + made.length)
     fs.writeFileSync(made.at(-1), text)
   } while (fs.lstatSync(made.at(-1)).ino !== ino && made.length < 1000)
-  if (fs.lstatSync(made.at(-1)).ino !== ino) console.error('no inode number was used again')
+  if (fs.lstatSync(made.at(-1)).ino !== ino) console.error('no inode number was used again for ' + path)
   fs.renameSync(made.pop(), path)
   for (const file of made) fs.rmSync(file)
 }
@@ -1763,7 +1763,7 @@ syncBuiltinESMExports()`
     assert.equal(run.status, 0, run.stderr)
     // A file system that gives no number twice (APFS) shows nothing of this fault.
     if (run.stderr) t.diagnostic(run.stderr)
-    return { ...(JSON.parse(run.stdout) as { path: string; leftOut: string[] }), usedAgain: run.stderr === '' }
+    return { ...(JSON.parse(run.stdout) as { path: string; leftOut: string[] }), stderr: run.stderr }
   }
   /** Has `act` run before any file is copied: the first `chmodSync` follows the copy of the store. */
   const afterStore = (act: string) => `const chmod = fs.chmodSync
@@ -1789,7 +1789,8 @@ fs.chmodSync = (...args) => {
   save(notes + '/secret', 'a login')`, afterStore(`fs.renameSync(home + '/accounts/codex/1/early', home + '/schedules/early')
   fs.writeFileSync(home + '/accounts/codex/1/fresh', 'a login')
   fs.linkSync(home + '/accounts/codex/1/fresh', home + '/schedules/fresh')`))
-  const yKept = birthsKnown || !report.usedAgain
+  // Each of the three can miss its number alone, and only that of `y.txt` was a login's.
+  const yKept = birthsKnown || report.stderr.includes(`used again for ${notes}/y.txt`)
   const copied = (name: string) => readFileSync(join(report.path, 'projects', 'repo', name), 'utf8')
   assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', ...(yKept ? [] : ['projects/repo/y.txt']), 'projects/signed/auth.json', 'schedules/early', 'schedules/fresh', 'schedules/key', 'schedules/moved', 'schedules/secret.bak'], 'the logins, and no note')
   assert.deepEqual(['a.txt', 'b-1', 'm.txt', 'x-1', 'z.txt'].map(copied), ['a old', 'b old', 'm old', 'x new', 'z new'])
