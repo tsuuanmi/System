@@ -14,26 +14,37 @@ const marker = /^[ \t]*<!--[ \t]*\/?system:(?:results?|written)\b.*$/gm
 /** A line that opens a fenced block, at the top or as the start of a list item. */
 const fence = /^( {0,3}(?:(?:[-+*]|\d{1,9}[.)]) {1,4})?)(`{3,}(?=[^`]*$)|~{3,})/
 
-/** Whether Markdown is inside a fenced block where this text ends. A fence in an HTML comment is none, and a list item's ends with the item. */
-function fenced(text: string): boolean {
+/**
+ * The line that closes the fenced block Markdown is inside where this text ends, or nothing when it is in none. A fence in
+ * an HTML comment is none, and a list item's ends with the item.
+ */
+function fenced(text: string): string | undefined {
   let block: { mark: string; indent: number } | undefined
   let comment = false
+  /** Where the text of the present list item begins, the outermost of nested ones, or 0 outside one. A line further left ends the item after an empty line. */
+  let item = 0
+  let empty = true
   for (const line of text.split(/\r\n?|\n/)) {
+    const blank = !line.trim()
     if (comment) {
       comment = !line.includes('-->')
       continue
     }
-    if (block && /\S/.test(line) && line.search(/\S/) < block.indent) block = undefined
+    if (block && !blank && line.search(/\S/) < block.indent) block = undefined
     if (block) {
       const close = /^ *(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1]
       if (close?.startsWith(block.mark) && line.search(/\S/) <= block.indent + 3) block = undefined
       continue
     }
+    if (!blank && empty && line.search(/\S/) < item) item = 0
+    empty = blank
+    const start = /^( {0,3})(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S)/.exec(line)
+    if (start && (!item || start[1]!.length < item)) item = start[0].length
     const [, before, mark] = fence.exec(line) ?? []
-    if (mark) block = { mark, indent: /[^ ]/.test(before!) ? before!.length : 0 }
+    if (mark) block = { mark, indent: before!.length >= item ? item : 0 }
     else comment = /^ {0,3}<!--/.test(line) && !line.includes('-->')
   }
-  return block !== undefined
+  return block && ' '.repeat(block.indent) + block.mark
 }
 
 /** The command's part of a file. Markers that are not exactly one whole part are refused: what they enclose could be a person's. */
@@ -43,14 +54,14 @@ export function read(file = ''): Held {
   const lines = [...file.matchAll(marker)].map(({ 0: line, index }) => ({ text: line.trimEnd(), start: index, end: index + line.length }))
   if (!lines.length) {
     // A part added at the end of an open fence would be read as an example.
-    if (fenced(file)) throw new Error('ends inside a fenced block, so it is left as it is')
+    if (fenced(file) !== undefined) throw new Error('ends inside a fenced block, so it is left as it is')
     return { parts, works }
   }
   const spoilt = new Error('has system markers that are not one whole part, so it is left as it is')
   const [first, last] = [lines.shift()!, lines.pop()]
   const word = /^<!-- system:results (\w+) -->$/.exec(first.text)?.[1]
   // Markers in a fenced block are a person's example. Only the text before the part counts: a result may leave a fence open.
-  if (!word || last?.text !== `<!-- /system:results ${word} -->` || fenced(file.slice(0, first.start))) throw spoilt
+  if (!word || last?.text !== `<!-- /system:results ${word} -->` || fenced(file.slice(0, first.start)) !== undefined) throw spoilt
   const written = /^<!-- system:written ([\w -]+) -->$/.exec(lines[0]?.text ?? '')
   if (written) {
     lines.shift()
@@ -69,10 +80,11 @@ export function read(file = ''): Held {
 /** Every word on a marker line, the Works among them. For a file that is only looked at, so its markers need not be whole. */
 export const named = (file = ''): Set<string> => new Set([...file.matchAll(marker)].flatMap(([line]) => line.match(/[\w-]+/g) ?? []))
 
-/** One Question's part. A line of it that would read as a marker gets a backslash before its `<`. */
+/** One Question's part. A line of it that would read as a marker gets a backslash before its `<`, and a fence it leaves open is closed. */
 export function partOf(question: string, work: string, title: string, day: string, result: string): { work: string; text: string } {
   const body = `## ${title}\n\n${day}, Work \`${work}\`\n\n${result}${result.endsWith('\n') ? '' : '\n'}`.replace(marker, line => line.replace('<', '\\<'))
-  return { work, text: `<!-- system:result ${question} ${work} -->\n${body}<!-- /system:result ${work} -->` }
+  const close = fenced(body)
+  return { work, text: `<!-- system:result ${question} ${work} -->\n${body}${close === undefined ? '' : `${close}\n`}<!-- /system:result ${work} -->` }
 }
 
 /** The file with the command's part replaced, or added at the end where it has none. Every other character stays. */

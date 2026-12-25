@@ -14,7 +14,7 @@ function store() {
   const insights: Parameters<typeof listInsights>[0] = table()
   return {
     async write(entries: object, project = 'garden') {
-      const { write, changed } = planned(findings, insights, operations['research.record'].params.parse({ project, entries }))
+      const { write, changed } = planned(findings, insights, operations['research.record'].params.parse({ project, entries }), () => false)
       await storeEntries(findings, insights, write)
       return changed
     },
