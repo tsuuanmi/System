@@ -182,6 +182,36 @@ test('an operation the Host refuses leaves its part empty and is named in unknow
   assert.equal(view.running.length, 1)
 })
 
+test('an operation after status that never answers leaves its part empty and is named, within the time of the read', { timeout: 60_000 }, async () => {
+  const two = [RUNNING, ID(2)].map((id) => ({ id, workflow: 'development', admittedAt: '2026-01-15T08:00:00.000Z' }))
+  const parts = (view: Awaited<ReturnType<typeof read>>) => ({ release: view.host.release, accounts: view.accounts.length, results: view.results.length, admitted: view.failures.rows.map((row) => row.at), steps: view.running.map((work) => work.step) })
+  // A `status` that took most of the read leaves the others most of what is left.
+  const readWith = (hangs?: string, slow = 0, ms = 1_500) => read({
+    ask: async (name, params) => {
+      if (slow) await sleep(name === 'status' ? slow : 100)
+      if (name === hangs && (name !== 'work.show' || (params as { work: string }).work === ID(2))) return new Promise<never>(() => {})
+      return perform(standIn({ status: () => status((answer) => { answer.running = { items: two, omitted: 0 } }) }), name, params as never)
+    },
+    close: async () => {},
+  }, ms)
+  const whole = await readWith()
+  assert.deepEqual(whole.unknown, [])
+  const all = parts(whole)
+  const late = (name: string) => [`${name}: it did not answer within the time of a read`]
+  await Promise.all(([
+    ['host.status', {}, 'host.status'],
+    ['worker.list', { accounts: 0 }, 'worker.list'],
+    ['research.list', { results: 0 }, 'research.list'],
+    ['work.list', { admitted: [undefined] }, 'work.list'],
+    ['work.show', { steps: [all.steps[0], undefined] }, `work.show ${ID(2)}`],
+    ['research.list', { results: 0 }, 'research.list', 3_600, 4_000],
+  ] as [string, object, string, number?, number?][]).map(async ([hangs, empty, named, slow, ms]) => {
+    const view = await readWith(hangs, slow, ms)
+    // The lists of the Projects have a time of their own, which a slow `status` can take whole.
+    assert.deepEqual([parts(view), view.unknown.filter((line) => !line.startsWith('todo.list'))], [{ ...all, ...empty }, late(named)], hangs)
+  }))
+})
+
 test('after a good read, a Host that stops answering leaves the last good view with error; without one, only error', async (t) => {
   const stand = await host(t)
   let clock = 1_000_000
@@ -507,12 +537,18 @@ test('two presses at once start one read of the same Works, and a Work or a read
   assert.deepEqual([asked.length, closed], [10, 1])
   assert.deepEqual(one, two)
   assert.deepEqual([one.works[1].id, one.works[1].failed, one.works[0].id], [ID(99), 'gone', ID(100)])
-  const never = (): Session => ({ ask: () => new Promise(() => {}), close: async () => {} })
+  // One Work that never answers, and pages that never give a title, leave the others as they are.
+  const some = (): Session => ({ ...open(), ask: (name, params) => (name === 'work.list' || (params as { work: string }).work === ID(98) ? new Promise(() => {}) : open().ask(name, params)) })
   let route = open
-  const later = await server(t, '', { open: () => route(), readMs: 50 })
+  const later = await server(t, '', { open: () => route(), readMs: 1_000 })
   await viewOf(later)
-  route = never
-  assert.match(JSON.parse((await itemOf(later, 'project=shop&item=many')).body).failed, /took over/)
+  route = some
+  const { failed, works } = JSON.parse((await itemOf(later, 'project=shop&item=many')).body)
+  assert.equal(failed, undefined)
+  assert.deepEqual(works.map((one: any) => one.failed), ['', 'gone', 'it did not answer within the time of a read', ...Array(7).fill('')].map((why) => why || undefined))
+  // A route that does not close in time fails the whole.
+  route = () => ({ ask: async () => { throw new Error('gone') }, close: async () => { throw new Error('the route did not close') } })
+  assert.equal(JSON.parse((await itemOf(later, 'project=shop&item=many')).body).failed, 'the route did not close')
 })
 
 test('a todo.list that never answers, or stops on a later page, leaves that Project what status gives, with the reason', { timeout: 60_000 }, async () => {
