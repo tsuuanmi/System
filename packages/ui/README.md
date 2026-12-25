@@ -761,7 +761,7 @@ shows that part, and the address bar is not part of the page.
   of the page is; in those of a Schedule a Work ID reads "a Work" and a "Firing" a run, and its dialog gives each Work
   they name by its ID, with its title while it runs.
 - "Most common reasons" holds only reasons that came at least twice, each with "a commit", "a Work",
-  "a time", "N" for a number or "some Workers" where its Works differ, cut at a word after 300 characters, with the
+  "an Artifact", "a time", "N" for a number or "some Workers" where its Works differ, cut at a word after 300 characters, with the
   whole reason in a fold.
 - A line of Health that begins with an operation that failed names it in the page's words.
 - The reason of a failure that the answers do not hold reads "The reason was not read."
@@ -1222,8 +1222,10 @@ So no merge of this command is without its record. A merge that fails or is refu
 pull request ready, not a draft again.
 
 **A comment without a merge** says that the operator approved the merge of the head it names,
-and when. It does not say that the pull request was merged, and it holds for that head alone:
-whether it was merged is what GitHub shows. It is left when a step after it refused or failed,
+and when: the time, in UTC, at which the command read its request, before it waited for the lock
+and ran the gate. A review that ended after that time was not there at the press. The comment
+does not say that the pull request was merged, and it holds for that head alone: whether it was
+merged is what GitHub shows. It is left when a step after it refused or failed,
 or the command was ended there. When the head has moved since and the command reads the pull
 request, also one that was closed or retargeted, the reason says that the approval was written
 for the earlier head, where the command saw the comment written. The answer then has
