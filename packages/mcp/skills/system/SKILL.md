@@ -121,6 +121,6 @@ which Work you submitted and what you proved.
 | Record an answer of the operator | `docs/operations/work-and-clients.md`, "Record an operator's answer" |
 | Sign in an Account | `docs/operations/sign-in-an-account.md` |
 | Set up Tailscale, or let a phone or another computer read, submit or open the dashboard | `docs/operations/other-devices.md` |
-| Another machine for Checks or a Host | `docs/operations/add-a-machine.md` |
+| Another machine for Checks, Attempts or a Host | `docs/operations/add-a-machine.md` |
 | Install, update or go back | `docs/operations/setup.md`, "Install with one command" and "Update and go back" |
 | Back up and restore | `docs/operations/setup.md`, "Back up every day"; `docs/operations/recovery-and-releases.md`, "Back up and restore" |

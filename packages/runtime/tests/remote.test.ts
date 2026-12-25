@@ -124,6 +124,8 @@ describe('an Account that names a machine', LINUX, () => {
     const files = join(scratch(t), 'files')
     git(s.repo, 'worktree', 'add', '--quiet', '--detach', files)
     writeFileSync(join(files, 'half.txt'), 'half\n')
+    // This gives no filter.
+    writeFileSync(join(files, '.gitattributes'), '# *.bin filter=lfs\n')
     const { commit: half } = await captureTree(s.repo, files, request.base.commit, 'earlier')
     const further = await s.request({ mode: 'write', files: { 'rest.txt': 'rest\n' } }, { kept: half })
     // An Attempt of a store that was restored had the same ID.
@@ -161,6 +163,20 @@ describe('an Account that names a machine', LINUX, () => {
       assert.equal(show(s.repo, result, 'new.txt'), 'a new file\n')
       assert.deepEqual([existsSync(file(request.attempt)), s.left()], [false, []], name)
       if (name !== 'a start refused') assert.deepEqual(s.calls().map((call) => call.request), ['hello'], name)
+    }
+    // The files behind the pointers of Git LFS are no objects of git. The commit an Attempt goes on from can be the one that has them.
+    s.faults()
+    const files = join(scratch(t), 'files')
+    git(s.repo, 'worktree', 'add', '--quiet', '--detach', files)
+    mkdirSync(join(files, 'data'))
+    git(s.repo, 'config', 'color.ui', 'always')
+    const { base } = await s.request({ mode: 'edit' })
+    for (const attributes of ['.gitattributes', 'data/.gitattributes']) {
+      writeFileSync(join(files, attributes), '# large files\n*.bin filter=lfs diff=lfs merge=lfs -text\n')
+      const { commit: kept } = await captureTree(s.repo, files, base.commit, `earlier-${count}`)
+      rmSync(join(files, attributes))
+      const large = await s.worker.run(await s.request({ mode: 'edit' }, { kept }))
+      assert.deepEqual([large.status, firstLine(large), s.ran().at(-1), s.calls()], ['succeeded', `[${here}the files of Git LFS, which ${attributes} names, would not come back from there]`, 'here', []])
     }
     assert.ok(!existsSync(join(s.kept, 'repositories')), 'something of the repository was sent')
     assert.equal(s.leaks(), '', 'the token is in a file after a refused start')
@@ -425,6 +441,8 @@ describe('an Account that names a machine', LINUX, () => {
     git(clone, 'branch', 'one', 'HEAD~1')
     git(clone, 'bundle', 'create', '--quiet', join(clone, 'one'), 'one', '^HEAD~2')
     const one = git(clone, 'rev-parse', 'one').trim()
+    git(clone, 'bundle', 'create', '--quiet', '--version=3', join(clone, 'filtered'), '--filter=blob:none', 'refs/heads/one', '^HEAD~2')
+    const filtered = { result: { status: 'succeeded', change: { commit: one, tree: git(clone, 'rev-parse', 'one^{tree}').trim() } }, bundle: readFileSync(join(clone, 'filtered'), 'base64') }
     /** The bundle of `one` with other lines for its refs. */
     const headed = (...names: string[]) => Buffer.from(readFileSync(join(clone, 'one'), 'latin1').replace(`${one} refs/heads/one\n`, names.map((name) => `${one} ${name}\n`).join('')), 'latin1').toString('base64')
     git(s.repo, 'branch', 'stands')
@@ -438,6 +456,7 @@ describe('an Account that names a machine', LINUX, () => {
       [{ answer: JSON.stringify({ result: named(commit) }) }, refused(commit, 'it was not sent'), 1],
       [{ answer: JSON.stringify({ result: named('b'.repeat(40)), bundle }) }, refused('b'.repeat(40), 'its bundle holds another commit'), 1],
       [{ answer: JSON.stringify({ result: named(one), bundle: readFileSync(join(clone, 'one'), 'base64') }) }, refused(one, `its tree is not ${tree}`), 1],
+      [{ answer: JSON.stringify(filtered) }, refused(one, 'its bundle has a filter, so content can be missing'), 1],
       // The commit arrives, whatever the names are.
       [{ answer: JSON.stringify({ result: named(one), bundle: headed('+refs/heads/x:refs/heads/stands', 'refs/heads/x') }) }, refused(one, `its tree is not ${tree}`), 1],
       [{ answer: JSON.stringify({ result: named(one), bundle: headed('--dry-run') }) }, refused(one, `its tree is not ${tree}`), 1],
