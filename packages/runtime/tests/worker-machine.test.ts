@@ -335,7 +335,14 @@ test('what an answer cannot hold is cut and says so, or fails the Attempt with t
   const long = other.question({ ...request, ...told({ mode: 'edit', says: ['sh', '-c', `printenv CLAUDE_CODE_OAUTH_TOKEN; cat ${huge}`] }) }, [request.base.commit])
   const large = other.question({ ...request, ...told({ mode: 'edit', says: ['sh', '-c', `head -c ${CHANGE_BYTES + 1} /dev/urandom > large`] }) })
   const wordy = other.question({ ...request, ...told({ mode: 'text', read: huge }), produces: 'text' })
-  for (const question of [long, large, wordy]) assert.deepEqual(other.ask(question), { state: 'started' })
+  // Each reports, goes on, and is ended by the time limit.
+  const late = ['done', 'x'.repeat(TEXT_BYTES)].map((reason, index) => {
+    const said = join(other.out, `late-${index}`)
+    writeFileSync(said, `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, structured_output: { status: 'done', reason, criteria: [{ id: 'one', status: 'met', evidence: 'seen' }] } })}\n`)
+    const command = other.script(`late-${index}`, `[ "$1" = --version ] && exec echo stand-in\ncat > /dev/null; echo half > half.txt; cat ${said}; exec sleep 600`)
+    return { ...other.question(request), config: { ...other.config, command, timeoutMinutes: 0.1 } }
+  })
+  for (const question of [long, large, wordy, ...late]) assert.deepEqual(other.ask(question), { state: 'started' })
   const cut = await other.done(long.attempt)
   assert.equal(cut.result.status, 'succeeded')
   assert.match(cut.result.log.slice(0, 200), /^\[\.\.\. the first \d+ of \d+ bytes were cut on the machine of the Attempt \.\.\.\]\n/)
@@ -347,7 +354,13 @@ test('what an answer cannot hold is cut and says so, or fails the Attempt with t
   const tooLong = await other.done(wordy.attempt)
   assert.deepEqual([tooLong.result.status, tooLong.result.text], ['failed', undefined])
   assert.match(tooLong.result.reason, /^the result has \d+ bytes besides its log/)
-  await until(() => [long, large, wordy].every(({ attempt }) => marked(attempt).length === 0), 'the end of every runner')
+  for (const [index, reason] of [/^attempt timed out after 6 s$/, /^the result has \d+ bytes besides its log/].entries()) {
+    const ended = await other.done(late[index]!.attempt)
+    assert.deepEqual([ended.result.status, ended.result.timedOut], ['failed', true], 'the controller goes on from the change of a time limit')
+    assert.match(ended.result.reason, reason)
+    assert.equal(take(repo, other.out, ended)['half.txt'], 'half\n')
+  }
+  await until(() => [long, large, wordy, ...late].every(({ attempt }) => marked(attempt).length === 0), 'the end of every runner')
   assert.equal(other.leaks(), '', 'the token is in a file after a run')
 })
 

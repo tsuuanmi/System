@@ -97,6 +97,7 @@ export const answers = {
       text: z.string().optional(),
       reason: z.string().optional(),
       unavailable: unavailable.optional(),
+      timedOut: z.boolean().optional(),
       summary: z.string().optional(),
       log: z.string().optional(),
       prompt: z.string().optional(),

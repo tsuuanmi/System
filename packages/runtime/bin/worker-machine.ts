@@ -252,8 +252,8 @@ function finish(attempt: string, whole: WorkerResult, token?: string): void {
   if (token !== undefined && result.reason !== undefined) result.reason = result.reason.split('…').map((part, at, parts) => (at < parts.length - 1 ? withoutStart(part, token) : part)).join('…')
   const size = Buffer.byteLength(JSON.stringify(result))
   if (size > TEXT_BYTES) {
-    const { status, usage, quota, model, unavailable } = result
-    result = failed({ status, ...(usage && { usage }), ...(quota && { quota }), ...(model === undefined ? {} : { model }), ...(unavailable && { unavailable }) }, `the result has ${size} bytes besides its log, and the answer of another machine takes at most ${TEXT_BYTES}`)
+    const { status, usage, quota, model, unavailable, timedOut } = result
+    result = failed({ status, ...(usage && { usage }), ...(quota && { quota }), ...(model === undefined ? {} : { model }), ...(unavailable && { unavailable }), ...(timedOut && { timedOut }) }, `the result has ${size} bytes besides its log, and the answer of another machine takes at most ${TEXT_BYTES}`)
   }
   if (log !== undefined) result.log = bounded(log)
   if (prompt !== undefined) result.prompt = bounded(prompt)
