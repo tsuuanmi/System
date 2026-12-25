@@ -515,7 +515,10 @@ test('two presses at once start one read of the same Works, and a Work or a read
   assert.match(JSON.parse((await itemOf(later, 'project=shop&item=many')).body).failed, /took over/)
 })
 
-test('a todo.list that never answers, or stops on a later page, leaves that Project what status gives, with the reason', { timeout: 60_000 }, async () => {
+test('a todo.list that never answers, or stops on a later page, leaves that Project what status gives, with the reason', { timeout: 60_000 }, async (t) => {
+  // The clock stands, so what a slow `status` leaves is exact on a machine of any speed.
+  let clock = 0
+  const now = t.mock.method(performance, 'now', () => clock)
   let closed = false
   const silent = new Promise<never>(() => {})
   /** A Host whose list of "shop" stops at the page `from`; "library" answers at once. */
@@ -524,7 +527,7 @@ test('a todo.list that never answers, or stops on a later page, leaves that Proj
     return {
       ask: async (name, params) => {
         // A `status` that took most of the read leaves the lists less than their third of it.
-        if (name === 'status' && from === 0) await new Promise((resolve) => setTimeout(resolve, 2_400))
+        if (name === 'status' && from === 0) clock += 2_400
         if (name !== 'todo.list') return perform(standIn({ status: () => status((answer) => {
           const list = { items: [{ id: 'given', title: 'given', when: 'now', state: 'to do', because: 'nothing is linked' }], omitted: 3, omittedNotDone: 3, doneEarlier: 0 }
           answer.todo.items = [{ project: 'shop', list }, { project: 'library', list }]
@@ -542,9 +545,10 @@ test('a todo.list that never answers, or stops on a later page, leaves that Proj
     const view = await read(open(from)(), 3_000)
     assert.deepEqual(view.tasks.map((one) => [one.project, one.id]), [['shop', 'given'], ['library', 'whole']], `from page ${from}`)
     assert.deepEqual(view.tasksLeft, { shop: 3 })
-    const why = from === 0 ? /^todo\.list shop: it was not in within 0(\.\d+)? s$/ : /^todo\.list shop: it was not in within 1 s$/
+    const why = from === 0 ? /^todo\.list shop: it was not in within 0\.3 s$/ : /^todo\.list shop: it was not in within 1 s$/
     assert.ok(view.unknown.some((line) => why.test(line)), view.unknown.join())
   }
+  now.mock.restore()
   // Past the time limit no further page is asked for.
   let asked = 0
   const slow = open(9)()
