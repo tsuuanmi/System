@@ -4481,7 +4481,7 @@ test('Quota has one row for each Account that a command signs in, those that can
 const WID = (n: number) => `w-${String(n).padStart(16, '0')}`
 test('System says of an open pull request that it waits for its merge when its checks passed, but not of one that a running Work is on', async () => {
   const work = (n: number, more: object = {}) => ({ id: WID(n), workflow: 'development', status: 'succeeded', ...more })
-  const ready = async (works: object[], { published, review }: { published?: number; review?: number } = {}) => {
+  const ready = async (works: object[], { published, review, reads = 'review', status = 'succeeded' }: { published?: number; review?: number; reads?: string; status?: 'succeeded' | 'running' } = {}) => {
     const url = (number: number) => `https://github.com/example/shop/pull/${number}`
     const at = await page(made((answer) => {
       quiet(answer)
@@ -4491,7 +4491,7 @@ test('System says of an open pull request that it waits for its merge when its c
       ...noAccounts,
       lists: [['shop', { result: { project: 'shop', doneEarlier: 0, items: [{ id: 'a', title: 'a', when: 'now', state: 'in progress', because: `${WID(9)} runs`, works, pulls: [5, 7].map((number) => ({ repository: 'example/shop', number, state: 'open' })) }] } as any }]],
       shown: published === undefined ? [] : [[WID(9), { result: { ...workShow(WID(9), [['implement', 'running', []]]), publication: { number: published, url: url(published), attempts: [] } } as any }]],
-      works: { result: { works: review === undefined ? [] : [{ id: WID(2), status: 'succeeded' as const, workflow: 'review', admittedAt: AT, reviews: { number: review, url: url(review) } }] } },
+      works: { result: { works: review === undefined ? [] : [{ id: WID(2), status, workflow: reads, admittedAt: AT, reviews: { number: review, url: url(review) } }] } },
     }))
     return at('#system').split('<div class="li">').filter((row) => /CI passed, waits for its merge/.test(row)).map((row) => Number(/>PR (\d+)<\/a>/.exec(row)![1]))
   }
@@ -4504,6 +4504,9 @@ test('System says of an open pull request that it waits for its merge when its c
   const repair = work(9, { status: 'running', repairs: WID(1) })
   assert.deepEqual(await ready([repair, work(2, { workflow: 'review', reviews: WID(1) }), work(1)], { review: 5 }), [7])
   assert.deepEqual(await ready([work(9, { status: 'running', workflow: 'review', reviews: WID(1) }), work(2, { workflow: 'review', reviews: WID(1) }), work(1)], { review: 5 }), [7])
+  // A running review holds the merge; a reading of the diff does not count for it.
+  assert.deepEqual(await ready([], { review: 5, status: 'running' }), [7])
+  assert.deepEqual(await ready([work(2, { status: 'running', workflow: 'diff-review', reviews: WID(1) }), work(1)], { review: 5, reads: 'diff-review', status: 'running' }), [5, 7])
   // Where no answer tells which that is, both.
   assert.deepEqual(await ready([repair, work(1)]), [])
 })

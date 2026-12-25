@@ -28,7 +28,8 @@ const choosing = `Choose the Workflow by the kind of work:
 - attest: a report written elsewhere, to be checked against the sources it cites.
 - sort: research results to merge into findings and compare with the known ones, from the Task's text alone.
 - brainstorm: ideas, or a choice between candidates.
-- review: a second reading of the open pull request of an earlier Work.`
+- review: a second reading of the open pull request of an earlier Work.
+- diff-review: more readers of it, without a checkout, that do not count for the merge.`
 const taskShape = `Give work_submit a task object matching its Workflow: development requires title (one line), goal (text), acceptance (a list of unique lower-case slug id and requirement); context (text) and constraints (a list of texts) are optional. Brainstorm requires title and goal, allows context and constraints, and declares no acceptance. A refusal names every wrong path and the declared fields. The tier, Workflow, repository, ref, Project and the number of reports of a research (reports) are submission parameters, not Task fields.`
 
 /**
@@ -36,7 +37,7 @@ const taskShape = `Give work_submit a task object matching its Workflow: develop
  * characters, so the choice of a Workflow comes first; the longer guidance is the skill in `skills/system`.
  */
 export const instructions = `Use System to have a Worker carry a whole task on this machine's Host and keep the record: a change to a repository, a question to answer from sources, a report to check, a choice to prepare. ${choosing}
-A Task of research, attest, sort or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker started by the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
+A Task of research, attest, sort, brainstorm or diff-review can go to outside websites: put nothing private or sensitive in it. A Worker started by the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
 
 System holds durable Works. For a Workflow that changes a repository, a Worker runs in a worktree and the Check runs on the exact result.
 ${taskShape} Memory stays separate.
@@ -65,7 +66,7 @@ Only a few Works of this device may be unfinished at once; the refusal names the
 A repository is an absolute path on the Host's machine, as work_list shows it. The Worker starts from ref as it is there and sees no file of this device.
 
 ${choosing}
-A Task of research, attest, sort or brainstorm can go to outside websites: put nothing private in it.
+A Task of research, attest, sort, brainstorm or diff-review can go to outside websites: put nothing private in it.
 ${taskShape}
 candidate is the commit the Worker produced; check.verdict is the Check Verdict for it. A pass is not a verified result, and a report is the Worker's statement. Read a result, a Task or a log with artifact_read.`
 

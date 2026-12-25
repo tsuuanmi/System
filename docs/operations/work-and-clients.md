@@ -638,6 +638,16 @@ change, and the new head after a `repairs` Work, a human commit or a join with `
    Host writes the comment again. If writing it failed, fix the
    cause and run `system work publish --work <id>`; the comment stays one.
 
+**Further readers without a checkout.** `diff-review` gives the Task and the diff of an open pull request, as one text, to Accounts that cannot read
+a repository, such as ChatGPT and Muse. It does not count: neither the [gate](../../packages/gate/README.md) nor the state of the
+head in the comment changes for it, and it replaces no review. Give the capability `review.diff` to the Accounts that may read so, in their `capabilities` in `cordis.patch.yml`
+([the setting](setup.md#ask-for-a-brainstorm)); without one the submission is refused. Then submit a Task of `title` and `reviews: <work id>` alone:
+`system work submit --workflow diff-review --task diff.yml`. Each provider gives one reading, and one that fails does not stop the others.
+The text goes to outside websites, so only the pull request of a public repository is read, and a change that holds a login value or the form of a secret is refused with
+the path of the file ([what exactly](../../packages/work/README.md#diff-review)).
+The comment gets a line for each reading and shows what it calls important. Such readers see only the diff and also report faults that are none:
+check a finding in the code before you act on it, and put the ones that hold into the Task of a repair, which is not given them by itself.
+
 A review informs whoever merges: whether each criterion's evidence holds, whether the change
 [keeps the written architecture](../../packages/work/README.md#review), ranked findings and, apart from them, the faults it
 judges older than the change and not made worse by it. What else it reports is in its

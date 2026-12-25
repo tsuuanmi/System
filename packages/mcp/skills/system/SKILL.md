@@ -55,8 +55,9 @@ What must stay on the machine is read on the machine, and the question is asked 
 
 ## What may a Task say?
 
-- A `research`, `attest`, `sort` or `brainstorm` Task can go to outside websites: keep out of it what "Look
-  something up" keeps out of a question. With `project`, its Memory goes along.
+- A `research`, `attest`, `sort`, `brainstorm` or `diff-review` Task can go to outside websites: keep out of it what "Look
+  something up" keeps out of a question. With `project`, its Memory goes along, but not with a `diff-review`, which
+  sends the diff of the pull request and the Tasks behind it.
 - A `development` Task is shown whole on its pull request, which may be public.
 - No Task holds a secret. Name a credential; never paste it.
 - No Work reads or changes a repository with sensitive data: do that work without System and ask for no approval of
@@ -115,6 +116,7 @@ which Work you submitted and what you proved.
 | Ask for research and read its citations | `docs/operations/work-and-clients.md`, "Ask for research" and "The states of a citation check" |
 | Ask a question over time | `docs/operations/execution-and-portability.md`, "Schedule as a Coordinator"; `.agents/skills/research/schedules.md`, "Schedules and Questions" |
 | Prove, review and repair | `docs/operations/work-and-clients.md`, "Prove the result" and "Ask for a review" |
+| Have the diff of a public pull request read by websites too, which does not count for the merge | A `diff-review` Work: `docs/operations/work-and-clients.md`, "Ask for a review" |
 | Bring a pull request to its merge | `docs/operations/work-and-clients.md`, "From a Work to `dev`" |
 | A failed Work | `docs/operations/work-and-clients.md`, "After a failure" and "Read a failed Worker's change" |
 | Publish again | `docs/operations/work-and-clients.md`, "From a Work to `dev`" |

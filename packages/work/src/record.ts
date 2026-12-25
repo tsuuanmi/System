@@ -274,6 +274,8 @@ const short = (commit: string) => commit.slice(0, 12)
 const isText = (step: Workflow['steps'][number] | undefined): boolean => step?.kind === 'worker' && step.produces === 'text'
 /** Whether a Work goes on through the review of its change: its Workflow has a step that reads it. */
 export const hasRounds = ({ steps }: Workflow): boolean => steps.some(isText) && steps.some((step) => step.kind === 'check')
+/** Whether a Work reads the diff of a pull request without its repository: its record has the fields of a review, and it is none. */
+export const readsDiff = ({ review, workflow }: Admitted): boolean => review !== undefined && workflow.id === 'diff-review'
 /** Whether a step repairs what a review of the same Work found. */
 export const isRepair = (workflow: Workflow, id: string): boolean => {
   const at = workflow.steps.findIndex((step) => step.id === id)
@@ -301,7 +303,7 @@ export function fold(stored: WorkRecord): WorkState {
     ...(first.repair ? { repairs: first.repair.work } : {}),
     ...(first.replay === undefined ? {} : { replay: first.replay }),
     ...(first.destination ? { publication: { destination: first.destination, owner: first.repair?.work ?? record.id, attempts: [] } } : {}),
-    ...(first.review ? { reviews: { work: first.review.work, number: first.review.number, url: first.review.url, head: first.review.head.commit, mergeBase: first.review.mergeBase }, publication: { owner: record.id, attempts: [], number: first.review.number, url: first.review.url, repository: first.review.repository } } : {}),
+    ...(first.review ? { reviews: { work: first.review.work, number: first.review.number, url: first.review.url, head: first.review.head.commit, mergeBase: first.review.mergeBase, ...(readsDiff(first) ? { diff: first.review.evidence } : {}) }, publication: { owner: record.id, attempts: [], number: first.review.number, url: first.review.url, repository: first.review.repository } } : {}),
     ...(first.memory === undefined ? {} : { memory: first.memory }),
     steps,
     integration: { state: first.repository === undefined ? 'none' : 'pending' },
@@ -357,7 +359,8 @@ export function fold(stored: WorkRecord): WorkState {
           rounds.read = { step: step.id, commit: view.candidate!.commit, ...(findings ?? { important: 1 }) }
           if (rounds.read.important > 0) reached = Math.min(steps.length, steps.indexOf(step) + 4)
         }
-        if (!rounds && step === steps.at(-1) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output
+        // One lane of a pool is not the answer of a Work.
+        if (!rounds && step === steps.at(-1) && !inPool(first.workflow, step.id) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output
         break
       }
       case 'verified': {
