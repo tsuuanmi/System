@@ -967,10 +967,11 @@ test('an exception in a request is answered with 500 and logged by its name and 
   assert.deepEqual(await fail('/view.json?fail=writeHead'), { status: 500, body: 'The page could not answer.\n' })
   assert.deepEqual(await fail('/approve?fail=writeHead', 'POST'), { status: 500, body: 'The page could not answer.\n' })
   assert.deepEqual(await fail('/a-secret?fail=writeHead'), { status: 500, body: 'The page could not answer.\n' })
+  assert.deepEqual(await fail('/answer.json?fail=writeHead'), { status: 500, body: 'The page could not answer.\n' })
   // One that has begun is ended as it is.
   assert.deepEqual(await fail('/?fail=end'), { status: 200, body: '' })
-  await until(() => log.split('\n').length > 4, () => log)
-  assert.equal(log, 'ui: RangeError in /view.json\nui: RangeError in /approve\nui: RangeError in another route\nui: RangeError in /\n')
+  await until(() => log.split('\n').length > 5, () => log)
+  assert.equal(log, 'ui: RangeError in /view.json\nui: RangeError in /approve\nui: RangeError in another route\nui: RangeError in /answer.json\nui: RangeError in /\n')
 
   assert.equal((await page.state()).merge!.merged, undefined)
   writeFileSync(gate, '')

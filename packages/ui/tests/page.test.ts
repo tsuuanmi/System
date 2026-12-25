@@ -48,6 +48,11 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     get: () => PART.exec(byId('dlg').innerHTML)?.[1] ?? '',
     set: (html: string) => void (byId('dlg').innerHTML = byId('dlg').innerHTML.replace(PART, () => `<div id="fates">${html}</div>`)),
   })
+  // As in a browser: the option marked as selected, or else the first.
+  Object.defineProperty(byId('qproject'), 'value', { get: () => {
+    const options = /<select id="qproject">([\s\S]*?)<\/select>/.exec(byId('dlg').innerHTML)![1]!
+    return (/<option selected>([^<]*)/.exec(options) ?? /<option>([^<]*)/.exec(options))![1]
+  } })
   const location = { hash }
   /** The entries of the browser's history, for links and for going back. */
   const entries: { hash: string; state: unknown }[] = [{ hash, state: null }]
@@ -431,11 +436,13 @@ test('Research begins with the latest answers, each a title and a line with its 
 
 test('a press on an answer reads it whole and shows it as text with its headings and lists, says while it reads, and why it could not', async () => {
   const long = 'x'.repeat(400)
-  const source = ['# Decision: <b>keep</b>', 'One line', 'and the **next** `a<b`.', '', '### Findings <i>', '', '1. First', '   goes on', '   - inner <img src=x onerror="a()">', '2. Second', '', 'After [the page](https://example.com/a_(b)) and [bad](javascript:alert(1)), javascript:alert(2).', '> Quoted', '', 'See <u> http://example.com/x?a=1&b=2, (https://example.com/y).', '```', '# <no heading>', '```', '## Limits', long, 'Ask a@example.com'].join('\n')
+  const source = ['# Decision: <b>keep</b>', 'One line', 'and the **next** `a<b`.', '', '### Findings <i>', '', '1. First', '   goes on', '   - inner <img src=x onerror="a()">', '2. Second', '', 'After [the <i>page](https://example.com/a_(b)) and [bad](javascript:alert(1)), javascript:alert(2).', '> Quoted', '', 'See <u> http://example.com/x?a=1&b=2, (https://example.com/y).', '```', '# <no heading>', '```', '## Limits', long, 'Ask a@example.com'].join('\n')
   const id = 'w-0000000000000005'
   const asked: (string | null)[] = []
   let reply: () => Promise<{ status?: number; body: object }> = async () => ({ body: { text: source } })
-  const at = await page(made(), { whole: (work) => (asked.push(work), reply()), storage: new Map([['hide-emails', '1']]) })
+  const research = researchList()
+  research.results[0]!.conclusion = 'Once,\u202e on the total.'
+  const at = await page(made(undefined, { research: { result: research } }), { whole: (work) => (asked.push(work), reply()), storage: new Map([['hide-emails', '1']]) })
   at('#research')
   at.press({ now: '1' })
   await at.settle()
@@ -449,10 +456,25 @@ test('a press on an answer reads it whole and shows it as text with its headings
   assert.equal(shown().replace(/&#(38|40|41|34|39);/g, (_, code) => String.fromCharCode(code)), [
     '<h3>Decision: &#60;b&#62;keep&#60;/b&#62;</h3>', '<p>One line<br>and the <b>next</b> <code>a&#60;b</code>.</p>', '<h4>Findings &#60;i&#62;</h4>',
     '<ol><li value="1">First<br>goes on<ul><li>inner &#60;img src=x onerror="a()"&#62;</li></ul></li><li value="2">Second</li></ol>',
-    `<p>After the page (${link('https://example.com/a_(b)')}) and [bad](javascript:alert(1)), javascript:alert(2).</p>`, '<blockquote>Quoted</blockquote>',
+    `<p>After the &#60;i&#62;page (${link('https://example.com/a_(b)')}) and [bad](javascript:alert(1)), javascript:alert(2).</p>`, '<blockquote>Quoted</blockquote>',
     `<p>See &#60;u&#62; ${link('http://example.com/x?a=1&b=2')}, (${link('https://example.com/y')}).</p>`, '<pre># &#60;no heading&#62;</pre>', '<h4>Limits</h4>', `<p>${long}<br>Ask hidden</p>`,
   ].join(''))
   noSkip(`<h1>Research</h1>${at.dialog().innerHTML}${shown()}`, 'answer')
+  for (const [written, as] of [
+    // A fence with another backtick after it is text, and a block ends only at a fence that stands alone.
+    ['```a` **b** `c`\nAfter', '<p>```a` **b** `c`<br>After</p>'],
+    ['```sh\none\n``` two\n````\nAfter', '<pre>one\n``` two</pre><p>After</p>'],
+    ['``` two words\none', '<pre>two words\none</pre>'],
+    // A paragraph set in as far as the outer item stands there, and one that is not set in ends the lists.
+    ['1. One\n   - inner\n\n   outer\n\n   - more\n2. Two\n\nAfter', '<ol><li value="1">One<ul><li>inner</li></ul><p>outer</p><ul><li>more</li></ul></li><li value="2">Two</li></ol><p>After</p>'],
+    // What turns the direction of writing is taken out, before an email is looked for.
+    ['a\u202eb https://example.com/\u2066c\u200f a@exam\u202eple.com', `<p>ab ${link('https://example.com/c')} hidden</p>`],
+  ] as const) {
+    reply = async () => ({ body: { text: written } })
+    at.press({ answer: id })
+    await at.settle()
+    assert.equal(shown().replace(/&#(34|39);/g, (_, code) => String.fromCharCode(code)), as)
+  }
   // A line without a space wraps, and code does.
   const style = /<style>([\s\S]*?)<\/style>/.exec(SOURCE)![1]!
   assert.match(style, /dialog\{overflow-wrap:anywhere\}/)
@@ -488,16 +510,19 @@ test('a press on an answer reads it whole and shows it as text with its headings
 test('Schedules has one fold for each Project that has one, whose line has how many, the next time and which is in trouble, and which stays open over a read', async () => {
   const at = await page(made(undefined, { host: { result: { ...hostStatus(), schedules: [{ name: 'held', reason: '<b>no calendar</b>' }] } } }))
   assert.equal(planned(at('#research'), 'library'), undefined)
-  assert.deepEqual([text(planned(at('#research'), '')?.line ?? '')], ['No project known 1 · next time not known Trouble: held'])
+  assert.deepEqual([text(planned(at('#research'), '')?.line ?? '')], ['No project known 1 · next time not known Trouble: 1 · held'])
   const none = await page(made(undefined, { host: { result: { ...hostStatus(), schedules: [] } } }))
   assert.match(text(none('#research')), /Schedules No schedule yet\.$/)
   const view = scheduled()
-  view.schedules = [{ name: 'five', nextAt: '2026-01-15T12:00:00.000Z', troubles: [] }, { name: 'often', nextAt: '2026-01-15T09:05:00.000Z', troubles: [], last: 'failed' }] as never
+  view.schedules = [{ name: 'five', nextAt: '2026-01-15T12:00:00.000Z', troubles: ['late'], last: 'running' }, { name: 'often', nextAt: '2026-01-15T09:05:00.000Z', troubles: ['late'], last: 'failed' }] as never
   const both = await page(view)
   const shop = () => planned(both('#research'), 'shop')!
-  assert.equal(text(shop().line), 'shop 2 · 1 paused · next 09:05 Trouble: often')
+  assert.equal(text(shop().line), 'shop 2 · 1 paused · next 09:05 Trouble: 2 · often, five')
   assert.equal(text(planned(both('#research'), 'library')!.line), 'library 2 · next time not known')
   assert.equal(shop().open, false)
+  assert.match(text(shop().rows), /often late five Asking now · late /)
+  assert.match(text(both.press({ sch: 'often' })), / late The last question failed /)
+  assert.doesNotMatch(text(both.press({ sch: 'five' })), /question failed/)
   both.emit('toggle', { dataset: { note: 'schedules shop' }, open: true })
   both.press({ now: '1' })
   await both.settle()
@@ -2784,7 +2809,7 @@ test('a cadence is said in words where they are true of the expression, and else
   at('#research')
   // After a full stop it begins with a capital letter, after a comma not.
   assert.match(text(at.press({ sch: 'odd' })), /odd\. Every hour from 00:20 to 08:20\. /)
-  assert.match(text(at.press({ ask: 'shop' })), /odd, every hour from 00:20 to 08:20/)
+  assert.match(text(at.press({ ask: '' })), /odd, every hour from 00:20 to 08:20/)
 })
 
 test('without the token there is no button, and why the settings were not read or were refused is said', async () => {
@@ -3214,7 +3239,7 @@ test('the style for a phone and a finger holds its rules, which no browser of th
   // lines, and the heading of a dialog that stays with the button that closes it.
   for (const rule of [
     '\n.keep{white-space:nowrap}', '\n.rw{position:absolute;width:1px;height:1px;overflow:hidden;', '\n.round{flex:none;display:inline-grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%}',
-    '\n:is(.it,.card) .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;', '.it .t:not(:last-child){-webkit-line-clamp:1}', '.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '\n.qh,.q{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,', '\n.off{color:var(--dim)}', '.it+.it{border-top:1px solid var(--line)}', '\n#dlg .say a[href]{display:inline;padding:14px 5px;margin:0 -5px}',
+    '\n:is(.it,.card) .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;', '.it .t:not(:last-child){-webkit-line-clamp:1}', '.an .t:not(:last-child){-webkit-line-clamp:2}', '.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '\n.qh,.q{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,', '\n.off{color:var(--dim)}', '.it+.it{border-top:1px solid var(--line)}', '\n#dlg .say a[href]{display:inline;padding:14px 5px;margin:0 -5px}',
     '\ndialog[open]{display:flex;flex-direction:column}dialog>*{flex:none}', '\ndialog>h2:first-child{position:sticky;top:0;', 'max-height:30dvh;overflow:auto', '\ndialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;',
   ]) assert.ok(style.includes(rule), rule)
   // Outside those queries the folded filters are the plain row, and the bar is not there.
@@ -3255,7 +3280,7 @@ test('the one button of Research asks a question for the Project chosen in its f
   const typed = { qtitle: 'Which?', qgoal: 'Open it.', qdecides: 'That.', qevidence: 'Manuals.', qcontext: 'Alone.', qconstraints: 'Short.', qin: 'often' }
   set(typed)
   at.byId('dlg').innerHTML += 'as typed'
-  at.press({ qsend: 'shop' })
+  at.press({ qsend: '1' })
   await at.settle()
   const brief = { title: 'Which?', goal: 'Open it.', decides: 'That.', evidence: 'Manuals.', context: 'Alone.', constraints: 'Short.' }
   assert.deepEqual(sent, [{ token: 't1', do: 'ask', project: 'shop', schedule: 'often', ...brief }])
@@ -3270,7 +3295,7 @@ test('the one button of Research asks a question for the Project chosen in its f
   set({ qin: '' })
   for (const [cad, time, expr, expected] of [['h3', '08:00', '', '*-*-* 0/3:00:00'], ['daily', '07:45', '', '*-*-* 07:45:00'], ['custom', '', ' Sun 10:00 ', 'Sun 10:00']] as const) {
     set({ qname: ' retries ', cad, time, expr })
-    at.press({ qsend: 'shop' })
+    at.press({ qsend: '1' })
     await at.settle()
     assert.deepEqual(sent.at(-1), { token: 't1', do: 'ask', project: 'shop', added: { name: 'retries', at: expected }, ...brief }, cad)
   }
@@ -3282,52 +3307,62 @@ test('the one button of Research asks a question for the Project chosen in its f
   answer = { status: 200, body: { name: '<i>', at: AT, before: 2 } }
   held = new Promise<void>((resolve) => (release = resolve))
   const before = sent.length
-  at.press({ qsend: 'shop' })
-  at.press({ qsend: 'shop' })
+  at.press({ qsend: '1' })
+  at.press({ qsend: '1' })
   release!()
   await at.settle()
   assert.equal(sent.length, before + 1)
   assert.match(text(at.dialog().innerHTML), /Question added.*Schedule <i> fires next at 09:00\. 2 Questions stand before it in its turn\./)
   assert.ok(!at.dialog().innerHTML.includes('<i>'))
   answer = { status: 200, body: { name: 'often', before: 1 } }
-  at.press({ ask: 'shop' })
-  at.press({ qsend: 'shop' })
+  at.press({ ask: '' })
+  at.press({ qsend: '1' })
   await at.settle()
   assert.match(text(at.dialog().innerHTML), /fires next at an unknown time\. 1 Question stands before it/)
   answer = { status: 200, body: { name: 'often', at: AT, before: 0 } }
-  at.press({ ask: 'shop' })
-  at.press({ qsend: 'shop' })
+  at.press({ ask: '' })
+  at.press({ qsend: '1' })
   await at.settle()
   assert.match(text(at.dialog().innerHTML), /fires next at 09:00 and asks it then, unless its last Work still runs\./)
 })
 
-test('the Project last chosen is the first in the form, also when the page is loaded again, and one that can take no question is not there', async () => {
+test('another Project is chosen in the form with all that was typed and in its place, a Question goes to the one the field shows, and the one last chosen is the first in the next form', async () => {
   const storage = new Map<string, string>()
-  const at = await page(scheduled(), { storage })
+  const sent: any[] = []
+  const view = scheduled()
+  const at = await page(view, { storage, schedule: async (body) => (sent.push(body), { status: 422, body: { refused: 'no' } }) })
   at('#research')
   at.press({ ask: '' })
+  at.emit('input', { id: 'qgoal', value: 'A long goal.', dataset: {} })
+  // A read that comes while the form is open takes the Project out of the list.
+  view.settings.workspaces = ['shop']
+  view.settings.entries = view.settings.entries.filter(({ project }) => project === 'shop')
+  at.press({ now: '1' })
+  await at.settle()
   const focused: string[] = []
   Object.assign(at.byId('qproject'), { focus: () => focused.push('qproject') })
   at.emit('change', { id: 'qproject', value: 'library', dataset: {} })
   const projects = (html: string) => [...html.split('</select>')[0]!.matchAll(/<option( selected)?>(\w+)/g)].map(([, on, name]) => name + (on ?? ''))
-  assert.deepEqual(projects(at.dialog().innerHTML), ['library selected', 'shop'])
-  assert.match(at.dialog().innerHTML, /data-qsend="library"/)
+  at.press({ qsend: /data-qsend="([^"]*)"/.exec(at.dialog().innerHTML)![1]! })
+  await at.settle()
+  assert.equal(sent[0].project, at.byId('qproject').value)
+  assert.deepEqual(projects(at.dialog().innerHTML), ['shop', 'library selected'])
+  assert.match(at.dialog().innerHTML, /id="qgoal" rows="4">A long goal\.</)
   assert.deepEqual(focused, ['qproject'])
   const again = await page(scheduled(), { storage })
   again('#research')
   assert.deepEqual(projects(again.press({ ask: '' })), ['library selected', 'shop'])
-  // Neither a workspace of the Host nor one with a research Schedule: it could not be asked.
-  const entries = [{ name: 'often', project: 'shop', workflow: 'research', at: 'daily' }, { name: 'sorts', project: 'library', workflow: 'sort', at: 'daily' }]
-  const some = await page(scheduled({ workspaces: [], entries, aside: [] }), { storage })
+  // One that the settings do not name as a workspace is not there, also with a research Schedule.
+  const some = await page(scheduled({ workspaces: ['shop'] }), { storage })
   some('#research')
   assert.deepEqual(projects(some.press({ ask: '' })), ['shop selected'])
-  assert.doesNotMatch((await page(scheduled({ workspaces: [], entries: entries.slice(1), aside: [] })))('#research'), /data-ask/)
+  assert.doesNotMatch((await page(scheduled({ workspaces: [] })))('#research'), /data-ask/)
 })
 
 test('a Project without a research Schedule is asked for a new one, and without the token nothing is asked', async () => {
   const at = await page(scheduled({ entries: [{ name: 'five', project: 'shop', workflow: 'sort', at: 'daily' }], aside: [] }))
   at('#research')
-  const form = at.press({ ask: 'shop' })
+  const form = at.press({ ask: '' })
   // Its name is not filled in, so it is not in the fold.
   assert.ok(form.indexOf('id="qname"') < form.indexOf('<details>'), form)
   assert.match(form, /<select id="qin"><option value="">A new Schedule<\/option><\/select>/)
@@ -3382,7 +3417,7 @@ test('a refusal of a Question stands in the middle of the dialog, at the field i
   let why = ''
   const at = await page(scheduled(), { schedule: async () => ({ status: 422, body: { refused: why } }), questions: async () => ({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] }) })
   at('#research')
-  at.press({ ask: 'shop' })
+  at.press({ ask: '' })
   const seen: string[] = []
   const stand = (id: string) => Object.assign(at.byId(id), { focus: (options: object) => seen.push(`focus ${id} ${JSON.stringify(options)}`), append: () => seen.push(`in ${id}`), before: () => seen.push(`before ${id}`) })
   Object.assign(at.byId('swhy'), { scrollIntoView: (options: object) => seen.push(`scroll ${JSON.stringify(options)}`) })
@@ -3391,7 +3426,7 @@ test('a refusal of a Question stands in the middle of the dialog, at the field i
     why = answer
     at.byId('cad').value = cad
     seen.length = 0
-    at.press({ qsend: 'shop' })
+    at.press({ qsend: '1' })
     await at.settle()
     return [at.byId('swhy').textContent, ...seen]
   }
@@ -3420,10 +3455,10 @@ test('without an answer the page does not say that a press on the Questions was 
   const at = await page(scheduled(), { schedule: () => answer(), questions: async () => ({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] }) })
   at('#research')
   const unknown = (why: string) => `It is not known whether this was done: ${why}. Pressing again, with nothing changed, adds nothing twice.`
-  at.press({ ask: 'shop' })
+  at.press({ ask: '' })
   for (const [lost, why] of [[answer, 'the dashboard did not answer'], [async () => ({ status: 502, body: {} }), 'the dashboard answered 502'], [async () => ({ status: 200, body: null as never }), 'the dashboard answered 200']] as const) {
     answer = lost
-    at.press({ qsend: 'shop' })
+    at.press({ qsend: '1' })
     await at.settle()
     assert.equal(at.byId('swhy').textContent, unknown(why))
   }
@@ -3434,8 +3469,8 @@ test('without an answer the page does not say that a press on the Questions was 
   await at.settle()
   assert.equal(at.byId('swhy').textContent, unknown('the dashboard did not answer'))
   // With the dialog closed before the answer it is said in the page, until the next press.
-  at.press({ ask: 'shop' })
-  at.press({ qsend: 'shop' })
+  at.press({ ask: '' })
+  at.press({ qsend: '1' })
   at.dialog().close()
   await at.settle()
   assert.match(at.byId('view').innerHTML, /class="bad" role="status">It is not known whether/)
@@ -3494,39 +3529,38 @@ test('one rest or wake is sent at a time, the fold stays as it was and the focus
   assert.equal(focused.at(-1), 'heading')
 })
 
-test('what was typed for a Project is in the form again after it is closed, until the Question is added', async () => {
+test('what was typed is in the form again after it is closed, until the Question is added', async () => {
   let answer: { status: number; body: object } = { status: 422, body: { refused: 'no' } }
   let held: Promise<void> | undefined
   const at = await page(scheduled(), { schedule: async () => (await held, answer) })
   at('#research')
-  at.press({ ask: 'shop' })
+  at.press({ ask: '' })
   const typed = { qtitle: 'A "long" <title>', qgoal: 'A long goal.', qin: '', qname: 'retries', cad: 'daily', time: '07:45', expr: 'Sun' }
   for (const [id, value] of Object.entries(typed)) at.emit('input', { id, value, dataset: {} })
   at.dialog().close()
-  // Neither another Project's form nor the cadence of another dialog takes it.
-  assert.doesNotMatch(at.press({ ask: 'library' }), /long|retries/)
-  at.press({ ask: 'shop' })
+  // The cadence of another dialog does not take it.
+  at.press({ ask: '' })
   at.press({ sch: 'often' })
   at.press({ sedit: '1' })
   at.emit('input', { id: 'cad', value: 'm15', dataset: {} })
-  const form = at.press({ ask: 'shop' })
+  const form = at.press({ ask: '' })
   for (const expected of [/id="qtitle" autocomplete="off" value="A &#34;long&#34; &#60;title&#62;"/, /id="qgoal" rows="4">A long goal\.</, /<option value="" selected>A new Schedule/, /id="qnew">/, /value="retries"/, /value="daily" selected/, /id="ftime"><label/, /value="07:45"/, /id="fexpr" hidden/, /id="expr" autocomplete="off" value="Sun"/]) assert.match(form, expected)
-  at.press({ qsend: 'shop' })
+  at.press({ qsend: '1' })
   await at.settle()
-  assert.match(at.press({ ask: 'shop' }), /A long goal/)
+  assert.match(at.press({ ask: '' }), /A long goal/)
   answer = { status: 200, body: { name: 'retries', before: 0 } }
-  at.press({ qsend: 'shop' })
+  at.press({ qsend: '1' })
   await at.settle()
-  assert.doesNotMatch(at.press({ ask: 'shop' }), /A long goal|retries/)
+  assert.doesNotMatch(at.press({ ask: '' }), /A long goal|retries/)
   // What is typed while a Question is sent is not that Question.
   let release!: () => void
   held = new Promise<void>((resolve) => (release = resolve))
-  at.press({ qsend: 'shop' })
-  at.press({ ask: 'shop' })
+  at.press({ qsend: '1' })
+  at.press({ ask: '' })
   at.emit('input', { id: 'qgoal', value: 'The next one.', dataset: {} })
   release()
   await at.settle()
-  assert.match(at.press({ ask: 'shop' }), /The next one\./)
+  assert.match(at.press({ ask: '' }), /The next one\./)
 })
 
 test('the fields of a new Question take the width of the dialog', () => {
@@ -3738,11 +3772,11 @@ test('a refusal that names the chosen Schedule stands at "When", and one that co
   const gone = new Set<string>()
   const at = await page(scheduled(), { gone, schedule: async () => (await held, { status: 422, body: { refused: why } }) })
   at('#research')
-  at.press({ ask: 'shop' })
+  at.press({ ask: '' })
   const seen: string[] = []
   Object.assign(at.byId('fqin'), { append: () => seen.push('at When') })
   at.byId('qin').value = 'often'
-  at.press({ qsend: 'shop' })
+  at.press({ qsend: '1' })
   await at.settle()
   assert.deepEqual([at.byId('swhy').textContent, seen], ['Not done: Name of the chosen Schedule: must be 1 to 40.', ['at When']])
   at.byId('qin').value = ''
@@ -3750,7 +3784,7 @@ test('a refusal that names the chosen Schedule stands at "When", and one that co
   why = 'at: wrong'
   let release!: () => void
   held = new Promise<void>((resolve) => (release = resolve))
-  at.press({ qsend: 'shop' })
+  at.press({ qsend: '1' })
   at.press({ sch: 'often' })
   gone.add('cad')
   release()
@@ -3764,8 +3798,8 @@ test('a new Schedule whose directory already holds Questions says how many it as
   at('#research')
   for (const [held, says] of [[2, / still runs\. Its directory already held 2 Questions, which it asks too\./], [1, /held 1 Question, which/], [undefined, /still runs\.( Close)?$/]] as const) {
     there = held
-    at.press({ ask: 'shop' })
-    at.press({ qsend: 'shop' })
+    at.press({ ask: '' })
+    at.press({ qsend: '1' })
     await at.settle()
     assert.match(text(at.dialog().innerHTML), says)
   }

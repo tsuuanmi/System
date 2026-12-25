@@ -412,8 +412,9 @@ one round button with a plus beside its title, "Ask a question" to a screen read
 [Questions](../schedule/README.md#settings-and-questions).
 
 **Ask.** The form first asks which Project the question is for. The one last chosen in this browser stands first and is
-chosen. It offers the Projects that the page lists and that have a `research` Schedule in the settings or are a
-workspace of the row `work`, so that they can have a new one; where there is none, there is no button. The form takes the fields of a [`research` Task](../../docs/operations/work-and-clients.md#ask-for-research):
+chosen; choosing another keeps what was typed and the order of the list. The Question goes to the Project that the field
+shows. The form offers the Projects that the page lists and that the row `work` of the settings file names as a workspace,
+since the Host admits no Work of another; where there is none, there is no button. The form takes the fields of a [`research` Task](../../docs/operations/work-and-clients.md#ask-for-research):
 the question in one line, what to look at, what the answer decides, what counts as evidence, what the reader has to
 know and limits, one a line. The first three are to be filled in; the others start with a text of the
 [rules for a Question](../../.agents/skills/research/schedules.md#write-a-research-question) and stand in the fold
@@ -442,7 +443,7 @@ file over 1 MiB, a link out of `schedules/`, or a directory there that it may no
 a new title in the file of one of them helps.
 
 A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words, opens the fold it is in and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
-What was typed for a Project stays with that Project in the page, also when another is chosen, also after its button "Close" or Escape, until its Question is added or the page
+What was typed stays in the page, also when another Project is chosen and after the button "Close" or Escape, until its Question is added or the page
 is loaded again. Without an answer (none came, a status of 500 or more, or one that cannot be read) the page says
 that it is not known whether the press was done.
 
@@ -1044,7 +1045,7 @@ Works, a limit reset that expires within 48 hours and, where it cannot work, why
 ### Research
 
 Research begins with the latest answers of `research.list`, newest first: the first 10, and a button for the rest of
-those that were read. An answer is a row with its title on one line and, below it, its Project and how long ago it was
+those that were read. An answer is a row with its title on at most two lines and, below it, its Project and how long ago it was
 asked. A sign at its right, which a screen reader has as a word, says that it "Failed", or "Found nothing" where none of its points was found or its
 evidence was not. The Works that still run are one line with their number, which folds out their titles. With answers
 of several Projects, a filter shows those of one; it holds back no Schedule. Where `research.list` failed, the page says that the answers are not known.
@@ -1054,13 +1055,14 @@ its whole text. The text is [read when the dialog opens](#what-it-reads), not be
 the conclusion as the list gives it, and says that it reads. A read that failed says why and has the button "Try
 again". An answer that failed says its reason. The text was written by a Worker and holds words of websites, so it is
 shown as text: marks of Markdown for headings, lists, quotations, code and bold give those, any other line stands as it
-is written, and HTML in it is letters. A link is one only to an `http` or `https` address, and the address is always seen, behind the
+is written, and HTML in it is letters. A line that begins with three backticks and holds another after them is such a line, and a block of
+code ends only at a line with the fence alone. Of a fence only one word, the name of a language, is not shown. Characters that turn the direction of writing are taken out, also of addresses. A link is one only to an `http` or `https` address, and the address is always seen, behind the
 words of the link. Every line wraps.
 
 **Schedules.** Below the answers each Project that has a Schedule has one fold. Its line has how many there are, how many are paused, when the next
-one asks, and, with a sign, the names of those that report a reason, a trouble or a failed last question. In the fold a Schedule is a
-row of two lines, its title and its cadence with its next time, or in place of these what troubles it; a press opens
-[its dialog](#change-the-schedules-on-the-page). Paused ones follow, and deleted ones in a fold of their own. A fold
+one asks, and, with a sign, how many report a reason, a trouble or a failed last question, and their names. In the fold a Schedule is a
+row of two lines, its title and its cadence with its next time, or in place of these what troubles it, behind "Asking now" while it asks; a press opens
+[its dialog](#change-the-schedules-on-the-page), which says all of its troubles. Paused ones follow, and deleted ones in a fold of their own. A fold
 stays open or closed when the page reads again. A Project without any has no line. Schedules whose Project is not known have a
 fold "No project known".
 

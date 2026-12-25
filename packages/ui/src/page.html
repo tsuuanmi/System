@@ -83,7 +83,7 @@ dialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;z-index
 .it .t:not(:last-child){-webkit-line-clamp:1}.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Research: one column. An answer has its sign at the right; a Schedule, and what its Project says of trouble, take a line each. */
 .top{display:flex;justify-content:space-between;gap:12px}.one{max-width:640px}.one details{margin-top:0}
-.it.an{grid-template-columns:minmax(0,1fr) auto 16px}.an>svg{grid-column:3}.an .sig{grid-row:1}
+.it.an{grid-template-columns:minmax(0,1fr) auto 16px}.an>svg{grid-column:3}.an .sig{grid-row:1}.an .t:not(:last-child){-webkit-line-clamp:2}
 .sc>span>span,summary>.bad{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}summary .d{font-weight:400}summary>.bad{padding-left:1.1em}summary .bad svg{width:16px;height:16px;vertical-align:-3px}
 /* The whole text of an answer. */
 .whole :is(ul,ol,pre,blockquote,hr,h3,h4,h5,h6){margin:0}.whole>:not(:first-child){margin-top:12px}.whole :is(h3,h4,h5,h6){font-size:1rem;font-weight:600;line-height:1.35}.whole>:is(h3,h4,h5,h6):not(:first-child){margin-top:22px}.whole h3{font-size:1.125rem}
@@ -181,7 +181,7 @@ GR=[['gemini-website','Gemini'],['chatgpt-website','ChatGPT'],['deepseek-website
 CI={passed:'CI passed',failing:'CI failed',pending:'CI running',none:'No CI'},
 SETTLED=['succeeded','repaired','done'];
 // What an operation gives that an older Host lacks, in the words of the sentence that says so.
-const OPS={'host.status':'schedules','worker.list':'Accounts','research.list':'answers of research','work.list':'lists of Works','work.show':'steps of a Work','todo.list':'whole task lists','research.show':'whole answers','artifact.read':'whole answers'};
+const OPS={'host.status':'schedules','worker.list':'Accounts','research.list':'answers of research','work.list':'lists of Works','work.show':'steps of a Work','todo.list':'whole task lists','research.show':'whole answers'};
 const lacks=o=>D.missing?.includes(o),newer=ops=>{const w=ops.filter(lacks).map(o=>OPS[o]);if(!w.length)return '';const all=w.length>1?w.slice(0,-1).join(', ')+' and '+w.at(-1):w[0];return `<p class="d">${e(cap1(all))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`},cap1=t=>t.charAt(0).toUpperCase()+t.slice(1);
 // Where a part that was not read is said to be not known: a link to why.
 const WHY='<a href="#system" data-to="unread">System says why.</a>';
@@ -361,11 +361,11 @@ const changes=()=>D.settings?.token,aside=(p,as)=>(D.settings?.aside||[]).filter
 // What a press of "Take up again" or "Put back" does at once, and when it asks next, as far as the state file tells.
 const resumed=x=>{const what=x.pending?'sends at once the request that was still pending'+(x.due&&new Date(x.due)>clock()?`, and asks next at ${till(x.due)}`:''):x.due&&new Date(x.due)<=clock()?'asks a Question at once, unless its last Work still runs':x.due?`asks next at ${till(x.due)}${x.retry?', and at once as well if its last Work failed':''}`:x.retry?'asks at once if its last Work failed':'';return what&&changes()?`<br><span class="d">${x.as==='paused'?'Taken up again':'Put back'}, it ${what}.</span>`:''};
 const off=(x,word,button)=>`<div class="li"><div>${e(x.name)}<br><span class="d">${e([word+' '+till(x.since),cap1(cadence(x.at))].filter(Boolean).join('. '))}${resumed(x)?'.':''}</span>${resumed(x)}</div>${changes()?`<button data-sback="${e(x.id)}">${button}</button>`:''}</div>`;
-// The Schedules of one Project in a fold. Its line has how many there are, when the next one asks, and which have a trouble.
+// The Schedules of one Project in a fold. Its line has how many there are, when the next one asks, and how many and which have a trouble.
 const sch=p=>{const L=plans().filter(s=>(s.project||'')===p).sort((a,b)=>String(a.nextAt??'~').localeCompare(String(b.nextAt??'~'))),paused=aside(p,'paused'),gone=aside(p,'deleted');if(!L.length&&!paused.length&&!gone.length)return '';
-const rows=L.map(s=>{const bad=trouble(s);return `<button class="acc sc" data-sch="${e(s.name)}"><span><span>${e(s.title||s.name)}</span>${bad?`<span class="bad">${e(bad)}</span>`:`<span class="d">${s.entry?e(cap1(cadence(s.entry.at)))+'. ':''}${s.unread&&!D.schedulesUnknown?'Not read by the Host yet':s.nextAt?'Next at '+till(s.nextAt):'Next time not known'}${s.last==='running'?', asking now':''}</span>`}</span></button>`}).join('')+paused.map(x=>off(x,'Paused since','Take up again')).join('');
-const held=L.filter(trouble).map(s=>s.title||s.name).join(', '),next=L.find(s=>s.nextAt)?.nextAt,line=[L.length,paused.length&&`${paused.length} paused`,!L.length&&!paused.length&&`${gone.length} deleted`,L.length&&(next?'next '+till(next):'next time not known')].filter(Boolean).join(' · ');
-return fold('schedules '+p,`${e(p||'No project known')} <span class="d">${line}</span>${held?`<span class="bad">${svg('failed')}<span class="rw">Trouble: </span> ${e(held)}</span>`:''}`,`<div>${rows}</div>`+(gone.length?fold('deleted '+p,`${gone.length} deleted`,gone.map(x=>off(x,'Deleted','Put back')).join('')):''))};
+const rows=L.map(s=>{const bad=trouble(s);return `<button class="acc sc" data-sch="${e(s.name)}"><span><span>${e(s.title||s.name)}</span>${bad?`<span class="bad">${s.last==='running'?'Asking now · ':''}${e(bad)}</span>`:`<span class="d">${s.entry?e(cap1(cadence(s.entry.at)))+'. ':''}${s.unread&&!D.schedulesUnknown?'Not read by the Host yet':s.nextAt?'Next at '+till(s.nextAt):'Next time not known'}${s.last==='running'?', asking now':''}</span>`}</span></button>`}).join('')+paused.map(x=>off(x,'Paused since','Take up again')).join('');
+const held=L.filter(trouble),next=L.find(s=>s.nextAt)?.nextAt,line=[L.length,paused.length&&`${paused.length} paused`,!L.length&&!paused.length&&`${gone.length} deleted`,L.length&&(next?'next '+till(next):'next time not known')].filter(Boolean).join(' · ');
+return fold('schedules '+p,`${e(p||'No project known')} <span class="d">${line}</span>${held.length?`<span class="bad">${svg('failed')}<span class="rw">Trouble: </span> ${held.length} · ${e(held.map(s=>s.title||s.name).join(', '))}</span>`:''}`,`<div>${rows}</div>`+(gone.length?fold('deleted '+p,`${gone.length} deleted`,gone.map(x=>off(x,'Deleted','Put back')).join('')):''))};
 const schedules=()=>{if(lacks('host.status'))return newer(['host.status']);const L=[...new Set([...D.projects,...scheduleProjects()])].map(sch).join('');return (D.schedulesUnknown?`<p class="d">The schedules are not known. ${WHY}</p>`:L?'':none('No schedule yet.'))+L};
 // What came of the last press, why the settings are not known, and what the Host says of an edit it refused.
 const said=()=>!D.settings?'':(S.said?`<p class="${S.said.startsWith('Saved')?'d':'bad'}" role="status">${e(S.said)}</p>`:'')+[D.settings.failed,...D.host.problems.filter(x=>x.startsWith('an edit of the settings'))].filter(Boolean).map(x=>`<p class="bad">${e(x)}</p>`).join('');
@@ -381,7 +381,8 @@ return (names.length>1?`<div class="row bar"><select id="by" aria-label="Project
 // The Markdown of an answer, as text: headings, lists, quotations and code by their marks, and every other line as it stands.
 // An address is a link only where it is http or https, and is always seen.
 const ADDRESS=/`([^`\n]+)`|\*\*(?=\S)([^\n]{1,500}?)\*\*|\[([^\[\]\n]+)\]\((https?:\/\/[^\s<>()]+(?:\([^\s<>()]*\)[^\s<>()]*)*)\)|(https?:\/\/[^\s<>"`|]+)/gi;
-const inline=t=>{let out='',at=0;for(const m of t.matchAll(ADDRESS)){const[all,code,strong,label,to,bareOne]=m;out+=e(t.slice(at,m.index));at=m.index+all.length;
+// A line that begins as a fence and is none stands as it is written.
+const inline=t=>{if(t.startsWith('```'))return e(t);let out='',at=0;for(const m of t.matchAll(ADDRESS)){const[all,code,strong,label,to,bareOne]=m;out+=e(t.slice(at,m.index));at=m.index+all.length;
 if(code)out+=`<code>${e(code)}</code>`;else if(strong)out+=`<b>${inline(strong)}</b>`;else if(to)out+=(label===to?'':e(label)+' (')+`<a href="${e(to)}">${e(to)}</a>`+(label===to?'':')');
 // What ends a sentence, or closes a bracket that opened before the address, is no part of it.
 else{let end=bareOne.length,open=bareOne.split('(').length-bareOne.split(')').length;for(;;end--){const c=bareOne[end-1];if(c===')'&&open<0)open++;else if(!/[.,;:!?*'\]]/.test(c))break}const u=bareOne.slice(0,end);out+=`<a href="${e(u)}">${e(u)}</a>`+e(bareOne.slice(end))}}
@@ -391,14 +392,15 @@ const marked=text=>{let out='',lines=[],quoted=false,code,blank=false;const list
 const flush=near=>{if(lines.length)out+=quoted?`<blockquote>${lines.join('<br>')}</blockquote>`:near?`<br>${lines.join('<br>')}`:`<p>${lines.join('<br>')}</p>`;lines=[];quoted=false},
 shut=n=>{while(lists.length>n)out+=`</li></${lists.pop().tag}>`},begin=(tag,deep)=>{lists.push({tag,deep});out+=`<${tag}>`},end=()=>{if(code)out+=`<pre>${e(code.lines.join('\n'))}</pre>`;code=undefined};
 let near=false;const part=()=>{flush(near);near=false};
-for(const raw of text.split(/\r?\n/)){const line=raw.replace(/\t/g,'    '),rest=line.trim(),deep=line.length-line.trimStart().length,tick=/^(```+|~~~+)/.exec(rest)?.[1];
-if(code){if(tick?.startsWith(code.tick))end();else code.lines.push(raw);continue}
+for(const raw of text.split(/\r?\n/)){const line=raw.replace(/\t/g,'    '),rest=line.trim(),deep=line.length-line.trimStart().length,[,tick,info]=/^(`{3,}(?!.*`)|~{3,})(.*)$/.exec(rest)||[];
+if(code){if(rest.startsWith(code.tick)&&!rest.replaceAll(code.tick[0],''))end();else code.lines.push(raw);continue}
 if(!rest){part();blank=true;continue}
 const item=/^(?:[-*+•]|(\d{1,9})[.)])\s+(.*)$/.exec(rest),head=/^(#{1,6})\s+(.*)$/.exec(rest),rule=/^([-*_])(?:\s*\1){2,}$/.test(rest),quote=rest[0]==='>';
-// A heading, and a line that is not set in after an empty one, end the lists before them.
-if(rule||head||!item&&deep<2&&(blank||tick)){part();shut(0)}blank=false;
+// A heading ends the lists before it, and a line after an empty one those whose items it is not set in to.
+if(rule||head||!item&&(blank||tick)){part();while(lists.length&&(rule||head||deep<lists.at(-1).deep+2))shut(lists.length-1)}blank=false;
 if(rule)out+='<hr>';
-else if(tick){part();code={tick,lines:[]}}
+// The name of a language is no word of the text; more than one word is.
+else if(tick)code={tick,lines:/\s/.test(info.trim())?[info.trim()]:[]};
 else if(head){while(levels.at(-1)>=head[1].length)levels.pop();levels.push(head[1].length);const h=2+Math.min(4,levels.length);out+=`<h${h}>${inline(head[2])}</h${h}>`}
 else if(item){part();const tag=item[1]?'ol':'ul';while(lists.length>1&&lists.at(-1).deep>deep)shut(lists.length-1);const top=lists.at(-1);
 if(!top||deep>=top.deep+2&&lists.length<5)begin(tag,deep);else if(top.tag===tag)out+='</li>';else{shut(lists.length-1);begin(tag,deep)}
@@ -406,10 +408,11 @@ out+=`<li${item[1]?` value="${+item[1]}"`:''}>${inline(item[2])}`;near=true}
 else{if(quote!==quoted)part();quoted=quote;lines.push(inline(quote?rest.replace(/^>\s?/,''):rest))}}
 end();part();shut(0);return out};
 // The whole text is read when its dialog is open, and only then. Until it is in, the conclusion that the list gives stands there.
-const whole=async id=>{const mine=turn,known=marked(D.results.find(x=>x.id===id)?.conclusion??''),put=h=>void($('whole').innerHTML=h);put(known+'<p class="d" role="status">Reading the whole answer…</p>');let got;
+// What turns the direction of writing is taken out first: it could hide an email, or the end of an address.
+const whole=async id=>{const mine=turn,safe=t=>marked(veil({t:String(t??'').replace(/\p{Bidi_Control}/gu,''),accounts:R.accounts}).t),known=safe(R.results.find(x=>x.id===id)?.conclusion),put=h=>void($('whole').innerHTML=h);put(known+'<p class="d" role="status">Reading the whole answer…</p>');let got;
 try{const a=await fetch('answer.json?work='+encodeURIComponent(id),{cache:'no-store'});if(!a.ok)throw Error(a.status===404?'the dashboard no longer lists this answer':'the dashboard answered '+a.status);got=await a.json()}catch(x){got={failed:x instanceof TypeError?'the dashboard did not answer':x.message}}
-if(!here(mine))return;got=veil({got,accounts:R.accounts}).got;
-put(got.missing?`${known}<p class="d">${e(cap1(OPS['research.show']))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`:got.failed?`${known}${bad(`The whole answer could not be read: ${got.failed}.`)}<p><button data-reanswer="${e(id)}">Try again</button></p>`:bad(got.reason&&because(got.reason))+(got.text?.trim()?marked(got.text):dim('It has no text.')))};
+if(!here(mine))return;const{text}=got;got=veil({got,accounts:R.accounts}).got;
+put(got.missing?`${known}<p class="d">${e(cap1(OPS['research.show']))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`:got.failed?`${known}${bad(`The whole answer could not be read: ${got.failed}.`)}<p><button data-reanswer="${e(id)}">Try again</button></p>`:bad(got.reason&&because(got.reason))+(text?.trim()?safe(text):dim('It has no text.')))};
 // The Works of the period that the counts hold and the list does not, failed and unpublished.
 const unlisted=()=>[[D.failures.left.failed,'failed'],[D.failures.left.notPublished,'unpublished']].map(([c,word])=>c>0&&n(c,word+' Work')).filter(Boolean).join(' and ');
 const became={succeeded:'succeeded later',repaired:'repaired later',done:'its task is done',running:'running again'};
@@ -483,7 +486,7 @@ if(p)try{S.project=decodeURIComponent(p);to='tasks'}catch{}if(to)history.replace
 const bring=()=>{const s=$(want);want=undefined;s?.scrollIntoView?.();s?.focus?.({preventScroll:true})};
 // A text of a row that its two lines do not hold loses its last words, so that it never ends inside one.
 const bars=()=>{for(const s of document.querySelectorAll('span[data-fit]'))while(s.scrollHeight>s.clientHeight+1&&/\s/.test(s.textContent))s.textContent=s.textContent.replace(/[\s,;:]+\S*$/,'')+'…';for(const i of document.querySelectorAll('i[data-w]'))i.style.width=i.dataset.w+'%';for(const i of document.querySelectorAll('b[data-c]'))i.style.left=i.dataset.c+'%'};
-const key=x=>{if(!x||x===document.body)return;if(x.tagName==='H1')return 'h1';if(x.id)return '#'+CSS.escape(x.id);if(x.tagName==='A')return `a[href="${CSS.escape(x.getAttribute('href'))}"]`;if(x.tagName==='SUMMARY'){const k=x.parentElement.dataset.note;if(k)return `[data-note="${CSS.escape(k)}"]>summary`}for(const k of ['filters','mode','sort','clear','usual','more','older','acc','sch','ask','sback','fail','hide'])if(k in x.dataset)return `[data-${k}="${CSS.escape(x.dataset[k])}"]`};
+const key=x=>{if(!x||x===document.body)return;if(x.tagName==='H1')return 'h1';if(x.id)return '#'+CSS.escape(x.id);if(x.tagName==='A')return `a[href="${CSS.escape(x.getAttribute('href'))}"]`;if(x.tagName==='SUMMARY'){const k=x.parentElement.dataset.note;if(k)return `[data-note="${CSS.escape(k)}"]>summary`}for(const k of ['filters','mode','sort','clear','usual','more','older','acc','sch','sback','fail','hide'])if(k in x.dataset)return `[data-${k}="${CSS.escape(x.dataset[k])}"]`};
 const state0=()=>{const said=D?.error;return `<h1>${said?'System was not read':'Reading System'}</h1><p class="empty d">${said?`System could not be read: ${e(said)}. The round arrow asks again.`:'The first read can take a minute.'}</p>`};
 // While a letter is put together from several keys, as one with an accent can be, the page waits to be drawn: a new field would cut it off.
 // A field that lost the focus, as one that is gone has, may never say that it ended.
@@ -731,30 +734,30 @@ const BRIEF=[['title','The question, in one line'],['goal','What to look at',4],
 // `cad` is the cadence picked for a new Schedule when it was sent, and none where an existing one was chosen.
 const fieldOf=(k,cad)=>(k==='name'||k==='at')&&cad===undefined?['qin',`${k==='name'?'Name':'Cadence'} of the chosen Schedule`]:k==='name'?['qname','Name of the new Schedule']:k!=='at'?['q'+k,BRIEF.find(x=>x[0]===k)[1]]:cad==='custom'?['expr','Expression']:cad==='daily'?['time','At']:['cad','How often'];
 const worded=(why,cad)=>{let field;const said=why.split('; ').map(part=>part.replace(/^(?:Schedule .*?: )?(title|goal|decides|evidence|context|constraints|name|at)(:| must| is)/,(all,k,then)=>{const[id,word]=fieldOf(k,cad);field??=id;return word+(then===':'?then:':'+then)})).join('; ');return {said:`Not done: ${said}.`,field}};
-// The Projects that can take a question: those the page lists that have a Schedule to ask it in, or that the Host lets have a new
-// one. The one last chosen is the first.
+// The Projects that can take a question: those the page lists that are a workspace of the Host. The one last chosen is the first.
 let lastAsked='';try{lastAsked=localStorage.getItem('ask-project')||''}catch{}
 const choose=p=>{lastAsked=p;try{localStorage.setItem('ask-project',p)}catch{}};
-const askable=()=>changes()?[...new Set([...D.projects,...scheduleProjects()])].filter(p=>p&&(D.settings.workspaces.includes(p)||D.settings.entries.some(x=>x.project===p&&x.workflow==='research'))).sort((a,b)=>(b===lastAsked)-(a===lastAsked)):[];
-// What was typed for a Project stays until its Question is added.
-const drafts=new Map();let shownForm;
+const askable=()=>changes()?[...new Set([...D.projects,...scheduleProjects()])].filter(p=>D.settings.workspaces.includes(p)).sort((a,b)=>(b===lastAsked)-(a===lastAsked)):[];
+// What was typed stays until its Question is added. The open form keeps the Projects it was opened with, in their order.
+let draft={},shownForm;
 const line=(id,word,control)=>`<p class="field" id="f${id}"><label for="${id}">${word}</label>${control}</p>`;
-const qform=p=>{const L=D.settings.entries.filter(x=>x.project===p&&x.workflow==='research'),d=drafts.get(p)??{},to=d.qin===''||L.some(x=>x.name===d.qin)?d.qin:L[0]?.name??'',cad=d.cad??'h3';
+const qform=(p,offered)=>{const L=D.settings.entries.filter(x=>x.project===p&&x.workflow==='research'),d=draft,to=d.qin===''||L.some(x=>x.name===d.qin)?d.qin:L[0]?.name??'',cad=d.cad??'h3';
 const fields=L=>L.map(([k,word,rows,text=''])=>line('q'+k,word,rows?`<textarea id="q${k}" rows="${rows}">${e(d['q'+k]??text)}</textarea>`:`<input id="q${k}" autocomplete="off"${d['q'+k]?` value="${e(d['q'+k])}"`:''}>`)).join(''),
 when=`${line('qin','When',`<select id="qin">${L.map(x=>`<option value="${e(x.name)}"${x.name===d.qin?' selected':''}>${e(x.name)}, ${e(cadence(x.at))}</option>`).join('')}<option value=""${d.qin===''?' selected':''}>A new Schedule</option></select>`)}<div id="qnew"${to?' hidden':''}>${line('qname','Name of the new Schedule: lowercase letters, digits and hyphens',`<input id="qname" autocomplete="off" autocapitalize="none"${d.qname?` value="${e(d.qname)}"`:''}>`)}${line('cad','How often',`<select id="cad">${CAD.map(([v,h])=>`<option value="${v}"${v===cad?' selected':''}>${h}</option>`).join('')}</select>`)}<p class="field" id="ftime"${cad==='daily'?'':' hidden'}><label for="time">At, in the time zone of the Host</label><input id="time" type="time" value="${e(d.time??'08:00')}"></p><p class="field" id="fexpr"${cad==='custom'?'':' hidden'}><label for="expr">Expression</label><input id="expr" autocomplete="off"${d.expr?` value="${e(d.expr)}"`:''}></p></div>`;
 // A new Schedule needs a name, so it is not among what is filled in.
-return `<h2>Ask a question</h2><p class="d">The text goes to outside websites, so put nothing private in it.</p><div id="qform">${line('qproject','Project',`<select id="qproject">${askable().map(x=>`<option${x===p?' selected':''}>${e(x)}</option>`).join('')}</select>`)}${fields(BRIEF.filter(x=>!x[3]))}${to?'':when}<details><summary>Already filled in</summary>${fields(BRIEF.filter(x=>x[3]))}${to?when:''}</details><p id="swhy" class="bad" role="alert"></p><p class="gap act" id="qact"><button data-qsend="${e(p)}">Add the question</button></p></div>`};
+return `<h2>Ask a question</h2><p class="d">The text goes to outside websites, so put nothing private in it.</p><div id="qform">${line('qproject','Project',`<select id="qproject">${offered.map(x=>`<option${x===p?' selected':''}>${e(x)}</option>`).join('')}</select>`)}${fields(BRIEF.filter(x=>!x[3]))}${to?'':when}<details><summary>Already filled in</summary>${fields(BRIEF.filter(x=>x[3]))}${to?when:''}</details><p id="swhy" class="bad" role="alert"></p><p class="gap act" id="qact"><button data-qsend="1">Add the question</button></p></div>`};
 // One Question a press: a second press while the first is sent does nothing.
 let sending=false;
-const qsend=async p=>{if(sending)return;choose(p);const v=i=>$(i).value,body={do:'ask',project:p},mine=turn,cad=v('qin')?undefined:v('cad');
+const qsend=async()=>{if(sending)return;const p=$('qproject').value;choose(p);const v=i=>$(i).value,body={do:'ask',project:p},mine=turn,cad=v('qin')?undefined:v('cad');
 if(v('qin'))body.schedule=v('qin');else{const k=v('cad');body.added={name:v('qname').trim(),at:k==='custom'?v('expr').trim():expression(k,undefined,v('time'))}}
 for(const[k]of BRIEF)body[k]=v('q'+k);
-sending=true;const typed=JSON.stringify(drafts.get(p)),before=refusal(),a=await postSchedule(body);sending=false;
+sending=true;const typed=JSON.stringify(draft),before=refusal(),a=await postSchedule(body);sending=false;
 if(a.why){const{said,field}=a.unknown?{said:missed(a)}:worded(a.why,cad);untold(mine,said,field);return load()}
-if(JSON.stringify(drafts.get(p))===typed)drafts.delete(p);
+if(JSON.stringify(draft)===typed)draft={};
 const when=`Schedule ${a.name} fires next ${a.at?'at '+till(a.at):till()}${a.before?`. ${n(a.before,'Question')} ${a.before===1?'stands':'stand'} before it in its turn.`:' and asks it then, unless its last Work still runs.'}${a.there?` Its directory already held ${n(a.there,'Question')}, which it asks too.`:''}`;
 S.said='';S.wrote={do:body.added?'restore':'change',name:a.name,refusal:before};
 if(here(mine))show(`<h2>Question added</h2><p class="wrap" role="status">${e(when)}</p>`);else S.said=`Saved. ${when}`;draw();twice=true;return load()};
+const openForm=(p,offered)=>{show(qform(p,offered));shownForm=offered};
 const CLOSE='<p class="end2"><button class="round" data-close="1" aria-label="Close">'+svg('close')+'</button></p>';
 const show=h=>{if(!$('dlg').open)opener=key(pressed)||key(document.activeElement);shownAcc=shownForm=shownAsk=undefined;turn++;$('dlg').innerHTML=h+CLOSE;bars();const t=$('dlg').querySelector('h2');t.id='dh';t.tabIndex=-1;if(!$('dlg').open)$('dlg').showModal();t.focus()};
 // The first filter, or on a phone, where the filters are folded away, their button.
@@ -765,8 +768,8 @@ bynum:()=>{const v=S.num.trim();if(/^[1-9]\d{0,8}$/.test(v))return act.review(v)
 reread:()=>{shownPull.lost=shownPull.sent=undefined;ask({do:'read',number:shownPull.number},++turn)},
 merge:head=>{shownPull.sent=shownPull.state.read?.url||true;ask({do:'merge',number:shownPull.number,head,shown:shownPull.state.read?.shown},++turn)},hide:()=>{hide=!hide;try{localStorage.setItem('hide-emails',hide?'1':'')}catch{}D=veil(R);draw()},mode:v=>{S.mode=v;draw()},sort:v=>{S.sort=S.sort===v?v+'-':v;draw()},usual:()=>{S.sort='';draw();first()},more:k=>{const L=()=>$('view').querySelectorAll(`#col-${k} :is(.card,.an)`),at=L().length;S.more[k]=true;draw();L()[at]?.focus()},older:()=>{if(T.asked>=T.want)T.want+=10;readWorks()},clear:()=>{S.find=S.status=S.worker=S.when=S.project='';draw();first()},close:()=>$('dlg').close(),
 wait:k=>{const a=D.asked.find(x=>askId(x)===k);if(a){show(askHtml(a));shownAsk=[k,a]}},others:()=>show(othersHtml()),acc:r=>{show(accHtml(r));shownAcc=r},
-sch:k=>{const s=plans().find(x=>x.name===k),x=s.entry;show(`<h2>${e(s.title||s.name)}</h2><p class="d">${e(s.name)}. ${x?e(cap1(cadence(x.at)))+'. ':''}${s.unread&&!D.schedulesUnknown?'Not read by the Host yet':s.nextAt?'Next at '+till(s.nextAt):'Next time not known'}${s.reason?': '+e(told(s.reason)):''}</p>${s.troubles.map(x=>`<p class="bad">${e(told(x))}</p>`).join('')}${worksOf(s)}${x&&changes()?'<div id="sact"></div><p id="swhy" class="bad" role="alert"></p>':''}${x?'<h2>Questions</h2><div id="qlist"><p class="d">Reading the Questions…</p></div>':''}`);if(!x)return;shownSch={...x};if(changes())$('sact').innerHTML=choices();questions()},
-ask:v=>{const p=v||askable()[0];show(qform(p));shownForm=p},answer:id=>{const r=D.results.find(x=>x.id===id);show(`<h2>${e(bare(r.title||r.id))}</h2><p class="d">${e(answered(r))}</p><div id="whole" class="say whole gap"></div>`);whole(id)},reanswer:id=>{$('dh').focus();whole(id)},qsend,qrest:f=>qmove('rest',f),qwake:f=>qmove('wake',f),
+sch:k=>{const s=plans().find(x=>x.name===k),x=s.entry;show(`<h2>${e(s.title||s.name)}</h2><p class="d">${e(s.name)}. ${x?e(cap1(cadence(x.at)))+'. ':''}${s.unread&&!D.schedulesUnknown?'Not read by the Host yet':s.nextAt?'Next at '+till(s.nextAt):'Next time not known'}${s.reason?': '+e(told(s.reason)):''}</p>${[...s.troubles,...s.last==='failed'?['The last question failed']:[]].map(x=>`<p class="bad">${e(told(x))}</p>`).join('')}${worksOf(s)}${x&&changes()?'<div id="sact"></div><p id="swhy" class="bad" role="alert"></p>':''}${x?'<h2>Questions</h2><div id="qlist"><p class="d">Reading the Questions…</p></div>':''}`);if(!x)return;shownSch={...x};if(changes())$('sact').innerHTML=choices();questions()},
+ask:()=>{const L=askable();openForm(L[0],L)},answer:id=>{const r=D.results.find(x=>x.id===id);show(`<h2>${e(bare(r.title||r.id))}</h2><p class="d">${e(answered(r))}</p><div id="whole" class="say whole gap"></div>`);whole(id)},reanswer:id=>{$('dh').focus();whole(id)},qsend,qrest:f=>qmove('rest',f),qwake:f=>qmove('wake',f),
 spause:()=>write({do:'pause',name:shownSch.name},turn),sdelete:()=>{$('sact').innerHTML='<p class="gap">Delete this Schedule? It is kept aside and can be put back from this page, and its Questions, its state and its Works stay.</p><p class="row gap"><button data-ssure="1">Delete</button><button data-skeep="1">Keep it</button></p>'},
 ssure:()=>write({do:'delete',name:shownSch.name},turn),skeep:()=>{$('sact').innerHTML=choices()},sback:id=>write({do:'restore',id}),
 sedit:()=>{const x=shownSch,c=simple(x.at),k=picked(c),time=k==='daily'?two(c.day)+':'+two(c.m):'08:00';x.was=[k,time];$('sact').innerHTML=`<p class="row gap"><label for="cad">How often</label> <select id="cad">${CAD.map(([v,h])=>`<option value="${v}"${v===k?' selected':''}>${h}</option>`).join('')}</select></p><p class="row gap" id="ftime"${k==='daily'?'':' hidden'}><label for="time">At, in the time zone of the Host</label> <input id="time" type="time" value="${time}"></p><p class="row gap" id="fexpr"${k==='custom'?'':' hidden'}><label for="expr">Expression</label> <input id="expr" autocomplete="off" value="${e(x.at)}"></p>${x.workflow==='research'?`<p class="row gap"><label for="reports">Reports</label> <input id="reports" type="number" min="1" value="${e(x.reports??'')}"></p>`:''}<p class="row gap"><button data-scheck="1">Show the next times</button><button data-skeep="1">Back</button></p><div id="next" aria-live="polite"></div>`},
@@ -798,8 +801,8 @@ addEventListener('compositionend',()=>{composing=undefined;if(held)draw()});
 const seek=v=>{S.find=v;const{count,unset,found}=tasks(chosen());$('count').textContent=count;$('unset').innerHTML=unset;$('found').innerHTML=found};
 addEventListener('input',v=>{if(v.target.id==='find')seek(v.target.value);if(v.target.id==='label')v.target.dataset.typed=++edits;if(v.target.id==='num'){S.num=v.target.value;S.numWhy=$('numwhy').textContent=''}form(v)});
 // What was checked is what Save writes: any edit of the form takes the button away.
-const form=v=>{const i=v.target.id;if(shownForm!==undefined&&/^(q(title|goal|decides|evidence|context|constraints|in|name)|cad|time|expr)$/.test(i))drafts.set(shownForm,{...drafts.get(shownForm),[i]:v.target.value});if(i==='qin')return void($('qnew').hidden=!!v.target.value);if(!['cad','time','expr','reports'].includes(i))return;edits++;const next=$('next');if(next)next.innerHTML='';if(i==='cad'){$('ftime').hidden=v.target.value!=='daily';$('fexpr').hidden=v.target.value!=='custom'}};
-addEventListener('change',v=>{const i=v.target.id;if(i==='qproject'){choose(v.target.value);act.ask(v.target.value);return $('qproject').focus()}form(v);if(['when','project','status','worker','sort','by'].includes(i)){S[i]=v.target.value;draw()}});
+const form=v=>{const i=v.target.id;if(shownForm&&/^(q(title|goal|decides|evidence|context|constraints|in|name)|cad|time|expr)$/.test(i))draft={...draft,[i]:v.target.value};if(i==='qin')return void($('qnew').hidden=!!v.target.value);if(!['cad','time','expr','reports'].includes(i))return;edits++;const next=$('next');if(next)next.innerHTML='';if(i==='cad'){$('ftime').hidden=v.target.value!=='daily';$('fexpr').hidden=v.target.value!=='custom'}};
+addEventListener('change',v=>{const i=v.target.id;if(i==='qproject'){choose(v.target.value);openForm(v.target.value,shownForm);return $('qproject').focus()}form(v);if(['when','project','status','worker','sort','by'].includes(i)){S[i]=v.target.value;draw()}});
 draw();load(false,false,true);
 setInterval(()=>{if(document.visibilityState==='visible')load()},3e5);
 addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'){away=+clock();return}const long=clock()-away>15000;away=undefined;if(long||old())load(false,false,true);else if(awaited&&!timer&&!inflight)load(false,true)});
