@@ -670,13 +670,70 @@ test('an object that cannot be flushed costs a capture nothing and keeps no othe
   rmSync(tree)
   execFileSync('mkfifo', [tree])
   assert.notEqual((await captureTree(repo, work, head, 'system: capture')).commit, head)
+  // The limit ended git too: nothing reads the pipe any more.
+  await new Promise((done) => setTimeout(done, 500))
+  assert.throws(() => openSync(tree, constants.O_WRONLY | constants.O_NONBLOCK), { code: 'ENXIO' })
+})
+
+test('the listing and the flush of a capture have one limit, at whose end it returns the commit it made', async (t) => {
+  const { repo, base } = await repository(t)
+  const work = await worktree(t, repo, base)
+  writeFileSync(join(work, 'added.txt'), 'added\n')
+  // A disk that does not come back from a flush.
+  let reached = () => {}
+  let release = () => {}
+  const flushing = new Promise<void>((done) => { reached = done })
+  const held = new Promise<void>((done) => { release = done })
+  const open = fs.promises.open
+  let opened = 0
+  let synced = 0
+  t.after(() => (release(), syncBuiltinESMExports()))
+  t.mock.method(fs.promises, 'open', async (...args: Parameters<typeof open>) => {
+    const file = await open(...args)
+    opened++
+    // The commit, its tree and the file.
+    file.sync = () => (++synced === 3 && reached(), held)
+    return file
+  })
+  syncBuiltinESMExports()
+  const real = setTimeout
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const mocked = setTimeout
+  let atOnce = false
+  const timers = t.mock.method(globalThis, 'setTimeout', (run: () => void, ms: number) => {
+    const timer = mocked(run, ms)
+    // Before git can have listed anything.
+    if (atOnce && ms === 10_000) queueMicrotask(() => t.mock.timers.tick(ms))
+    return timer
+  })
+  const limits = () => timers.mock.calls.filter(({ arguments: [, ms] }) => ms === 10_000).length
+  const capture = () => captureTree(repo, work, base, 'system: capture')
+  const given = async (captured: ReturnType<typeof capture>) => {
+    const late = new Promise<'still running'>((done) => real(done, 5_000, 'still running').unref())
+    const result = await Promise.race([captured, late])
+    assert.ok(result !== 'still running', 'the capture is still running')
+    assert.notEqual(result.commit, base)
+  }
+
+  const captured = capture()
+  await flushing
+  t.mock.timers.tick(10_000)
+  await given(captured)
+  assert.equal(limits(), 1, 'one limit, not one for each')
+
+  atOnce = true
+  opened = 0
+  await given(capture())
+  assert.equal(opened, 0, 'the listing is under it')
 })
 
 test('a capture flushes what it adds in a partial clone whose Worker checked out a newer commit', async (t) => {
   const { repo: origin, base } = await repository(t)
   for (const text of ['middle', 'newer']) {
     writeFileSync(join(origin, 'tracked.txt'), `${text}\n`)
-    await git(origin, ['commit', '--quiet', '-am', text])
+    writeFileSync(join(origin, 'outside.txt'), `outside ${text}\n`)
+    await git(origin, ['add', '.'])
+    await git(origin, ['commit', '--quiet', '-m', text])
   }
   await git(origin, ['config', 'uploadpack.allowFilter', 'true'])
   const repo = join(scratch(t), 'clone')
@@ -685,6 +742,8 @@ test('a capture flushes what it adds in a partial clone whose Worker checked out
   plain(origin, 'clone', '--quiet', '--no-checkout', '--filter=tree:0', `file://${origin}`, repo)
   plain(repo, 'checkout', '--quiet', base)
   const work = await worktree(t, repo, base)
+  // The blob of the file that the sparse checkout leaves out is never fetched.
+  plain(work, 'sparse-checkout', 'set', '--no-cone', '/*', '!/outside.txt')
   plain(work, 'checkout', '--quiet', 'origin/main')
   writeFileSync(join(work, 'added.txt'), 'added\n')
   plain(work, 'add', 'added.txt')

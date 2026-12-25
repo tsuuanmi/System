@@ -4,6 +4,7 @@
  * Callers also use git() for explicit remote fetches and plain pushes.
  */
 import { execFile } from 'node:child_process'
+import { once } from 'node:events'
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -121,9 +122,9 @@ export async function git(dir: string, args: string[], env: Record<string, strin
 async function ran(dir: string, args: string[], env: Record<string, string>, options: GitOptions): Promise<{ stdout: string; stderr: string }> {
   // Git silently ignores -C '' and would operate on the caller's checkout instead.
   if (dir === '') throw new GitError(`git ${args[0]} failed: empty working directory`, undefined, '', '')
-  const { timeoutMs, input, signal, flush = true } = options
+  const { timeoutMs, input, signal } = options
   try {
-    const call = run('git', ['-C', dir, ...SAFE, ...(flush ? DURABLE : []), ...args], {
+    const call = run('git', ['-C', dir, ...SAFE, ...(options.flush === false ? [] : DURABLE), ...args], {
       env: environment(env),
       maxBuffer: Infinity,
       killSignal: 'SIGKILL',
@@ -385,8 +386,8 @@ export async function leftOutOf(repository: string, commit: string): Promise<str
 
 /** How many files a capture flushes at a time. */
 const FLUSHES = 32
-/** How long a capture waits for git to list what it flushes: a pipe in place of a tree would hold git for ever. */
-const LISTING_MS = 10_000
+/** How long a capture takes to list and flush what it adds: a pipe in place of a tree holds git for ever, and a disk can hold a flush. */
+const FLUSH_MS = 10_000
 
 /** Flushes the objects `ids` names, whoever wrote them. Which pack holds one that is not loose is not asked: every pack is flushed. */
 async function flushObjects(objects: string, ids: string[], signal?: AbortSignal): Promise<void> {
@@ -421,7 +422,8 @@ async function flushObjects(objects: string, ids: string[], signal?: AbortSignal
  * worktree's own index and patterns say whether it was left out, and keeps what that index holds, or was deleted. Where they
  * disagree the capture fails.
  *
- * Every object that the commit adds to `base` is on the disk when it returns, unless `flush` is false.
+ * Every object that the commit adds to `base` is flushed to the disk before it returns, unless `flush` is false or that fails
+ * or takes longer than `FLUSH_MS`.
  */
 export async function captureTree(repository: string, worktree: string, base: string, message: string, env: Record<string, string> = {}, signal?: AbortSignal, flush = true): Promise<Captured> {
   // Few calls, because a stopped Attempt has little time for its capture. The path comes first and may hold any character.
@@ -552,13 +554,18 @@ export async function captureTree(repository: string, worktree: string, base: st
     const commit = (await inside(['commit-tree', tree, '-p', base, '-m', message, ...(leftOut.leftOut === undefined ? [] : ['-m', `${LEFT_OUT}${leftOut.leftOut}`])])).trim()
     // A capture that is not flushed is better than one that is lost: only its end by `signal` gets out of here.
     if (flush) {
-      try {
+      const limit = new AbortController()
+      const timer = setTimeout(() => limit.abort(), FLUSH_MS)
+      const until = AbortSignal.any([limit.signal, ...(signal ? [signal] : [])])
+      const flushed = async () => {
         // A partial clone lacks some of what its trees name.
-        const added = await git(top, ['rev-list', '--objects', '--no-object-names', '--missing=allow-any', commit, `^${base}`, '--'], { ...places, GIT_DIR: common }, { signal, timeoutMs: LISTING_MS })
-        await flushObjects(join(common, 'objects'), added.split('\n').filter(Boolean), signal)
-      } catch (error) {
-        if (signal?.aborted) throw error
+        const added = await git(top, ['rev-list', '--objects', '--no-object-names', '--missing=allow-any', commit, `^${base}`, '--'], { ...places, GIT_DIR: common }, { signal: until })
+        await flushObjects(join(common, 'objects'), added.split('\n').filter(Boolean), until)
       }
+      // A flush that the disk holds cannot be ended: the capture goes on without it.
+      await Promise.race([flushed(), once(until, 'abort')]).catch(() => {})
+      clearTimeout(timer)
+      signal?.throwIfAborted()
     }
     return { repository, commit, tree, parent: base, ...leftOut }
   } finally {

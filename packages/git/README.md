@@ -16,7 +16,7 @@ is not a Sandbox, and nothing here pushes, merges or publishes.
 | `removeWorktree(repository, path, env?, timeoutMs?)` | Removes a worktree with its registration, also one whose checkout was cut short. Git is ended after `timeoutMs`. What git cannot remove is not reported. |
 | `hasWorktree(repository, path, env?, signal?)` | Whether the path is registered as a linked worktree of the repository, its directory present or not. |
 | `inTurn(repository, env, run)` | Does `run` one at a time with the other calls of this process in the same repository, as [below](#calls-that-read-every-registration). |
-| `captureTree(repository, worktree, base, message, env?, signal?, flush?)` | Everything in the worktree except ignored files, as one commit on `base`. Commits made inside the worktree are flattened into it, and an unchanged worktree is `base` itself. The worktree's own index is not changed. What git cannot read and a nested repository are left out, and the result then has `leftOut`, the first three of their paths and how many more, which the message of the commit repeats as `Left-Out`; without it the capture is whole. A file that the worktree's own sparse checkout leaves out is not a deletion; where that cannot be told, the capture fails. What a nested repository or the worktree's own git directory configures is not read, or runs nothing ([what a capture takes](../runtime/README.md#what-a-capture-takes)). An aborted `signal` fails the capture. What the commit adds to `base` is [on the disk](#what-is-flushed-to-the-disk) when it returns, unless `flush` is false. |
+| `captureTree(repository, worktree, base, message, env?, signal?, flush?)` | Everything in the worktree except ignored files, as one commit on `base`. Commits made inside the worktree are flattened into it, and an unchanged worktree is `base` itself. The worktree's own index is not changed. What git cannot read and a nested repository are left out, and the result then has `leftOut`, the first three of their paths and how many more, which the message of the commit repeats as `Left-Out`; without it the capture is whole. A file that the worktree's own sparse checkout leaves out is not a deletion; where that cannot be told, the capture fails. What a nested repository or the worktree's own git directory configures is not read, or runs nothing ([what a capture takes](../runtime/README.md#what-a-capture-takes)). An aborted `signal` fails the capture. What the commit adds to `base` is [flushed to the disk](#what-is-flushed-to-the-disk) before it returns, unless `flush` is false or that step fails or passes its limit. |
 | `leftOutOf(repository, commit)` | The `leftOut` of the capture that made the commit, read from its message. |
 | `worktreeGitDirectory(common, worktree)` | The git directory that `git worktree add` made for the worktree in the repository's common one, found without running git. A `.git` that names anything else throws. |
 | `createBranch(repository, name, commit)` | Creates the branch at the commit. An existing branch is never moved. |
@@ -39,8 +39,8 @@ configuration do run ([what the Host starts](../runtime/README.md#the-process-na
 
 ## What is flushed to the disk
 
-A record of System can name a commit, so what the commit adds has to be on the disk before the record is. Every call of
-`git()` sets, on its command line and in no configuration file:
+A record of System can name a commit, so what the commit adds has to be on the disk before the record is. A call of
+`git()` sets, unless it has `flush: false`, on its command line and in no configuration file:
 
 | Setting | What it does |
 | --- | --- |
@@ -52,7 +52,8 @@ Git does not write again, and so does not flush, an object that the repository h
 has not, whoever wrote it. The Worker's own commits are flattened into that commit, so no record names them and they are
 not flushed. When one of the objects is in a pack it flushes every pack. A failure of this step fails no capture, and only
 a stop or a time limit that ends the capture ends it too. A file that cannot be flushed keeps no other from it; when git
-cannot list the objects, or has not listed them within 10 seconds, the step flushes none.
+cannot list the objects, the step flushes none. The listing and the flush have 10 seconds together (`FLUSH_MS`): at their
+end the capture returns the commit it made, and what was not flushed by then may not be on the disk.
 
 **A stopped Attempt is captured with `flush: false`**, so with neither the settings nor this step, at a cancel and when a
 later Host settles it: it has [3 seconds](../runtime/README.md#the-attempt) at a cancel, a flush of some thousand files
@@ -61,6 +62,7 @@ down in order writes its disk anyway.
 
 What this does not cover:
 
+- Objects that were there before and that the commit does not add to `base`, such as a base that the user's own git stored.
 - Objects that the repository takes from another one (`objects/info/alternates`).
 - The content that a Git LFS filter stores itself, outside the objects of git.
 - A git older than `core.fsync` ignores both settings: there only the objects that a capture flushes itself are sure to

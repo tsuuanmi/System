@@ -251,7 +251,7 @@ const markedWhole = ({ turn }: Place) => lstatSync(turn, { throwIfNoEntry: false
 
 /**
  * Capture and keep the files of a stopped Attempt; no change when none was captured, and a reason when the capture is not
- * whole. No process of the Attempt may be left. Nothing is flushed to the disk: it has little time, and a lost capture is worse.
+ * whole. No process of the Attempt may be left. No flush to the disk is asked for: it has little time, and a lost capture is worse.
  */
 async function captureStopped(attempt: string, ended: EndedAttempt, place: Place, signal: AbortSignal): Promise<Left> {
   const { dir, worktree, env } = place

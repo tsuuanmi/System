@@ -70,7 +70,8 @@ written too. No process that carries its mark may be left before the files are r
 Finding that out and the capture have 3 seconds together (`CANCELLED_LIMIT_MS`): the
 Host gives its whole stop 10, a Worker may use 5 of them to end, and 2 are left to
 remove the worktree and record the Attempt. So the capture of a stopped Attempt
-[flushes nothing to the disk](../git/README.md#what-is-flushed-to-the-disk). After a capture that failed or ran out of time, at a cancel
+[asks for no flush to the disk](../git/README.md#what-is-flushed-to-the-disk); what git
+flushes by itself, such as a pack, it still does. After a capture that failed or ran out of time, at a cancel
 or at the end of a turn, the processes of the Attempt are ended once more, before the answer and the
 removal; where one cannot be ended, the reason says that it may still run. A capture that fails or takes longer leaves
 the Attempt cancelled with no change, and its reason ends with
