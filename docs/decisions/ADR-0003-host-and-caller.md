@@ -57,7 +57,7 @@ After the release that carries such a change, the loop reads the number again in
 
 **Stop.** After two pull requests in a row are dropped, the loop opens no new one until the operator answers; whoever starts a run holds to this, because the Host does not count it. One switch turns all of the program off, and the Host carries a run only while the operator has that on in its settings.
 
-**Start and review.** The loop may start once this decision is in `dev`. While `dev` takes only bug fixes before a release candidate, what the loop opens stays a draft and is not merged, also after its first 10 pull requests; for the release candidate of 2027-01-03 that time begins on 2026-12-30. After its first 10 pull requests it stays only if at least 7 were merged, at most 1 had the wrong cause and the operator needed under 5 minutes a day.
+**Start and review.** The loop may start once this decision is in `dev`. While `dev` takes only bug fixes before a release candidate, what the loop opens stays a draft and is not merged, also after its first 10 pull requests. After its first 10 pull requests it stays only if at least 7 were merged, at most 1 had the wrong cause and the operator needed under 5 minutes a day.
 
 ## Consequences
 
