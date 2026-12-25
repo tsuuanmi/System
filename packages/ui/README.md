@@ -852,18 +852,21 @@ the page can [approve](#approve-a-merge-on-the-page), and else its link.
 
 A question or note that names open pull requests of `status` has, in its own row, each with its
 repository, number and title, then "Review", or only its link where the page cannot approve. It
-names one by its address, as `owner/name#41`, or, where `status` lists only one repository, as
-`#41`, "pull request 41" or "PR 41", and after "pull requests" or "PRs" each number of a list. A
-bare number can be that of another repository, which no rule on words can rule out, so the row
+names one by its address or as `owner/name#41`, with the letters of `owner/name` in either case.
+Where `status` lists only one repository and leaves none out, it also names one by number alone:
+as `#41`, "pull request 41" or "PR 41", and after "pull requests" or "PRs" each number of a list.
+A bare number can be that of another repository, which no rule on words can rule out, so the row
 says which pull request "Review" reads, and the fold lists it too. One named by its address or as
-`owner/name#41` leaves the fold.
+`owner/name#41` leaves the fold. With several repositories a number alone names none: whoever
+writes the question gives the address or `owner/name#41`.
 
-Where the page can approve, a question also has such a row for a pull request of that repository
-that `status` does not list, unless it lists all of its open ones: with the repository, the number,
-that the Host does not list it, and "Review". The address is then that of GitHub. With several
-repositories, "pull request 41" or "PR 41" gives a row, listed or not, where `todo.list` tells that
-the Project's repository is the one of the buttons: the pull requests of its tasks, without those a
-reason names as `owner/name#41`, are all of that one repository, and none is without a repository.
+Where the page can approve, a question also has a row for a pull request of that repository that
+`status` does not list, unless it lists all of its open ones: with the repository, the number, that
+the Host does not list it, and "Review", and no link. It is named by its address or as
+`owner/name#41`, and, with one repository, as "pull request 41" or "PR 41", but not as `#41`,
+which may be an option or an issue. A spoken number gives no such row where the question says it is
+of another repository: it also stands in that one's address or as its `owner/name#41`, or that
+`owner/name` comes just before "PR 41", or just after it with "of", "in", "on", "from" or "at".
 
 Under the section, in small text, are the lines on stalled tasks, the Host, failed and
 unpublished Works, Schedules that report a problem and limit resets that expire.
