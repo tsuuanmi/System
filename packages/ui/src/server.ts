@@ -18,7 +18,7 @@ import type { Approvals } from './approve-button.ts'
 import { HOME_SCREEN } from './icons.ts'
 import { readNames, writeLabel } from './names.ts'
 import { ownConnections } from './peer.ts'
-import { read, readWorks, type Session } from './read.ts'
+import { read, readAnswer, readWorks, type Session } from './read.ts'
 import { createQuestions } from './questions.ts'
 import { Refused, type Schedules } from './schedules.ts'
 import { pressSchedule } from './schedules-press.ts'
@@ -125,12 +125,22 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
       return { failed: (failure as Error).message }
     }
   }
+  /** The whole text of the answer `work`, which the last good view lists; none for any other query. */
+  const answer = async (query: string | undefined): Promise<Awaited<ReturnType<typeof readAnswer>> | undefined> => {
+    const params = new URLSearchParams(query)
+    if ([...params.keys()].join() !== 'work') return
+    if (!good) await view()
+    if (!good) return { failed: error ?? 'System was not read' }
+    const work = params.get('work')!
+    if (!good.view.results.some(({ id }) => id === work)) return
+    return readAnswer(open(), work, readMs).catch((failure: Error) => ({ failed: failure.message }))
+  }
   // After a write of the settings the next ask reads System again, however soon.
   const written = () => { writes++; began = failedAt = undefined; if (good) good.began = -Infinity }
   /** After a merge System is read again by itself: at once, or when the read that runs is over. */
   const merged = () => { written(); if (reading) another = true; else begin() }
   /** The Accounts and the Projects are those of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts, projects: () => good?.view.projects ?? [], item, failed, written, merged })
+  return Object.assign(view, { accounts: () => good?.view.accounts, projects: () => good?.view.projects ?? [], item, failed, answer, written, merged })
 }
 
 /**
@@ -177,7 +187,7 @@ const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
 const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
 
 /** The routes that the log names; any other could hold what somebody typed, or the path of the page. */
-const ROUTES = ['/', '/view.json', '/questions.json', '/item.json', '/failed.json', '/approve', '/label', '/schedule', ...HOME_SCREEN.keys()]
+const ROUTES = ['/', '/view.json', '/questions.json', '/item.json', '/failed.json', '/answer.json', '/approve', '/label', '/schedule', ...HOME_SCREEN.keys()]
 
 /**
  * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
@@ -245,8 +255,9 @@ export function createUi(options: Options): Server {
       const listed = await questions.list(new URLSearchParams(query).get('schedule')).catch((error: unknown) => ({ failed: error instanceof Refused ? error.message : 'the Questions could not be read' }))
       return json([200, listed])
     }
-    if (path === '/item.json' || path === '/failed.json') {
-      const answer = await (path === '/item.json' ? view.item : view.failed)(query)
+    const route = path === '/item.json' ? view.item : path === '/failed.json' ? view.failed : path === '/answer.json' ? view.answer : undefined
+    if (route) {
+      const answer = await route(query)
       if (answer) return send(200, 'application/json', JSON.stringify(answer))
     }
     const number = /^number=([1-9]\d{0,14})$/.exec(query ?? '')?.[1]
