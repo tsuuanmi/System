@@ -141,8 +141,10 @@ the same zone count as a change too.
 Each turn compares them with the machine, also the first one after a restart, before a due time fires:
 
 - **The clock reads a minute or more before the lookup**, as when it ran ahead and was corrected, or is behind now: the
-  stored time is forgotten and the calendar asked again from now. So a due time that fired under a wrong clock, or before
-  the clock went behind for a while, can fire once more. A smaller step back keeps the stored time.
+  calendar is asked again from now, and the stored time stays until it has answered. So a due time that fired under a wrong
+  clock, or before the clock went behind for a while, can fire once more, and a new Schedule can fire for a time shortly
+  before it was declared. Two times are not asked: one that passes while the Host is down, when a clock that ran ahead is
+  corrected before the Host starts again, and one within a step back of less than a minute, which keeps the stored time.
 - **The zone is another one**: the calendar is asked again, and the old zone's time does not fire. While the calendar
   gives no answer nothing fires, and the `reason` says why, until it answers or the zone is the old one again. A time that
   had already passed in the new zone when the change was seen is recorded as `dropped`. Only when the old zone's time has
