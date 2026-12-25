@@ -43,7 +43,14 @@ input{font:400 1rem system-ui,sans-serif;color:var(--ink);background:var(--card)
 .acc:first-child{border-top:0}.acc+.li{border-top:1px solid var(--line)}.bar{margin:14px 0}.gap{margin-top:10px}.end2{margin-top:20px}.wrap{overflow-wrap:anywhere}
 .ac{padding:14px 18px;overflow-wrap:anywhere}.head{display:flex;gap:12px;align-items:center;justify-content:space-between}.head button{flex:none}.name{margin:0;font:600 1.125rem/1.3 system-ui,sans-serif}.sub{margin:14px 0 0;font-size:.875rem;font-weight:600}
 .use{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;margin-top:12px}.meter{display:block;height:10px;background:var(--on);border:1px solid var(--mid);border-radius:5px;overflow:hidden}.meter{position:relative}.meter i{display:block;height:100%;background:var(--blue)}.meter b{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink)}.meter{grid-column:1/-1;grid-row:2}.up{grid-column:2;grid-row:1;text-align:end;font-size:.875rem}
-.task{font-weight:500;overflow-wrap:anywhere}.card .task,.stack .task{display:inline-block;padding:2px 0}.work{margin-top:0;border-bottom:1px solid var(--line)}.work>summary{border:0}.work.under{margin-left:18px;border-left:2px solid var(--line);padding-left:10px}.work ol,.work ul{margin:4px 0;padding-left:18px}.work li{margin:6px 0;overflow-wrap:anywhere}.work details{margin-top:2px}.work details summary{padding:4px 0;border:0;font-weight:400}.prs{margin:4px 0;padding-left:18px}dialog{overflow-wrap:anywhere}@media(min-width:821px){.stack td:last-child{white-space:nowrap}}@media(min-width:821px) and (max-width:960px){.stack .word{max-width:12em}}dialog{border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);width:min(760px,calc(100vw - 32px));padding:22px;max-height:88vh;overflow:auto}dialog::backdrop{background:#0007}dialog h2{margin-top:22px}dialog h2:first-child{margin-top:0}
+.task{font-weight:500;overflow-wrap:anywhere}.card .task,.stack .task{display:inline-block;padding:2px 0}.work{margin-top:0;border-bottom:1px solid var(--line)}.work>summary{border:0}.work.under{margin-left:18px;border-left:2px solid var(--line);padding-left:10px}.work ol,.work ul{margin:4px 0;padding-left:18px}.work li{margin:6px 0;overflow-wrap:anywhere}.work details{margin-top:2px}.work details summary{padding:4px 0;border:0;font-weight:400}#appr ul{margin:4px 0;padding-left:20px}#appr li{margin:2px 0}#appr details{margin-top:2px}#appr summary{padding:2px 0;border:0;font-weight:400}
+/* The parts of the dialog of a pull request stand apart, and what is held together stays on one line. */
+#appr>*+:not(.act),#end>*+*{margin-top:14px}
+:is(#appr,#end)>h3+:not(.act){margin-top:4px}
+.keep{white-space:nowrap}
+/* The one button of a dialog that merges. */
+dialog button[data-merge]{background:var(--clay);border-color:var(--clay);color:var(--bg);font-weight:600}
+.prs{margin:4px 0;padding-left:18px}dialog{overflow-wrap:anywhere}@media(min-width:821px){.stack td:last-child{white-space:nowrap}}@media(min-width:821px) and (max-width:960px){.stack .word{max-width:12em}}dialog{border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);width:min(760px,calc(100vw - 32px));padding:22px;max-height:88vh;overflow:auto}dialog::backdrop{background:#0007}dialog h2{margin-top:22px}dialog h2:first-child{margin-top:0}
 @media(max-width:820px){body{display:block}aside{display:none;position:fixed;inset:0 auto 0 0;width:260px;z-index:5;box-shadow:0 0 0 100vmax #0006}aside.open{display:block}#menu{display:block}.board{grid-auto-columns:minmax(240px,1fr);overflow-x:auto;scroll-snap-type:x mandatory}.col{scroll-snap-align:start}.chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}.chips button{flex:none}aside a{min-height:44px;align-items:center}select,.seg button{min-height:44px}h1{font-size:1.875rem}button{min-height:44px}
 .sorter{display:block}.usual{display:none}.stack thead{display:none}.stack tr{display:flex;flex-wrap:wrap;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line)}.stack td{border:0;padding:0;font-size:.875rem;color:var(--dim)}.stack td:first-child{flex:0 0 100%;font-size:.9375rem;color:var(--ink)}.stack td:empty{display:none}.stack .word{width:auto;overflow-wrap:anywhere}}@media(max-width:520px){.board{grid-auto-columns:80%}}
 /* A column of the board without a task takes the width of its heading, and the others share the rest. */
@@ -61,6 +68,8 @@ input{font:400 1rem system-ui,sans-serif;color:var(--ink);background:var(--card)
 .qw{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px}.w{display:grid;gap:3px;align-content:start}.w .meter{grid-column:auto;grid-row:auto}
 @media (max-width:820px),(max-height:500px) and (pointer:coarse){
 body{display:block}
+/* What is brought into view stands above the bar of pages. */
+html{scroll-padding-bottom:calc(64px + env(safe-area-inset-bottom))}
 aside{display:none;position:fixed;inset:0 auto 0 0;width:260px;height:auto;z-index:5;box-shadow:0 0 0 100vmax #0006;padding:max(16px,env(safe-area-inset-top)) 10px calc(16px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
 aside.open{display:block}
 aside a.page{display:none}
@@ -405,29 +414,87 @@ if(here()&&$('said'))$('said').textContent=`Not saved: ${why}.`};
 // With emails hidden, a label that holds one has no field: what it shows is not what would be saved.
 const field=r=>{const l=own(R.labels,r)??'';return !D.write?'':hide&&holds(l)?'<p class="d">The label holds an email. Turn Hide emails off to change it.</p>':`<p class="row gap"><label for="label">Label</label> <input id="label" data-ref="${e(r)}" autocomplete="off" value="${e(l)}"><button data-save="${e(r)}">Save</button></p><p id="said" class="bad" role="alert"></p>`};
 // The dialog of one pull request: what the dashboard says of it, asked every few seconds while something goes on.
-const ANSWER={merge:'Everything is there',ask:'Yours to decide','not-yet':'Evidence is missing'};
+const ANSWER={merge:'Can be merged',ask:'Can be merged if you agree','not-yet':'Cannot be merged yet'};
+// The forms of `missing:` that the gate prints, each with what the dialog says of it: short, for a reader who does not know
+// the gate, with no hash, no Work and no path. `true`: it may end only when the operator acts.
+const CLOSED=/^missing: the pull request is closed$/,CAUSE=[
+[/^the check `check` did not run on /,'Tests have not run yet'],
+[/^the (check `.*` is |status `.*` is pending$)/,'Tests are still running'],
+[/^the (check `.*` ended |status `.*` is )/,'Tests failed'],
+[/^the head conflicts with the newest /,'It conflicts with the newest dev'],
+[/^the head does not hold the newest .*, and no run of `check` that succeeded on it covers the join$/,'No tests have passed with the newest dev'],
+[/^the head does not hold the newest .*, and which dev the run of `check` tested cannot be told: /,'It is not known which dev the tests ran with'],
+[/^the run of `check` tested the join with .*, which is out of date: /,'Tests must run again with the newest dev'],
+[/^a conversation is open on /,'A conversation is open',true],
+[/^the review Work \S+ of this head is still running$/,'A review is still running'],
+[/^no review Work that succeeded has read this pull request$/,'No finished review yet'],
+[/^the review Work \S+ read \S+, and the commits after it are not all clean merges of /,'It changed after its last review'],
+[/^the review Work \S+ does not end with the fixed line, so what it found is not known$/,'What a review found is not known'],
+[/^the review Work \S+ names \d+ important finding\(s\)$/,'A review found an important problem'],
+[/^\d+ lines outside tests and documents are more than \d+: reviews by two Accounts are needed, /,'It is large and needs reviews by two Accounts']];
+const causeOf=x=>x.startsWith('missing: ')?CAUSE.find(([form])=>form.test(x.slice(9))):undefined;
+// The forms of `ask:`, each with the words that name what it is about and the paths it is about. The lock file and the
+// workspace file are named in the words.
+const DEPS={'pnpm-lock.yaml':'The lock file pnpm-lock.yaml','pnpm-workspace.yaml':'The workspace file pnpm-workspace.yaml'},about=(path,other,rest)=>own(DEPS,path)?[DEPS[path]+rest]:[other+rest,[path]],ASK=[
+[/^the change touches ([^:]+): (.+)$/,m=>['The change touches '+m[1],m[2].split('; ')]],
+[/^(pnpm-lock\.yaml|pnpm-workspace\.yaml): (.+)$/,m=>[DEPS[m[1]]+(/^(adds|changes|moves) /.test(m[2])?' ':': ')+m[2].replace(/^(moves \S+ of) \. /,'$1 the root package ')]],
+[/^(.+) is added or removed$/,m=>about(m[1],'A package file',' is added or removed')],
+[/^(.+) changes its scripts, and an install script may run$/,m=>['Scripts of a package change, and an install script may run',[m[1]]]],
+[/^(\S+) cannot be read: (.+)$/,m=>about(m[1],'A package file',' cannot be read: '+m[2])],
+[/^(.+) is binary, so what changed in it cannot be read$/,m=>about(m[1],'A binary file',' changed, so what changed in it cannot be read')],
+[/^a test file is removed: (.+)$/,m=>['A test file is removed',[m[1]]]],
+[/^fewer tests are in (.+)$/,m=>['Fewer tests',[m[1]]]],
+[/^fewer assertions are in (.+)$/,m=>['Fewer assertions',[m[1]]]],
+[/^a test may be skipped or isolated: (.+)$/,m=>['A test may be skipped or isolated',[m[1]]]],
+[/^the pull request goes into (.+), not (\S+)$/,m=>[`It goes into ${m[1]}, not ${m[2]}`]],
+[/^the review Work \S+ does not end with the fixed line, so what it found is not known$/,()=>['What a review found is not known']],
+[/^the review Work \S+ names (\d+) test\(s\) deleted, skipped, loosened or isolated$/,m=>[`A review names ${n(+m[1],'test')} deleted, skipped, loosened or isolated`]],
+[/^the review Work \S+ names what the operator is asked about: (.+)$/,m=>['A review names what you are asked about: '+m[1]]]];
+// What is yours to decide: lines that differ only in their path are one item. A line of no known form stands whole.
+const decisions=(L,num)=>{const items=[],same=new Map();for(const x of new Set(L)){const line=x.slice(5);let found;for(const[form,say]of ASK){const m=form.exec(line);if(m){found=say(m);break}}
+if(!found){items.push([x]);continue}const[words,paths]=found;if(!paths){items.push([words]);continue}
+let item=same.get(words);if(!item){item=[words,[]];same.set(words,item);items.push(item)}item[1].push(...paths)}
+return items.map(([words,paths])=>`<li>${e(words)}${paths?` (${n(new Set(paths.map(x=>x.replace(/ \(.*\)$/,''))).size,'file')})${fold(`files ${num} ${words}`,'The files',`<ul>${paths.map(x=>`<li>${e(x)}</li>`).join('')}</ul>`)}`:''}</li>`).join('')};
+// The lines of the gate by whose turn they are. Nothing is dropped: all of them stand whole in the last fold, and of a pull
+// request that is closed they stand only there.
+const sides=(L,answer,num)=>{if(L.some(x=>CLOSED.test(x)))return '';const waited=L.filter(x=>x.startsWith('missing:')),asked=L.filter(x=>x.startsWith('ask:')),other=L.filter(x=>!/^(missing|ask|met):/.test(x)),
+list=items=>`<ul>${items}</ul>`,whole=items=>[...new Set(items)].map(x=>`<li>${e(x)}</li>`).join('');
+return (waited.length?`<h3>Still waited for</h3>${list(whole(waited.map(x=>causeOf(x)?.[1]??x)))}`:'')+
+(asked.length?`<h3>Yours to decide</h3>${answer==='not-yet'?'<p class="d">Not now: you decide when the rest is there.</p>':''}${list(decisions(asked,num))}`:'')+(other.length?list(whole(other)):'')};
+const lines=(L,k,when='')=>L.length?fold(k,'The lines as they were given'+when,`<ul>${L.map(x=>`<li>${e(x)}</li>`).join('')}</ul>`):'';
+// One sentence: who acts next. What is missing stands in the list alone.
+const sentence=({answer,reasons:L})=>answer==='merge'?'Nothing is missing: press Approve and merge to merge it.':answer==='ask'?'Nothing is missing: if you agree to what is yours to decide, press Approve and merge.':
+L.some(x=>x.startsWith('missing:'))&&L.every(x=>{const c=causeOf(x);return c?!c[2]:x.startsWith('ask:')})?'You have nothing to do now.':'It may wait for you: read the list, then look at the pull request.';
 const ended=m=>m&&m.merged!==undefined,going=s=>s.reading||(s.merge&&!ended(s.merge));
 const toPull=(u,n)=>link(u)?`<a href="${e(u)}">PR #${n}</a>`:`PR #${n}`;
-const listed=L=>L?.length?`<ul class="note">${[...L].sort((a,b)=>b.startsWith('missing:')-a.startsWith('missing:')).map(x=>`<li>${e(x)}</li>`).join('')}</ul>`:'';
 // `above`: the reasons stand with the read, above.
 const outcome=(m,n,above)=>{const said=m.reason?' '+e(m.reason):'';
 if(m.merged==='unknown')return `<p class="bad">The outcome is not known. Look at ${toPull(m.url,n)} before you do anything else.${m.reason?' The command said: '+e(m.reason):''}</p>`;
-// What the gate gives that was not shown stands above, with the button, as long as the read is kept.
-if(!m.merged)return `<p class="bad">Not merged.${said}</p>${m.unshown&&above?'':listed(m.reasons)}`;
-if(!m.ok)return `<p class="bad">The pull request is merged. Look at ${toPull(m.url,n)} on GitHub, where the comment that records your approval may be missing.${m.reason?' The command said: '+e(m.reason):''}</p>`;
+const comment=m.recorded?'<p>The pull request holds the comment that records your approval.</p>':'';
+// What was not shown stands above, with the button, as long as the read is kept, and else here.
+if(m.unshown)return `<p class="bad">Not merged: what is yours to decide has changed.${above?' Read it above.':''}</p>${comment}${above?'':sides(m.reasons,m.answer,n)}`;
+if(!m.merged)return `<p class="bad">Not merged.${said}</p>${comment}${sides(m.reasons||[],m.answer,n)}`;
+if(!m.ok)return `<p class="bad">The pull request is merged. Look at ${toPull(m.url,n)} on GitHub, where the comment that records your approval ${m.recorded?'is':'may be missing'}.${m.reason?' The command said: '+e(m.reason):''}</p>`;
 return `<p class="wrap">Merged into dev.${said}</p>`};
-const sheet=(n,s,note,lost,unsure,off)=>{const r=s.read,m=s.merge,again=unsure?'':'<p class="gap"><button data-reread="1">Read again</button></p>';let h=note?`<p class="bad" role="alert">${note}</p>`:'';
+const sheet=(n,s,note,lost,unsure,off)=>{const r=s.read,m=s.merge,before=unsure||m&&!m.unshown,again=unsure?'':'<p class="gap"><button data-reread="1">Read again</button></p>';let h=note?`<p class="bad" role="alert">${note}</p>`:'';
 if(off)return `<p class="bad">The dashboard cannot approve now.</p>${lost?`<p class="bad">The outcome of the merge is not known. Look at ${toPull(lost,n)}.</p>`:''}`;
 if(lost)return `${h}<p class="bad">The dashboard no longer knows of this merge. The outcome is not known. Look at ${toPull(lost,n)}.</p>${again}`;
 if(r?.failed)h+=`<p class="bad">The pull request could not be read: ${e(r.failed)}</p>`;
-else if(r){const at=link(r.url).replace(/\/pull\/\d+$/,'/commit/'+r.head),short=`<code>${e(r.head.slice(0,12))}</code>`;
-h+=`<p class="wrap">${e(r.title)}</p><p>${toPull(r.url,n)}, head ${at&&at!==r.url?`<a href="${e(at)}">${short}</a>`:short}</p><p><b>${ANSWER[r.answer]}</b></p>${listed(r.reasons)}`;
-if((!m||m.unshown)&&!unsure&&r.answer!=='not-yet')h+=`<p>Approve and merge merges this commit into dev.</p><p class="gap act"><button data-merge="${e(r.head)}">Approve and merge</button></p>`}
+else if(r){const at=link(r.url).replace(/\/pull\/\d+$/,'/commit/'),commit=(c,end='')=>{const short=`<code>${e(c.slice(0,12))}</code>`;return `<span class="keep">commit ${at&&at!==r.url?`<a href="${e(at+c)}">${short}</a>`:short}${end}</span>`},c=r.closed,shut=!c&&r.reasons.some(x=>CLOSED.test(x)),said=(verdict,why)=>`<p><b>${verdict}</b></p><p id="why">${why}</p>`;
+h+=`<p class="wrap">${e(r.title)}</p><p class="d">${toPull(r.url,n)}, ${commit(r.head)}</p>`;
+// Of one that is no longer open, nothing of what a merge needs is said.
+if(c)h+=said(c.merged?'Merged':'Closed',!c.merged?'It was closed without a merge, so there is nothing to merge.':`It is merged into ${e(c.into)}${c.into==='dev'?'':', not dev'}${c.commit?`, as ${commit(c.commit,'.')}`:'.'}`);
+// A press may have changed what the read before it says: only what a refusal gives anew is said again.
+else if(!before){h+=shut?said('Closed','It is no longer open, so there is nothing to merge.'):said(ANSWER[r.answer],sentence(r))+sides(r.reasons,r.answer,n);
+if(!shut&&r.answer!=='not-yet')h+=`<p>Approve and merge merges this commit into dev.</p><p class="gap act"><button data-merge="${e(r.head)}">Approve and merge</button></p>`}}
+// The lines of the end of a merge stand for those of the read before it. After a second press whose answer is not known, the
+// refusal of the first is over.
+const kept=r&&!r.failed&&!r.closed,given=m?.reasons?.length&&!(m.unshown&&kept)?lines(m.reasons,`lines ${n}`):kept?lines(r.reasons,`lines ${n}`,before?' before the press':''):'';
 if(s.reading)return h+'<p class="d">Reading the pull request. This takes from seconds to minutes; closing this does not stop it.</p>';
-if(m&&!ended(m))return h+`<p>Merging into dev the commit <code>${e(m.head.slice(0,12))}</code>. This can take over ten minutes. Closing this stops nothing.</p>`;
-if(m)h+=`<p class="d">The merge of commit <code>${e(m.head.slice(0,12))}</code> ended at ${till(m.ended)}.</p><div id="end">${outcome(m,n,r&&!r.failed)}</div>`;
-return h+(!r&&!m&&!note?'<p class="d">No read of this pull request is kept.</p>':'')+again};
-const paintPull=note=>{const box=$('appr'),P=shownPull,h=sheet(P.number,veil(P.state),note,P.lost,P.unsure,P.off);if(P.painted===h)return;P.painted=h;const inside=box.contains?.(document.activeElement);box.innerHTML=h;if(inside)$('dh').focus()};
+if(m&&!ended(m))return h+`<p>Merging into dev the <span class="keep">commit <code>${e(m.head.slice(0,12))}</code>.</span> This can take over ten minutes. Closing this stops nothing.</p>`+given;
+if(m&&!(m.unshown&&unsure))h+=`<p class="d">The merge of <span class="keep">commit <code>${e(m.head.slice(0,12))}</code></span> ended at ${till(m.ended)}.</p><div id="end">${outcome(m,n,kept)}</div>`;
+return h+(!r&&!m&&!note?'<p class="d">No read of this pull request is kept.</p>':'')+given+again};
+const paintPull=note=>{const box=$('appr'),P=shownPull,h=sheet(P.number,veil(P.state),note,P.lost,P.unsure,P.off);if(P.painted===h)return;P.painted=h;const inside=box.contains?.(document.activeElement),f=inside&&document.activeElement?.tagName==='SUMMARY'&&key(document.activeElement);box.innerHTML=h;if(inside)(f&&box.querySelector(f)||$('dh')).focus()};
 const here=mine=>mine===turn&&$('dlg').open;
 const later=(mine,opened)=>setTimeout(()=>here(mine)&&follow(mine,opened),3000);
 // A new state of the pull request shown: an end of a merge reads System again, and a merge that is gone is not known.

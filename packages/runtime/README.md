@@ -68,7 +68,9 @@ A **cancelled** change Attempt, stopped because the Host stops, keeps what it ha
 written too. No process that carries its mark may be left before the files are read.
 Finding that out and the capture have 3 seconds together (`CANCELLED_LIMIT_MS`): the
 Host gives its whole stop 10, a Worker may use 5 of them to end, and 2 are left to
-remove the worktree and record the Attempt. A capture that fails or takes longer leaves
+remove the worktree and record the Attempt. After a capture that failed or ran out of time, at a cancel
+or at the end of a turn, the processes of the Attempt are ended once more, before the answer and the
+removal; where one cannot be ended, the reason says that it may still run. A capture that fails or takes longer leaves
 the Attempt cancelled with no change, and its reason ends with
 `nothing was kept: <why>`. One that is not whole is kept, and the reason ends with what was left out. What a killed Host left is
 [settled after the restart](#settlement-after-a-restart).
@@ -803,9 +805,9 @@ to each command as `TMPDIR`.
 - The row makes it with mode 0700 just before the CLI starts, fails the Attempt when anything has
   that name already, a link too, and removes it when the turn ends, however it ends. One that
   cannot be removed [costs the turn nothing](#when-a-directory-cannot-be-removed).
-- **What a Host that died leaves is not removed**, neither the Attempt's directory nor this one:
-  the [settlement](#settlement-after-a-restart) ends processes only. The name is the start of the
-  SHA-256 of the Attempt ID, so `printf %s <Attempt ID> | sha256sum | cut -c1-9` finds it.
+- What a Host that died leaves of either is removed by the [settlement](#settlement-after-a-restart),
+  with the exceptions that it names. The name is the start of the SHA-256 of the Attempt ID, so `printf %s <Attempt ID> | sha256sum | cut -c1-9`
+  finds it.
 - With `allowLocalSockets`, `/tmp` is hidden and the shared directory with it. `denyWrite` names the
   shared directory where a command could still reach it: without `allowLocalSockets`, where `/tmp`
   stays in view, and where a path of `allowWrite` or the `commandHome` holds it or lies in it. The
@@ -1214,7 +1216,9 @@ looks through the root:
 2. **Remove.** The Attempt's directory with the worktree, then its registration in the repository.
    This happens also when nothing could be kept. Nothing is removed through a link: git is
    asked to remove the worktree only when it is known that neither it nor the Attempt's directory
-   is a link, and a link goes as a link.
+   is a link, and a link goes as a link. A Claude Code Worker removes the Attempt's
+   [temporary directory](#temporary-directories) first, whether `sandbox` is on now or not, and also
+   where the Attempt's directory is left.
 
 A command can have closed the Attempt's directory (taken its owner's access to it). Settling
 opens it before it looks at the worktree, and the removal does so before it asks what is a link.
@@ -1227,8 +1231,9 @@ last change moved there. Nothing removes the refs under `refs/system/earlier`.
 Each of the two has 30 seconds (`LOST_LIMIT_MS`), because the Attempt holds its Slot
 meanwhile: a capture reads what the Worker changed, which takes seconds even in a large
 repository on a busy machine, and more is a hang. The removal's 30 seconds include its wait for
-[a turn](../git/README.md#calls-that-read-every-registration). Nothing here makes the answer false. A
-change that could not be kept is a `reason`, `nothing was kept: <why>`:
+[a turn](../git/README.md#calls-that-read-every-registration). After a capture that failed or took too
+long, the processes are ended again: where one cannot be, the answer is false and the files stay. Nothing
+else here makes the answer false. A change that could not be kept is a `reason`, `nothing was kept: <why>`:
 
 - the capture failed or took longer than its limit;
 - the directory was gone;
