@@ -25,9 +25,10 @@ interface Part {
 
 const file = process.argv[2]!
 const line = await text(process.stdin)
+// Read before the log says that it was asked: a test that sees the line may write the next answer at once.
+const parts = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Part>
 appendFileSync(`${file}.log`, line)
 appendFileSync(`${file}.env`, `${JSON.stringify(process.env)}\n`)
-const parts = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Part>
 const { do: verb, number } = JSON.parse(line) as { do: string; number: number }
 const part = parts[`${verb} ${number}`] ?? parts[verb]!
 if (part.deaf) process.on('SIGTERM', () => {})
