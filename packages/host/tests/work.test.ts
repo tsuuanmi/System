@@ -1166,7 +1166,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   const sum = { id: 'sum', title: 'Have a sum', when: 'soon' }
   assert.deepEqual(status.todo, {
     items: [{ project: 'repo', list: { items: [{ ...sum, state: 'in progress', because: '#1 is open' }, idle], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } }], omitted: 0,
-    unlisted: { works: { items: [running, waiting], omitted: 0 }, pullRequests: { items: [5, 4, 3, 2].map((number) => `test/project#${number}`), omitted: 0 } },
+    unlisted: { works: { items: [running, waiting, ...failed.toReversed()], omitted: 0 }, pullRequests: { items: [5, 4, 3, 2].map((number) => `test/project#${number}`), omitted: 0 } },
   })
 
   const asked = new Map(status.operator.asked.items.map((one) => [one.project, one]))
