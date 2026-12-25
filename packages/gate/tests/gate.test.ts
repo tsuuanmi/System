@@ -157,7 +157,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
   /** When `hold` is set, `work.show` answers nothing until that many calls wait, and a moment more, so that any further call joins them. */
   const reading = { hold: 0, now: 0, most: 0, gate: Promise.withResolvers<void>() }
   const handlers = {
-    'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, workflow, reviews }) => ({ id, status, admittedAt, workflow: workflow.id, ...(unnamed.has(id) || !reviews ? {} : { reviews: { number: reviews.number, url: reviews.url } }) })) }),
+    'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, workflow, reviews }) => ({ id, status, admittedAt, workflow: workflow?.id, ...(unnamed.has(id) || !reviews ? {} : { reviews: { number: reviews.number, url: reviews.url } }) })) }),
     'work.show': async ({ work }) => {
       shown.push(work)
       reading.most = Math.max(reading.most, ++reading.now)
@@ -677,6 +677,12 @@ describe('the command', () => {
 
     assert.equal((await here.run()).answer, 'merge')
     assert.deepEqual(here.shown.toSorted(), asked)
+
+    // A row that does not say its Workflow may be a review nobody would read.
+    here.works.set(asked[0]!, { ...here.works.get(asked[0]!)!, workflow: undefined } as unknown as WorkView)
+    const unknown = await here.run()
+    assert.deepEqual([unknown.status, unknown.out], [1, ''], unknown.err)
+    assert.match(unknown.err, /so its reviews are not known/)
   })
 
   test('the `review` Works are asked for eight at a time', { timeout: LIMIT }, async t => {

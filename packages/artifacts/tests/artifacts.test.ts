@@ -164,6 +164,7 @@ test('a removal that fails is named again and ended by the next one, and an Arti
   assert.match(String(failed.get(stuck.id)), /cannot remove them/)
   ctx.attachments.fileHostPath = fileHostPath
   assert.ok(files(stuck) > 0)
+  await assert.rejects(artifacts.readText(stuck.id), /were removed at/)
   assert.deepEqual([stuck, next].map(({ id }) => artifacts.list().some((one) => one.id === id)), [true, false], 'one that cannot go holds up no other')
   assert.deepEqual((await remove()).removed, [stuck.id], 'also when it is not chosen again')
   assert.equal(artifacts.removed(stuck.id)?.rule, 'too old')

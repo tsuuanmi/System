@@ -20,6 +20,8 @@ test('a repair waits for the Account that wrote the change, which keeps a place 
   /** An Attempt whose Task says HOLD runs until its Work is released. */
   const holds = new Map<string, () => void>()
   const release = (id: string) => holds.get(id)!()
+  /** What the held Attempt of a Work returns once it is released, instead of a change of its own. */
+  const outcome = new Map<string, WorkerResult>()
   let ends: ((request: WorkerRequest, ref: string) => WorkerResult | undefined) | undefined
   let proof = 'proved by'
   const port = (ref: string, concurrency: number, tiers: string[], over: Partial<Worker> = {}) => work.registerWorker({
@@ -30,6 +32,8 @@ test('a repair waits for the Account that wrote the change, which keeps a place 
       if (end) return end
       if (request.instructions.includes('HOLD')) await new Promise<void>(done => { holds.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }) })
       if (request.signal.aborted) return { status: 'cancelled' }
+      const told = outcome.get(request.work)
+      if (told) { outcome.delete(request.work); holds.delete(request.work); return told }
       if (request.produces === 'text') return { status: 'succeeded', text: `Finding in ${request.work}: line 3 is wrong.`, model: 'm' }
       return { status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: proof, criteria: [{ id: 'add-file', status: 'met', evidence: `${proof} ${request.work}` }] } }
     },
@@ -391,6 +395,40 @@ exec ${realGit} "$@"
   wakeLane()
   await publication(patient)
   assert.deepEqual(by(patient), ['writer/1', 'writer/1'])
+  // After the writer's Attempt that reached the time limit the hour counts from its end, over a restart too.
+  let service: Awaited<ReturnType<NonNullable<Worker['quota']>>> = {}
+  const asksQuota = { quota: async () => service }
+  removeWriter()
+  removeWriter = writer(1, asksQuota)
+  const limit = await repair(soon, 'HOLD')
+  await runs(limit)
+  const half = await change(request(limit).base!, 'half.txt')
+  // The Attempt has run for 60 minutes when it ends.
+  const begunAt = table().get(limit) as WorkRecord
+  await table().put(limit, { ...begunAt, events: begunAt.events.map(event => ({ ...event, at: new Date(Date.parse(event.at) - 60 * 60_000).toISOString() })) })
+  // Long enough for the Account to be asked again.
+  shift += 11 * 60_000
+  service = { unavailable: 'overloaded' }
+  outcome.set(limit, { status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut: true, change: half })
+  release(limit)
+  const restsAgain = () => until(() => by(limit).length > 1 || /^the Worker writer\/1 for step implement, until .*Z, and wrote the change$/.test(work.show(limit)!.waiting ?? ''))
+  await restsAgain()
+  assert.deepEqual(by(limit), ['writer/1'])
+  await restart(false)
+  removeWriter = writer(1, asksQuota)
+  removeOther = other()
+  work.rowsMounted()
+  await restsAgain()
+  assert.deepEqual(by(limit), ['writer/1'])
+  service = {}
+  shift += 11 * 60_000
+  wakeLane()
+  await runs(limit)
+  assert.deepEqual([by(limit), request(limit).kept], [['writer/1', 'writer/1'], half.commit])
+  release(limit)
+  await publication(limit)
+  removeWriter()
+  removeWriter = writer()
   ends = (_, ref) => ref === 'writer/1' ? { status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' } : undefined
   const spent = await repair(twice)
   await until(() => /^the Worker writer\/1 for step/.test(work.show(spent)!.waiting ?? ''))

@@ -57,6 +57,8 @@ export interface Captured extends GitTree {
 export interface GitOptions {
   /** A backstop only: the call is killed after this long in total. Absent, nothing kills a call that is making progress. */
   timeoutMs?: number
+  /** The call is killed and fails once it has written more than this. Absent, nothing bounds what the caller has to hold: a text longer than Node can hold ends the process. */
+  maxBytes?: number
   /** Written to git's standard input, which is then closed. */
   input?: string
   /** Aborted, the call is killed and fails. */
@@ -68,6 +70,8 @@ export class GitError extends Error {
   readonly exitCode: number | string | undefined
   readonly stdout: string
   readonly stderr: string
+  /** Whether the call wrote more than its `maxBytes`. */
+  get tooLarge(): boolean { return this.exitCode === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }
   constructor(message: string, exitCode: number | string | undefined, stdout: string, stderr: string) {
     super(message)
     this.name = 'GitError'
@@ -93,12 +97,14 @@ function environment(env: Record<string, string>): Record<string, string> {
   }
 }
 
-function failure(error: unknown, args: string[], dir: string, timeoutMs: number | undefined): GitError {
+function failure(error: unknown, args: string[], dir: string, { timeoutMs, maxBytes }: GitOptions): GitError {
   const e = error as Error & { code?: number | string; killed?: boolean; stdout?: string | Buffer; stderr?: string | Buffer }
   const stderr = (e.stderr ?? '').toString()
   const said =
     e.code === 'ENOENT'
       ? 'git is not installed'
+      : e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+        ? `it wrote more than ${maxBytes} bytes`
       : e.killed && timeoutMs !== undefined
         ? `it took longer than ${timeoutMs / 1000} s`
         : (stderr || e.message).trim()
@@ -114,11 +120,11 @@ export async function git(dir: string, args: string[], env: Record<string, strin
 async function ran(dir: string, args: string[], env: Record<string, string>, options: GitOptions): Promise<{ stdout: string; stderr: string }> {
   // Git silently ignores -C '' and would operate on the caller's checkout instead.
   if (dir === '') throw new GitError(`git ${args[0]} failed: empty working directory`, undefined, '', '')
-  const { timeoutMs, input, signal } = options
+  const { timeoutMs, maxBytes = Infinity, input, signal } = options
   try {
     const call = run('git', ['-C', dir, ...SAFE, ...args], {
       env: environment(env),
-      maxBuffer: Infinity,
+      maxBuffer: maxBytes,
       killSignal: 'SIGKILL',
       ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
       ...(signal === undefined ? {} : { signal }),
@@ -128,7 +134,7 @@ async function ran(dir: string, args: string[], env: Record<string, string>, opt
     call.child.stdin?.end(input)
     return await call
   } catch (error) {
-    throw failure(error, args, dir, timeoutMs)
+    throw failure(error, args, dir, options)
   }
 }
 
