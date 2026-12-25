@@ -89,6 +89,8 @@ async function visit(t: TestContext, row: string, turn: (res: ServerResponse) =>
     /** The calls of ssh, and the processes of the program. */
     calls: () => lines(log),
     programs: () => lines(seen),
+    /** The program has read the ID of the chat of its turn (`fixtures/elsewhere.mjs`). */
+    hasRead: () => existsSync(`${seen}.read`),
   }
 }
 /**
@@ -225,8 +227,7 @@ describe('the end of a turn', { concurrency: 5 }, () => {
     const worker = site.there()
     const running = worker.run(step)
     await until(() => site.turns().length === 1, 'the turn')
-    // The answer has begun there, so the chat to delete is known.
-    await delay(500)
+    await until(site.hasRead, 'the reading of the chat to delete')
     const { pid } = site.programs().at(-1)
     const stopped = performance.now()
     await stop(worker, step, cancel)
@@ -274,14 +275,17 @@ test('the login and what the turn learned stay out of every command line, enviro
   clean(site.programs(), 'the program')
 
   // An error outside the turn's own calls reaches no handler of them, and Node would print it with all it holds.
-  for (const crash of ['timer', 'rejection']) {
+  // With `warn`, Node prints a rejection itself and calls no handler of an uncaught exception.
+  const warn = { CRASH: 'rejection', NODE_OPTIONS: `${site.env.NODE_OPTIONS} --unhandled-rejections=warn` }
+  for (const [crash, more] of [['timer', { CRASH: 'timer' }], ['rejection', { CRASH: 'rejection' }], ['rejection under warn', warn]] as const) {
     printed = ''
     const turns = site.turns().length
     process.stderr.write = ((chunk: string) => { printed += chunk; return true }) as typeof write
     let crashed: WorkerResult
     try {
-      site.plan({}, { CRASH: crash })
-      crashed = await site.there().run(request())
+      site.plan({}, more)
+      // A program that goes on after the crash ends with this limit, not with the test's.
+      crashed = await site.there({ timeoutMinutes: 0.2 }).run(request())
     } finally { process.stderr.write = write }
     clean(printed, `stderr of the Host, ${crash}`)
     clean(crashed, `the result of a crash, ${crash}`)

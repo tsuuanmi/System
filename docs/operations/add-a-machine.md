@@ -196,7 +196,7 @@ repository. Then go on with the purpose the operator named, and nothing else.
 | --- | --- |
 | Checks, on Linux | [Set up a machine](../../packages/verification/README.md#set-up-a-machine). Git and Node need no sudo: both can stand in the account's home, git built from source where the distribution's does not fit. A missing `bwrap` is the operator's to install. |
 | Attempts of a Claude Code Account, on Linux | [Set up a machine for Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts), which also says how to go back and what to do when the machine never comes back. The Account's token goes there with each Attempt, and is kept in no file. |
-| Checks or Attempts, on a Mac | Not possible: the programs there refuse macOS. |
+| Checks, or Attempts of a Claude Code Account, on a Mac | Not possible: the programs there refuse macOS. The turns of a website Account other than Muse [can run there](../../packages/website/README.md#turns-on-another-machine). |
 | A Host, on Linux | [Install with one command](setup.md#install-with-one-command) for a new one; its `sudo` commands are the operator's, since the account has none. To bring the store along, [move the Host](recovery-and-releases.md#move-the-host-to-another-machine). |
 | A Host, on a Mac | Not supported. See [what has been tried](#what-has-been-tried); the job is described [here](../../packages/host/README.md#under-launchd-on-macos). |
 

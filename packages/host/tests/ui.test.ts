@@ -192,7 +192,7 @@ function standIn(t: TestContext, home: string) {
   const record = join(home, 'starts')
   const starts = () => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as { pid: number; args: string[]; listens: boolean }) : [])
   t.after(() => {
-    for (const { pid } of starts()) if (lives(pid)) process.kill(pid, 'SIGKILL')
+    for (const { pid } of starts()) if (lives(pid)) try { process.kill(pid, 'SIGKILL') } catch { /* It has ended since. */ }
   })
   return { starts, serve: { https: 8443, command: ['sh', '-c', '"$0" "$@"; exit $?', process.execPath, STAND_IN, record, 'stubborn'] } }
 }

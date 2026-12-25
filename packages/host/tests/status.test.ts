@@ -1,7 +1,7 @@
 /** What `status` makes of more than a test can carry through a Host: the Works are records folded as the Host folds them. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import fs, { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -680,7 +680,11 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
   const end = '\n# the end\n'
   todo(home, 'repo', head + folded + section + quoted + literal + end)
 
+  // A change puts a new file in the place of the list: who has the list open reads it whole, also when the write is cut off.
+  const earlier = openSync(join(home, 'projects', 'repo', 'TODO.yml'), 'r')
+  t.after(() => closeSync(earlier))
   add({ id: 'new', title: 'Hỏi: "ai?" # hôm nay', when: 'now', note: 'one\n\n # two\n' })
+  assert.equal(readFileSync(earlier, 'utf8'), head + folded + section + quoted + literal + end)
   const added = '  - id: new\n    title: \'Hỏi: "ai?" # hôm nay\'\n    when: now\n    note: |\n      one\n\n       # two\n'
   assert.equal(read(), head + folded + added + section + quoted + literal + end, 'after the last item with the same when')
   change({ id: 'new', remove: true })

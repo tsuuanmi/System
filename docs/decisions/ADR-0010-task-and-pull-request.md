@@ -50,8 +50,8 @@ of the submission, not fields. No Task names a Check: the Check belongs to the
 approved workspace. The Host records the version of the schema itself.
 
 - **The Host refuses a Task that does not fit**, when it is submitted, and names the
-  path of what is missing or wrong, such as `acceptance[1].id`. It checks that required
-  fields are present and not empty and that the IDs are unique, and judges nothing else.
+  path of what is missing or wrong, such as `acceptance[1].id`. It checks the form of the
+  fields, not what they say.
 - **A Worker reports every acceptance criterion**: its `id`, one of `met`, `unmet`,
   `blocked` and `check`, and its evidence, which is never empty and for `met` names something a
   reader can open: a test, a file and line, a command with its output. The step is done
@@ -62,7 +62,8 @@ approved workspace. The Host records the version of the schema itself.
 - **`check` leaves a criterion to the Check.** It means that the change is complete for it as
   far as the Worker could see, and that only what the Check runs is left: the criterion asks that the
   Check passes, or names a test that fails without the change too, or only because of the Worker's sandbox. The Check's Verdict
-  answers it, never the Worker, and it is shown as that and never as met. It is not for a test that the
+  answers it, never the Worker, and it is shown as that and never as met. Nothing verifies that the
+  Check runs a test the criterion names. It is not for a test that the
   Worker could have run and did not. Without it, an honest Worker ended a Work whose change was whole.
 
 ### The pull request
@@ -113,8 +114,10 @@ approved workspace. The Host records the version of the schema itself.
   reviewer, not the Coordinator, says whether a fault is older than the change and not
   made worse by it. The Host acts on no comment; it
   only looks for its own.
-- **A Coordinator merges, or a command on the Operator's Approval; the Host never
-  does.** The [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved)
+- **A Coordinator merges, or the merge program what needs no question, or a command on
+  the Operator's Approval; the Host never does.** The
+  [merge program](../../packages/merge/README.md) merges only a pull request that
+  is marked ready and that the gate answers `merge` for. The [command of `ui`](../../packages/ui/README.md#merge-what-the-operator-approved)
   merges only the head the Operator approved, after it has read the pull request,
   the [gate's](../../packages/gate/README.md) answer and the run of `check` on `dev`
   again. It never merges what the gate answers `not-yet`. The
@@ -124,9 +127,9 @@ approved workspace. The Host records the version of the schema itself.
   holds for administrators too. So an open comment of any reader holds the merge.
   CI tests the join with `dev`, not the Coordinator.
 - **Three records stay distinct.** The Check Verdict is the Host's evidence for
-  the exact candidate. The required check is GitHub's gate on the merge. The merge
-  is the Coordinator's acceptance on the operator's behalf, or through the command
-  the operator's own: a Work counts as accepted when its pull request is merged into
+  the exact candidate. The required check is GitHub's gate on the merge. The merge,
+  also by the merge program, is the Coordinator's acceptance on the operator's behalf, or
+  through the command the operator's own: a Work counts as accepted when its pull request is merged into
   `dev`. None of them is a Verifier
   Verdict ([ADR-0009](ADR-0009-development-phase.md)).
 
@@ -142,7 +145,8 @@ per pull request. A Work without a pull request is counted from its own record.
 The role that writes Tasks, submits Works, reads their results, reviews and merges
 is the Coordinator ([glossary](../../GLOSSARY.md),
 [ADR-0003](ADR-0003-host-and-caller.md)). The one step the Operator can also take
-without it is a merge, through the [command](#review-and-merge) above. A Worker is not one: it has none of
+without it is a merge, through the [command](#review-and-merge) above. The merge program
+takes that one step too, for a pull request marked ready. A Worker is not one: it has none of
 System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Alternatives
@@ -175,6 +179,8 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-25: a program merges a ready pull request that needs no question, so that no
+  session stays open to wait for CI.
 - 2026-12-25: a review reads, and the writer shows that its tests went red, because running and
   breaking took about three quarters of the time of a review. What only breaking the code
   found is asked of the writer, and one aimed run stays for a doubt that reading leaves open.

@@ -295,6 +295,12 @@ export const shown = (value: unknown) => (typeof value === 'string' && value.len
 const fieldsOf = (entry: Record<string, unknown>) => ({ name: shown(entry.name)!, project: shown(entry.project), workflow: shown(entry.workflow), at: shown(entry.at), reports: typeof entry.reports === 'number' && Number.isFinite(entry.reports) ? entry.reports : undefined })
 const entryOf = (kept: Pick<Aside, 'block'>) => (parsed(kept.block, 'an entry kept aside').value as Record<string, unknown>[])[0]!
 
+/** The Projects that the row `work` of the settings names as workspaces: the Host admits no Work of another. */
+function workspacesOf({ value }: Settings): string[] {
+  const workspaces = (value as { id?: unknown; config?: { workspaces?: unknown } }[]).find((row) => row?.id === 'work')?.config?.workspaces
+  return Array.isArray(workspaces) ? workspaces.map((one: { name?: unknown; path?: unknown }) => String(one?.name ?? basename(String(one?.path)))) : []
+}
+
 export function createSchedules(home: string, { calendar = machineCalendar(process.platform, Date.now), now = Date.now, step = () => {} }: Io = {}) {
   const file = join(home, 'cordis.patch.yml')
   const asideFile = join(home, 'ui', 'schedules-aside.yml')
@@ -419,9 +425,7 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       if (readAside().kept.some((kept) => kept.name === entry.name)) throw refused('name: a paused or deleted Schedule has this name: put it back, or take another')
       // One taken out of the settings by hand leaves its state, which the Host takes up: a stored time that has passed fires at once.
       if (lstatSync(join(home, 'schedules', `${entry.name}.json`), { throwIfNoEntry: false })) throw refused('name: the Host home has a state file of this name: take another name')
-      // The Host admits no Work of a Project that is no workspace, and none at all where the settings name no workspace.
-      const workspaces = (settings.value as { id?: unknown; config?: { workspaces?: unknown } }[]).find((row) => row?.id === 'work')?.config?.workspaces
-      if (!Array.isArray(workspaces) || !workspaces.some((one: { name?: unknown; path?: unknown }) => (one?.name ?? basename(String(one?.path))) === entry.project)) throw refused(`project: ${entry.project} is not a workspace of this Host`)
+      if (!workspacesOf(settings).includes(entry.project)) throw refused(`project: ${entry.project} is not a workspace of this Host`)
       const key = (settings.pair.key as Scalar).range![0]
       const indent = blocksOf(text, settings)[0]?.indent ?? key - lineStart(text, key) + 2
       const block = stringify([entry], { lineWidth: 0 }).replace(/^(?=.)/gm, ' '.repeat(indent)).replaceAll('\n', eolOf(text))
@@ -430,7 +434,7 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
       return saving(opened, added.text, [...settings.entries, entry])
     },
 
-    /** The entries of the settings and those kept aside; `failed` says why one of the two is not known. */
+    /** The entries of the settings, those kept aside, and the Projects that a new Schedule can be of; `failed` says why the entries are not known. */
     view() {
       let failed: string | undefined
       const tried = <T>(run: () => T): T | undefined => {
@@ -454,7 +458,7 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
         return [{ ...fieldsOf(entry), id: kept.id, as: kept.as, since: kept.since, ...resumedOf(entry) }]
       }) ?? [])) ?? []
       const entries = (opened?.settings.entries ?? []).filter((entry) => typeof entry?.name === 'string').map(fieldsOf)
-      return { entries, aside, ...(failed === undefined ? {} : { failed }) }
+      return { entries, aside, workspaces: opened ? workspacesOf(opened.settings) : [], ...(failed === undefined ? {} : { failed }) }
     },
 
     /** Change `at`, and `reports` when it is given: a number sets it, and null takes it out. `was` is what the operator saw of the two. */

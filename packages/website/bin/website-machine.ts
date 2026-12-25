@@ -30,6 +30,8 @@ const quit = () => process.exit(1)
 let end = setTimeout(quit, REQUEST_MS)
 // Node prints what nothing catches, from a timer, an event or a rejected promise, and the Host passes stderr on.
 process.on('uncaughtException', quit)
+// With `--unhandled-rejections=warn` a rejection is no uncaught exception, and Node prints one that has no handler.
+process.on('unhandledRejection', quit)
 
 async function answer(text: string): Promise<Answer[keyof Answer] | { refused: string }> {
   let given: unknown

@@ -7,9 +7,14 @@
  * With the commit of a candidate and a directory it makes the store that the release before is to open.
  *
  * It runs that commit from a worktree of its own, on a home of its own, with that commit's stand-ins for the `claude`
- * CLI and the GitHub CLI, and a bare repository in place of the git host. It starts the Host again for each set of
- * Accounts a kind of record needs, kills it once under a running synthesis and once under a change that has written a
- * file, and at the end stops it with SIGTERM while one Work runs. `host backup` of the same commit makes the copy.
+ * CLI, the GitHub CLI and `ssh`, a bare repository in place of the git host and another home on this machine in place
+ * of the machine that takes Checks. The `claude` stand-in is called through a few lines that give a review inside a
+ * Work its findings and the repair of them its files, and ends with an error when no repair ran. It starts the Host
+ * again for each set of Accounts and settings a kind of record needs: among them Works that go on through their review,
+ * clean or repaired; a Work another machine submits; a Check that passes there and one that comes back; and an Attempt
+ * that reaches its time limit. It kills the Host once under a running synthesis and once under a change that has
+ * written a file, and at the end stops it with SIGTERM while one Work runs. `host backup` of the same commit makes the
+ * copy.
  * Everything goes to `<directory>` (this one): `state.sqlite`, `attachments/`, and `expected.json`, what the release
  * itself answers when it starts again after the copy, with no Worker for the step that was stopped, and the pull
  * requests its `gh` then held. Times, durations, commits and the directory differ from one run to the next, and with
@@ -67,12 +72,15 @@ const submit = ({ task, ...flags }: { task: object; [flag: string]: unknown }): 
 const ended: string[] = []
 async function finish(status: 'succeeded' | 'failed', request: Parameters<typeof submit>[0]): Promise<string> {
   const { work } = submit(request)
+  await end(work, status)
+  return work
+}
+async function end(work: string, status: 'succeeded' | 'failed'): Promise<void> {
   const view = await until(`the end of ${work}`, () => { const now = show(work); return now.status !== 'running' && now })
   if (view.status !== status) throw new Error(`${work} ${view.status}: ${view.reason}`)
   ended.push(work)
-  return work
 }
-/** A pull request is opened, or a review posted, after the Work has ended. */
+/** A Work of its own opens its pull request, or posts its review, after it has ended. One with its review inside has done both by then. */
 const published = (work: string, outcome: string) => until(`a publication of ${work} with the outcome ${outcome}`, () => {
   const attempt = show(work).publication?.attempts.at(-1)
   if (attempt && attempt.outcome !== outcome) throw new Error(`${work} ${attempt.outcome}: ${attempt.reason}`)
@@ -82,10 +90,29 @@ const published = (work: string, outcome: string) => until(`a publication of ${w
 let host: ChildProcess | undefined
 const gone = () => !host || host.exitCode !== null || host.signalCode !== null
 const launcher = join(release, 'packages/host/bin/host.ts')
-async function serve(accounts: object[], publishes = false): Promise<void> {
+/**
+ * The `claude` of the runs. The stand-in of the commit answers every review clean, and the plan of a Task is that of all
+ * its steps: so where a plan has `finds`, the first review is told that text, and the repair to name the unit.
+ */
+const claude = join(dir, 'claude.mjs')
+const wrapper = () => `#!/usr/bin/env node
+import { Readable } from 'node:stream'
+if (process.argv[2] !== '--version') {
+  let prompt = ''
+  for await (const chunk of process.stdin) prompt += chunk
+  const step = /^Step: (.+)$/m.exec(prompt)?.[1]
+  const finds = JSON.parse(/^FAKE (.+)$/m.exec(prompt)?.[1] ?? '{}').finds
+  const told = step === 'review' && finds ? { mode: 'text', text: finds } : step === 'repair-1' ? ${JSON.stringify({ mode: 'write', files: { 'unit.txt': 'metres\n' }, criteria })} : undefined
+  if (told) prompt = 'FAKE ' + JSON.stringify(told) + '\\n' + prompt
+  Object.defineProperty(process, 'stdin', { value: Readable.from([prompt]) })
+}
+await import(${JSON.stringify(join(release, 'packages/runtime/tests/fixtures/fake-claude.mjs'))})
+`
+async function serve(accounts: object[], { publishes = false, check = 'cat answer.txt && grep -qx 42 answer.txt', timeoutMinutes, rows = [] }: { publishes?: boolean; check?: string; timeoutMinutes?: number; rows?: object[] } = {}): Promise<void> {
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([
-    { id: 'work', config: { slots: 1, workspaces: [{ path: repo, ...(publishes ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}), check: { name: 'answer', run: 'cat answer.txt && grep -qx 42 answer.txt', timeoutSeconds: 60 } }] } },
-    { id: 'claude-code', config: { command: join(release, 'packages/runtime/tests/fixtures/fake-claude.mjs'), root: join(dir, 'attempts'), accounts } },
+    { id: 'work', config: { slots: 1, workspaces: [{ path: repo, ...(publishes ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}), check: { name: 'answer', run: check, timeoutSeconds: 60 } }] } },
+    { id: 'claude-code', config: { command: claude, root: join(dir, 'attempts'), accounts, ...(timeoutMinutes === undefined ? {} : { timeoutMinutes }) } },
+    ...rows,
   ]))
   host = spawn(process.execPath, [launcher, 'serve'], { cwd: dir, env: environment, stdio: ['ignore', 'pipe', 'inherit'] })
   let serving = false
@@ -118,6 +145,13 @@ try {
   run('git', ['push', '--quiet', 'origin', 'main:dev'], repo, invented)
   mkdirSync(join(dir, 'bin'))
   symlinkSync(join(release, 'packages/work/tests/fixtures/gh.mjs'), join(dir, 'bin', 'gh'))
+  writeFileSync(claude, wrapper(), { mode: 0o700 })
+  // The stand-in `ssh` leads `checks@builder` to another home on this machine.
+  symlinkSync(join(release, 'packages/work/tests/fixtures/ssh.mjs'), join(dir, 'bin', 'ssh'))
+  mkdirSync(join(dir, 'builder'))
+  writeFileSync(join(dir, 'bin', 'builder.json'), JSON.stringify({ home: join(dir, 'builder') }))
+  writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - id: colour\n    title: Choose a colour.\n    when: now\n')
+  const { request, socketPath } = (await import(join(release, 'packages/api/src/socket.ts'))) as typeof import('../../../../api/src/socket.ts')
   writeFileSync(github, JSON.stringify({ remote, prs: [], calls: [] }))
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WORKS: stand-in\n  HANGS: stand-in-that-hangs\n  READS: stand-in-that-reads\n  SPENT: stand-in-out-of-quota\n', { mode: 0o600 })
   const account = (number: number, tokenRef: string, capabilities: string[]) => ({ ref: `claude-code/${number}`, tokenRef, capabilities, models: { standard: 'invented-model' } })
@@ -130,24 +164,54 @@ try {
   await finish('succeeded', choice('Choose the colour of the shed.', {}))
   await stop()
 
-  // Pull requests: opened, found again, refused by the git host, reviewed and repaired; then a reading of the repository and a replay.
-  await serve([works, account(3, 'READS', ['review.finding', 'investigate.report'])], true)
+  // Pull requests, each with its review inside the Work: a clean one; then one whose important finding the writer repairs.
+  const reads = account(3, 'READS', ['review.finding', 'investigate.report'])
+  await serve([works, reads], { publishes: true })
   const opened = await finish('succeeded', change('Write the answer for a pull request.', '42'))
-  await published(opened, 'opened')
-  system('work', 'publish', '--work', opened)
-  await published(opened, 'found')
+  const finds = [
+    '**Important 1: the unit is missing**', 'It shows in unit.txt.', '', 'Short findings:', '- important: unit.txt:1: the unit is missing',
+    'Merge evidence: important=1; tests-weakened=0; always-asked=none',
+  ].join('\n')
+  const repaired = await finish('succeeded', change('Write the answer with its unit.', '42', { files: { 'answer.txt': '42\n', 'unit.txt': 'none\n' }, finds }))
+  // The wrapper knows the steps by the words of the prompt: a commit that words them otherwise gets a clean review.
+  if (!show(repaired).steps.some((step: { id: string }) => step.id === 'repair-1')) throw new Error(`${repaired} was not repaired`)
+  // The git host refuses once, and the Host opens the pull request a minute later.
   writeFileSync(github, JSON.stringify({ ...githubState(), mode: 'fail-create' }))
-  await published(await finish('succeeded', change('Write the answer while the git host refuses.', '42')), 'failed')
+  const { work: refused } = submit(change('Write the answer while the git host refuses.', '42'))
+  await until(`a failed publication of ${refused}`, () => show(refused).publication?.attempts.some((one: { outcome?: string }) => one.outcome === 'failed'))
   writeFileSync(github, JSON.stringify({ ...githubState(), mode: undefined }))
-  // The review reads the Task of the change, whose `FAKE` line comes first: the stand-in acts on it and answers with its `text`.
-  const reviewed = await finish('succeeded', change('Write the answer with its unit.', '42', { files: { 'answer.txt': '42\n', 'unit.txt': 'none\n' } }))
-  await published(reviewed, 'opened')
-  await published(await finish('succeeded', { workflow: 'review', task: { title: 'Review the unit.', reviews: reviewed, context: 'FAKE {"mode":"text","text":"The change holds."}' } }), 'opened')
+  await end(refused, 'succeeded')
+  // Someone closes the pull request as soon as it is open, which ends its Work.
+  writeFileSync(github, JSON.stringify({ ...githubState(), closeNew: true }))
+  await finish('failed', change('Write the answer for a pull request that is closed.', '42'))
+  writeFileSync(github, JSON.stringify({ ...githubState(), closeNew: undefined }))
+  // A review and a repair that are Works of their own, then a reading of the repository and a replay. The review reads the
+  // Task of the change, whose `FAKE` line comes first: the stand-in acts on it and answers with its `text`.
+  await published(await finish('succeeded', { workflow: 'review', task: { title: 'Review the answer.', reviews: opened, context: 'FAKE {"mode":"text","text":"The change holds."}' } }), 'found')
   const repair = change('Name the unit.', '42', { files: { 'unit.txt': 'metres\n' } })
-  await published(await finish('succeeded', { ...repair, task: { ...repair.task, repairs: reviewed } }), 'found')
+  await published(await finish('succeeded', { ...repair, task: { ...repair.task, repairs: opened } }), 'found')
   const { project: _, ...reading } = question('investigate', 'Read what the repository says.', {})
   await finish('succeeded', { ...reading, repository: repo })
   await finish('succeeded', { ...change('Write the answer again, as a replay.', '42'), replay: 'trial', tier: 'standard' })
+  await stop()
+
+  // Another machine takes the Checks: one passes there, and one does not and comes back to be run here.
+  const builder = { name: 'builder', ssh: 'checks@builder', checkout: release, node: process.execPath, checks: 1 }
+  const elsewhere = { check: "cat answer.txt && grep -qx 42 answer.txt || { echo 'not 42' >&2; exit 1; }", rows: [{ id: 'checks', config: { machines: [builder] } }] }
+  await serve([works], elsewhere)
+  await finish('succeeded', change('Write the answer that another machine checks.', '42'))
+  await finish('failed', change('Write a wrong answer that another machine checks.', '41'))
+  await stop()
+
+  // A session on a machine the settings name submits a Work, for an item of the Project's work list.
+  await serve([works, hangs], { rows: [{ id: 'machines', config: { names: ['laptop'] } }] })
+  const { work: sent } = (await request(socketPath(home), 'work.submit', { ...choice('Choose the colour of the door.', {}), key: 'colour/1' }, undefined, 'laptop')) as { work: string }
+  await end(sent, 'succeeded')
+  await stop()
+
+  // A change that hangs reaches the time limit twice, the second time from the files the first one left.
+  await serve([works], { timeoutMinutes: 0.1 })
+  await finish('failed', change('Write the answer too slowly.', '42', { mode: 'hang', pids: join(dir, 'slow') }))
   await stop()
 
   // An Account that is out of quota comes first, and the next one does the step.
@@ -174,7 +238,9 @@ try {
   // The Host is killed under a change that has written a file; the next one records the loss, with the files where it keeps them.
   const stuck = account(2, 'HANGS', ['develop.implement'])
   await serve([stuck])
-  const half = submit(change('Write the answer after a kill.', '42', { hangTokens: ['stand-in-that-hangs'], pids: join(dir, 'hangs-change') })).work
+  // It also leaves a repository of its own, which cannot be kept with its files: the record of the loss says so.
+  const nests = { run: ['sh', '-c', '[ "$CLAUDE_CODE_OAUTH_TOKEN" != stand-in-that-hangs ] || { git init --quiet nested && echo x > nested/x; }'], ran: join(dir, 'nested') }
+  const half = submit(change('Write the answer after a kill.', '42', { hangTokens: ['stand-in-that-hangs'], pids: join(dir, 'hangs-change'), ...nests })).work
   await until('the change that hangs', () => existsSync(join(dir, 'hangs-change')))
   await stop('SIGKILL')
   await serve([works, stuck])

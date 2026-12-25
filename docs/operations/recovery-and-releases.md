@@ -17,7 +17,7 @@ safe to repeat just because no response arrived.
 |---|---|
 | Client disconnected | Reconnect and read the same Work: `system work show --work <id>`. |
 | Host unavailable or stalled | Distinguish endpoint failure from slow Work, record the release and environment, and inspect redacted diagnostics before restarting. A Host that crashed is [started again by systemd](setup.md#install-the-host) a minute later, each time. |
-| Attempt interrupted by a Host stop | Follow the same Work ID. An Attempt or Check that fails once the Host was told to stop is recorded cancelled, not failed, unless its Account was unavailable or it had reached its time limit with a change. The next Host that serves goes on with the Work; `host check`, or a start that ends not ready, changes nothing of it. That Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources (of [a website turn on another machine](../decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability) it confirms only those on its own). A lost or cancelled Attempt of a change step keeps the files it had written as `change` ([read it](work-and-clients.md#read-a-failed-workers-change)), and its worktree and directory are removed; a text step keeps nothing. The capture has 3 seconds when the Host stops, and 30 after a killed Host, with 30 more for the removal ([why](../../packages/runtime/README.md#settlement-after-a-restart)). When nothing could be kept, the Attempt's reason says why and the step goes on all the same. A lost or cancelled Attempt reopens its step once, using another Worker where one offers the step, which starts from the latest change an earlier Attempt of the step kept or else from the Work's base, the same Worker for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](work-and-clients.md#judge-a-running-system) of an Engineering Work, or repeating the Check on the same candidate. A second such interruption of that step fails it, and so does the first where no other Worker offers a step that is neither of these, or where the case does not let `faults` run again. A failed step ends the Work failed, unless it is of a pool that goes on without it. While the Work is running, do not submit the Task again; once it ended failed, read its reason, then submit the Task again with another key. |
+| Attempt interrupted by a Host stop | Follow the same Work ID. An Attempt or Check that fails once the Host was told to stop is recorded cancelled, not failed, unless its Account was unavailable or it had reached its time limit with a change. The next Host that serves goes on with the Work; `host check`, or a start that ends not ready, changes nothing of it. That Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources (of [a website turn on another machine](../decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability) it confirms only those on its own). A lost or cancelled Attempt of a change step keeps the files it had written as `change` ([read it](work-and-clients.md#read-a-failed-workers-change)), and its worktree and directory are removed; a text step keeps nothing. The capture has 3 seconds when the Host stops, and 30 after a killed Host, with 30 more for the removal ([why](../../packages/runtime/README.md#settlement-after-a-restart)). When nothing could be kept, the Attempt's reason says why and the step goes on all the same. A lost or cancelled Attempt reopens its step once, using another Worker where one offers the step (but a review or repair step inside a `development` Work may be taken by the same Worker), which starts from the latest change an earlier Attempt of the step kept or else from the Work's base, the same Worker for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](work-and-clients.md#judge-a-running-system) of an Engineering Work, or repeating the Check on the same candidate. A second such interruption of that step fails it, and so does the first where no other Worker offers a step that is neither of these nor such a review or repair step, or where the case does not let `faults` run again. A failed step ends the Work failed, unless it is of a pool that goes on without it. While the Work is running, do not submit the Task again; once it ended failed, read its reason, then submit the Task again with another key. |
 | External effect outcome unknown | Reconcile with the receiving system and recorded effect identity before retrying. No duplicate publish, merge or notification. |
 | A Check gave no Verdict | Read the reason in `system work show --work <id>`. Do not count a skipped or unavailable Check as a pass. |
 
@@ -101,8 +101,9 @@ To restore one:
    on [another machine](../../packages/runtime/README.md#where-an-attempt-runs): the Host
    takes such an Attempt for one of its own, and its step can begin again while the first
    still runs there. A restore into the same home leaves the directory as it is; for another
-   home, bring it from the old one, or see on that machine that no Attempt runs there before
-   you start. To read the records first with no Worker able to run, follow
+   home, bring it from the old one if you can. Either way, see on that machine that no Attempt
+   runs there before you start: the store does not know one that began after the backup.
+   To read the records first with no Worker able to run, follow
    [Open a copy of the store](#open-a-copy-of-the-store) on a second copy.
 5. **Start and look.** `systemctl --user start system-host`, then
    `system host status` is `ready` and `system work list` names the Works; until the
@@ -318,8 +319,14 @@ that the test opens the records of the release the next one replaces.
 
    It takes a few minutes and touches no installed Host
    ([what it runs and writes](../../packages/host/tests/fixtures/previous-release/make.ts)).
-   The release writes every record itself; none is built by hand.
+   The release writes every record itself; none is built by hand. So that it writes each
+   kind, the script gives a review inside a Work an important finding and its repair,
+   ends with an error when that repair did not run,
+   refuses and closes pull requests, submits a Work as another machine, has Checks run on
+   a second home of this machine through a stand-in for `ssh`, and lets an Attempt reach
+   its time limit.
 3. Run both tests: `node --test packages/host/tests/store.test.ts packages/host/tests/work.test.ts`.
+   The first is also red without a Work reviewed clean inside itself and one repaired there.
 4. Commit all it wrote.
 
 When the reading test is red on a change, the change cannot read the installed release's
@@ -399,8 +406,9 @@ candidate is named as the release. Neither touches the installed Host.
    echo "$store"
    ```
 
-   It takes a few minutes. The store has ended Works, one unfinished, and one whose
-   Host was killed under an Attempt that had written a file.
+   It takes a few minutes. The store has ended Works, among them ones reviewed and
+   repaired inside themselves, one unfinished, and one whose Host was killed under an
+   Attempt that had written a file.
 2. Write `cordis.patch.yml` in `<store>`, the directory it printed, as in step 2 of
    [a copy of the store](#open-a-copy-of-the-store), and beside it a `gh` that fails: `work show`
    would ask GitHub for the store's invented pull requests, with your login.

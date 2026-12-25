@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { test, type TestContext } from 'node:test'
 import type { WorkView } from '@system/api'
 import { git, resolve } from '@system/git'
@@ -113,7 +114,13 @@ test('a development Work ends with a clean review, is repaired by its writer, en
     assert.deepEqual([told(view).state, told(view).parts], ['Clean', [line('Review', second!, view.candidate!.commit)]])
     assert.match(told(view).body, /An ID with a dot is an Attempt of the Work before the dot/)
     const [given] = requests(view.id, 'review')
-    assert.equal(given!.stepInstructions, (workflows.review!.steps[0] as { instructions: string }).instructions)
+    const common = readFileSync(new URL('../../../.agents/shared/AGENTS.md', import.meta.url), 'utf8').trim()
+    assert.match(common, /The instructions of your step, .* win over them\./)
+    assert.equal(given!.stepInstructions, [
+      (workflows.review!.steps[0] as { instructions: string }).instructions.trimEnd(),
+      'What follows is given by System to every Worker. The instructions of the step above, of the repository and the Task win over it.',
+      common,
+    ].join('\n\n'), 'a review has the common instructions of System, and neither a skill nor anything else')
     assert.equal(given!.base!.commit, view.candidate!.commit)
     for (const part of [`Head you read: ${view.candidate!.commit}`, 'add-file: Add the file.', 'did implement', `pass on ${view.candidate!.commit}`]) assert.ok(given!.evidence!.includes(part), part)
     await work.publish(view.id)
@@ -131,6 +138,7 @@ test('a development Work ends with a clean review, is repaired by its writer, en
     assert.match(repair!.continues!.say!, /^[^\n]*important finding[^\n]*$/)
     assert.ok(repair!.record!.reviews.includes('**Important 1: line 3 is wrong**') && repair!.record!.reviews.startsWith(`Review Attempt ${view.steps[2]!.attempts[0]!.id} by reader/`), repair!.record!.reviews)
     assert.ok(repair!.record!.works.includes('did implement'))
+    assert.deepEqual(['# Test first', '# Verification before a claim'].map(title => repair!.stepInstructions!.split(`${title}\n`).length - 1), [1, 1], 'a Worker without that session has the skills of the step it repeats')
     const [again] = requests(view.id, 'review-1')
     assert.ok(again!.instructions.includes(first) && again!.instructions.includes('Important 1: line 3 is wrong'), 'the next review is given the head read last and its findings')
     assert.ok(again!.evidence!.includes('did repair-1'))

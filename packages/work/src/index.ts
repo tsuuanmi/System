@@ -29,6 +29,7 @@ import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows, ty
 import { destinationRepository, diffFindingsOf, isPublic, machinePaths, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, Refused, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
+import { sharedText } from './shared.ts'
 import { textStepContent } from './step-text.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, shownStatus, unmetCriteria, type Task } from './task.ts'
 
@@ -771,6 +772,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const baseOf = ({ admitted, view }: WorkState, step: { produces?: 'text' | 'change'; repository?: 'read' }): GitTree | undefined =>
     step.produces !== 'text' ? view.candidate ?? admitted.base : step.repository === 'read' ? admitted.source ?? admitted.review?.head ?? view.candidate : undefined
 
+  /** The instructions of a step as its Worker is told them: its own, then what this release gives with them. */
+  const told = (own: string | undefined, shared: string): string => [own?.trimEnd(), shared].filter(Boolean).join('\n\n')
+
   const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: Worker, continues?: WorkerRequest['continues']): Promise<Exclude<WorkEvent, Admitted>> => {
     const { id } = work.view
     const task = await artifacts.readText(work.admitted.task)
@@ -801,6 +805,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (!artifact) throw new Error(`the output ${output} of step ${step} is missing from the Artifact store`)
         return { step, text: artifact.text }
       }))
+      const base = baseOf(work, move)
+      const shared = await sharedText(move.skills ?? [], base && { ...base, commit: move.kept ?? base.commit })
+      const instructions = told(move.instructions, shared)
       result = fitWorkerResult(await worker.run({
         work: id,
         attempt: move.attempt,
@@ -808,7 +815,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         instructions: reading ? taskInstructions(reading, workflows.review!.task) : taskInstructions(structured, work.admitted.workflow.task),
         task: reading ?? structured,
         ...(memory === undefined ? {} : { memory: memory.text }),
-        ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
+        ...(instructions === '' ? {} : { stepInstructions: instructions }),
         ...(move.produces === 'text' || !criteria.length ? {} : { criteria: criteria.map(({ id }) => id) }),
         ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: baseOf(work, move) } : {}), ...(evidence === undefined ? {} : { evidence }) } : { base: baseOf(work, move), check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
         ...(continues === undefined ? {} : { continues }),
@@ -1630,7 +1637,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return `${admitted.repair ? 'The Task of a repair of the change' : 'The Task of the change'}:\n${(await redaction(view.id))(repositoryPaths(text, [], repository)).trimEnd()}`
     }))
     const step = shapeOf(declared).steps[0]!
-    const around = textStepContent({ step: step.id, instructions: taskInstructions({ title, reviews: chain[0]!.view.id }, declared.task), stepInstructions: step.kind === 'worker' ? step.instructions : undefined, evidence: 'x' } as WorkerRequest)
+    const around = textStepContent({ step: step.id, instructions: taskInstructions({ title, reviews: chain[0]!.view.id }, declared.task), stepInstructions: told(step.kind === 'worker' ? step.instructions : undefined, await sharedText(step.kind === 'worker' ? step.skills ?? [] : [], undefined)), evidence: 'x' } as WorkerRequest)
     const own = [repository, ...(process.env.DSH_HOME === undefined ? [] : [process.env.DSH_HOME])]
     return diffText({ repository, mergeBase, head, tasks: tasks.join('\n\n'), room: PROMPT_ROOM - sentSize(around.join('\n')), clean: text => machinePaths(text, own), guard })
   }

@@ -21,7 +21,7 @@ import { readState, updateState, writeState } from '../../work/tests/fixtures/gh
 import { call, request, socketPath } from '@system/api/socket'
 import { workflows } from '@system/work/workflows'
 import { acquireLock, defaultPlatform } from '../src/lock.ts'
-import { prepareScratch } from '../src/scratch.ts'
+import { limitWorks, prepareScratch } from '../src/scratch.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -131,6 +131,11 @@ async function finished(home: string, work: string): Promise<Result<'work.show'>
   throw new Error(`Work ${work} did not finish`)
 }
 
+/** What System gives the Workers of a repository without it: its common instructions, and the skills that a step names. */
+const ofSystem = (path: string) => readFileSync(resolve(import.meta.dirname, '../../../.agents', path), 'utf8').trim()
+const [COMMON, ...SKILLS] = ['shared/AGENTS.md', 'skills/test/SKILL.md', 'skills/verify/SKILL.md'].map(ofSystem) as [string, string, string]
+const times = (text: string, part: string) => text.split(part).length - 1
+
 const RUN = randomInt(1e7, 1e8)
 /** The key with its number made one of this run alone: the ID of a Work follows from its key, and two Hosts of one machine, as in two runs of these tests, must not run Works of one ID. */
 const numbered = (key: string) => key.replace(/\/(?=\d)/, `/${RUN}`)
@@ -175,6 +180,9 @@ test('a client submits a Task through MCP: a Worker changes a worktree, the Chec
   assert.equal(JSON.parse((await system(home, 'artifact.read', '--artifact', view.memory!)).stdout).text, 'The Check needs Node 24.\n', 'the Memory is pinned as an Artifact')
   const told = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
   assert.ok(told.indexOf('The Check needs Node 24.') > 0 && told.indexOf('The Check needs Node 24.') < told.indexOf('Add sum with a test.'), 'the prompt carries the Memory before the Task')
+  const given = ['Write the test first: ', COMMON, ...SKILLS, 'The Check needs Node 24.']
+  assert.deepEqual(given.map((part) => times(told, part)), given.map(() => 1), 'the repository has neither the common instructions nor the two skills, so the Host gives each once')
+  assert.deepEqual(given.map((part) => told.indexOf(part)).toSorted((a, b) => a - b), given.map((part) => told.indexOf(part)), 'behind what the step says and before the Memory')
   assert.deepEqual(view.steps.map((step) => [step.id, step.state, step.attempts.map((attempt) => [attempt.status, attempt.worker])]), [
     ['implement', 'succeeded', [['succeeded', 'claude-code/1']]],
     ['check', 'succeeded', [['succeeded', undefined]]],
@@ -450,7 +458,7 @@ test('a command of an Attempt and of a Check that kills by name reaches no proce
   settings[0].config.workspaces[0].check.run = `sh ${check}`
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
   const hostProcess = await serve(t, home, ['serve'], undefined, [`--title=${name}`])
-  t.after(() => { for (const pid of matching(name)) process.kill(Number(pid), 'SIGKILL') })
+  t.after(() => { for (const pid of matching(name)) try { process.kill(Number(pid), 'SIGKILL') } catch { /* It has ended. */ } })
   const submit = async (words: string, plan: object) => (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, ...plan }) })).work
   const written = async (file: string) => {
     for (let waited = 0; waited < 120_000; waited += 50) {
@@ -680,7 +688,7 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   let uid: number
   do uid = randomInt(100_000, 1_000_000)
   while (existsSync(`/tmp/claude-${uid}`))
-  t.after(() => rmSync(`/tmp/claude-${uid}`, { recursive: true, force: true }))
+  dirs.push(`/tmp/claude-${uid}`)
   // Not the test's own temporary directory, which can be too long for the sandbox.
   const elsewhere = ['--import', `data:text/javascript,process.env.TMPDIR = '/var/tmp'`]
   const asUser = sandbox ? [...elsewhere, '--import', `data:text/javascript,process.getuid = () => ${uid}`] : elsewhere
@@ -751,6 +759,15 @@ test('host scratch serves only the Accounts named, on a home and a repository of
 
   assert.equal(readFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'utf8'), 'kept', 'the logins are used in place')
   assert.deepEqual([existsSync(join(home, 'state.sqlite')), git(repo, 'branch', '--list', 'system/*')], [false, ''], 'the installed home and its workspace are untouched')
+})
+
+test('a request sent again takes no place of the Works a scratch Host admits', async () => {
+  const known = new Set<string>()
+  const answer = async ({ key }: { key: string }) => ({ work: key, duplicate: known.size === known.add(key).size })
+  const limited = limitWorks({ 'work.submit': answer } as never, 2)
+  const submit = async (key: string) => limited['work.submit']({ key } as never)
+  for (const key of ['a', 'a', 'b']) assert.equal((await submit(key)).work, key)
+  await assert.rejects(submit('c'), /this scratch Host admits 2 Works/)
 })
 
 test('a scratch Host adds the installed home to what its Workers may not read, for Codex with its sandbox on', async (t) => {
@@ -859,7 +876,8 @@ test('brainstorm and research Works store their final texts and supply the earli
   const prompt = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
   assert.ok(prompt.includes('title:\nChoose a course.') && prompt.includes('goal:\nChoose a course.'))
   assert.ok(prompt.includes('context:\nEvaluate costs.') && prompt.includes('constraints:\n- Choose one.'))
-  for (const absent of ['acceptance:', 'Include criteria:']) assert.ok(!prompt.includes(absent), absent)
+  for (const absent of ['acceptance:', 'Include criteria:', ...SKILLS]) assert.ok(!prompt.includes(absent), absent)
+  assert.equal(times(prompt.slice(0, prompt.indexOf('title:\nChoose a course.')), COMMON), 1, 'a step without a repository has the common instructions before its Task')
   const synthesis = view.steps.find((step) => step.id === 'synthesis')!
   const told = (await call(socketPath(home), 'artifact.read', { artifact: synthesis.attempts[0]!.prompt! })).text
   assert.match(told, /Text of step idea-a:\nFirst proposal\./)
@@ -992,6 +1010,7 @@ test('investigate reads the pinned repository and Project Memory, returns text a
   assert.match(seen.prompt, /The Project Memory for this question/)
   asksForm(seen.prompt)
   assert.ok(seen.prompt.includes(`git checkout of commit ${pinned}`))
+  assert.deepEqual([times(seen.prompt.slice(0, seen.prompt.indexOf('Find evidence.')), COMMON), ...SKILLS.map((skill) => times(seen.prompt, skill))], [1, 0, 0], 'the common instructions before the Task, and no skill')
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)
   await serve(t, home)
@@ -1086,7 +1105,7 @@ test('an engineering command that a kill or a stop of the Host cut off runs agai
   }
   for (const step of steps) works.push(await hanging(step))
   const scratches = steps.map(step => resolve(readFileSync(file(step), 'utf8').trim(), '..'))
-  t.after(() => scratches.forEach(scratch => rmSync(scratch, { recursive: true, force: true })))
+  dirs.push(...scratches)
   first.kill('SIGKILL')
   await exited(first)
   assert.deepEqual(scratches.map(existsSync), [true, true], 'the killed Host left them')
@@ -1518,6 +1537,9 @@ test('a machine the settings name submits Works for items of the work list throu
   assert.deepEqual([settings?.pendingRestart, /machines settings refused: .*works/s.test(settings?.reason ?? '')], [[], true], settings?.reason)
   allow({ names: [machine] })
   await accepted('work_list', {})
+  // A row that is disabled lets no machine in, whatever it lists.
+  writeFileSync(path, JSON.stringify([...boot, { id: 'machines', disabled: true, config: { names: [machine] } }]))
+  assert.match(await refusal('work_list', {}), /settings of this Host do not list the machine laptop-7q/)
   allow({ names: ['another'] })
   assert.match(await refusal('work_list', {}), /do not list the machine laptop-7q/)
   assert.equal((await call(socketPath(home), 'host.status', {})).pid, child.pid)
@@ -1830,7 +1852,7 @@ async function heldBackup(t: TestContext, dir: string, home: string, { state = f
   // Loaded into the backup's process. The first `chmodSync` of the copy of the store follows that copy.
   const hold = `import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-const { chmodSync, copyFileSync } = fs
+const { chmodSync, copyFileSync, linkSync } = fs
 const stood = new Set()
 function stand(after) {
   if (stood.has(after)) return
@@ -1843,10 +1865,17 @@ function stand(after) {
 }
 fs.chmodSync = (path, ...rest) => {
   chmodSync(path, ...rest)
-  if (String(path).endsWith('state.sqlite')) stand('the store')
+  if (String(path).endsWith('state.sqlite') && !stood.has('an attachment')) stand('the store')
+}
+// An attachment copied before anything held the backup holds it: a Work admitted then has attachments that the copy misses.
+const attachment = (to) => { if (stood.size === 0 && String(to).includes('/v1/files/')) stand('an attachment') }
+fs.linkSync = (from, to) => {
+  linkSync(from, to)
+  attachment(to)
 }
 fs.copyFileSync = (from, ...rest) => {
   copyFileSync(from, ...rest)
+  attachment(rest[0])
   if (${state} && String(from).startsWith(${JSON.stringify(join(home, 'schedules/'))})) stand('a state')
 }
 syncBuiltinESMExports()`
@@ -1885,7 +1914,7 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   mkdirSync(join(dir, 'linked-account'))
   symlinkSync(join(dir, 'linked-account'), join(home, 'accounts', 'codex', '1'))
   symlinkSync(join(home, 'accounts'), join(dir, 'linked-account', 'again'))
-  writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'a login')
+  writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'made-up-login-one')
   mkdirSync(join(home, 'projects', 'repo', 'schedules', 'watch'), { recursive: true })
   writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'The Check needs Node 24.\n')
   writeFileSync(join(home, 'projects', 'repo', 'schedules', 'watch', '1.yml'), 'title: Watch\n')
@@ -1896,7 +1925,7 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   linkSync(join(home, '.credentials.yaml'), join(home, 'projects', 'repo', 'same-token'))
   linkSync(join(home, 'accounts', 'codex', '1', 'auth.json'), join(home, 'projects', 'repo', 'same-login'))
   mkdirSync(join(dir, 'outside'))
-  writeFileSync(join(dir, 'outside', 'auth.json'), 'another login')
+  writeFileSync(join(dir, 'outside', 'auth.json'), 'made-up-login-two')
   symlinkSync(join(dir, 'outside'), join(home, 'projects', 'repo', 'outside'))
   // Links within what is copied stay links: following `data/again` would never end.
   mkdirSync(join(home, 'projects', 'repo', 'data'))
@@ -1947,7 +1976,7 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   const copied = tree(report.path)
   assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|login|outside|itself/.test(entry)), [])
   const files = copied.map((entry) => join(report.path, entry.split(' ')[0]!)).filter((path) => lstatSync(path).isFile())
-  assert.deepEqual(files.filter((path) => /token-one|a login|another login/.test(readFileSync(path, 'utf8'))), [])
+  assert.deepEqual(files.filter((path) => /token-one|made-up-login/.test(readFileSync(path, 'utf8'))), [])
   const scheduled = join(report.path, 'projects', 'repo', 'scheduled-watch')
   assert.ok(existsSync(scheduled) && lstatSync(scheduled).isSymbolicLink(), 'a target copied through schedules keeps its link')
   assert.equal(realpathSync(scheduled), join(realpathSync(report.path), 'schedules', 'watch.json'))
@@ -2612,8 +2641,17 @@ test('work wait follows a running Work through repeated calls, returns only its 
   assert.equal((await system(join(dir, 'absent'), 'work', 'wait', '--work', receipt.work)).status, 3)
 })
 
-test('a waiting caller does not hold Host stop', { timeout: 300_000 }, async (t) => {
+test('a waiting caller does not hold Host stop, and a stop that cannot finish ends at its limit', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t)
+  // A server whose close never ends, and the limit of 10 s cut short, both from the signal on.
+  const hangs = `process.once('SIGTERM', () => {
+  process.getBuiltinModule('node:net').Server.prototype.close = function () { return this }
+  const later = globalThis.setTimeout
+  globalThis.setTimeout = (run, ms, ...rest) => later(run, ms === 10_000 ? 200 : ms, ...rest)
+})`
+  const stuck = await serve(t, home, ['serve'], undefined, ['--import', `data:text/javascript,${encodeURIComponent(hangs)}`])
+  stuck.kill('SIGTERM')
+  assert.equal(await Promise.race([exited(stuck), new Promise((done) => setTimeout(done, 120_000, 'the Host did not exit').unref())]), 1)
   const child = await serve(t, home)
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Hold sum.', { ...adds, until: join(dir, 'finish') }) })
   const socket = socketConnect(socketPath(home))

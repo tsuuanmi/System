@@ -1,13 +1,31 @@
 /**
  * Loaded before the program of the other machine (`NODE_OPTIONS`): its `fetch` reaches the stand-in website at `WEBSITE`
  * and says where it comes from. What the process shows to others, its arguments and environment, goes to the file `SEEN`.
+ * The file `SEEN`.read says that the program has read the ID of a chat of Kimi.
  * With `CRASH`, once the website has the turn, an error that quotes all that was sent is thrown outside the call that sent
  * it: from a timer, or as a rejection that nobody handles.
  */
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, writeFileSync } from 'node:fs'
 
 const { fetch } = globalThis
 let sent = ''
+
+/** `response`, which makes `SEEN`.read when the program asks for more after it was given the chat's ID, so it has read that. */
+function watched(response) {
+  const reader = response.body.getReader()
+  let given = ''
+  return new Response(new ReadableStream({
+    async pull(controller) {
+      if (given.includes('"chat-1"')) writeFileSync(`${process.env.SEEN}.read`, '')
+      const { done, value } = await reader.read()
+      if (done) return controller.close()
+      given += Buffer.from(value).toString('latin1')
+      controller.enqueue(value)
+    },
+    cancel: reason => reader.cancel(reason),
+  }, { highWaterMark: 0 }), response)
+}
+
 globalThis.fetch = async (input, init) => {
   const { pathname, search } = new URL(String(input))
   const headers = new Headers(init?.headers)
@@ -15,7 +33,8 @@ globalThis.fetch = async (input, init) => {
   const response = await fetch(`${process.env.WEBSITE}${pathname}${search}`, { ...init, headers })
   // The login of the first call comes last: stderr is passed on from its end.
   sent = `${JSON.stringify([...headers])} ${String(init?.body)} ${sent}`
-  if (!process.env.CRASH || !pathname.endsWith('/Chat')) return response
+  if (!pathname.endsWith('/Chat')) return response
+  if (!process.env.CRASH) return watched(response)
   const error = Object.assign(new Error('a stand-in crash'), { sent })
   if (process.env.CRASH === 'timer') setTimeout(() => { throw error })
   else Promise.reject(error)

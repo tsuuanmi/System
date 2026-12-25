@@ -61,7 +61,7 @@ grant none for the Operator; a client can at most carry the Operator's to where 
 
 | What is approved | How the Operator approves | Who acts on it |
 | --- | --- | --- |
-| A merge into `dev`, or a batch of them | An answer to a Coordinator, or a standing rule given beforehand, [recorded](../operations/work-and-clients.md#record-an-operators-answer) | The Coordinator |
+| A merge into `dev`, or a batch of them | An answer to a Coordinator, or a standing rule given beforehand, [recorded](../operations/work-and-clients.md#record-an-operators-answer) | The Coordinator or, under a standing rule, the [merge program](../../packages/merge/README.md) |
 | A merge into `dev` of exactly the head shown | The [button on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | The [command](../../packages/ui/README.md#merge-what-the-operator-approved) it calls |
 | A release, or a step on the installed Host | An answer to a Coordinator | The Coordinator, or the Operator |
 
@@ -124,10 +124,11 @@ not loaded. Nothing is deleted.
   enabled Sandbox row is not evidence that sensitive-data isolation works.
 - **No operator Approval yet.** Every operation of the client contract runs when
   it is called, through MCP or the command line, without a confirmation, a hold
-  or an Approval record. After recording the final result, the Host may publish
+  or an Approval record. After recording the final result, or while a Work that
+  reviews its change runs, the Host may publish
   the passed candidate as a draft pull request to the workspace's explicit
-  destination. The Task must be fit to publish, Memory is excluded, and the
-  Coordinator reviews and merges ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)).
+  destination. The Task must be fit to publish, Memory is excluded, and
+  review and merge follow [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#review-and-merge).
   Approval returns before other external Effects or sensitive Work are admitted.
 
 The order is: the `verifiers` row, then the three `sandbox` settings, then the full set of

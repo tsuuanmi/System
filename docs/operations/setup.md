@@ -80,6 +80,8 @@ with one entry for each row the
 
    [Add a Project](#add-a-project) says what you approve and what each field means.
    Try the file with `pnpm host check`, then run the Check once by hand (step 5 there).
+   With `pullRequest`, a `development` Work is refused unless an Account offers `review.finding`,
+   which this file gives to none ([how, and to how many](#ask-for-a-brainstorm)).
 
 2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. One Host
    runs per home; a second one exits 3. For a Host that outlives the shell, see
@@ -653,8 +655,7 @@ uses your own `~/.codex`.
 
 3. **Look**, as above. `worker list` shows a Codex
    Worker's reading, a `five_hour` and a `seven_day` window with the share used
-   and when it resets, and a step other than a repair goes to the Account that runs the fewest Attempts, then to one whose week resets within 48 hours, then to the one with the most headroom
-   ([routing](../../packages/work/README.md#routing)).
+   and when it resets; [routing](../../packages/work/README.md#routing) says which Account a step goes to.
    A signed-out Account shows `signed-out` instead.
 
 Use each login in one place. The refresh token changes when the CLI renews it,
@@ -1029,7 +1030,7 @@ What to know about the unit:
 | Stop | A stop or restart sends SIGTERM to the Host alone (`KillMode=mixed`), which cancels its Attempts, keeps their changes and records them. systemd kills what is left of the service when the Host has ended or after 30 s. |
 | A unit without `KillMode=mixed` or `StartLimitIntervalSec=0` | An older release wrote it; without the second line systemd gives up on a Host that keeps failing. No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the lines only when, after `system update`, it is [written again](#write-the-unit-again). |
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
-| Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker, a step of a program for the same one, or the Check runs again on the same candidate; the Work fails only when no Worker can take it, when a case does not let its faults run again or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
+| Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker (a step of a program for the same one, a review or repair step inside a `development` Work for any), or the Check runs again on the same candidate; the Work fails only when no Worker can take it, when a case does not let its faults run again or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again a minute after each crash, however many there were ([pace and cost](../../packages/host/README.md#use)). Between two starts `systemctl --user is-active system-host` prints `activating`, not `failed`; `journalctl --user -u system-host` has the reason of each crash. Once the cause is mended, `systemctl --user restart system-host` starts it without the wait, and `systemctl --user stop system-host` ends the tries. systemd does not start it again after a usage error (exit 2) or when a Host already serves the home (exit 3). |
 | Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home, and `node` where `install.sh` made it. |
 
@@ -1166,10 +1167,10 @@ that keeps one Project's notes, name `~/.system/projects/<name>` instead.
 Only the listed paths are denied: any other login file on the machine needs a line of its own.
 Not tried in a session: the `write` line.
 
-The skills are for a Coordinator. A Claude Code Worker is offered no personal skill,
-but a Codex Worker is offered those in `~/.agents/skills`
-([runtime](../../packages/runtime/README.md#known-limits)), so do not link them
-there. Instead, name `system` in `~/.codex/AGENTS.md`, which Codex reads from its own
+The skills are for a Coordinator. A Claude Code Worker is offered no personal skill, and a link
+in `~/.agents/skills` reaches your own Codex sessions but no Codex Worker: the Host
+[turns off each skill in that directory](../../packages/runtime/README.md#personal-skills-and-codex).
+Instead of a link you can name `system` in `~/.codex/AGENTS.md`, which Codex reads from its own
 home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)):
 tell the Coordinator to read
 `~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
@@ -1345,7 +1346,9 @@ runs as root, and the `pkill` line.
 A second kind of key lets a session on another device also submit Works and keep
 the work list, under a name you give that machine:
 [`system mcp --submit <machine>`](../../packages/mcp/README.md#submit-mode).
-Publishing, merging, releasing and settings stay on the Host's machine. The name is
+The device cannot publish a Work again, merge, release or change settings. With no question,
+though, a Work it submits publishes as any other does, a pull request with its Task in it or a
+comment on one, and the repository may be public. The name is
 in the command of the key, so the device cannot choose it, and the Host answers it
 only while [its settings](../../packages/host/README.md#other-machines) list it. The
 name is shown to every client of the Host and is written to no pull request.
@@ -1608,7 +1611,9 @@ machine under `machines` of the [`checks` row](../../packages/verification/READM
 [`claude-code` row](../../packages/runtime/README.md#set-up-a-machine-for-attempts).
 After each update, and after going back, move each to the release the Host now runs;
 until then its Checks and Attempts go on with the old code, or on the Host's machine when the two
-no longer understand each other. Move it while no Attempt runs there, and leave its `~/.system-workers` as it is. `<node directory>` holds that machine's `node` and `corepack`:
+no longer understand each other. Move the `machine` of a
+[website Account](../../packages/website/README.md#turns-on-another-machine) too; its turns then fail, and do not run
+on the Host. Move it while no Attempt runs there, and leave its `~/.system-workers` as it is. `<node directory>` holds that machine's `node` and `corepack`:
 
 ```sh
 ssh <ssh> 'cd <checkout> && git fetch --quiet origin && git checkout --quiet --detach <commit> && PATH=<node directory>:$PATH corepack pnpm install --frozen-lockfile'
@@ -1635,7 +1640,7 @@ A store with a
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,
-`codex`, the website rows, `checks`, `machines`, `research`, `schedule` and `evolution`) reject unknown config keys: a row that rejects its config does not mount,
+`codex`, the website rows, `checks`, `machines`, `research`, `schedule`, `evolution` and `ui`) reject unknown config keys: a row that rejects its config does not mount,
 nor does a row that needs it. With such a key left in place, the older release
 fails the boot trial and the update exits before switching; if the key were added
 before an update that failed after switching, the automatic rollback would put

@@ -81,5 +81,5 @@ checked, and To look at. How it was checked and the report give the red evidence
 of each behaviour and the tests you ran
 ([Your report](../../../AGENTS.md#work-in-the-workspace)). A change the operator will notice
 also has the line `Changelog: <sentence>`, anywhere in the body: when, how and an example are under
-"A line for the operator" in [Write a Task](../../../docs/operations/work-and-clients.md#write-a-task). Merging is the
-Coordinator's ([From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)).
+"A line for the operator" in [Write a Task](../../../docs/operations/work-and-clients.md#write-a-task). Merging is no
+part of this loop ([From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)).

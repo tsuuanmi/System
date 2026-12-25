@@ -21,6 +21,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/fit.ts` | Whether what a Worker or the Check runner returned [fits the ledger](#what-a-port-returns-is-checked). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. The dashboard checks a Task with it and `src/workflows.ts`, exported as `@system/work/task` and `@system/work/workflows`. |
 | `src/workflows.ts`, `workflows/` | The reader of the [Workflows](#workflows), and the Workflows distributed with the Host, one YAML file each. |
+| `src/shared.ts` | `sharedText`: the [common instructions and the skills](#what-system-gives-every-worker) of the release that an Attempt is given as text. |
 | `src/publish.ts` | The git host through `gh`: open pull requests and the states of given ones, for [`status`](../api/README.md#the-status) too, draft publishing, the one comment on the reviews and repairs of a pull request and that of a research round, and the body made from Task and evidence. |
 | `src/report.ts`, `src/pull-requests.ts` | `ctx.work.report`: the statistics of a period, a pure function of the Works and the states of their pull requests, which the second file reads from the git host. `groupFailures`, which groups failures by reason, is shared with `status` of the Host through `@system/work/report`. [How to read it](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/readings.ts` | The [quota readings](#quota-readings) the Host keeps, and `weeksOf`: the `weeks` of the report, a pure function of them. |
@@ -73,7 +74,7 @@ Artifact of kind `memory` and pins its ID in the `admitted` event, so a Work kee
 pinned when the file changes later. A missing or empty file is no Memory; a file that
 cannot be read refuses the admission, with its path in the message.
 
-At most 16 KiB of UTF-8 is kept. A longer file is cut at the last line that fits,
+At most 16 KiB of UTF-8 is kept. A longer file is cut at the last line that fits, or inside the next line when that is longer than half of the limit,
 and one line is added that says how many bytes were left out. Every Attempt's
 `WorkerRequest` carries the text as `memory`, which the prompt has after what the Workflow
 says of the step and before the Task. `work.show` has `memory`, the Artifact ID, absent when
@@ -418,7 +419,7 @@ Check or Check runner. One without a step that reads a repository refuses
 `repository` and pins `ref` (default `HEAD`) as development does; a review instead
 reads its pull request and refuses those parameters with its own message.
 
-Each prose Worker gets the Task, the step's instructions, any pinned Memory,
+Each prose Worker gets the Task, the step's instructions with [what System gives every Worker](#what-system-gives-every-worker), any pinned Memory,
 `produces: text` and `inputs`: the full texts of the steps in `reads`, in that
 order. It returns `text`. Missing or blank text fails the step; text over 256 KiB
 of UTF-8 fails it too. The text is stored as an Artifact named by `output` on the
@@ -553,7 +554,7 @@ Attempt was made on, or the Check runner to `settle(attempt, repository)`, with 
 record names as the one the Work changes, or else as the one its text steps read, if any. A missing
 port or method, `false` or any other answer not named below, or an exception leaves it unconfirmed. It asks once every row is mounted, and from then on at
 port registration and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
-Attempt remains. There is no manual release. Only two answers record it lost and release
+Attempt remains. There is no manual release but that of [an Attempt whose machine never comes back](../runtime/README.md#set-up-a-machine-for-attempts). Only two answers record it lost and release
 its resources: `true`, or what the Attempt left, which a Worker captures and removes once
 no process remains. Its `change` is recorded on `attempt-lost`, for a change step only; its `reason` says
 why nothing could be kept and follows the reason of the Attempt. The controller touches no worktree itself.
@@ -605,7 +606,7 @@ again on the same candidate; the ended Attempt has no Verdict.
 
 The bound is one reopening per step, read from its recorded Attempts. A second
 `lost` or `cancelled` Attempt of that step fails the Work with the ended Attempt's
-reason (no Verdict for a Check). Other failures still end the Work, but for an [`unavailable`](#routing) Worker and the
+reason (no Verdict for a Check), or in a [lane](#lanes) may only drop the lane. Other failures still end the Work (in a lane they may only drop it), but for an [`unavailable`](#routing) Worker and the
 time limit below. A stored terminal event stays terminal: where its reason is that of a first such Attempt, the step reads as
 failed, not as open.
 
@@ -670,7 +671,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 11
+version: 12
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -687,6 +688,7 @@ steps:
       Before you change anything, read the skills of the repository whose description fits your Task ...
       Write the test first: a change of behaviour starts with a test you have seen fail ...
       In the `evidence` of each criterion, name the test that holds it and say why that test was red ...
+    skills: [test, verify]
   - id: check
     kind: check
   - id: review
@@ -699,8 +701,8 @@ steps:
 | --- | --- |
 | `id`, `version` | The name a Coordinator submits, and a number raised with each change of the file. A Work shows both. |
 | `task` | Task fields, in prompt order: each declares `kind` (`line`, `text`, `list`, `criteria`) and optional `required`. A required `title` of kind `line` is mandatory. At most one criteria field, and none for prose. |
-| `steps` | The steps. In a Workflow of text steps a step starts once the steps it `reads` have succeeded, so steps that read nothing of each other run at once, each in a slot of its own; in any other Workflow each step waits for the one before. A failed step ends the Work once its running steps have ended, but for one [exception](#routing). |
-| A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
+| `steps` | The steps. In a Workflow of text steps a step starts once the steps it `reads` have succeeded, so steps that read nothing of each other run at once, each in a slot of its own; in any other Workflow each step waits for the one before. A failed step ends the Work once its running steps have ended, but for one [exception](#routing) and a [lane](#lanes) that only drops out. |
+| A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. `skills` names [skills of System](#what-system-gives-every-worker) whose text it is given too. |
 | `produces` on a Worker step | `change` by default, or `text`. |
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
@@ -716,12 +718,31 @@ of a Work pins that definition as JSON. A changed file reaches only later admiss
 a stored Work keeps its steps and instructions.
 
 Refusals name the file and reason: an unknown field or step kind, duplicate YAML key,
-wrong filename, duplicate step IDs or invalid reads. Only worker, check, pool and review steps
+wrong filename, duplicate step IDs, invalid reads or a skill that the release lacks. The Host reads every file when it starts, so it does not start with a refused one. Only worker, check, pool and review steps
 are allowed. A step ID may hold a dot, as the research lanes' IDs do.
 
 A Workflow has one of two kinds: every step is a Worker that produces a text
 (a **prose** Workflow), or no step has `reads` and the only step that produces a text is a review
 after a Check. Any other mix is refused. A prose Workflow has no Check step.
+
+### What System gives every Worker
+
+When an Attempt starts, the Host puts two texts of its own release behind the `instructions` of the step, in `stepInstructions` of
+the `WorkerRequest`, so before the Memory and the Task in every prompt:
+
+1. The common instructions, [`.agents/shared/AGENTS.md`](../../.agents/shared/AGENTS.md), for every step.
+2. The `SKILL.md` of each skill that the step names under `skills`, from `.agents/skills/<name>`. Only `implement` of `development`
+   names some, `test` and `verify`, and a [repair inside the Work](#review-and-repairs-inside-a-work) has those of the step it repeats.
+
+What the repository has itself is left out: the common instructions when the commit that the Attempt starts from has a file of that path, a
+skill when it has `.agents/skills/<name>/SKILL.md` or `.claude/skills/<name>/SKILL.md`, also through a link inside the commit. A step without
+a repository has no such commit and is given all. A line before each part says that the instructions of the step, of the repository and the Task win over it, and,
+for skills, that a link in them to another file does not open. It is text and no path because the Host home is closed to a Worker
+and a path of the Host is none on [another machine](../runtime/README.md#an-attempt-on-another-machine). A Worker that goes on in its session for a repair inside the
+Work is not given the texts again: it has those of the release that its session began with. A program that takes a step, as for citations, reads none of it.
+
+The Artifact `prompt` of an Attempt holds what it was given. The Work pins the names of the skills and not their text, so a change
+under `.agents` reaches the next Attempt after the update of the Host, also of a Work admitted before. A pinned name that the release lacks is passed over.
 
 ### Review and repairs inside a Work
 
@@ -901,7 +922,7 @@ step of such a Work, unless each such Attempt is recorded to have left nothing: 
 change in its record is the commit it was given: the Work's base or, in a repair inside a Work, the candidate before it. A report or a partial answer alone is not
 writing. An Attempt that is running, cancelled or `lost`, that kept a change, or
 whose record names no change (also one whose change could not be captured) makes its
-login a writer, whatever its status. When no Worker is registered or left, the Work fails and
+login a writer, whatever its status. When no Worker is left, the Work fails and
 its reason names each Worker, a writer as `(wrote the change under review)`.
 
 **Its publication.** When the Work ended `succeeded`, the Host brings the comment below up to date. The whole text stays the
@@ -1079,7 +1100,7 @@ changes nothing about the Worker: it takes the next step whose text fits. The st
 that ended `quota` or `overloaded` [once more](#waiting-for-a-worker-to-be-back) when it is back;
 after `too-long`, to no Worker of the same provider, because every Account of a provider has the same limit.
 The Work is not submitted again, and each Attempt stays in the record with its
-Worker. Any other failure of a Worker ends the Work, with two exceptions: the first Attempt of a change step that
+Worker. Any other failure of a Worker ends the Work, with three exceptions: in a [lane](#lanes) it only drops the lane while enough reports can still come, the first Attempt of a change step that
 [reached the time limit](#an-attempt-that-reached-the-time-limit) with a change is gone on from, and the first time a
 `citations.quote` step that reads a text fails, the step it reads first (the synthesis of `research`) is asked once
 more, of any able Worker, the one that wrote it included, and the step then runs on the new text. A
@@ -1102,7 +1123,7 @@ branch is made, no Work ends, no Attempt of an earlier Host is settled and nothi
 record of a Work, and the next Host that serves goes on from there.
 
 Steps of one Work that ask for the same capability are answered by Workers of
-different providers. A Worker's **provider** is the part of its ref before the slash:
+different providers, except in a Work that reviews its change. A Worker's **provider** is the part of its ref before the slash:
 `gemini-website/2` is of `gemini-website`. When a Worker step is routed, the providers
 of the Workers that answer or answered another Worker step of the Work with
 the same capability (its latest Attempt runs or succeeded) are taken, read from

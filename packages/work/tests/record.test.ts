@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fold, laterEvent, nextMove, nextMoves, readySince, recordSchema, storedRecordSchema, storedReport, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { expandPools, parseWorkflow, withRounds, workflows } from '../src/workflows.ts'
+import { sharedText } from '../src/shared.ts'
 import { failureClass } from '../src/report.ts'
 
 const at = '2026-12-19T00:00:00.000Z'
@@ -50,9 +51,9 @@ const roundsRecord = (...events: Later[]): WorkRecord => ({ id: 'w', events: [in
 
 test('each point of a development Work has exactly one next move', () => {
   // The step carries what its Workflow says of it, for the Worker.
-  const instructions = workflows.development!.steps[0]!.kind === 'worker' ? workflows.development!.steps[0]!.instructions : undefined
-  assert.match(instructions ?? '', /^Write the test first/m)
-  const implement = { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], instructions }
+  const { instructions, skills } = workflows.development!.steps[0] as { instructions: string; skills: string[] }
+  assert.match(instructions, /^Write the test first/m)
+  const implement = { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], instructions, skills }
   assert.deepEqual(move(), { ...implement, attempt: 'w.implement.1', tried: [] })
   // A Worker that was out of quota leaves the step open, for another one or for itself once more; any other failure ends the Work.
   const away: Later = { type: 'observed', at, step: 'implement', attempt: 'w.implement.1', status: 'failed', reason: 'out of quota', unavailable: 'quota' }
@@ -73,10 +74,10 @@ test('each point of a development Work has exactly one next move', () => {
 test('a stop of the Host opens each step once, keeps the Check subject, and leaves no Verdict', async (t) => {
   for (const step of ['implement', 'check']) {
     const prefix = step === 'check' ? [dispatched('implement'), observed] : []
-    const instructions = workflows.development!.steps[0]!.kind === 'worker' ? workflows.development!.steps[0]!.instructions : undefined
+    const { instructions, skills } = workflows.development!.steps[0] as { instructions: string; skills: string[] }
     const expected = step === 'check'
       ? { kind: 'check', step, attempt: 'w.check.2', subject: change }
-      : { kind: 'worker', step, capabilities: ['develop.implement'], instructions, attempt: 'w.implement.2', tried: ['claude-code/1'] }
+      : { kind: 'worker', step, capabilities: ['develop.implement'], instructions, skills, attempt: 'w.implement.2', tried: ['claude-code/1'] }
     const ended = (status: 'lost' | 'cancelled', number: number): Later => status === 'lost'
       ? { type: 'attempt-lost', at, step, attempt: `w.${step}.${number}` }
       : { type: 'observed', at, step, attempt: `w.${step}.${number}`, status, reason: 'the Worker was stopped' }
@@ -134,8 +135,8 @@ test('a change step that reached the time limit goes on once from the change it 
     { ...dispatched('implement'), attempt: `w.implement.${number}` },
     { type: 'observed', at, step: 'implement', attempt: `w.implement.${number}`, status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut: true, change: early, ...over },
   ]
-  const instructions = workflows.development!.steps[0]!.kind === 'worker' ? workflows.development!.steps[0]!.instructions : undefined
-  assert.deepEqual(move(...cut(1)), { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], instructions, kept: early.commit, attempt: 'w.implement.2', tried: [] }, 'the Worker that timed out may go on itself')
+  const { instructions, skills } = workflows.development!.steps[0] as { instructions: string; skills: string[] }
+  assert.deepEqual(move(...cut(1)), { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], instructions, skills, kept: early.commit, attempt: 'w.implement.2', tried: [] }, 'the Worker that timed out may go on itself')
   const ends = (reason: string) => ({ kind: 'finish', status: 'failed', reason: `step implement failed: attempt timed out after 60 minutes${reason}` })
   for (const kept of [undefined, base]) assert.deepEqual(move(...cut(1, { change: kept })), ends(''), 'without a change there is nothing to go on from')
 
@@ -157,7 +158,7 @@ test('a change step that reached the time limit goes on once from the change it 
 
 const titleTask = { title: { kind: 'line', required: true } }
 const fileText = (id: string, steps: unknown[], task: unknown = titleTask) => JSON.stringify({ id, version: 1, task, steps })
-test('a Workflow file is refused for a field the schema lacks, a key written twice, or a name that is not its id', () => {
+test('a Workflow file is refused for a field the schema lacks, a key written twice, a name that is not its id, or a skill the release lacks', async () => {
   const text = 'id: one\nversion: 1\ntask:\n  title: { kind: line, required: true }\nsteps:\n  - id: a\n    kind: worker\n    capability: x.y\n    instructions: |\n      Do it.\n'
   assert.deepEqual(parseWorkflow(text, '/w/one.yml'), { id: 'one', version: 1, task: { title: { kind: 'line', required: true } }, steps: [{ id: 'a', kind: 'worker', capability: 'x.y', instructions: 'Do it.\n' }] })
   assert.throws(() => parseWorkflow(`${text}colour: red\n`, '/w/one.yml'), /\/w\/one\.yml[^]*colour/)
@@ -165,7 +166,9 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(text, '/w/two.yml'), /\/w\/two\.yml holds the id one/)
   assert.equal(workflowSchema.safeParse({ ...workflows.development, steps: [workflows.development!.steps[0], workflows.development!.steps[0]] }).success, false)
   assert.throws(() => parseWorkflow(text + '  - id: a\n    kind: check\n', '/w/one.yml'), /one\.yml[^]*distinct/)
+  assert.throws(() => parseWorkflow(`${text}    skills: [test, gone]\n`, '/w/one.yml'), /\/w\/one\.yml names the skill gone, which this release does not have/)
   assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
+  assert.equal(await sharedText(['gone'], undefined), await sharedText([], undefined), 'the pinned Workflow of another release can name one: the Attempt goes on without it')
   assert.deepEqual(Object.keys(workflows), ['attest', 'brainstorm', 'development', 'diff-review', 'engineering', 'investigate', 'research', 'review', 'sort'], 'the Workflows distributed with the Host are the files of the package')
   assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 13, 9])
   for (const [workflow, step] of [['development', 'implement'], ['research', 'synthesis']] as const) {

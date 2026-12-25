@@ -33,13 +33,30 @@ function site(t: TestContext) {
   const first = commit(origin)
   git(dir, 'clone', '--quiet', origin, join(home, 'source'))
   const env: Record<string, string | undefined> = { ...process.env, SYSTEM_HOME: home, TMPDIR: tmp, PATH: `${join(fixtures, 'bin')}:${process.env.PATH}`, FAKE_SOCKET_MODULE: resolve(import.meta.dirname, '..', '..', 'api', 'src', 'socket.ts') }
-  t.after(() => {
+  t.after(async () => {
     try {
       process.kill(Number(readFileSync(join(home, 'host.pid'), 'utf8')), 'SIGKILL')
     } catch {}
+    // A test that failed partway can leave more than the Host `host.pid` names. The directory goes after all of them.
+    await until('the processes of the home to end', () => killOfHome(home) === 0)
     rmSync(dir, { recursive: true, force: true })
   })
   return { home, origin, first, env, tmp }
+}
+
+/** Kills every process started with this Host home, whoever its parent is by now, and returns how many there were. Linux alone tells them. */
+function killOfHome(home: string): number {
+  if (process.platform !== 'linux') return 0
+  return readdirSync('/proc').filter((name) => /^\d+$/.test(name)).filter((name) => {
+    try {
+      // A process that has ended, also one not yet waited for, shows no environment.
+      if (!readFileSync(`/proc/${name}/environ`, 'utf8').split('\0').includes(`SYSTEM_HOME=${home}`)) return false
+      process.kill(Number(name), 'SIGKILL')
+      return true
+    } catch {
+      return false
+    }
+  }).length
 }
 
 type Site = ReturnType<typeof site>
@@ -148,10 +165,36 @@ test('an update waits for the running Works, then restarts the Host on the new r
   assert.equal(rival.status, 3, rival.stderr)
   assert.match(rival.stderr, /already running/)
 
+  // A Host that falls silent during the wait fails the update before it switches.
+  writeFileSync(join(s.home, 'silent'), '99')
+  const silenced = await waiting.done
+  assert.equal(silenced.status, 1, silenced.stderr)
+  assert.match(silenced.stderr, /listens and does not answer/)
+  assert.equal(current(s.home), `releases/${s.first}`)
+  rmSync(join(s.home, 'silent'))
+
+  // Which process the unit runs is asked again after the wait: by then it is another one, so nothing is restarted.
+  // With the environment of the site, so that the clean-up of the site ends it.
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: s.env, stdio: 'ignore' })
+  const replaced = update(s)
+  await until('the update to wait', () => replaced.stderr().includes('waiting for 1 running Work'))
+  writeFileSync(join(s.home, 'host.pid'), String(other.pid))
+  writeFileSync(join(s.home, 'running'), '0')
+  const beside = await replaced.done
+  assert.deepEqual(JSON.parse(beside.stdout), { release: second, previous: s.first, restarted: false }, beside.stderr)
+  assert.doesNotMatch(readFileSync(join(s.home, 'systemctl.log'), 'utf8'), /restart/)
+  // Back to the first release and the Host of the unit, with a Work that runs.
+  writeFileSync(join(s.home, 'host.pid'), String(firstPid))
+  writeFileSync(join(s.home, 'running'), '1')
+  rmSync(join(s.home, 'current'))
+  symlinkSync(join('releases', s.first), join(s.home, 'current'))
+  const afterwards = update(s)
+  await until('the update to wait', () => afterwards.stderr().includes('waiting for 1 running Work'))
+
   // One status the Host leaves unanswered does not end the wait.
   writeFileSync(join(s.home, 'silent'), '1')
   writeFileSync(join(s.home, 'running'), '0')
-  const done = await waiting.done
+  const done = await afterwards.done
   assert.equal(done.status, 0, done.stderr)
   assert.deepEqual(JSON.parse(done.stdout), { release: second, previous: s.first, restarted: true })
   assert.equal((await ask(s.home)).root, root(second), 'the Host answers from the new release')
@@ -159,7 +202,26 @@ test('an update waits for the running Works, then restarts the Host on the new r
   const secondLauncher = readFileSync(join(s.home, 'bin', 'system'), 'utf8')
 
   const third = commit(s.origin)
-  assert.equal((await update(s).done).status, 0)
+  // `current` is there after each step that could take it away.
+  const looks = join(s.home, 'looks.log')
+  const watch = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const { appendFileSync, lstatSync } = fs
+for (const call of ['rmSync', 'unlinkSync', 'symlinkSync', 'renameSync']) {
+  const real = fs[call]
+  fs[call] = (...args) => {
+    const made = real(...args)
+    let there = 'there'
+    try { lstatSync(${JSON.stringify(join(s.home, 'current'))}) } catch { there = 'missing' }
+    appendFileSync(${JSON.stringify(looks)}, call + ' ' + args.at(call === 'rmSync' || call === 'unlinkSync' ? 0 : 1) + ': current is ' + there + '\\n')
+    return made
+  }
+}
+syncBuiltinESMExports()`
+  assert.equal((await update({ ...s, env: { ...s.env, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(watch)}` } }).done).status, 0)
+  const looked = readFileSync(looks, 'utf8')
+  assert.ok(looked.includes(`renameSync ${join(s.home, 'current')}: current is there`), looked)
+  assert.doesNotMatch(looked, /current is missing/)
   assert.deepEqual(readdirSync(join(s.home, 'releases')).sort(), [second, third].sort(), 'the first release is gone, the second is kept')
   const back = await update(s, '--to', second).done
   assert.deepEqual(JSON.parse(back.stdout), { release: second, previous: third, restarted: true }, back.stderr)

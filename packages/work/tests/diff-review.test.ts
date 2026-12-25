@@ -166,13 +166,13 @@ test('a change larger than the limit is cut to it, each file that is not shown i
   for (const part of ['[The Task is cut here.]', `+${separated}`, `+${quoted}`, '+a small document']) assert.ok(text.includes(part), part)
   assert.match(comment(big.publication!.number!), /`muse-website` in .*; a part of the change was not shown to it$/m)
 
-  // Many files of middle size, whose characters grow when they are escaped, fill the room and stay within it.
-  const full = await opened(Object.fromEntries(Array.from({ length: 60 }, (_, at) => [`src/middle-${at}.ts`, `${quoted}\n`])))
+  // Many files of middle size, whose characters grow when they are escaped, and small documents after them fill the room to its end.
+  const full = await opened(Object.fromEntries(Array.from({ length: 60 }, (_, at) => [[`src/middle-${at}.ts`, `${quoted}\n`], [`docs/small-${at}.md`, 'small\n']]).flat()))
   answers({ 'muse-website/1': found() })
   const filled = await posted((await reading(full.id)).work)
   // As Muse counts what muse-cli sends: JSON of printable ASCII.
   const sent = JSON.stringify(websitePrompt(asked(filled.id)[0]!)).replace(/[^ -~]/g, '\\u0000').length - 2
-  assert.ok(sent > 58_000 && sent <= 64_511, `${sent}`)
+  assert.ok(sent > 63_000 && sent <= 64_511, `${sent}`)
 
   // The widest context that fits: the whole function, and fewer lines where that is too much.
   const long = (word: string, count: number) => `function ${word}() {\n${lines(count, `  ${word}`)}}\n`

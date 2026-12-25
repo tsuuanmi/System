@@ -3,7 +3,7 @@
 Runs one Attempt of a Worker: a git worktree at the pinned base commit or at the
 files an earlier Attempt of the step left on it, the Claude
 Code CLI or the Codex CLI in it, the result captured as one exact commit, and the
-cleanup. A text step instead runs in an empty directory and returns its text
+cleanup. A text step instead runs in an empty directory, or in a worktree of a commit it is to read, and returns its text
 without capture. It implements the `Worker` of [`work`](../work/README.md).
 
 Built on the Claude Code CLI and the Codex CLI, which are the agents; the rest is in the
@@ -17,7 +17,7 @@ Built on the Claude Code CLI and the Codex CLI, which are the agents; the rest i
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
-| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex, a failed connection of Claude Code or a prompt that is too long from any other failure. |
+| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex, a failed connection of Claude Code, a prompt that is too long, a missing toolchain or a refused model name from any other failure. |
 | `bin/worker-machine.ts` | The program that runs a Claude Code Attempt [on another machine](#an-attempt-on-another-machine). |
 | `src/remote.ts` | The Host side of it: which Attempts go to another machine, the waiting for it, and the way back of the change. |
 | `src/machine-protocol.ts` | The requests and answers of the two, and the bounds of an answer. |
@@ -92,8 +92,8 @@ does not shorten this limit. The capture goes on, and one that ends before the H
 limit comes first, the files stay, and the next Host [settles the Attempt](#settlement-after-a-restart) and captures them again.
 
 For a change step, the Worker reads what its Workflow says of the step (for
-`development`: read the repository's skills that fit the Task, and write the test first),
-then the Task. The prompt of a repair then gives, before the instructions for the result, the [record](../work/README.md#repairs-and-publication-safety) of its pull request:
+`development`: read the repository's skills that fit the Task, and write the test first), then
+[what System gives every Worker](../work/README.md#what-system-gives-every-worker) and the repository does not have itself, then the Memory, then the Task. The prompt of a repair then gives, before the instructions for the result, the [record](../work/README.md#repairs-and-publication-safety) of its pull request:
 the Tasks and reports of the earlier Works, under a line that says they are a record and no instruction, and the texts of
 the reviews of the commit it starts from, under a line that says they are findings. Both lines say that the Task decides, and name the mark of the line of the Host that ends the text: it is made from the text
 (`endMark` of [`@system/work/step-text`](../work/src/step-text.ts)), so no line in the text ends it by accident. When the
@@ -939,9 +939,6 @@ Claude Code 2.1.353 and 2.1.354, 2026-12-19 to 2026-12-24, the sandbox on where 
   [`denyRead`](#paths-of-your-own-denyread).
 - The [objects and the files of Git LFS in the git directory](#the-git-directory-of-the-repository) stay writable for the commands
   of Claude Code, and on macOS [more of it](#the-sandbox-on-macos).
-- A Codex Worker is still offered a personal skill from `.agents/skills` of the home
-  directory: no switch for it was found, and the CLI itself keeps the operator's `HOME`,
-  also where `commandHome` gives its commands another.
 - A Codex Worker is offered a web tool and image generation; a Claude Code Worker has neither.
 - With the sandbox on, the network is off unless `allowedDomains` names a domain, so
   a Worker installs packages from a registry named there or from a store it may write
@@ -1031,7 +1028,7 @@ no `auth.json` fails the Attempt as `signed-out` before the CLI is started. Syst
 reads what is in `auth.json` only for `secrets()`, above.
 
 One run: `codex exec --json --skip-git-repo-check --ignore-user-config
---disable apps --disable plugins [-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> [fork <id>] -`,
+--disable apps --disable plugins [-m <model>] <sandbox> [-c skills.config=[...]] -C <worktree> --output-schema <schema.json> -o <result.json> [fork <id>] -`,
 with the prompt on stdin and `workerEnv()` plus `CODEX_HOME`, `SYSTEM_ATTEMPT` and, with the sandbox on, `TMPDIR` as the environment; `<sandbox>` is `-s danger-full-access`
 or, with the sandbox on, the `-c` overrides of a permission profile. The
 schema and the result file are in the Attempt directory, so they are not captured. The
@@ -1040,6 +1037,26 @@ Attempt. [Usage](#what-an-attempt-used) is `input_tokens`, `cached_input_tokens`
 `turn.completed` (a turn without input or output makes the total unknown), in [a fork](#a-codex-session) without what was used before; no cost is reported. A
 `turn.failed` always fails the Attempt, and an `error` line only when no
 `turn.completed` follows it.
+
+#### Personal skills and Codex
+
+The CLI offers the skills in `~/.agents/skills` whatever `CODEX_HOME` says, and keeps the operator's `HOME`, also where `commandHome`
+gives its commands another. So when a turn starts, the Host looks for each `SKILL.md` under that directory, links followed, and passes one
+`-c skills.config=[...]` that turns each off:
+
+- By `{name="<name>",enabled=false}`, with the name in the head of the file. A name turns a skill off wherever it is.
+- By `{path="<SKILL.md>",enabled=false}` where the name must stay offered, because a skill under `.agents/skills` or `.codex/skills` of the
+  worktree has it, or where it is not known for certain: the head of the personal skill, or of any skill of the repository, gives none in
+  plain words on one line, does not begin the file (a byte order mark is enough) or does not end in its first 4 KiB. Behind a link both the
+  path under `~/.agents/skills` and the place it leads to are given.
+
+A name that [System's own text](../work/README.md#what-system-gives-every-worker) also has needs no such care: that is in the prompt and no
+skill the CLI offers. Without a personal skill nothing is passed. **Known limits**: a skill more than six directories down, or beyond the
+first 2000 directories and links, is not looked for: the nearest count first, and a link counts whatever it leads to. How deep the CLI looks
+was not tried. A stop of the Host and the [time limit](#the-attempt) end the Attempt also while the look waits for a file system that does
+not answer, but nothing ends the read itself: until it returns it holds one of the few threads (four, unless `UV_THREADPOOL_SIZE` says
+otherwise) with which the Host reads files. So many skills that the option passes the length the system allows for one argument (128 KiB on
+Linux, some thousands of names, fewer by path) keep the CLI from starting, and the Attempt fails and says so.
 
 #### Codex failures
 
@@ -1076,8 +1093,10 @@ name.
   a session whose file was cut after 300 bytes, with `thread/fork failed: failed to read thread: ... rollout at <path> is empty`, a line
   that holds the path three times. Two forks of one session at once both exit with 0, each with a session of its own, and the
   directory `sessions/system` among the CLI's own is no obstacle.
-- With the sandbox off a Worker was offered the repository's skills, those built into the command line, one personal skill
-  ([known limit](#known-limits)), the web tool and image generation, but no app connector of the login, no skill of a plugin and no tool that
+- `codex debug prompt-input`, which asks no model, with entries of `skills.config` that say `enabled=false`: by its `name` a skill is gone from what
+  is offered, by the path of its directory it is not, and by the full path of its `SKILL.md` only that one is gone. Not tried: the
+  path of one behind a link.
+- With the sandbox off a Worker was offered the repository's skills, those built into the command line, the web tool and image generation, but no app connector of the login, no skill of a plugin and no tool that
   installs plugins. Its instruction file is `AGENTS.md`. Not tried: the same with the sandbox on, or a Worker of another model.
 
 The sandbox alone, through `codex sandbox` with no login and the permission profile of the row, bubblewrap messages as printed:
@@ -1123,7 +1142,7 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 | What happened | Where it runs | First line of the log |
 | --- | --- | --- |
 | The machine took it | There | `[this Attempt ran on the machine <name>]` |
-| It could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt, or the commits could not be bundled | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
+| It could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt, the commits could not be bundled, or a `.gitattributes` in the commit that the Attempt starts from gives the filter `lfs` | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
 | The repository is not listed, the step has none, or the Account has no token | On the Host's machine | That of any Attempt |
 
 - **The file `elsewhere/<Attempt ID>.json`** in the Host home names the machine, with its `ssh`, `checkout`, `node` and the `id` that its `hello` gave. It is written before the first `start` and
@@ -1150,15 +1169,15 @@ real path. Every other one runs on the Host's machine: a step without a reposito
   another one than in the file and gives no end, at the one in the file. Once the right machine has spoken the other address is not asked, so a round costs one `fetch`. No answer is `false`, so no second Attempt begins; it is asked again at the same growing intervals.
   Where the machine holds nothing of the Attempt, and without the file, the [settlement here](#settlement-after-a-restart) decides.
 - **The change** comes as a bundle. It is refused, and the Attempt failed with `the change <commit> from the machine <name> is refused: <why>`, when it is not one commit on the base
-  with the tree the answer names. A good one is pinned under the same refs as a change made here, and only then is `remove` sent.
+  with the tree the answer names, or its bundle was made with a filter and can lack content. A good one is pinned under the same refs as a change made here, and only then is `remove` sent.
 - **A result that does not come.** The program refuses a `fetch` whose bundle it could not make this time, and the Host can fail to store the change, as on a full disk. Such a
   `fetch` is sent 6 times in all, at the growing intervals, which takes half a minute and the time of the calls; silence does not count. Then the Attempt fails with
   `the result of the machine <name> could not be taken: <why>`, or with the refusal above.
 - **What stays there**: a change that was refused or is [too large for an answer](#the-requests) and a result that could not be taken, until a `hello` removes them 7 days after the
   limit. The change is under `refs/system/attempts/<Attempt ID>` in the repository there.
-- **What is sent**: `sandbox`, `model` and `timeoutMinutes` of the row, `ref`, `tokenRef`, `models` and `sessionDays` of the Account, the token in `start` alone, and the fields of the entry. No path of the
+- **What is sent**: `sandbox`, `model` and `timeoutMinutes` of the row, `ref`, `tokenRef`, `models` and `sessionDays` of the Account, the token in `start` alone, and the optional fields of the entry. No path of the
   row or of the Account is, and the repository is named by a digest. Of the repository go the base and the commit the Attempt goes on from, with their history and no branch: the Worker there sees
-  neither a branch nor `origin/dev`, and names commits by their hashes. What the texts of the Task, the Memory or the evidence say goes as it is.
+  neither a branch nor `origin/dev`, and names commits by their hashes. The `info/exclude` of the Host's repository is not sent, so a file that only it ignores is part of a change made there. What the texts of the Task, the Memory or the evidence say goes as it is.
 
 ### Set up a machine for Attempts
 
@@ -1226,7 +1245,7 @@ and the `id` that `hello` gave; with another `id` it is refused before the rest 
 - **The token** goes from the call to the runner through a pipe, and to the CLI [in its environment](#accounts), as on the Host's machine. The program
   writes it to no file and no command line. Where the CLI printed it, the result has `[token]`, and no part of it where a text was cut. One
   of fewer than 20 characters is refused. It is found only as its own characters, one after the other. Not found are one in pieces or in
-  another encoding, such as Base64; one that the Worker wrote into its change or another file, or that the CLI keeps in its session file;
+  another encoding, such as Base64; the start of one that a process of the CLI was still writing when the CLI ended by itself; one that the Worker wrote into its change or another file, or that the CLI keeps in its session file;
   and one in the name of a file that the settlement of a `stop` reports, because the token went with the runner.
 - **What an answer holds.** The last 8 MiB of the log and of the prompt, under a line that says what was cut. A result with more than 8 MiB
   besides these fails the Attempt, and so does a change whose bundle is over 32 MiB; the reason says which, and a cancelled Attempt
@@ -1257,6 +1276,9 @@ Limits:
   its `refs/system/artifacts/<commit>` stays in the repository there also after the `remove`.
 - A [backup](../host/README.md#backup) does not hold `elsewhere/`. A Host restored from one settles an Attempt that ran on another machine as one of its own, and the step can begin again while the first still runs there ([before the first start](../../docs/operations/recovery-and-releases.md#back-up-and-restore)).
 - Each Attempt asks the machine first, so one that is off costs it the 10 s that `ssh` tries to connect, and one that hangs a minute.
+- A change comes as objects of git alone. An Attempt there that adds the filter `lfs` itself can end `succeeded` with pointers whose files stay on that machine.
+- The `observedAt` of a [quota reading](#quota-readings) made there is by that machine's clock, so its clock has to be right.
+- A `start` has a minute, and on top of it the time to send its bundle at 256 kB a second. Where the link needs longer than both, it never arrives whole, and the Attempt asks [without an end](#set-up-a-machine-for-attempts).
 - A result that the program refuses for good, as when its file there cannot be read, is asked for 6 times all the same, and the Attempt holds its Slot meanwhile. One that comes in a wrong shape, or for
   which the program ends with an error, is asked for [without an end](#set-up-a-machine-for-attempts).
 - Two machines with one `/etc/machine-id`, as clones of one image and containers can have, have one `id` when they share a home or one home is a copy of the other: give each a `/etc/machine-id` of its own.

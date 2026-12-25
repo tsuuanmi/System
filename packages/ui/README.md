@@ -2,8 +2,8 @@
 
 A dashboard: one page, for a computer or a phone, that shows how System is doing. It
 shows [what waits for the operator and what quota is left](#home), the whole work list
-of each Project with [what was done for each task](#the-dialog-of-a-task), the research
-Schedules, and how System itself is, with its failures. It reads
+of each Project with [what was done for each task](#the-dialog-of-a-task), the [answers of research](#research)
+and the Schedules, and how System itself is, with its failures. It reads
 System and asks it for no change. It can do three things, each only when set up for it: write
 the label of an Account in the operator's own [names file](#save-a-label-on-the-page),
 [merge a pull request the operator approves](#approve-a-merge-on-the-page), through a
@@ -332,7 +332,7 @@ halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
 ## Change the Schedules on the page
 
 With the setting `schedules: true` of [the row](#the-row-of-the-host), which needs `serve`, or `--schedules` with
-`--socket` and `--allow` by hand, Research shows each
+`--socket` and `--allow` by hand, the [fold of its Project](#research) on Research shows each
 Schedule's cadence (`every 15 minutes`, `every 6 hours`, `daily at 08:00`, in the time zone of the
 Host; also `every hour from 00:20 to 08:20` for a range of hours, and `every 5 hours from 00:00 to 20:00` for a step
 of hours that begins again each day and runs more than once in it, up to the last time of the day). Where no such words would be true, as for
@@ -408,13 +408,18 @@ least 44 px high.
 ## Ask and rest Questions on the page
 
 With the same setting, login and checks as [a change of a Schedule](#change-the-schedules-on-the-page), Research has
-one button "Ask a question" for each Project, and the dialog of a Schedule lists its
+one round button with a plus beside its title, "Ask a question" to a screen reader, and the dialog of a Schedule lists its
 [Questions](../schedule/README.md#settings-and-questions).
 
-**Ask.** The form takes the fields of a [`research` Task](../../docs/operations/work-and-clients.md#ask-for-research):
+**Ask.** The form first asks which Project the question is for. The one last chosen in this browser stands first and is
+chosen; choosing another keeps what was typed and the order of the list. The Question goes to the Project that the field
+shows. The form offers the Projects that the page lists and that the row `work` of the settings file names as a workspace,
+since the Host admits no Work of another; where there is none, there is no button. The form takes the fields of a [`research` Task](../../docs/operations/work-and-clients.md#ask-for-research):
 the question in one line, what to look at, what the answer decides, what counts as evidence, what the reader has to
 know and limits, one a line. The first three are to be filled in; the others start with a text of the
-[rules for a Question](../../.agents/skills/research/schedules.md#write-a-research-question). The text goes to outside
+[rules for a Question](../../.agents/skills/research/schedules.md#write-a-research-question) and stand in the fold
+"Already filled in", with the Schedule where the Project has one. A new Schedule needs a name, so for a Project without
+one it stands in sight. The text goes to outside
 websites, so nothing private belongs in it. A title holds at most 300 characters and each other field 20,000. It is
 asked in one of the Project's `research` Schedules of the settings, or in a new one, with a name and a cadence.
 
@@ -437,8 +442,8 @@ file over 1 MiB, a link out of `schedules/`, or a directory there that it may no
 `schedules/` itself cannot be listed, the press is refused with its name. Where two Questions have one title already,
 a new title in the file of one of them helps.
 
-A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
-What was typed for a Project stays in the page, also after its button "Close" or Escape, until its Question is added or the page
+A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words, opens the fold it is in and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
+What was typed stays in the page, also when another Project is chosen and after the button "Close" or Escape, until its Question is added or the page
 is loaded again. Without an answer (none came, a status of 500 or more, or one that cannot be read) the page says
 that it is not known whether the press was done.
 
@@ -841,7 +846,7 @@ shows that part, and the address bar is not part of the page.
   "N published changes" and says so: a task list of its Project was cut or not read, or a task that only `status` gives
   names no pull request, or not all of them.
 - System says how many Schedules that are not kept aside report a reason, a trouble or a failed last question, and leads
-  to Research, which shows them under the Schedule. There, and in the reason of a Work, an ISO time is said as every time
+  to Research, which shows [which they are](#research). There, and in the reason of a Work, an ISO time is said as every time
   of the page is; in those of a Schedule a Work ID reads "a Work" and a "Firing" a run, and its dialog gives each Work
   they name by its ID, with its title while it runs.
 - "Most common reasons" holds only reasons that came at least twice, each with "a commit", "a Work",
@@ -921,8 +926,6 @@ shows that part, and the address bar is not part of the page.
   beside the tasks that Tasks does show.
 - With [`schedules`](#change-the-schedules-on-the-page), the Project of a Schedule is that of its
   entry, and an entry that `host.status` does not list yet reads "Not read by the Host yet".
-- A Schedule whose Project is not known stands on Research alone. A Project without a
-  Schedule then says so in place of "No schedule yet."
 - A running Work whose Attempt runs shows its step and Workers. What `status` says it
   waits for is shown only while none of its Attempts runs, and one that names a Worker on a
   step that has ended meanwhile is left out. An Attempt that is of an earlier Host and not
@@ -1040,6 +1043,30 @@ Accounts that no command signs in, under a heading for each place where they sig
 Works, a limit reset that expires within 48 hours and, where it cannot work, why; a press opens its dialog. Where
 `worker.list` failed, the section says that the quota is not known.
 
+### Research
+
+Research begins with the latest answers of `research.list`, newest first: the first 10, and a button for the rest of
+those that were read. An answer is a row with its title on at most two lines and, below it, its Project and how long ago it was
+asked. A sign at its right, which a screen reader has as a word, says that it "Failed", or "Found nothing" where none of its points was found or its
+evidence was not. The Works that still run are one line with their number, which folds out their titles. With answers
+of several Projects, a filter shows those of one; it holds back no Schedule. Where `research.list` failed, the page says that the answers are not known.
+
+**An answer.** A press opens its dialog: the title, the Project, the outcome, how many points were found, when it was asked and
+its whole text. The text is [read when the dialog opens](#what-it-reads), not before; until it is there the dialog shows
+the conclusion as the list gives it, and says that it reads. A read that failed says why and has the button "Try
+again". An answer that failed says its reason. The text was written by a Worker and holds words of websites, so it is
+shown as text: marks of Markdown for headings, lists, quotations, code and bold give those, any other line stands as it
+is written, and HTML in it is letters. A line that begins with three backticks and holds another after them is such a line, and a block of
+code ends only at a line with the fence alone. Of a fence only one word, the name of a language, is not shown. Characters that turn the direction of writing are taken out, also of addresses. A link is one only to an `http` or `https` address, and the address is always seen, behind the
+words of the link. Every line wraps.
+
+**Schedules.** Below the answers each Project that has a Schedule has one fold. Its line has how many there are, how many are paused, when the next
+one asks, and, with a sign, how many report a reason, a trouble or a failed last question, and their names. In the fold a Schedule is a
+row of two lines, its title and its cadence with its next time, or in place of these what troubles it, behind "Asking now" while it asks; a press opens
+[its dialog](#change-the-schedules-on-the-page), which says all of its troubles. Paused ones follow, and deleted ones in a fold of their own. A fold
+stays open or closed when the page reads again. A Project without any has no line. Schedules whose Project is not known have a
+fold "No project known".
+
 ### The whole list
 
 Tasks holds every item that `todo.list` gives for each Project
@@ -1127,7 +1154,7 @@ a system draws from the manifest alone is light also in dark mode.
 
 One read asks `status`, `host.status`, `worker.list`, `research.list`, pages of `work.list`
 (200 Works each), every page of `todo.list` for each Project with a list and `work.show` of
-at most 20 running Works, and nothing else of the [client contract](../api/README.md). It
+at most 20 running Works, and, but for the dialogs below, nothing else of the [client contract](../api/README.md). It
 never asks `account.list`, which shows emails. The pages of `work.list` go back until one ends
 before the period of `status`, at most 30 of them. The pages after the first have a third of
 the read, and less after a slow `status`; where one fails or is not in by then, the view has
@@ -1143,6 +1170,9 @@ one of a Work that the last view lists as failed or unpublished, and any other i
 was never read the answer says why. Requests for the same Works while they are read share that read,
 which fails after 60 seconds. A Work that does not answer in nine tenths of that is given as one that
 could not be read, beside the others, and a title that is not found by then is left out.
+
+The text of an answer is read through `GET /answer.json?work=<id>`, for a Work that the last view lists among the
+answers; any other query is 404. It asks `research.show` and, where that names a final text, `artifact.read` until its end.
 
 The server keeps the last good view in memory. It reads again when that view is 4.5
 minutes old, or from a time after now, as with a clock set back, and is asked for, when it is
