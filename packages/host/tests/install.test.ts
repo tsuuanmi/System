@@ -190,9 +190,8 @@ test('one command installs a serving Host; run again it downloads, updates and r
   const pause = await install(m, [], hasty)
   assert.equal(pause.status, 1, pause.stderr)
   assert.doesNotMatch(pause.stderr, /enable --now|To start it/)
-  assert.match(pause.stderr, /systemd starts a Host that crashed again a minute after each crash/)
-  assert.match(pause.stderr, /journalctl --user -u system-host has the reason/)
-  assert.ok(pause.stderr.includes(`start nothing, wait and ask again: ${launcher(m)} host status\n`), pause.stderr)
+  assert.ok(pause.stderr.endsWith(` after a minute: journalctl --user -u system-host has the reason of a crash.
+While systemctl --user is-active system-host prints active or activating, systemd starts a crashed Host again by itself: start nothing, wait and ask again: ${launcher(m)} host status\n`), pause.stderr)
   assert.doesNotMatch(m.called().slice(asking), /systemctl .*(enable|start|daemon-reload)/)
 
   // systemd is still starting it, as just after a login: it answers only after the script has asked. Linger is off.

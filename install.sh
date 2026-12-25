@@ -255,9 +255,8 @@ await_host() {
       return
     sleep 1
   done
-  die "the Host does not answer as ready from $release after a minute.
-systemd starts a Host that crashed again a minute after each crash, and journalctl --user -u system-host has the reason.
-While systemctl --user is-active system-host prints active or activating, start nothing, wait and ask again: $(printf %q "$HOME_DIR/bin/system") host status"
+  die "the Host does not answer as ready from $release after a minute: journalctl --user -u system-host has the reason of a crash.
+While systemctl --user is-active system-host prints active or activating, systemd starts a crashed Host again by itself: start nothing, wait and ask again: $(printf %q "$HOME_DIR/bin/system") host status"
 }
 
 # Step 9: what only the person can do.
