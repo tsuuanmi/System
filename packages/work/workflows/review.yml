@@ -1,6 +1,6 @@
 # An independent reading of a pull request: a Worker that did not write the change reads it at its head and says whether the evidence holds. The Host posts the text as one comment; it merges nothing and blocks nothing.
 id: review
-version: 5
+version: 6
 task:
   title: { kind: line, required: true }
   reviews: { kind: line, required: true }
@@ -29,4 +29,4 @@ steps:
       Change nothing that lasts: what you change in your checkout is thrown away. Do not push, comment or open anything.
       End your text with one last line, alone and in exactly this form, which a program reads: `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
       `important` is the number of your important findings, without the list of older faults. `tests-weakened` is the number of tests the change deleted, skipped, loosened or isolated.
-      `always-asked` names each of these that the change touches, separated by a comma and a space: `credentials` (logins or credentials), `permissions` (permissions, or the rule that says who may merge), `check` (CI, the Check, or code that runs or contains it), `dependency` (a new dependency, a raised version or an allowed install script). It is `none` when the change touches none of them.
+      `always-asked` names each of these that the change touches, separated by a comma and a space: `credentials` (logins or credentials), `permissions` (permissions, the sandbox of a Worker included), `merge-rule` (the rule that says who may merge, what keeps a reviewer independent, or who may press the merge button of the dashboard), `check` (code that runs or contains the Check), `ci` (CI, any file under scripts/, or what says which commands the Check runs), `dependency` (a new dependency, a raised version or an allowed install script). It is `none` when the change touches none of them.
