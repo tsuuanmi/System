@@ -39,7 +39,7 @@ configuration do run ([what the Host starts](../runtime/README.md#the-process-na
 
 ## What is flushed to the disk
 
-A record of System can name a commit, so what git writes for it has to be on the disk before the record is. Every call
+A record of System can name a commit, so what the commit holds has to be on the disk before the record is. Every call
 of `git()` sets, on its command line and in no configuration file:
 
 | Setting | What it does |
@@ -47,14 +47,22 @@ of `git()` sets, on its command line and in no configuration file:
 | `core.fsync=committed` | Flushes the objects (commits, trees and files, loose or in a pack) and the refs that git writes, on top of what git flushes without it. A commit of a capture, the refs under `refs/system/` and a branch are written so. An index is not flushed: it records nothing. |
 | `core.fsyncMethod=batch` | Writes the loose files of one `git add` out and flushes the disk once for all of them, not once for each. |
 
+Git does not write again, and so does not flush, an object that the repository has: a Worker's own `git add` or
+`git commit` leaves such objects. `captureTree` therefore flushes, itself, every object between the base and its commit,
+whoever wrote it, and those of the commits on the worktree's `HEAD`. When one of them is in a pack it flushes every pack.
+
 The method is `batch` because a stopped Attempt has [3 seconds for its capture](../runtime/README.md#the-attempt).
 A capture of 300 new files of 4 kB with its `pin`, on ext4 on a loaded machine, took about 0.4 s without a flush,
-0.6 s with `batch` and 1.3 s with git's default method, `fsync`.
+0.6 s with `batch` and 1.3 s with git's default method, `fsync`. The capture's own flush, on a machine with a load of
+160, added up to 1 s where a Worker had committed 300 or 1,000 such files, and those captures took at most 1.1 s.
 
 What this does not cover:
 
-- An object that the repository already has is not written again, and so not flushed: one that a Worker wrote with its own
-  `git add` or `git commit`, which a capture then finds there, is on the disk only when the system has written it.
+- The content that a Git LFS filter stores itself, outside the objects of git.
+- A git older than the one that added `core.fsync` ignores both settings (which version that is, is not known here): there
+  only the objects that a capture flushes itself are sure to be on the disk.
+- The name of the last ref, until a later flush.
+- A stopped Attempt with some thousand new files can miss its 3 seconds, and then keeps nothing.
 - git flushes what is in a file, not the directory that names it. That relies on the file system keeping the new name
   once a later flush has returned, as ext4 does with its journal in order. A real power cut was not tried.
 - A push to a repository on this machine: the git that receives it does not get these settings.

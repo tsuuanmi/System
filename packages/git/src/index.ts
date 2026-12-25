@@ -5,7 +5,7 @@
  */
 import { execFile } from 'node:child_process'
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { lstat, realpath } from 'node:fs/promises'
+import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import { promisify } from 'node:util'
@@ -23,8 +23,9 @@ const EVENTS = [
   'push-to-checkout', 'reference-transaction', 'pre-auto-gc', 'post-index-change',
 ]
 /**
- * What a call writes of objects and refs is on the disk when it returns, so that a power cut leaves no record that names what
- * the repository does not have. `batch` because a stopped Attempt has little time for its capture (README, "What is flushed to the disk").
+ * What a call writes of objects and refs is flushed to the disk before it returns, so that after a power cut a record does not
+ * name what the repository lost. An object the repository has is not written again: a capture flushes those itself, and the
+ * README says what is still left ("What is flushed to the disk"). `batch` because a stopped Attempt has little time for its capture.
  */
 const DURABLE = ['core.fsync=committed', 'core.fsyncMethod=batch']
 /** Never run repository hooks or sign, and flush what is written. */
@@ -376,6 +377,40 @@ export async function leftOutOf(repository: string, commit: string): Promise<str
   return line?.slice(LEFT_OUT.length)
 }
 
+/** How many files a capture flushes at a time. */
+const FLUSHES = 32
+
+/**
+ * Flushes the objects `ids` names in the object directory, whoever wrote them: git does not write, and so does not flush, one
+ * that is there already. One that is not loose is in a pack, and which one is not asked: every pack is flushed.
+ */
+async function flush(objects: string, ids: string[], signal?: AbortSignal): Promise<void> {
+  /** Whether one of `paths` is not there. */
+  const sync = async (paths: string[]): Promise<boolean> => {
+    let gone = false
+    for (let at = 0; at < paths.length; at += FLUSHES) {
+      signal?.throwIfAborted()
+      await Promise.all(paths.slice(at, at + FLUSHES).map(async (path) => {
+        try {
+          const file = await open(path, 'r')
+          try {
+            await file.sync()
+          } finally {
+            await file.close()
+          }
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+          gone = true
+        }
+      }))
+    }
+    return gone
+  }
+  if (!(await sync(ids.map((id) => join(objects, id.slice(0, 2), id.slice(2)))))) return
+  const packs = join(objects, 'pack')
+  await sync((await readdir(packs)).filter((name) => /\.(pack|idx)$/.test(name)).map((name) => join(packs, name)))
+}
+
 /**
  * Capture everything in the worktree, tracked or not (ignored files excepted), as one commit on `base`; an unchanged
  * worktree is `base` itself. Commits the Worker made are flattened into it. What git cannot add is left out, as is a nested
@@ -519,6 +554,9 @@ export async function captureTree(repository: string, worktree: string, base: st
     const leftOut = left.size > 0 ? { leftOut: named(left) } : {}
     if (tree === baseTree) return { repository, commit: base, tree, parent: base, ...leftOut }
     const commit = (await inside(['commit-tree', tree, '-p', base, '-m', message, ...(leftOut.leftOut === undefined ? [] : ['-m', `${LEFT_OUT}${leftOut.leftOut}`])])).trim()
+    // With `HEAD`, whose commits are flattened into this one: those are the Worker's own.
+    const stored = await call(['rev-list', '--objects', '--no-object-names', commit, 'HEAD', `^${base}`], { GIT_DIR: own })
+    await flush(join(common, 'objects'), stored.split('\n').filter(Boolean), signal)
     return { repository, commit, tree, parent: base, ...leftOut }
   } finally {
     rmSync(scratch, { recursive: true, force: true })

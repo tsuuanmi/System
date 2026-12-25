@@ -1,7 +1,8 @@
 /** Every test runs real git on a repository it creates in a temporary directory. */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -573,4 +574,45 @@ test('the objects of a capture are flushed to the disk, in one batch for its fil
   process.env.HOME = home
   await createBranch(repo, 'feat/kept', commit)
   assert.deepEqual(ran('update-ref').map(({ flushes }) => flushes > 0), [true], 'the branch')
+})
+
+test('a capture flushes what the Worker stored with its own git, which git does not write again, loose or packed', async (t) => {
+  const { repo, base } = await repository(t)
+  const work = await worktree(t, repo, base)
+  // As a Worker runs it: without the settings of `git()`.
+  const own = (...args: string[]) => execFileSync('git', ['-C', work, '-c', 'user.name=Worker', '-c', 'user.email=worker@localhost', ...args], { encoding: 'utf8' }).trim()
+  mkdirSync(join(work, 'dir'))
+  writeFileSync(join(work, 'dir', 'committed.txt'), 'committed\n')
+  own('add', 'dir')
+  own('commit', '--quiet', '-m', "the Worker's own commit")
+  writeFileSync(join(work, 'added.txt'), 'added\n')
+  own('add', 'added.txt')
+  const stored = ['HEAD', 'HEAD:dir', 'HEAD:dir/committed.txt', ':added.txt'].map((name) => own('rev-parse', name))
+
+  const flushed: string[] = []
+  const open = fs.promises.open
+  t.after(() => syncBuiltinESMExports())
+  t.mock.method(fs.promises, 'open', async (...args: Parameters<typeof open>) => {
+    const file = await open(...args)
+    const sync = file.sync.bind(file)
+    file.sync = async () => {
+      await sync()
+      flushed.push(String(args[0]))
+    }
+    return file
+  })
+  syncBuiltinESMExports()
+  const objects = join(repo, '.git', 'objects')
+  const missing = (ids: string[]) => ids.filter((id) => !flushed.includes(join(objects, id.slice(0, 2), id.slice(2))))
+
+  const first = await captureTree(repo, work, base, 'system: capture')
+  assert.deepEqual(missing([...stored, first.commit, first.tree]), [], 'every object the capture names, and the Worker\'s own commit')
+
+  // As `git gc` leaves them: in a pack, which the capture cannot tell apart from the others.
+  own('repack', '-a', '-d', '--quiet')
+  flushed.length = 0
+  await captureTree(repo, work, base, 'system: capture')
+  const packs = readdirSync(join(objects, 'pack')).filter((name) => /\.(pack|idx)$/.test(name)).map((name) => join(objects, 'pack', name))
+  assert.deepEqual(packs.filter((path) => !flushed.includes(path)), [], 'the packs')
+  assert.equal(packs.length, 2)
 })
