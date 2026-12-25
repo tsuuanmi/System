@@ -97,9 +97,9 @@ A Worker's report and a passing Check are not acceptance.
    that wrote the change where that is possible, because every Account that wrote a
    part is lost as a reviewer.
 5. Submit as many new `review` Works of the new head as [step 6](#6-merge) still asks for.
-   Only when as many Accounts as it asks for have each read an earlier head whole, their
-   `context` names the last head that all of them covered and the earlier findings, so
-   that they [read the repair](../../../docs/operations/work-and-clients.md#ask-for-a-review).
+   Only when as many Accounts as it asks for have each read an earlier head whole, and
+   at most 200 lines came after it, counted as there, their `context` names the last head
+   that all of them covered and the earlier findings, so that they [read the repair](../../../docs/operations/work-and-clients.md#ask-for-a-review).
    A review that is still missing gets no such head and reads the whole change.
 
 Do not run the whole Check: the Host ran it on the candidate, and CI runs it on the
@@ -140,17 +140,19 @@ the operator afterwards, with the link. The conditions are:
   Work carried by an Account that wrote none of the change. Lines below are those added
   or deleted outside tests and documents:
   - More than 200 lines need a whole reading by two such Accounts. When both have read
-    the change whole at an earlier head, one review of the exact head is enough, by
-    either of them or another such Account.
+    the change whole at an earlier head, and at most 200 lines came after that head,
+    without the merges of `dev` that git makes alone, one review of the exact head is
+    enough, by either of them or another such Account. Otherwise two read it whole again.
   - A change of permissions, the sandbox of a Worker included, or of code that runs or
     contains the Check needs clean reviews of the exact head by two such Accounts,
     whatever its size.
   - At most 20 lines need no review, as a trial, when the change touches nothing of the
-    point before and nothing always asked. All else here holds, your own reading of the
-    diff included. A finding of an earlier review is still closed as below. The trial is
-    the first 20 such pull requests: list them in the project's notes. After the 20th, or
-    once the reading of a release as a whole finds two or more faults of behaviour from
-    them, they are reviewed again until the operator decides.
+    point before and nothing always asked. All else here holds. Your own reading of the
+    diff is then the only one: look for what the gate does not see, a loosened test, and a
+    login, a permission or a part of this rule in a file it does not list. A finding of an
+    earlier review is still closed as below. The trial is the first 20 such pull requests:
+    list them in the project's notes. After the 20th, or once the reading of a
+    release as a whole finds two or more faults of behaviour from them, they are reviewed again until the operator decides.
 
   For a second review another provider is preferred when one is free, and nobody waits
   for it. A review of an earlier
@@ -207,10 +209,12 @@ join with the newest `dev` before every merge.
 Always asked, whatever the size:
 
 - logins or credentials;
-- this rule wherever it is written, and what keeps a reviewer independent;
-- CI, and what says which commands `pnpm check` runs;
+- this rule wherever it is written, what keeps a reviewer independent, and who may press
+  the merge button of the dashboard;
+- CI, all of `scripts/`, and what says which commands `pnpm check` runs;
 - a new dependency, a raised version, or an install script allowed to run;
-- a test deleted, skipped, loosened, or isolated so that it hides the machine;
+- a test deleted, skipped, loosened, a raised time limit included, or isolated so that
+  it hides the machine;
 - every release and every step on the installed Host;
 - a pull request of the
   [findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop)

@@ -37,16 +37,16 @@ test('`check` succeeds only when every other job did, and each job tests the com
   for (const [name, { steps }] of Object.entries(others)) assert.deepEqual(steps[0], check.steps[0], name)
 })
 
-/** What may keep a failure from counting: `continue-on-error` anywhere, and an `if` outside `check`, whose own is `always()`. */
+/** What may keep a failure from counting: `continue-on-error` anywhere, and an `if` anywhere but on `check` itself, whose own is `always()`. */
 const uncounted = (all: Record<string, Job>): string[] => Object.entries(all).flatMap(([name, job]) => [job, ...job.steps].flatMap((part, at) =>
-  ['continue-on-error', ...(name === 'check' ? [] : ['if'])].filter(key => key in part).map(key => `${name}${at ? ` step ${at}` : ''}: ${key}`)))
+  ['continue-on-error', ...(name === 'check' && at === 0 ? [] : ['if'])].filter(key => key in part).map(key => `${name}${at ? ` step ${at}` : ''}: ${key}`)))
 
 test('no job and no step can fail or be left out and still count as passed', () => {
   assert.deepEqual(uncounted(jobs), [])
   for (const [name, { steps }] of Object.entries(jobs)) for (const key of ['continue-on-error', 'if'] as const) for (const at of [0, steps.length]) {
     const copy = structuredClone(jobs)
     Object.assign(at ? copy[name]!.steps[at - 1]! : copy[name]!, { [key]: key === 'if' ? 'false' : true })
-    assert.deepEqual(uncounted(copy), name === 'check' && key === 'if' ? [] : [`${name}${at ? ` step ${at}` : ''}: ${key}`])
+    assert.deepEqual(uncounted(copy), name === 'check' && at === 0 && key === 'if' ? [] : [`${name}${at ? ` step ${at}` : ''}: ${key}`])
   }
 })
 

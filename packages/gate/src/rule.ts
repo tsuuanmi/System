@@ -75,8 +75,8 @@ const PARTS: [string, string, string[]][] = [
   [CHECK, 'packages/work/package.json', ['exports']],
   // With what gives a reviewer the evidence and the commit it reads.
   [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf']],
-  // What records a Verdict and the logins that may not review, reads them back from the store, and decides what a failed Check blocks.
-  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold', 'dropped', 'nextMoves', 'nextMove']],
+  // The Check a Work pins, and what a failed one blocks.
+  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'nextMove']],
   [LOGINS, 'packages/runtime/src/index.ts', ['hostHome', 'accountDirectory', 'known', 'loginPaths', 'openLogin', 'loginValues', 'spawn', 'KEEP', 'workerEnv']],
   // Where the cookie of the Account is sent.
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
@@ -92,10 +92,12 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   // Who may press the merge button of the dashboard.
-  [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'createUi', 'guard']],
+  [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'same', 'createUi', 'guard']],
   [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'GUARD', 'approveConfig', 'rowConfig']],
   // What keeps a login that wrote the change from reviewing it.
   [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'chainOf', 'reportsOn', 'admitReview', 'writerFor', 'landed', 'withoutLogins', 'admit']],
+  // What records the logins barred from a review and those that made an Attempt, and reads them back from the store.
+  [RULE, 'packages/work/src/record.ts', ['admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold']],
 ]
 
 /** A file whose text before and after the change is compared. */

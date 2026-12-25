@@ -266,7 +266,7 @@ const PARTS: [string, string, string[]][] = [
   [CHECK, 'packages/git/package.json', ['exports']],
   [CHECK, 'packages/work/package.json', ['exports']],
   [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf']],
-  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold', 'dropped', 'nextMoves', 'nextMove']],
+  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'nextMove']],
   [LOGINS, 'packages/runtime/src/index.ts', ['hostHome', 'accountDirectory', 'known', 'loginPaths', 'openLogin', 'loginValues', 'spawn', 'KEEP', 'workerEnv']],
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   [LOGINS, 'packages/work/src/publish.ts', ['publicationGuard']],
@@ -280,7 +280,8 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'chainOf', 'reportsOn', 'admitReview', 'writerFor', 'landed', 'withoutLogins', 'admit']],
-  [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'createUi', 'guard']],
+  [RULE, 'packages/work/src/record.ts', ['admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold']],
+  [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'same', 'createUi', 'guard']],
   [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'GUARD', 'approveConfig', 'rowConfig']],
 ]
 const source = (path: string): string => readFileSync(join(ROOT, path), 'utf8')
@@ -343,7 +344,7 @@ describe('what the change itself asks', () => {
       ['packages/work/src/record.ts', ['textName', 'oneProvider']],
       ['packages/verification/src/citations.ts', ['checkCitations']],
       ['packages/runtime/src/index.ts', ['clip', 'runAttempt']],
-      ['packages/ui/src/server.ts', ['same']],
+      ['packages/ui/src/server.ts', ['policyOf']],
       ['packages/ui/src/row.ts', ['serveConfig']],
       ['packages/work/package.json', ['dependencies']],
       ['packages/git/package.json', ['version']],
@@ -656,7 +657,7 @@ describe('the command', () => {
   test('a small change that touches nothing listed is `merge` without a review and says why, and a review that found something or still runs holds it', { timeout: LIMIT }, async t => {
     // 19 lines added and 1 deleted. Those of tests and documents do not count.
     const here = await site(t, { change: { 'packages/api/src/a.ts': lines(19), 'docs/long.md': lines(500), 'packages/api/tests/b.test.ts': lines(500) }, reviews: [] })
-    const none = [/met: /, /met: /, /met: /, /met: no review is needed: 20 lines outside tests and documents are at most 20, .*nothing/]
+    const none = [/met: /, /met: /, /met: /, /met: no review is needed: 20 lines outside tests and documents are at most 20, .*touches nothing the gate lists\. .*Coordinator's own reading .*loosened test.* login, .*permission .*rule .*not listed$/]
     await answers(here, 'merge', ...none)
     // A clean review of an earlier head changes nothing. One that found something is closed only by a review of this head.
     here.review({ head: 'a'.repeat(40) })
@@ -675,6 +676,10 @@ describe('the command', () => {
     here.review({ text: line(1, 0, 'none') })
     here.review({ status: 'running' })
     await answers(here, 'not-yet', /missing: .*w-0000000000000002 .*still running/, /missing: .*w-0000000000000001 names 1 important/)
+
+    here.works.clear()
+    here.review({ head: other, status: 'running' })
+    await answers(here, 'not-yet', /missing: .*w-0000000000000001 of an earlier head is still running/)
   })
 
   test('a change of 21 lines, and a small one that touches what is asked, is `not-yet` without a review', { timeout: LIMIT }, async t => {
@@ -722,10 +727,27 @@ describe('the command', () => {
     await answers(here, 'merge', /met: /, /met: /, /met: /, /met: .*w-0000000000000001 and .*w-0000000000000002 and .*w-0000000000000003; 201 lines/)
   })
 
+  test('an earlier review of a large change counts only while at most 200 lines came after the head it read', { timeout: LIMIT }, async t => {
+    const here = await site(t, { reviews: [{ worker: 'codex/1' }, { worker: 'codex/2' }] })
+    const after = (count: number) => {
+      const head = here.commit([here.head], { 'packages/api/src/b.ts': lines(count), 'docs/long.md': lines(500) })
+      git(here.remote, ['update-ref', `refs/heads/at-${count}`, head])
+      here.review({ worker: 'codex/3', head })
+      return here.apart({ pull: { ...here.github.pull, head: { sha: head } } })
+    }
+    const [most, more] = [after(200), after(201)]
+    here.review({ worker: 'codex/4', head: 'a'.repeat(40) })
+    await answers(most, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000003 and .*w-0000000000000001 \(an earlier head\) and .*w-0000000000000002 \(an earlier head\); 202 lines/)
+    await answers(more, 'not-yet', /missing: 203 lines .*two Accounts .* there is codex\/3; .*201 lines came after the head that .*w-0000000000000001 read, 201 lines came after the head that .*w-0000000000000002 read, .*w-0000000000000005 read is not at hand$/)
+  })
+
   test('a large change that two Accounts read at an earlier head needs one clean review of the present one, and an Account that wrote a part of it is none of the two', { timeout: LIMIT }, async t => {
     const here = await site(t, { change: { 'packages/api/src/a.ts': lines(200) }, reviews: [] })
     const [earlier, repair] = [here.head, `w-${'f'.repeat(16)}`]
-    const head = here.commit([earlier], { 'packages/api/src/b.ts': 'b\n' }, undefined, `system: implement of ${repair}\n\nWork: ${repair}\nAttempt: ${repair}.implement.2`)
+    // A merge of dev whose conflict was solved by hand: what git merges alone is not counted, and the solved lines are.
+    const dev = here.advance({ 'packages/api/src/a.ts': 'export const a = 9\n', 'packages/web/src/big.ts': lines(300) })
+    const joined = here.commit([earlier, dev], { 'packages/web/src/big.ts': lines(300) })
+    const head = here.commit([joined], { 'packages/api/src/b.ts': 'b\n' }, undefined, `system: implement of ${repair}\n\nWork: ${repair}\nAttempt: ${repair}.implement.2`)
     git(here.remote, ['update-ref', 'refs/heads/topic', head])
     here.github.pull.head.sha = head
     here.save()
@@ -736,13 +758,15 @@ describe('the command', () => {
       const { reviews: _, result: __, ...work } = review!
       here.works.set(repair, { ...work, id: repair, workflow: { id: 'development', version: 1 }, steps: [{ id: 'implement', kind: 'worker', state: 'succeeded', attempts: [{ id: `${repair}.implement.1`, status: 'failed', worker: first, unavailable: 'quota' }, { id: `${repair}.implement.2`, status: 'succeeded', worker }] }] })
     }
-    // An Account that only was out of quota there wrote nothing.
-    written('claude-code/1', 'codex/2')
+    written('claude-code/1')
     await answers(here, 'not-yet', /missing: .*w-0000000000000001 read/, /missing: .*w-0000000000000002 read/)
     const now = here.review({ worker: 'codex/1', head })
-    await answers(here, 'merge', /met: /, /met: /, /met: /, new RegExp(`met: read .*${now}; 202 lines`))
-    written('codex/2')
-    await answers(here, 'not-yet', /missing: 202 lines .*two Accounts .* there is codex\/1$/)
+    await answers(here, 'merge', /met: /, /met: /, /met: /, new RegExp(`met: read .*${now} and .*w-0000000000000001 .* and .*w-0000000000000002 .*; 202 lines`))
+    // The Host gives no change of an Attempt that left nothing nor of one whose record names none, so each counts as a writer.
+    for (const [last, first] of [['codex/2'], ['claude-code/1', 'codex/2']] as const) {
+      written(last, first)
+      await answers(here, 'not-yet', /missing: 202 lines .*two Accounts .* there is codex\/1$/)
+    }
     here.works.delete(repair)
     here.works.delete('w-0000000000000002')
     await answers(here, 'not-yet', /missing: 202 lines .*two Accounts .* there is codex\/1$/)
