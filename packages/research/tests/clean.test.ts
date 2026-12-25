@@ -64,10 +64,10 @@ test('an Artifact of several Works goes only when each of them lets it go', () =
   assert.deepEqual(chosen([artifact('used', 'worker-log', ['w-1', 'good'], ['runs', 'good'])], 9999), [])
 })
 
-/** The row on tables in memory and a Host home of its own, with the workspace `garden` and a stand-in `gh` that gives pull request 1 as open and 2 as merged, and names no other: as the real one, it then exits 1. */
+/** The row on tables in memory and a Host home of its own, with the workspace `garden` and a stand-in `gh` that gives pull request 1 as open, 2 as merged and 5 as closed, and names no other: as the real one, it then exits 1. */
 async function row(t: test.TestContext, all: Work[], records: ArtifactRecord[], config: object, before?: object, during = async () => {}) {
   const dir = mkdtempSync(join(tmpdir(), 'system-research-'))
-  writeFileSync(join(dir, 'gh'), `#!/bin/sh\necho '{"data":{"repository":{"p1":{"state":"OPEN","mergedAt":null,"mergeCommit":null},"p2":{"state":"MERGED","mergedAt":"${ENDED}","mergeCommit":null},"p3":null}}}'\nexit 1\n`, { mode: 0o755 })
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh\necho '{"data":{"repository":{"p1":{"state":"OPEN","mergedAt":null,"mergeCommit":null},"p2":{"state":"MERGED","mergedAt":"${ENDED}","mergeCommit":null},"p3":null,"p5":{"state":"CLOSED","mergedAt":null,"mergeCommit":null}}}}'\nexit 1\n`, { mode: 0o755 })
   const { PATH: path, SYSTEM_HOME: home } = process.env
   Object.assign(process.env, { PATH: `${dir}:${path}`, SYSTEM_HOME: dir })
   t.after(() => { process.env.PATH = path; if (home === undefined) delete process.env.SYSTEM_HOME; else process.env.SYSTEM_HOME = home; rmSync(dir, { recursive: true }) })
@@ -102,25 +102,38 @@ test('nothing is removed unless it is asked for and the settings allow it, and a
   first.events = first.events.map((event) => (event.type === 'terminal' ? { ...event, at: '2026-11-30T00:00:00.000Z' } : event))
   const repair = work('repair', { workflow: 'development' })
   repair.view.publication = { attempts: [], destination: 'origin', owner: 'open' } as unknown as Work['view']['publication']
-  const all = [published('open', 1), published('merged', 2), published('unlisted', 3), nowhere, first, repair]
-  const records = [...all.map(({ view }) => artifact(`${view.id}-log`, 'worker-log', [view.id, 'cli'])), artifact('web', 'worker-log', ['w-1', 'good'])]
+  const all = [published('open', 1), published('merged', 2), published('unlisted', 3), nowhere, first, repair, published('closed', 5)]
+  const records = [
+    ...all.map(({ view }) => artifact(`${view.id}-log`, 'worker-log', [view.id, 'cli'])), artifact('web', 'worker-log', ['w-1', 'good']),
+    // One text of two Works, of which one has an open pull request: it stays.
+    artifact('shared', 'worker-log', ['open', 'cli'], ['merged', 'cli']),
+  ]
   const off = await row(t, all, records, { keepDays: { logs: 0.5 } })
   const said = await off.research.clean({ delete: false, limit: 1 })
   assert.deepEqual([said.allowed, said.removed, said.waiting, said.left], [false, false, 4, undefined])
-  assert.deepEqual(said.rules.map(({ days, artifacts, works, oldest }) => [days, artifacts, works, oldest]), [[0.5, 2, 2, 'w-1'], [7, 1, 1, 'w-1']])
+  assert.deepEqual(said.rules.map(({ days, artifacts, works, oldest }) => [days, artifacts, works, oldest]), [[0.5, 3, 3, 'w-1'], [7, 1, 1, 'w-1']])
   await assert.rejects(off.research.clean({ delete: true, limit: 1 }), /may not remove anything/)
   const on = await row(t, all, records, { delete: true, keepDays: { logs: 0.5 } })
   await on.research.clean({ delete: false, limit: 5 })
   assert.deepEqual([off.removed, on.removed], [[], []])
   const done = await on.research.clean({ delete: true, limit: 2 })
-  assert.deepEqual([done.removed, done.left], [true, 1])
+  assert.deepEqual([done.removed, done.left], [true, 2])
   assert.deepEqual(on.removed, [[['merged-log', 'w-1-log'], 'log of any other Attempt, kept 0.5 days']])
   const again = await row(t, all, records, { delete: true, keepDays: { logs: 0.5 } })
   const late = again.research.clean({ delete: true, limit: 5 })
   // While the git host is asked.
   all[1]!.publishing = true
   await late
-  assert.deepEqual(again.removed.flatMap(([ids]) => ids), ['w-1-log', 'web'], 'what is no longer free stays')
+  assert.deepEqual(again.removed.flatMap(([ids]) => ids), ['w-1-log', 'closed-log', 'web'], 'what is no longer free stays')
+})
+
+test('a result without a mark is overdue only after more than the days the row gives it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: after(2) })
+  const { research } = await row(t, [work('w-1')], [], { overdueDays: 2 })
+  const overdue = async () => (await research.list({ handled: 'overdue', limit: 20 })).results.map((one) => one.work)
+  assert.deepEqual(await overdue(), [])
+  t.mock.timers.tick(1)
+  assert.deepEqual(await overdue(), ['w-1'])
 })
 
 test('a long removal goes in parts, so that others are answered meanwhile, and ends in time to answer', async (t) => {
