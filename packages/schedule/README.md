@@ -39,7 +39,7 @@ parser names a place, its line and column. The parser's own message quotes the f
 A state file that parses is refused in the same way when it has no usable `next`, when a field this Schedule reads has
 a wrong type, a time that does not parse included, or when an entry lacks a field it needs; the reason names the path and,
 for another field than `next`, the field. An entry of `cadences` needs `at` and `since`, one of `gaps` `kind`, `since` and
-`until`, one of `trouble` `kind`, `since` and `message`, `skipped` `since` and `count`, `pending` `firing`, `file` and
+`until`, one of `trouble` `kind`, `since` and `message`, `skipped` `since` and `count`, `lookup` `at`, `zone` and `nextAt`, `pending` `firing`, `file` and
 `request`, and `last` those three and `work`. Every other field may be absent; a kept request without `retry` is no retry.
 Of a kept request only `project` is checked here; admission checks the rest when it is sent.
 A refused state file fires nothing for its own Schedule, holds back no other, and stays as it is.
@@ -68,8 +68,7 @@ System creates no units.
 
 On macOS, which has no systemd, the row computes the times itself
 ([`calendar.ts`](src/calendar.ts)) and answers in the words of `systemd-analyze`. The zone rules there
-are those of Node's own data. Each calculation reads the machine's time zone again, so a Host that runs
-on after the zone changed gives the next time in the new one. It reads only
+are those of Node's own data. Each calculation reads the machine's time zone again. It reads only
 `[weekdays] year-month-day hour:minute:second`:
 
 - each of the six fields is `*`, or a list with commas of numbers, ranges `a..b` and steps `a/n`;
@@ -90,7 +89,8 @@ Another release of systemd can differ at these changes.
 
 `<Host home>/schedules/<name>.json` is written whole and renamed into place. It
 holds `next` (the firing number, from zero), `at` (the expression used for
-`nextAt`), `nextAt` (UTC), `lastQuestion` (a
+`nextAt`), `nextAt` (UTC), `lookup` ([when and in which zone](#when-the-clock-or-the-zone-changes) `nextAt` was
+asked for), `lastQuestion` (a
 filename), `last` (the Work, firing, filename, full request and retry flag),
 `pending` while admission has no receipt, and `reason` for calendar, Question or
 admission errors. `reasons` holds its two parts: `firing`, why no Firing was admitted, and
@@ -119,7 +119,7 @@ could not be written is kept in memory. If the Host ends first, the request on d
 under its key and finds the same Work.
 
 The row checks time and Work outcomes every second. It asks for the next time at first
-start and after a due time, rather than on each check. A new Schedule waits for
+start, after a due time and [when the clock or the zone changed](#when-the-clock-or-the-zone-changes), rather than on each check. A new Schedule waits for
 its first time. A stored time in the past fires once at startup, however many
 times were missed, then asks for its next time. A changed `at` takes
 effect live: the stored time is discarded without a Firing for the earlier
@@ -132,6 +132,35 @@ next calendar time, under `schedule/<name>/<firing>/retry`. Failure while the Ho
 was down is handled at startup. A failed retry causes no further submission; the
 next Firing asks the next Question. A refused retry admission is not tried again;
 an uncertain retry receipt keeps its pending request and idempotency key.
+
+### When the clock or the zone changes
+
+`lookup` holds the clock's time (`at`) and the `zone` in which the calendar was asked, and the `nextAt` it gave. The zone is
+the one `TZ` names where the Host has it, else a digest of `/etc/localtime` or of the file `TZ` names, so new rules for
+the same zone count as a change too.
+Each turn compares them with the machine, also the first one after a restart, before a due time fires:
+
+- **The clock reads a minute or more before the lookup**, as when it ran ahead and was corrected, or is behind now: the
+  calendar is asked again from now, and the stored time stays until it has answered. So a due time that fired under a wrong
+  clock, or before the clock went behind for a while, can fire once more, and a new Schedule can fire for a time shortly
+  before it was declared. Two times are not asked: one that passes while the Host is down, when a clock that ran ahead is
+  corrected before the Host starts again, and one within a step back of less than a minute, which keeps the stored time.
+- **The zone is another one**: the calendar is asked again, and the old zone's time does not fire. While the calendar
+  gives no answer nothing fires, and the `reason` says why, until it answers or the zone is the old one again. A time that
+  had already passed in the new zone when the change was seen is recorded as `dropped`. Only when the old zone's time has
+  passed too, as when the Host was down over both, does the first time of the new zone since the lookup fire late, once;
+  when that one is still ahead, nothing fires late. The old zone's time that passed is in a gap either way.
+
+A `lookup` for another `nextAt` than the stored one says nothing of it. A release that does not know the field leaves
+such a one: it reads the file, keeps `lookup` and moves only `nextAt`. That time, and one in a file without `lookup`, is kept until
+it is due, whatever the clock and the zone do.
+
+### When the state file is lost
+
+A Schedule without a state file whose Works exist goes on under the first firing number that has no Work, so its next due
+time admits a new one. It waits for that time as a new Schedule does and begins with the first Question. While the last
+Work runs, a retry included, due Firings are skipped as ever. Its request is not known any more, so it is not
+asked again when it fails and counts for no `failing` trouble; `last` in the file then has an empty `file` and `request`.
 
 ### Trouble
 
@@ -172,7 +201,7 @@ of the due times that made no Firing on time, so a period can be judged afterwar
 | `calendar` | Passed while the calendar could not be read. |
 | `delayed` | Passed while the Host served and an earlier turn was not finished, as during a long admission or behind an uncertain one, or while the state could not be written. |
 | `idle` | Passed while the Host served and no turn of the Schedule ran for a minute or more: the machine slept, the Host's process stood still or the clock was set forward. |
-| `dropped` | Were due under a cadence that was changed, or in a Schedule that was removed, before they were asked. A due time with a Work, or with a request that may have made one, is not among them, also while the next time is not known. |
+| `dropped` | Were due under a cadence that was changed, or in a Schedule that was removed, before they were asked, or had passed in a new time zone before its change was seen. A due time with a Work, or with a request that may have made one, is not among them, also while the next time is not known. |
 
 A span is recorded when the calendar next gives a time a minute or more after the last
 settled due time. A span with several reasons is one gap for each, in order; a part of
@@ -205,13 +234,14 @@ unknown with the reason, and the rest of the report stands.
 ### Waits
 
 A failed calendar lookup or an admission without a certain receipt
-is tried again no sooner than a minute later, by the row's clock. These waits are
+is tried again no sooner than a minute later, by a clock that only goes forward, so setting the machine's
+clock does not change them. These waits are
 kept in memory, so a restart tries at once. Unchanged state is not rewritten.
 A failed Work is retried at once and other Schedules still fire when due. Question
 and refused admission errors are tried at the next Firing. A successful calendar lookup clears only a calendar
 reason. A Question or admission reason stands until an admission succeeds, so also after an edit of `at` and
 after the Question file is corrected. To start over,
-use a new name: an existing name's firing keys still find its Works.
+use a new name: an existing name goes on after [the Works it has](#when-the-state-file-is-lost).
 
 ## The Schedule case
 
