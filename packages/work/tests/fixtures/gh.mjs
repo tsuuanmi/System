@@ -79,6 +79,12 @@ const shown = pr => {
   return select({ statusCheckRollup: [], ...pr, ...(pr.comments ? { comments: pr.comments.map(comment => ({ viewerDidAuthor: true, ...comment })) } : {}), files: changed?.slice(0, 100), changedFiles: changed?.length, headRefOid: state.staleHead ?? (current?.status === 0 ? current.stdout.trim() : pr.headRefOid), closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
 }
 const command = args[1]
+// The git host takes a body of at most 65536 characters.
+const bodyOf = () => {
+  const body = readFileSync(flag('--body-file'), 'utf8')
+  if (body.length > 65_536) fail('GraphQL: Body is too long (maximum is 65536 characters)')
+  return body
+}
 const entry = { args }
 if (statuses) entry.statuses = statuses
 state.calls.push(entry)
@@ -107,7 +113,7 @@ if (graphql) {
   const commit = head(branch)
   if (commit.status !== 0 || head(base).status !== 0 || commit.stdout === head(base).stdout) fail(`pull request create failed: GraphQL: Head sha can't be blank, Base sha can't be blank, No commits between ${base} and ${branch}, Head ref must be a branch (createPullRequest)`)
   const number = state.prs.length + 1
-  const pr = { number, url: `https://github.com/test/project/pull/${number}`, title: flag('--title'), body: readFileSync(flag('--body-file'), 'utf8'), state: 'OPEN', isDraft: args.includes('--draft'), baseRefName: base, headRefName: branch, headRefOid: commit.stdout.trim(), comments: [] }
+  const pr = { number, url: `https://github.com/test/project/pull/${number}`, title: flag('--title'), body: bodyOf(), state: 'OPEN', isDraft: args.includes('--draft'), baseRefName: base, headRefName: branch, headRefOid: commit.stdout.trim(), comments: [] }
   state.prs.push(pr)
   // Someone closes it at once.
   if (state.closeNew) pr.state = 'CLOSED'
@@ -123,7 +129,7 @@ if (graphql) {
   if (!pr) fail('no pull request found')
   // Each comment of the git host has a number of its own, also after one was deleted.
   state.comments = (state.comments ?? 0) + 1
-  pr.comments.push({ body: readFileSync(flag('--body-file'), 'utf8'), url: `${pr.url}#issuecomment-${state.comments}` })
+  pr.comments.push({ body: bodyOf(), url: `${pr.url}#issuecomment-${state.comments}` })
   save()
   if (state.mode === 'lost-comment') fail('the answer was lost')
   process.stdout.write(`${pr.comments.at(-1).url}\n`)

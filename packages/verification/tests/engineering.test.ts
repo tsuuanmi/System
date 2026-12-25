@@ -146,11 +146,11 @@ test('the case holds only when every limit is met, bounds included, whichever co
     limits,
     measure: print({ low: { value: 5, source: 'a | b\nc' }, twice: { value: 1, source: 'measured' } }),
     // More than is kept of the output comes before the last line.
-    faults: `head -c 70000 /dev/zero | tr '\\0' x; echo; ${print({ high: { value: 5, source: 'faults' }, low: { unknown: 'not here' }, twice: { value: 2, source: 'injected' } })}`,
+    faults: `head -c 70000 /dev/zero | tr '\\0' x; echo; ${print({ high: { value: 5, source: 'faults' }, low: { unknown: 'not | here' }, twice: { value: 2, source: 'injected' } })}`,
   })
   assert.match(held.text, /^The case holds: 3 met, 0 broken, 0 not measured\.$/m)
   assert.deepEqual(held.rows, [
-    ['low: low stays in bounds (min 5 ms)', '5 ms', 'measure: a \\| b c', 'met'],
+    ['low: low stays in bounds (min 5 ms)', '5 ms', 'measure: a \\| b c; faults did not measure it: not \\| here', 'met'],
     ['high: high stays in bounds (max 5 ms)', '5 ms', 'faults: faults', 'met'],
     ['twice: twice stays in bounds (max 5 ms)', '1 ms', 'measure: measured', 'met'],
   ])
