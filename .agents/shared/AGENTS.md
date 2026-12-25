@@ -1,6 +1,6 @@
 # Common instructions
 
-These hold in every project. The instructions of the repository you work in and your Task win over them.
+These hold in every project. The instructions of your step, of the repository you work in and your Task win over them.
 
 - **Evidence.** Claim only what you saw yourself, on the exact thing the claim is about, after your last change to it. A plan, an earlier run or somebody's summary is no evidence.
 - **Test first.** A change of behaviour starts with a test that you saw fail for the reason you predicted. Then write the code that makes it pass.

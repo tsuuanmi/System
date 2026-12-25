@@ -156,6 +156,9 @@ test('an Attempt turns off each personal skill of the operator, and one whose na
     skill(join(personal, 'comment'), named('noted # a comment')),
     skill(join(personal, 'block'), named('>\n  folded')),
     skill(join(personal, 'lines'), named('two\n  lines')),
+    skill(join(personal, 'apart'), named('two\n\n  lines')),
+    skill(join(personal, 'mark'), `\uFEFF${named('marked')}\nname: body\n---\n`),
+    skill(join(personal, 'headless'), 'A text.\n\n---\nname: body\n---\n'),
     skill(join(personal, 'long'), `---\ndescription: ${'x'.repeat(5000)}\nname: long-head\n---\n`),
   ]
   // One in a group, and a group behind a link, one of whose links leads back to it.
@@ -194,11 +197,14 @@ test('an Attempt turns off each personal skill of the operator, and one whose na
     ...[...unsure, deep, own, join(personal, 'test', 'SKILL.md'), both].map((path) => `path ${path}`),
   ].sort())
 
-  // The look ends six directories down and after 2000 directories, the nearest first.
+  // The look ends six directories down and after 2000 directories and links, the nearest first.
   skill(join(personal, '1', '2', '3', '4', '5', '6', '7'), named('seven'))
   skill(join(personal, '1', '2', '3', '4', '5', '6'), named('six'))
   assert.deepEqual((await entriesOf()).filter((entry) => /six|seven/.test(entry)), ['name six'])
-  for (let at = 0; at < 2000; at++) mkdirSync(join(personal, 'many', `${at}`), { recursive: true })
+  for (let at = 0; at < 1000; at++) {
+    mkdirSync(join(personal, 'many', `${at}`), { recursive: true })
+    symlinkSync(join(person, 'nowhere'), join(personal, 'many', `link-${at}`))
+  }
   const bounded = await entriesOf()
   assert.deepEqual([bounded.includes('name notes'), bounded.includes('name six')], [true, false])
 
@@ -208,6 +214,48 @@ test('an Attempt turns off each personal skill of the operator, and one whose na
   git(repo, 'commit', '--quiet', '-m', 'another skill')
   const paths = await entriesOf()
   assert.ok(paths.includes(`path ${join(personal, 'notes', 'SKILL.md')}`) && paths.every((entry) => entry.startsWith('path ')), paths.join('\n'))
+})
+
+test('a stop and the time limit end an Attempt whose search for skills waits for a read, and the search ends with it', BOUND, async (t) => {
+  const { opendir, realpath } = promises
+  for (const how of ['stop', 'limit'] as const) {
+    const { run, seen } = await setup(t, how === 'limit' ? { timeoutMinutes: 0.03 } : {})
+    const personal = join(process.env.HOME!, '.agents', 'skills')
+    mkdirSync(join(personal, 'first'), { recursive: true })
+    const [first] = readdirSync(personal, { withFileTypes: true })
+    const stop = new AbortController()
+    let release = () => {}
+    let after = 0
+    let ended = false
+    const entries = async function* () {
+      yield first
+      await new Promise<void>((resolve) => {
+        release = resolve
+        if (how === 'stop') stop.abort()
+      })
+      for (let at = 0; at < 5; at++, after++) yield first
+    }
+    t.mock.method(promises, 'opendir', (async (path: string) => (path === personal ? entries() : opendir(path))) as never)
+    t.mock.method(promises, 'realpath', (async (path: string) => {
+      if (ended && path.startsWith(personal)) after++
+      return realpath(path)
+    }) as never)
+    syncBuiltinESMExports()
+    try {
+      const result = await Promise.race([run({ mode: 'noop' }, { signal: stop.signal }), delay(30_000, undefined, { ref: false })])
+      assert.ok(result, `${how}: the Attempt goes on`)
+      assert.deepEqual([result.status, result.timedOut, result.prompt?.includes('Change the README.')], how === 'stop' ? ['cancelled', undefined, true] : ['failed', true, true], result.reason)
+      assert.throws(seen, /ENOENT/, 'the CLI is not started')
+      ended = true
+      release()
+      await delay(200)
+      assert.equal(after, 0, `${how}: the search goes on after the Attempt`)
+    } finally {
+      release()
+      t.mock.restoreAll()
+      syncBuiltinESMExports()
+    }
+  }
 })
 
 test('how the CLI ends decides the Attempt', BOUND, async (t) => {

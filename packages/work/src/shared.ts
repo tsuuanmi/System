@@ -34,7 +34,7 @@ export async function sharedText(names: readonly string[], from: Pick<GitTree, '
   const own = from === undefined ? new Set<string>() : await ownOf(from, names)
   const texts = names.flatMap((name) => own.has(name) ? [] : skills.get(name) ?? [])
   return [
-    ...(own.has(COMMON) ? [] : ['What follows is given by System to every Worker. The instructions of the repository and the Task win over it.', common]),
-    ...(texts.length === 0 ? [] : ['What follows are skills of System, given because the repository has none of these names: follow them too. The instructions of the repository and the Task win over them, and a link in them to another file does not open here.', ...texts]),
+    ...(own.has(COMMON) ? [] : ['What follows is given by System to every Worker. The instructions of the step above, of the repository and the Task win over it.', common]),
+    ...(texts.length === 0 ? [] : ['What follows are skills of System, given because the repository has none of these names: follow them too. The instructions of the step above, of the repository and the Task win over them, and a link in them to another file does not open here.', ...texts]),
   ].join('\n\n')
 }

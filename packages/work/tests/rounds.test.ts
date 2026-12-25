@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { test, type TestContext } from 'node:test'
 import type { WorkView } from '@system/api'
 import { git, resolve } from '@system/git'
@@ -113,8 +114,13 @@ test('a development Work ends with a clean review, is repaired by its writer, en
     assert.deepEqual([told(view).state, told(view).parts], ['Clean', [line('Review', second!, view.candidate!.commit)]])
     assert.match(told(view).body, /An ID with a dot is an Attempt of the Work before the dot/)
     const [given] = requests(view.id, 'review')
-    assert.ok(given!.stepInstructions!.startsWith((workflows.review!.steps[0] as { instructions: string }).instructions))
-    assert.deepEqual(['# Common instructions', '# Test first', '# Verification before a claim'].map(title => given!.stepInstructions!.split(`${title}\n`).length - 1), [1, 0, 0], 'a review has the common instructions of System and no skill')
+    const common = readFileSync(new URL('../../../.agents/shared/AGENTS.md', import.meta.url), 'utf8').trim()
+    assert.match(common, /The instructions of your step, .* win over them\./)
+    assert.equal(given!.stepInstructions, [
+      (workflows.review!.steps[0] as { instructions: string }).instructions.trimEnd(),
+      'What follows is given by System to every Worker. The instructions of the step above, of the repository and the Task win over it.',
+      common,
+    ].join('\n\n'), 'a review has the common instructions of System, and neither a skill nor anything else')
     assert.equal(given!.base!.commit, view.candidate!.commit)
     for (const part of [`Head you read: ${view.candidate!.commit}`, 'add-file: Add the file.', 'did implement', `pass on ${view.candidate!.commit}`]) assert.ok(given!.evidence!.includes(part), part)
     await work.publish(view.id)

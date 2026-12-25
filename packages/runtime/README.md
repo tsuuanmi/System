@@ -1045,14 +1045,18 @@ gives its commands another. So when a turn starts, the Host looks for each `SKIL
 `-c skills.config=[...]` that turns each off:
 
 - By `{name="<name>",enabled=false}`, with the name in the head of the file. A name turns a skill off wherever it is.
-- By `{path="<SKILL.md>",enabled=false}` where the name must stay offered, because a skill under `.agents/skills` or `.codex/skills` of
-  the worktree has it, or where it is not known for certain: the head of the personal skill, or of any skill of the repository, gives none in plain words on
-  one line in its first 4 KiB. Behind a link both the path under `~/.agents/skills` and the place it leads to are given.
+- By `{path="<SKILL.md>",enabled=false}` where the name must stay offered, because a skill under `.agents/skills` or `.codex/skills` of the
+  worktree has it, or where it is not known for certain: the head of the personal skill, or of any skill of the repository, gives none in
+  plain words on one line, does not begin the file (a byte order mark is enough) or does not end in its first 4 KiB. Behind a link both the
+  path under `~/.agents/skills` and the place it leads to are given.
 
 A name that [System's own text](../work/README.md#what-system-gives-every-worker) also has needs no such care: that is in the prompt and no
-skill the CLI offers. Without a personal skill nothing is passed. **Known limits**: a skill more than six directories down, or beyond the first
-2000 directories, is not looked for; how deep the CLI looks was not tried. So many skills that the option passes the length the system allows for
-one argument (128 KiB on Linux, some thousands of names, fewer by path) keep the CLI from starting, and the Attempt fails and says so.
+skill the CLI offers. Without a personal skill nothing is passed. **Known limits**: a skill more than six directories down, or beyond the
+first 2000 directories and links, is not looked for: the nearest count first, and a link counts whatever it leads to. How deep the CLI looks
+was not tried. A stop of the Host and the [time limit](#the-attempt) end the Attempt also while the look waits for a file system that does
+not answer, but nothing ends the read itself: until it returns it holds one of the few threads (four, unless `UV_THREADPOOL_SIZE` says
+otherwise) with which the Host reads files. So many skills that the option passes the length the system allows for one argument (128 KiB on
+Linux, some thousands of names, fewer by path) keep the CLI from starting, and the Attempt fails and says so.
 
 #### Codex failures
 

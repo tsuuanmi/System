@@ -203,24 +203,24 @@ const signInAct = ({ home }: Signed) => `run CODEX_HOME=${home} codex login --de
 
 /** How much of a SKILL.md is read for its name, in bytes. */
 const HEAD_BYTES = 4096
-/** How deep under a directory of skills a skill is looked for, and in how many directories: a link can lead to a whole disk. */
+/** How deep under a directory of skills a skill is looked for, and in how many directories and links: a link can lead to a whole disk. */
 const SKILL_DEPTH = 6
-const SKILL_DIRECTORIES = 2000
+const SKILL_PLACES = 2000
 
-/** The name that the head of a SKILL.md gives in plain words on one line. Undefined for any other form, whose reading is the CLI's own: a comment, a block, a name on several lines or behind the part that was read. */
+/** The name that the head of a SKILL.md gives in plain words on one line. Undefined for any other form, whose reading is the CLI's own: a comment, a block, a name on several lines, a head that does not begin the file or that does not end in the part that was read. */
 function plainName(text: string): string | undefined {
-  const head = /^---[ \t]*\r?\n([^]*?)(?:^---|$(?![^]))/m.exec(text)?.[1] ?? ''
-  return /^name:[ \t]+(["']?)(\w+(?:[ .:/-]\w+)*)\1[ \t]*\r?\n(?![ \t])/m.exec(head)?.[2]
+  const head = /^---[ \t]*\r?\n([^]*?\n)---[ \t]*(?:\r?\n|$)/.exec(text)?.[1] ?? ''
+  return /^name:[ \t]+(["']?)(\w+(?:[ .:/-]\w+)*)\1[ \t]*\r?\n(?!\s)/m.exec(head)?.[2]
 }
 
-/** The skills under a directory, links followed and no directory read twice: the file of each and its `plainName`. What cannot be read is none. */
-async function skillsUnder(top: string): Promise<{ name: string | undefined; file: string }[]> {
+/** The skills under a directory, links followed and no directory read twice: the file of each and its `plainName`. What cannot be read is none. It throws once `signal` is aborted. */
+async function skillsUnder(top: string, signal: AbortSignal): Promise<{ name: string | undefined; file: string }[]> {
   const found: { name: string | undefined; file: string }[] = []
   const seen = new Set<string>()
   const left = [{ directory: top, depth: 0 }]
   // The nearest first, so that the bound leaves out the deepest.
   for (const { directory, depth } of left) {
-    if (seen.size === SKILL_DIRECTORIES) break
+    signal.throwIfAborted()
     const real = await realpath(directory).catch(() => undefined)
     if (real === undefined || seen.has(real)) continue
     seen.add(real)
@@ -235,7 +235,7 @@ async function skillsUnder(top: string): Promise<{ name: string | undefined; fil
     if (depth === SKILL_DEPTH) continue
     try {
       for await (const entry of await opendir(directory)) {
-        if (left.length >= 2 * SKILL_DIRECTORIES) break
+        if (signal.aborted || left.length === SKILL_PLACES) break
         if (entry.isDirectory() || entry.isSymbolicLink()) left.push({ directory: join(directory, entry.name), depth: depth + 1 })
       }
     } catch {
@@ -250,10 +250,10 @@ async function skillsUnder(top: string): Promise<{ name: string | undefined; fil
  * By its name a skill is off wherever it is. So one is turned off by its file, by the path under that directory and, behind a
  * link, also by the place that leads to, where its name is not known for certain or a skill of the repository has it or may have it.
  */
-async function withoutPersonalSkills(worktree: string): Promise<string[]> {
-  const personal = await skillsUnder(join(homedir(), '.agents', 'skills'))
+async function withoutPersonalSkills(worktree: string, signal: AbortSignal): Promise<string[]> {
+  const personal = await skillsUnder(join(homedir(), '.agents', 'skills'), signal)
   if (personal.length === 0) return []
-  const own = new Set((await Promise.all(['.agents', '.codex'].map((home) => skillsUnder(join(worktree, home, 'skills'))))).flat().map(({ name }) => name))
+  const own = new Set((await Promise.all(['.agents', '.codex'].map((home) => skillsUnder(join(worktree, home, 'skills'), signal)))).flat().map(({ name }) => name))
   const off = await Promise.all(personal.map(async ({ name, file }) =>
     name === undefined || own.has(name) || own.has(undefined) ? [...new Set([file, await realpath(file).catch(() => file)])].map((path) => `{path=${toml(path)},enabled=false}`) : [`{name=${toml(name)},enabled=false}`]))
   return ['-c', `skills.config=[${off.flat().join(',')}]`]
@@ -518,7 +518,10 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   const temporary: Record<string, string> = {}
   // It is there when the turn is started once more.
   if (config.sandbox) mkdirSync((temporary.TMPDIR = join(dir, 'tmp')), { recursive: true, mode: 0o700 })
-  const skills = await withoutPersonalSkills(worktree)
+  // A read of a file system that hangs cannot be ended, so a stop or the time limit goes on without it.
+  const aborted = new Promise<undefined>((resolve) => signal.aborted ? resolve(undefined) : signal.addEventListener('abort', () => resolve(undefined), { once: true }))
+  const skills = await Promise.race([aborted, withoutPersonalSkills(worktree, signal)])
+  if (skills === undefined) return { failure: 'stopped before the CLI was started', prompt: text }
   // Not the time of day, which can be set back: a negative duration would cost the whole usage.
   const started = performance.now()
   const handle = (() => {

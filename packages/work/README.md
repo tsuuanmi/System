@@ -734,7 +734,7 @@ the `WorkerRequest`, so before the Memory and the Task in every prompt:
 
 What the repository has itself is left out: the common instructions when the commit that the Attempt starts from has a file of that path, a
 skill when it has `.agents/skills/<name>/SKILL.md` or `.claude/skills/<name>/SKILL.md`, also through a link inside the commit. A step without
-a repository has no such commit and is given all. A line before each part says that the instructions of the repository and the Task win over it, and,
+a repository has no such commit and is given all. A line before each part says that the instructions of the step, of the repository and the Task win over it, and,
 for skills, that a link in them to another file does not open. It is text and no path because the Host home is closed to a Worker
 and a path of the Host is none on [another machine](../runtime/README.md#an-attempt-on-another-machine). A Worker that goes on in its session for a repair inside the
 Work is not given the texts again: it has those of the release that its session began with. A program that takes a step, as for citations, reads none of it.
