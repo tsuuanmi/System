@@ -15,7 +15,7 @@ with inline formatting so headings, links and lists do not change the words or p
 
 | Path | What it is |
 | --- | --- |
-| `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the rules of a macOS profile for the same policy (`containRules`), the directories to hide on each (`dataRoots`, `dataRootsMacos`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). It only reads: the file system, and the machine's list of Unix sockets. |
+| `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the rules of a macOS profile for the same policy (`containRules`), the directories to hide on each (`dataRoots`, `dataRootsMacos`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). |
 | `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `Checker` of `@system/work`. |
 | `src/remote.ts` | [Checks on other machines](#checks-on-other-machines): the `machines` of the row, when a Check goes to one, and the way back to the Host's own machine. The calls over `ssh` and the git bundle are made by [`@system/work/ssh`](../work/README.md#calls-to-another-machine). |
 | `src/protocol.ts` | The requests and answers of those calls, and their version. |
@@ -379,7 +379,7 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 ### The limit on macOS
 
 The runner chooses by platform how a Check is held to its limit (`Platform` in `src/checks.ts`). On macOS the script
-uses `perl` in place of `timeout`, besides `sh`, `cat`, `rm`, `kill`, `mkfifo` and `mktemp`. As on Linux, the Check's
+uses `perl` in place of `timeout`, besides `sh`, `cat`, `rm`, `kill` and `mkfifo`. As on Linux, the Check's
 process group gets an interrupt at the limit, what still holds the output 10 s after the command ended is killed, the
 output and a status the command gave by itself are kept, and an abort is passed on as an interrupt. It differs in three
 points:

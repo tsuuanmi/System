@@ -181,7 +181,7 @@ fails with `not_answering`, and the Host may still admit the Work. The error
 names no Work ID and says which of two steps gives it:
 
 - **Send exactly the same request again** when it has a `key`, when it names no
-  repository and no pull request (`research`, `attest`, `brainstorm`), or when
+  repository and no pull request (`research`, `attest`, `brainstorm`, `sort`), or when
   its `ref` is a full commit ID. The answer is that Work's ID, and it stays one
   Work. If the request sent again is refused or late too, find the Work as
   below. A keyed review or repair is one that can be refused: it is checked

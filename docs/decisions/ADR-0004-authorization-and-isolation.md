@@ -36,7 +36,7 @@ Qualify each platform and mode separately. A macOS Worker pass is not Linux veri
 ### Not built
 
 - A boundary that keeps a Worker or a Coordinator from the operator's own access while the sandbox is off: until then the limits on their authority are rules, and what is kept from a Worker is no boundary ([ADR-0009](ADR-0009-development-phase.md)).
-- An executor for Effects other than publishing a Work's candidate or its comment, with an Approval for each.
+- An executor in the Host for Effects other than publishing a Work's candidate or its comment, with an Approval for each.
 - Attempts of Codex on another machine, and a choice of machine by load.
 
 ## Consequences

@@ -50,8 +50,8 @@ of the submission, not fields. No Task names a Check: the Check belongs to the
 approved workspace. The Host records the version of the schema itself.
 
 - **The Host refuses a Task that does not fit**, when it is submitted, and names the
-  path of what is missing or wrong, such as `acceptance[1].id`. It checks that required
-  fields are present and not empty and that the IDs are unique, and judges nothing else.
+  path of what is missing or wrong, such as `acceptance[1].id`. It checks the form of the
+  fields, not what they say.
 - **A Worker reports every acceptance criterion**: its `id`, one of `met`, `unmet`,
   `blocked` and `check`, and its evidence, which is never empty and for `met` names something a
   reader can open: a test, a file and line, a command with its output. The step is done
@@ -62,7 +62,8 @@ approved workspace. The Host records the version of the schema itself.
 - **`check` leaves a criterion to the Check.** It means that the change is complete for it as
   far as the Worker could see, and that only what the Check runs is left: the criterion asks that the
   Check passes, or names a test that fails without the change too, or only because of the Worker's sandbox. The Check's Verdict
-  answers it, never the Worker, and it is shown as that and never as met. It is not for a test that the
+  answers it, never the Worker, and it is shown as that and never as met. Nothing verifies that the
+  Check runs a test the criterion names. It is not for a test that the
   Worker could have run and did not. Without it, an honest Worker ended a Work whose change was whole.
 
 ### The pull request

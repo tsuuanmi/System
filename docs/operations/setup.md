@@ -653,8 +653,7 @@ uses your own `~/.codex`.
 
 3. **Look**, as above. `worker list` shows a Codex
    Worker's reading, a `five_hour` and a `seven_day` window with the share used
-   and when it resets, and a step other than a repair goes to the Account that runs the fewest Attempts, then to one whose week resets within 48 hours, then to the one with the most headroom
-   ([routing](../../packages/work/README.md#routing)).
+   and when it resets; [routing](../../packages/work/README.md#routing) says which Account a step goes to.
    A signed-out Account shows `signed-out` instead.
 
 Use each login in one place. The refresh token changes when the CLI renews it,
@@ -1345,7 +1344,9 @@ runs as root, and the `pkill` line.
 A second kind of key lets a session on another device also submit Works and keep
 the work list, under a name you give that machine:
 [`system mcp --submit <machine>`](../../packages/mcp/README.md#submit-mode).
-Publishing, merging, releasing and settings stay on the Host's machine. The name is
+The device cannot publish a Work again, merge, release or change settings. With no question,
+though, a Work it submits publishes as any other does, a pull request with its Task in it or a
+comment on one, and the repository may be public. The name is
 in the command of the key, so the device cannot choose it, and the Host answers it
 only while [its settings](../../packages/host/README.md#other-machines) list it. The
 name is shown to every client of the Host and is written to no pull request.
@@ -1635,7 +1636,7 @@ A store with a
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,
-`codex`, the website rows, `checks`, `machines`, `research`, `schedule` and `evolution`) reject unknown config keys: a row that rejects its config does not mount,
+`codex`, the website rows, `checks`, `machines`, `research`, `schedule`, `evolution` and `ui`) reject unknown config keys: a row that rejects its config does not mount,
 nor does a row that needs it. With such a key left in place, the older release
 fails the boot trial and the update exits before switching; if the key were added
 before an update that failed after switching, the automatic rollback would put
