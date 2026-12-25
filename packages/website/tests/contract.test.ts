@@ -150,7 +150,8 @@ const museModes = { succeeds: 'ok', hangs: 'slow', fails: 'gateway', quota: '429
 async function muse(t: TestContext, answer: Answer): Promise<Subject> {
   const dir = mkdtempSync(join(tmpdir(), 'muse-contract-'))
   const log = join(dir, 'calls.jsonl')
-  const calls = (): { command: string; home?: string }[] => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
+  // The stand-in may be writing its last line: only whole lines are read.
+  const calls = (): { command: string; home?: string }[] => existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line)) : []
   t.after(() => {
     const left = calls().flatMap(({ home }) => home && existsSync(home) ? [home] : [])
     for (const home of left) rmSync(home, { recursive: true, force: true })

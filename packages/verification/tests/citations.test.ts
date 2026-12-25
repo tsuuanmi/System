@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomInt } from 'node:crypto'
 import dns from 'node:dns/promises'
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -306,12 +306,14 @@ test('the words of a PDF can be found, and absent ones never fail the check', { 
   process.env.PATH = directory
   assert.deepEqual(await open('words'), { reason: 'no PDF reader' }, 'a machine without the program')
   process.env.PATH = `${directory}:${path}`
+  // Its sleep has a length of this run alone, by which it is found.
+  const hanging = `61.${randomInt(1e6, 1e7)}`
   // A stand-in for the program: the body of the page says what it does.
   writeFileSync(join(directory, 'pdftotext'), `#!/bin/sh
 case "$*:$(cat)" in
   '-enc UTF-8 - -:'*words) printf 'Words over\\ntwo   lines.\\f' ;;
   *:reach) ls '${homedir()}' '${directory}' 2>&1 | grep -v 'No such'; echo "$PDF_TEST_LOGIN"; tail -n +3 /proc/net/dev | grep -v lo: ; (: > /made) && echo wrote; ulimit -v ;;
-  *:hanging) echo half; sleep 61.25 ;;
+  *:hanging) echo half; sleep ${hanging} ;;
   *:unlinked) exit 127 ;;
   *:scan) printf '\\f' ;;
   *:damaged) echo half; exit 1 ;;
@@ -329,7 +331,7 @@ esac
   const started = Date.now()
   await Promise.all([10, 30, 60, 90, 120, 200].map(after => hang(AbortSignal.timeout(after), 5)))
   assert.ok(Date.now() - started < 4000, 'a stop is not waited out')
-  const running = () => readdirSync('/proc').filter(pid => { try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8') === 'sleep\x0061.25\0' } catch { return false } })
+  const running = () => readdirSync('/proc').filter(pid => { try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8') === `sleep\0${hanging}\0` } catch { return false } })
   for (let i = 0; i < 200 && running().length; i++) await sleep(100)
   assert.deepEqual(running(), [])
   // A bubblewrap that cannot make its namespaces is no fault of the PDF.
