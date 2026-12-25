@@ -21,6 +21,7 @@ can hold it for everyone it is meant for.
 | GitHub: the required `check` on `dev` | Holds | Does not apply |
 | The instructions of a step in [`packages/work/workflows`](../packages/work/README.md#workflows), and the Memory | A Worker reads it in its prompt; a session does not | Reads it in its prompt |
 | `AGENTS.md` and `.agents/skills` | Reads it from the checkout | Never sees it |
+| [`shared/AGENTS.md`](shared/AGENTS.md), and the skills that a step names | A Worker reads it in its prompt where the repository has none of its own; a session does not | Reads `shared/AGENTS.md` in its prompt |
 
 The first two rows hold a rule; the others advise.
 
@@ -29,6 +30,10 @@ The instructions of the `implement` step of the
 before anything else, the skills of the repository whose description fits its Task and to
 follow them; everything else the Worker was told wins where a skill says otherwise. So a
 skill reaches the Workers it is written for when its description says which Tasks it fits.
+
+`shared/AGENTS.md` and the skills `test` and `verify` reach the Workers of
+[every approved repository](../packages/work/README.md#what-system-gives-every-worker) with the next release. So the first holds only what is
+true in every project and safe to publish, and names nothing of System; the rules of this repository stay in [AGENTS.md](../AGENTS.md).
 
 ## Skills
 

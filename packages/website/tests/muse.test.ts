@@ -360,6 +360,8 @@ test('a short text without a quotation, an address or the two lines of a synthes
   ]) assert.equal(isNoReport(text), false, text)
   const asking = research.filter(({ instructions, reads }) => asksReport(request({ stepInstructions: instructions, inputs: reads?.map(step => ({ step, text: 'The limit is 20.' })) })))
   assert.deepEqual(asking.map(step => step.id), ['report', 'synthesis'], 'of every step of the research Workflow')
+  const common = readFileSync(new URL('../../../.agents/shared/AGENTS.md', import.meta.url), 'utf8')
+  for (const inputs of [[], [{ step: 'report', text: 'The limit is 20.' }]]) assert.equal(asksReport(request({ stepInstructions: common, inputs })), false, 'the common instructions, which stand behind those of every step, ask for none')
   assert.equal(asksReport(request({ ...quoting, inputs: [{ step: 'report', text: 'The limit is 20.' }] })), false)
 })
 
