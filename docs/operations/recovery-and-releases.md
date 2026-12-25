@@ -320,10 +320,12 @@ that the test opens the records of the release the next one replaces.
    ([what it runs and writes](../../packages/host/tests/fixtures/previous-release/make.ts)).
    The release writes every record itself; none is built by hand. So that it writes each
    kind, the script gives a review inside a Work an important finding and its repair,
+   ends with an error when that repair did not run,
    refuses and closes pull requests, submits a Work as another machine, has Checks run on
    a second home of this machine through a stand-in for `ssh`, and lets an Attempt reach
    its time limit.
 3. Run both tests: `node --test packages/host/tests/store.test.ts packages/host/tests/work.test.ts`.
+   The first is also red without a Work reviewed clean inside itself and one repaired there.
 4. Commit all it wrote.
 
 When the reading test is red on a change, the change cannot read the installed release's

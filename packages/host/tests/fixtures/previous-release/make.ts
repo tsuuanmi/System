@@ -7,13 +7,14 @@
  * With the commit of a candidate and a directory it makes the store that the release before is to open.
  *
  * It runs that commit from a worktree of its own, on a home of its own, with that commit's stand-ins for the `claude`
- * CLI, the GitHub CLI and `ssh`, a bare repository in place of the git host and another home on this machine in place of
- * the machine that takes Checks. The `claude` stand-in is called through a few lines that give a review inside a Work its
- * findings and the repair of them its files. It starts the Host again for each set of Accounts and settings a kind of
- * record needs: among them Works that go on through their review, clean or repaired; a Work another machine submits; a
- * Check that passes there and one that comes back; and an Attempt that reaches its time limit. It kills the Host once
- * under a running synthesis and once under a change that has written a file, and at the end stops it with SIGTERM
- * while one Work runs. `host backup` of the same commit makes the copy.
+ * CLI, the GitHub CLI and `ssh`, a bare repository in place of the git host and another home on this machine in place
+ * of the machine that takes Checks. The `claude` stand-in is called through a few lines that give a review inside a
+ * Work its findings and the repair of them its files, and ends with an error when no repair ran. It starts the Host
+ * again for each set of Accounts and settings a kind of record needs: among them Works that go on through their review,
+ * clean or repaired; a Work another machine submits; a Check that passes there and one that comes back; and an Attempt
+ * that reaches its time limit. It kills the Host once under a running synthesis and once under a change that has
+ * written a file, and at the end stops it with SIGTERM while one Work runs. `host backup` of the same commit makes the
+ * copy.
  * Everything goes to `<directory>` (this one): `state.sqlite`, `attachments/`, and `expected.json`, what the release
  * itself answers when it starts again after the copy, with no Worker for the step that was stopped, and the pull
  * requests its `gh` then held. Times, durations, commits and the directory differ from one run to the next, and with
@@ -71,10 +72,13 @@ const submit = ({ task, ...flags }: { task: object; [flag: string]: unknown }): 
 const ended: string[] = []
 async function finish(status: 'succeeded' | 'failed', request: Parameters<typeof submit>[0]): Promise<string> {
   const { work } = submit(request)
+  await end(work, status)
+  return work
+}
+async function end(work: string, status: 'succeeded' | 'failed'): Promise<void> {
   const view = await until(`the end of ${work}`, () => { const now = show(work); return now.status !== 'running' && now })
   if (view.status !== status) throw new Error(`${work} ${view.status}: ${view.reason}`)
   ended.push(work)
-  return work
 }
 /** A Work of its own opens its pull request, or posts its review, after it has ended. One with its review inside has done both by then. */
 const published = (work: string, outcome: string) => until(`a publication of ${work} with the outcome ${outcome}`, () => {
@@ -168,14 +172,15 @@ try {
     '**Important 1: the unit is missing**', 'It shows in unit.txt.', '', 'Short findings:', '- important: unit.txt:1: the unit is missing',
     'Merge evidence: important=1; tests-weakened=0; always-asked=none',
   ].join('\n')
-  await finish('succeeded', change('Write the answer with its unit.', '42', { files: { 'answer.txt': '42\n', 'unit.txt': 'none\n' }, finds }))
+  const repaired = await finish('succeeded', change('Write the answer with its unit.', '42', { files: { 'answer.txt': '42\n', 'unit.txt': 'none\n' }, finds }))
+  // The wrapper knows the steps by the words of the prompt: a commit that words them otherwise gets a clean review.
+  if (!show(repaired).steps.some((step: { id: string }) => step.id === 'repair-1')) throw new Error(`${repaired} was not repaired`)
   // The git host refuses once, and the Host opens the pull request a minute later.
   writeFileSync(github, JSON.stringify({ ...githubState(), mode: 'fail-create' }))
   const { work: refused } = submit(change('Write the answer while the git host refuses.', '42'))
   await until(`a failed publication of ${refused}`, () => show(refused).publication?.attempts.some((one: { outcome?: string }) => one.outcome === 'failed'))
   writeFileSync(github, JSON.stringify({ ...githubState(), mode: undefined }))
-  await until(`the end of ${refused}`, () => show(refused).status === 'succeeded')
-  ended.push(refused)
+  await end(refused, 'succeeded')
   // Someone closes the pull request as soon as it is open, which ends its Work.
   writeFileSync(github, JSON.stringify({ ...githubState(), closeNew: true }))
   await finish('failed', change('Write the answer for a pull request that is closed.', '42'))
@@ -201,8 +206,7 @@ try {
   // A session on a machine the settings name submits a Work, for an item of the Project's work list.
   await serve([works, hangs], { rows: [{ id: 'machines', config: { names: ['laptop'] } }] })
   const { work: sent } = (await request(socketPath(home), 'work.submit', { ...choice('Choose the colour of the door.', {}), key: 'colour/1' }, undefined, 'laptop')) as { work: string }
-  await until(`the end of ${sent}`, () => show(sent).status === 'succeeded')
-  ended.push(sent)
+  await end(sent, 'succeeded')
   await stop()
 
   // A change that hangs reaches the time limit twice, the second time from the files the first one left.
