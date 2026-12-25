@@ -23,6 +23,11 @@ const attempt = plain.refine((name) => !/\.\.|\.$|\.lock$/.test(name), 'not a pl
 /** The config of the row for that machine, with the one Account the Attempt runs on. The row itself checks the rest. */
 const config = z.looseObject({ accounts: z.array(z.looseObject({ ref: z.string(), configDir: z.string().optional() })).length(1), root: z.string().optional() })
 
+/** What tells the place where a program keeps its Attempts from every other one, whatever address leads there. */
+const id = z.string().min(1)
+/** What the program answers to a request about an Attempt with another `id` than its own, before it looks at the rest or does anything. */
+export const ANOTHER_MACHINE = 'the request is for another machine'
+
 /** The `WorkerRequest` without its signal and its Attempt, which `start` names, and without the path of the repository. */
 const worker = z
   .object({
@@ -48,11 +53,12 @@ const worker = z
   .refine(({ base, produces }) => base !== undefined || produces === 'text', { path: ['base'], message: 'a change needs one' })
 
 export const requestSchema = z.discriminatedUnion('request', [
-  /** `repository` is the Host's name for a repository: a digest, so no path of the Host travels. */
+  /** Its answer has the `id` that every other request names. `repository` is the Host's name for a repository: a digest, so no path of the Host travels. */
   z.object({ request: z.literal('hello'), protocol: z.literal(PROTOCOL), repository: plain, config }).strict(),
   z
     .object({
       request: z.literal('start'),
+      id,
       attempt,
       repository: plain,
       config,
@@ -62,16 +68,13 @@ export const requestSchema = z.discriminatedUnion('request', [
       bundle: z.string().optional(),
     })
     .strict(),
-  z.object({ request: z.literal('status'), attempt }).strict(),
-  z.object({ request: z.literal('stop'), attempt }).strict(),
-  z.object({ request: z.literal('fetch'), attempt }).strict(),
-  z.object({ request: z.literal('remove'), attempt }).strict(),
+  z.object({ request: z.literal('status'), id, attempt }).strict(),
+  z.object({ request: z.literal('stop'), id, attempt }).strict(),
+  z.object({ request: z.literal('fetch'), id, attempt }).strict(),
+  z.object({ request: z.literal('remove'), id, attempt }).strict(),
 ])
 export type Request = z.infer<typeof requestSchema>
 export type Start = Extract<Request, { request: 'start' }>
-
-/** What tells the place where a program keeps its Attempts from every other one, whatever address leads there. */
-const id = z.string().min(1)
 
 export const answers = {
   hello: z.object({
@@ -89,8 +92,8 @@ export const answers = {
     has: z.array(sha).max(100),
   }).strict(),
   start: z.object({ state: z.literal('started') }).strict(),
-  /** `gone`: its runner ended and left no result. `unknown`: nothing of this Attempt is there, which proves something only of the machine with this `id`. */
-  status: z.object({ state: z.enum(['running', 'done', 'gone', 'unknown']), id }).strict(),
+  /** `gone`: its runner ended and left no result. `unknown`: nothing of this Attempt is there. */
+  status: z.object({ state: z.enum(['running', 'done', 'gone', 'unknown']) }).strict(),
   stop: z.object({ state: z.literal('stopped') }).strict(),
   fetch: z.object({
     /** The `WorkerResult`, whose change names no repository. */

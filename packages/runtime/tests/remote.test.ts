@@ -70,7 +70,7 @@ describe('an Account that names a machine', LINUX, () => {
     const kept = join(home, '.system-workers')
     const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as { request: string; config?: object }) : [])
     return {
-      dir, home, out, repo, token, entry, faults, workerOf, kept, calls, worker: workerOf(),
+      dir, home, root, out, repo, token, entry, faults, workerOf, kept, calls, worker: workerOf(),
       /** A request whose CLI leaves a line with its `HOME` for each run. */
       async request(plan: object, more: Partial<WorkerRequest> = {}) {
         const attempt = `w-${RUN}.implement.${++count}`
@@ -168,11 +168,11 @@ describe('an Account that names a machine', LINUX, () => {
 
   test('waits for the machine through lost calls, lost answers and a change it cannot give yet, runs the CLI once and says once for what it waits', async (t) => {
     const s = await site(t, { entry: { name: 'lossy' }, clocks: { callMs: 15_000 } })
-    s.faults({ start: ['lost', 'down', { answer: '{"refused":"another call for Attempt a is still under way"}' }], status: [null, 'hang', 'down', 'down', 'lost'], fetch: ['lost', 'down', NOT_NOW, { patch: { bundle: 'AAAA' } }] })
+    s.faults({ start: ['lost', 'down', { answer: '{"refused":"another call for Attempt a is still under way"}' }], status: [null, null, null, null, 'hang', 'down', 'down', 'lost'], fetch: ['lost', 'down', ...Array(5).fill({ answer: 'no program of System' }), NOT_NOW, { patch: { bundle: 'AAAA' } }] })
     const release = join(s.out, 'release')
     const request = await s.request({ mode: 'write', until: release, files: { 'new.txt': 'new\n' } })
     const run = s.worker.run(request)
-    await until(() => s.asked('status') > 5, 'the answers of the machine')
+    await until(() => s.asked('status') > 8, 'the answers of the machine')
     writeFileSync(release, '')
     const result = await run
     assert.deepEqual([result.status, s.ran()], ['succeeded', ['there']], result.reason)
@@ -271,21 +271,41 @@ describe('an Account that names a machine', LINUX, () => {
     assert.deepEqual([near.ran(), near.left(), holding('cmdline', near.entry.ssh), existsSync(file(long.attempt))], [['there'], [], [], false])
   })
 
-  test('takes only the word of the machine an Attempt went to that nothing of it is there, and finds that machine under its old address and a new one', async (t) => {
+  test('is begun, watched and fetched only by the machine it went to while the address leads to another one, which gets no token, and is settled under its old address and a new one', async (t) => {
     const s = await site(t)
     const another = await site(t)
+    // Each of the two has its own files at the one path that the row names.
+    const root = join(s.dir, 'root')
+    const leadsTo = (to: typeof s, planned: object = {}) => {
+      rmSync(root, { force: true })
+      symlinkSync(to.root, root)
+      s.faults(planned, to.home)
+    }
+    s.entry.root = root
     const release = join(s.out, 'release')
     const request = await s.request({ mode: 'write', until: release, files: { 'new.txt': 'new\n' } })
-    const run = s.worker.run(request)
+    // The answer to `start` is lost, and then the address leads to another machine.
+    leadsTo(s, { start: 'lost', status: 'down' })
+    const run = s.workerOf().run(request)
     await until(() => s.ran().length === 1, 'the start of the CLI')
-    // The address leads to another machine for a while.
-    s.faults({}, another.home)
+    leadsTo(another)
+    await until(() => s.calls().length > 5, 'the answers of the other machine')
+    assert.deepEqual(s.ran(), ['there'], 'the CLI ran on the other machine')
+    assert.deepEqual([s.asked('start'), existsSync(another.kept)], [0, false], 'the token went to the other machine')
+    // The same while it runs, and while its result is fetched.
+    leadsTo(s)
+    await until(() => s.asked('start') === 1 && s.asked('status') > 2, 'the look at the machine')
+    leadsTo(another)
     await until(() => s.asked('status') > 3, 'the answers of the other machine')
-    assert.equal(s.asked('stop'), 0)
-    s.faults()
+    s.faults({ fetch: 'down' })
     writeFileSync(release, '')
+    await until(() => s.asked('fetch') > 0, 'the end of the Attempt')
+    leadsTo(another)
+    await until(() => s.calls().length > 9, 'the answers of the other machine')
+    leadsTo(s)
     const result = await run
     assert.deepEqual([result.status, s.ran()], ['succeeded', ['there']], result.reason)
+    assert.equal(show(s.repo, result, 'new.txt'), 'new\n')
 
     /** An Attempt that runs there while its Host is gone: that Host stopped before it had an answer. */
     const orphan = async () => {
@@ -313,14 +333,11 @@ describe('an Account that names a machine', LINUX, () => {
 
     const first = await orphan()
     // The entry names another machine now, which holds nothing of the Attempt, and the old address is silent or leads there too.
-    // The two are one machine here, so a stop there would end the Attempt too.
-    const elsewhere = { stop: { answer: '{"state":"stopped"}' } }
-    another.faults(elsewhere)
     assert.equal(await s.workerOf(moved).settle!(first.attempt, first.ended), false)
-    s.faults(elsewhere, another.home)
+    leadsTo(another)
     for (const row of [moved, {}]) assert.equal(await s.workerOf(row).settle!(first.attempt, first.ended), false)
     assert.notDeepEqual(marked(first.attempt), [], 'the Attempt still runs there')
-    s.faults()
+    leadsTo(s)
     assert.equal(await settled(moved, first), 'interrupted edit\n')
 
     const second = await orphan()
@@ -336,13 +353,15 @@ describe('an Account that names a machine', LINUX, () => {
     // The machine went down before it kept what was asked: its refusals end the settlement, though not the first.
     mkdirSync(join(s.kept, 'attempts', never.attempt))
     writeFileSync(file(never.attempt), JSON.stringify({ name: 'other', ssh: s.entry.ssh, checkout, node: process.execPath, id: readFileSync(join(s.kept, 'id'), 'utf8') }))
+    // Both addresses lead there, and a round asks once.
     s.faults()
-    const next = s.workerOf({}, {}, { fetches: 2 })
+    another.faults({}, s.home)
+    const next = s.workerOf(moved, {}, { fetches: 2 })
     let left = await next.settle!(never.attempt, never)
     assert.equal(left, false)
     for (const end = Date.now() + 120_000; left === false && Date.now() < end; await new Promise((wake) => setTimeout(wake, 50))) left = await next.settle!(never.attempt, never)
     assert.match((left as { reason: string }).reason, /could not be taken: it refused fetch: no runner of Attempt \S+ has begun/)
-    assert.deepEqual([s.asked('fetch'), existsSync(file(never.attempt)), existsSync(join(s.kept, 'attempts', never.attempt))], [2, false, true])
+    assert.deepEqual([another.asked('fetch'), s.asked('fetch'), existsSync(file(never.attempt)), existsSync(join(s.kept, 'attempts', never.attempt))], [2, 0, false, true])
   })
 
   test('refuses a change that is not the one commit on the base that the answer names, asks a bounded number of times for a result that is refused, and leaves there what it did not take', async (t) => {
@@ -356,6 +375,9 @@ describe('an Account that names a machine', LINUX, () => {
     const [commit, tree] = git(clone, 'rev-parse', 'HEAD', 'HEAD^{tree}').trim().split('\n') as [string, string]
     git(clone, 'bundle', 'create', '--quiet', join(clone, 'two'), 'HEAD', 'HEAD~2..HEAD')
     const bundle = readFileSync(join(clone, 'two'), 'base64')
+    git(clone, 'branch', 'one', 'HEAD~1')
+    git(clone, 'bundle', 'create', '--quiet', join(clone, 'one'), 'one', '^HEAD~2')
+    const one = git(clone, 'rev-parse', 'one').trim()
     const named = (sha: string) => ({ status: 'succeeded', change: { commit: sha, tree } })
     const large = `the change ${commit} cannot be sent: it needs 99 bytes, and the answer of another machine takes at most 9`
     const refused = (sha: string, why: string) => `the change ${sha} from the machine other is refused: ${why}`
@@ -363,6 +385,7 @@ describe('an Account that names a machine', LINUX, () => {
       [{ patch: { bundle, result: { change: { commit, tree } } } }, (base) => refused(commit, `it is not one commit on the base ${base}`), 1],
       [{ answer: JSON.stringify({ result: named(commit) }) }, refused(commit, 'it was not sent'), 1],
       [{ answer: JSON.stringify({ result: named('b'.repeat(40)), bundle }) }, refused('b'.repeat(40), 'its bundle holds another commit'), 1],
+      [{ answer: JSON.stringify({ result: named(one), bundle: readFileSync(join(clone, 'one'), 'base64') }) }, refused(one, `its tree is not ${tree}`), 1],
       [{ answer: JSON.stringify({ result: { status: 'failed', reason: large } }) }, large, 1],
       [NOT_NOW, `the result of the machine other could not be taken: it refused fetch: ${JSON.parse(NOT_NOW.answer).refused}`, 6],
     ]

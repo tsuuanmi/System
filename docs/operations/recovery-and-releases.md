@@ -94,7 +94,12 @@ To restore one:
    opened, and use it; or send the Task again with another `--key`, because the same
    key finds the failed Work. A Task sent again under the key of a Work the backup
    does not hold gets that Work's ID, so its branch may be there too, and it ends
-   the same way. To read the records first with no Worker able to run, follow
+   the same way. A backup holds no `elsewhere/`, the files that say which Attempts are
+   on [another machine](../../packages/runtime/README.md#where-an-attempt-runs): the Host
+   takes such an Attempt for one of its own, and its step can begin again while the first
+   still runs there. A restore into the same home leaves the directory as it is; for another
+   home, bring it from the old one, or see on that machine that no Attempt runs there before
+   you start. To read the records first with no Worker able to run, follow
    [Open a copy of the store](#open-a-copy-of-the-store) on a second copy.
 5. **Start and look.** `systemctl --user start system-host`, then
    `system host status` is `ready` and `system work list` names the Works; until the

@@ -4,7 +4,7 @@
  * (`../src/machine-protocol.ts`). It never calls the Host and holds no queue. The run and the settlement are those of
  * `../src/claude-code.ts`. Everything it keeps is in `~/.system-workers`, as `@system/work/elsewhere` lays it out, and
  *
- *   id                   made once: a Host knows by it that it asks the machine where an Attempt went
+ *   id                   made once and given by `hello`: every other request names it, and one that names another is refused
  *   accounts/            the config directories of Accounts whose `configDir` is no absolute path
  *   locks/<Attempt ID>   held by the one call that starts, stops or removes the Attempt
  *
@@ -30,7 +30,7 @@ import { keptAttempts, list, message, receive, requestOf, serve, there } from '@
 import { inNamespace, probeNamespace, settleAttempt } from '@system/work/processes'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { resolved, workerEnv } from '../src/index.ts'
-import { CHANGE_BYTES, PROTOCOL, requestSchema, TEXT_BYTES, type Outcome, type Request, type Start } from '../src/machine-protocol.ts'
+import { ANOTHER_MACHINE, CHANGE_BYTES, PROTOCOL, requestSchema, TEXT_BYTES, type Outcome, type Request, type Start } from '../src/machine-protocol.ts'
 
 /** By its real path, as git names a repository. */
 const ROOT = join(realpathSync(homedir()), '.system-workers')
@@ -51,25 +51,25 @@ const STOPPED_LIMIT_MS = 12_000
 /** How long a call waits for another one of the same Attempt. */
 const LOCK_S = 60
 
-type Asked = Omit<Start, 'request' | 'attempt' | 'token' | 'bundle'>
+type Asked = Omit<Start, 'request' | 'id' | 'attempt' | 'token' | 'bundle'>
 /** The mark is the Attempt ID itself, which `claudeCodeWorkers` gives the processes it starts. */
 const kept = keptAttempts<Asked>({ root: ROOT, program: import.meta.filename, mark: (attempt) => attempt })
 
+const ID = join(ROOT, 'id')
 /** Which machine this is, for a Host whose address for it can lead to another one. Like the claim of a runner, the file is there whole or not at all. */
 function identity(): string {
-  const file = join(ROOT, 'id')
-  if (!there(file)) {
-    const own = `${file}~${process.pid}`
+  if (!there(ID)) {
+    const own = `${ID}~${process.pid}`
     writeFileSync(own, randomUUID(), { mode: 0o600, flush: true })
     try {
-      linkSync(own, file)
+      linkSync(own, ID)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     } finally {
       rmSync(own, { force: true })
     }
   }
-  return readFileSync(file, 'utf8')
+  return readFileSync(ID, 'utf8')
 }
 
 /** The root of a config that names none. It is no matter of the `TMPDIR` of a call, and the CLI's sandbox takes no longer path. */
@@ -205,7 +205,7 @@ async function receiveCommits({ repository: name, worker: { base, kept: earlier 
   }
 }
 
-const start = ({ request: _, attempt, token, bundle, ...given }: Start) => locked(attempt, async () => {
+const start = ({ request: _, id: __, attempt, token, bundle, ...given }: Start) => locked(attempt, async () => {
   if (kept.isStopped(attempt)) throw new Error(`Attempt ${attempt} was stopped`)
   const asked = { ...given, config: settled(given.config) }
   if (!there(kept.directory(attempt))) {
@@ -374,15 +374,16 @@ async function remove(attempt: string) {
 }
 
 await serve(run, async (question) => {
-  const { request: asks, protocol } = (question ?? {}) as { request?: unknown; protocol?: unknown }
+  const { request: asks, protocol, id } = (question ?? {}) as { request?: unknown; protocol?: unknown; id?: unknown }
   // Before the rest: a Host of another protocol may send what this one does not know.
   if (asks === 'hello' && protocol !== PROTOCOL) throw new Error(`this program speaks protocol ${PROTOCOL}, not ${String(protocol).slice(0, 20)}`)
+  if (asks !== 'hello' && (!there(ID) || id !== identity())) throw new Error(ANOTHER_MACHINE)
   const request = requestOf(requestSchema, question)
   mkdirSync(ROOT, { recursive: true, mode: 0o700 })
   switch (request.request) {
     case 'hello': return hello(request)
     case 'start': return start(request)
-    case 'status': return { ...(await status(request.attempt)), id: identity() }
+    case 'status': return status(request.attempt)
     case 'stop': return stop(request.attempt)
     case 'fetch': return fetched(request.attempt)
     case 'remove': return remove(request.attempt)
