@@ -23,7 +23,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 const TEST = "import assert from 'node:assert/strict'\nimport { test } from 'node:test'\ntest('kept', () => assert.ok(true))\n"
-/** Accounts 1 and 2 write; account 3 checks and reviews. In the plan of a change `$SITE` is the site's directory, because a path of the machine does not stay in a Task. A review and a repair do what the files `review` and `repair` say, one line for each in turn; a review waits while the file `hold` is there. */
+/** Accounts 1 and 2 write; account 3 checks and reviews. In the plan of a change `$SITE` is the site's directory, because a path of the machine does not stay in a Task. A review and a repair inside a change do what the files `review` and `repair` say, one line for each in turn; a review waits while the file `hold` is there. */
 function site(t: TestContext) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-evolution-')))
   // A Host that still serves would write its home again.
@@ -56,7 +56,7 @@ import { spawn } from 'node:child_process'
 let prompt = ''
 for await (const chunk of process.stdin) prompt += chunk
 if (/^Step: implement$/m.test(prompt)) prompt = prompt.replaceAll('$SITE', ${JSON.stringify(dir)})
-const kind = /^Step: review$/m.test(prompt) ? 'review' : /^Repair: /m.test(prompt) ? 'repair' : undefined
+const kind = /^Step: review(?:-\\d)?$/m.test(prompt) ? 'review' : /^Step: repair-\\d$/m.test(prompt) ? 'repair' : undefined
 if (kind) {
   const log = ${JSON.stringify(dir)} + '/' + kind + '.log'
   const plans = readFileSync(${JSON.stringify(dir)} + '/' + kind, 'utf8').split('\\n')
@@ -140,7 +140,7 @@ async function onlyStepsOf({ home }: Site, ...runs: RunView[]) {
 // Each test has Hosts and a repository of its own and mostly waits for them.
 // Not indented, so that the texts of several lines in it stay as they are.
 describe('the row evolution of a Host', { concurrency: 3 }, () => {
-test('a run whose change is large goes through check, change, review, repair and review to ready with no client asking, publishes no line of the Memory and no path of the machine that a Worker quoted, is not stopped by what a join of dev brought into its branch or by what dev got after that join, waits for the operator without polling, stands still while the row is off, and ends when its pull request is merged', { timeout: 300_000 }, async (t) => {
+test('a run whose change is large goes through its check and its change, which is reviewed and repaired, to ready with no client asking, publishes no line of the Memory and no path of the machine that a Worker quoted, is not stopped by what dev got meanwhile, waits for the operator without polling, stands still while the row is off, and ends when its pull request is merged', { timeout: 300_000 }, async (t) => {
   const here = site(t)
   // As JSON writes them, the quotes are escaped and the path stands right behind an escaped line break.
   const remembered = 'The operator "Quill" keeps the spare machine in the cellar.'
@@ -149,7 +149,7 @@ test('a run whose change is large goes through check, change, review, repair and
   mkdirSync(join(here.home, 'projects', 'repo'), { recursive: true })
   writeFileSync(join(here.home, 'projects', 'repo', 'memory.md'), `# Memory\n\n- ${remembered}\n`)
   here.plans('review', says('important=1; tests-weakened=0; always-asked=none', quoted), says('important=0; tests-weakened=0; always-asked=none'))
-  here.plans('repair', writes({ 'b.ts': 'export const b = 1\n' }, { criteria: [...reproduced, { id: 'findings-closed', status: 'met', evidence: 'b.ts:1' }] }))
+  here.plans('repair', writes({ 'b.ts': 'export const b = 1\n' }, { criteria: [...reproduced, { id: 'mended', status: 'met', evidence: 'b.ts:1' }] }))
   const hold = join(here.dir, 'hold')
   writeFileSync(hold, '')
   const dev = git(here.repo, 'ls-remote', 'origin', 'refs/heads/dev').split(/\s/)[0]
@@ -161,7 +161,7 @@ test('a run whose change is large goes through check, change, review, repair and
   assert.deepEqual(await call(socketPath(here.home), 'evolution.start', { project: 'repo', finding: 'loops/F1', task }), { run, duplicate: true })
   const published = () => readState(join(here.home, 'github.json')).prs[0]
   for (const end = Date.now() + 120_000; !existsSync(join(here.dir, 'review.log')); await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'the review began')
-  // While the review runs, dev gets a file that a run may not write, and a person joins dev into the branch.
+  // While the review runs, dev gets a file that a run may not write.
   const person = join(here.dir, 'person')
   git(here.dir, 'clone', '--quiet', '--branch', 'dev', join(here.dir, 'remote.git'), person)
   mkdirSync(join(person, 'packages/evolution'), { recursive: true })
@@ -169,36 +169,25 @@ test('a run whose change is large goes through check, change, review, repair and
   git(person, 'add', '--all')
   git(person, 'commit', '--quiet', '-m', 'dev moves')
   git(person, 'push', '--quiet', 'origin', 'dev')
-  const { headRefName } = published()
-  git(person, 'checkout', '--quiet', headRefName)
-  git(person, 'merge', '--quiet', '--no-edit', 'dev')
-  git(person, 'push', '--quiet', 'origin', headRefName)
-  // Then dev moves on with another such file, which nobody joins.
-  git(person, 'checkout', '--quiet', 'dev')
-  mkdirSync(join(person, 'docs/decisions'), { recursive: true })
-  writeFileSync(join(person, 'docs/decisions/later.md'), 'Later.\n')
-  git(person, 'add', '--all')
-  git(person, 'commit', '--quiet', '-m', 'dev moves on')
-  git(person, 'push', '--quiet', 'origin', 'dev')
   rmSync(hold)
   const ready = await until(here.home, run, (view) => view.state === 'ready' || ended(view))
   assert.equal(ready.state, 'ready', ready.reason)
-  assert.deepEqual(ready.steps.map(({ step, status }) => [step, status]), ['check-1', 'change-1', 'review-1', 'repair-1', 'review-2'].map((step) => [step, 'succeeded']))
+  assert.deepEqual(ready.steps.map(({ step, status }) => [step, status]), ['check-1', 'change-1'].map((step) => [step, 'succeeded']))
   assert.equal(ready.pullRequest, 'https://github.com/test/project/pull/1')
   await onlyStepsOf(here, ready)
   const change = await call(socketPath(here.home), 'work.show', { work: ready.steps[1]!.work })
   assert.deepEqual([change.tier, change.base?.commit], ['frontier', dev])
-  // The last review is posted after its Work has ended.
-  const posted = () => published().comments[0]?.body.match(/^- (?:Review|Repair) /gm)?.length
-  for (const end = Date.now() + 120_000; posted() !== 3; await new Promise((wake) => setTimeout(wake, 100))) assert.ok(Date.now() < end, 'the comment names two reviews and a repair')
+  assert.deepEqual(change.steps.map(({ id }) => id), ['implement', 'check', 'review', 'repair-1', 'check-1', 'review-1'])
   const { title, body, comments } = published()
   const tasks = await Promise.all(ready.steps.slice(1).map(async ({ step, work }) => {
     const { task } = await call(socketPath(here.home), 'work.show', { work })
     return [`the Task of ${step}`, (await call(socketPath(here.home), 'artifact.read', { artifact: task })).text]
   }))
+  assert.equal(comments.length, 1)
+  assert.equal(comments[0].body.match(/^- (?:Review|Repair) /gm)?.length, 3, 'the comment names two reviews and a repair')
   const texts: [string, string][] = [['the title', title], ['the body', body], ...comments.map(({ body }: { body: string }) => [`the comment ${body.split('\n')[0]}`, body]), ...tasks]
   assert.deepEqual(texts.filter(([, text]) => /Quill|cellar|quill\/plan/.test(text)).map(([where]) => where), [], 'these hold what is private')
-  assert.equal(texts.filter(([, text]) => text.includes('[line of the Memory]') && text.includes('[path outside repository]')).length, 6, 'all but the comment, which counts what the reviews found, say that something was there')
+  assert.equal(texts.filter(([, text]) => text.includes('[line of the Memory]') && text.includes('[path outside repository]')).length, 3, 'all but the comment, which counts what the reviews found, say that something was there')
 
   const calls = () => readState(join(here.home, 'github.json')).calls.length
   let quiet = 0
@@ -262,9 +251,8 @@ test('while the git host does not say what the open pull requests change, a run 
   assert.ok(Date.now() - before < 8_000, 'the call does not hold the stop')
 })
 
-test('a Host killed while a step runs, and one stopped after a step ended, go on with each step submitted once, also when dev has moved; a change that did not reach its pull request is published before its review', { timeout: 300_000 }, async (t) => {
+test('a Host killed while a step runs, and one stopped after a step ended, go on with each step submitted once, also when dev has moved', { timeout: 300_000 }, async (t) => {
   const here = site(t)
-  const github = join(here.home, 'github.json')
   here.plans('review', says('important=0; tests-weakened=0; always-asked=none'))
   let host = await serve(here.home)
   const pids = join(here.dir, 'pids')
@@ -274,28 +262,20 @@ test('a Host killed while a step runs, and one stopped after a step ended, go on
   git(here.repo, 'fetch', '--quiet', 'origin', 'dev')
   git(here.repo, 'push', '--quiet', 'origin', `${git(here.repo, 'commit-tree', '-p', 'FETCH_HEAD', '-m', 'dev moves', 'FETCH_HEAD^{tree}')}:refs/heads/dev`)
 
-  updateState(github, (state) => { state.mode = 'fail-create' })
   host = await serve(here.home)
-  const waiting = await until(here.home, run, (view) => view.reason?.includes('opening failed') === true)
-  assert.deepEqual([waiting.state, waiting.steps.map(({ step, status }) => [step, status])], ['waiting', [['check-1', 'succeeded'], ['change-1', 'succeeded']]])
-  await stop(host)
-  updateState(github, (state) => { state.mode = 'unreachable' })
-  host = await serve(here.home)
-  await until(here.home, run, (view) => view.reason?.includes('could not reach github.com') === true)
-  const { publication } = await call(socketPath(here.home), 'work.show', { work: waiting.steps[1]!.work })
-  assert.equal(publication?.attempts.length, 2, 'a git host that does not answer costs no try')
-  await stop(host)
-  updateState(github, (state) => { delete state.mode })
-  await serve(here.home)
   const ready = await until(here.home, run, (view) => view.state === 'ready' || ended(view))
   assert.equal(ready.state, 'ready', ready.reason)
-  assert.deepEqual(ready.steps.map(({ step }) => step), ['check-1', 'change-1', 'review-1'])
+  assert.deepEqual(ready.steps.map(({ step }) => step), ['check-1', 'change-1'])
+  await stop(host)
+  await serve(here.home)
+  assert.deepEqual(await until(here.home, run, (view) => view.state === 'ready' || ended(view)), ready)
   await onlyStepsOf(here, ready)
 })
 
-test('each broken limit ends its run before the next Work', { timeout: 300_000 }, async (t) => {
+test('each broken limit ends its run before the next Work, or before it is ready', { timeout: 300_000 }, async (t) => {
   const here = site(t)
   updateState(join(here.home, 'github.json'), (state) => { state.prs.push(pull(1, ['b.ts'], 'main')) })
+  here.plans('review', ...Array(2).fill(says('important=0; tests-weakened=0; always-asked=none')))
   await serve(here.home)
   const end = async (run: string, steps: string[], why: RegExp) => {
     const view = await until(here.home, run, ended)
@@ -376,6 +356,7 @@ test('a fourth open run is refused while three go on at once, and starts on the 
   for (const run of runs) await until(here.home, run, (view) => view.state === 'waiting')
   await stop(host)
   updateState(github, (state) => { delete state.mode; state.closeNew = true })
+  here.plans('review', ...Array(3).fill(says('important=0; tests-weakened=0; always-asked=none')))
   writeFileSync(release, '')
   await serve(here.home)
   for (const run of runs) {

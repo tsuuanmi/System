@@ -2,26 +2,23 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkView } from '@system/api'
 import { asksOf } from '../src/judge.ts'
-import { forbidden, next, providerOfWork, stepOf, type Run, type Step } from '../src/run.ts'
+import { answeredIn, forbidden, next, providerOfWork, stepOf, type Run, type Step } from '../src/run.ts'
 
 const run: Run = { id: 'e-1', finding: 'loops/F3', project: 'repo', task: { title: 'Look', goal: 'Look at it.', constraints: ['Be brief.'] }, proposedBy: 'w-0000000000000001', began: '2026-12-24T00:00:00.000Z' }
 const go = { verdict: 'go', reason: 'a Work failed', passage: 'a.ts:3', files: ['./packages/a/src/a.ts', 'packages/a/tests/a.test.ts'], task: { title: 'Mend a', goal: 'Mend it.', context: 'It breaks.', constraints: ['Keep b.'], acceptance: [{ id: 'mended', requirement: 'It holds.' }, { id: 'reproduced', requirement: 'Its own words.' }] } }
 const block = (value: unknown) => `Findings\n\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n`
 const checked = (value: unknown, provider = 'codex'): Step => ({ work: 'w-check', status: 'succeeded', provider, text: block(value) })
-const made = (candidate: string, ...outcomes: string[]): Step => ({ work: `w-${candidate}`, status: 'succeeded', candidate, published: (outcomes.length ? outcomes : ['opened']).map((outcome) => ({ outcome, reason: 'no answer' })) })
-const read = (head: string, evidence: string): Step => ({ work: `w-of-${head}`, status: 'succeeded', head, text: `Findings here.\n\nMerge evidence: ${evidence}` })
+const made = (evidence: string, more: Partial<Step> = {}): Step => ({ work: 'w-c1', status: 'succeeded', candidate: 'c1', text: `Findings here.\n\nMerge evidence: ${evidence}`, ...more })
 const clean = 'important=0; tests-weakened=0; always-asked=none'
-const important = 'important=2; tests-weakened=0; always-asked=none'
 const unserved: Step = { work: 'w-lost', status: 'failed', unserved: true, reason: 'no Worker is left' }
 const running: Step = { work: 'w-now', status: 'running' }
 const check = { 'check-1': checked(go) }
-const change = { ...check, 'change-1': made('c1') }
-const repaired = { ...change, 'review-1': read('c1', important), 'repair-1': made('r1', 'found') }
+const change = { ...check, 'change-1': made(clean) }
 
 /** As the redaction does it, a path becomes a marker that is longer. */
 const redacted = (_work: string, text: string) => text.replaceAll('/a ', '[path outside repository] ')
 
-const cases: [name: string, works: Record<string, Step>, expected: string | RegExp][] = [
+const cases: [name: string, works: Record<string, Step>, expected: string | RegExp, judged?: string][] = [
   ['a new run asks its check', {}, 'submit check-1'],
   ['a running step is waited for', { 'check-1': running }, 'wait'],
   ['a check that says go is followed by the change', check, 'submit change-1'],
@@ -33,7 +30,7 @@ const cases: [name: string, works: Record<string, Step>, expected: string | RegE
   ['a go without a passage is unreadable', { 'check-1': checked({ ...go, passage: ' \n' }) }, /^stop .*cannot be read: [^]*passage/],
   ['an answer that is too long is not read', { 'check-1': checked({ ...go, passage: 'x'.repeat(30_000) }) }, /^stop the answer of the check w-check cannot be read: it has 30\d{3} characters, and at most 30000 are read$/],
   ['an answer whose redaction makes the Task of the change too long stops the run before the change', { 'check-1': checked({ ...go, passage: '/a '.repeat(1_800) }) }, /^stop the Task of the change that the check w-check wrote has 4\d{4} characters once it is fit to publish, and at most 40000 are submitted$/],
-  ['and stops no run whose change is made', { ...change, 'check-1': checked({ ...go, passage: '/a '.repeat(1_800) }), 'review-1': read('c1', clean) }, 'ready'],
+  ['and stops no run whose change is made', { ...change, 'check-1': checked({ ...go, passage: '/a '.repeat(1_800) }) }, 'judge c1'],
   ['a file outside the repository is unreadable', { 'check-1': checked({ ...go, files: ['a/../../b.ts'] }) }, /^stop .*cannot be read: [^]*not a path in the repository/],
   ['a Task that does not fit development is unreadable', { 'check-1': checked({ ...go, task: { ...go.task, title: 'two\nlines' } }) }, /^stop .*does not fit development: title: not one line/],
   ['a go by the provider that proposed the finding is asked again', { 'check-1': checked(go, 'claude-code') }, 'submit check-2'],
@@ -43,29 +40,24 @@ const cases: [name: string, works: Record<string, Step>, expected: string | RegE
   ['a step without a Worker is asked once more', { 'check-1': unserved }, 'submit check-2'],
   ['and not twice', { 'check-1': unserved, 'check-2': unserved }, /^stop the Work w-lost of check-2 failed: no Worker is left$/],
   ['any other failure stops at once', { ...check, 'change-1': { work: 'w-c', status: 'failed', reason: 'the Check failed' } }, /^stop the Work w-c of change-1 failed: the Check failed$/],
-  ['a change that is not published yet is waited for', { ...check, 'change-1': { ...made('c1'), published: [] } }, 'wait'],
-  ['one that could not be published is tried again', { ...check, 'change-1': made('c1', 'failed', 'failed') }, 'publish w-c1'],
-  ['three times in all', { ...check, 'change-1': made('c1', 'failed', 'failed', 'failed') }, /^stop the change of Work w-c1 is not on its pull request: no answer$/],
-  ['a published change is reviewed', change, 'submit review-1'],
-  ['a clean review makes the run ready', { ...change, 'review-1': read('c1', clean) }, 'ready'],
-  ['a review of another head stops it', { ...change, 'review-1': read('other', clean) }, /^stop .*something else changed the branch$/],
-  ['a review without its line stops it', { ...change, 'review-1': { ...read('c1', clean), text: 'Fine.' } }, /^stop .*what it found is not known$/],
-  ['a weakened test stops it', { ...change, 'review-1': read('c1', 'important=1; tests-weakened=1; always-asked=none') }, /^stop .*names 1 test/],
+  ['a change whose last review is clean is judged', change, 'judge c1'],
+  ['and is ready once that commit was found within every limit', change, 'ready', 'c1'],
+  ['not by the judgement of another commit', change, 'judge c1', 'c0'],
+  ['a change with a review that is not clean after its last repair stops it', { ...check, 'change-1': { work: 'w-c1', status: 'failed', reason: '2 important findings are open on pull request #1' } }, /^stop the Work w-c1 of change-1 failed: 2 important findings are open/],
+  ['another head than the one that was read stops it', { ...check, 'change-1': made(clean, { reason: 'the head of pull request #1 is d1, and the review read c1' }) }, /^stop something else changed the branch of the change w-c1: the head .* is d1, and the review read c1$/, 'c1'],
+  ['a review without its line stops it', { ...check, 'change-1': made(clean, { text: 'Fine.' }) }, /^stop .*what it found is not known$/],
+  ['and so does a change that nobody reviewed', { ...check, 'change-1': made(clean, { text: undefined }) }, /^stop .*what it found is not known$/],
+  ['an important finding stops it', { ...check, 'change-1': made('important=2; tests-weakened=0; always-asked=none') }, /^stop .*names 2 important finding/],
+  ['a weakened test stops it', { ...check, 'change-1': made('important=0; tests-weakened=1; always-asked=none') }, /^stop .*names 1 test/],
   ...['credentials', 'permissions', 'merge-rule', 'check', 'ci', 'dependency', 'check, dependency'].map((kinds): (typeof cases)[number] =>
-    [`a review that names ${kinds} stops it`, { ...change, 'review-1': read('c1', `important=0; tests-weakened=0; always-asked=${kinds}`) }, new RegExp(`^stop .*names what a run may not touch: ${kinds}$`)]),
-  ['an important finding is repaired', { ...change, 'review-1': read('c1', important) }, 'submit repair-1'],
-  ['a repair is reviewed again', repaired, 'submit review-2'],
-  ['a repair that is not published is no change to review', { ...repaired, 'repair-1': made('r1', 'failed') }, 'publish w-r1'],
-  ['a second repair', { ...repaired, 'review-2': read('r1', important) }, 'submit repair-2'],
-  ['a repair asked again for want of a Worker is not a second one', { ...repaired, 'repair-1': unserved, 'repair-2': made('r1'), 'review-2': read('r1', important) }, 'submit repair-3'],
-  ['a third repair stops it', { ...repaired, 'review-2': read('r1', important), 'repair-2': made('r2'), 'review-3': read('r2', important) }, /^stop .*after 2 repairs, and a run has no third$/],
+    [`a review that names ${kinds} stops it`, { ...check, 'change-1': made(`important=0; tests-weakened=0; always-asked=${kinds}`) }, new RegExp(`^stop .*names what a run may not touch: ${kinds}$`)]),
 ]
 
 test('the next move of a run follows from its Works', async (t) => {
-  for (const [name, works, expected] of cases) {
+  for (const [name, works, expected, judged] of cases) {
     await t.test(name, () => {
-      const move = next(run, (step) => works[step], redacted, 'claude-code')
-      const told = move.kind === 'submit' ? `submit ${move.step}` : move.kind === 'publish' ? `publish ${move.work}` : move.kind === 'stop' ? `stop ${move.reason}` : move.kind
+      const move = next({ ...run, judged }, (step) => works[step], redacted, 'claude-code')
+      const told = move.kind === 'submit' ? `submit ${move.step}` : move.kind === 'judge' ? `judge ${move.made}` : move.kind === 'stop' ? `stop ${move.reason}` : move.kind
       if (typeof expected === 'string') assert.equal(told, expected)
       else assert.match(told, expected)
     })
@@ -90,35 +82,22 @@ test('each Task says where it comes from and what holds it', () => {
   for (const text of ['loops/F3', 'e-1', 'w-check', 'w-0000000000000001', 'a Work failed', 'a.ts:3', 'It breaks.']) assert.ok(task.context.includes(text), text)
   assert.deepEqual(task.acceptance.map(({ id }) => id), ['reproduced', 'mended'])
   assert.deepEqual(task.constraints, ['Keep b.', 'Write only these files, and a document that has to follow the change: packages/a/src/a.ts, packages/a/tests/a.test.ts.'])
-
-  const repair = requestOf({ ...change, 'review-1': read('c1', important) }).request
-  assert.deepEqual([repair.tier, repair.task.repairs], ['frontier', 'w-c1'])
-  assert.match(String(repair.task.context), /Findings here\./)
-  assert.doesNotMatch(JSON.stringify(repair.task), /left out/)
-  // The git host takes 65536 characters, and what the Worker says of the repair comes on top of its Task. The longest passage here is one that the redaction makes longer.
-  const last = `Important: a.ts:9 loses the lock.\n\nMerge evidence: ${important}`
-  const long = { ...read('c1', important), text: `First words.\n${'😀'.repeat(32_500)}\n${last}${'\n'.repeat(30_000)}` }
-  for (const passage of ['a.ts:3', 'y'.repeat(28_000), '/a '.repeat(1_450)]) {
-    const { task } = requestOf({ ...change, 'check-1': checked({ ...go, passage }), 'review-1': long }).request
-    assert.match(String(task.goal), /the review w-of-c1 that the context shows\. [^]*its middle is left out/)
-    assert.match(String(task.context), /\n\nFirst words\.\n😀{2000,}\n\n\[\d{5} characters of the middle are left out here, [^\]]*Work w-of-c1 holds the whole\.\]\n\n😀{2000,}\n/u)
-    assert.ok(String(task.context).endsWith(last))
-    const { length } = JSON.stringify(task)
-    assert.ok(length > 45_000 && length <= 50_100, `${length} characters`)
-  }
-  const again = requestOf(repaired)
-  assert.deepEqual([again.request.task.reviews, again.made], ['w-c1', 'r1'], 'what is judged is the whole change')
-  assert.match(String(again.request.task.context), /The last reviewed head is c1\.[^]*Findings here\./)
 })
 
-test('a view says whether a Worker was wanting, and who answered', () => {
+test('a view says whether a Worker was wanting, who answered and where the answer is', () => {
   const view = (status: string, state: string, attempts: object[]) => ({ id: 'w-1', status, integration: { state: 'none' }, steps: [{ id: 'report', kind: 'worker', state, attempts }] }) as unknown as WorkView
   const wanting = (state: string, ...attempts: object[]) => stepOf(view('failed', state, attempts)).unserved
   assert.deepEqual([
     wanting('pending', { status: 'failed', unavailable: 'quota' }), wanting('failed', { status: 'lost' }, { status: 'lost' }), wanting('failed', { status: 'cancelled' }, { status: 'cancelled' }),
     wanting('failed', { status: 'failed' }),
   ], [true, true, true, false])
+  const opened = { ...view('failed', 'failed', [{ status: 'cancelled' }, { status: 'cancelled' }]), publication: { number: 1, attempts: [] } }
+  assert.equal(stepOf(opened).unserved, false, 'a change with a pull request is not made a second time')
+  const unmade = { ...view('failed', 'succeeded', []), steps: [['implement', 'worker', 'succeeded'], ['check', 'check', 'succeeded'], ['review', 'worker', 'pending']].map(([id, kind, state]) => ({ id, kind, state, attempts: [] })) } as unknown as WorkView
+  assert.equal(stepOf(unmade).unserved, false, 'nor is one whose branch or pull request could not be made')
+  assert.equal(answeredIn(view('succeeded', 'succeeded', [{ status: 'failed', output: 'o1' }, { status: 'succeeded', output: 'o2' }, { status: 'succeeded' }])), 'o2')
   assert.equal(providerOfWork(view('succeeded', 'succeeded', [{ status: 'succeeded', worker: 'codex/2' }, { status: 'succeeded', worker: 'citations/note' }])), 'codex')
+  assert.equal(providerOfWork({ ...view('succeeded', 'succeeded', [{ status: 'succeeded', worker: 'codex/2' }, { status: 'succeeded', worker: 'claude-code/1', output: 'o1' }]), base: {} } as unknown as WorkView), 'codex', 'who wrote the change, not who read it')
 })
 
 test('a change is stopped by a decision record and by the limits themselves', () => {

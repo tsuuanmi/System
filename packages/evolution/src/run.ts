@@ -1,22 +1,17 @@
 /** One run of a finding: the limits, what the Works of a run say, and what to do next. It reads nothing and asks nobody. */
 import { posix } from 'node:path'
 import type { Params, WorkView } from '@system/api'
-import { evidenceOf } from '@system/gate/rule'
+import { evidenceOf } from '@system/api/evidence'
 import { failureClass, isProgram, providerOf, taskErrors, workflows } from '@system/work'
 import { z } from 'zod'
 
 // The limits of the findings loop, as ADR-0003 sets them under "The findings loop". A change of one is a change of that decision.
 export const OPEN_RUNS = 3
-const REPAIRS = 2
 const CHECKS = 4
-/** How often a pull request that could not be opened or brought up to date is tried, by the Host itself or for a run. */
-const PUBLICATIONS = 3
 
 /** The longest answer of a check that is read, in characters: a usual one has less than 20000. */
 const ANSWER_LENGTH = 30_000
-/** The longest Task of a repair, in characters. */
-const REPAIR_LENGTH = 50_000
-/** The longest Task of a change. That of a repair repeats most of it, and has room for a review besides. */
+/** The longest Task of a change, in characters: the git host takes a body of 65536, and what the Worker says comes on top of it. */
 const CHANGE_LENGTH = 40_000
 const REASON_LENGTH = 1000
 export const cut = (text: string, length = REASON_LENGTH): string => (text.length > length ? `${text.slice(0, Math.max(length - 1, 0)).replace(/[\uD800-\uDBFF]$/, '')}…` : text)
@@ -24,40 +19,43 @@ export const cut = (text: string, length = REASON_LENGTH): string => (text.lengt
 /** What the Works of a run cannot tell. A field this release does not know is kept. */
 export const runSchema = z.looseObject({
   id: z.string(), finding: z.string(), project: z.string(), task: z.record(z.string(), z.unknown()), proposedBy: z.string().optional(), began: z.string(),
+  /** The commit of the change that was found within every limit. */
+  judged: z.string().optional(),
   ended: z.looseObject({ at: z.string(), state: z.enum(['merged', 'closed', 'stopped']), reason: z.string() }).optional(),
 })
 export type Run = z.infer<typeof runSchema>
 
-export const KINDS = ['check', 'change', 'review', 'repair'] as const
+export const KINDS = ['check', 'change'] as const
 export type Kind = (typeof KINDS)[number]
 export type StepName = `${Kind}-${number}`
 
-/** What of the Work of a step decides; `text` is its answer. */
+/** What of the Work of a step decides; `text` is its answer, that of a change its last review. */
 export interface Step {
   work: string
   status: WorkView['status']
   reason?: string | undefined
-  /** It failed for want of a Worker, which says nothing about the Task. */
+  /** It failed for want of a Worker and opened no pull request, which says nothing about the Task. */
   unserved?: boolean
   provider?: string | undefined
   text?: string | undefined
   candidate?: string | undefined
-  /** The commit a review read. */
-  head?: string | undefined
-  published?: { outcome: string; reason?: string | undefined }[]
 }
 
 export function providerOfWork(view: WorkView): string | undefined {
-  const worker = view.steps.flatMap((step) => step.attempts).findLast(({ status, worker }) => status === 'succeeded' && worker !== undefined && !isProgram(worker))?.worker
+  const worker = view.steps.flatMap((step) => step.attempts).findLast(({ status, worker, output }) => status === 'succeeded' && worker !== undefined && !isProgram(worker) && (view.base === undefined || output === undefined))?.worker
   return worker === undefined ? undefined : providerOf(worker)
 }
+
+/** The Artifact with the answer of a Work that succeeded: its result, or for a change the text of its last review. */
+export const answeredIn = (view: WorkView): string | undefined =>
+  view.result ?? view.steps.flatMap((step) => step.attempts).findLast(({ status, output }) => status === 'succeeded' && output !== undefined)?.output
 
 export function stepOf(view: WorkView, text?: string): Step {
   const stopped = view.steps.findLast((step) => step.state === 'failed')?.attempts.at(-1)?.status === 'cancelled'
   return {
     work: view.id, status: view.status, reason: view.reason, text,
-    unserved: view.status === 'failed' && (stopped || ['no-worker', 'attempt-lost'].includes(failureClass(view))),
-    provider: providerOfWork(view), candidate: view.candidate?.commit, head: view.reviews?.head, published: view.publication?.attempts ?? [],
+    unserved: view.status === 'failed' && view.publication?.number === undefined && (stopped || ['no-worker', 'attempt-lost'].includes(failureClass(view))),
+    provider: providerOfWork(view), candidate: view.candidate?.commit,
   }
 }
 
@@ -114,33 +112,13 @@ const changeTask = (run: Run, check: string, answer: Answer) => ({
   acceptance: [REPRODUCED, ...answer.task.acceptance.filter(({ id }) => id !== REPRODUCED.id)],
 })
 
-/** `said` is what the review found, fit to publish. */
-function repairTask(run: Run, check: string, answer: Answer, change: string, review: string, said: string) {
-  const { title, constraints } = changeTask(run, check, answer)
-  const holding = (text: string, goal = `Close every important finding of the review ${review}, which the context holds.`) => ({
-    title: `Repair: ${title}`,
-    goal,
-    context: `${origin(run, check, answer)}\n\nThe review:\n\n${text}`,
-    constraints,
-    repairs: change,
-    acceptance: [REPRODUCED, { id: 'findings-closed', requirement: 'Each important finding of the review that the context holds is closed, and the evidence says by what.' }],
-  })
-  if (said.length <= REPAIR_LENGTH - JSON.stringify(holding('')).length) return holding(said)
-  // Its findings can stand anywhere, and its last line counts them.
-  const goal = `Close every important finding of the review ${review} that the context shows. It holds the beginning and the end of that review: its middle is left out, and its last line says how many important findings it names.`
-  const note = (count: number) => `\n\n[${count} characters of the middle are left out here, because the review is too long for this Task: Work ${review} holds the whole.]\n\n`
-  const half = Math.floor((REPAIR_LENGTH - JSON.stringify(holding(note(said.length), goal)).length) / 2)
-  const first = said.slice(0, half).replace(/[\uD800-\uDBFF]$/, '')
-  const last = said.slice(-half).replace(/^[\uDC00-\uDFFF]/, '')
-  return holding(first + note(said.length - first.length - last.length) + last, goal)
-}
-
 type Request = Pick<Params<'work.submit'>, 'workflow' | 'task' | 'tier'>
 export type Move =
   | { kind: 'wait'; reason?: string }
-  /** What is judged before the Work is submitted: the files that are `expected`, or the whole change of the commit `made`. */
-  | { kind: 'submit'; step: StepName; request: Request; expected?: string[]; made?: string }
-  | { kind: 'publish'; work: string; reason: string }
+  /** The files that are `expected` are judged before the Work is submitted. */
+  | { kind: 'submit'; step: StepName; request: Request; expected?: string[] }
+  /** The whole change of the commit `made` is judged. */
+  | { kind: 'judge'; made: string }
   | { kind: 'ready' }
   | { kind: 'stop'; reason: string }
 
@@ -149,7 +127,7 @@ export type Move =
  * posts the Task of a change as it is written. `proposer` is the provider that proposed the finding.
  */
 export function next(run: Run, stepAt: (step: StepName) => Step | undefined, clean: (work: string, text: string) => string, proposer?: string): Move {
-  const asked = { check: 0, change: 0, review: 0, repair: 0 }
+  const asked = { check: 0, change: 0 }
   const stop = (reason: string): Move => ({ kind: 'stop', reason })
   /** The Work of the next step of a kind once it succeeded, or what to do before that. */
   const ask = (kind: Kind, what: Omit<Extract<Move, { kind: 'submit' }>, 'kind' | 'step'>): Step | Move => {
@@ -189,34 +167,15 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
   if ('kind' in change && change.kind === 'submit' && length > CHANGE_LENGTH) return stop(`the Task of the change that the check ${check.work} wrote has ${length} characters once it is fit to publish, and at most ${CHANGE_LENGTH} are submitted`)
   if ('kind' in change) return change
 
-  let newest = change
-  let earlier = ''
-  for (let repairs = 0; ; repairs++) {
-    const tries = newest.published ?? []
-    const last = tries.at(-1)
-    if (!last) return { kind: 'wait', reason: `the Host has not yet recorded a try to publish Work ${newest.work}` }
-    if (last.outcome === 'failed') {
-      const reason = `the change of Work ${newest.work} is not on its pull request: ${last.reason ?? 'no reason was recorded'}`
-      return tries.length >= PUBLICATIONS ? stop(reason) : { kind: 'publish', work: newest.work, reason }
-    }
-    const review: Step | Move = ask('review', {
-      request: { workflow: 'review', task: { title: `Review: ${task.title}`, reviews: change.work, ...(earlier && { context: earlier }) } },
-      made: newest.candidate!,
-    })
-    if ('kind' in review) return review
-    if (review.head !== newest.candidate) return stop(`the review ${review.work} read ${review.head}, which is not the change of Work ${newest.work}: something else changed the branch`)
-    const evidence = evidenceOf(review.text ?? '')
-    if (!evidence) return stop(`the review ${review.work} does not end with the line of its merge evidence, so what it found is not known`)
-    if (evidence.weakened) return stop(`the review ${review.work} names ${evidence.weakened} test(s) deleted, skipped, loosened or isolated`)
-    if (evidence.kinds !== 'none') return stop(`the review ${review.work} names what a run may not touch: ${evidence.kinds}`)
-    if (!evidence.important) return { kind: 'ready' }
-    if (repairs === REPAIRS) return stop(`the review ${review.work} names ${evidence.important} important finding(s) after ${REPAIRS} repairs, and a run has no third`)
-    const said = clean(review.work, review.text!.trimEnd())
-    const repair = ask('repair', { request: { workflow: 'development', tier: 'frontier', task: repairTask(run, work, safe, change.work, review.work, said) } })
-    if ('kind' in repair) return repair
-    earlier = `The last reviewed head is ${review.head}. The review of it, Work ${review.work}, said:\n\n${said}`
-    newest = repair
-  }
+  const review = `the last review of the change ${change.work}`
+  const evidence = evidenceOf(change.text ?? '')
+  if (!evidence) return stop(`${review} does not end with the line of its merge evidence, so what it found is not known`)
+  if (evidence.weakened) return stop(`${review} names ${evidence.weakened} test(s) deleted, skipped, loosened or isolated`)
+  if (evidence.kinds !== 'none') return stop(`${review} names what a run may not touch: ${evidence.kinds}`)
+  if (evidence.important) return stop(`${review} names ${evidence.important} important finding(s)`)
+  // A development Work that succeeded gives a reason only when its pull request was merged or has another head than the one reviewed.
+  if (change.reason !== undefined) return stop(`something else changed the branch of the change ${change.work}: ${change.reason}`)
+  return run.judged === change.candidate ? { kind: 'ready' } : { kind: 'judge', made: change.candidate! }
 }
 
 /** What ADR-0003 never puts under the grant and the merge rule does not name: the decision records, and these limits. */
