@@ -48,8 +48,9 @@ the others `note` reads are texts of the same Work with their own result blocks.
 - `citations.gate` fails its Attempt on `fail`, naming the counts and first absent quotation with
   its address in one line. Aborting either Worker cancels its Attempt and stops fetches.
   After the Host was killed during a citation step, the next one records that Attempt [lost](#settlement-after-a-restart).
-  Each of the three capabilities has this one Worker, which is not asked again for a step it was stopped in, so the step then fails:
-  an `attest` Work ends failed, and a `research` one too, unless the step is of a lane its pool [can go on without](../work/README.md#lanes).
+  A step that a kill or a stop of the Host cut off [runs again once](../work/README.md#slots-ownership-and-restart) on the same Worker.
+  A second such stop fails the step: an `attest` Work ends failed, and a `research` one too, unless the step is of a lane its pool
+  [can go on without](../work/README.md#lanes).
 - `citations.quote` fetches nothing and uses no model. It reads two or more texts: the first is the
   text to complete, the others carry a citation result block. The result quotes only passages those
   blocks list as found.
@@ -231,11 +232,18 @@ limits:
     max: 10                     # a number under max or under min, one of the two
 measure: node measure.mjs       # one command
 faults: node faults.mjs         # one command
+faultsRepeatable: true          # optional: faults may run again after a stop of the Host
 ```
 
 A case that is missing, is no YAML, has an unknown or missing field, repeats a limit ID or gives a limit neither or
 both of `max` and `min` fails the Attempt before any command runs, with a reason that names the file and the field. So
 does a Task whose `since` and `until` are not ISO times with a zone, in that order.
+
+A step that a kill or a stop of the Host cut off [runs again once](../work/README.md#slots-ownership-and-restart). `measure`
+only reads and `verdict` only compares, so both always do. `faults` may have been cut off with a fault in place, and nothing
+here can see that. It runs again only where the case says `faultsRepeatable: true`: a second run is safe wherever the first
+one ended. Without that its second Attempt fails before the command runs, with a reason that says so, also when the first was
+cut off before its command began. A release that does not know the field refuses a case that has it.
 
 `measure` and `faults` run their command with `/bin/sh -c` in a checkout of the pinned commit, in a
 [process namespace](../runtime/README.md#the-process-namespace) of its own. A trial namespace is made first: when that

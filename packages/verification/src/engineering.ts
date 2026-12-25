@@ -20,6 +20,8 @@ const caseSchema = z.object({
   limits: z.array(z.object({ id: line, statement: line, unit: line, max: z.number().optional(), min: z.number().optional() }).strict()).min(1),
   measure: z.string().regex(/\S/, 'expected a command'),
   faults: z.string().regex(/\S/, 'expected a command'),
+  /** Whether `faults` may run once more after a stop of the Host cut it off at any point. */
+  faultsRepeatable: z.boolean().optional(),
 }).strict().superRefine(({ limits }, ctx) => limits.forEach((limit, index) => {
   if ((limit.max === undefined) === (limit.min === undefined)) ctx.addIssue({ code: 'custom', path: ['limits', index], message: `expected one of max and min, found ${limit.max === undefined ? 'neither' : 'both'}` })
   if (limits.findIndex(one => one.id === limit.id) !== index) ctx.addIssue({ code: 'custom', path: ['limits', index, 'id'], message: `repeated ID ${limit.id}` })
@@ -60,7 +62,7 @@ function caseFile(named: string): { file: string; id: string } {
 }
 
 /** The case and the window a Task names, or an Error that names the file and the field. */
-async function readSubject(request: WorkerRequest): Promise<{ base: GitTree; found: Case; since: string; until: string }> {
+async function readSubject(request: WorkerRequest): Promise<{ base: GitTree; file: string; found: Case; since: string; until: string }> {
   const { base, task } = request
   if (!base || !task) throw new Error('an engineering step needs the Task and a pinned commit')
   const { file, id } = caseFile(String(task.case))
@@ -83,7 +85,7 @@ async function readSubject(request: WorkerRequest): Promise<{ base: GitTree; fou
   const parsed = caseSchema.safeParse(data)
   if (!parsed.success) throw new Error(`${file}: ${issues(parsed.error)}`)
   if (parsed.data.id !== id) throw new Error(`${file}: id: ${parsed.data.id} is not the name of the file`)
-  return { base, found: parsed.data, since, until }
+  return { base, file, found: parsed.data, since, until }
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -152,7 +154,10 @@ async function end(handle: SubprocessHandle, attempt: string): Promise<boolean> 
 }
 
 async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 'measure' | 'faults', request: WorkerRequest): Promise<WorkerResult> {
-  const { base, found, since, until } = await readSubject(request)
+  const { base, file, found, since, until } = await readSubject(request)
+  if (step === 'faults' && request.stoppedBefore && !found.faultsRepeatable) {
+    throw new Error(`${file}: faults is not run again: a stop of the Host cut this step off, the command may have run in part, and the case does not say \`faultsRepeatable: true\`; look at what it left, then submit the Task again`)
+  }
   const scratch = makeScratch('case', request.attempt)
   const worktree = join(scratch, 'work')
   try {

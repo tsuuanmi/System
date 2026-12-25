@@ -31,3 +31,5 @@ limits:
     max: 0
 measure: corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/measure.ts
 faults: corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/faults.ts
+# It works on scratch Hosts of its own, each in a new directory and with a Schedule of a random name, so a second run meets nothing of the first.
+faultsRepeatable: true
