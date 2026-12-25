@@ -839,8 +839,10 @@ and named, and the Tasks, reports and Check Verdicts together have the bound of 
 report a criterion it cannot read there, because its Task is cut or left out, as one that cannot be told.
 
 **Independence.** The step goes only to a Worker whose login is no writer of the
-reviewed Work or of its repairs. A login is a writer when it made an Attempt of a Worker
-step there, unless each such Attempt is recorded to have left nothing: it ended, and the
+reviewed Work, of its repairs, or of any other Work of this Host that an `Attempt:` line names in the message of a
+commit between the merge base and the head, such as an earlier Work whose commit the reviewed one started from. A
+commit that names no Work this Host holds bars nobody, and neither does one that is only in the base. A login is a writer when it made an Attempt of a Worker
+step of such a Work, unless each such Attempt is recorded to have left nothing: it ended, and the
 change in its record is the Work's base. A report or a partial answer alone is not
 writing. An Attempt that is running, cancelled or `lost`, that kept a change, or
 whose record names no change (also one whose change could not be captured) makes its
@@ -1080,7 +1082,7 @@ wrote the change also when others can take it now, and counts the 60 minutes by 
 time, also while every Slot is taken. A timer
 wakes the controller then. A Worker that can take the step sooner, a stand-by included, gets it at the controller's next pass.
 
-A step outside a pool that a busy Account holds up waits for that Account without this bound, and `waiting` names the Account. The
+A step that a busy Account holds up, the step of a [lane](#lanes) included, waits for that Account without this bound, and `waiting` names the Account. The
 timer also wakes the controller at the first known return of another Worker the step may go to, so whichever is free
 first takes it.
 
@@ -1109,7 +1111,7 @@ Worker on the operator's own login and the website Workers cannot. After the sta
   `quota` or `overloaded` Attempt of that Worker, this was its second try: the Worker is not asked again, and the Work
   can fail before the time it waited for.
 
-A step of a pool does not wait for a return and asks no Worker again: its [lane](#lanes) drops out, and the other reports go on.
+When no busy Account holds it up, a step of a pool does not wait for a return, and it asks no Worker again: its [lane](#lanes) drops out, and the other reports go on.
 
 ### Lanes
 
