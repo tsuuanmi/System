@@ -89,6 +89,10 @@ export function keptAttempts<Asked extends object>({ root, program, mark }: { ro
     }
   }
   const done = (attempt: string) => there(join(directory(attempt), 'result.json'))
+  const markStopped = (attempt: string): void => {
+    mkdirSync(stopped, { recursive: true, mode: 0o700 })
+    writeFileSync(join(stopped, attempt), '')
+  }
 
   return {
     attempts,
@@ -164,9 +168,29 @@ export function keptAttempts<Asked extends object>({ root, program, mark }: { ro
       // It may have ended between the two looks.
       return { state: done(attempt) ? 'done' : 'gone' }
     },
-    markStopped(attempt: string): void {
-      mkdirSync(stopped, { recursive: true, mode: 0o700 })
-      writeFileSync(join(stopped, attempt), '')
+    /**
+     * Leaves the mark of the stop, then ends the Attempt by `end`, which may be called twice; `did` says in a refusal what it does.
+     * A machine that can make no new file does the second all the same, which may make room for the mark. A start can have come
+     * before a late mark without seeing it, so then the Attempt is ended again.
+     */
+    async stopping<T>(attempt: string, did: string, end: () => Promise<T>): Promise<T> {
+      let unmarked: unknown
+      try {
+        markStopped(attempt)
+      } catch (error) {
+        unmarked = error
+      }
+      const answer = await end().catch((error: unknown) => {
+        // Its own error comes first, because a Host reads how it begins, and leaves room for the other: an answer cuts what is long.
+        throw unmarked === undefined ? error : new Error(`${message(error).slice(0, 1000)}; the stop of Attempt ${attempt} could not be marked: ${message(unmarked)}`)
+      })
+      if (unmarked === undefined) return answer
+      try {
+        markStopped(attempt)
+      } catch (error) {
+        throw new Error(`Attempt ${attempt} was ${did}, but its stop could not be marked: ${message(error)}`)
+      }
+      return end()
     },
     isStopped: (attempt: string) => there(join(stopped, attempt)),
     /** Removes, by `remove`, each Attempt older than `keepMs` says, and forgets old stops of Attempts that are gone. What fails is left for the next time. */

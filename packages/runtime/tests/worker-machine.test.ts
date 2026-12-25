@@ -253,7 +253,7 @@ test('two starts at once, a start after one whose answer was lost or that was re
   await other.done(moved.attempt)
 })
 
-test('a stop in the middle leaves no process and keeps the files written so far, and a removal leaves the session of the CLI alone', LINUX, async (t) => {
+test('a stop in the middle leaves no process and keeps the files written so far, a removal leaves the session of the CLI alone, and both end an Attempt whose stop cannot be marked', LINUX, async (t) => {
   const other = elsewhere(t)
   const repo = makeRepo(t)
   const pids = join(other.out, 'pids')
@@ -281,6 +281,29 @@ test('a stop in the middle leaves no process and keeps the files written so far,
   assert.equal(take(repo, other.out, stopped)['half.txt'], 'interrupted edit\n')
   assert.match(stopped.result.log, /"said":"\[token\]/)
   assert.equal(other.leaks(), '', 'the token is in a file after the stop')
+
+  // The machine can make no new file: none for the mark, and in the second case none for the result either.
+  const marks = join(other.kept, 'stopped')
+  for (const [by, state, full, refusal] of [
+    ['stop', 'stopped', false, /^Attempt \S+ was ended, but its stop could not be marked: EACCES/],
+    ['stop', 'stopped', true, /^EACCES.*result.*; the stop of Attempt \S+ could not be marked: EACCES/],
+    ['remove', 'removed', false, /^Attempt \S+ was ended and removed, but its stop could not be marked: EACCES/],
+  ] as const) {
+    const begun = join(other.out, `pids-${by}-${full}`)
+    const hanging = other.question({ ...request, ...told({ mode: 'hang', pids: begun }) })
+    other.ask(hanging)
+    await until(() => existsSync(begun), 'the start of the CLI')
+    const closed = [marks, ...(full ? [join(other.kept, 'attempts', hanging.attempt)] : [])]
+    for (const path of closed) chmodSync(path, 0o500)
+    const { refused } = other.ask({ request: by, attempt: hanging.attempt })
+    for (const path of closed) chmodSync(path, 0o700)
+    assert.deepEqual([marked(hanging.attempt), holding('cmdline', begun)], [[], []], `a ${by} without its mark leaves a process`)
+    assert.match(refused, refusal)
+    assert.deepEqual(other.ask({ request: by, attempt: hanging.attempt }), { state })
+    assert.match(other.ask(hanging).refused, /was stopped/)
+    if (by === 'stop') assert.equal(take(repo, other.out, other.ask({ request: 'fetch', attempt: hanging.attempt }))['half.txt'], 'interrupted edit\n')
+    assert.deepEqual(other.ask({ request: 'remove', attempt: hanging.attempt }), { state: 'removed' })
+  }
 
   const old = other.question({ ...request, ...told({ mode: 'edit' }) })
   other.ask(old)
@@ -359,7 +382,7 @@ test('a token across a cut leaves no part of itself in the result or a file', LI
   assert.equal(other.leaks(pieces), '')
 })
 
-test('a change whose ref could not be written is given with its result, by a later fetch when its bundle could not be made', LINUX, async (t) => {
+test('a change whose ref could not be written is given with its result, by a later fetch when its bundle could not be made, and a removal that a lock refused is made whole by the next', LINUX, async (t) => {
   const other = elsewhere(t)
   const repo = makeRepo(t)
   const attempt = nextAttempt()
@@ -385,6 +408,32 @@ test('a change whose ref could not be written is given with its result, by a lat
   assert.match(answer.result.reason, /^the change was captured, but keeping it under its refs failed: /)
   assert.ok(answer.result.report && answer.result.usage && answer.result.log, 'the rest of the result')
   assert.equal(take(repo, other.out, answer)['new.txt'], 'a new file\n')
+
+  const repository = join(other.kept, 'repositories', 'repo.git')
+  /** Refused while `file` is there, and by the next call nothing of the change is left. */
+  const removedAfter = (file: string, id: string) => {
+    assert.match(other.ask({ request: 'remove', attempt: id }).refused, /cannot lock ref/)
+    assert.notEqual(other.state(id), 'unknown', 'the Attempt is kept for the next removal')
+    rmSync(file)
+    assert.deepEqual(other.ask({ request: 'remove', attempt: id }), { state: 'removed' })
+    assert.equal(git(repository, 'for-each-ref', '--format=%(refname)').trim(), `refs/workers/${request.base.commit}`)
+  }
+  // However much git says, the answer has room for the mark that could not be written.
+  other.script('git', `case "$*" in *update-ref*-d*) printf %03000d 0 >&2; exit 1;; esac\nexec ${real} "$@"`, bin)
+  const marks = join(other.kept, 'stopped')
+  mkdirSync(marks, { mode: 0o500 })
+  const { refused } = other.ask({ request: 'remove', attempt }, broken)
+  chmodSync(marks, 0o700)
+  assert.match(refused, /^git update-ref .* failed: 0+; the stop of Attempt \S+ could not be marked: EACCES/)
+  removedAfter(lock, attempt)
+  // Without a result only the ref of the Attempt names the change.
+  const next = other.question({ ...request, ...told({ mode: 'edit' }) })
+  other.ask(next)
+  const { result: { change } } = await other.done(next.attempt)
+  rmSync(join(other.kept, 'attempts', next.attempt, 'result.json'))
+  const artifactLock = join(repository, 'refs', 'system', 'artifacts', `${change.commit}.lock`)
+  writeFileSync(artifactLock, '')
+  removedAfter(artifactLock, next.attempt)
 })
 
 test('a request that cannot be carried out is refused with its reason before anything starts', LINUX, async (t) => {

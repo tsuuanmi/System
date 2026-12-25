@@ -1079,11 +1079,14 @@ sent twice. What cannot be done is answered as `{"refused": "<why>"}`.
 | `status` | `running`, `done`, `gone` (its runner ended without a result) or `unknown` (nothing of it is there). It is refused when that cannot be read, no runner has begun, or nothing is there yet and another call for the Attempt is under way. |
 | `stop` | Ends the Attempt [as a cancel does](#the-attempt), so a change cut off keeps its files, and answers once no process has its mark. When the runner was gone, it [settles](#settlement-after-a-restart) what is left. The result, `cancelled` unless there was one, stays for `fetch`. |
 | `fetch` | The `WorkerResult`, whose change names no repository, and the commit of the change as a bundle on the base. Each call makes the bundle from the commit itself, so a `failed` result whose change was captured and got no ref has its bundle too. When that fails the call is refused, and a later one makes it as long as the commit is there. |
-| `remove` | Ends the Attempt and removes everything of it: its files, its worktree and the refs of its change. The CLI's session file stays, since a later repair [goes on in it](#going-on-in-a-session). |
+| `remove` | Ends the Attempt and removes everything of it: its files, its worktree and the refs of its change. While git cannot delete one of these refs, as when a killed git left its lock file there, it is refused after the files of the worktree went, and keeps the request and any result: once the lock is gone, the next `remove` deletes the rest. The CLI's session file stays, since a later repair [goes on in it](#going-on-in-a-session). |
 
 - **What proves an end.** Only the answers to `stop` and `remove` say that no process of the Attempt is left and that no later `start` runs
   it. After `gone` processes of the CLI can remain, and after `unknown` a `start` that is still on its way can run. A `start` refused because
   another call is still under way says nothing about that other call.
+- **Where the stop cannot be marked**, as on a full disk, `stop` and `remove` end the Attempt all the same and then try the mark again. When that
+  fails too they are refused and say so. Where the refusal says that the Attempt `was ended`, no process of it was left, but a `start` still on its way can run it.
+  Ask again until the answer is no refusal.
 - **Before anything starts**, a `start` is refused with the reason when the bundle lacks a commit it names, the row refuses the config, the
   CLI does not answer `--version`, bubblewrap makes no process namespace or, with `sandbox` on, there is no `socat` or bubblewrap
   makes no network namespace inside the first. `flock` is needed too. An Attempt ID that git takes in no ref (`a..b`, or one that ends in `.`
@@ -1116,6 +1119,8 @@ Limits:
 - Two Attempts there that add and remove worktrees of one repository at the same moment have no [turn](../git/README.md#calls-that-read-every-registration)
   between them, because each has a process of its own: one can then fail with `could not prepare the worktree`.
 - With `sandbox` off, a command of the Worker can read and write what the user there can, `~/.system-workers` included.
+- When the ref of a change could not be written and its runner ended before the result was kept, nothing names the commit:
+  its `refs/system/artifacts/<commit>` stays in the repository there also after the `remove`.
 
 The tests use the stand-in for the CLI on this machine. Not verified: a run with the real CLI, a run on a second machine and over SSH, and `sandbox` on with
 the real CLI there.

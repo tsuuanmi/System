@@ -64,30 +64,10 @@ async function start({ request: _, attempt, bundle, ...asked }: Start) {
   return { state: 'started' }
 }
 
-/**
- * Leaves the mark of the stop, then ends and removes the Attempt. A machine that can make no new file does the second all the
- * same, which may make room for the mark. A start can have come before a late mark without seeing it, so then the Attempt is
- * ended and removed again.
- */
-async function stop(attempt: string) {
-  let marked = true
-  try {
-    kept.markStopped(attempt)
-  } catch {
-    // Tried again below, where the error counts.
-    marked = false
-  }
+const stop = (attempt: string) => kept.stopping(attempt, 'ended and removed', async () => {
   await remove(attempt)
-  if (!marked) {
-    try {
-      kept.markStopped(attempt)
-    } catch (error) {
-      throw new Error(`Attempt ${attempt} was ended and removed, but its stop could not be marked: ${message(error)}`)
-    }
-    await remove(attempt)
-  }
   return { state: 'stopped' }
-}
+})
 
 /** Ends the processes of the Attempt and removes everything of it but the mark of its stop. */
 async function remove(attempt: string): Promise<void> {

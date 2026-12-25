@@ -309,44 +309,40 @@ async function status(attempt: string) {
   return seen.state === 'unknown' && there(join(LOCKS, attempt)) ? locked(attempt, () => kept.status(attempt), ['--shared', '--nonblock']) : seen
 }
 
-async function stop(attempt: string) {
-  kept.markStopped(attempt)
-  return locked(attempt, async () => {
-    await end(attempt)
-    const asked = there(kept.directory(attempt)) ? kept.askedIn(kept.directory(attempt)) : undefined
-    if (asked && !kept.done(attempt)) {
-      const { change, reason } = await settle(attempt, asked)
-      finish(attempt, { status: 'cancelled', reason: ['cancelled; its runner had ended without a result', reason].filter(Boolean).join('; '), ...(change && { change }) })
-    }
-    return { state: 'stopped' }
-  })
-}
+const stop = (attempt: string) => kept.stopping(attempt, 'ended', () => locked(attempt, async () => {
+  await end(attempt)
+  const asked = there(kept.directory(attempt)) ? kept.askedIn(kept.directory(attempt)) : undefined
+  if (asked && !kept.done(attempt)) {
+    const { change, reason } = await settle(attempt, asked)
+    finish(attempt, { status: 'cancelled', reason: ['cancelled; its runner had ended without a result', reason].filter(Boolean).join('; '), ...(change && { change }) })
+  }
+  return { state: 'stopped' }
+}))
 
-async function remove(attempt: string) {
-  kept.markStopped(attempt)
-  return locked(attempt, async () => {
-    await end(attempt)
-    const dir = kept.directory(attempt)
-    const asked = kept.askedIn(dir)
-    if (asked) {
-      await settle(attempt, asked)
-      const place = join(resolved(asked.config.root!), attempt)
-      if (there(place)) throw new Error(`files cannot be deleted there and stay in ${place}`)
-      const repository = repositoryPath(asked.repository)
-      if (asked.worker.base && existsSync(repository)) {
-        const change = await resolve(repository, changeRef(attempt))
-        for (const ref of [changeRef(attempt), ...(change === undefined ? [] : [`refs/system/artifacts/${change}`])]) await git(repository, ['update-ref', '-d', ref])
-      }
+const remove = (attempt: string) => kept.stopping(attempt, 'ended and removed', () => locked(attempt, async () => {
+  await end(attempt)
+  const dir = kept.directory(attempt)
+  const asked = kept.askedIn(dir)
+  if (asked) {
+    await settle(attempt, asked)
+    const place = join(resolved(asked.config.root!), attempt)
+    if (there(place)) throw new Error(`files cannot be deleted there and stay in ${place}`)
+    const repository = repositoryPath(asked.repository)
+    if (asked.worker.base && existsSync(repository)) {
+      // The ref may never have been written; the result names the change then.
+      const change = (await resolve(repository, changeRef(attempt))) ?? (kept.done(attempt) ? (kept.fetched(attempt) as Outcome['result']).change?.commit : undefined)
+      // The ref that names the change goes last: a removal that was cut short finds the other by it.
+      for (const ref of [...(change === undefined ? [] : [`refs/system/artifacts/${change}`]), changeRef(attempt)]) await git(repository, ['update-ref', '-d', ref])
     }
-    rmSync(kept.temporary(attempt), { recursive: true, force: true })
-    // What an earlier call that was cut short left too. The directory gives up its name whole, so no part of it reads as an Attempt that is gone.
-    const clear = () => list(kept.attempts).filter((name) => name.startsWith(`${attempt}~`)).forEach((name) => rmSync(join(kept.attempts, name), { recursive: true, force: true }))
-    clear()
-    if (there(dir)) renameSync(dir, `${dir}~removed`)
-    clear()
-    return { state: 'removed' }
-  })
-}
+  }
+  rmSync(kept.temporary(attempt), { recursive: true, force: true })
+  // What an earlier call that was cut short left too. The directory gives up its name whole, so no part of it reads as an Attempt that is gone.
+  const clear = () => list(kept.attempts).filter((name) => name.startsWith(`${attempt}~`)).forEach((name) => rmSync(join(kept.attempts, name), { recursive: true, force: true }))
+  clear()
+  if (there(dir)) renameSync(dir, `${dir}~removed`)
+  clear()
+  return { state: 'removed' }
+}))
 
 await serve(run, async (question) => {
   const { request: asks, protocol } = (question ?? {}) as { request?: unknown; protocol?: unknown }
