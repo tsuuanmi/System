@@ -131,6 +131,23 @@ export function makeRepo(t: TestContext): string {
   return repo
 }
 
+/** The schema of the final result of a step that names no criteria, by what the step produces. */
+const evidence = { type: 'string', minLength: 1 }
+const answer = (last: Record<string, unknown>) => ({
+  type: 'object',
+  properties: { status: { type: 'string', enum: ['done', 'blocked'] }, reason: { type: 'string' }, ...last },
+  required: ['status', 'reason', ...Object.keys(last)],
+  additionalProperties: false,
+})
+export const changeSchema = (id: Record<string, unknown> = {}, list: Record<string, unknown> = {}) => answer({
+  criteria: {
+    type: 'array',
+    items: { type: 'object', properties: { id: { type: 'string', ...id }, status: { type: 'string', enum: ['met', 'unmet', 'blocked'] }, evidence }, required: ['id', 'status', 'evidence'], additionalProperties: false },
+    ...list,
+  },
+})
+export const TEXT_SCHEMA = answer({ text: { type: 'string' } })
+
 export async function makeRequest(repo: string, over: Partial<Omit<WorkerRequest, 'base' | 'check'>> = {}): Promise<WorkerRequest & Required<Pick<WorkerRequest, 'base' | 'check'>>> {
   return {
     work: 'w-1',

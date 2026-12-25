@@ -62,10 +62,10 @@ test('an Artifact of several Works goes only when each of them lets it go', () =
   assert.deepEqual(chosen([artifact('used', 'worker-log', ['w-1', 'good'], ['runs', 'good'])], 9999), [])
 })
 
-/** The row on tables in memory, with a stand-in `gh` that lists pull request 1 as open and 2 as merged. */
+/** The row on tables in memory, with a stand-in `gh` that gives pull request 1 as open and 2 as merged, and names no other: as the real one, it then exits 1. */
 async function row(t: test.TestContext, all: Work[], records: ArtifactRecord[], config: object, before?: object, during = async () => {}) {
   const dir = mkdtempSync(join(tmpdir(), 'system-research-'))
-  writeFileSync(join(dir, 'gh'), `#!/bin/sh\necho '[{"number":1,"state":"OPEN","mergedAt":null},{"number":2,"state":"MERGED","mergedAt":"${ENDED}"}]'\n`, { mode: 0o755 })
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh\necho '{"data":{"repository":{"p1":{"state":"OPEN","mergedAt":null,"mergeCommit":null},"p2":{"state":"MERGED","mergedAt":"${ENDED}","mergeCommit":null},"p3":null}}}'\nexit 1\n`, { mode: 0o755 })
   const path = process.env.PATH
   process.env.PATH = `${dir}:${path}`
   t.after(() => { process.env.PATH = path; rmSync(dir, { recursive: true }) })
@@ -166,21 +166,23 @@ test('fields that another reader kept are read again, each form by its own reade
   const { research, tables } = await row(t, works, [], {})
   const mark = { at: ENDED, to: 'dropped' }
   await tables.handled.put('w-1', mark)
-  await tables.results.put('w-1', { reader: 1, fields: { conclusion: 'As once read.' } })
-  const { conclusion, handled } = await research.show('w-1')
-  assert.deepEqual([conclusion, handled], ['Yes.', mark])
-  assert.equal((tables.results.get('w-1') as { reader: number }).reader, 3)
-  await tables.results.put('w-2', { reader: 3, fields: { conclusion: 'As once read.' } })
+  for (const reader of [1, 3]) {
+    await tables.results.put('w-1', { reader, fields: { conclusion: 'As once read.' } })
+    const { conclusion, handled } = await research.show('w-1')
+    assert.deepEqual([conclusion, handled], ['Yes.', mark])
+  }
+  assert.equal((tables.results.get('w-1') as { reader: number }).reader, 4)
+  await tables.results.put('w-2', { reader: 4, fields: { conclusion: 'As once read.' } })
   assert.equal((await research.show('w-2')).conclusion, 'As once read.')
   // An earlier release that went on with a Work of version 11 read it in the form it knew.
   const counted = work('w-3')
   counted.view.workflow.version = 11
   const { research: later, tables: kept } = await row(t, [counted], [], {})
-  for (const reader of [1, 2]) {
+  for (const reader of [1, 2, 4]) {
     await kept.results.put('w-3', { reader, fields: { conclusion: 'As once read.' } })
     assert.equal((await later.show('w-3')).conclusion, 'Yes.')
   }
-  assert.equal((kept.results.get('w-3') as { reader: number }).reader, 4, 'and does not take these fields for its own')
+  assert.equal((kept.results.get('w-3') as { reader: number }).reader, 5, 'and does not take these fields for its own')
 })
 
 const finding = { topic: 'soil', finding: 'No age.', state: 'new', reason: '', passage: '', change: '', done: '', admits: '', seen: [], changed: '2026-12-01' }

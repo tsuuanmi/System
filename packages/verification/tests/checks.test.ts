@@ -1171,6 +1171,7 @@ test('the block of the setup guide runs a red Check on the base commit, not on a
 
   assert.equal(red.status, 7, red.stderr)
   assert.match(red.stderr, /^broken$/m)
+  assert.match(red.stderr, /^\?\? left-behind$/m, 'what the Check leaves in the checkout is listed')
   assert.equal(red.stdout, 'secret=unset ci=1 name=unit tests file=skip-lfs=1\nuntracked=absent\nextra=absent\nextra=unseen\ntool=absent\nkept $CALLER_SECRET\nit\'s "unset"\n')
   assert.deepEqual(state(), before)
 

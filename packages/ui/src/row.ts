@@ -2,10 +2,12 @@
  * The `ui` row: runs the dashboard of the same release beside the Host, as a process of its own, so that the page never
  * holds the Host's thread. It starts only when the Host serves, starts the page again after it ends by itself and ends
  * it when the row is disposed. With `serve` it also runs `tailscale serve` in the foreground, which gives the page its
- * address, only while the page listens. The page is a client like any other: it reaches the Host by its socket. With
+ * address, only while the page listens, and the page's port answers only under a path that only the two of them are
+ * given. The page is a client like any other: it reaches the Host by its socket. With
  * `approve` the page is given `bin/approve.ts` to run, and the row ends what of it is left when the page has ended.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { hostHome } from '@system/api/socket'
@@ -132,10 +134,14 @@ function makeNames(path: string): void {
   }
 }
 
-/** What a process wrote, its end only. */
-function tail(child: ChildProcess, streams: ('stdout' | 'stderr')[]): () => string {
+/** What a process wrote, its end only. `secret` is replaced before the cut, which could else leave the end of it. */
+function tail(child: ChildProcess, streams: ('stdout' | 'stderr')[], secret?: string): () => string {
   let text = ''
-  for (const stream of streams) child[stream]!.setEncoding('utf8').on('data', (more: string) => (text = (text + more).slice(-MOST_KEPT)))
+  for (const stream of streams) child[stream]!.setEncoding('utf8').on('data', (more: string) => {
+    text += more
+    if (secret !== undefined) text = text.replaceAll(secret, '<path>')
+    text = text.slice(-MOST_KEPT)
+  })
   return () => text.trim().replace(/\s*\n\s*/g, ' | ')
 }
 
@@ -213,12 +219,13 @@ function keep(trouble: string, told: Told, run: () => Run): () => Promise<void> 
 }
 
 /**
- * Runs `tailscale serve` in the foreground for the page on `port`: its config is then of that command, and goes when the
+ * Runs `tailscale serve` in the foreground for the page on `port`, with `path` in its target, which the proxy puts before
+ * the path of each request: its config is then of that command, and goes when the
  * command ends, however it ends. The command and its guard are a process group of their own, killed as one.
  */
-function serveRun({ https, command }: NonNullable<Config['serve']>, allow: string, port: number, told: Told): Run {
+function serveRun({ https, command }: NonNullable<Config['serve']>, allow: string, port: number, path: string, told: Told): Run {
   const { HOME, PATH } = process.env
-  const child = spawn(process.execPath, [GUARD, ...command, 'serve', `--https=${https}`, `http://127.0.0.1:${port}`], { env: { ...(HOME === undefined ? {} : { HOME }), ...(PATH === undefined ? {} : { PATH }) }, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+  const child = spawn(process.execPath, [GUARD, ...command, 'serve', `--https=${https}`, `http://127.0.0.1:${port}/${path}`], { env: { ...(HOME === undefined ? {} : { HOME }), ...(PATH === undefined ? {} : { PATH }) }, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
   const end = () => {
     try {
       process.kill(-child.pid!, 'SIGKILL')
@@ -230,8 +237,8 @@ function serveRun({ https, command }: NonNullable<Config['serve']>, allow: strin
     child,
     end,
     watch() {
-      const output = tail(child, ['stdout', 'stderr'])
-      // The log is read by every client that reads the Host's log: no login and no email of it goes there.
+      const output = tail(child, ['stdout', 'stderr'], path)
+      // The log is read by every client that reads the Host's log: no login and no email of it goes there, nor the path.
       const clean = () => output().replaceAll(allow, '<login>').replace(/[^\s"'`/:,;<>()|]*@[^\s"'`/:,;<>()|]+/g, '<email>').slice(-MOST_SAID)
       const steady = setTimeout(() => {
         told.reason = undefined
@@ -274,12 +281,16 @@ function keepPage({ port, allow, names, serve, approve, schedules }: Config): ()
 
   return keep('the page does not run', told, () => {
     makeNames(names)
+    // With `serve` the port answers only under this path, so only what came through the address. New at each start.
+    const path = serve ? randomBytes(16).toString('hex') : ''
     // The login goes by the environment, which other users of the machine cannot read, as they can the arguments. The
     // channel closes however this process ends, and the page ends with it. A group of its own keeps from it a signal to
     // the Host's group, such as Ctrl-C: the Host ends the page itself.
     const env: NodeJS.ProcessEnv = { SYSTEM_HOME: hostHome(), SYSTEM_UI_ALLOW: allow }
-    // To say when an `at` elapses as the Host would, the page needs its time zone and its `systemd-analyze`.
-    if (schedules) for (const key of ['PATH', 'TZ']) if (process.env[key] !== undefined) env[key] = process.env[key]
+    // The days of a work list are of the Host's time zone, in which the page takes the day a Work ended. To say when an
+    // `at` elapses as the Host would, it needs that zone and the Host's `systemd-analyze` too.
+    for (const key of schedules ? ['PATH', 'TZ'] : ['TZ']) if (process.env[key] !== undefined) env[key] = process.env[key]
+    if (serve) env.SYSTEM_UI_PATH = path
     if (approve) {
       // `bin/approve.ts` finds `git` and `gh` on the Host's `PATH`, and the sign-in of `gh` under its `HOME`.
       for (const key of ['HOME', 'PATH']) if (process.env[key] !== undefined) env[key] = process.env[key]
@@ -318,7 +329,7 @@ function keepPage({ port, allow, names, serve, approve, schedules }: Config): ()
           const at = Number(port)
           told.reason = undefined
           say(`the page runs at http://127.0.0.1:${at}/, process ${child.pid}`)
-          if (serve) stopServing = keep('the address is not served', toldServe, () => serveRun(serve, allow, at, toldServe))
+          if (serve) stopServing = keep('the address is not served', toldServe, () => serveRun(serve, allow, at, path, toldServe))
         }
         child.stdout!.setEncoding('utf8').on('data', read)
         // The page is gone, so its command goes at once: another user could take the port.

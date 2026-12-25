@@ -6,7 +6,8 @@
  * pull request, when it was given one; and it edits the Schedules in the settings file of its Host home and their
  * Question files, when it was given them. `bin/ui.ts` gives it either of these two on a port only for the row, which does so with `serve`
  * alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
- * to allow.
+ * to allow. With a path, which the row gives with `serve`, only what is
+ * asked under it is answered.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -28,6 +29,8 @@ export interface Options {
   open(): Session
   /** The one Tailscale login that is answered; without it only requests to this machine by its own name are. */
   allow?: string
+  /** With it, only a request under `/<path>/` is answered, as the request for what follows it. */
+  path?: string
   /** The operator's names file, read with every read, and written by a save of a label. */
   names?: string
   /** Reads and merges for the operator. */
@@ -190,8 +193,10 @@ export function createUi(options: Options): Server {
       response.writeHead(status, { 'content-type': type === 'image/png' ? type : `${type}; charset=utf-8`, 'content-security-policy': policy, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
       response.end(body)
     }
-    if (!allowed(request, options.allow, typeof server.address() !== 'string')) return send(403, 'text/plain', 'Not allowed.\n')
-    const [path, query] = (request.url ?? '').split('?')
+    const url = request.url ?? ''
+    const under = options.path === undefined ? '' : `/${options.path}`
+    if (!allowed(request, options.allow, typeof server.address() !== 'string') || (under !== '' && !same(url.slice(0, under.length + 1), `${under}/`))) return send(403, 'text/plain', 'Not allowed.\n')
+    const [path, query] = url.slice(under.length).split('?')
     const writes = mayWrite() ? options.names : undefined
     const approve = mayWrite() ? options.approve : undefined
     const json = ([status, body]: [number, object]) => send(status, 'application/json', JSON.stringify(body))
@@ -243,11 +248,11 @@ export function createUi(options: Options): Server {
   async function press(request: IncomingMessage, approve: Approvals): Promise<[number, object]> {
     const found = await written(request)
     if (Array.isArray(found)) return found
-    const { do: verb, number, head } = found.body
+    const { do: verb, number, head, shown } = found.body
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) return [400, { refused: '`number` is a positive whole number' }]
     if (verb === 'read') return [200, approve.read(number)]
-    if (verb !== 'merge' || typeof head !== 'string') return [400, { refused: '`do` is `read`, or `merge` with a `head`' }]
-    const state = approve.merge(number, head)
+    if (verb !== 'merge' || typeof head !== 'string' || typeof shown !== 'string') return [400, { refused: '`do` is `read`, or `merge` with a `head` and what was `shown`' }]
+    const state = approve.merge(number, head, shown)
     return typeof state === 'string' ? [409, { refused: state }] : [200, state]
   }
   /** One save of a label: the status and the answer. */
