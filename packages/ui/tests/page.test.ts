@@ -1182,7 +1182,7 @@ test('a press on a task in the board and in the table opens its dialog with stat
 
 test('a Work folds out its steps with Worker, duration, outcome, criteria, Check verdict and what it published', async () => {
   const change = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]], ['check', 'succeeded', [['succeeded', 'host']]]], (work) => {
-    Object.assign(work.steps[0].attempts[0], { model: 'gpt-x', usage: { durationMs: 240_000, inputTokens: 1200, outputTokens: 30 }, report: { status: 'done', reason: '', criteria: [{ id: 'first', status: 'met', evidence: '<b>proof</b>' }, { id: 'second', status: 'unmet', evidence: 'none' }, { id: 'third', status: 'blocked', evidence: 'no network' }] } })
+    Object.assign(work.steps[0].attempts[0], { model: 'gpt-x', usage: { durationMs: 240_000, inputTokens: 1200, outputTokens: 30 }, report: { status: 'done', reason: '', criteria: [{ id: 'first', status: 'met', evidence: '<b>proof</b>' }, { id: 'second', status: 'unmet', evidence: 'none' }, { id: 'third', status: 'blocked', evidence: 'no network' }, { id: 'fourth', status: 'check', evidence: 'ran it alone' }] } })
     work.check = { verdict: 'pass', subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 0, timedOut: false, durationMs: 90_000 }
     work.publication = { attempts: [{ at: AT, outcome: 'opened', number: 41, url: 'https://example.com/shop/pull/41' }], number: 41, url: 'https://example.com/shop/pull/41' }
   })
@@ -1207,7 +1207,7 @@ test('a Work folds out its steps with Worker, duration, outcome, criteria, Check
   // The review and the repair stand under their change.
   assert.deepEqual([...rows.keys()], [ref(1), ref(2), ref(4), ref(5), ref(3)])
   assert.deepEqual([...rows.values()].map((row) => row.startsWith('<details class="work under"')), [false, true, true, false, false])
-  assert.match(see(1), /Change development PR 41 Title 1 Succeeded, began 09:00, took 5 min w-0000000000000001 Writing the change : succeeded Night, gpt-x, 4 min, 1,200 tokens in, 30 out, succeeded Met first Evidence <b>proof<\/b> Unmet second Evidence none Blocked third Evidence no network Running the Check : succeeded host, succeeded Check passed in 2 min Published: PR 41/)
+  assert.match(see(1), /Change development PR 41 Title 1 Succeeded, began 09:00, took 5 min w-0000000000000001 Writing the change : succeeded Night, gpt-x, 4 min, 1,200 tokens in, 30 out, succeeded Met first Evidence <b>proof<\/b> Unmet second Evidence none Blocked third Evidence no network Left to the Check fourth Evidence ran it alone Running the Check : succeeded host, succeeded Check passed in 2 min Published: PR 41/)
   assert.ok(!html.includes('<b>proof'))
   assert.match(see(2), /Review Title 2 Succeeded.*Review : succeeded claude-code\/1, succeeded Published: comment/)
   assert.match(see(3), /Research Title 3 .*Report, lane 1 : succeeded Night, succeeded Synthesis : succeeded/)
