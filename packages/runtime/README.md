@@ -75,6 +75,12 @@ the Attempt cancelled with no change, and its reason ends with
 `nothing was kept: <why>`. One that is not whole is kept, and the reason ends with what was left out. What a killed Host left is
 [settled after the restart](#settlement-after-a-restart).
 
+The capture **at the end of a turn** has 10 minutes (`CAPTURE_LIMIT_MS`), because the Attempt holds its Slot and its Account's place
+meanwhile: more is a hang, of a filter or of a disk. The Attempt then ends `failed` with
+`could not capture the change: it took longer than 10 minutes` and no change, and its processes are ended as above. A stop of the Host
+does not shorten this limit. The capture goes on, and one that ends before the Host does is recorded. When the Host's own stop
+limit comes first, the files stay, and the next Host [settles the Attempt](#settlement-after-a-restart) and captures them again.
+
 For a change step, the Worker reads what its Workflow says of the step (for
 `development`: read the repository's skills that fit the Task, and write the test first),
 then the Task. The prompt of a repair then gives, before the instructions for the result, the [record](../work/README.md#repairs-and-publication-safety) of its pull request:
@@ -426,9 +432,14 @@ With `sandbox: true` the `claude-code` and the `codex` row hide one list of logi
 - the operator's own `~/.claude/.credentials.json` and `~/.codex/auth.json`;
 - `~/.ssh`, and `~/.config/gh`, the directory of the GitHub command line.
 
-Each is hidden by its real path, on macOS for Claude Code by its path as written too. One that is not there is no obstacle.
+Each is hidden by its real path. The Read and Edit tools of Claude Code are refused it by its path as written too, and so are
+its commands on macOS. One that is not there is no obstacle.
 Where it is a link that leads to nothing, both rows name the place it leads to: with a denied link no command starts. Any other
 login, also that of the GitHub command line where `GH_CONFIG_DIR` or `XDG_CONFIG_HOME` puts it elsewhere, goes in [`denyRead`](#paths-of-your-own-denyread).
+A login that is hidden as a single file, and not as a directory, is hidden as the file that was there when the command started: what a program puts in its place later is not covered.
+
+The login directory of an Account joins the list, and is made where it is not there, only when its row is accepted. A config that
+is refused, for whatever reason, makes no directory and leaves the list as it was.
 
 **None of these logins may lie in a path that commands may write** (`allowWrite`, `commandHome`), on Linux or on macOS: a
 command could rename a directory around it, and the next command would read the login under the new name. Neither row checks
@@ -500,6 +511,10 @@ sandbox of each command, so no command would start. The standalone installer put
 the list, or as the `home` of an Account, install the CLI elsewhere, or name what is beside `packages` instead, such as
 `~/.codex/auth.json`. **Known limit**: where `command` is a script that starts a program elsewhere, as an npm install is, a
 hidden path that holds only that program is not refused, and no command starts.
+
+While a Codex row with its sandbox on serves, a config of the `claude-code` row that adds a login directory which holds that program is
+refused too, with a reason that names both. So either order of the two rows refuses the pair. To move the program and put a login in its old place, change
+the `codex` row first. A turn does not look again: a program that is moved into a hidden path while the row serves is not noticed.
 
 An entry that goes during a turn can fail a command, as a [directory of a socket](#sockets-in-the-sandbox) can.
 

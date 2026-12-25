@@ -5,7 +5,7 @@
  */
 import { spawn as start } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve as resolvePath, sep } from 'node:path'
@@ -178,6 +178,11 @@ const CANCELLED_LIMIT_MS = 3_000
  * A capture reads what the Worker changed, seconds even in a large repository on a busy machine; more than this is a hang.
  */
 const LOST_LIMIT_MS = 30_000
+/**
+ * How long the capture at the end of a turn may take. The Attempt holds its Slot and the place of its Account meanwhile. Far above
+ * the limit of a lost Attempt, because the turn is finished work; more than this is a hang. A stop of the Host does not shorten it.
+ */
+const CAPTURE_LIMIT_MS = 10 * 60_000
 
 /** What `run` gives, or a failure once the time is up, also when `run` does not heed its signal. */
 async function limited<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -445,9 +450,12 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
     try {
       const { repository, commit } = request.base!
-      const { leftOut, ...change } = await captureTree(repository, worktree, commit, commitMessage(request, request.attempt), attemptEnv)
-      await pin(repository, change.commit, attemptEnv)
-      if (change.commit !== commit) await keepChange(request.attempt, change, attemptEnv)
+      const { leftOut, ...change } = await limited(CAPTURE_LIMIT_MS, async (signal) => {
+        const captured = await captureTree(repository, worktree, commit, commitMessage(request, request.attempt), attemptEnv, signal)
+        await pin(repository, captured.commit, attemptEnv)
+        if (captured.commit !== commit) await keepChange(request.attempt, captured, attemptEnv, signal)
+        return captured
+      })
       const { reason } = notWhole(leftOut)
       // With something left out, the base as its change would wrongly say that nothing was changed.
       if (reason !== undefined) return { ...failed(failure === undefined ? reason : `${failure}; ${reason}`), ...(change.commit === commit ? {} : { change }) }
@@ -550,14 +558,50 @@ const known = new Set<string>()
  */
 export const loginPaths = (): string[] => [...known, ...['.claude/.credentials.json', '.codex/auth.json', '.ssh', '.config/gh'].map((path) => join(homedir(), path))]
 
-/** Makes the login directory of an Account and returns its real path. */
-export function openLogin(given: string): string {
-  const dir = accountDirectory(given)
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
-  // Native, because macOS compares names in the case the disk has.
-  const real = realpathSync.native(dir)
-  known.add(real)
-  return real
+/** For each row that serves and whose sandbox must not hide the CLI's own program: where that program is now. */
+const serving = new Map<string, () => string | undefined>()
+/** Has `openLogin` refuse a login of another row that would hide the program of `row`, until the call it returns. */
+export function keepInView(row: string, program: () => string | undefined): () => void {
+  serving.set(row, program)
+  return () => {
+    if (serving.get(row) === program) serving.delete(row)
+  }
+}
+
+/**
+ * Makes the login directories of the Accounts of `row` and returns their real paths, which every sandboxed command is denied
+ * from then on. `check` is given them first and throws to refuse the row. A row that is refused, or one of whose directories
+ * cannot be made, leaves none that it made and hides none.
+ */
+export function openLogin(row: string, given: readonly string[], check: (logins: string[]) => void = () => {}): string[] {
+  const directories = given.map(accountDirectory)
+  const logins = directories.map(resolved)
+  check(logins)
+  for (const [other, find] of serving) {
+    const program = other === row ? undefined : find()
+    const login = program === undefined ? undefined : logins.find((path) => within(program, path))
+    if (login !== undefined) throw new Error(`the ${row} row lists the login directory ${login} of an Account, which holds ${program}, the command of the ${other} row: every login is hidden from the commands of that row, so none would start. Keep the login elsewhere, or install the program elsewhere`)
+  }
+  /** The first directory that each call made, and the last. */
+  const made: [string, string][] = []
+  try {
+    const real = directories.map((directory) => {
+      const first = mkdirSync(directory, { recursive: true, mode: 0o700 })
+      if (first !== undefined) made.push([first, directory])
+      // Native, because macOS compares names in the case the disk has.
+      return realpathSync.native(directory)
+    })
+    for (const path of real) known.add(path)
+    return real
+  } catch (error) {
+    for (const [first, last] of made.reverse()) {
+      try {
+        // Only while empty: a directory that something was put in stays.
+        for (let path = last; within(path, first); path = dirname(path)) rmdirSync(path)
+      } catch { /* The reason is that of the refusal. */ }
+    }
+    throw error
+  }
 }
 
 /** The strings of a login file that can be a credential: those of 20 characters or more, at any depth, but under the keys in `shared`, whose values are no secret. None when it cannot be read. */

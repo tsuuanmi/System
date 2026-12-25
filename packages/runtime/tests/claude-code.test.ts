@@ -318,6 +318,7 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   // Unix sockets are open or closed as a whole, so what may not be reached is hidden: those of an editor, tmux or ssh are in /tmp.
   for (const path of ['/run', '/tmp', ...homes, ...logins, codexHome, program, messages]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
   assert.deepEqual([...links.keys()].filter((link) => settings.sandbox.filesystem.denyRead.includes(link)), [], 'a login is named by the place its link leads to, there or not: bubblewrap may fail on a denied link')
+  for (const path of [...links.keys(), ...links.values()]) assert.ok(settings.permissions.deny.includes(`Read(/${path})`), `the tools are refused ${path}, a login by either name`)
   assert.equal(settings.sandbox.filesystem.denyRead.includes(opened), false, 'a socket in a directory that commands may write, here named through a symlink, does not hide it from them')
   assert.equal(settings.sandbox.filesystem.denyRead.includes(closed), false, 'a socket this user may not open hides nothing')
   // The sandbox reaches its own network proxy through a socket in /tmp, and the worktree stays open to it and to the Read tool.
@@ -1149,7 +1150,7 @@ test('an Attempt goes on from the files cut-off ones left and is one commit on t
   assert.deepEqual([worktrees(repo), readdirSync(root)], [1, []])
 })
 
-test('a cancelled Attempt is captured only once no process of it is left, and a capture that takes too long is given up', BOUND, async (t) => {
+test('a cancelled Attempt is captured only once no process of it is left, and a capture that takes too long is given up, after a cancel and at the end of a turn', BOUND, async (t) => {
   const repo = makeRepo(t)
   const root = scratch(t)
   /** A turn that ends on the abort and leaves a process of the Attempt, which still writes when it is told to end. */
@@ -1193,6 +1194,22 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
   assert.deepEqual([slow.status, slow.change, slow.reason], ['cancelled', undefined, 'cancelled; the Worker was stopped; nothing was kept: it took longer than 3 s'])
   assert.deepEqual([written(pids).length, alive(pids)], [2, []], 'nothing that the filter started is left')
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+
+  // At the end of a turn the limit is 10 minutes, here 3 seconds. A stop of the Host while the capture runs does not shorten it.
+  rmSync(pids)
+  const set = globalThis.setTimeout
+  const quick = t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => set(act, ms === 600_000 ? 3_000 : ms, ...rest)) as typeof setTimeout)
+  const stopped = new AbortController()
+  const hanging = runAttempt({ root, request: await makeRequest(repo, { attempt: `${WORK}.implement.7`, signal: stopped.signal }), turn: async ({ worktree }) => {
+    writeFileSync(join(worktree, 'half.txt'), 'a finished edit\n')
+    return { completed: true }
+  } })
+  while (written(pids).length < 2) await delay(20, undefined, { signal: t.signal })
+  stopped.abort()
+  const hung = await hanging
+  quick.mock.restore()
+  assert.deepEqual([hung.status, hung.change, hung.reason], ['failed', undefined, 'could not capture the change: it took longer than 10 minutes'])
+  assert.deepEqual([written(pids).length, alive(pids), readdirSync(root), worktrees(repo)], [2, [], [], 1])
 
   // A filter that fails leaves what it started too, at the end of a turn as after a cancel.
   git(repo, 'config', 'filter.slow.clean', `sleep 20 >/dev/null 2>&1 & echo $! >> '${pids}'; exit 1`)
