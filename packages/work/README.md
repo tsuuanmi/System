@@ -903,7 +903,7 @@ A `resting` or `signed-out` Worker is not asked before its rest ends. A Worker t
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`), its login is refused (`signed-out`), the step's text is longer than it can
-send (`too-long`, as the [Muse row](../website/README.md#muse) reports), or the service behind it is
+send (`too-long`, as the [Muse row](../website/README.md#muse) and [Claude Code](../runtime/README.md#where-claude-code-says-why-it-failed) report), or the service behind it is
 overloaded or down (`overloaded`: a server fault, a timeout, a failed connection, or a website or client
 command that gave no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
 Each but the third makes the Account [rest](#how-long-an-account-rests). Too long

@@ -995,8 +995,8 @@ test('invalid criterion reports fail and unmet criteria prevent a candidate thro
     [[], /invalid structured final result.*sum-adds/],
     [[...criteria, ...criteria], /invalid structured final result.*sum-adds.*repeated/],
     [[{ ...criteria[0], evidence: ' ' }], /invalid structured final result.*criteria.0.evidence/],
-    [[{ ...criteria[0], status: 'unmet' }], /blocked.*sum-adds/],
-    [[{ ...criteria[0], status: 'blocked' }], /blocked.*sum-adds/],
+    [[{ ...criteria[0], status: 'unmet' }], /finished without meeting every criterion.*sum-adds/],
+    [[{ ...criteria[0], status: 'blocked' }], /finished without meeting every criterion.*sum-adds/],
     [[{ ...criteria[0], status: 'unmet' }], /blocked: the schema is missing.*sum-adds/, 'blocked'],
   ] as const) {
     const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum.', { ...adds, mode, criteria: report }) })
