@@ -2568,7 +2568,7 @@ test('the dialog changes to a picked cadence at the minutes of today, after the 
   const form = () => at.byId('sact').innerHTML
   at.press({ sedit: '1' })
   assert.match(form(), /<option value="m15" selected>/)
-  assert.match(form(), /id="reports"[^>]*value="4"/)
+  assert.match(form(), /id="reports"[^>]*min="1"[^>]*value="4"/)
   const set = (values: Record<string, string>) => { for (const [id, value] of Object.entries(values)) at.byId(id).value = value }
   set({ cad: 'h3', reports: '4' })
   at.press({ scheck: '1' })

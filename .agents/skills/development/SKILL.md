@@ -79,5 +79,7 @@ opens one pull request to `dev`. Its body has the headings of the
 [template](../../../.github/pull_request_template.md): What changes, Why, How it was
 checked, and To look at. How it was checked and the report say which behaviours
 you saw fail first, which you did not, and which tests you ran
-([Your report](../../../AGENTS.md#work-in-the-workspace)). Merging is the
+([Your report](../../../AGENTS.md#work-in-the-workspace)). A change the operator will notice
+also has the line `Changelog: <sentence>`, anywhere in the body: when, how and an example are under
+"A line for the operator" in [Write a Task](../../../docs/operations/work-and-clients.md#write-a-task). Merging is the
 Coordinator's ([From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)).
