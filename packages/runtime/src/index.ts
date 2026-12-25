@@ -219,6 +219,10 @@ const attemptRef = (attempt: string) => `refs/system/attempts/${pathSafe(attempt
 const keepChange = (attempt: string, { repository, commit }: GitTree, env: Record<string, string>, signal?: AbortSignal) =>
   git(repository, ['update-ref', attemptRef(attempt), commit], env, { signal })
 
+/** Whether the last ref that keeps a captured commit names it: that of the Attempt, or for the base itself the one of `pin`. */
+const isKept = (attempt: string, { repository, commit, parent }: Captured) =>
+  limited(LOST_LIMIT_MS, () => resolve(repository, commit === parent ? `refs/system/artifacts/${commit}` : attemptRef(attempt))).then((kept) => kept === commit, () => false)
+
 /** The reason of a capture that left something out, for a result. The paths come last: the cut of a long reason takes its end. */
 const notWhole = (leftOut: string | undefined) => (leftOut === undefined ? {} : { reason: clip(`the change is not whole: what could not be added or is a repository of its own is left out: ${leftOut}`) })
 
@@ -364,7 +368,7 @@ export function openRoot(root: string): string {
 
 /**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
- * failure, then success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
+ * failure, then success. A text that was whole when the time limit came, with no later turn begun, is a success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
  * the Worker was unavailable and when it reached the time limit; one whose files equal the base then returns its base, so a
  * failed result without a change never says that nothing was changed. A cancelled one keeps it when that takes no longer than its limit. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
@@ -440,8 +444,10 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
     if (request.signal.aborted) return await cancelledTurn()
     const timedOut = limiter.signal.aborted
+    // The CLI had printed its whole answer, and only its process was still there: a row gives no text while a later turn runs.
+    if (timedOut && text && outcome.text !== undefined) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
     if (timedOut) failure = `attempt timed out after ${describe(o.timeoutMs!)}`
-    else if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker is blocked'
+    else if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker finished without meeting every criterion'
     // The time limit says nothing about the Worker's availability, whatever the turn said as it was stopped.
     const away = timedOut || outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }
     const failed = (reason: string): WorkerResult => ({ ...carry(outcome), status: 'failed', reason, ...away })
@@ -452,14 +458,18 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     let captured = undefined as Captured | undefined
     let unkept: string | undefined
     try {
+      // On macOS a command can outlive the CLI that the limit stopped, and still write.
+      if (timedOut && !(await settleAttempt(request.attempt))) throw new Error(MAY_RUN)
       await limited(CAPTURE_LIMIT_MS, async (signal) => {
         captured = await captureTree(repository, worktree, commit, commitMessage(request, request.attempt), attemptEnv, signal)
         await pin(repository, captured.commit, attemptEnv)
         if (captured.commit !== commit) await keepChange(request.attempt, captured, attemptEnv, signal)
       })
     } catch (error) {
-      const remains = (await settleAttempt(request.attempt)) ? '' : `; ${MAY_RUN}`
-      unkept = `${captured ? 'the change was captured, but keeping it under its refs failed' : 'could not capture the change'}: ${message(error)}${remains}`
+      const remains = !(await settleAttempt(request.attempt))
+      // The call that ran out of time can have written its ref, the last one, before it was ended.
+      if (captured && (await isKept(request.attempt, captured))) unkept = remains ? MAY_RUN : undefined
+      else unkept = `${captured ? 'the change was captured, but keeping it under its refs failed' : 'could not capture the change'}: ${message(error)}${remains && message(error) !== MAY_RUN ? `; ${MAY_RUN}` : ''}`
     }
     const reasons = [failure, unkept, captured && notWhole(captured.leftOut).reason].filter((reason) => reason !== undefined)
     if (!captured) return failed(reasons.join('; '))
@@ -563,7 +573,7 @@ const written = new Set<string>()
  */
 export const loginPaths = (): string[] => [...known, ...['.claude/.credentials.json', '.codex/auth.json', '.ssh', '.config/gh'].map((path) => join(homedir(), path))]
 
-/** Every login by each name it has: those of `loginPaths`, and the directories of the Accounts as written. */
+/** The logins of `loginPaths`, and the directories of the Accounts also as their rows name them. A link that leads there by another name is not listed. */
 export const loginNames = (): string[] => [...loginPaths(), ...written]
 
 /** An absolute path of a login directory as its row names it, without a `/` at its end. */

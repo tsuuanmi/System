@@ -1,11 +1,12 @@
 /** Follow the settings file: apply the config of the Schedule row, of the `ui` row and of the Worker rows, and check that of the `machines` row, which is read at each call, of the `work` row, and of each of the first ones that waits for a restart; all other rows retain their boot settings. */
 import { readFileSync } from 'node:fs'
+import { basename } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
-import { entryYamlErrorPosition, parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
-import { interpolate } from '@deepseek-ai/cordis-plugin-loader'
+import { applyEntryPatches, entryYamlErrorPosition, parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
+import { type EntryOptions, EntryTree, interpolate, validateOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { loadOptionalPatches, reconcileProfilePatches, renderConfigDump } from '@deepseek-ai/dsh-app-boot'
-import { parse } from 'yaml'
+import { isAlias, isMap, isScalar, isSeq, LineCounter, parse, parseDocument } from 'yaml'
 import type { Result } from '@system/api'
 import type {} from '@system/schedule'
 import type { Dashboard } from '@system/ui/row'
@@ -54,10 +55,106 @@ function parseFault(contents: string): string {
   }
 }
 
-/** The patches of the file. The parser's own message quotes the broken line, so a file that does not parse is refused without it. */
-function loadPatches(path: string, contents: string | undefined): Patches {
+/** The keys of a row that the Loader reads: the type makes a version with another list fail the typecheck. */
+const ROW_KEYS: Record<keyof EntryOptions, true> = { id: true, name: true, config: true, group: true, disabled: true, inject: true, intercept: true, isolate: true }
+
+type Path = (string | number)[]
+/** The line, as ` (line 3)`, that gives a row what it has under a key; nothing for what the Profile gives. */
+type Where = (id: string, key: string, rest?: Path) => string
+
+/** Says the line of `contents` where a key or an item of a list stands, or the nearest one around it that is written there. */
+function lineIn(contents: string): (path: Path) => string {
+  const lines = new LineCounter()
+  const document = parseDocument(contents, { lineCounter: lines, logLevel: 'silent' })
+  return (path) => {
+    let node: unknown = document.contents
+    let at: unknown
+    for (const step of path) {
+      if (isAlias(node)) node = node.resolve(document)
+      const pair = isMap(node) ? node.items.find(({ key }) => String(isScalar(key) ? key.value : key) === step) : undefined
+      const next = pair ? pair.key : isSeq(node) ? node.items[step as number] : undefined
+      if (next === undefined) break
+      at = next
+      node = pair ? pair.value : next
+    }
+    const range = (at as { range?: [number, number, number] } | undefined)?.range
+    return range ? ` (line ${lines.linePos(range[0]).line})` : ''
+  }
+}
+
+/** What the patches say that a start passes over without a word, judged on the rows they leave. No fault holds a value of the file, which can be a secret. */
+function faults(profile: string, patches: Patches, contents: string): { found: string[]; where: Where } {
+  const line = lineIn(contents)
+  const base = parseEntryYaml(readFileSync(profile, 'utf8')) as EntryOptions[]
+  const own = structuredClone(patches)
+  const paths = new Map<string, Path>()
+  const unnamed = new Set<string>()
+  /** Keep where each row of a patch is written. One without an id gets one here, by which it is found again. */
+  const note = (rows: unknown, path: Path) => {
+    if (!Array.isArray(rows)) return
+    for (const [index, row] of (rows as (FileRow | null)[]).entries()) {
+      if (typeof row !== 'object' || row === null) continue
+      const at = [...path, index]
+      if (!row.id) unnamed.add(row.id = `\0${at.join('.')}`)
+      paths.set(`${path[0]} ${row.id}`, at)
+      if (row.group) note(row.config, [...at, 'config'])
+    }
+  }
+  for (const [index, patch] of own.entries()) for (const key of ['insert', 'config']) note(patch[key], [index, key])
+
+  /** The rows as the first patches leave them, by id, and which patch gave each key. */
+  const after = (count: number) => {
+    const { data, index } = applyEntryPatches(base, own.slice(0, count))
+    const rows = new Map<string, EntryOptions>()
+    const visit = (list: EntryOptions[]) => {
+      for (const row of list) {
+        if (typeof row !== 'object' || row === null) continue
+        rows.set(row.id, row)
+        // The Loader mounts the rows of a `cordis:group` whatever its `group` says.
+        if ((row.group || row.name === 'cordis:group') && Array.isArray(row.config)) visit(row.config)
+      }
+    }
+    visit(data)
+    return { rows, index }
+  }
+  const { rows, index: owners } = after(own.length)
+  const where: Where = (id, key, rest = []) => {
+    const owner = owners.key(id, key)
+    if (owner.type === 'file') return ''
+    const row = owner.type === 'patch' ? [owner.index] : paths.get(`${owner.index} ${id}`)
+    return row ? line([...row, key, ...rest]) : ''
+  }
+
+  const found: string[] = []
+  for (const [id, row] of rows) {
+    const tell = ([key, ...rest]: Path, what: string) => {
+      const at = where(id, String(key), rest)
+      if (at) found.push(`${unnamed.has(id) ? 'a row without an id' : id}: ${[key, ...rest].join('.')}${at} ${what}`)
+    }
+    for (const key of Object.keys(row)) if (!Object.hasOwn(ROW_KEYS, key)) tell([key], 'is no key of a row and has no effect: a setting of the plugin stands under config')
+    // The Loader's own rule for the options it refuses.
+    for (const { message, path } of validateOptions(row, EntryTree.sep)) tell(path as Path, `is refused: ${message}, and a start leaves out a row that has it`)
+  }
+  for (const [index, patch] of own.entries()) {
+    const { id } = patch
+    if (patch.insert) {
+      for (const key of Object.keys(patch)) if (key !== 'id' && key !== 'insert') found.push(`${id ?? 'insert'}: ${key}${line([index, key])} has no effect beside insert`)
+    } else if (id && 'config' in patch) {
+      const given = after(index + 1).index.key(id, 'config')
+      // DSH skips a patch that does not fit its row, and says so.
+      if (given.type !== 'patch' || given.index !== index) continue
+      const before = after(index)
+      const row = before.rows.get(id)
+      if (row && 'config' in row && before.index.key(id, 'config').type !== 'file') found.push(`${id}: config${line([index, 'config'])} replaces the config that an earlier patch of this file gives the row: only the last one counts`)
+    }
+  }
+  return { found, where }
+}
+
+/** The patches of the file, undefined when there is none. The parser's own message quotes the broken line, so a file that does not parse is refused without it. */
+function loadPatches(path: string, contents: string | undefined): Patches | undefined {
   try {
-    return loadOptionalPatches('host', path) ?? []
+    return loadOptionalPatches('host', path)
   } catch (error) {
     const [failed, quoted] = (error as Error).message.split(` ${path}: `)
     if (quoted === undefined) throw error
@@ -65,15 +162,23 @@ function loadPatches(path: string, contents: string | undefined): Patches {
   }
 }
 
+/** The reads in a row, half a second apart, that find no file before it counts as removed: some ten seconds. */
+const MISSING_READS = 20
+/** The patches last read from each file that is followed, which hold while it is missing and does not count as removed. */
+const kept = new Map<string, Patches>()
+
 /** The config a row has in the settings file as it is now, whatever the row runs with; undefined for one that is disabled or not there. */
 export function configNow(ctx: Context, profile: string, path: string, id: string): unknown {
-  const row = composition(profile, loadPatches(path, undefined)).get(id)
+  const row = composition(profile, loadPatches(path, undefined) ?? kept.get(path) ?? []).get(id)
   return row === undefined || row.disabled ? undefined : interpolate(ctx, row.config)
 }
 
-/** Poll file contents so atomic replacements and a removed settings file are observed too. */
+/** Poll file contents so atomic replacements and a removed settings file are observed too. A file that is missing changes nothing until it counts as removed. */
 export function followSettings(ctx: Context, profile: string, path: string, bootPatches: Patches, reconcile = reconcileProfilePatches) {
   const initial = composition(profile, bootPatches)
+  // A home without a settings file misses none.
+  if (bootPatches.length > 0) kept.set(path, bootPatches)
+  let missed = 0
   /** The config of each row an edit changed since the boot. */
   let applied = new Map<string, unknown>()
   /** The rows whose put-back failed: what they run is not known, so no config in the file counts as theirs. */
@@ -138,11 +243,44 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     }
   }
 
+  /** The names of the Projects that a `work` row approves; none for a row that a start does not load. */
+  async function projects(row: Row | undefined): Promise<string[]> {
+    if (!row || !isWorkRow(row) || !loads(row)) return []
+    const { workspaces } = (await import(String(row.name)) as typeof import('@system/work')).rowConfig(interpolate(ctx, row.config))
+    return workspaces.map(({ name, path }) => name ?? basename(path))
+  }
+
+  /** The Schedules whose Project is no workspace, of the running `work` row or of the file: `work` would refuse each of their Firings. */
+  async function homeless(desired: Map<string, Row>, where: Where): Promise<string[]> {
+    const row = desired.get('schedule')
+    if (row?.name !== '@system/schedule') return []
+    try {
+      if (!loads(row)) return []
+      const known = new Set([...await projects(initial.get('work')), ...await projects(desired.get('work'))])
+      const declared = (await import(row.name) as typeof import('@system/schedule')).validateSchedules(interpolate(ctx, row.config))
+      return declared.flatMap(({ project }, index) => known.has(project) ? [] : [`schedule: schedules[${index}].project${where(row.id, 'config', ['schedules', index, 'project'])} is no workspace of the work row, neither in this file nor in the running Host, so each Firing would be refused`])
+    } catch {
+      // A config that does not fit is refused by `check`, which says why.
+      return []
+    }
+  }
+
   async function reload() {
     try {
       let contents: string | undefined
       try { contents = readFileSync(path, 'utf8') } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+      if (contents !== undefined) missed = 0
+      else if (kept.has(path)) {
+        if (++missed < MISSING_READS) {
+          // It is read as a new file when it is back, which also puts its own reason back.
+          read = undefined
+          inspected = false
+          state = { ...state, reason: 'cordis.patch.yml: the file is missing; what it said last holds, and after some ten seconds without it the Host takes it for removed' }
+          return
+        }
+        kept.delete(path)
       }
       // Two reads alike: a file being written is not applied by halves, and a credential saved just before is loaded.
       const settled = contents === read
@@ -151,10 +289,15 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       inspected = true
       seen = contents
       const refused: string[] = []
-      const desired = composition(profile, loadPatches(path, contents), (line) => {
+      const patches = contents === undefined ? [] : loadPatches(path, contents)
+      if (patches === undefined) throw new Error('the file went away while it was read')
+      const desired = composition(profile, patches, (line) => {
         process.stderr.write(`${line}\n`)
         refused.push(message(line.replace('host: [settings] ', '')))
       })
+      if (contents !== undefined) kept.set(path, patches)
+      const { found, where } = faults(profile, patches, contents ?? '')
+      refused.push(...found.map(message))
       const pendingRestart: string[] = []
       for (const id of new Set([...initial.keys(), ...desired.keys()])) {
         const before = initial.get(id)
@@ -177,6 +320,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
           refused.push(`${id} settings refused: ${message(error)}`)
         }
       }
+      refused.push(...await homeless(desired, where))
       state = { pendingRestart, ...(refused.length === 0 ? {} : { reason: `cordis.patch.yml: ${refused.join('; ')}` }) }
     } catch (error) {
       // Nothing of the file was applied, so it is read again even when it comes back as it was.

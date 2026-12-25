@@ -3,7 +3,7 @@ id: ADR-0009
 type: decision
 status: accepted
 date: 2026-12-25
-summary: "Use one exact-candidate integration Check during Development; enable the `verifiers` row for citation checks and the limits of a case; turn off operator Approval and the sandbox of the Worker and of the Check until each is needed, and leave the dedicated DSH Sandbox row off."
+summary: "Use one exact-candidate integration Check during Development; enable the `verifiers` row for citation checks and the limits of a case; turn off operator Approval until it is needed, keep the sandbox of the Worker and of the Check a setting that is off by default and on for the Host that carries Works, and leave the dedicated DSH Sandbox row off."
 related: [architecture/component-boundaries, requirements/philosophy, requirements/stability, ADR-0001, ADR-0004, ADR-0005, ADR-0008]
 ---
 
@@ -54,12 +54,18 @@ operator may accept the result manually without recording missing or unverified
 evidence as a pass.
 
 Development Work is limited to an explicitly approved, non-sensitive workspace.
-No sandbox is used in this phase: a command a Worker runs and the Check have the
-operator's own access to the disk, the home and the network. That is what lets a
-Worker install and run a repository's toolchain. It is acceptable only because the
-workspaces hold nothing sensitive and only the Host publishes to an explicit
-workspace destination. `sandbox: true` on the `claude-code`, `codex` and `checks`
-rows turns each one's sandbox on.
+The sandbox is a setting in this phase, off by default: `sandbox: true` on the
+`claude-code`, `codex` and `checks` rows turns each one's on. The Host that carries
+this repository's Works has run its Workers and its Check in it since its release 26.
+A release candidate and a stable release have it as
+[the stability requirement](../requirements/stability.md#the-sandbox) says.
+
+Where it is off, a command a Worker runs and the Check have the operator's own access
+to the disk, the home and the network. That is acceptable only because the workspaces
+hold nothing sensitive and only the Host publishes to an explicit workspace
+destination. The limit on workspaces holds with the sandbox on too, because
+[most of the disk stays readable](../operations/setup.md#turn-the-sandbox-on-or-off) and
+the isolation is not yet proven as below.
 
 Each Attempt and each Check has a process namespace of its own, sandbox or not (on
 macOS a launchd job of its own, in which a command still sees every process), so a kill
@@ -102,3 +108,6 @@ matched Verifier-qualified outcomes once that evidence exists. The order in whic
 - 2026-12-25: the text names the controls a stable System has on, because the stability
   requirement asks for those, and neither for the DSH `sandbox` row nor for operator Approval,
   which has an event of its own; and it says that no event turns that row on.
+- 2026-12-25: the sandbox is a setting that the Host carrying Works has on, no longer a control
+  that this phase does without, because that Host has run in it since its release 26; and by the
+  operator's decision the release candidate of 2027-01-03 runs with it on.

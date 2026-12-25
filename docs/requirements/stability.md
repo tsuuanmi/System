@@ -2,7 +2,7 @@
 type: requirement
 status: active
 decided-by: [ADR-0009]
-related: [requirements/purpose, architecture/system-architecture, governance/documentation]
+related: [requirements/purpose, architecture/system-architecture, governance/documentation, RES-0019]
 ---
 
 # Stable release qualification
@@ -29,6 +29,9 @@ A fix makes a new commit: repeat the gates it touches and start the window again
 A new feature makes a new candidate, which passes every gate again. The 14 days
 are a choice for one operator on one machine, not a figure taken from another
 project. A wider environment needs its own window.
+
+The scope record of the candidate of 2027-01-03 is
+[RES-0019](../research/RES-0019-release-candidate-2027-01-03.md).
 
 A **blocker** is any of these in the qualified workflows:
 
@@ -63,8 +66,21 @@ record stays with the evidence it names and gives the reason.
 - Stop the Host while a Check runs.
 - Read the records of the previous release with the new one.
 - Interrupt an update, and make one fail.
-- Return to the previous release while Works run, then update again.
+- Go back to the previous release with `system update --to` while a Work is unfinished, then update again.
+  Where the unit runs the Host, the update [waits until no Work is](../operations/setup.md#update-and-go-back) and only
+  then switches, so no Work is carried across the switch (`packages/host/tests/update.test.ts`; [which part it
+  shows](../research/RES-0019-release-candidate-2027-01-03.md#recovery-cases)).
 - Deliver the same request or signal twice.
+
+## The sandbox
+
+This is the sandbox of the Claude Code and Codex Workers' commands and of the Check, not the DSH `sandbox` row.
+
+| For | What holds |
+| --- | --- |
+| Now | A setting, off by default. The Host that carries this repository's Works runs with it on ([ADR-0009](../decisions/ADR-0009-development-phase.md#decision)). |
+| A release candidate | Its scope record says whether it is on; for the candidate of 2027-01-03 it is. It counts as evidence only as gate 3 says. |
+| Stable | On, and verified in the target environment by the real runs of [the condition](../architecture/component-boundaries.md#full-checks-condition). |
 
 ## Comparison with a single agent
 

@@ -6,12 +6,12 @@
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git, type GitTree } from '@system/git'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { ATTEMPT_ENV, exitStatus, inNamespace, probeNamespace } from '@system/work/processes'
+import { ATTEMPT_ENV, endProcesses, exitStatus, inNamespace, probeNamespace } from '@system/work/processes'
 import { mkdirSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { parse } from 'yaml'
 import { z } from 'zod'
-import { checkOut, discardScratch, endProcesses, gitEnv, makeScratch, settleScratch } from './scratch.ts'
+import { checkOut, discardScratch, gitEnv, makeScratch, settleScratch } from './scratch.ts'
 
 const line = z.string().regex(/^[^\r\n]*\S[^\r\n]*$/, 'expected one line of text')
 const caseSchema = z.object({
