@@ -1084,7 +1084,7 @@ schema of each answer, the longest answer and the time of each call, so each cal
   answer in time. `Refused`: the program answered that it will not or cannot, with its words in `refused`. Any other error: an answer
   that cannot be used, such as one of another protocol, or an `ssh` that did not start. No message holds output of `ssh`, which names addresses; that goes to stderr.
 - **The commit.** `bundle` makes a git bundle without what the other side says it has, and writes nothing to the repository.
-  One over 256 MiB is an error.
+  One over 256 MiB, or over the limit that the caller gives, is a `TooLarge`.
 
 ## Not here yet
 

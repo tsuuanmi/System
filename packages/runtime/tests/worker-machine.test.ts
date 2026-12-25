@@ -359,21 +359,32 @@ test('a token across a cut leaves no part of itself in the result or a file', LI
   assert.equal(other.leaks(pieces), '')
 })
 
-test('a change whose bundle could not be made is refused by that fetch and given by a later one', LINUX, async (t) => {
+test('a change whose ref could not be written is given with its result, by a later fetch when its bundle could not be made', LINUX, async (t) => {
   const other = elsewhere(t)
   const repo = makeRepo(t)
-  const request = await makeRequest(repo, told({ mode: 'edit' }))
+  const attempt = nextAttempt()
+  const refs = join(other.kept, 'repositories', 'repo.git', 'refs', 'system', 'attempts')
+  // What a git that was killed leaves: no other git writes the ref while it is there.
+  const lock = join(refs, `${attempt}.lock`)
+  const request = await makeRequest(repo, told({ mode: 'edit', says: ['sh', '-c', `mkdir -p ${refs}; : > ${lock}`] }))
   const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
   const bin = join(other.out, 'bin')
   mkdirSync(bin)
+  const written = join(other.out, 'written')
   // Killed as it writes, it leaves its lock.
-  other.script('git', `after=\nfor arg; do case "$after$arg" in create*/*) : > "\${arg}.lock"; kill -9 $$;; esac; [ "$arg" = create ] && after=create; done\nexec ${real} "$@"`, bin)
+  other.script('git', `after=\nfor arg; do case "$after$arg" in create*/*) echo "$arg" > ${written}; : > "\${arg}.lock"; kill -9 $$;; esac; [ "$arg" = create ] && after=create; done\nexec ${real} "$@"`, bin)
   const broken = { PATH: [bin, other.env.PATH].join(delimiter) }
-  const question = other.question(request, [request.base.commit])
-  assert.deepEqual(other.ask(question, broken), { state: 'started' })
-  await until(() => other.state(question.attempt) === 'done', 'the end of the Attempt')
-  assert.match(other.ask({ request: 'fetch', attempt: question.attempt }, broken).refused ?? 'answered', /^the change [0-9a-f]{40} cannot be sent now: /)
-  assert.equal(take(repo, other.out, other.ask({ request: 'fetch', attempt: question.attempt }))['new.txt'], 'a new file\n')
+  assert.deepEqual(other.ask(other.question(request, [request.base.commit], attempt), broken), { state: 'started' })
+  await until(() => other.state(attempt) === 'done', 'the end of the Attempt')
+  assert.match(other.ask({ request: 'fetch', attempt }, broken).refused ?? 'answered', /^the change [0-9a-f]{40} cannot be sent now: git bundle /)
+  assert.ok(readFileSync(written, 'utf8').startsWith(join(other.kept, 'attempts', attempt)), 'what a fetch that is killed leaves goes with the Attempt')
+  assert.ok(existsSync(lock), 'the ref can still not be written')
+  const answer = other.ask({ request: 'fetch', attempt })
+  assert.equal(answer.refused, undefined)
+  assert.equal(answer.result.status, 'failed')
+  assert.match(answer.result.reason, /^the change was captured, but keeping it under its refs failed: /)
+  assert.ok(answer.result.report && answer.result.usage && answer.result.log, 'the rest of the result')
+  assert.equal(take(repo, other.out, answer)['new.txt'], 'a new file\n')
 })
 
 test('a request that cannot be carried out is refused with its reason before anything starts', LINUX, async (t) => {

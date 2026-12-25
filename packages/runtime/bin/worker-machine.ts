@@ -13,9 +13,8 @@
  * connection. The token of the Account reaches it on its stdin and is written nowhere.
  */
 import { execFile, spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -27,6 +26,7 @@ import { git, resolve } from '@system/git'
 import type { Worker, WorkerResult } from '@system/work'
 import { keptAttempts, list, message, receive, requestOf, serve, there } from '@system/work/elsewhere'
 import { inNamespace, probeNamespace, settleAttempt } from '@system/work/processes'
+import { bundle, TooLarge } from '@system/work/ssh'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { resolved, workerEnv } from '../src/index.ts'
 import { CHANGE_BYTES, PROTOCOL, requestSchema, TEXT_BYTES, type Outcome, type Request, type Start } from '../src/machine-protocol.ts'
@@ -262,23 +262,19 @@ function finish(attempt: string, whole: WorkerResult, token?: string): void {
   kept.finish(attempt, JSON.stringify(result))
 }
 
-/** The result, with its change as a bundle that each call makes anew from the ref: one that could not be made is made by the next. */
+/** The result, with its change as a bundle that each call makes anew from the commit, which may have no ref: one that could not be made is made by the next. */
 async function fetched(attempt: string): Promise<Outcome> {
   if (!kept.done(attempt)) throw new Error(`Attempt ${attempt} has no result: it is ${(await kept.status(attempt)).state}`)
   const result = kept.fetched(attempt) as Outcome['result']
   const { change, ...rest } = result
   const { repository, worker: { base } } = kept.askedIn(kept.directory(attempt))!
   if (!change || change.commit === base!.commit) return { result }
-  const file = join(kept.directory(attempt), `bundle~${randomUUID()}`)
   try {
-    await git(repositoryPath(repository), ['bundle', 'create', '--quiet', file, changeRef(attempt), `^${base!.commit}`])
-    const { size } = statSync(file)
-    if (size <= CHANGE_BYTES) return { result, bundle: readFileSync(file, 'base64') }
-    return { result: failed(rest, `the change ${change.commit} cannot be sent: it needs ${size} bytes, and the answer of another machine takes at most ${CHANGE_BYTES}`) }
+    const made = await bundle(repositoryPath(repository), change.commit, [base!.commit], changeRef(attempt), { limit: CHANGE_BYTES, within: kept.directory(attempt) })
+    return { result, bundle: made!.toString('base64') }
   } catch (error) {
+    if (error instanceof TooLarge) return { result: failed(rest, `the change ${change.commit} cannot be sent: it needs ${error.bytes} bytes, and the answer of another machine takes at most ${CHANGE_BYTES}`) }
     throw new Error(`the change ${change.commit} cannot be sent now: ${message(error)}`)
-  } finally {
-    rmSync(file, { force: true })
   }
 }
 

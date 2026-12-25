@@ -128,15 +128,25 @@ export function callMachine<Answers extends Record<string, z.ZodType>, Name exte
   })
 }
 
+/** The bundle of a commit is over the limit. */
+export class TooLarge extends Error {
+  readonly bytes: number
+  constructor(bytes: number, limit: number) {
+    super(`the commit needs ${Math.ceil(bytes / 1024 / 1024)} MiB sent, over the limit of ${limit / 1024 / 1024}`)
+    this.bytes = bytes
+  }
+}
+
 /**
  * `commit` as a git bundle that carries it under `ref`, without what `has` reaches, or undefined when that is all of it.
- * Nothing is written to the repository.
+ * Nothing is written to the repository. The bundle is made in a directory of its own in `within`. One of more than `limit`
+ * bytes is `TooLarge`.
  */
-export async function bundle(repository: string, commit: string, has: string[], ref: string): Promise<Buffer | undefined> {
+export async function bundle(repository: string, commit: string, has: string[], ref: string, { limit = BUNDLE_BYTES, within = tmpdir() } = {}): Promise<Buffer | undefined> {
   const listed = await git(repository, ['cat-file', '--batch-check=%(objecttype) %(objectname)'], {}, { input: has.map((sha) => `${sha}\n`).join('') })
   const known = listed.split('\n').flatMap((line) => (line.startsWith('commit ') ? [`^${line.slice('commit '.length)}`] : []))
   if (!(await git(repository, ['rev-list', '--max-count=1', commit, ...known])).trim()) return undefined
-  const scratch = mkdtempSync(join(tmpdir(), 'system-bundle-'))
+  const scratch = mkdtempSync(join(within, 'system-bundle-'))
   try {
     // A bundle needs a ref. It is made in a repository of its own that borrows the objects.
     const borrowing = join(scratch, 'borrowing.git')
@@ -147,7 +157,7 @@ export async function bundle(repository: string, commit: string, has: string[], 
     const file = join(scratch, 'bundle')
     await git(borrowing, ['bundle', 'create', '--quiet', file, ref, ...known])
     const { size } = statSync(file)
-    if (size > BUNDLE_BYTES) throw new Error(`the commit needs ${Math.ceil(size / 1024 / 1024)} MiB sent, over the limit of ${BUNDLE_BYTES / 1024 / 1024}`)
+    if (size > limit) throw new TooLarge(size, limit)
     return readFileSync(file)
   } finally {
     rmSync(scratch, { recursive: true, force: true })

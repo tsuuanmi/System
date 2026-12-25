@@ -1055,7 +1055,7 @@ sent twice. What cannot be done is answered as `{"refused": "<why>"}`.
 | `start` | Takes the Attempt ID, a digest that names the repository, the config of the row with one Account, its token, the `WorkerRequest` and a git bundle with a ref at each commit the machine lacks. It answers once a runner lives, which outlives the connection. Sent again it starts nothing, and after a `stop` or `remove` of that ID it is refused. When no runner begins within 20 s it is refused, nothing of the Attempt is left running, and it may be sent again. |
 | `status` | `running`, `done`, `gone` (its runner ended without a result) or `unknown` (nothing of it is there). It is refused when that cannot be read, no runner has begun, or nothing is there yet and another call for the Attempt is under way. |
 | `stop` | Ends the Attempt [as a cancel does](#the-attempt), so a change cut off keeps its files, and answers once no process has its mark. When the runner was gone, it [settles](#settlement-after-a-restart) what is left. The result, `cancelled` unless there was one, stays for `fetch`. |
-| `fetch` | The `WorkerResult`, whose change names no repository, and the commit of the change as a bundle on the base. Each call makes the bundle from the ref of the change. When that fails the call is refused, and a later one makes it as long as the change is kept. |
+| `fetch` | The `WorkerResult`, whose change names no repository, and the commit of the change as a bundle on the base. Each call makes the bundle from the commit itself, so a `failed` result whose change was captured and got no ref has its bundle too. When that fails the call is refused, and a later one makes it as long as the commit is there. |
 | `remove` | Ends the Attempt and removes everything of it: its files, its worktree and the refs of its change. The CLI's session file stays, since a later repair [goes on in it](#going-on-in-a-session). |
 
 - **What proves an end.** Only the answers to `stop` and `remove` say that no process of the Attempt is left and that no later `start` runs
@@ -1072,7 +1072,7 @@ sent twice. What cannot be done is answered as `{"refused": "<why>"}`.
   and one in the name of a file that the settlement of a `stop` reports, because the token went with the runner.
 - **What an answer holds.** The last 8 MiB of the log and of the prompt, under a line that says what was cut. A result with more than 8 MiB
   besides these fails the Attempt, and so does a change whose bundle is over 32 MiB; the reason says which, and a cancelled Attempt
-  stays cancelled. Such a change stays there, under `refs/system/attempts/<Attempt ID>`, until the `remove`.
+  stays cancelled. Such a change stays there until the `remove`, under `refs/system/attempts/<Attempt ID>` unless that ref could not be written.
 - **What it keeps there**, in `~/.system-workers` with mode 0700:
   - `attempts/<Attempt ID>`: the request without the token and the result, until the `remove`. One that nobody
     removed goes at a `hello` 7 days after its limit.
