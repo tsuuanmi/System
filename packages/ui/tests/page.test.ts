@@ -235,13 +235,15 @@ test('a press on a question opens it whole, with what is recommended, its Projec
   assert.doesNotMatch(options, /<details/)
   // A cut item without another rest says that there is more.
   assert.match(text(sheets(await page(asking({ project: 'shop', text: '- Say wh', omitted: 40 })))[0]!), /^Say wh… shop, notes changed 1 h ago Why There is more in this Project’s notes than is shown here\. You answer/)
-  // The answer that is recommended stands out; its reasons stand beside it while they are one sentence.
+  // The answer that is recommended stands out, and all of up to 200 characters stands beside it.
   const advised = async (recommend: string) => sheets(await page(asking({ project: 'shop', text: `- 2026-01-15 07:00 UTC: Raise it? Recommend: ${recommend}` })))[0]!
-  assert.match(await advised('yes, both reviews found nothing.'), /<b>I recommend: yes<\/b>, both reviews found nothing\.<\/p>(?!.*<details)/)
-  assert.match(await advised('yes, both reviews found nothing. It is small.'), /<b>I recommend: yes<\/b>, both reviews found nothing\.<\/p><details data-note="[^"]*"><summary>Why<\/summary><div class="note gap say">yes, both reviews found nothing\. It is small\.<\/div>/)
-  // A condition is never only under "Why": the first sentence is whole, also where a dot in it ends none.
-  assert.match(await advised('merge 41, but only after the backup. It takes an hour.'), /<b>I recommend: merge 41<\/b>, but only after the backup\.<\/p><details/)
-  assert.match(await advised('merge no. 41, e.g. at noon, as Dr. Who said, but only after the backup. It takes an hour.'), /but only after the backup\.<\/p><details/)
+  assert.match(await advised('merge 41, e.g. at noon, but only after the backup. It takes an hour.'), /<b>I recommend: merge 41<\/b>, e\.g\. at noon, but only after the backup\. It takes an hour\.<\/p>(?!.*<details)/)
+  const whole = `yes, ${'word '.repeat(39)}`.trim()
+  assert.equal(whole.length, 199)
+  assert.ok((await advised(`${whole}.`)).includes(`<b>I recommend: yes</b>${whole.slice(3)}.</p><p class="d gap">You answer`))
+  assert.ok((await advised(`${whole} end.`)).includes(`<b>I recommend: yes</b>${whole.slice(3)}…</p><details data-note="why `))
+  assert.match(await advised(`${whole}s.`), /word…<\/p><details/)
+  assert.ok((await advised(`${whole} end.`)).includes(`<summary>Why</summary><div class="note gap say">${whole} end.</div>`))
   assert.match(await advised('merge it by hand'), /<b>I recommend: merge it by hand<\/b><\/p>/)
 })
 
@@ -3552,7 +3554,7 @@ const asks = async (questions: string[], { approve = true, repositories = ['exam
   return { shown, at, rows, buttons: [...rows.matchAll(/data-review="(\d+)"/g)].map(([, number]) => Number(number)) }
 }
 
-test('a question that asks to merge one pull request is the row "Merge PR 41?" with its title, and any other is cut at the end of a word', async () => {
+test('a question to merge has below it what its note goes on with, or else the title, and is "Merge PR 41?" when it asks no more; any other is cut at the end of a word', async () => {
   const lines = async (question: string, more: object = {}) => waiting((await asks([question], more)).at())[0]!.lines
   for (const words of ['Merge pull request 41?', 'Merge PR 41 into dev?', 'May I merge #41?', 'Merge https://github.com/example/shop/pull/41?', 'Merge the pull request https://github.com/example/shop/pull/41 (Pull 41) now?', 'Merge example/shop#41?']) {
     assert.deepEqual(await lines(words), ['Merge PR 41?', 'Pull 41'], words)
@@ -3560,27 +3562,36 @@ test('a question that asks to merge one pull request is the row "Merge PR 41?" w
   // One that the Host does not list has no title here.
   assert.deepEqual(await lines('Merge pull request 370 into dev?', { cut: { omitted: 4 } }), ['Merge PR 370?'])
   assert.deepEqual(await lines('Merge PR 41 into dev now?'), ['Merge PR 41?', 'Pull 41'])
-  // What asks more than that, or of another one, keeps its words.
-  for (const words of ['Merge PR 41, restart the Host?', 'Merge example/other#7?', 'Merge PR 41 despite the failed review?', 'May PR 41 be merged tonight?', 'Merge PR 41 and release it?', 'Merge PRs 41 and 365?', 'Merge PR 41 or close it?', 'Merge PR 41 before PR 365?', 'Close PR 41?', 'Merge PR 4.1?', 'Merge PR 999?']) assert.deepEqual(await lines(words), [words])
+  // What asks more than that, or of another one, keeps its words; the title is that of the one pull request it names.
+  for (const words of ['Merge PR 41, restart the Host?', 'Merge PR 41 despite the failed review?', 'May PR 41 be merged tonight?', 'Merge PR 41 and release it?', 'Merge PR 41 or close it?', 'Merge PR 41, as example/other#12 needs it?']) assert.deepEqual(await lines(words), [words, 'Pull 41'])
+  for (const words of ['Merge example/other#7?', 'Merge PRs 41 and 365?', 'Merge PR 41 before PR 365?', 'Merge PR 41 of example/other?', 'Close PR 41?', 'Merge PR 4.1?', 'Merge PR 999?']) assert.deepEqual(await lines(words), [words])
   assert.deepEqual(await lines('See https://github.com/example/shop/pull/41?'), ['See PR 41?'])
-  // Of two repositories with that number, only the one that the question names, by its name or its address, is meant.
   const noted = async (item: string, more: object = {}) => waiting((await asks([], { items: [item], ...more })).at())[0]!.lines
   const two = { repositories: ['example/shop', 'example/garden'] }
-  for (const words of ['Merge example/other#41?', 'May example/other#41 be merged?', 'Merge example/garden#41?']) assert.deepEqual(await noted(`2026-01-15 07:00 UTC: ${words}\n\n  It follows example/shop#41.`, two), [words])
-  assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge https://github.com/example/garden/pull/41?\n\n  It follows example/shop#41.', two), ['Merge PR 41?'], 'not with the title of the other')
-  assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge Example/Shop#41?\n\n  It follows example/other#41.'), ['Merge PR 41?', 'Pull 41'])
-  assert.deepEqual(await noted('Merge PR 41? It is example/other#41.'), ['Merge PR 41? It is example/other#41.'])
-  // What goes on with its recommendation or its reasons asks no more; a second question, a request, or what cannot be
-  // told is shown.
-  for (const after of ['Recommend: yes.', 'Recommend: yes, then restart the Host. Both reviews found nothing.', 'It is small. Recommend: yes.', 'Both reviews found nothing. The Check passed.', '\n\n  - It is small.\n  - No finding is open.']) {
-    for (const time of ['', '2026-01-15 07:00 UTC: ']) assert.deepEqual(await noted(`${time}Merge PR 41? ${after}`), ['Merge PR 41?', 'Pull 41'], time + after)
+  for (const time of ['', '2026-01-15 07:00 UTC: ']) {
+    // One word of recommendation says no more than the dialog does.
+    assert.deepEqual(await noted(`${time}Merge PR 41? Recommend: yes.`), ['Merge PR 41?', 'Pull 41'], time)
+    // Reasons, a request and a second question are all shown: the operator judges what they ask.
+    for (const after of ['Recommend: yes, both reviews found nothing.', 'Both reviews found nothing.', 'Restart the Host after it.', 'And restart the Host?', 'Recommend: yes. And restart the Host?', 'It is example/other#41.']) {
+      assert.deepEqual(await noted(`${time}Merge PR 41? ${after}`), ['Merge PR 41?', after], time + after)
+      // Also where two repositories are listed, no answer lists the pull request, or the question is not a short one.
+      for (const [words, more] of [['Merge PR 41?', two], ['Merge 41?', {}], ['Merge PR 999?', {}], ['Merge PR 999?', two], ['Merge https://github.com/example/other/pull/7?', {}], ['Merge PR 41 tonight?', {}], ['Merge PRs 41 and 365?', {}], ['Is pull request 41 ready to be merged?', {}]] as const) {
+        assert.deepEqual(await noted(`${time}${words} ${after}`, more), [words, after], time + words + after)
+      }
+    }
+    // The same number of another repository has neither the title nor the short words, unless the Host lists it.
+    for (const words of ['Merge example/other#41?', 'May example/other#41 be merged?', 'Merge example/garden#41?']) assert.deepEqual(await noted(`${time}${words}\n\n  It follows example/shop#41.`, two), [words, 'It follows example/shop#41.'])
+    assert.deepEqual(await noted(`${time}May https://github.com/example/garden/pull/41 be merged?\n\n  It follows example/shop#41.`, two), ['May PR 41 be merged?', 'It follows example/shop#41.'])
+    assert.deepEqual(await noted(`${time}Merge https://github.com/example/other/pull/41? Recommend: yes.`), ['Merge https://github.com/example/other/pull/41?'])
+    assert.deepEqual(await noted(`${time}Merge Example/Shop#41?\n\n  It follows example/other#41.`), ['Merge PR 41?', 'It follows example/other#41.'])
   }
-  for (const after of ['And restart the Host?', 'Restart the Host after it.', 'It is small. Restart the Host after it.', 'It is small; restart the Host after it.', 'The Host must restart after it.', 'Recommend: yes. And restart the Host?', 'Recommend: yes. Restart the Host after it.', 'Recommend: merge 41. Restart the Host after it.', 'It is small, so restart the Host?']) {
-    for (const time of ['', '2026-01-15 07:00 UTC: ']) assert.deepEqual(await noted(`${time}Merge PR 41? ${after}`), [`Merge PR 41? ${after}`], time + after)
-  }
-  assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge PR 41? Recommend: yes.\n\n  - Restart the Host after it.'), ['Merge PR 41? Recommend: yes. - Restart the Host after it.'])
-  assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge #41? Recommend: yes. It is sm', { omitted: 40 }), ['Merge #41? Recommend: yes. It is sm…'])
-  assert.deepEqual(await noted('Merge PR 41?\n1. The small one.\n2. The whole one.', { mark: '' }), ['Merge PR 41? 1. The small one. 2. The whole one.'])
+  // It is one line, of the recommendation, the options and the rest, cut at the end of a word.
+  assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge PR 41? Recommend: yes.\n\n  - Restart the Host\n    after https://github.com/example/shop/pull/365.'), ['Merge PR 41?', 'Recommend: yes. - Restart the Host after PR 365.'])
+  assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge #41? Recommend: ye', { omitted: 40 }), ['Merge PR 41?', 'Recommend: ye…'])
+  assert.deepEqual(await noted('Merge PR 41?\n1. The small one.\n2. The whole one.', { mark: '' }), ['Merge PR 41?', '1. The small one. 2. The whole one.'])
+  assert.deepEqual(await noted(`Merge PR 41? It is ${'word '.repeat(30)}`), ['Merge PR 41?', `It is ${'word '.repeat(15)}word…`])
+  // Only a question to merge has it.
+  assert.deepEqual(await noted('Close PR 41? Restart the Host after it.'), ['Close PR 41?'])
   const [cut] = await lines('May the nightly export run on the second machine too, so that both shops have their files before eight in the morning?')
   assert.equal(cut, 'May the nightly export run on the second machine too, so that both shops have their…')
   assert.deepEqual(await lines(`${'x'.repeat(90)}?`), [`${'x'.repeat(85)}…`])

@@ -729,9 +729,9 @@ shows that part, and the address bar is not part of the page.
   above while the question or a `Recommend:` of the item is still to come. A line that begins
   with a small letter begins no detail unless it begins a list. A numbered line begins a list
   where the line above ends a sentence or with ":", or where it is 1 and a 2 follows.
-- The answer that is recommended ends before the first comma, stop, colon or semicolon with a space after it, or before
-  "because". The rest of its sentence stands beside it, so a condition is always seen, and one more sentence of reasons does
-  too; when there are more, the whole recommendation is under "Why".
+- The recommendation stands whole while it has at most 200 characters. A longer one is cut at the end of a word with "…"
+  and stands whole under "Why". Its answer is bold: it ends before the first comma, stop, colon or semicolon with a space
+  after it, or before "because".
 - An item that begins with a date in another form, such as `2026-12-25:` or `2026-12-25 07:4x UTC:`, is read in the same way.
   The date is in neither the row nor the heading: the dialog says how many days ago that day was, and the date as it is written, which is all it
   says of a day that the calendar does not have.
@@ -925,15 +925,16 @@ Each thing is one row with an icon, at most two lines high, and a press opens it
 
 | Row | What it reads | What it opens |
 | --- | --- | --- |
-| "Merge PR 41?" or "May PR 41 be merged?", in any form of the number, with nothing after it but "into dev", "now" or the title, and [no more asked](#what-counts-as-the-whole-question) | "Merge PR 41?" and the title of the pull request | The dialog of the question |
-| Any other question or note | Its text (for a question to merge that may ask more, with what follows it), cut at the end of a word after at most 85 characters, or before that where its two lines are full | The dialog of the question |
+| "Merge PR 41?" or "May PR 41 be merged?", in any form of the number, with nothing after it but "into dev", "now" or the title | "Merge PR 41?" and [a second line](#under-a-question-to-merge) | The dialog of the question |
+| Any other question about merging a pull request, of whichever repository, listed or not | Its own words, cut as below, and [a second line](#under-a-question-to-merge) | The dialog of the question |
+| Any other question or note | Its text, cut at the end of a word after at most 85 characters, or before that where its two lines are full | The dialog of the question |
 | An Account that is signed out | "Sign in" and its name, and since when it was seen so | The dialog of the Account |
 
-<a id="what-counts-as-the-whole-question"></a>The short row stands only when the merge is the whole question. A repository that the
-question names is that of the linked pull request. What follows the question is its recommendation, or sentences that each
-begin as a statement, such as "Both reviews found nothing.", with no question and no "must", "should", "needs", "has to"
-or "please", and, where the question names no repository, no pull request of another one with the same number. A note that was
-cut, has options, or goes on in another way is shown in its own words, because the page cannot tell what it asks.
+<a id="under-a-question-to-merge"></a>The second line under a question to merge is what the note goes on with after the
+question: its recommendation, options and rest, as one line that is cut at its end. The page does not judge whether that asks
+for more: the operator does. Where nothing follows, or only a recommendation of one word, it is the title of the pull
+request, where `status` lists it and the question names no other one and no other repository.
+"Merge PR 41?" stands for a linked pull request only, and a repository that the question names is that of it.
 
 The address of a pull request of a repository that `status` lists, or that the page can approve in, reads "PR 41"
 in a row and in the dialog, where it is a link. Any other address of a pull request on GitHub stands as it is written, in the dialog as a link.
