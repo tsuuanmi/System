@@ -17,6 +17,8 @@ when they are supported and tested.
   connection to another Linux machine or Mac, and take it back.
 - [Sign in an Account](sign-in-an-account.md): add an Account or sign one in again,
   step by step, for every kind of login.
+- [Reopen Remote Control](reopen-remote-control.md): move every project's
+  `claude remote-control` server to the installed Claude Code with one command.
 - [Use System through a client](work-and-clients.md): submit or reopen Work,
   follow evidence and hand off safely.
 - [Keep a project's notes](coordinator-notes.md): what a Coordinator of any product reads
