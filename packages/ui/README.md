@@ -1,7 +1,7 @@
 # ui
 
 A dashboard: one page, for a computer or a phone, that shows how System is doing. It
-shows what waits for the operator, the running Works and their Workers, the whole work list
+shows [what waits for the operator, the quota, what runs and what was done today](#home), the whole work list
 of each Project with [what was done for each task](#the-dialog-of-a-task), the research
 Schedules, the Accounts with how much of each limit is used, and failures. It reads
 System and asks it for no change. It can do three things, each only when set up for it: write
@@ -460,9 +460,8 @@ file, may be a link only to a place below that `schedules/`.
 
 With `--socket`, `--allow` and `--approve` together, or on Linux with the setting `approve` of
 [the row](#the-row-of-the-host), which needs `serve`, "Review" stands on each open pull
-request of one repository: in the list on Health, and on an asked item of Home that names
-one, by its address, as `owner/name#41`, or as `#41` under the rule of
-[a task's reason](#what-it-shows). Otherwise the page has no such button and
+request of one repository: in the list on Health, on each [ready one of Home](#home), and on an
+asked item of Home that [names one](#home). Otherwise the page has no such button and
 every such request is refused. `--approve` without `--socket` and `--allow`, or with a file that
 is not right, stops the start with the reason: a proxy to a port can stay when the page has ended,
 and [then serves whoever listens there](#on-a-phone). The row's page on another system than Linux
@@ -628,8 +627,7 @@ shows that part, and the address bar is not part of the page.
 ## What it shows
 
 - The side list stands at the left and the content takes the rest of the window but for one
-  margin, which grows with it. Where there is room, sections stand beside each other (on
-  Home what is asked and what runs) and lists and the Account boxes of a group stand in
+  margin, which grows with it. Where there is room, sections stand beside each other and lists and the Account boxes of a group stand in
   columns, read from left to right and from top to bottom in the order of importance. A
   line of running text stays at about 80 characters at most. Text and its sizes grow a
   little on very wide windows. A column of the board without a task is only as wide as its
@@ -660,14 +658,14 @@ shows that part, and the address bar is not part of the page.
   says that none is left, and those of the names file are not shown for that Account: the
   ones its Provider named, each with its expiry or "does not expire", and the number it
   says are available beyond those, with "expiry not known". Else they are those of the
-  names file. Home has a line for each entry that expires within 48 hours; it is nothing
+  names file. [Home](#home) has a line for each entry that expires within 48 hours; it is nothing
   System waits for. Both need `worker.list`: without it no Account is listed, and no reset.
 - A date that is not today's has its day and month, and one in another year its year.
 - A label stands for the ref of an Account that the answers name, in running Works, the tags
   of tasks, the steps in a task's dialog, the Account's dialog, Home, and where the text of what a Work waits for names
   the ref. Reasons of failures and of tasks, and notes, are shown as System gives them.
 - A sign-in that `status` lists is shown also when `worker.list` failed.
-- "Asked of you", on Home and on a Project page, holds the items of each Project's
+- "For you" on [Home](#home), and "Asked of you" on a Project page, hold the items of each Project's
   [notes](../../docs/operations/coordinator-notes.md#the-notes) under "Asked of the
   operator". An item in the form `<date> <time> UTC: <question?> Recommend: <answer>.`
   is the question as a heading, "Recommended: <answer>" under it where there is one, the
@@ -783,7 +781,7 @@ shows that part, and the address bar is not part of the page.
   that is cut off the list and not named there still shows. A Work that waits for one keeps
   that text. A Work that was not read one by one and whose `status` names its Check reads
   "At the Check": the page does not know whether the Check runs.
-- When `status` left running Works out, the page says how many, on Home, on a Project page
+- When `status` left running Works out, the page says how many, [on Home](#home), on a Project page
   and in an Account's dialog, and does not say there that nothing is running. They may be of
   any Project and Account.
 - A task in progress is under "Stalled" when nothing further is linked, and when its last
@@ -811,15 +809,91 @@ shows that part, and the address bar is not part of the page.
   that the notes hold more, and only where nothing does is there an item "…".
 - A text or an item that is empty, or says only `Nothing.` or `None.`, with or without
   `- `, counts as nothing asked, unless it was cut there.
-- A Project whose notes do not tell has nothing under "Asked of you", and Health names it.
+- A Project whose notes do not tell has nothing under "For you" or "Asked of you", and Health names it.
   Without a `HANDOFF.md` or the heading it does not change the title of Home. Where the
   notes could not be read for another reason, Home does not say that nothing waits, and it
   and the Project's page say whose notes those are.
 - What `status` left out is counted: the notes of Projects on Home, where the page then does
-  not say that nothing waits, open pull requests on Health, and tasks and task lists on
+  not say that nothing waits, open pull requests on Home and Health, and tasks and task lists on
   Tasks and Project pages, in place of "No task here." where no task is left to show.
 
 - In the dialog of a pull request "Hide emails" hides the emails too.
+
+### Home
+
+Home has four sections: "For you", "Quota", "Running" and "Done today". The document holds them
+in this order, so that a screen reader and the Tab key follow it, and a phone, or a window
+narrower than 1100 px, shows them so. In a wider window the style puts "For you" and "Running"
+on the left, "Quota" and "Done today" on the right; where "For you" is the shorter of its row,
+"Running" begins level with "Done today". From 1280 px the rows of "Quota" stand in two columns,
+so that it is half as high. A title here shows without the backticks of its Markdown.
+
+**For you.** The heading of the page counts what is asked of the operator: the questions and
+notes that [the notes of the Projects](#what-it-shows) ask (`operator.asked` of `status`) and the
+signed-out Accounts (`operator.signedOut` of `status` and `worker.list`), one row each, in that
+order. A signed-out row leads to Accounts. The page says "At least N things" where some of these
+may be left out: notes of Projects that were left out or not read, a note that was cut, or
+sign-ins that `status` left out; and then not that nothing waits. Where the directory of the notes
+cannot be listed, the section says why. Pull requests are not counted.
+
+Below the rows, the ready pull requests are one fold, "N pull requests passed their checks",
+closed until the operator opens it, with a row for each and the line on the open pull requests
+that are left out or not known. Its title says "At least" where that list was cut. Where none is
+ready, that line stands alone. A ready pull request
+is an open one of `status` whose checks passed, a draft too, unless it is known to belong to work
+that still runs: a running review of `work.list` names it, or it is the pull request of a running
+Work of a task. That is the one the Work published or reads, and for a repair or a review that of
+its change, as `work.show`, `work.list` or `status` tells. Where no answer tells that of a repair or
+a review, and where `todo.list` failed and the reason in `status` names a running Work, every pull
+request of the task counts. It has "Review", the button of Health, where
+the page can [approve](#approve-a-merge-on-the-page), and else its link.
+
+A question or note that names open pull requests of `status` has, in its own row, each with its
+repository, number and title, then "Review", or only its link where the page cannot approve. It
+names one by its address, as `owner/name#41`, or, where `status` lists only one repository, as
+`#41`, "pull request 41" or "PR 41", and after "pull requests" or "PRs" each number of a list. A
+bare number can be that of another repository, which no rule on words can rule out, so the row
+says which pull request "Review" reads, and the fold lists it too. One named by its address or as
+`owner/name#41` leaves the fold.
+
+Under the section, in small text, are the lines on stalled tasks, the Host, failed and
+unpublished Works, Schedules that report a problem and limit resets that expire.
+
+**Quota.** One row for each Claude Code or Codex Account of `worker.list` that has a window of
+quota, or is out of quota or signed out. It gives the name, then what its state says ("In
+reserve", "Out of quota", "Resting", "Sign-in needed", "Quota left", "Quota not known") or, of
+one with quota that has running Works, how many run. Of one whose quota is not known and that shows
+a number, it says only "Read at" a time. Where `status` leaves running Works out, a count of those
+of an Account, here and on Accounts, says "at least". In the warning colour: out of quota, signed
+out, each window that reached the Account's ceiling, and "Read at" a time for a reading that was
+more than an hour old at the read. For the 5-hour and the weekly
+window it shows the percent used, a meter and when the window resets: a time today, else a day.
+Another window of the Provider is shown only when it is fuller than the weekly one. A row opens
+the [dialog of the Account](#what-it-shows). Websites are not listed.
+
+**Running.** The three running Works of `status` that began last, and "N more", a fold with the
+others. `status` lists the oldest 30 and leaves out the newest; below the fold the page says how
+many.
+
+**Done today.** What ended well since midnight in the time zone of the browser, newest first:
+three rows, then "All of today", which opens the rest.
+
+| Row | Where it comes from |
+| --- | --- |
+| A task that became done | `todo.list` (else `status`), by the day its reason says. "done on" a day of the list counts when it is today. "merged, the last on" a day is a day of UTC: it counts when that day began after midnight; a day that began before midnight and ends after it counts only when a Work of the task ended after midnight, and else the page says how many such tasks it does not list. |
+| A result of research | `research.list`: one that succeeded, by its `endedAt`. One without that time is not listed, and the page says so. It reads "Research answered", one of a brainstorm "Proposals made", by the Workflow that `work.list` gives; where no answer tells which, "Answered". |
+| A change that was published | `ended.latest` of `status`: a `development` Work that succeeded and has a pull request. These are the Works a Coordinator submitted, at most 10. |
+
+One piece of work is one row: a Work of a done task, by its ID or its pull request, is not listed
+beside the task, and two Works with one pull request are one. Where `todo.list` failed, the Works
+of a task are not known: it stands for the changes of its Project whose pull request numbers its
+reason names. It is left out, and the section says so, where something listed may be its own: a
+change of its Project (or of none) that no task stands for, when the reason names no pull request,
+counts some as "more" or is cut, or a result of research of its Project, when it names none.
+`status` only counts the Works of Schedules, so a change that one published is not listed: the
+section says that one may be missing where a Work of a Schedule succeeded in the period of `status`
+and no answer says that it is of another Workflow than `development`. Where a list was cut or could
+not be read (the Works of `status`, a work list, the results of research), the section says so.
 
 ### The whole list
 
