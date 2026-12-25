@@ -70,8 +70,6 @@ function convert(flag: Flag, value: string): unknown {
   return number
 }
 
-const operationList = () => operationNames.join(', ')
-
 function overview(): string {
   const width = Math.max(...operationNames.map((name) => name.length))
   return [
@@ -106,7 +104,7 @@ function resolve(args: string[]): { name: OperationName; rest: string[] } {
   if (Object.hasOwn(operations, first)) return { name: first as OperationName, rest: args.slice(1) }
   const joined = `${first}.${second}`
   if (!second.startsWith('-') && Object.hasOwn(operations, joined)) return { name: joined as OperationName, rest: args.slice(2) }
-  throw new Usage(`unknown operation ${JSON.stringify(args.filter((arg) => !arg.startsWith('-')).slice(0, 2).join(' ') || first)}; the operations are ${operationList()}`)
+  throw new Usage(`unknown operation ${JSON.stringify(args.filter((arg) => !arg.startsWith('-')).slice(0, 2).join(' ') || first)}; the operations are ${operationNames.join(', ')}`)
 }
 
 /**

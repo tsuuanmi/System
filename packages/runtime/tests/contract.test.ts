@@ -45,7 +45,7 @@ const rows = {
       const home = join(scratch(t), 'login')
       mkdirSync(home)
       writeFileSync(join(home, 'auth.json'), '{"stand-in":true}')
-      return { command: answer === 'hangs' ? hangingCodex : fakeCodex, root, accounts: [{ ref: 'codex/1', home }] }
+      return { command: answer === 'hangs' ? hangingCodex : fakeCodex, root, allowLocalSockets: true, accounts: [{ ref: 'codex/1', home }] }
     },
   },
 }

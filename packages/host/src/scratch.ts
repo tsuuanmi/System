@@ -75,8 +75,8 @@ export async function prepareScratch(installed: string, profile: string, account
       if (kept.length === 0) overrides.push({ id, disabled: true })
       else {
         const config: Record<string, unknown> = { ...configOf(id), accounts: kept, ...(RUNTIMES.includes(id) ? { root } : {}) }
-        // The Runtime refuses its Workers the home it serves; the installed one needs saying. The codex row refuses an entry its sandbox cannot hide.
-        const hides = id === 'claude-code' || (id === 'codex' && config.sandbox === true && config.allowLocalSockets === true)
+        // The Runtime refuses its Workers the home it serves; the installed one needs saying. With its sandbox off the codex row hides nothing.
+        const hides = id === 'claude-code' || (id === 'codex' && config.sandbox === true)
         overrides.push({ id, config: hides ? { ...config, denyRead: [...((config.denyRead as string[] | undefined) ?? []), installed] } : config })
       }
     }

@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 
 /** A content address: `sha256:` followed by 64 lowercase hex characters. */
-export type ContentId = `sha256:${string}`
+type ContentId = `sha256:${string}`
 
 export const CONTENT_ID_RE = /^sha256:[0-9a-f]{64}$/
 
@@ -33,7 +33,7 @@ export function canonicalJson(value: unknown): string {
 }
 
 /** SHA-256 content address of raw bytes or text. */
-export function sha256(data: string | Uint8Array): ContentId {
+function sha256(data: string | Uint8Array): ContentId {
   return `sha256:${createHash('sha256').update(data).digest('hex')}`
 }
 
@@ -42,6 +42,5 @@ export function sha256(data: string | Uint8Array): ContentId {
  * domains never share an address for the same value.
  */
 export function hashDomain(domain: string, value: unknown): ContentId {
-  if (!/^[a-z][a-z0-9.]*\/v[0-9]+$/.test(domain)) throw new TypeError(`hashDomain: invalid domain tag ${domain}`)
   return sha256(`${domain}\n${canonicalJson(value)}`)
 }

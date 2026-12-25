@@ -492,9 +492,9 @@ With the sandbox on:
 | | A Worker's command | The Check |
 | --- | --- | --- |
 | Writes | The worktree, its temporary directory, `allowWrite`, `commandHome` and, for Claude Code, the objects and the files of Git LFS in the repository's git directory, wherever it is; else not your home or `/etc` | Its checkout, its own empty home and temporary directories, and `writable` |
-| Reads | Not the Host home, the Account's login or [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread), nor, with `allowLocalSockets`, `/tmp`. **Codex without `allowLocalSockets` is denied no read (and refuses a `denyRead`): the Host home and the logins stay readable**, so the example sets it for this too. **Most of the disk stays readable** | Not your home, the Host home or any directory in `/` but the system's, except what [is opened again](../../packages/verification/README.md#what-the-containment-enforces) |
+| Reads | Not the Host home, [the logins](../../packages/runtime/README.md#the-logins-that-are-hidden) or [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread), nor, with `allowLocalSockets`, `/tmp`. **Most of the disk stays readable** | Not your home, the Host home or any directory in `/` but the system's, except what [is opened again](../../packages/verification/README.md#what-the-containment-enforces) |
 | Network | Claude Code: only `allowedDomains`. Codex: none, so a package that is not in the store cannot be installed | Open, unless `network` is `false` |
-| Sockets of the machine, such as Docker's | Hidden; from Codex only with `allowLocalSockets`, and without it a connection is refused | Hidden, unless `readable` or `writable` opens one |
+| Sockets of the machine, such as Docker's | Hidden | Hidden, unless `readable` or `writable` opens one |
 
 What stays reachable is in the known limits of the
 [Workers](../../packages/runtime/README.md#known-limits) and of the
@@ -528,8 +528,8 @@ and named. Every Claude Code Account needs [a login of its own kind](#a-claude-c
 first; a Codex Account stays as it is. A Claude Code row without Accounts is `signed-out` there unless your own login is in
 `~/.claude/.credentials.json`.
 
-- **Hidden from a Worker's command**: the Host home, the login directory of every Account
-  of both rows, your own `~/.claude/.credentials.json` and `~/.codex/auth.json`, and `denyRead`, and from Codex `/tmp` too.
+- **Hidden from a Worker's command**: the Host home, [the logins](../../packages/runtime/README.md#the-logins-that-are-hidden)
+  and `denyRead`, and from Codex `/tmp` too.
 - **Not hidden**: every process of the machine and its environment, most of the disk, and
   perhaps the Keychain. A Check or a row with the sandbox off runs without this
   confinement, and a token in the environment of such a CLI can be read. So turn it on in
@@ -1013,10 +1013,10 @@ What to know about the unit:
 | A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on [a scratch home](recovery-and-releases.md#rehearse-a-release-on-a-machine), not for the Host that carries Works. |
 | Moving or changing | Write the unit again after changing Node or `PATH`, then run `daemon-reload` and restart. |
 | Stop | A stop or restart sends SIGTERM to the Host alone (`KillMode=mixed`), which cancels its Attempts, keeps their changes and records them. systemd kills what is left of the service when the Host has ended or after 30 s. |
-| A unit without `KillMode=mixed` | No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the line only when it is written again. After `system update`, in a shell as in step 3 and with no Work running: `system unit > ~/.config/systemd/user/system-host.service`, `chmod go-w ~/.config/systemd/user ~/.config/systemd/user/system-host.service`, `systemctl --user daemon-reload`, `systemctl --user restart system-host`. |
+| A unit without `KillMode=mixed` or `StartLimitIntervalSec=0` | An older release wrote it; without the second line systemd gives up on a Host that keeps failing. No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the lines only when it is written again. After `system update`, in a shell as in step 3 and with no Work running: `system unit > ~/.config/systemd/user/system-host.service`, `chmod go-w ~/.config/systemd/user ~/.config/systemd/user/system-host.service`, `systemctl --user daemon-reload`, `systemctl --user restart system-host`. |
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
 | Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker, or the Check runs again on the same candidate; the Work fails only when no other Worker can take it or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
-| After a failure | systemd starts the Host again after a crash, 5 times in 5 minutes at most. It does not after a usage error (exit 2) or when a Host already serves the home (exit 3). |
+| After a failure | systemd starts the Host again a minute after each crash, however many there were ([pace and cost](../../packages/host/README.md#use)). Between two starts `systemctl --user is-active system-host` prints `activating`, not `failed`; `journalctl --user -u system-host` has the reason of each crash. Once the cause is mended, `systemctl --user restart system-host` starts it without the wait, and `systemctl --user stop system-host` ends the tries. systemd does not start it again after a usage error (exit 2) or when a Host already serves the home (exit 3). |
 | Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home. |
 
 ### Connect a Coordinator
@@ -1322,10 +1322,9 @@ or in place of it. The steps there hold here, with these differences:
      Most of the disk stays readable without that.
    - **Codex:** name the same paths in
      [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread) of the
-     `codex` row. It hides them from commands only with `sandbox: true` and
-     `allowLocalSockets: true`, and with the sandbox on it refuses some entries: read
-     there which. If you cannot set the row so, disable it (`disabled: true`, at the
-     next restart) for as long as the key is live.
+     `codex` row. It hides them from commands only with `sandbox: true`, and then it
+     refuses some entries: read there which. If you cannot set the row so, disable it
+     (`disabled: true`, at the next restart) for as long as the key is live.
 
 2. **Make a key** for this use alone: `~/.ssh/system_submit`.
 
@@ -1754,7 +1753,7 @@ uses in this repository and the one plugin to install.
 | The boot stops on `cordis.patch.yml` | Your settings in the Host home cannot be applied. The message names the file; fix or remove it. |
 | After a run with `sandbox: true`, a new login shell has lost its `PATH` (an older `tmux`, no `claude`) | The CLI's sandbox leaves an empty file in the home for each path it protects and that did not exist, among them `~/.bash_profile`, and bash then skips `~/.profile`. Seen with bubblewrap 0.4.0. Delete the empty `~/.bash_profile`; the other empty files (`~/.zshrc`, `~/.npmrc`, `~/.netrc` and the like) do no harm and can go too. |
 | The Host does not start, a Check is not run or a step of a case fails, with "no process namespace can be made"; with `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04, [allow them to `bwrap` alone](#allow-bubblewrap-its-namespaces-on-ubuntu-2404). |
-| `not connected` from the command line or an MCP tool | No Host is serving this home, or one is still starting, which can take a minute or longer. Run `systemctl --user is-active system-host`: when it prints `active` or `activating`, start nothing and ask again; `journalctl --user -u system-host` says why when no answer comes. Otherwise start the service, or `pnpm host serve` where no unit runs the Host; do not submit a new Work to recover an old one. |
+| `not connected` from the command line or an MCP tool | No Host is serving this home, or one is still starting, which can take a minute or longer. Run `systemctl --user is-active system-host`: when it prints `active` or `activating`, start nothing and ask again; when no answer comes, `journalctl --user -u system-host` says why, such as a Host that crashes and is [started again each minute](#install-the-host). Otherwise start the service, or `pnpm host serve` where no unit runs the Host; do not submit a new Work to recover an old one. |
 | A Work failed | Follow [After a failure](work-and-clients.md#after-a-failure). With one Account for a step, a Host stop can end the Work (`stopped with the Host`): submit it again with a new `--key`. |
 | `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
 | `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before; when the release was installed already, `current` stays on it. `journalctl --user -u system-host` has the reason. |

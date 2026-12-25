@@ -82,7 +82,7 @@ test('the same call gives the same answer through both routes, and a failed one 
     const [status, start] = code === 'not_connected' ? [3, 'not connected: '] : [1, `${code}: `]
     assert.equal(cli.status, status, cli.stderr)
     assert.equal(cli.stdout, '')
-    assert.ok(cli.stderr.startsWith(start), cli.stderr)
+    assert.match(cli.stderr, new RegExp(`^${start}\\S`))
     // A late submit names the time it was sent, which each route has of its own.
     const [ofMcp, ofCli] = [`${mcp.content[0].text.split('\n')[0]}\n`, cli.stderr].map((line) => line.replace(/ since \S+Z /, ' '))
     assert.equal(ofMcp, ofCli, tool)
