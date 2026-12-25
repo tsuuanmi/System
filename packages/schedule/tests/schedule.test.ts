@@ -1260,7 +1260,7 @@ registerHooks({ resolve(specifier, context, next) {
   assert.equal(recovered.ready, true)
 
   const eventsPath = join(home, 'settings-events.jsonl')
-  const events = (): { event: string; key?: string; work?: string }[] => readFileSync(eventsPath, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  const events = (): { event: string; key?: string; work?: string }[] => readFileSync(eventsPath, 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line))
   // When the put-back fails too, what the row runs is not known: the config of before is reconciled when the file has it again.
   const reconciles = () => events().filter(event => event.event === 'reconcile').length
   const failed = reconciles()

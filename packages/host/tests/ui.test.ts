@@ -183,7 +183,7 @@ const STAND_IN = resolve(import.meta.dirname, '..', '..', 'ui', 'tests', 'suppor
  */
 function standIn(t: TestContext, home: string) {
   const record = join(home, 'starts')
-  const starts = () => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { pid: number; args: string[]; listens: boolean }) : [])
+  const starts = () => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as { pid: number; args: string[]; listens: boolean }) : [])
   t.after(() => {
     for (const { pid } of starts()) if (lives(pid)) process.kill(pid, 'SIGKILL')
   })

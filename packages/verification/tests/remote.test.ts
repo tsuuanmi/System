@@ -91,7 +91,7 @@ function elsewhere(t: TestContext) {
     marked,
     killAll,
     faults,
-    calls: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { request: string; attempt?: string; options: string[]; sent: string[]; bundle?: string }) : []),
+    calls: () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as { request: string; attempt?: string; options: string[]; sent: string[]; bundle?: string }) : []),
     /** The program as ssh starts it. */
     ask(question: object, env: Record<string, string> = {}): any {
       const run = spawnSync(process.execPath, [program], { input: JSON.stringify(question), env: { PATH: path, HOME: home, ...env }, encoding: 'utf8', timeout: 120_000 })

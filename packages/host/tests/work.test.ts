@@ -377,7 +377,7 @@ function elsewhere(dir: string, home: string, checks: number, faults: object = {
   settings.push({ id: 'checks', config: { machines: [{ name: 'other', ssh: 'checks@host', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, checks }] } })
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
   const log = join(home, 'bin', 'host.log')
-  return { home: other, calls: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []) }
+  return { home: other, calls: () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line)) : []) }
 }
 /** Makes `run` the Check of the workspace. */
 function checkWith(home: string, run: string, timeoutSeconds = 120): void {
