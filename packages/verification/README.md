@@ -175,30 +175,26 @@ passage is reported as written. The HTML page text omits MathML `annotation` and
 A match in the page text counts as found, and for a passage of several words one in the body as served too. It counts only
 where the page says the passage:
 
-- It does not begin or end within a word or a number, as the page reads before anything is removed. `5% of patients` is not
-  found in `45% of patients` or `4.5% of patients`, `effective` not in `ineffective`. A letter beside a digit is an edge
-  (`10` in `10mg`, a word before its footnote number), and so is any place between letters of a script that
-  writes no space between words, such as Chinese, Japanese or Thai, and the place after an escape in the body as served
-  (`\n`, `\u003e`, or `\x3e` and `%3E` when they stand for a mark or a space). A year before a full stop, a footnote number and
-  a capitalised word ends there: `in 2020` is found in `in 2020.12 Then`.
+- It does not begin or end within a word or a number of one text, as the page reads before anything is removed: not between two letters,
+  not between two digits, and not between a digit and a `.` or `,` that a digit follows. `5% of patients` is not found in
+  `45% of patients` or `4.5% of patients`, `effective` not in `ineffective`. A `.` or `,` after a letter, a closing bracket or
+  quotation mark, `%` or another `.` belongs to no number: `adults.` is found in `adults.12 Then`. A letter beside a digit is an edge (`10` in `10mg`, a word
+  before its footnote number), and so is any place between letters of a script that writes no space between words, such as
+  Chinese, Japanese or Thai, and the place after an escape in the body as served (`\n`, `\u003e`, or `\x3e` and `%3E` when they stand
+  for a mark or a space).
+- Where an element of HTML begins or ends the passage can begin and end, whatever stands beside it: `We asked` is found in
+  `<b>METHODS</b>We asked`, `in 2020` in `in 2020<sup>12</sup>`.
 - Digits that the passage writes side by side are not parted on the page by a table cell, a block, a line break, a tab, a
   pipe or more than one space: `Deaths 35` is not found in the cells `Deaths`, `3` and `5`, `Deaths 3 5` is.
 
-A block or table cell of HTML ends a word, and so does every other element but emphasis (`b`, `strong`, `i`, `em`, `u`, `mark`,
-`font`, `wbr`). A passage that begins with a letter can begin where an emphasis element begins, and one that ends with a letter can end
-where it ends. What follows the element begins a word only in these cases, so `effective` is not found in `<b>in</b>effective`:
+Two results of this rule are accepted. A word that an element parts can be cut there: `tension fell` is found in
+`<b>Hyper</b>tension fell`. And a year with its footnote number written as plain text reads as a decimal: `in 2020` is not found in
+`in 2020.12 Then`.
 
-- A small letter stands before a capitalised word: `<b>Methods</b>We`.
-- The element is a run-in heading: it stands first in its block or after `.`, `!`, `?`, `:` or `;`, and holds several words or one capitalised
-  word of at least four letters, as in `<b>Background</b>we` or `<b>Table 1</b>45%`. A single small letter after it, but `a`, belongs to its
-  last word (`<b>Statin</b>s`). A word written like such a heading and its text, `<b>Anti</b>bodies`, is read as two.
-- The page makes the element a block, in its `style` attribute or in a `style` element, by a selector of names, classes and
-  IDs only; the first 50 are read. A style sheet at another address is not.
-
-At most 20,000 places of a passage are looked at in the page text and as many in the body, fewer for a passage of more than
-1,000 characters. When there are more and none of those looked at counts, the passage is neither found nor absent: it has no line of its own, and
-its address has a `not opened` line with reason `search limit`. The search for 40 passages that a page of 8 MiB holds only within
-other words or numbers held the Host's process for 3 to 5 s at a time on a loaded machine, the normalising of the page included.
+All passages of one check, whichever quotation holds them, share one bound: as many characters as 160 walks over a page of 8 MiB, where
+each place looked at counts as 2,000 characters and the length of the passage. A passage not decided when it is met is neither found nor absent: it has no
+line of its own, and its address has a `not opened` line with reason `search limit`. The check of a page of 8 MiB that holds its passages only
+within other words or numbers held the Host's process for 3 to 5 s on a loaded machine, the normalising of the page included, with 40 passages as with 2,000.
 
 A quotation empty after
 this removal is not found on an opened page that can prove a passage absent. Case, dashes and all other characters

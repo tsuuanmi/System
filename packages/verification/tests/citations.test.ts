@@ -380,18 +380,17 @@ test('a passage is found only where the page says it, and a page that shows no t
     // What stands apart on the page without a space in its source, footnote numbers included.
     [html, '<h2>Results</h2><div>it helped</div><ul><li>first</li><li>second</li></ul>lines<br>end <span>menu</span><span>of drugs</span> in 2020<sup>12</sup><p><b>Methods</b>We asked them.</p>',
       ['it helped', 'first', 'second', 'lines', 'end menu', 'of drugs', 'in 2020', 'We asked them.', 'Results it helped', 'helpedfirst'], []],
-    // A run-in heading is no part of the word after it, whatever the letters are; nor is what an element holds cut at its edges.
-    [html, '<p><strong>METHODS</strong>We asked them all.</p>', ['We asked them all.', 'METHODS', 'METHODS We asked'], ['e asked them all.', 'METHOD']],
-    [html, '<p><b>Results</b>HIV patients improved.<b><i>Limits</i></b>it was short.</p><p>One<br><b>Background</b>we asked them.</p>', ['HIV patients improved.', 'it was short.', 'we asked them.', 'Background'], ['IV patients improved.', 'ackground']],
-    [html, '<p><strong>Table 1</strong>45% of patients left.</p><p>In<b>effective</b>ness of <b>4</b>5 and 4<b>5%</b></p>', ['45% of patients left.', 'effective'], ['5% of patients left.', 'ness of', '5 and', '5%']],
-    [html, '<p>The <b>Drug</b>store and <b>key point</b>less.</p><p><b>Statin</b>s are safe.</p><p><b>T</b>he end.</p>', ['The Drugstore', 'Statins are safe.'], ['store and', 'less.', 's are safe.', 'he end.']],
-    [html, '<style>/* a */ p{margin:0} @media screen{ div > strong, .run{color:red;display:block} } em:hover{display:block}</style><div>All <strong>key points</strong>the drug works. <b class="run">more</b>of it, <i style="display: block">four</i>five, <em>in</em>effective</div>',
-      ['the drug works.', 'of it', 'five'], ['effective']],
-    [html, '<p>Text.</p><script>x = "\\x3cp\\x3eThe drug works well."; y = "%3Cp%3EThe cure helps all."; z = "for%C3%AAteria food, \\x4Another one"</script>', ['The drug works well.', 'The cure helps all.'], ['teria food', 'nother one']],
-    // A footnote number after the full stop of a year is no decimal.
-    [plain, 'It began in 2020.12 Then it grew to 2020.5 units and 7.4 The end.', ['It began in 2020', 'It began in 2020.'], ['it grew to 2020', '5 units', 'units and 7']],
-    // Emphasis and a soft hyphen part no word.
-    [html, '<p><b>in</b>effective <i>4</i>5% in\u00adhuman</p>', ['ineffective 45%', 'inhuman'], ['effective', '5%', 'human', '5% inhuman']],
+    // Where an element begins or ends a passage can, whatever stands beside it; within one text it cannot.
+    [html, '<p><strong>METHODS</strong>We asked them all.</p><p><strong>AIM</strong>To assess the drug.</p><p><b>Results</b>HIV patients improved.<b><i>Limits</i></b>it was short.</p>',
+      ['We asked them all.', 'METHODS', 'METHODS We asked', 'To assess the drug.', 'HIV patients improved.', 'it was short.'], ['e asked them all.', 'METHOD', 'o assess the drug.', 'IV patients improved.']],
+    [html, '<p><strong>Table 1</strong>45% of patients left.</p><p>Aim<sup>2</sup><b>Drug</b>it works.<a href="/a">12</a>30 left <a href="/b">there</a>after.<img src="/c">9 came. Over 1500.<i>5</i> MW</p>',
+      ['45% of patients left.', 'it works.', '30 left', 'left there', 'after.', '9 came.', 'Over 1500', 'Over 1500.'], ['5% of patients left.', '0 left', 'fter.']],
+    [html, '<p><b>Hyper</b>tension fell, <b>in</b>effective <i>4</i>5% in\u00adhuman super<wbr>natural</p>', ['tension fell', 'Hypertension fell', 'ineffective 45%', 'inhuman', 'supernatural', 'natural'], ['ension fell', 'human']],
+    [html, '<p>Text.</p><script>x = "\\x3cp\\x3eThe drug works well."; y = "%3Cp%3EThe cure helps all."; z = "for%C3%AAteria food, \\x4Another one\\u00207 units left"</script>', ['The drug works well.', 'The cure helps all.', '7 units left'], ['teria food', 'nother one']],
+    // A full stop or a comma between two digits is within a number, also when it is the end of a sentence and a footnote number.
+    [plain, 'The plant gives 1500.5 MW to 1,2 of 12,50 towns, p < .05 there. It began in 2020.12 Then it helped adults.12 Then 7, 8 or by 45%.12 Then (all).3 Then on...4 left.',
+      ['The plant gives 1500.5', '1500.5 MW', 'it helped adults.', '12 Then 7', '8 or by 45%.', 'Then (all).', '4 left.'],
+      ['The plant gives 1500', 'The plant gives 1500.', '.5 MW', '5 MW', 'MW to 1', 'MW to 1,', '2 of', ',50 towns', '50 towns', '05 there', 'It began in 2020', 'It began in 2020.']],
     [plain, '该药对儿童无效且安全。患者为45%。ยานี้ปลอดภัยสำหรับเด็ก', ['儿童无效', '安全。', '患者为', 'ปลอดภัย'], ['5%。']],
     // The markup counts for several words, and there too only for whole ones.
     [html, '<link href="app.37f2.css"><p>Text.</p><script>x = {"a":"one\\nThe drug works, 45% of all.","b":"该药对儿童有效。"}</script>', ['The drug works', '45% of all', '该药对儿童有效。'], ['37', 'drug', 'he drug works', '5% of all']],
@@ -410,12 +409,12 @@ test('a passage is found only where the page says it, and a page that shows no t
     ['/js', 200, '<body><p>Please enable JS and disable any ad blocker</p></body>', 'needs JavaScript'],
     ['/title-script', 200, '<html><head><title>The app</title><script src="/app.js"></script></head></html>', 'no page text'],
     ['/title-words', 200, '<title>The app</title><script src="/app.js"></script>It helps.', undefined],
-    // The passage stands at more places, each within a number, than are looked at; a long one at fewer.
-    ['/many-places', 200, '45% '.repeat(20_001), 'search limit'],
-    ['/long-places', 200, `4${'5'.repeat(12_000)}`, 'search limit'],
+    // The passage stands at more places, each within a number, than one check looks at; a long one at fewer.
+    ['/many-places', 200, '45% '.repeat(700_000), 'search limit'],
+    ['/long-places', 200, `4${'5'.repeat(500_000)}`, 'search limit'],
     ['/about-javascript', 200, `<p>You need to enable JavaScript to run this app.${' Readers of research articles meet it.'.repeat(8)}</p>`, undefined],
-    ['/at-bound', 200, '45% '.repeat(20_000), undefined],
-    ['/before-bound', 200, `${'45% '.repeat(19_999)}5%`, undefined],
+    ['/before-bound', 200, `${'45% '.repeat(600_000)}5%`, undefined],
+    ['/long', 200, 'x'.repeat(8 * 1024 * 1024), undefined],
     ['/moved-home', 302, '/', 'redirected to the home page'],
     ['/?from=home', 302, '/', undefined],
     ['/moved', 302, '/other?token=1', undefined],
@@ -424,7 +423,7 @@ test('a passage is found only where the page says it, and a page that shows no t
     const page = pages[Number(/^\/page\/(\d+)$/.exec(req.url!)?.[1])]
     const [, status, body] = unread.find(([path]) => path === req.url) ?? []
     if (status === 302) { res.writeHead(302, { location: body }); res.end(); return }
-    res.writeHead(status ?? 200, { 'content-type': page?.[0] ?? html })
+    res.writeHead(status ?? 200, { 'content-type': page?.[0] ?? (body && !body.includes('<') ? plain : html) })
     res.end(page?.[1] ?? body ?? '<p>Known words. Welcome.</p>')
   })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
@@ -442,11 +441,14 @@ test('a passage is found only where the page says it, and a page that shows no t
     if (why) assert.ok(verdict === 'no verdict' && text.includes(`- not opened: ${base}${path} (${why}`), text)
     else assert.equal(verdict, 'fail', path)
   }
-  // At the bound the search still says that the page does not hold the passage, and before it finds a later place.
-  assert.equal((await check(`> 5%\nSource: ${base}/at-bound`)).verdict, 'fail')
   assert.equal((await check(`> 5%\nSource: ${base}/before-bound`)).verdict, 'pass')
-  const both = await check(`> 5%\n>\n> Absent words.\nSource: ${base}/many-places`)
-  assert.ok(both.verdict === 'fail' && both.text.includes('- not found: [report:2] "Absent words."') && !both.text.includes('[report:1]') && both.text.includes('/many-places (search limit)\n'), both.text)
+  const both = await check(`> Absent words.\n>\n> 5%\nSource: ${base}/many-places`)
+  assert.ok(both.verdict === 'fail' && both.text.includes('- not found: [report:1] "Absent words."') && !both.text.includes('[report:2]') && both.text.includes('/many-places (search limit)\n'), both.text)
+  // All passages count against one bound: on a page of 8 MiB it is met after 160 walks, in one quotation as in 40.
+  for (const [quotations, passages] of [[1, 2_000], [40, 50]] as const) {
+    const many = await check(Array.from({ length: quotations }, (_, q) => `${Array.from({ length: passages }, (_, i) => `> Absent ${q} ${i}`).join('\n>\n')}\nSource: ${base}/long`).join('\n\n'))
+    assert.deepEqual([many.text.match(/^- not found:/gm)?.length, many.text.includes('/long (search limit)\n')], [160, true])
+  }
   assert.ok((await check(`> Absent words.\nSource: ${base}/moved-home`)).text.includes(`(redirected to the home page ${base}/)`))
   const moved = await check(`> Absent words.\nSource: ${base}/moved`)
   assert.ok(moved.text.includes(`- not found: [report:1] "Absent words." at ${base}/moved (redirected to ${base}/other)\n`), moved.text)
