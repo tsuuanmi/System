@@ -52,10 +52,12 @@ effects: nothing is lost and nothing is done twice. A step that a stop of the
 Host cut off, or whose end the Host did not record before it stopped, may
 [run again once](../operations/recovery-and-releases.md#recover-safely): a Check on the
 same candidate, any other step where another Worker offers it. Where none does, as for
-a [program step](../operations/work-and-clients.md#judge-a-running-system) of an
+a [citation step](../../packages/verification/README.md#citation-workers) or a
+[program step](../operations/work-and-clients.md#judge-a-running-system) of an
 Engineering Work, the step fails, and a Work that ends failed for it is submitted again.
-What counts is that no Work, record or outside effect is lost or doubled: a Work that
-ends failed this way is not lost, because its record stays and gives the reason.
+What counts is that no Work, record, evidence or outside effect is lost, and no Work or
+outside effect is doubled: a Work that ends failed this way is not lost, because its
+record stays with the evidence it names and gives the reason.
 
 - Stop the Host just before and just after it records a finished step.
 - Stop the Host while a Check runs.
