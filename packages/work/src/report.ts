@@ -27,6 +27,9 @@ export interface ReportInput {
 /** A Work that opened a pull request: it recorded a number and is neither a repair, a review nor a research Work that posted to a round (it has a destination and no base: no candidate). */
 export const opensPullRequest = (view: WorkView) => view.publication?.number !== undefined && view.repairs === undefined && view.reviews === undefined && !(view.publication.destination !== undefined && view.base === undefined)
 
+/** The repairs a Work made of its own change, asked for by its own reviews; `withRounds` names their steps. */
+const repairsInside = (view: WorkView): number => view.steps.filter((step) => /^repair-\d+$/.test(step.id) && step.attempts.some((attempt) => attempt.unavailable === undefined)).length
+
 const workerAttempts = (view: WorkView) => view.steps.filter((step) => step.kind === 'worker').flatMap((step) => step.attempts)
 
 /** What Attempts used, as their Runtimes reported it: a figure that was not reported is counted as such and not guessed. */
@@ -54,7 +57,17 @@ export function failureClass(view: WorkView): Report['failures'][number]['class'
   if (failed?.kind === 'check') return view.check?.verdict === 'fail' ? 'check-failed' : 'check-no-verdict'
   if (failed && last?.report && unmetCriteria(last.report.criteria).length) return 'criterion-not-met'
   if (failed) return 'other'
-  if (view.steps.some((step) => step.state === 'pending' && step.kind === 'worker')) return 'no-worker'
+  const next = view.steps.findIndex((step) => step.state === 'pending' && step.kind === 'worker')
+  const before = view.steps.slice(0, Math.max(next, 0))
+  if (before.some((step) => step.kind === 'check')) {
+    // The next step waits until the result before it is on the pull request.
+    const owner = before.findLast((step) => step.kind === 'worker')!
+    const last = view.publication?.attempts.findLast((one) => one.step === owner.id)
+    if (!last) return 'branch-not-made'
+    // A repair that nobody was asked for ended with its pull request, closed or moved.
+    if (last.outcome === 'failed' || (before.at(-1) === owner && !view.steps[next]!.attempts.length)) return 'other'
+  }
+  if (next !== -1) return 'no-worker'
   if (view.steps.every((step) => step.state === 'succeeded') && view.integration.state === 'pending') return 'branch-not-made'
   return 'other'
 }
@@ -308,7 +321,7 @@ export function report(input: ReportInput): Report {
   const repairsOf = Map.groupBy(input.all, (view) => view.repairs)
   const groups = openers.map((first) => ({ first, repairs: repairsOf.get(first.id) ?? [], state: pullRequests.get(first.id) }))
 
-  const count = { open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0 }
+  const count = { open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, mergedRepairedInside: 0 }
   const unknown: Report['pullRequests']['unknown'] = []
   const accepted: ReturnType<typeof workerAttempts> = []
   const times: number[] = []
@@ -319,13 +332,13 @@ export function report(input: ReportInput): Report {
     }
     count[state.state]++
     if (state.state !== 'merged') continue
-    if (repairs.length === 0) count.mergedWithoutRepair++
+    if (repairs.length === 0) count[repairsInside(first) === 0 ? 'mergedWithoutRepair' : 'mergedRepairedInside']++
     accepted.push(...[first, ...repairs].flatMap(workerAttempts))
     times.push(Date.parse(state.mergedAt) - Date.parse(first.admittedAt))
   }
   times.sort((a, b) => a - b)
 
-  const repairWorks = groups.reduce((sum, group) => sum + group.repairs.length, 0)
+  const repairWorks = groups.reduce((sum, group) => sum + group.repairs.length + repairsInside(group.first), 0)
   return {
     works: { total: views.length, byWorkflow, byStatus },
     pullRequests: { recorded: groups.length, ...count, repairWorks, repairsPerPullRequest: groups.length === 0 ? 0 : repairWorks / groups.length, unknown: cutUnknown(unknown) },

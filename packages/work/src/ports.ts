@@ -34,11 +34,12 @@ export interface WorkerRequest {
   /**
    * For a repair that goes back, at the same tier, to the login that changed the pull request last: that Attempt and the
    * commit it left. A Worker that still holds the session of that Attempt goes on in it; any other starts from the Task and `record`.
+   * With `say` the repair is one of the same Work: that session has the Task already, and is told this line and the reviews alone.
    */
-  continues?: { attempt: string; commit: string }
+  continues?: { attempt: string; commit: string; say?: string }
   /**
-   * For a repair, as pinned at admission: the Task and reports of the earlier Works on the pull request, and the text of
-   * each review of the commit it starts from, empty when there is none. A session that is gone on in is given the reviews only.
+   * For a repair: the Task and reports of the earlier Works on the pull request, and the text of each review of the commit it
+   * starts from, empty when there is none that can be given. That of a repair Work is pinned at its admission. A session that is gone on in is given the reviews only.
    */
   record?: { works: string; reviews: string }
   /** A stop of the Host ended an earlier Attempt of this step, which may have run in part. */

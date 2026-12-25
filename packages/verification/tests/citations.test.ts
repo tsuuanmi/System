@@ -657,14 +657,32 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   for (const above of ['Two things:', '- **Two things:**', '## Heading', '| a |\n|---|\n| b |',
     'Source: https://source.test/own', '```\ncode\n```', 'Heading\n---']) await rewritten(`${above}\n> [lane:5]`, `${above}\n\n${passage}`)
   await rewritten('> [lane:5]\nAfter.', `${passage}\n\nAfter.`)
-  // What a closed code fence holds is no quotation, and stays as written; a fence that nothing closes hides none.
-  const code = '```sh\n> [lane:5]\n- > out.txt\n\n> Own.\nSource: https://source.test/own\n```'
+  // Without a quotation that has its address, a closed code fence holds none, and stays as written; a fence that nothing closes hides none.
+  const code = '```sh\n> [lane:5]\n- > out.txt\n\n> Own.\n\n\nSource: https://source.test/own\n\n> b\n\nIt ends.\nSource: https://source.test/own\n> c\nSource: none\n```'
   await rewritten(`A claim.\n\n${code}\n\nMore.\n~~~\n> b\n~~~\n> [lane:5]`, `A claim.\n\n${code}\n\nMore.\n~~~\n> b\n~~~\n\n${passage}`)
   await rewritten('A claim.\n\n```\n\nB.\n> [lane:5]', `A claim.\n\n\`\`\`\n\n${one('[lane:5]')}`)
   assert.deepEqual(readQuotations(`${code}\n> Words.\nSource: https://source.test/p`), [{ passages: ['Words.'], address: 'https://source.test/p' }])
-  // Words of the text's own are a wrong label: they go with their address, and the line repeats none of them.
   const ownStatement = 'Left out: a statement, as it rests on a quotation no citation check found.'
   const ownPassage = 'Left out: a quotation no citation check found.'
+  // A text that stands whole in closed fences is read without their lines.
+  for (const [open, close] of [['```markdown', '```'], ['\n- ~~~', '~~~\n\n'], ['````\n```md', '```\n````']]) {
+    const absent = await gate.run(workerRequest(`${open}\nA claim.\n\n${quote('Absent words.')}\n\n> No source.\n${close}`))
+    assert.deepEqual([absent.status, absent.reason], ['failed', `2 quotations: 0 found, 1 not found, 0 not opened, 1 without a source. First not found: [report:1] "Absent words." at ${address}`], open)
+    assert.deepEqual(await quoted(`${open}\nA claim.\n> [lane.report:1]\n\n~~~~sh\n> out.txt\n~~~~\n${close}`.replaceAll('~~~~', open!.includes('~') ? '```' : '~~~'), checkedLane),
+      { status: 'succeeded', text: `A claim.\n\n${first}\n\n~~~sh\n> out.txt\n~~~`.replaceAll('~~~', open!.includes('~') ? '```' : '~~~') }, open)
+  }
+  // Two fences are not one around the text.
+  assert.equal((await quoted('```\n> [lane.report:1]\n```\n\n```\nb\n```', checkedLane)).status, 'failed')
+  // A closed fence in a longer text that holds a quotation with its address is no code: the quotation is checked, and left out when no check found it.
+  for (const [open, close] of [['```', '```'], ['- ~~~md', '  ~~~']]) {
+    const fenced = `Before.\n\n${open}\n${quote('Absent words.')}\n${close}\n\n~~~\n> b\n~~~`
+    const absent = await gate.run(workerRequest(fenced))
+    assert.deepEqual([absent.status, absent.reason], ['failed', `1 quotations: 0 found, 1 not found, 0 not opened, 0 without a source. First not found: [report:1] "Absent words." at ${address}`], open)
+    await rewritten(fenced, `Before.\n\n${open}\n\n${ownPassage}\n\n${close}\n\n~~~\n> b\n~~~`)
+  }
+  for (const hidden of ['- > Own.\n  ', '> Own\nwords.\n\n', '> Own.\n\n> More.\n'])
+    await rewritten(`Before.\n\n~~~\nA claim.\n${hidden}Source: ${address}\n~~~`, `Before.\n\n~~~\n${ownStatement}\n\n~~~`)
+  // Words of the text's own are a wrong label: they go with their address, and the line repeats none of them.
   const own = `> Own words.\n>\n> More of them.\n\nSource: ${address}`
   await rewritten(`Before.\n\nA claim.\n${own}\n\nAfter.`, `Before.\n\n${ownStatement}\n\nAfter.`)
   await rewritten(`A claim.\n${own}\n\n> Again.\nSource: ${address}y\n\n> [lane:5]`, `Left out: a statement, as no citation check lists its passage as found (a quotation no citation check found, [lane:5]).`)
@@ -706,6 +724,9 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const manyBegan = performance.now()
   await rewritten(`A claim.\n> Own.\n${'Prose.\n'.repeat(30_000)}Source: ${address}`, ownStatement)
   assert.ok(performance.now() - manyBegan < 5000, `${performance.now() - manyBegan} ms`)
+  const fencesBegan = performance.now()
+  assert.equal(readQuotations(`A claim.\n${'```a\n'.repeat(30_000)}> Own.\nSource: ${address}\n\`\`\``).length, 1)
+  assert.ok(performance.now() - fencesBegan < 5000, `${performance.now() - fencesBegan} ms`)
   assert.deepEqual(await quoted(`A claim.\n${own}`, checkedLane), {
     status: 'failed', reason: 'the text keeps no passage by its label, although the citation checks given to this step found 3; left out as not listed as found: a quotation no citation check found',
   })

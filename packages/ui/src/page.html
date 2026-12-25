@@ -544,11 +544,12 @@ const CLOSED=/^missing: the pull request is closed$/,CAUSE=[
 [/^the head does not hold the newest .*, and which dev the run of `check` tested cannot be told: /,'It is not known which dev the tests ran with'],
 [/^the run of `check` tested the join with .*, which is out of date: /,'Tests must run again with the newest dev'],
 [/^a conversation is open on /,'A conversation is open',true],
-[/^the review Work \S+ of (this|an earlier) head is still running$/,'A review is still running'],
+[/^the review .+ of (this|an earlier) head is still running$/,'A review is still running'],
+[/^the review .+ is still running, or a repair after it$/,'Its own review and repairs still go on'],
 [/^no review Work that succeeded has read this pull request$/,'No finished review yet'],
-[/^the review Work \S+ read \S+, and the commits after it are not all clean merges of /,'It changed after its last review'],
-[/^the review Work \S+( \(an earlier head\))? does not end with the fixed line, so what it found is not known$/,'What a review found is not known'],
-[/^the review Work \S+( \(an earlier head\))? names \d+ important finding\(s\)$/,'A review found an important problem'],
+[/^the review .+ read \S+, and the commits after it are not all clean merges of /,'It changed after its last review'],
+[/^the review .+?( \(an earlier head\))? does not end with the fixed line, so what it found is not known$/,'What a review found is not known'],
+[/^the review .+?( \(an earlier head\))? names \d+ important finding\(s\)$/,'A review found an important problem'],
 [/^\d+ lines outside tests and documents are more than \d+: reviews by two Accounts are needed, /,'It is large and needs reviews by two Accounts'],
 [/^reviews of this head by two Accounts are needed, /,'It needs reviews by two Accounts'],
 [/^a review of this head that names no weakened test is needed: /,'It needs a review of its tests'],
@@ -571,9 +572,9 @@ const DEPS={'pnpm-lock.yaml':'The lock file pnpm-lock.yaml','pnpm-workspace.yaml
 [/^fewer assertions are in (.+)$/,m=>['Fewer assertions',[m[1]]]],
 [/^a test may be skipped or isolated: (.+)$/,m=>['A test may be skipped or isolated',[m[1]]]],
 [/^the pull request goes into (.+), not (\S+)$/,m=>[`It goes into ${m[1]}, not ${m[2]}`]],
-[/^the review Work \S+ does not end with the fixed line, so what it found is not known$/,()=>['What a review found is not known']],
-[/^the review Work \S+( \(an earlier head\))? names (\d+) test\(s\) deleted, skipped, loosened or isolated$/,m=>[`${m[1]?'An earlier':'A'} review names ${n(+m[2],'test')} deleted, skipped, loosened or isolated`]],
-[/^the review Work \S+( \(an earlier head\))? names what the operator is asked about: (.+)$/,m=>[`${m[1]?'An earlier':'A'} review names what you are asked about: ${m[2]}`]]];
+[/^the review .+ does not end with the fixed line, so what it found is not known$/,()=>['What a review found is not known']],
+[/^the review .+?( \(an earlier head\))? names (\d+) test\(s\) deleted, skipped, loosened or isolated$/,m=>[`${m[1]?'An earlier':'A'} review names ${n(+m[2],'test')} deleted, skipped, loosened or isolated`]],
+[/^the review .+?( \(an earlier head\))? names what the operator is asked about: (.+)$/,m=>[`${m[1]?'An earlier':'A'} review names what you are asked about: ${m[2]}`]]];
 // What is yours to decide: lines that differ only in their path are one item. A line of no known form stands whole.
 const decisions=(L,num)=>{const items=[],same=new Map();for(const x of new Set(L)){const line=x.slice(5);let found;for(const[form,say]of ASK){const m=form.exec(line);if(m){found=say(m);break}}
 if(!found){items.push([x]);continue}const[words,paths]=found;if(!paths){items.push([words]);continue}

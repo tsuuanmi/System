@@ -893,8 +893,8 @@ that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 
 ## Carry findings through as runs
 
-The `evolution` row carries a finding that you or a Coordinator start through its check,
-change, review and repairs, up to a draft pull request that waits for you
+The `evolution` row carries a finding that you or a Coordinator start through its check
+and its change, which has its own review and repairs, up to a draft pull request that waits for you
 ([what a run does and what stops it](../../packages/evolution/README.md)). It is off until
 you turn it on:
 
@@ -1569,6 +1569,13 @@ older one [cannot read](#what-closes-the-way-back), and it holds nothing that ca
 In a directory of its own it is not among the backups that a [daily one](#back-up-every-day)
 prunes. Make none when you go back to an earlier release: enough of them would remove it.
 
+Before an update to a release whose `development` Workflow is version 11 or later, give an Account
+the capability `review.finding` ([how, and to how many](#ask-for-a-brainstorm)). While no Account offers it, that
+release refuses each `development` submission for a workspace with a pull request destination, except a Task with `repairs` and a replay.
+Before such an update from a release whose `development` Workflow is older, also settle the open
+[runs of findings](#carry-findings-through-as-runs): with the row on, merge or close the pull request of each that has one and see that the run ended.
+A run whose pull request is still open then is `stopped` by the new release, because its change has no review of its own.
+
 The update boots the new release once on a copy of your settings and waits, without a limit and with
 no way to force it, until the Host has no unfinished Work; one that waits for a Worker to be
 [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back) is unfinished too.
@@ -1596,11 +1603,12 @@ about when each was installed, not which one served. Try the newest that `curren
 The [host package](../../packages/host/README.md#the-install) has each step, the layout of the install
 and the exit statuses; what to do when an update fails is [below](#when-something-fails).
 
-**Machines that run Checks.** An update does not move the checkout of System on a
-machine under `machines` of the [`checks` row](../../packages/verification/README.md#checks-on-other-machines).
+**Machines that run Checks or Attempts.** An update does not move the checkout of System on a
+machine under `machines` of the [`checks` row](../../packages/verification/README.md#checks-on-other-machines) or of the
+[`claude-code` row](../../packages/runtime/README.md#set-up-a-machine-for-attempts).
 After each update, and after going back, move each to the release the Host now runs;
-until then its Checks go on with the old code, or on the Host's machine when the two
-no longer understand each other. `<node directory>` holds that machine's `node` and `corepack`:
+until then its Checks and Attempts go on with the old code, or on the Host's machine when the two
+no longer understand each other. Move it while no Attempt runs there, and leave its `~/.system-workers` as it is. `<node directory>` holds that machine's `node` and `corepack`:
 
 ```sh
 ssh <ssh> 'cd <checkout> && git fetch --quiet origin && git checkout --quiet --detach <commit> && PATH=<node directory>:$PATH corepack pnpm install --frozen-lockfile'
@@ -1618,6 +1626,10 @@ of a known field that the older release does not know, by a record that lacks a
 field it requires, and by an Artifact record with a field it does not know. What
 follows says what else closes it.
 
+A store with a `development` Work of version 11 or later that was admitted for a workspace
+with a pull request destination, finished or unfinished, cannot be opened by an older release: its pinned
+review and repair steps require a release that can read them.
+
 A store with a
 `research` Work of version 8 or later, finished or unfinished, cannot be opened by an older
 release: its pinned lanes require a release that can read them. Add a
@@ -1628,6 +1640,10 @@ nor does a row that needs it. With such a key left in place, the older release
 fails the boot trial and the update exits before switching; if the key were added
 before an update that failed after switching, the automatic rollback would put
 `current` back on a release that cannot mount those rows.
+
+**An Attempt that is on another machine** closes it for a release whose `claude-code` row knows no `machines`: that
+release does not ask the machine, and begins the step again while the first still runs. Go back once
+`elsewhere/` in the Host home is empty.
 
 Three settings close it without an unknown key:
 
@@ -1729,7 +1745,7 @@ sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until
    deleted on the dashboard are in `ui/`, which a restore leaves as it is.
 5. Read step 4 of a restore, on what happened outside after the backup, then start and look
    as in its step 5.
-6. In this order: move the [machines that run Checks](#update-and-go-back) to this release,
+6. In this order: move the [machines that run Checks or Attempts](#update-and-go-back) to this release,
    connect the `system` MCP server again in each open session (`/mcp` in Claude Code), put
    the Schedules back, and submit again.
 

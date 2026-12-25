@@ -66,8 +66,8 @@ const readOf = async (port: number, query = '') => {
 }
 
 /** The command, started with `args`; the port is read from the address it prints. */
-async function command(t: TestContext, home: string, args: string[] = []): Promise<{ port: number; line: string }> {
-  const child = spawn(process.execPath, [UI, '--port', '0', ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] })
+async function command(t: TestContext, home: string, args: string[] = [], env: NodeJS.ProcessEnv = {}): Promise<{ port: number; line: string }> {
+  const child = spawn(process.execPath, [UI, '--port', '0', ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   t.after(() => void child.kill())
   let errors = ''
   child.stderr.on('data', (chunk) => (errors += chunk))
@@ -88,7 +88,8 @@ async function server(t: TestContext, home: string, options: Partial<Options> = 
 
 test('the command prints its address on 127.0.0.1 and answers the page and the view of the Host in SYSTEM_HOME', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
-  const { port, line } = await command(t, home)
+  // `SYSTEM_UI_PATH` is read only with a channel to the process that started the command, and this one has none.
+  const { port, line } = await command(t, home, [], { SYSTEM_UI_PATH: 'f'.repeat(32) })
   assert.equal(line, `ui: http://127.0.0.1:${port}/`)
 
   const page = await ask(port, '/')
@@ -461,7 +462,7 @@ test('every answer allows only the page\'s own script and style and requests to 
   assert.doesNotMatch(page.body.replace('<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">', ''), /\sstyle="|<link|<img|src=|@import|url\(/)
   const answers = [page, await ask(port, '/view.json'), await ask(port, '/nothing'), await ask(port, '/', { Host: 'example.com' }), await ask(port, '/view.json', {}, 'POST')]
   assert.deepEqual(answers.map((one) => one.status), [200, 200, 404, 403, 405])
-  for (const { headers } of answers) assert.deepEqual([headers['content-security-policy'], headers['cache-control']], [policy, 'no-store'])
+  for (const { headers } of answers) assert.deepEqual([headers['content-security-policy'], headers['cache-control'], headers['x-content-type-options']], [policy, 'no-store', 'nosniff'])
 })
 
 const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', works: [] as object[], pulls: [], ...more })

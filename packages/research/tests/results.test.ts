@@ -415,6 +415,26 @@ test('a passage has in the result the state that the citation check gave it, wha
   assert.deepEqual(readResult(checked.text, false).citations, [
     { quote: 'It helps adults.', source, state: 'found' }, { quote: 'It helps children.', source, state: 'not found' }, { quote: 'It helps', source, state: 'found' },
   ])
+  // A fence that holds a quotation with its address is no code, and a fence around the whole text is none.
+  for (const [written, count] of [
+    [`Use it.\n\n~~~\n> a\n~~~\n\n~~~\n> b\n\n- > c\nwords\n\nSource: ${source}\n~~~\n\n~~~\n> d\n\nIt ends.\nSource: ${source}\n> e\n\n\nSource: ${source}\n~~~\n\n> It helps adults.\nSource: ${source}`, 2],
+    [`\n\`\`\`markdown\nUse it.\n\n> b\n\n~~~\n> c\n~~~\n\n> It helps adults.\nSource: ${source}\n\`\`\`\n`, 2],
+    [`~~~\n> a\n~~~\n\n~~~\n> b\nSource: none\n~~~\n\n> It helps adults.\nSource: ${source}`, 1],
+    [`> It helps adults.\nSource: ${source}\n\n~~~\n> a\n~~~`, 1],
+  ] as const) {
+    const { text } = await checkCitations({ step: 'report', text: written }, new AbortController().signal, async () => '127.0.0.1')
+    assert.match(text, new RegExp(`^${count} quotations: 1 found`, 'm'))
+    const { citations } = readResult(text, false)
+    assert.deepEqual([citations.length, citations.at(-1)], [count, { quote: 'It helps adults.', source, state: 'found' }], text)
+  }
+  // Fences in fences: a mark longer than 20 counts as 20 in both, so that not each one is a walk over the text.
+  const marks = Array.from({ length: 1_400 }, (_, i) => '`'.repeat(i + 3))
+  const nested = await checkCitations({ step: 'report', text: [...marks.toReversed(), '> a', ...marks].join('\n') }, new AbortController().signal)
+  assert.match(nested.text, /^0 quotations:/m)
+  const before = process.cpuUsage()
+  assert.deepEqual(readResult(nested.text, false).citations, [])
+  const { user, system } = process.cpuUsage(before)
+  assert.ok(user + system < 1_000_000, `1,400 fences in one another took ${user + system} microseconds`)
   // A block of a version below 6 numbers what a code fence holds too.
   const older = `${text}\n\n---\nCitation check (citations, version 5) of step report, sha256 ab: fail\n- found: [report:2] "It helps adults."\n- not found: [report:4] "It helps children." at ${source}\n- found: [report:5] "It helps"\n`
   assert.deepEqual(readResult(older, false).citations, [

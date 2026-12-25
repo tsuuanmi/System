@@ -1,0 +1,472 @@
+/**
+ * An Account whose Attempts run on another machine: the row on one side, the real program (`bin/worker-machine.ts`) in
+ * another home of this machine on the other, called through the stand-in for `ssh`, with the stand-in for the CLI, real git
+ * repositories and real processes.
+ */
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { randomBytes, randomInt } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { after, before, describe, mock, test, type TestContext } from 'node:test'
+import { captureTree } from '@system/git'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import type { WorkerRequest, WorkerResult } from '@system/work'
+import { claudeCodeWorkers, type Deps } from '../src/claude-code.ts'
+import { bootTree, fakeClaude, git, holding, makeRepo, makeRequest, marked, scratch, shortRoot, told, until } from './support/index.ts'
+
+const checkout = resolve(import.meta.dirname, '..', '..', '..')
+const LINUX = { timeout: 500_000, concurrency: 4, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }
+/** What the program says of a bundle that it could not make. */
+const NOT_NOW = { answer: JSON.stringify({ refused: `the change ${'a'.repeat(40)} cannot be sent now: git was killed` }) }
+/** Of this run of the tests alone: the end of an Attempt ends every process of the user that carries its ID. */
+const RUN = randomInt(1e6, 1e7)
+let count = 0
+const here = "this Attempt ran on the Host's machine, because the machine other did not take it: "
+
+describe('an Account that names a machine', LINUX, () => {
+  /** What the tests share goes after the last of them. */
+  const ends: (() => unknown)[] = []
+  const suite = { after: (end: () => unknown) => void ends.unshift(end) } as unknown as TestContext
+  const bin = scratch(suite, 'system-ssh-', '/var/tmp')
+  let subprocess: SubprocessRuntime
+  let hostHome: string
+  let stderr = ''
+  before(async () => {
+    ({ subprocess } = await bootTree(suite, 'subprocess.yml'))
+    hostHome = process.env.DSH_HOME!
+    symlinkSync(join(checkout, 'packages', 'work', 'tests', 'fixtures', 'ssh.mjs'), join(bin, 'ssh'))
+    process.env.PATH = `${bin}:${process.env.PATH}`
+    mock.method(process.stderr, 'write', (text: string) => { stderr += text; return true })
+  })
+  after(async () => { for (const end of ends) await end() })
+
+  /** The other machine, a repository whose Attempts go there, and the Worker of the Account. */
+  async function site(t: TestContext, over: { entry?: object; row?: object; clocks?: Deps['clocks'] } = {}) {
+    const host = `host-${++count}`
+    const dir = scratch(t, 'system-elsewhere-', '/var/tmp')
+    const [home, out, hostRoot] = ['home', 'out', 'host'].map((name) => join(dir, name)) as [string, string, string]
+    for (const made of [home, out]) mkdirSync(made)
+    const root = shortRoot(t)
+    const repo = makeRepo(t)
+    const link = join(dir, 'link')
+    symlinkSync(repo, link)
+    const token = `token-${randomBytes(16).toString('hex')}`
+    const log = join(bin, `${host}.log`)
+    /** What goes wrong from now on, the home that the address leads to, and the command that makes it another machine; the calls are counted anew. */
+    const faults = (planned: object = {}, leadsTo = home, within: string[] = []) => {
+      rmSync(log, { force: true })
+      writeFileSync(join(bin, `${host}.json`), JSON.stringify({ home: leadsTo, faults: planned, within }))
+    }
+    faults()
+    const entry = { name: 'other', ssh: `checks@${host}`, checkout, node: process.execPath, repositories: [link], command: fakeClaude, root, ...over.entry }
+    const deps = { subprocess, credentials: { resolve: async (ref: unknown) => (String(ref) === 'NONE' ? undefined : { value: token }) }, clocks: { askMs: 50, askMostMs: 200, lookMostMs: 200, removeMs: 60_000, ...over.clocks } }
+    const workerOf = (row: object = {}, account: object = {}, clocks: Deps['clocks'] = {}) => claudeCodeWorkers({ command: fakeClaude, root: hostRoot, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir: join(dir, 'login'), machine: entry.name, ...account }], machines: [entry], ...over.row, ...row }, { ...deps, clocks: { ...deps.clocks, ...clocks } })[0]!
+    const attempts: string[] = []
+    t.after(() => {
+      for (const attempt of attempts) for (const pid of marked(attempt)) try { process.kill(pid, 'SIGKILL') } catch { /* The end of one ends others. */ }
+    })
+    const ran = join(out, 'ran')
+    const kept = join(home, '.system-workers')
+    const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as { request: string; config?: object }) : [])
+    return {
+      dir, home, root, out, repo, token, entry, faults, workerOf, kept, calls, worker: workerOf(),
+      /** A request whose CLI leaves a line with its `HOME` for each run. */
+      async request(plan: object, more: Partial<WorkerRequest> = {}) {
+        const attempt = `w-${RUN}.implement.${++count}`
+        attempts.push(attempt)
+        return { ...await makeRequest(repo), ...told({ says: ['sh', '-c', `echo $HOME >> ${ran}`], ...plan }), attempt, ...more } as WorkerRequest & { base: NonNullable<WorkerRequest['base']> }
+      },
+      /** Where the CLI ran, an entry for each run. */
+      ran: () => (existsSync(ran) ? readFileSync(ran, 'utf8').trim().split('\n').map((line) => (line === home ? 'there' : 'here')) : []),
+      asked: (name: string) => calls().filter(({ request }) => request === name).length,
+      /** What is kept there of Attempts. */
+      left: () => [...['attempts', 'tmp'].map((name) => join(kept, name)), root].flatMap((place) => (existsSync(place) ? readdirSync(place) : [])),
+      kill: (attempt: string) => process.kill(Number(readFileSync(join(kept, 'attempts', attempt, 'runner'), 'utf8')), 'SIGKILL'),
+      leaks: () => spawnSync('grep', ['-rlaF', '-e', token, dir, repo, hostHome, bin, root], { encoding: 'utf8' }).stdout,
+    }
+  }
+  const file = (attempt: string) => join(hostHome, 'elsewhere', `${attempt}.json`)
+  const show = (repo: string, result: { change?: WorkerResult['change'] }, name: string) => git(repo, 'show', `${result.change?.commit}:${name}`)
+  const ref = (repo: string, name: string) => spawnSync('git', ['rev-parse', '--verify', '--quiet', name], { cwd: repo, encoding: 'utf8' }).stdout.trim()
+  const firstLine = (result: WorkerResult) => result.log?.split('\n')[0]
+
+  test('runs a step of a listed repository there, with the settings of the machine and no path of the Host, and pins its change here before anything is removed there', async (t) => {
+    const hostPath = join(scratch(t), 'only-on-the-host')
+    const s = await site(t, { row: { denyRead: [hostPath], allowWrite: [hostPath], model: 'a-model', timeoutMinutes: 7 }, entry: { denyRead: ['/only/there'], allowedDomains: ['example.com'] } })
+    const release = join(s.out, 'release')
+    const request = await s.request({ mode: 'write', until: release, files: { 'new.txt': 'new\n' } })
+    s.faults({ remove: 'hang' })
+    let ended = false
+    const run = s.worker.run(request).finally(() => (ended = true))
+    await until(() => s.ran().length === 1, 'the start of the CLI')
+    assert.deepEqual(s.ran(), ['there'])
+    assert.ok(existsSync(file(request.attempt)), 'the Host keeps where the Attempt is')
+    assert.deepEqual([s.leaks(), holding('cmdline', s.token)], ['', []], 'the token is in a file or a command line while the Attempt runs')
+    writeFileSync(release, '')
+    await until(() => s.asked('remove') === 1, 'the removal')
+    const commit = ref(s.repo, `refs/system/attempts/${request.attempt}`)
+    assert.deepEqual([ended, commit !== '', ref(s.repo, `refs/system/artifacts/${commit}`)], [false, true, commit])
+    // The call that hangs is ended, as one that fails: the result stands.
+    for (const pid of holding('cmdline', s.entry.ssh)) process.kill(pid, 'SIGKILL')
+    const result = await run
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.deepEqual(result.change, { repository: s.repo, commit, tree: git(s.repo, 'rev-parse', `${commit}^{tree}`).trim(), parent: request.base.commit })
+    assert.equal(show(s.repo, result, 'new.txt'), 'new\n')
+    assert.equal(firstLine(result), '[this Attempt ran on the machine other]')
+    assert.ok(!existsSync(file(request.attempt)))
+    const { config } = s.calls().find((call) => call.request === 'start')! as { config: Record<string, unknown> }
+    assert.deepEqual([config.command, config.denyRead, config.allowedDomains, config.allowWrite, config.model, config.timeoutMinutes, config.sandbox], [fakeClaude, ['/only/there'], ['example.com'], undefined, 'a-model', 7, false])
+    for (const own of [hostPath, s.dir, s.repo]) assert.ok(!JSON.stringify(config).includes(own), `${own} was sent`)
+
+    // The commit of an earlier Attempt that only the Host has, and a text step that reads the repository.
+    s.faults()
+    const files = join(scratch(t), 'files')
+    git(s.repo, 'worktree', 'add', '--quiet', '--detach', files)
+    writeFileSync(join(files, 'half.txt'), 'half\n')
+    const { commit: half } = await captureTree(s.repo, files, request.base.commit, 'earlier')
+    const further = await s.request({ mode: 'write', files: { 'rest.txt': 'rest\n' } }, { kept: half })
+    // An Attempt of a store that was restored had the same ID.
+    git(s.repo, 'update-ref', `refs/system/attempts/${further.attempt}`, commit)
+    const goesOn = await s.worker.run(further)
+    assert.equal(ref(s.repo, `refs/system/earlier/${further.attempt}`), commit)
+    assert.deepEqual([goesOn.status, show(s.repo, goesOn, 'half.txt'), show(s.repo, goesOn, 'rest.txt')], ['succeeded', 'half\n', 'rest\n'], firstLine(goesOn))
+    const { check: _, ...reads } = await s.request({ mode: 'text', read: 'README.md' }, { produces: 'text' })
+    const text = await s.worker.run(reads)
+    assert.deepEqual([text.status, text.text, text.change, s.ran()], ['succeeded', 'original\n', undefined, ['there', 'there', 'there']], `${firstLine(goesOn)} ${firstLine(text)}`)
+    assert.equal(s.asked('remove'), 2)
+    assert.deepEqual(s.left().filter((name) => name !== request.attempt), [], 'something of an Attempt is left there')
+    assert.equal(s.leaks(), '', 'the token is in a file after a run')
+  })
+
+  test('runs a step here when its repository is not listed, the Account has no token, or the machine cannot take it, and says why', async (t) => {
+    const s = await site(t)
+    const unlisted = await s.request({ mode: 'edit' }, { base: (await makeRequest(makeRepo(t))).base })
+    const plain = await s.worker.run(unlisted)
+    assert.deepEqual([plain.status, plain.log!.startsWith('{'), s.calls()], ['succeeded', true, []])
+    const signedOut = await s.workerOf({}, { tokenRef: 'NONE' }).run(await s.request({ mode: 'edit' }))
+    assert.deepEqual([signedOut.status, s.calls()], ['failed', []])
+    assert.match(signedOut.reason!, /NONE/)
+    const faults: [string, object, string][] = [
+      ['off', { hello: 'down' }, 'it could not be reached'],
+      ['another protocol', { hello: { patch: { protocol: 99 } } }, 'it speaks protocol 99, and this Host 2'],
+      ['unable', { hello: { patch: { unable: 'no namespace' } } }, 'it cannot run an Attempt: no namespace'],
+      ['a start refused', { start: { answer: '{"refused":"the disk is full"}' } }, 'it refused start: the disk is full'],
+    ]
+    for (const [name, planned, why] of faults) {
+      s.faults(planned)
+      const request = await s.request({ mode: 'edit' })
+      const result = await s.worker.run(request)
+      assert.deepEqual([result.status, firstLine(result), s.ran().at(-1)], ['succeeded', `[${here}${why}]`, 'here'], name)
+      assert.equal(show(s.repo, result, 'new.txt'), 'a new file\n')
+      assert.deepEqual([existsSync(file(request.attempt)), s.left()], [false, []], name)
+      if (name !== 'a start refused') assert.deepEqual(s.calls().map((call) => call.request), ['hello'], name)
+    }
+    assert.ok(!existsSync(join(s.kept, 'repositories')), 'something of the repository was sent')
+    assert.equal(s.leaks(), '', 'the token is in a file after a refused start')
+  })
+
+  test('waits for the machine through lost calls, lost answers and a change it cannot give yet, runs the CLI once and says once for what it waits', async (t) => {
+    const s = await site(t, { entry: { name: 'lossy' }, clocks: { callMs: 15_000 } })
+    s.faults({ start: ['lost', 'down', { answer: '{"refused":"another call for Attempt a is still under way"}' }], status: [null, null, null, null, 'hang', 'down', 'down', 'lost'], fetch: ['lost', 'down', ...Array(5).fill({ answer: 'no program of System' }), NOT_NOW, { patch: { bundle: 'AAAA' } }] })
+    const release = join(s.out, 'release')
+    const request = await s.request({ mode: 'write', until: release, files: { 'new.txt': 'new\n' } })
+    const run = s.worker.run(request)
+    await until(() => s.asked('status') > 8, 'the answers of the machine')
+    writeFileSync(release, '')
+    const result = await run
+    assert.deepEqual([result.status, s.ran()], ['succeeded', ['there']], result.reason)
+    assert.equal(show(s.repo, result, 'new.txt'), 'new\n')
+    const lines = stderr.split('\n').filter((line) => line.startsWith('claude-code: lossy: '))
+    // Beside what ssh said of the first call.
+    assert.deepEqual(lines.filter((line) => line.includes(request.attempt)), ['start', 'status', 'fetch'].map((name) => `claude-code: lossy: Attempt ${request.attempt}: waits for the machine to answer ${name}, and asks until it does: it did not answer ${name}`))
+    assert.equal(lines.length, 6, lines.join('\n'))
+    assert.deepEqual(s.left(), [])
+  })
+
+  test('fails, for another Worker to go on, with what was written when the runner there was killed, and never runs again what a refused start began', async (t) => {
+    const s = await site(t)
+    // A machine that lost its power may have lost the file that names the runner.
+    for (const named of [true, false]) {
+      const pids = join(s.out, `pids-${named}`)
+      const request = await s.request({ mode: 'hang', pids })
+      const run = s.worker.run(request)
+      await until(() => existsSync(pids), 'the start of the CLI')
+      s.kill(request.attempt)
+      if (!named) rmSync(join(s.kept, 'attempts', request.attempt, 'runner'))
+      const result = await run
+      assert.deepEqual([result.status, result.unavailable], ['failed', 'overloaded'], result.reason)
+      assert.match(result.reason!, /^its runner on the machine other ended: /)
+      assert.ok(result.change, result.reason)
+      assert.equal(show(s.repo, result, 'half.txt'), 'interrupted edit\n')
+      assert.deepEqual([marked(request.attempt), s.left(), s.leaks()], [[], [], ''])
+    }
+    s.faults({ start: { patch: { refused: 'no runner began' } } })
+    const result = await s.worker.run(await s.request({ mode: 'hang', pids: join(s.out, 'pids') }))
+    assert.deepEqual([result.status, result.unavailable, s.ran().includes('here')], ['failed', 'overloaded', false])
+    assert.match(result.reason!, /^the start on the machine other failed: it refused start: no runner began/)
+  })
+
+  test('ends with the Host: at once with its files when the machine answers, else in time and the next Host finds them', async (t) => {
+    const s = await site(t, { clocks: { partingMs: 3_000 } })
+    const hang = async (s: Awaited<ReturnType<typeof site>>) => {
+      const pids = join(s.out, `pids-${++count}`)
+      const stopper = new AbortController()
+      const request = await s.request({ mode: 'hang', pids }, { signal: stopper.signal })
+      const run = s.worker.run(request)
+      await until(() => existsSync(pids), 'the start of the CLI')
+      return { request, run, stopper }
+    }
+    const away = await hang(s)
+    s.faults({ stop: 'hang', status: 'down' })
+    const began = performance.now()
+    away.stopper.abort()
+    const late = await away.run
+    assert.ok(performance.now() - began < 20_000, 'the stop waited for the machine')
+    assert.deepEqual([late.status, late.change], ['cancelled', undefined], firstLine(late))
+    assert.match(late.reason!, /the machine other did not say in time that the Attempt ended there, so the next Host asks it$/)
+
+    // The next Host, whose settings name no machine any more.
+    const next = s.workerOf({ machines: [] }, { machine: undefined })
+    const { attempt, work, step, base } = away.request
+    const record = readFileSync(file(attempt))
+    s.faults({ stop: 'down' })
+    for (const _ of [1, 2]) assert.equal(await next.settle!(attempt, { work, step, base }), false)
+    assert.notDeepEqual(marked(attempt), [], 'the Attempt still runs there')
+    s.faults({ fetch: ['down', NOT_NOW, NOT_NOW] })
+    let left: Awaited<ReturnType<NonNullable<typeof next.settle>>> = false
+    for (const end = Date.now() + 120_000; left === false && Date.now() < end;) left = await next.settle!(attempt, { work, step, base })
+    assert.ok(typeof left === 'object', 'the Attempt was not settled')
+    assert.match(left.reason!, /^it ran on the machine other: cancelled/)
+    assert.ok(left.change, left.reason)
+    assert.equal(show(s.repo, left, 'half.txt'), 'interrupted edit\n')
+    assert.equal(ref(s.repo, `refs/system/attempts/${attempt}`), left.change!.commit)
+    assert.deepEqual([marked(attempt), s.left(), existsSync(file(attempt))], [[], [], false])
+    assert.equal(stderr.split('\n').filter((line) => line.includes(`${attempt} of an earlier Host waits`)).length, 1)
+    // A Host that ended between the removal there and its record asks again, and finds the change here.
+    writeFileSync(file(attempt), record)
+    assert.deepEqual(await next.settle!(attempt, { work, step, base }), { change: left.change })
+
+    // As long as a loaded machine needs.
+    const near = await site(t, { clocks: { partingMs: 120_000, callMs: 600_000 } })
+    const { request, run, stopper } = await hang(near)
+    stopper.abort()
+    const result = await run
+    assert.ok(result.change, result.reason)
+    assert.deepEqual([result.status, show(near.repo, result, 'half.txt'), marked(request.attempt), near.left(), existsSync(file(request.attempt))], ['cancelled', 'interrupted edit\n', [], [], false], result.reason)
+
+    // The time that a long bundle is given to be sent holds up no stop.
+    writeFileSync(join(near.repo, 'long'), randomBytes(4 * 1024 * 1024))
+    git(near.repo, 'add', '--all')
+    git(near.repo, 'commit', '--quiet', '-m', 'long')
+    near.faults({ start: 'hang' })
+    const sending = new AbortController()
+    const long = await near.request({ mode: 'edit' }, { signal: sending.signal })
+    const cut = near.worker.run(long)
+    await until(() => near.asked('start') === 1, 'the sending')
+    sending.abort()
+    let ended: WorkerResult | undefined
+    void cut.then((result) => (ended = result))
+    await until(() => ended !== undefined, 'the end of the sending')
+    assert.deepEqual([ended!.status, ended!.reason], ['cancelled', 'cancelled before anything was started on the machine other'])
+    assert.deepEqual([near.ran(), near.left(), holding('cmdline', near.entry.ssh), existsSync(file(long.attempt))], [['there'], [], [], false])
+  })
+
+  test('is begun, watched and fetched only by the machine it went to while the address leads to another one, which gets no token, and is settled under its old address and a new one', async (t) => {
+    const s = await site(t)
+    const another = await site(t)
+    // Each of the two has its own files at the one path that the row names.
+    const root = join(s.dir, 'root')
+    const leadsTo = (to: typeof s, planned: object = {}) => {
+      rmSync(root, { force: true })
+      symlinkSync(to.root, root)
+      s.faults(planned, to.home)
+    }
+    s.entry.root = root
+    const release = join(s.out, 'release')
+    const request = await s.request({ mode: 'write', until: release, files: { 'new.txt': 'new\n' } })
+    // The answer to `start` is lost, and then the address leads to another machine.
+    leadsTo(s, { start: 'lost', status: 'down' })
+    const run = s.workerOf().run(request)
+    await until(() => s.ran().length === 1, 'the start of the CLI')
+    leadsTo(another)
+    await until(() => s.calls().length > 5, 'the answers of the other machine')
+    assert.deepEqual(s.ran(), ['there'], 'the CLI ran on the other machine')
+    assert.deepEqual([s.asked('start'), existsSync(another.kept)], [0, false], 'the token went to the other machine')
+    // The same while it runs, and while its result is fetched.
+    leadsTo(s)
+    await until(() => s.asked('start') === 1 && s.asked('status') > 2, 'the look at the machine')
+    leadsTo(another)
+    await until(() => s.asked('status') > 3, 'the answers of the other machine')
+    s.faults({ fetch: 'down' })
+    writeFileSync(release, '')
+    await until(() => s.asked('fetch') > 0, 'the end of the Attempt')
+    leadsTo(another)
+    await until(() => s.calls().length > 9, 'the answers of the other machine')
+    leadsTo(s)
+    const result = await run
+    assert.deepEqual([result.status, s.ran()], ['succeeded', ['there']], result.reason)
+    assert.equal(show(s.repo, result, 'new.txt'), 'new\n')
+
+    /** An Attempt that runs there while its Host is gone: that Host stopped before it had an answer. */
+    const orphan = async () => {
+      const pids = join(s.out, `pids-${++count}`)
+      const stopper = new AbortController()
+      const request = await s.request({ mode: 'hang', pids }, { signal: stopper.signal })
+      const { attempt, work, step, base } = request
+      const went = s.workerOf({}, {}, { partingMs: 1 }).run(request)
+      await until(() => existsSync(pids), 'the start of the CLI')
+      s.faults({ stop: 'down', status: 'down' })
+      stopper.abort()
+      const { change, log } = await went
+      assert.equal(change, undefined, log)
+      return { attempt, ended: { work, step, base } }
+    }
+    const settled = async (row: object, { attempt, ended }: Awaited<ReturnType<typeof orphan>>) => {
+      const next = s.workerOf(row)
+      for (const end = Date.now() + 120_000; Date.now() < end; await new Promise((wake) => setTimeout(wake, 50))) {
+        const left = await next.settle!(attempt, ended)
+        if (typeof left === 'object') return show(s.repo, left, 'half.txt')
+      }
+      return 'not settled'
+    }
+    const moved = { machines: [{ ...s.entry, ssh: another.entry.ssh }] }
+
+    const first = await orphan()
+    const record = readFileSync(file(first.attempt))
+    // The entry names another machine now, which holds nothing of the Attempt, and the old address is silent or leads there too.
+    assert.equal(await s.workerOf(moved).settle!(first.attempt, first.ended), false)
+    leadsTo(another)
+    for (const row of [moved, {}]) assert.equal(await s.workerOf(row).settle!(first.attempt, first.ended), false)
+    assert.notDeepEqual(marked(first.attempt), [], 'the Attempt still runs there')
+    leadsTo(s)
+    assert.equal(await settled(moved, first), 'interrupted edit\n')
+
+    const second = await orphan()
+    another.faults({}, s.home)
+    assert.equal(await settled(moved, second), 'interrupted edit\n')
+    assert.deepEqual([s.left(), marked(first.attempt), marked(second.attempt)], [[], [], []])
+    // Nothing had begun, which that machine says under its new address.
+    const never = await s.request({ mode: 'edit' })
+    writeFileSync(file(never.attempt), record)
+    s.faults({ stop: 'down' })
+    assert.notEqual(await s.workerOf(moved).settle!(never.attempt, never), false)
+    assert.ok(!existsSync(file(never.attempt)))
+    // The machine went down before it kept what was asked: its refusals end the settlement, though not the first.
+    mkdirSync(join(s.kept, 'attempts', never.attempt))
+    writeFileSync(file(never.attempt), record)
+    // Both addresses lead there, and a round asks once.
+    s.faults()
+    another.faults({}, s.home)
+    const next = s.workerOf(moved, {}, { fetches: 2 })
+    let left = await next.settle!(never.attempt, never)
+    assert.equal(left, false)
+    for (const end = Date.now() + 120_000; left === false && Date.now() < end; await new Promise((wake) => setTimeout(wake, 50))) left = await next.settle!(never.attempt, never)
+    assert.match((left as { reason: string }).reason, /could not be taken: it refused fetch: no runner of Attempt \S+ has begun/)
+    assert.deepEqual([another.asked('fetch'), s.asked('fetch'), existsSync(file(never.attempt)), existsSync(join(s.kept, 'attempts', never.attempt))], [2, 0, false, true])
+  })
+
+  test('goes on, and gives its result, while the address leads to another machine that shares the home', async (t) => {
+    const s = await site(t)
+    const release = join(s.out, 'release')
+    const request = await s.request({ mode: 'write', until: release, files: { 'new.txt': 'new\n' } })
+    const run = s.worker.run(request)
+    await until(() => s.ran().length === 1, 'the start of the CLI')
+    const machineId = join(s.dir, 'machine-id')
+    writeFileSync(machineId, `${randomBytes(16).toString('hex')}\n`)
+    s.faults({}, s.home, ['bwrap', '--dev-bind', '/', '/', '--ro-bind', machineId, '/etc/machine-id', '--unshare-pid', '--proc', '/proc', '--'])
+    await until(() => s.calls().length > 3, 'the answers of the other machine')
+    assert.deepEqual(new Set(s.calls().map((call) => call.request)), new Set(['status']), 'the other machine answered for the Attempt')
+    s.faults()
+    writeFileSync(release, '')
+    const result = await run
+    assert.deepEqual([result.status, s.ran()], ['succeeded', ['there']], result.reason)
+    assert.equal(show(s.repo, result, 'new.txt'), 'new\n')
+  })
+
+  test('ends the git that takes its change when the Host stops', async (t) => {
+    const s = await site(t, { clocks: { partingMs: 3_000 } })
+    const [real, hold, held] = [spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim(), join(s.out, 'hold'), join(s.out, 'held')]
+    // Found before the real one by the Host alone, as the other machine has another PATH. The other tests run at the same time with it: it holds only a git of this repository, and it stays.
+    writeFileSync(join(bin, 'git.new'), `#!/bin/sh\n[ -e '${hold}' ] && case "$*" in *'${s.repo}'*"$(cat '${hold}')"*) echo $$ > '${held}'; exec sleep 600;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 })
+    renameSync(join(bin, 'git.new'), join(bin, 'git'))
+    // The first git that reads the repository, and the last one, that writes the ref of the Attempt.
+    for (const [index, command] of ['fetch --quiet', 'update-ref refs/system/attempts/'].entries()) {
+      const release = join(s.out, `release-${index}`)
+      const stopper = new AbortController()
+      const request = await s.request({ mode: 'write', until: release, files: { 'new.txt': 'new\n' } }, { signal: stopper.signal })
+      let result: WorkerResult | undefined
+      void s.worker.run(request).then((ended) => (result = ended))
+      await until(() => s.ran().length === index + 1, 'the start of the CLI')
+      writeFileSync(hold, command)
+      writeFileSync(release, '')
+      await until(() => existsSync(held) && readFileSync(held, 'utf8') !== '', 'the git that waits')
+      const pid = Number(readFileSync(held, 'utf8'))
+      t.after(() => { if (holding('cmdline', 'sleep').includes(pid)) process.kill(pid, 'SIGKILL') })
+      stopper.abort()
+      await until(() => result !== undefined, 'the end of the Attempt')
+      assert.match(result!.reason!, /did not say in time/)
+      await until(() => !holding('cmdline', 'sleep').includes(pid), 'the end of git')
+      for (const path of [hold, held]) rmSync(path)
+    }
+  })
+
+  test('refuses a change that is not the one commit on the base that the answer names, moves no ref for what its bundle names, asks a bounded number of times for a result that is refused, and leaves there what it did not take', async (t) => {
+    const s = await site(t)
+    const clone = join(scratch(t), 'clone')
+    git(s.repo, 'clone', '--quiet', s.repo, clone)
+    for (const text of ['one', 'two']) {
+      writeFileSync(join(clone, 'README.md'), text)
+      git(clone, '-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '--quiet', '-am', text)
+    }
+    const [commit, tree] = git(clone, 'rev-parse', 'HEAD', 'HEAD^{tree}').trim().split('\n') as [string, string]
+    git(clone, 'bundle', 'create', '--quiet', join(clone, 'two'), 'HEAD', 'HEAD~2..HEAD')
+    const bundle = readFileSync(join(clone, 'two'), 'base64')
+    git(clone, 'branch', 'one', 'HEAD~1')
+    git(clone, 'bundle', 'create', '--quiet', join(clone, 'one'), 'one', '^HEAD~2')
+    const one = git(clone, 'rev-parse', 'one').trim()
+    /** The bundle of `one` with other lines for its refs. */
+    const headed = (...names: string[]) => Buffer.from(readFileSync(join(clone, 'one'), 'latin1').replace(`${one} refs/heads/one\n`, names.map((name) => `${one} ${name}\n`).join('')), 'latin1').toString('base64')
+    git(s.repo, 'branch', 'stands')
+    const branches = () => git(s.repo, 'for-each-ref', 'refs/heads')
+    const stood = branches()
+    const named = (sha: string) => ({ status: 'succeeded', change: { commit: sha, tree } })
+    const large = `the change ${commit} cannot be sent: it needs 99 bytes, and the answer of another machine takes at most 9`
+    const refused = (sha: string, why: string) => `the change ${sha} from the machine other is refused: ${why}`
+    const cases: [object, string | ((base: string) => string), number][] = [
+      [{ patch: { bundle, result: { change: { commit, tree } } } }, (base) => refused(commit, `it is not one commit on the base ${base}`), 1],
+      [{ answer: JSON.stringify({ result: named(commit) }) }, refused(commit, 'it was not sent'), 1],
+      [{ answer: JSON.stringify({ result: named('b'.repeat(40)), bundle }) }, refused('b'.repeat(40), 'its bundle holds another commit'), 1],
+      [{ answer: JSON.stringify({ result: named(one), bundle: readFileSync(join(clone, 'one'), 'base64') }) }, refused(one, `its tree is not ${tree}`), 1],
+      // The commit arrives, whatever the names are.
+      [{ answer: JSON.stringify({ result: named(one), bundle: headed('+refs/heads/x:refs/heads/stands', 'refs/heads/x') }) }, refused(one, `its tree is not ${tree}`), 1],
+      [{ answer: JSON.stringify({ result: named(one), bundle: headed('--dry-run') }) }, refused(one, `its tree is not ${tree}`), 1],
+      [{ answer: JSON.stringify({ result: { status: 'failed', reason: large } }) }, large, 1],
+      [NOT_NOW, `the result of the machine other could not be taken: it refused fetch: ${JSON.parse(NOT_NOW.answer).refused}`, 6],
+      [[...Array(5).fill({ patch: { bundle: 'AAAA' } }), NOT_NOW], `the result of the machine other could not be taken: it refused fetch: ${JSON.parse(NOT_NOW.answer).refused}`, 6],
+    ]
+    for (const [fetch, why, times] of cases) {
+      s.faults({ fetch })
+      const request = await s.request({ mode: 'edit' })
+      const result = await s.worker.run(request)
+      assert.deepEqual([result.status, result.change, result.reason], ['failed', undefined, typeof why === 'string' ? why : why(request.base.commit)])
+      assert.deepEqual([s.asked('fetch'), s.asked('remove'), existsSync(file(request.attempt)), existsSync(join(s.kept, 'attempts', request.attempt, 'result.json'))], [times, 0, false, true], result.reason)
+      assert.deepEqual([ref(s.repo, `refs/system/attempts/${request.attempt}`), ref(s.repo, `refs/system/artifacts/${commit}`), branches()], ['', '', stood])
+    }
+  })
+})
+
+test('a mistake in the machines of the claude-code row is refused with the name of the field', () => {
+  const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
+  const entry = { name: 'other', ssh: 'workers@nowhere', checkout, node: process.execPath, repositories: ['/repo'] }
+  const bad: [object, RegExp][] = [
+    [{ accounts: [{ ...account, machine: 'another' }], machines: [entry] }, /the Account claude-code\/1 names the machine another, which machines does not list\s+→ at accounts\[0\]\.machine/],
+    [{ machines: [entry, entry] }, /must have distinct names\s+→ at machines/],
+    [{ machines: [{ ...entry, repositories: [] }] }, /at machines\[0\]\.repositories/],
+    [{ machines: [{ ...entry, repositories: undefined }] }, /at machines\[0\]\.repositories/],
+    [{ machines: [{ ...entry, sandbox: true }] }, /sandbox/],
+  ]
+  for (const [config, message] of bad) assert.throws(() => claudeCodeWorkers(config, { platform: 'linux' } as Deps), message)
+  assert.throws(() => claudeCodeWorkers({ machines: [entry] }, { platform: 'darwin' } as Deps), /macOS\s+→ at machines/)
+  assert.equal(claudeCodeWorkers({ machines: [entry] }, { platform: 'linux' } as Deps).length, 1, 'an entry that no Account names is allowed')
+})

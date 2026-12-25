@@ -92,7 +92,9 @@ the others `note` reads are texts of the same Work with their own result blocks.
 Which steps run them, and on which texts: [`work`](../work/README.md#investigate-and-research).
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
-space before `>` and `Source:` is ignored. Lines in a closed code fence are no quotation, and `citations.quote` returns them as written;
+space before `>` and `Source:` is ignored. Lines in a closed code fence are no quotation, and `citations.quote` returns them as written,
+unless one of them begins with `>`, also in a list item, and a `Source:` line with an address ends its paragraph, directly or after one blank line: that whole fence is read as text, a fence inside it included;
+a closed fence that alone makes up the text is read, and returned by `citations.quote`, without its two fence lines;
 a fence that nothing closes is none. A block of a version below 6 numbers the quotations in a closed code fence too, and its labels are read so. A `Source:` line follows after at most one empty
 line. Quotations separated by at most one empty line share the `Source:` line after the last;
 prose or a second empty line breaks the run. A quotation or run without a source stays without one.
@@ -564,8 +566,8 @@ limit there can be more Checks there than `checks`. It writes only in its own ch
   - The path of the checkout, `~/.system-checks/tmp/<10 characters>/system-check-<the same 10>/work`: 59 characters after the home,
     against 49 in all in the `/tmp` of the Host. A Unix socket's path has at most 107.
   - `LANG`, which is that of a command over SSH there, and the git settings of the user and the machine there.
-- **Workers.** This sends only Checks to another machine; [website turns](../website/README.md#turns-on-another-machine) have a
-  setting of their own.
+- **Workers.** This sends only Checks to another machine; [Attempts of Claude Code](../runtime/README.md#an-attempt-on-another-machine) and
+  [website turns](../website/README.md#turns-on-another-machine) have settings of their own.
 
 The tests use a stand-in for `ssh` that runs the real program in another home of the same machine. Over a real
 SSH connection between two Linux machines, 28 of 29 whole Checks of this repository, run with the sandbox off, passed there, and the other

@@ -136,7 +136,7 @@ function site(t: TestContext) {
 }
 
 test('a row that is mounted starts nothing until it is told to, and one that is told twice has one page', async (t) => {
-  const { home, pages, said } = site(t)
+  const { home, mount, pages, said } = site(t)
   let service!: Dashboard
   let dispose!: () => Promise<void>
   apply({ effect: (run) => (dispose = run()), provide: (_name, value) => (service = value) }, { port: await freePort(), allow: LOGIN })
@@ -151,6 +151,13 @@ test('a row that is mounted starts nothing until it is told to, and one that is 
   assert.doesNotMatch(said(), /does not run/, 'no second page was refused the port')
   // A process group of its own, so that Ctrl-C at the Host does not end the page and have it said to be started again.
   assert.equal(Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(pages()[0]!.pid)])), pages()[0]!.pid)
+
+  // A names file that cannot be made, here below a plain file, keeps no page from running.
+  writeFileSync(join(home, 'plain'), '')
+  mount({ port: await freePort(), allow: LOGIN, names: 'plain/below/names.json' })
+  await until('the page runs or is said not to', () => pages()[1] ?? /does not run/.test(said()))
+  assert.equal(pages().length, 2, said())
+  assert.match(said(), /^ui: the names file cannot be made: /m)
 })
 
 test('the disposal of the row returns when the page has ended, also a page that does not answer SIGTERM, and the command ends first', { timeout: 300_000 }, async (t) => {
@@ -282,8 +289,9 @@ test('a page or command that cannot be started for want of file descriptors is t
     import { closeSync, openSync } from 'node:fs'
     import { apply } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'row.ts'))}
     const timer = setTimeout, pauses = []
-    // The pause of the row is run by hand; every other timer runs as ever.
-    globalThis.setTimeout = (run, ms, ...rest) => (ms === 10_000 ? pauses.push(run) : timer(run, ms, ...rest))
+    // The pause of the row, its one timer of more than 2 s, is run by hand; every other timer runs as ever.
+    const asked = []
+    globalThis.setTimeout = (run, ms, ...rest) => (ms > 2_000 ? pauses.push({ run, ms }) : timer(run, ms, ...rest))
     const sleep = (ms) => new Promise((done) => timer(done, ms))
     // Ten minutes pass between two readings of the clock, so each reason that differs from the one before is said.
     let clock = 0
@@ -291,8 +299,9 @@ test('a page or command that cannot be started for want of file descriptors is t
     let said = '', held = []
     const exhaust = () => { try { for (;;) held.push(openSync('/dev/null')) } catch {} }
     const release = () => held.splice(0).forEach((fd) => closeSync(fd))
-    const until = async (line) => { while (!line.test(said)) await sleep(20); said = '' }
-    const again = () => pauses.splice(0).forEach((run) => run())
+    // The row asks for its pause as it says why.
+    const until = async (line) => { while (!line.test(said)) await sleep(20); said = ''; asked.push(pauses.at(-1)?.ms) }
+    const again = () => pauses.splice(0).forEach(({ run }) => run())
     let onPage
     process.stderr.write = (text) => { said += text; if (/the page runs/.test(text)) onPage?.(); return true }
     let service, dispose
@@ -312,10 +321,10 @@ test('a page or command that cannot be started for want of file descriptors is t
     said = ''; process.kill(pid, 'SIGKILL'); await until(/the address is not served/)
     exhaust(); again(); await until(/the address is not served.*EMFILE/); release()
     await dispose()
-    process.stdout.write('lived')
+    process.stdout.write('lived ' + asked)
   `
   const run = spawnSync('sh', ['-c', 'ulimit -n 128; exec "$0" --input-type=module -e "$1"', process.execPath, script], { encoding: 'utf8', timeout: 120_000 })
-  assert.deepEqual([run.status, run.stdout], [0, 'lived'], run.stderr)
+  assert.deepEqual([run.status, run.stdout], [0, 'lived 10000,10000,10000,10000'], run.stderr)
 })
 
 test('the first line of a page that is read after its row was disposed, or after the page ended, starts no command', { timeout: 300_000 }, async (t) => {
@@ -396,20 +405,21 @@ test('a config is refused without a value of it: no port without serve, and a se
   assert.equal(rowConfig({ port: 8787, allow: LOGIN, serve })!.port, 8787)
   const first = process.getuid!() === 0 ? 1 : process.platform === 'linux' ? Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) : 1024
   for (const [config, why] of [
-    [{ allow: LOGIN }, /give both port and allow/],
-    [{ serve }, /serve needs allow/],
-    [{ port: 8787, serve }, /serve needs allow/],
-    [{ allow: LOGIN, serve: true }, /serve is a list of settings/],
-    [{ allow: LOGIN, serve: {} }, /serve.https is a whole number/],
-    [{ allow: LOGIN, serve: { https: 0 } }, /serve.https is a whole number/],
-    [{ allow: LOGIN, serve: { https: 8443, funnel: true } }, /serve has no setting funnel/],
-    [{ allow: LOGIN, serve: { https: 8443, command: 'tailscale' } }, /serve.command is a program/],
-    [{ allow: LOGIN, serve: { https: 8443, command: [] } }, /serve.command is a program/],
-    [{ allow: LOGIN, serve: { https: 8443, command: ['tailscale', ''] } }, /serve.command is a program/],
-    [{ allow: LOGIN, port: 8787, names: '~/names.json' }, /names is a path, and ~ is not your home/],
-    ...(first > 1 ? [[{ allow: LOGIN, port: first - 1 }, /port is one that only root can take/] as const] : []),
+    [{ port: 8787, allow: `${LOGIN} b` }, 'allow is one login, with no space in it'],
+    [{ allow: LOGIN }, 'give both port and allow, or neither'],
+    [{ serve }, 'serve needs allow'],
+    [{ port: 8787, serve }, 'serve needs allow'],
+    [{ allow: LOGIN, serve: true }, 'serve is a list of settings'],
+    [{ allow: LOGIN, serve: {} }, 'serve.https is a whole number from 1 to 65535'],
+    [{ allow: LOGIN, serve: { https: 0 } }, 'serve.https is a whole number from 1 to 65535'],
+    [{ allow: LOGIN, serve: { https: 8443, funnel: true } }, 'serve has no setting funnel'],
+    [{ allow: LOGIN, serve: { https: 8443, command: 'tailscale' } }, 'serve.command is a program and its options, as a list of texts'],
+    [{ allow: LOGIN, serve: { https: 8443, command: [] } }, 'serve.command is a program and its options, as a list of texts'],
+    [{ allow: LOGIN, serve: { https: 8443, command: ['tailscale', ''] } }, 'serve.command is a program and its options, as a list of texts'],
+    [{ allow: LOGIN, port: 8787, names: '~/names.json' }, 'names is a path, and ~ is not your home in it'],
+    ...(first > 1 ? [[{ allow: LOGIN, port: first - 1 }, 'port is one that only root can take'] as const] : []),
   ] as const) {
-    assert.throws(() => rowConfig(config), why, JSON.stringify(config))
+    assert.throws(() => rowConfig(config), { message: `the config of the ui row is not valid: ${why}` }, JSON.stringify(config))
   }
   assert.equal(rowConfig({ allow: LOGIN, port: Math.max(first, 1) })!.port, Math.max(first, 1))
 })

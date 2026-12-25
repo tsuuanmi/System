@@ -6,10 +6,11 @@
  * means, or how the program runs an Attempt.
  */
 import { gitTree, quota, tier, unavailable, usage, workerReport } from '@system/api'
+import type { WorkerRequest, WorkerResult } from '@system/work'
 import { plain, sha } from '@system/work/elsewhere'
 import { z } from 'zod'
 
-export const PROTOCOL = 1
+export const PROTOCOL = 2
 /** The most of a log, and of a prompt, that an answer has, in bytes. What else a result says has to fit in as much. */
 export const TEXT_BYTES = 8 * 1024 * 1024
 /** The largest bundle of a change that an answer has, in bytes. */
@@ -23,6 +24,11 @@ const attempt = plain.refine((name) => !/\.\.|\.$|\.lock$/.test(name), 'not a pl
 /** The config of the row for that machine, with the one Account the Attempt runs on. The row itself checks the rest. */
 const config = z.looseObject({ accounts: z.array(z.looseObject({ ref: z.string(), configDir: z.string().optional() })).length(1), root: z.string().optional() })
 
+/** What tells the place where a program keeps its Attempts from every other one, whatever address leads there. */
+const id = z.string().min(1)
+/** What the program answers to a request about an Attempt with another `id` than its own, before it looks at the rest or does anything. */
+export const ANOTHER_MACHINE = 'the request is for another machine'
+
 /** The `WorkerRequest` without its signal and its Attempt, which `start` names, and without the path of the repository. */
 const worker = z
   .object({
@@ -34,7 +40,7 @@ const worker = z
     stepInstructions: z.string().optional(),
     memory: z.string().optional(),
     base: gitTree.omit({ repository: true }).optional(),
-    continues: z.object({ attempt: z.string(), commit: sha }).strict().optional(),
+    continues: z.object({ attempt: z.string(), commit: sha, say: z.string().optional() }).strict().optional(),
     record: z.object({ works: z.string(), reviews: z.string() }).strict().optional(),
     stoppedBefore: z.literal(true).optional(),
     kept: sha.optional(),
@@ -43,16 +49,17 @@ const worker = z
     produces: z.enum(['text', 'change']).optional(),
     inputs: z.array(z.object({ step: z.string(), text: z.string() }).strict()).optional(),
     tier: tier.optional(),
-  })
+  } satisfies Record<Exclude<keyof WorkerRequest, 'attempt' | 'signal'>, z.ZodType>)
   .strict()
   .refine(({ base, produces }) => base !== undefined || produces === 'text', { path: ['base'], message: 'a change needs one' })
 
 export const requestSchema = z.discriminatedUnion('request', [
-  /** `repository` is the Host's name for a repository: a digest, so no path of the Host travels. */
+  /** Its answer has the `id` that every other request names. `repository` is the Host's name for a repository: a digest, so no path of the Host travels. */
   z.object({ request: z.literal('hello'), protocol: z.literal(PROTOCOL), repository: plain, config }).strict(),
   z
     .object({
       request: z.literal('start'),
+      id,
       attempt,
       repository: plain,
       config,
@@ -62,10 +69,10 @@ export const requestSchema = z.discriminatedUnion('request', [
       bundle: z.string().optional(),
     })
     .strict(),
-  z.object({ request: z.literal('status'), attempt }).strict(),
-  z.object({ request: z.literal('stop'), attempt }).strict(),
-  z.object({ request: z.literal('fetch'), attempt }).strict(),
-  z.object({ request: z.literal('remove'), attempt }).strict(),
+  z.object({ request: z.literal('status'), id, attempt }).strict(),
+  z.object({ request: z.literal('stop'), id, attempt }).strict(),
+  z.object({ request: z.literal('fetch'), id, attempt }).strict(),
+  z.object({ request: z.literal('remove'), id, attempt }).strict(),
 ])
 export type Request = z.infer<typeof requestSchema>
 export type Start = Extract<Request, { request: 'start' }>
@@ -73,6 +80,7 @@ export type Start = Extract<Request, { request: 'start' }>
 export const answers = {
   hello: z.object({
     protocol: z.literal(PROTOCOL),
+    id,
     platform: z.string(),
     /** What `git --version` and the CLI's `--version` print there; empty without one. */
     git: z.string(),
@@ -104,7 +112,7 @@ export const answers = {
       quota: quota.optional(),
       usage: usage.optional(),
       model: z.string().optional(),
-    }).strict(),
+    } satisfies Record<keyof WorkerResult, z.ZodType>).strict(),
     /** The commit of `change` as a git bundle on its parent, in base64; absent when there is none or it is the base itself. */
     bundle: z.string().optional(),
   }).strict(),

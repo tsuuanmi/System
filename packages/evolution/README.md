@@ -2,7 +2,7 @@
 
 The `evolution` row carries one finding through the existing Workflows as one run:
 `investigate` checks it and writes the Task, `development` makes the change and opens the
-draft pull request, `review` reads it, and at most two repairs follow. It provides
+draft pull request, and has it reviewed and repaired by itself. The run then ends by the last review of that Work. It provides
 `ctx.evolution` to the Host, which answers `evolution.start` and `evolution.list` with it.
 The grant and its limits are the findings loop of
 [ADR-0003](../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop). The row
@@ -27,7 +27,7 @@ chooses no finding, merges nothing and closes no pull request: whoever starts a 
 Each step is an ordinary Work with the key `evolution/<run>/<step>-<n>`, so its ID follows
 from the run. The storage domain `system_evolution` holds only what the Works cannot tell:
 the run's ID, the finding, the Project, the Task of the check, the Work that proposed the
-finding, when it began and how it ended. After a stop at any point the row looks for the
+finding, when it began, the commit of the change that was [judged within every limit](#what-stops-a-run), and how it ended. After a stop at any point the row looks for the
 Work of the next step before it submits one.
 
 1. **check**: the `investigate` Task it was started with, on the newest base branch of the
@@ -42,31 +42,28 @@ Work of the next step before it submits one.
    say in `reason` what is left. A Task of more than 40000 characters, counted as JSON after
    the redaction below, is not submitted, and the run stops: a marker can be much longer than
    the word it replaces.
-3. **review**: a `review` Work. Its last line is read by the reader of [`gate`](../gate/README.md).
-4. **repair**: when the review has an important finding, a `development` Work of tier
-   `frontier` with `repairs`, then a review again. Of a review that would make this Task longer
-   than 50000 characters the Task holds the beginning and the end, says that the middle is
-   left out and names the Work that holds the whole. The review after
-   the repair is given the whole earlier review and the head that one read. It reads what
-   changed since, or the whole change when more than half is new, and reports each earlier
-   finding that is still open.
+3. **the judgement**: the change Work [has its own review and repairs](../work/README.md#review-and-repairs-inside-a-work),
+   at most two, and the row submits none. Once that Work succeeded, the row reads the last line of its last review with the
+   reader of `@system/api/evidence`, as the [`gate`](../gate/README.md) does, and judges the whole change of the final
+   commit by [every limit](#what-stops-a-run). Then the run is `ready`, else `stopped` with the reason.
 
-What a check or a review wrote is made fit to publish before it becomes part of a Task, with
+What a check wrote is made fit to publish before it becomes part of a Task, with
 the redaction of [the comment on reviews](../work/README.md#the-comment-on-reviews-and-repairs): the Host posts the Task of
 a change as it is written, so a line of the Memory quoted verbatim or a path of
 the machine is in neither the stored Task nor the pull request. The
 redaction takes any word that begins with a slash for such a path.
 
 A step that failed for want of a Worker (unavailable, lost or cancelled) is asked once more
-under the next number. A change that did not reach its pull request is published again,
-three tries in all, and a try is made only when the git host answers.
+under the next number, but a change that opened its pull request is not: a second one would open another. A change Work that
+failed, also because its result [did not reach the pull request](../work/README.md#review-and-repairs-inside-a-work)
+in its tries, stops the run.
 
 | State | Meaning |
 | --- | --- |
 | `running` | A step runs or is about to be submitted. |
 | `waiting` | It cannot go on now; `reason` says why, also that a text of one of its Works cannot be read. [How it goes on](#how-a-run-that-pauses-goes-on). While the row is off every open run that is not `ready` is so. |
-| `ready` | The review found nothing to repair or to ask, which is [not yet leave to merge](#ready-is-not-may-be-merged). It waits for the operator, and the git host is asked every five minutes whether the pull request is still open. While the row is off it stays `ready`, nobody is asked, and `reason` says that the row is off. |
-| `merged`, `closed` | The pull request ended so. A run sees it when it is `ready` or between two Works, not while a step runs. It asks before it acts on what a step said, so a run that a review would stop ends so too. |
+| `ready` | The last review found nothing to repair or to ask, and the final commit is within every limit, which is [not yet leave to merge](#ready-is-not-may-be-merged). It waits for the operator, and the git host is asked every five minutes whether the pull request is still open; when it does not say, the run stays `ready` with that as its `reason`. While the row is off it stays `ready`, nobody is asked, and `reason` says that the row is off. |
+| `merged`, `closed` | The pull request ended so. A run sees it when it is `ready` or between two Works, not while a step runs. It asks before it acts on what a step said, so a run that the review of its change would stop ends so too. |
 | `stopped` | `reason` says which limit was broken, or which step failed. A run that has a pull request stops only once the git host has said that it is still open, and is `waiting` until then. |
 
 ### How a run that pauses goes on
@@ -85,10 +82,8 @@ or closed.
 
 ## What stops a run
 
-Before the change is submitted the files the check names are judged, and before each review
-the whole change from git, from the merge base of the newest candidate and the base branch
-as the remote has it then, so that what a join of the base branch brought in does not count
-as the run's own. These stop it:
+Before the change is submitted the files the check names are judged, and once its Work succeeded, before the run is `ready`,
+the whole change from git, from the commit the change Work started from to its final one. These stop it:
 
 - a file or part that the [merge rule](../gate/README.md#listed-files-and-parts) lists, when
   the operator is asked about it or two Accounts review it, a weakened test, or a test file that
@@ -96,10 +91,13 @@ as the run's own. These stop it:
   assertions, or a new line that names a skip;
 - any file of `docs/decisions/` or of this package.
 
-A review that names a weakened test or any kind, that does not end with
-its line, or that read another head than the change stops it too, and so does an important
-finding after two repairs. The head is another one also when somebody pushed a join between
-the change and its review; a join pushed while the review runs stops nothing.
+A last review that names a weakened test, any kind or an important finding, or that does not end with
+its line, stops it too, and so does a branch with another head than the last review read when the change Work ended, or a
+pull request that was merged or closed then. The head is another one also when somebody pushed a join: before the change or a repair
+is on the pull request the change Work fails for it, and before a clean review is published that Work ends `succeeded` with both heads in
+its reason, for which the run stops. What is pushed after the Work ended stops nothing, and the row does not notice it.
+Only the last review of the change is read here, while the [gate](../gate/README.md#what-it-reads) hears every one.
+The judgement is made once for a commit: a run that is `ready` is not judged again.
 
 Of files the check only names, the merge rule can judge the path, not the content: a file
 of which it asks about a part is judged once it is changed.
