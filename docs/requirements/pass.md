@@ -67,7 +67,7 @@ This is for `research` and `investigate`. The subject is the hash of the final t
 
 | Condition | Today | Where |
 | --- | --- | --- |
-| Every quotation is found in its source: a page or, for `investigate`, the file at the pinned commit. | Program for `research`; not built for `investigate` | The last [citation check](../../packages/verification/README.md#citation-workers) of the text, and [how to read it](../operations/work-and-clients.md#the-states-of-a-citation-check) |
+| Every quotation is found in its source: a page or, for `investigate`, the file at the pinned commit. | Program for `research`; reader for `investigate` | The last [citation check](../../packages/verification/README.md#citation-workers) of the text, and [how to read it](../operations/work-and-clients.md#the-states-of-a-citation-check). Whoever uses an `investigate` is told to [open the sources that carry the decision](../operations/work-and-clients.md#prove-the-result); nothing records what they found. |
 | No point that the Task asked for is missing, and the outcome is not "cannot tell". | Reader | Whoever asked [reads the result](../operations/work-and-clients.md#ask-for-research), whose [opening](../../packages/work/README.md#the-opening-of-a-result) its own writer states. |
 | Each finding names the quotation it rests on. | Not built | The Workers of [`research`](../../packages/work/workflows/research.yml) and [`investigate`](../../packages/work/workflows/investigate.yml) are asked to do so. |
 | A reader of another Account says that the quotation supports the claim. | Reader | Whoever uses a result is told to [open its sources](../operations/work-and-clients.md#prove-the-result); no record says who did or what they found. |
