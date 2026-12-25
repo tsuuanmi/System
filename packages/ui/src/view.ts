@@ -424,21 +424,24 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
     return left.notPublished ? undefined : true
   }
   /** The Works of done items, each with what its item rests on. */
-  const done = new Map(items.flatMap((item) => (item.state === 'done' ? (item.works ?? []).map(({ id }) => [id, item.because] as const) : [])))
+  const done = new Map(items.flatMap((item) => (item.state === 'done' ? (item.works ?? []).map(({ id }) => [id, item] as const) : [])))
   /**
    * Whether a done item settles `one`. Where the list says on which day it was done, a Work that ended later is not
    * settled by that, nor one whose end time the Host did not give; one that ended that very day is not either when the
-   * Host says that it is the item's last Work and failed or was not published, since which came first is then not known.
+   * Host says that it is the item's last Work and failed, since which came first is then not known. The Host does not
+   * tell when a publication failed, so that day settles no unpublished Work: the item does where its merged pull
+   * requests alone make it done, which `byHand` tells.
    */
   const doneSettles = (one: Failure) => {
-    const because = done.get(one.id)
-    if (because === undefined) return false
+    const item = done.get(one.id)
+    if (item === undefined) return false
+    const { because, byHand } = item
     const day = /^done on (\d{4}-\d\d-\d\d), says the list/.exec(because)?.[1]
     if (day === undefined) return true
+    if (one.status === 'not-published') return byHand === undefined
     if (one.endedAt === undefined) return false
     const ended = dayOf(one.endedAt)
-    const last = because.includes(`its last Work ${one.id} failed`) || because.includes(`the result of its last Work ${one.id} was not published`)
-    return last ? ended < day : ended <= day
+    return because.includes(`its last Work ${one.id} failed`) ? ended < day : ended <= day
   }
   /** The Work each repair repairs, as the work lists tell. */
   const repairs = new Map(items.flatMap((item) => item.works ?? []).flatMap(({ id, repairs }) => (repairs === undefined ? [] : [[id, repairs] as const])))
