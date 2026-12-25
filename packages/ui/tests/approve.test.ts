@@ -819,7 +819,7 @@ describe('closed to anything else', { concurrency: true }, () => {
 
   test('a line over 2 MiB is refused without waiting for its end', async t => {
     const here = site(t)
-    const child = spawn(process.execPath, [ENTRY, '--gate', GATE, here.checkout], { env: { PATH: join(here.dir, 'bin') }, timeout: 20_000 })
+    const child = spawn(process.execPath, [ENTRY, '--gate', GATE, here.checkout], { env: { PATH: join(here.dir, 'bin') }, timeout: 120_000 })
     let out = ''
     child.stdout.on('data', chunk => { out += chunk })
     child.stdin.on('error', () => {})

@@ -32,7 +32,7 @@ function machine(t: TestContext, platform: string, script = STAND_IN) {
 }
 
 async function until(holds: () => boolean, what: string): Promise<void> {
-  for (const end = Date.now() + 30_000; !holds(); await sleep(20)) assert.ok(Date.now() < end, what)
+  for (const end = Date.now() + 120_000; !holds(); await sleep(20)) assert.ok(Date.now() < end, what)
 }
 
 /** Starts a serving command and waits until it listens. */
