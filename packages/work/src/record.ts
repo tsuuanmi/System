@@ -198,7 +198,8 @@ export interface WorkState {
   view: WorkView
 }
 
-const stoppedByHost = (attempt: AttemptView) => attempt.status === 'lost' || attempt.status === 'cancelled'
+/** Whether a stop of the Host ended an Attempt: killed with it, or cut off or failed while it was stopping. */
+export const stoppedByHost = (attempt: AttemptView) => attempt.status === 'lost' || attempt.status === 'cancelled'
 const opensAfterStop = (step: StepView) => step.attempts.filter(stoppedByHost).length === 1
 
 /** The commit the next Attempt of a step starts from instead of the base: the change of its latest Attempt that kept one. */
@@ -345,6 +346,8 @@ export function fold(stored: WorkRecord): WorkState {
 type Pool = NonNullable<Workflow['pools']>[number]
 /** Who answers a Worker's steps: the part of its ref before the slash. */
 export const providerOf = (ref: string): string => ref.split('/')[0]!
+/** Whether a Worker is a program of the Host, which answers for no provider and has no Account: those of `packages/verification`. */
+export const isProgram = (ref: string): boolean => ['citations', 'engineering'].includes(providerOf(ref))
 
 /** Every lane of a Workflow's pools, with its pool. */
 export const lanesOf = (workflow: Workflow): { pool: Pool; member: Pool['members'][number] }[] =>
@@ -418,12 +421,14 @@ export const endingStep = ({ admitted, view }: WorkState, pools = dropped(admitt
 /**
  * The Workers whose Attempt of a step was unavailable, lost or cancelled. Outside a pool, one that was out of quota or
  * overloaded is among them only after a second such Attempt: until then the step may ask it once more, when it is back.
+ * A program that was lost or cancelled is never among them: no other Worker offers its step, and a stop says nothing of it.
  */
 function triedOf(workflow: Workflow, step: StepView): string[] {
   const away = step.attempts.filter((attempt) => attempt.unavailable === 'quota' || attempt.unavailable === 'overloaded')
   const onceMore = (attempt: AttemptView) => away.includes(attempt) && !inPool(workflow, step.id) && away.filter((other) => other.worker === attempt.worker).length === 1
   // A Worker that answered may be asked again, as the one `citations/quote` Worker is.
-  return step.attempts.flatMap((attempt) => ((attempt.unavailable !== undefined || stoppedByHost(attempt)) && !onceMore(attempt) ? (attempt.worker ?? []) : []))
+  const spent = (attempt: AttemptView, worker: string) => attempt.unavailable !== undefined ? !onceMore(attempt) : stoppedByHost(attempt) && !isProgram(worker)
+  return step.attempts.flatMap((attempt) => (attempt.worker !== undefined && spent(attempt, attempt.worker) ? attempt.worker : []))
 }
 
 /**

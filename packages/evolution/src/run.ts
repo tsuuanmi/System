@@ -2,7 +2,7 @@
 import { posix } from 'node:path'
 import type { Params, WorkView } from '@system/api'
 import { evidenceOf } from '@system/gate/rule'
-import { failureClass, providerOf, taskErrors, workflows } from '@system/work'
+import { failureClass, isProgram, providerOf, taskErrors, workflows } from '@system/work'
 import { z } from 'zod'
 
 // The limits of the findings loop, as ADR-0003 sets them under "The findings loop". A change of one is a change of that decision.
@@ -47,10 +47,8 @@ export interface Step {
   published?: { outcome: string; reason?: string | undefined }[]
 }
 
-/** The programs that check citations and engineering cases answer for no provider. */
-const PROGRAM = /^(?:citations|engineering)\//
 export function providerOfWork(view: WorkView): string | undefined {
-  const worker = view.steps.flatMap((step) => step.attempts).findLast(({ status, worker }) => status === 'succeeded' && worker !== undefined && !PROGRAM.test(worker))?.worker
+  const worker = view.steps.flatMap((step) => step.attempts).findLast(({ status, worker }) => status === 'succeeded' && worker !== undefined && !isProgram(worker))?.worker
   return worker === undefined ? undefined : providerOf(worker)
 }
 

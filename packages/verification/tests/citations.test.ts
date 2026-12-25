@@ -645,13 +645,16 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.equal((await gate.run(stopped)).status, 'cancelled')
 })
 
-test('a Work whose citation step ran when the Host was killed ends at the next start, with the reason in its record', { timeout: 120_000 }, async t => {
+test('a citation step that a kill or a stop of the Host cut off runs again on its one Worker, without a new report, and a second stop ends the Work', { timeout: 120_000 }, async t => {
   const directory = mkdtempSync(join(tmpdir(), 'citations-'))
   const before = process.env.DSH_HOME
-  let asked!: () => void
-  const running = new Promise<void>(done => { asked = done })
-  // The page never answers, so the step is running for as long as its Host lives.
-  const server = createServer(() => asked())
+  let asked = 0
+  // Until the page answers, the step is running for as long as its Host lives.
+  let answers = false
+  const server = createServer((_request, response) => {
+    asked++
+    if (answers) response.setHeader('content-type', 'text/plain').end('Words.')
+  })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   let host: Context | undefined
   t.after(async () => {
@@ -663,27 +666,48 @@ test('a Work whose citation step ran when the Host was killed ends at the next s
     rmSync(directory, { recursive: true, force: true })
   })
   const text = `> Words.\nSource: http://page.test:${(server.address() as AddressInfo).port}/`
+  let reports = 0
   const start = async (home: string) => {
     process.env.DSH_HOME = join(directory, home)
     host = await boot('citations-test', join(import.meta.dirname, '../../work/tests/cordis.yml'), [])
     const work = host.get('work')!
-    work.registerWorker({ ref: 'reader/1', runtime: 'fake', capabilities: ['research.investigate'], run: async () => ({ status: 'succeeded', text }) })
+    work.registerWorker({ ref: 'reader/1', runtime: 'fake', capabilities: ['research.investigate'], run: async () => { reports++; return { status: 'succeeded', text } } })
     for (const worker of citationWorkers(async () => '127.0.0.1')) work.registerWorker(worker)
     work.rowsMounted()
     return work
   }
+  const until = async (ready: () => boolean) => {
+    for (let waited = 0; !ready() && waited < 20_000; waited += 20) await sleep(20)
+    assert.ok(ready())
+  }
   const { work: id } = await (await start('first')).submit({ workflow: 'attest', task: { title: 'Prices', report: 'Prices fell.' } })
-  await running
+  await until(() => asked === 1)
   // What a kill leaves: the home as it is while the step runs.
   cpSync(join(directory, 'first'), join(directory, 'killed'), { recursive: true })
   await host!.fiber.dispose()
-  const work = await start('killed')
-  assert.equal(work.show(id)!.steps[1]!.attempts[0]!.status, 'running', 'the record is of a running step')
-  for (let waited = 0; work.show(id)!.status === 'running' && waited < 10_000; waited += 20) await sleep(20)
-  const ended = work.show(id)!
-  assert.equal(ended.status, 'failed')
-  assert.deepEqual(ended.steps[1]!.attempts.map(attempt => attempt.status), ['lost'])
-  assert.equal(ended.reason, 'step citations failed: no Worker is left for citations.gate: citations/gate (stopped with the Host)')
+  cpSync(join(directory, 'first'), join(directory, 'twice'), { recursive: true })
+  const ended = async (home: string) => {
+    const work = await start(home)
+    await until(() => work.show(id)!.status !== 'running')
+    const { status, reason, steps } = work.show(id)!
+    await host!.fiber.dispose()
+    return { status, reason, attempts: steps[1]!.attempts.map(attempt => [attempt.worker, attempt.status]) }
+  }
+
+  answers = true
+  for (const [home, first] of [['killed', 'lost'], ['first', 'cancelled']] as const) {
+    assert.deepEqual(await ended(home), { status: 'succeeded', reason: undefined, attempts: [['citations/gate', first], ['citations/gate', 'succeeded']] }, home)
+  }
+
+  answers = false
+  const already = asked
+  await start('twice')
+  await until(() => asked > already)
+  await host!.fiber.dispose()
+  assert.deepEqual(await ended('twice'), {
+    status: 'failed', reason: 'step citations failed: citation check cancelled; the Host was stopping', attempts: [['citations/gate', 'cancelled'], ['citations/gate', 'cancelled']],
+  })
+  assert.equal(reports, 1, 'the report made before the stop is not made again')
 })
 
 test('the verifiers row registers the citation and engineering Workers and removes them when disposed', async () => {

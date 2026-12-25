@@ -437,7 +437,7 @@ export const operations = {
         /** Works a Coordinator submitted, and Works of Schedules. */
         submitted: endedCount,
         schedules: endedCount,
-        /** Failures of both and what was not published, the largest group first. A reason has `<work>`, `<commit>`, `<time>`, `<number>` or `<Workers>` where Works differ only in those. `lastAt` is when the newest Work of the group ended, or for a not-published one when its last publication attempt failed; absent from a Host that does not report it. */
+        /** Failures of both and what was not published, the largest group first. A reason has `<work>`, `<commit>`, `<artifact>`, `<time>`, `<number>` or `<Workers>` where Works differ only in those. `lastAt` is when the newest Work of the group ended, or for a not-published one when its last publication attempt failed; absent from a Host that does not report it. */
         failures: cutList(z.object({ class: z.enum([...failureClass.options, 'not-published']), reason: z.string(), count, lastAt: z.string().optional(), works: cutList(id) }).strict()),
         /** The latest a Coordinator submitted. `result` is the Artifact of a text; `pullRequest` is a URL, for a review of the one it read; `reason` says why a Work was not published. */
         latest: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), submittedFrom: z.string().optional(), status: z.enum(['succeeded', 'failed', 'not-published']), reason: z.string().optional(), endedAt: z.string(), pullRequest: z.string().optional(), result: id.optional() }).strict()),

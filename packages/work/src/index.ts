@@ -22,7 +22,7 @@ import { countingWindows, rankByHeadroom } from './headroom.ts'
 import { openReadings, weeksOf } from './readings.ts'
 import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 import { places } from './places.ts'
-import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, storedRecordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, stoppedByHost, storedRecordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repairOutdated, repositoryPaths, reviewHead, summaryBody, withoutMemory, type Entry } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
@@ -33,7 +33,7 @@ export { countingWindows } from './headroom.ts'
 export { destinationRepository, fetchBranch, ghRun, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
 export { pullRequestStates as recordedPullRequestStates } from './pull-requests.ts'
 export { failureClass, scheduleKey } from './report.ts'
-export { providerOf } from './record.ts'
+export { isProgram, providerOf } from './record.ts'
 export { taskErrors } from './task.ts'
 export { reportsRefusal, workflows } from './workflows.ts'
 export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
@@ -740,6 +740,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         ...(move.produces === 'text' || !criteria.length ? {} : { criteria: criteria.map(({ id }) => id) }),
         ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: baseOf(work, move), ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: baseOf(work, move), check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
         ...(continues === undefined ? {} : { continues }),
+        ...(work.view.steps.find(({ id }) => id === move.step)!.attempts.some(stoppedByHost) ? { stoppedBefore: true as const } : {}),
         ...(record === undefined ? {} : { record: JSON.parse(record) as NonNullable<WorkerRequest['record']> }),
         ...(work.admitted.tier === undefined ? {} : { tier: work.admitted.tier }),
         signal: stopping.signal,
@@ -983,13 +984,18 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   /**
    * What is recorded of an Attempt that ended: one that failed once the Host was told to stop is cancelled, whatever it
-   * says, because the signal may have killed its processes. A success and an Account that was unavailable stand.
+   * says, because the signal may have killed its processes. A success and an Account that was unavailable stand. The
+   * reason names the stop, and the Artifacts with the output of a Check, which has no Verdict to name them.
    */
   const stoppedOr = (event: Exclude<WorkEvent, Admitted>): Exclude<WorkEvent, Admitted> => {
     if (!holding) return event
-    if (event.type === 'observed' && event.status === 'failed' && event.unavailable === undefined) return { ...event, status: 'cancelled' }
+    if (event.type === 'observed' && event.status !== 'succeeded' && event.unavailable === undefined) {
+      return { ...event, status: 'cancelled', reason: `${event.reason === undefined ? '' : `${event.reason}; `}the Host was stopping` }
+    }
     if (event.type !== 'verified' || event.verdict === 'pass') return event
-    return { type: 'observed', at: event.at, step: event.step, attempt: event.attempt, status: 'cancelled', reason: `the Check ended with ${event.signal ?? `exit status ${event.exitCode}`} while the Host was stopping` }
+    const output = [[event.stdout, 'stdout'], [event.stderr, 'stderr'], [event.returnedStdout, 'stdout on the other machine'], [event.returnedStderr, 'stderr on the other machine']]
+      .flatMap(([artifact, stream]) => (artifact === undefined ? [] : [`${artifact} (${stream})`])).join(', ')
+    return { type: 'observed', at: event.at, step: event.step, attempt: event.attempt, status: 'cancelled', reason: `the Check ended with ${event.signal ?? `exit status ${event.exitCode}`} while the Host was stopping${output && `; its output: ${output}`}` }
   }
   /** Executions return outcomes to the lane. Only the lane writes events. */
   const launch = (work: WorkState, move: Extract<Move, { kind: 'worker' | 'check' }>, run: () => Promise<Exclude<WorkEvent, Admitted>>) => {

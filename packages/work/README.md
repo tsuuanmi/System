@@ -508,7 +508,9 @@ confirms only when a fresh scan finds none. However long a scan takes, a process
 scan that started at least a second after the first KILL. That takes at most about two seconds and the time of
 four scans, and up to five scans more when new marked processes keep appearing. Only processes whose environment
 this user can read are looked at: a process that hides its environment from its own user is not seen and never
-keeps an Attempt unconfirmed. Where the processes cannot be listed at all, or one cannot be signalled, the answer is
+keeps an Attempt unconfirmed. One that cleared its environment is not found either; it ends with the
+[process namespace](../runtime/README.md#the-process-namespace) it is in. The mark is cleanup identity, not containment
+against a hostile process. Where the processes cannot be listed at all, as on Linux without `/proc`, or one cannot be signalled, the answer is
 `false`: the controller keeps the Attempt's resources and asks again, as above. On macOS it finds the processes
 [in another way](../runtime/README.md#in-place-of-the-namespace-on-macos).
 
@@ -521,12 +523,15 @@ decides that move again: the signal can reach the git a move runs too, as Ctrl-C
 that signals every process of it. The unit that [`host unit`](../host/README.md) prints signals the Host alone.
 What an Attempt or a Check runs can be reached in the same way, so an Attempt that fails from then on is recorded
 `cancelled` with its reason, and a Check that does not pass is `cancelled` and gives no Verdict, whatever made it fail.
+The reason of either names the stop, and that of a Check that ended names the Artifacts with its output.
 A success, a pass and an Attempt that ended [`unavailable`](#routing) are recorded as they are.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
 and what the Work waits for. A Worker step goes to another capable Worker: the one that
-was stopped is not asked again for that step. Its new Attempt has its own
+was stopped is not asked again for that step. A step of a program, `citations/*` or `engineering/*`, has no other Worker
+and goes to the same one, of which a stop says nothing. The request says `stoppedBefore`; only `engineering/faults` reads it, and
+[can refuse](../verification/README.md#engineering-workers) to run again. A new Attempt has its own
 worktree and [starts from](#the-task-and-criterion-report) the latest change an earlier Attempt of the step
 kept, the ended one included. If all
 capable Workers have been tried or are unavailable and none is
@@ -1004,7 +1009,7 @@ starts no new hour, and no step but a repair's waits for a return past that hour
 when it is (a window without a reset time, a refused login, which only a person renews), the Work fails at once.
 
 A Worker whose Attempt of the step ended `quota` or `overloaded` is asked once more when it is back; after a second
-such Attempt it is not asked again for the step. One that ended `signed-out` or `too-long`, or was stopped, is not asked again.
+such Attempt it is not asked again for the step. One that ended `signed-out` or `too-long`, or was stopped, is not asked again; [a program](#slots-ownership-and-restart) that was stopped is.
 
 A restart keeps the wait, in whatever order the Workers register, and what the record says: the time the step became ready, the Attempts that count against a second try, and
 what [Routing](#routing) reads back from them. The Claude
