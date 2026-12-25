@@ -315,6 +315,32 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
     write(asideFile, 'ui/schedules-aside.yml', `${JSON.stringify({ aside: kept }, null, 2)}\n`, before, 0o600, () => step('aside'))
   }
 
+  /**
+   * What the state file of a Schedule that is kept aside tells of what the Host does as it is taken up or put back.
+   * `due`: the time it stored as the next, which fires at once when it has passed, and is kept only under the same `at`
+   * and while no pending request was made for it.
+   * `pending`: a request still to be sent, which goes at once. `retry`: the last Work may have failed, and is then asked
+   * again at once. Nothing where the Host would refuse the file, or it cannot be read.
+   */
+  function resumedOf({ name, project, at }: Record<string, unknown>): { due?: string; pending?: true; retry?: true } {
+    if (typeof name !== 'string' || !/^[a-z0-9-]+$/.test(name)) return {}
+    try {
+      interface Request { request?: { project?: unknown }; firing?: unknown; retry?: unknown; retryAsked?: unknown; due?: unknown }
+      const state = JSON.parse(read(join(home, 'schedules', `${name}.json`), 'the state of the Schedule')?.bytes.toString() ?? 'null') as { next?: unknown; at?: unknown; nextAt?: unknown; pending?: Request; last?: Request; settledFiring?: unknown } | null
+      if (!Number.isSafeInteger(state?.next) || (state!.next as number) < 0) return {}
+      const { nextAt, pending, last, settledFiring } = state!
+      // The Host drops the stored time with the answer to the request that was made for it.
+      const spent = pending !== undefined && !pending.retry && pending.due === nextAt
+      const due = !spent && state!.at === at && typeof nextAt === 'string' && !Number.isNaN(Date.parse(nextAt)) ? nextAt : undefined
+      // The Host drops a request for another Project, and asks nothing again in one.
+      const sends = pending !== undefined && pending.request?.project === project
+      const retry = !pending && last !== undefined && !last.retry && !last.retryAsked && last.request?.project === project && settledFiring !== last.firing
+      return { ...(due === undefined ? {} : { due }), ...(sends ? { pending: true } : {}), ...(retry ? { retry: true } : {}) }
+    } catch {
+      return {}
+    }
+  }
+
   /** The settings as they are now. */
   function open() {
     const before = read(file, 'the settings file')
@@ -421,7 +447,10 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
         return isSeq(top) && top.items.some(isRow) ? { text, settings: settingsIn(text) } : undefined
       })
       const inSettings = held(opened?.settings.entries ?? [])
-      const aside = tried(() => readAside().kept.filter((kept) => !inSettings(kept)).flatMap((kept) => tried(() => [{ ...fieldsOf(entryOf(kept)), id: kept.id, as: kept.as, since: kept.since }]) ?? [])) ?? []
+      const aside = tried(() => readAside().kept.filter((kept) => !inSettings(kept)).flatMap((kept) => tried(() => {
+        const entry = entryOf(kept)
+        return [{ ...fieldsOf(entry), id: kept.id, as: kept.as, since: kept.since, ...resumedOf(entry) }]
+      }) ?? [])) ?? []
       const entries = (opened?.settings.entries ?? []).filter((entry) => typeof entry?.name === 'string').map(fieldsOf)
       return { entries, aside, ...(failed === undefined ? {} : { failed }) }
     },

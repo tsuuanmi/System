@@ -202,8 +202,8 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.acceptance, 'unverified', 'a passing Check is not a verified outcome')
   assert.equal(view.events, 7)
 
-  assert.deepEqual(seen.worker.map(({ work: id, attempt, step, instructions, base: from, check }) => ({ id, attempt, step, instructions, from, check })), [
-    { id: view.id, attempt: `${view.id}.implement.1`, step: 'implement', instructions: 'title:\nTest Task\n\ngoal:\nAdd added.txt with a test.\n\nconstraints:\n- First constraint.\n- Second constraint.\n\nacceptance:\n- add-file: Add the file.\n', from: receipt.base, check: CHECK },
+  assert.deepEqual(seen.worker.map(({ work: id, attempt, step, instructions, criteria, base: from, check }) => ({ id, attempt, step, instructions, criteria, from, check })), [
+    { id: view.id, attempt: `${view.id}.implement.1`, step: 'implement', instructions: 'title:\nTest Task\n\ngoal:\nAdd added.txt with a test.\n\nconstraints:\n- First constraint.\n- Second constraint.\n\nacceptance:\n- add-file: Add the file.\n', criteria: ['add-file'], from: receipt.base, check: CHECK },
   ])
   assert.match(seen.worker[0]!.stepInstructions ?? '', /^Before you change anything, read the skills of the repository whose description fits your Task.*, and follow them\. Where a skill says otherwise, everything else you were told wins\b.*\nWrite the test first/, 'what the Workflow says of the step reaches the Worker with the Task: its skills before its test')
   assert.deepEqual(seen.check.map(({ work: id, attempt, subject, check }) => ({ id, attempt, subject, check })), [{ id: view.id, attempt: `${view.id}.check.1`, subject: candidate, check: CHECK }])
@@ -4305,14 +4305,10 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   reads.length = 0
   const events = () => listed.map(id => [id, work.show(id)!.events])
   const before = events()
-  const calls = () => github().calls.filter((c: any) => c.args[0] === 'pr').length
+  const calls = () => github().calls.length
   const viewed = calls()
-  // More newer pull requests than `gh` lists by itself: the recorded ones are still found.
-  const others = Array.from({ length: 40 }, (_, index) => ({ number: 1000 + index, state: 'OPEN', headRefName: `other-${index}` }))
-  setGithub(s => { s.prs.push(...others) })
   const result = await work.report(period)
   assert.deepEqual([calls() - viewed, puts.length, reads.length, events()], [1, 0, 0, before], 'one call of the git host for two pull requests, no Task read, and no event or Artifact written')
-  setGithub(s => { s.prs = s.prs.filter((p: any) => p.number < 1000) })
   assert.equal(result.works.total, 3)
   assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.timeToMerge.count], [1, 7, 1])

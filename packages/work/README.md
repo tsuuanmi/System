@@ -17,7 +17,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
 | `src/publish.ts` | GitHub CLI lookup, the open pull requests of a repository and the states of given ones for [`status`](../api/README.md#the-status), draft publishing and repair comments, and the body made from Task and evidence. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a client sees) and `nextMove` (events to what happens next). Both are pure. |
-| `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and, through `src/pull-requests.ts`, the git host (`gh pr list`, once for each repository of the recorded pull requests, the 1000 newest of it; a pull request the list does not hold is unknown) and gives them to it; the report is not stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and, through `src/pull-requests.ts`, the git host (`gh api graphql`, by the recorded numbers of each repository, at most 100 in one call, five calls at once and 20 seconds for all calls together; a pull request the git host does not name is unknown, a call that fails leaves only its own unknown, and what has no answer when the 20 seconds end is unknown) and gives them to it; the report is not stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/readings.ts` | The [quota readings](#quota-readings) the Host keeps, and `weeksOf`: the `weeks` of the report, a pure function of them. |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
 | `src/fit.ts` | Whether what a Worker or the Check runner returned [fits the ledger](#what-a-port-returns-is-checked). |
@@ -117,7 +117,8 @@ The Task Artifact is canonical JSON of the object, read through `artifact.read` 
 JSON text. Changing key order changes neither the request nor its default key.
 The Worker sees plain field headings in declaration order; omitted fields have no
 heading and criteria are listed as `id: requirement`. `WorkerRequest` also carries the
-object itself as `task`, for a Worker that is a program.
+object itself as `task`, for a Worker that is a program, and for a change step the IDs of
+the criteria as `criteria`, for the [schema of the final result](../runtime/README.md).
 
 A change Attempt keeps the Worker's `report`: `status`, `reason` and `criteria`,
 each with `id`, `status` (`met`, `unmet`, `blocked`) and nonempty `evidence`.

@@ -101,9 +101,12 @@ which begins with the first `##[group]Run actions/checkout@<version>` and ends b
 `##[group]Run `, where the next step begins; other groups between them are the checkout's own.
 The checkout runs before any code of the repository, so no test or script can write the line
 there. So the command reads the commit the run had, not one guessed from a time, also when a
-finished run was run again. It cannot be told, and the answer is `not-yet` with that reason,
-when the log cannot be read (GitHub removes old logs), has no such part, has no such line in
-it, names another head, or names a base that is not a commit of `dev`. A head that holds the
+finished run was run again. The jobs that `check` stands for tested the same merge: GitHub gives
+all jobs of a run one commit, and each checks out that one.
+
+The commit cannot be told, and the answer is `not-yet` with that reason, when the log cannot be
+read (GitHub removes old logs), has no such part, has no such line in it, names another head, or
+names a base that is not a commit of `dev`. A head that holds the
 newest `dev` needs no log.
 
 A real log holds terminal escape sequences, and `gh` 2.102.0, with which this was seen,
@@ -140,10 +143,10 @@ or between comments counts with the declaration before it.
 
 | Holds | Whole files | Parts |
 | --- | --- | --- |
-| CI, the Check or the code that runs or contains it | `.github/`, `scripts/`, `package.json`, `tsconfig.json`, `.nvmrc`, `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts`, `src/contain.ts`, `src/remote.ts` and `bin/check-machine.ts`, `packages/work/src/processes.ts` and `macos.ts`, `packages/work/bin/macos-namespace.ts`, `packages/work/workflows/development.yml` | `.agents/project.md`: Commands. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`. `packages/work/src/record.ts`, which holds the recorded Verdict and the logins barred from a review: `checkSchema`, `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`, `dropped`, `nextMoves`, `nextMove` |
+| CI, the Check or the code that runs or contains it | `.github/`, `scripts/`, `package.json`, `tsconfig.json`, `.nvmrc`, `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts`, `src/contain.ts`, `src/protocol.ts`, `src/remote.ts`, `src/scratch.ts` and `bin/check-machine.ts`, `packages/work/src/processes.ts` and `macos.ts`, `packages/work/bin/macos-namespace.ts`, `packages/work/workflows/development.yml` | `.agents/project.md`: Commands. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`. `packages/work/src/record.ts`, which holds the recorded Verdict and the logins barred from a review: `checkSchema`, `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`, `dropped`, `nextMoves`, `nextMove` |
 | Logins or credentials | `packages/runtime/src/claude-code.ts` and `codex.ts`; in `packages/website/src/`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts`; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/runtime/src/index.ts`: `hostHome`, `accountDirectory`, `known`, `loginPaths`, `openLogin`, `loginValues`, `spawn`, `KEEP`, `workerEnv`. `packages/website/src/providers/gemini/protocol.ts`: `ORIGIN`, `endpoints`. `packages/work/src/publish.ts`: `publicationGuard` |
 | Permissions | `.claude/`, `packages/host/cordis.yml` | `docs/decisions/ADR-0009-development-phase.md`: Decision. `packages/runtime/src/index.ts`: `GIT_SSH_REFUSAL` and what the sandbox hides or lets a Worker write, `seatbelt`, `hostHomes`, `SOCKET_DIRECTORIES`, `within`, `resolved`, `resolveWritable`, `listeningDirectories` |
-| The merge rule, and what keeps a reviewer independent | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml`, and the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), `packages/ui/src/approve.ts` and `bin/approve.ts` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1, 2 and 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `admitReview` |
+| The merge rule, and what keeps a reviewer independent | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml`, and the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), `packages/ui/src/approve.ts` and `bin/approve.ts` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1, 2 and 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `chainOf`, `reportsOn`, `admitReview`, `writerFor`, `landed`, `withoutLogins` |
 | How packages are installed | `.npmrc` and `.pnpmfile.cjs`, `.mjs` or `.js`, in any directory | |
 
 ## What it cannot tell
@@ -186,3 +189,9 @@ from git, it runs the real entry as a child process in a checkout of a bare git 
 with a stand-in Host on a real socket and a stand-in `gh` that refuses a write and gives the
 job logs. No test calls
 GitHub.
+
+`tests/workflow.test.ts` holds [`check.yml`](../../.github/workflows/check.yml) to what the gate
+takes from it: `check` succeeds only when every other job of the workflow did and begins with
+the same checkout as they, the jobs run every part of `pnpm check`, and each test file is in
+one shard. It runs the command of the shards over small files of its own and the last step of
+`check` with each result; no test runs the workflow on GitHub.

@@ -76,6 +76,50 @@ test('a change of at and reports rewrites those values alone, in every form of a
     .replace('at: daily }', 'at: "hourly" }'))
 })
 
+test('a paused Schedule tells the time the Host stored for it, only where the Host would fire it then', async (t) => {
+  const { home, schedules } = site(t)
+  const state = (text: string) => writeFileSync(join(home, 'schedules', 'often.json'), text)
+  const due = () => (schedules.view().aside[0] as { due?: string }).due
+  mkdirSync(join(home, 'schedules'))
+  state(JSON.stringify({ next: 1, at: '*:0/15', nextAt: '2026-01-15T07:45:00.000Z' }))
+  schedules.setAside('often', 'paused')
+  assert.equal(due(), '2026-01-15T07:45:00.000Z')
+  // Under another expression the Host asks the calendar anew.
+  for (const text of [JSON.stringify({ next: 1, at: 'daily', nextAt: '2026-01-15T07:45:00.000Z' }), JSON.stringify({ next: 1, at: '*:0/15' }), JSON.stringify({ next: 1, at: '*:0/15', nextAt: 'soon' }), 'null', '{']) {
+    state(text)
+    assert.equal(due(), undefined, text)
+    assert.equal(schedules.view().failed, undefined)
+  }
+  // A state the Host refuses has no `next`: the Host does not serve the Schedule.
+  state(JSON.stringify({ at: '*:0/15', nextAt: '2026-01-15T07:45:00.000Z' }))
+  assert.equal(due(), undefined)
+  // A request still pending is sent as the Schedule is taken up, and a failed last Work is asked again.
+  const told = (more: object) => {
+    state(JSON.stringify({ next: 1, at: '*:0/15', ...more }))
+    const { pending, retry } = schedules.view().aside[0] as { pending?: true; retry?: true }
+    return [pending, retry]
+  }
+  const request = { project: 'shop' }
+  const last = { firing: 0, request, retry: false, work: 'w-0000000000000001' }
+  assert.deepEqual(told({ pending: { firing: 1, request, retry: false } }), [true, undefined])
+  assert.deepEqual(told({ pending: { firing: 1, request: { project: 'library' }, retry: false } }), [undefined, undefined])
+  assert.deepEqual(told({ last }), [undefined, true])
+  for (const more of [{ last, settledFiring: 0 }, { last: { ...last, retry: true } }, { last: { ...last, retryAsked: true } }, { last: { ...last, request: { project: 'library' } } }]) assert.deepEqual(told(more), [undefined, undefined], JSON.stringify(more))
+  // A stored time that the pending request was made for is dropped as it is answered, so it is not told.
+  const nextAt = '2026-01-15T07:45:00.000Z'
+  for (const [pending, told] of [[{ due: nextAt, retry: false }, undefined], [{ due: '2026-01-15T07:30:00.000Z', retry: false }, nextAt], [{ due: nextAt, retry: true }, nextAt]] as const) {
+    state(JSON.stringify({ next: 1, at: '*:0/15', nextAt, pending: { firing: 1, request, ...pending } }))
+    assert.equal(due(), told, JSON.stringify(pending))
+  }
+  rmSync(join(home, 'schedules', 'often.json'))
+  assert.equal(due(), undefined)
+  // Put back, a deleted Schedule fires by the same rule.
+  schedules.restore(idOf(schedules, 'often'))
+  state(JSON.stringify({ next: 1, at: '*:0/15', nextAt: '2026-01-15T07:45:00.000Z', last }))
+  schedules.setAside('often', 'deleted')
+  assert.deepEqual([due(), (schedules.view().aside[0] as { retry?: true }).retry], ['2026-01-15T07:45:00.000Z', true])
+})
+
 test('a change is refused when the entry is no longer as the dialog showed it', async (t) => {
   const { schedules, text } = site(t)
   await assert.rejects(schedules.change('often', 'hourly', 4, { at: '*:0/30', reports: 4 }), /changed in the settings since the page read what this dialog shows/)
