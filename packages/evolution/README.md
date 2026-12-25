@@ -20,7 +20,7 @@ chooses no finding, merges nothing and closes no pull request: whoever starts a 
 | --- | --- |
 | `src/run.ts` | The limits, the Tasks of the steps and one pure function, `next`: what to do next for a run, from its Works. |
 | `src/index.ts` | The row: the store, starting, listing, and one turn a second for each open run. |
-| `src/judge.ts` | Asks the [merge rule](../gate/README.md) what of a change the operator is asked about or two Accounts review, in a thread of its own with 30 seconds. |
+| `src/judge.ts` | Asks the [merge rule](../gate/README.md) what of a change the operator is asked about, two Accounts review or one review reads for its tests, in a thread of its own with 30 seconds. |
 
 ## A run
 
@@ -91,7 +91,9 @@ as the remote has it then, so that what a join of the base branch brought in doe
 as the run's own. These stop it:
 
 - a file or part that the [merge rule](../gate/README.md#listed-files-and-parts) lists, whether
-  the operator is asked about it or two Accounts review it, or a weakened test;
+  the operator is asked about it or two Accounts review it, a weakened test, or a test file that
+  the merge rule wants [reviewed once](../gate/README.md#what-it-reads): fewer tests or
+  assertions, or a new line that names a skip;
 - any file of `docs/decisions/` or of this package.
 
 A review that names a weakened test or any kind, that does not end with

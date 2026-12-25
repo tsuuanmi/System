@@ -5,13 +5,15 @@
  * does not come up on it. It changes code only: the store, the attachments and the Accounts are never touched.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { ApiError } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
-import { addWorktree, git, removeWorktree, resolve } from '@system/git'
+import { addWorktree, git, GitError, removeWorktree, resolve } from '@system/git'
+import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 import { acquireLock, LockHeld } from './lock.ts'
 import { serviceFor, type Known, type Service } from './service.ts'
 
@@ -25,6 +27,8 @@ const TRIAL_NAME = /^system-trial-[A-Za-z0-9]{6}$/
 /** The signals that end an update. */
 const ENDS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 const VERIFY_LIMIT_MS = 300_000
+/** A remote may accept and stay silent. A clone brings the whole history, a fetch what is new. */
+const LIMITS = { fetchMs: 300_000, cloneMs: 1_800_000 }
 /** A Host of the home that leaves this many asks in a row unanswered is silent: the update fails instead of going on without it. */
 const SILENT_ASKS = 3
 /** What is read of the standard output of the trial's `host check`: a readiness report is far smaller. */
@@ -329,6 +333,8 @@ export interface UpdateInput {
   platform?: NodeJS.Platform
   /** The clock of the waits for the Host; real time when absent. */
   sleep?: Sleep
+  /** How long the fetch and the clone may take; `LIMITS` when absent. */
+  limits?: typeof LIMITS
 }
 
 export interface UpdateReport {
@@ -338,7 +344,7 @@ export interface UpdateReport {
 }
 
 /** Install the target release and switch the Host home to it. Rejects with LockHeld when another update runs, UpdateFailed when this one fails. */
-export async function update({ home, root, to, platform = process.platform, sleep: wait = sleep }: UpdateInput): Promise<UpdateReport> {
+export async function update({ home, root, to, platform = process.platform, sleep: wait = sleep, limits }: UpdateInput): Promise<UpdateReport> {
   const service = serviceFor(platform, {
     capture,
     run: (command, args) => capture(command, args, { show: true }),
@@ -348,22 +354,55 @@ export async function update({ home, root, to, platform = process.platform, slee
   const lock = await acquireLock(home, 'Host update')
   try {
     await removeOldTrials()
-    return await run(service, wait, home, root, to)
+    return await run(service, wait, home, root, to, limits ?? LIMITS)
   } finally {
     await lock.release()
   }
 }
 
-async function run(service: Service, wait: Sleep, home: string, root: string, to: string | undefined): Promise<UpdateReport> {
-  const source = join(home, 'source')
+/** The words of a git call that failed; any other error is thrown on. */
+function gitSaid(error: unknown): string {
+  if (error instanceof GitError) return error.message
+  throw error
+}
+
+/**
+ * Ask the remote with git. When that fails, what git started for it is ended too: git killed at its limit leaves the
+ * program that holds the connection. It is found as that of an Attempt is, by a mark in its environment.
+ */
+async function askRemote(dir: string, args: string[], timeoutMs: number): Promise<void> {
+  const mark = `host-update-${randomUUID()}`
   const ssh: Record<string, string> = process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}
+  try {
+    await git(dir, args, { ...ssh, [ATTEMPT_ENV]: mark }, { timeoutMs })
+  } catch (error) {
+    if (!(await settleAttempt(mark))) say('could not confirm that everything git started has ended')
+    throw error
+  }
+}
+
+async function run(service: Service, wait: Sleep, home: string, root: string, to: string | undefined, limits: typeof LIMITS): Promise<UpdateReport> {
+  const source = join(home, 'source')
   if (!existsSync(source)) {
     const origin = await git(root, ['remote', 'get-url', 'origin']).then((out) => out.trim(), () => undefined)
     if (!origin) throw new UpdateFailed(`the running code in ${root} is in no repository with an origin, so there is nothing to clone ${source} from`)
-    say(`cloning the origin of the repository in ${root}`)
-    await git(home, ['clone', '--quiet', origin, source], ssh)
+    say(`cloning the origin of the repository in ${root}, for at most ${limits.cloneMs / 1000} s`)
+    try {
+      await askRemote(home, ['clone', '--quiet', origin, source], limits.cloneMs)
+    } catch (error) {
+      const said = gitSaid(error)
+      // Without an exit status git was killed, and left what it had made; the next update would take that for the clone.
+      if (typeof (error as GitError).exitCode !== 'number') rmSync(source, { recursive: true, force: true, maxRetries: 5 })
+      throw new UpdateFailed(`${said}; nothing was changed`)
+    }
   }
-  await git(source, ['fetch', '--quiet', '--prune', 'origin'], ssh)
+  say(`fetching from the origin of ${source}, for at most ${limits.fetchMs / 1000} s`)
+  const unfetched = await askRemote(source, ['fetch', '--quiet', '--prune', 'origin'], limits.fetchMs).then(() => undefined, gitSaid)
+  if (unfetched !== undefined) {
+    // Only a full commit is the same without the origin: a branch may have moved there. The way back needs no more.
+    if (to === undefined || (await resolve(source, to).catch(() => undefined)) !== to) throw new UpdateFailed(`${unfetched}; no release was switched to`)
+    say(`${unfetched}; going on without it: ${source} holds ${to}`)
+  }
 
   const rev = to ?? 'origin/main'
   // The branches of the clone itself stay where they were when it was made: only those of the origin follow it.
@@ -385,7 +424,12 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
     // A registration left for the path, whose directory is gone, would make the add refuse.
     await removeWorktree(source, release)
     mkdirSync(join(home, 'releases'), { recursive: true })
-    await addWorktree(source, release, commit)
+    try {
+      await addWorktree(source, release, commit)
+    } catch (error) {
+      // `source/` may hold the commit and not all its files.
+      throw new UpdateFailed(`${gitSaid(error)}; no release was switched to`)
+    }
   }
   say(`installing ${commit}`)
   const install = await capture('corepack', ['pnpm', 'install', '--frozen-lockfile', '--prod'], { cwd: release, show: true })

@@ -554,7 +554,8 @@ with no SSH.
 - under "Yours to decide", an item for each `ask:` line, in words that name what it is about
   and, where it has paths, the number of files. Lines that differ only in their path are one item,
   and the paths are folded; an item on the lock file or the workspace file names that file, and
-  one on a version that moves names the package it moves in. Under `not-yet` it says that the
+  one on a version that moves names the package it moves in. What a review of an earlier head
+  names begins with "An earlier review". Under `not-yet` it says that the
   decision is not for now;
 - under `merge` and `ask`, "Approve and merge", the one filled button of the dialog, which
   merges that commit into `dev`; `approve.ts` reads CI and the reviews again right before;
