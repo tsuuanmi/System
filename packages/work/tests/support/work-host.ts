@@ -66,9 +66,9 @@ export const passing = (request: CheckRequest, over: Partial<CheckResult> = {}):
   ...over,
 })
 
-export async function start(slots?: number, listed: string[] = [], publishing = false, checks?: number, workerRef = 'fake/1', capabilities?: string[], allMounted = true): Promise<void> {
+export async function start(slots?: number, listed: string[] = [], publishing = false, checks?: number, workerRef = 'fake/1', capabilities?: string[], allMounted = true, row: Record<string, unknown> = {}): Promise<void> {
   process.env.DSH_HOME = home
-  ctx = await boot('work-test', profile, [{ id: 'work', config: { ...(slots === undefined ? {} : { slots }), ...(checks === undefined ? {} : { checks }), workspaces: [{ path: repo, name: 'named', check: CHECK, ...(publishing ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}) }, { path: stranger, check: CHECK }, { path: thirdRepo, check: CHECK }, ...listed.map(path => ({ path, check: CHECK }))] } }])
+  ctx = await boot('work-test', profile, [{ id: 'work', config: { ...row, ...(slots === undefined ? {} : { slots }), ...(checks === undefined ? {} : { checks }), workspaces: [{ path: repo, name: 'named', check: CHECK, ...(publishing ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}) }, { path: stranger, check: CHECK }, { path: thirdRepo, check: CHECK }, ...listed.map(path => ({ path, check: CHECK }))] } }])
   const mounted = ctx.get('work')
   assert.ok(mounted, 'the work row provides ctx.work')
   work = mounted

@@ -282,7 +282,22 @@ test('a Work whose Worker fails, changes nothing, or returns something that is n
   for (const view of [failed, unchanged, stacked, invented, merged, otherTree, elsewhere]) assert.equal(await branch(view.id), undefined)
 })
 
-test('a Check that could not be run, or that ran on another commit, gives no Verdict and no branch', async () => {
+test('a Check that could not be run, or that ran on another commit, gives no Verdict and no branch, and one whose runner is gone waits for one', async () => {
+  const worker = behave.worker
+  const gate = Promise.withResolvers<void>()
+  behave.worker = async (request, ref) => { await gate.promise; return worker(request, ref) }
+  const { work: waits } = await submit()
+  await until(() => seen.worker.some((request) => request.work === waits))
+  unregister.check()
+  try {
+    gate.resolve()
+    await until(() => work.show(waits)!.status !== 'running' || work.show(waits)!.waiting === 'the Check runner: none is ready')
+    assert.deepEqual([work.show(waits)!.status, work.show(waits)!.waiting], ['running', 'the Check runner: none is ready'], work.show(waits)!.reason)
+  } finally { unregister.check = registerCheck() }
+  const ran = await finished(waits)
+  assert.equal(ran.status, 'succeeded', ran.reason)
+  behave.worker = worker
+
   behave.check = async () => {
     throw new Error('bubblewrap is not available')
   }
@@ -884,6 +899,9 @@ test('stopping the Host records cancellation without finishing, also when what i
   const ledger = ctx.storageDomain.get('system_work')!.table('work')
   secondWorker()
   await work.stop()
+  const atStop = work.counts().total
+  await assert.rejects(submit(), refused(/the Host is stopping and admits no Work/))
+  assert.equal(work.counts().total, atStop)
   for (const id of [interrupted.work, interruptedOther.work]) {
     const record = ledger.get(id)! as import('../src/record.ts').WorkRecord
     assert.equal(fold(record).view.status, 'running', 'a stopping Host records no terminal event')
@@ -1326,10 +1344,24 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   await ctx.fiber.dispose()
   await start(2, [], false, undefined, 'fake/1', undefined, false)
   let told: unknown
-  work.registerWorker({ ref: 'prose', runtime: 'fake', capabilities: [], run: async () => { throw new Error('never redispatch') }, settle: async (_, ended) => { told = ended; return { change: baseline.candidate! } } })
+  const answer = { change: baseline.candidate! }
+  const prosePort = (settled: Promise<typeof answer>) => work.registerWorker({ ref: 'prose', runtime: 'fake', capabilities: [], run: async () => { throw new Error('never redispatch') }, settle: async (_, ended) => { told = ended; return settled } })
+  const late = Promise.withResolvers<typeof answer>()
+  prosePort(late.promise)
   // Past a tick of the timer that asks ports again each second.
   await new Promise((done) => setTimeout(done, 1_100))
   assert.equal(told, undefined, 'before every row is mounted no port is asked')
+  work.rowsMounted()
+  await until(() => told !== undefined)
+  // An answer that comes while the Host stops is not recorded, and the next Host asks again.
+  const stopped = work.stop()
+  late.resolve(answer)
+  await stopped
+  assert.ok(!eventsOf('orphan-text').includes('attempt-lost'), 'nothing is recorded of an answer during the stop')
+  await ctx.fiber.dispose()
+  told = undefined
+  await start(2, [], false, undefined, 'fake/1', undefined, false)
+  prosePort(Promise.resolve(answer))
   work.rowsMounted()
   await until(() => work.show('orphan-text')?.steps[0]?.attempts[0]?.status === 'lost')
   assert.deepEqual([told, work.show('orphan-text')!.steps[0]!.attempts[0]!.change], [{ work: 'orphan-text', step: 'idea-a', produces: 'text' }, undefined])
@@ -1612,14 +1644,15 @@ test('a step goes to the Account with the most headroom, then the Worker used le
     await new Promise<void>((done) => { held.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }) })
     return succeed(request, ref)
   }
-  const roomy = (ref: string, percentUsed: number, concurrency: number) => work.registerWorker({ ref, runtime: 'fake', capabilities: ['develop.implement'], concurrency, run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })), quota: async () => ({ quota: reading(percentUsed) }) })
-  for (const [limits, expected, why] of [
+  const roomy = (ref: string, percentUsed: number, concurrency: number, login?: string) => work.registerWorker({ ref, ...(login === undefined ? {} : { login }), runtime: 'fake', capabilities: ['develop.implement'], concurrency, run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })), quota: async () => ({ quota: reading(percentUsed) }) })
+  for (const [limits, expected, why, alias] of [
     [[2, 2], ['fake/1', 'fake/2', 'fake/1'], 'one running on the first sends the next to the second; one each sends it back to the first'],
     [[1, 3], ['fake/1', 'fake/2', 'fake/2'], 'one each, the first with more headroom is full: the step goes to the second'],
+    [[2, 2], ['fake/1', 'fake/2', 'fake/1'], 'an Attempt of one Worker counts for every Worker of its login: a third with less headroom takes the next', true],
   ] as const) {
     held.clear()
     const receipts: string[] = []
-    const removes = [roomy('fake/1', 10, limits[0]), roomy('fake/2', 50, limits[1])]
+    const removes = [roomy('fake/1', 10, limits[0], alias && 'shared'), roomy('fake/2', 50, limits[1]), ...(alias ? [roomy('fake/1b', 20, limits[0], 'shared')] : [])]
     try {
       const chosen: string[] = []
       for (let n = 1; n <= 3; n++) {
@@ -2322,6 +2355,14 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   assert.deepEqual(await end(1, { unavailable: 'overloaded' }), ['signed-out', 19])
   await restart()
   assert.deepEqual(marked('kept/1'), ['blind'])
+
+  // The ceiling the row sets holds for an Account without one of its own, in routing and in the list.
+  await ctx.fiber.dispose()
+  await start(4, [], false, undefined, 'idle/1', ['other'], true, { quotaCeilingPercent: 60 })
+  registerWorker('spare/1', ['other'], ['develop.implement'])
+  add('row/1', { quota: async () => ({ quota: reading(70, 30) }) })
+  assert.deepEqual(await step('row/1'), [false, 'over', 30])
+  assert.equal(work.workers().find((worker) => worker.ref === 'row/1')!.quotaCeilingPercent, 60)
 })
 
 test('the newest reading of an Account routes, whichever Attempt ends last, and its age counts from when it was taken, the last question or the last quota failure', { timeout: 300_000 }, async (t) => {
