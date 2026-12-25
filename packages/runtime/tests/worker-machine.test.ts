@@ -443,10 +443,14 @@ test('a change whose ref could not be written is given with its result, by a lat
 
 test('a request that cannot be carried out is refused with its reason before anything starts', LINUX, async (t) => {
   const other = elsewhere(t)
+  assert.match(other.hello({ protocol: PROTOCOL + 1, later: true }).refused, new RegExp(`speaks protocol ${PROTOCOL}, not ${PROTOCOL + 1}`))
+  // The error of the parser would quote it.
+  assert.equal(other.call(`{"token": ${other.token}`).refused, 'the request is no JSON')
+  assert.deepEqual(other.call(JSON.stringify({ request: 'status', id: 'another', attempt: 'none' })), { refused: ANOTHER_MACHINE })
+  assert.ok(!existsSync(other.kept), 'a refused request leaves nothing in a home that had no other call')
   const repo = makeRepo(t)
   const request = await makeRequest(repo)
   const question = other.question(request, [request.base.commit])
-  assert.match(other.hello({ protocol: PROTOCOL + 1, later: true }).refused, new RegExp(`speaks protocol ${PROTOCOL}, not ${PROTOCOL + 1}`))
   for (const attempt of ['../precious', '..', '-flag', 'a~b', '']) {
     for (const asked of [{ ...question, attempt }, ...(['status', 'stop', 'fetch', 'remove'] as const).map((name) => ({ request: name, attempt }))]) {
       assert.match(other.ask(asked).refused, /attempt: not a plain name/, `${asked.request} ${attempt}`)
@@ -454,8 +458,6 @@ test('a request that cannot be carried out is refused with its reason before any
   }
   // No ref can have these names, so the change would be lost.
   for (const attempt of ['a..b', 'a.lock', 'a.']) assert.match(other.ask({ ...question, attempt }).refused, /attempt: not a plain name/, attempt)
-  // The error of the parser would quote it.
-  assert.equal(other.call(`{"token": ${other.token}`).refused, 'the request is no JSON')
   // Before anything else of the request is looked at: it can be meant for a machine with another program.
   for (const asked of [{ ...question, later: true }, ...(['status', 'stop', 'fetch', 'remove'] as const).map((name) => ({ request: name, attempt: question.attempt }))]) {
     for (const id of ['another', undefined]) assert.deepEqual(other.ask({ ...asked, id }), { refused: ANOTHER_MACHINE }, asked.request)
