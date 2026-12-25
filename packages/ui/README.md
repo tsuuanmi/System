@@ -425,11 +425,12 @@ very entry, a name that has a state file in `<Host home>/schedules/`: an entry t
 one, and the Host would take it up, so that a stored time that has passed fires at once. The refusal names the name and
 says to take another.
 
-A title that an active Question of the Schedule has is refused, unless the brief is the whole text of one:
+A title that another Question of the Project has is refused, active or resting, in this Schedule or another, unless the brief is the whole text of an active one of this Schedule:
 [reports](../reports/README.md) matches a result to a Question by its title alone, so the titles are compared as it
-compares them, character for character. The refusal names the title and says to rest the other one or to choose another
-title, and the form keeps what was typed. A title of a resting Question, or of another Schedule, is taken. The page
-does not compare with a file it does not read: one over 1 MiB, or a link out of `schedules/`.
+compares them, character for character. A late answer to one of two such Questions would be written as the answer to the
+other, also when one rests. Each directory in the Project's `schedules/` counts, also that of a Schedule that is paused
+or deleted; another Project's does not. The refusal names the title and says to choose another, and the form keeps what
+was typed. The page does not compare with what it does not read: a file over 1 MiB, or a link out of `schedules/`.
 
 A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
 What was typed for a Project stays in the page, also after "Close" or Escape, until its Question is added or the page
@@ -458,8 +459,8 @@ already holds Questions asks those too, and the answer says how many are there. 
 with why, and the resting ones folded away; at most 200 of each, with the number of the rest. "Rest" moves a file into
 `retired/` and "Wake" moves it back. Neither overwrites a file. A Question rests only beside another that the page
 reads and whose Task the Workflow of the entry takes, its `round` included; a link to the file that is to rest does
-not count. Otherwise pause the Schedule. A Question does not wake beside an active one of its title, and is refused in
-the same words as a new one. A file that is a link is moved by hand. One rest or wake is sent at a time,
+not count. Otherwise pause the Schedule. A Question whose title another one of the Project has neither rests nor wakes, and is
+refused in the same words as a new one; its own file is no other. A file that is a link is moved by hand. One rest or wake is sent at a time,
 the resting ones stay folded or unfolded, and the focus stays in the dialog.
 
 The page reads no file over 1 MiB. For a Question it writes nothing outside

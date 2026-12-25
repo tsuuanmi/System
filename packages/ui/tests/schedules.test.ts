@@ -91,9 +91,12 @@ test('a paused Schedule tells the time the Host stored for it, only where the Ho
     assert.equal(due(), undefined, text)
     assert.equal(schedules.view().failed, undefined)
   }
-  // A state the Host refuses has no `next`: the Host does not serve the Schedule.
-  state(JSON.stringify({ at: '*:0/15', nextAt: '2026-01-15T07:45:00.000Z' }))
-  assert.equal(due(), undefined)
+  // The Host does not serve a Schedule whose state it refuses, for whichever field.
+  for (const more of [{ next: undefined }, { settledFiring: '0' }, { gaps: {} }, { last: { firing: 0 } }]) {
+    state(JSON.stringify({ next: 1, at: '*:0/15', nextAt: '2026-01-15T07:45:00.000Z', ...more }))
+    assert.equal(due(), undefined, JSON.stringify(more))
+    assert.equal(schedules.view().failed, undefined)
+  }
   // A request still pending is sent as the Schedule is taken up, and a failed last Work is asked again.
   const told = (more: object) => {
     state(JSON.stringify({ next: 1, at: '*:0/15', ...more }))
@@ -101,15 +104,15 @@ test('a paused Schedule tells the time the Host stored for it, only where the Ho
     return [pending, retry]
   }
   const request = { project: 'shop' }
-  const last = { firing: 0, request, retry: false, work: 'w-0000000000000001' }
-  assert.deepEqual(told({ pending: { firing: 1, request, retry: false } }), [true, undefined])
-  assert.deepEqual(told({ pending: { firing: 1, request: { project: 'library' }, retry: false } }), [undefined, undefined])
+  const last = { firing: 0, file: 'a.yml', request, retry: false, work: 'w-0000000000000001' }
+  assert.deepEqual(told({ pending: { firing: 1, file: 'a.yml', request, retry: false } }), [true, undefined])
+  assert.deepEqual(told({ pending: { firing: 1, file: 'a.yml', request: { project: 'library' }, retry: false } }), [undefined, undefined])
   assert.deepEqual(told({ last }), [undefined, true])
   for (const more of [{ last, settledFiring: 0 }, { last: { ...last, retry: true } }, { last: { ...last, retryAsked: true } }, { last: { ...last, request: { project: 'library' } } }]) assert.deepEqual(told(more), [undefined, undefined], JSON.stringify(more))
   // A stored time that the pending request was made for is dropped as it is answered, so it is not told.
   const nextAt = '2026-01-15T07:45:00.000Z'
   for (const [pending, told] of [[{ due: nextAt, retry: false }, undefined], [{ due: '2026-01-15T07:30:00.000Z', retry: false }, nextAt], [{ due: nextAt, retry: true }, nextAt]] as const) {
-    state(JSON.stringify({ next: 1, at: '*:0/15', nextAt, pending: { firing: 1, request, ...pending } }))
+    state(JSON.stringify({ next: 1, at: '*:0/15', nextAt, pending: { firing: 1, file: 'a.yml', request, ...pending } }))
     assert.equal(due(), told, JSON.stringify(pending))
   }
   rmSync(join(home, 'schedules', 'often.json'))
