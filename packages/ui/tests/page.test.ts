@@ -48,6 +48,8 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   let views = 0
   const timers: (() => void)[] = []
   const delays: number[] = []
+  /** Whether the window has room for two columns, and what the page does when that changes. */
+  const room = { matches: wide, changed: () => {}, addEventListener(_: string, run: () => void) { this.changed = run } }
   /** What `document.querySelector` finds beside `main`. */
   const found = new Map<string, object>()
   const context = createContext({
@@ -92,9 +94,9 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     setInterval: () => {}, scrollTo: () => {},
     setTimeout: (run: () => void, ms: number) => (delays.push(ms), timers.push(run), run),
     clearTimeout: (run?: () => void) => void (run && timers.includes(run) && timers.splice(timers.indexOf(run), 1)),
-    matchMedia: (query: string) => ({ matches: (standalone && query === '(display-mode: standalone)') || (wide && query === '(min-width:1100px)'), addEventListener() {} }),
+    matchMedia: (query: string) => (query === '(min-width:1100px)' ? room : { matches: standalone && query === '(display-mode: standalone)' }),
   })
-  runInContext(`Date = class extends Date { constructor(...a) { super(...(a.length ? a : ['${AT}'])) } }`, context)
+  runInContext(`Date = class extends Date { constructor(...a) { super(...(a.length ? a : [NOW])) } }; NOW = '${AT}'`, context)
   runInContext(SCRIPT, context)
   const settled = () => new Promise((resolve) => setImmediate(resolve))
   await settled()
@@ -131,6 +133,8 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     context.document.visibilityState = visible ? 'visible' : 'hidden'
     listeners.get('visibilitychange')!()
   }
+  const widen = (matches: boolean) => { room.matches = matches; room.changed() }
+  const passTo = (time: string) => { (context as { NOW?: string }).NOW = time }
   const focus = (active: object) => void (context.document.activeElement = active)
   /** Follow a link of the page. */
   const go = (to: string) => {
@@ -138,7 +142,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     moved(to)
   }
   const dialog = () => byId('dlg') as ReturnType<typeof element> & { open: boolean; close(): void }
-  return Object.assign(at, { focus, seen, views: () => views, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
+  return Object.assign(at, { widen, passTo, focus, seen, views: () => views, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
 }
 
 const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', ...more })
@@ -281,7 +285,7 @@ test('the options of a question of the notes stand under it unfolded, as text', 
   const at = await page(asking({ project: 'shop', text: 'Which of these?\n1. Delete <img src=x>.\n2. Keep it.' }))
   assert.ok(!at().includes('<img'), at())
   assert.match(at(), /<h3>Which of these\?<\/h3><div class="note">1\. Delete &#60;img src=x&#62;\.\n2\. Keep it\.<\/div>/)
-  assert.doesNotMatch(part(at(), 'you'), /<details/)
+  assert.doesNotMatch(at().replace('<details data-note="gaps">', ''), /<details/)
 })
 
 test('an answer shows its outcome and how many points were found, or whether its evidence was, and only what it has', async () => {
@@ -399,7 +403,7 @@ test('notes left out are counted, and then the page does not say that nothing wa
 
 test('a sign-in status lists is shown also when worker.list failed', async () => {
   const home = text((await page(made((answer) => { answer.operator.asked.items = []; answer.pullRequests.items = [] }, { workers: { failed: 'no' } })))())
-  assert.match(home, /^1 thing waits for you .*For you gemini-website\/2 needs a sign-in/)
+  assert.match(home, /^1 thing waits for you At least 3 things need a look\. Not read: Accounts and 1 more part\. For you gemini-website\/2 needs a sign-in/)
 })
 
 test('Health says how many open pull requests are not shown, and Tasks how many lists of Projects', async () => {
@@ -414,7 +418,7 @@ test('Health says how many open pull requests are not shown, and Tasks how many 
   // A Project whose list is not there is not said to have none.
   assert.doesNotMatch(text(cut('#project-library')), /No task list/)
   const whole = await page(made((answer) => { answer.pullRequests.items[0].open.omitted = 3 }))
-  assert.match(text(whole('#health')), /PR 41 .* CI passed 3 more open pull requests not shown\.$/)
+  assert.match(text(whole('#health')), /Open pull requests PR 41 A receipt shows the tax CI passed 3 more open pull requests not shown\.$/)
 })
 
 test('a Project named constructor shows its tasks and no text of a function', async () => {
@@ -574,10 +578,10 @@ test('Accounts and Home have their headings by level, a section for each Account
   assert.doesNotMatch(all, /class="tag"/)
   const home = at()
   assert.deepEqual(headings(home), ['1 1 thing waits for you', '2 For you', '2 Quota', '2 Running', '2 Done today'])
-  assert.match(text(home), /For you You answer .* keep the old import command\? shop, notes changed 20 min ago 1 pull request passed its checks PR 41 .* Running/)
+  assert.match(text(home), /For you You answer a question in your chat with the Coordinator\. keep the old import command\? shop, notes changed 20 min ago 1 pull request passed its checks PR 41 .* Running/)
   for (const hash of ['', '#tasks', '#research', '#accounts', '#health', '#project-shop']) noSkip(at(hash), hash)
   // What the style lays out in columns, and caps in a table, is marked so.
-  for (const hash of ['#research', '#health', '#project-shop']) assert.match(at(hash), /<div class="cols"><section[ >]/, hash)
+  for (const [hash, section] of [['#research', '<section>'], ['#health', '<section id="host" tabindex="-1">'], ['#project-shop', '<section>']] as const) assert.ok(at(hash).includes(`<div class="cols">${section}`), hash)
   assert.match(at(), /<div class="home"><div class="top"><section class="you">/)
   assert.match(all, /<\/summary><div class="cards"><section class="box ac">/)
   at.press({ mode: 'table' })
@@ -1463,9 +1467,10 @@ test('Home and Health say first that System is well, how many things need a look
   const calm: Partial<Answers> = { ...noAccounts, host: { result: { ...hostStatus(), schedules: [] } }, works: { result: { works: [] } } }
   const of = async (change: (answer: any) => void = () => {}, more: Partial<Answers> = {}, view: object = {}) => {
     const at = await page({ ...made((answer) => { well(answer); change(answer) }, { ...calm, ...more }), ...view })
-    return { home: at(), health: at('#health') }
+    return { home: at(), health: at('#health'), at }
   }
-  const both = ({ home, health }: { home: string; health: string }, says: string) => assert.deepEqual([how(home), how(health)], [says, says])
+  // Home names the first part that was not read, and Health how many: it names each below.
+  const both = ({ home, health }: { home: string; health: string }, says: string, parts = 1) => assert.deepEqual([how(home), how(health)], [says, says.replace(/Not read: .*/, `Not read: ${parts} part${parts === 1 ? '' : 's'}.`)])
 
   const fine = await of()
   both(fine, 'System is well.')
@@ -1485,7 +1490,7 @@ test('Home and Health say first that System is well, how many things need a look
   assert.equal(some.home.match(/<ul class="sum d">([\s\S]*?)<\/ul>/)![1]!.split('<li>').length, 2)
   assert.match(some.home, /<li><a [^>]*href="#health">3 things need a look\.<\/a><\/li>/)
   assert.ok(some.health.indexOf('id="looks"') < some.health.indexOf('succeeded,'))
-  for (const to of ['host', 'failed']) assert.ok(some.health.includes(`<section id="${to}">`), to)
+  for (const to of ['host', 'failed']) assert.ok(some.health.includes(`<section id="${to}" tabindex="-1">`), to)
   both(await of((answer) => { answer.todo.items = [{ project: 'shop', list: listed([stalled[0]!.list.items[0]!]) }] }), '1 thing needs a look.')
 
   // What a later success settled needs no look, failed or not published.
@@ -1502,7 +1507,7 @@ test('Home and Health say first that System is well, how many things need a look
   // What was not read may hide something.
   const gone = { failed: 'no' }
   both(await of(undefined, { host: gone }), 'It is not known whether System is well. Not read: Schedules.')
-  both(await of(undefined, { host: { ...gone, missing: true }, research: gone }), 'It is not known whether System is well. Not read: Answers of research and 1 more part.')
+  both(await of(undefined, { host: { ...gone, missing: true }, research: gone }), 'It is not known whether System is well. Not read: Answers of research and 1 more part.', 2)
   both(await of(three, { host: gone }), 'At least 3 things need a look. Not read: Schedules.')
   both(await of(undefined, {}, { error: 'the Host is gone' }), 'It is not known whether System is well. Not read: What changed since 09:00.')
   const hidden: [(answer: any) => void, string][] = [
@@ -1512,13 +1517,40 @@ test('Home and Health say first that System is well, how many things need a look
     [(answer) => { answer.todo.items = [{ project: 'shop', list: listed([item('a', { state: 'unknown', because: 'gh did not answer' })]) }] }, 'The state of 1 task'],
     [(answer) => { answer.ended.submitted.failed = 1 }, 'What came after some failed Works'],
     [(answer) => { answer.pullRequests.items = [{ repository: 'example/shop', unknown: 'gh is not signed in' }] }, 'Pull requests of example/shop'],
+    [(answer) => { answer.todo.items = [{ project: 'garden', unknown: 'TODO.yml is not YAML' }] }, 'Task list of garden'],
   ]
   for (const [change, what] of hidden) {
     const one = await of(change)
     both(one, `It is not known whether System is well. Not read: ${what}.`)
-    assert.ok(text(one.health).toLowerCase().split(what.toLowerCase()).length > 2, `${what}: ${text(one.health)}`)
+    assert.equal(occurrences(what.toLowerCase(), text(one.health).toLowerCase()), 1, `${what}: ${text(one.health)}`)
   }
   both(await of(undefined, {}, { settings: { failed: 'The settings could not be read.', entries: [], aside: [] } }), 'It is not known whether System is well. Not read: The settings of the Schedules.')
+  // Health says why, as Home says that it does.
+  assert.match(text((await of(hidden.at(-1)![0])).health), /not known whether System is well\. Not read: 1 part\. task list of garden: TODO\.yml is not YAML Since/)
+
+  // An old view tells how System was: at the limit of the line "This is 3 h old.", also while it is read again.
+  const old = 'This is 3 h old, and how System is now is not known.'
+  for (const more of [{}, { reading: true }, { error: 'the Host is gone' }]) both(await of(undefined, {}, { at: '2026-01-15T06:00:00.000Z', ...more }), old)
+  const oldThree = await of((answer) => { three(answer); answer.host.ready = false }, {}, { at: '2026-01-15T06:00:00.000Z' })
+  assert.match(text(oldThree.home), /^Nothing waits for you This is 3 h old, and how System is now is not known\. The Host is not ready\. At least 3 more things need a look\. Quota/)
+  assert.match(oldThree.home, /<a id="how-1" href="#health" class="bad">The Host is not ready/)
+  assert.equal(how(oldThree.health), `${old} The Host is not ready. At least 3 more things need a look.`)
+  both(await of(undefined, {}, { at: '2026-01-15T08:50:00.000Z' }), 'System is well.')
+  // It turns old while the answers to the page stay the same.
+  const { at: aging } = await of(undefined, {}, { at: '2026-01-15T08:55:00.000Z', reading: true })
+  assert.equal(how(aging()), 'System is well.')
+  aging.passTo('2026-01-15T09:06:00.000Z')
+  await aging.later()
+  assert.equal(how(aging.byId('view').innerHTML), 'This is 11 min old, and how System is now is not known.')
+
+  // A Work that Health lists as failed and that ran when `status` was read, or began after it, or that nothing tells apart.
+  const late = (admittedAt: string): Partial<Answers> => ({ works: { result: { works: [{ id: WORK(2), status: 'failed', title: 'Late', workflow: 'development', project: 'shop', admittedAt }] } } })
+  const ran = await of((answer) => { answer.running.items = [{ id: WORK(2), workflow: 'development', admittedAt: AT }] }, late('2026-01-15T08:00:00.000Z'))
+  for (const one of [ran, await of(undefined, late('2026-01-15T09:00:01.000Z'))]) {
+    both(one, '1 thing needs a look.')
+    assert.deepEqual(looks(one.health), ['1 of 1 failed Work has not succeeded since #failed'])
+  }
+  both(await of((answer) => { answer.running.omitted = 1 }, late('2026-01-15T08:00:00.000Z')), 'It is not known whether System is well. Not read: What came after some failed Works.')
 })
 
 test('a line of Health on what stands further down brings it into view', async () => {
@@ -1528,6 +1560,10 @@ test('a line of Health on what stands further down brings it into view', async (
   Object.assign(at.byId('failed'), { scrollIntoView: () => done.push('seen'), focus: () => done.push('focus') })
   at.emit('click', { closest: (selector: string) => (selector === '[data-to]' ? { dataset: { to: 'failed' } } : null) }, { preventDefault: () => done.push('stays') })
   assert.deepEqual(done.sort(), ['focus', 'seen', 'stays'])
+  // Drawn again, the page has a new section, which takes the focus only where its markup says that it can.
+  at.found.set('#failed', { focus: () => { if (/<section id="failed" tabindex="-1">/.test(at.byId('view').innerHTML)) done.push('kept') } })
+  await at.refresh({ tagName: 'SECTION', id: 'failed' })
+  assert.ok(done.includes('kept'))
 })
 
 test('a failed Check reads as failed, a result that was not published says why, and earlier Attempts are counted', async () => {
@@ -2301,10 +2337,10 @@ test('Health never says that more have not succeeded than failed, and a failure 
   const ran = (answer: any) => { answer.running.items = [{ id: WORK(2), workflow: 'development', admittedAt: AT }] }
   for (const [works, running] of [[two, ran], [[two[0]!, [2, 'failed', 'B', 9, { admittedAt: '2026-01-15T09:00:01.000Z' }]] as Listed[], () => {}]] as const) {
     const one = await page(failing([...works], (answer) => { counts(1)(answer); running(answer) }))
-    assert.equal(sinceThen(one), '1')
+    assert.equal(sinceThen(one), '2')
     const hidden = await page(failing([...works], (answer) => { counts(2)(answer); running(answer) }))
     assert.match(failedPart(hidden('#health')), / 1 failed Work not listed\.$/)
-    assert.equal(sinceThen(hidden), 'At least 1')
+    assert.equal(sinceThen(hidden), 'At least 2')
   }
   // Where nothing tells which one `status` did not count, the line stays within its count.
   const untold = await page(failing(two, counts(1)))
@@ -3659,7 +3695,7 @@ test('Quota has a row for each command line Account with windows, with what is u
   // The two names stand once above the rows for the eye, and in each row for a screen reader; no break is inside a reset or a percent.
   assert.match(part(home, 'quota'), /<div class="qh" aria-hidden="true"><span>[^<]*<\/span><span class="qw"><span>5-hour<\/span><span>Weekly<\/span><\/span><\/div><button class="q"/)
   assert.match(rows.get('claude-code/1')!.html, /<span class="wn">5-hour<\/span> <span class="d keep">9% used<\/span>/)
-  assert.match(rows.get('claude-code/1')!.html, /<span class="keep">02:00, 18 Jan<\/span>/)
+  assert.match(rows.get('claude-code/1')!.html, /<span class="rw">resets <\/span><span class="keep">02:00, 18 Jan<\/span>/)
   assert.match(rows.get('claude-code/1')!.text, /^claude-code\/1 1 running 5-hour 9% used resets 11:00 Weekly 38% used resets 02:00, 18 Jan$/)
   assert.match(rows.get('claude-code/1')!.html, /data-w="9"/)
   assert.match(rows.get('claude-code/1')!.html, /<span class="nm"><span>claude-code\/1<\/span>/)
@@ -3779,18 +3815,33 @@ test('Home has its four sections in the document in the order of the eye, and th
   const html = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8')
   assert.deepEqual([...home.matchAll(/<section class="(\w+)">/g)].map(([, name]) => name), ['you', 'quota', 'run', 'done'])
   // On a phone Quota stands first when nothing waits, and only then; a wide window keeps the two beside each other.
-  const order = async (change: (answer: any) => void, wide = false) => [...(await page(made((answer) => { quiet(answer); answer.pullRequests.items[0].open.items = [pullOf(1)]; change(answer) }, noAccounts), { wide }))().matchAll(/<section class="(\w+)">/g)].map(([, name]) => name).join(' ')
+  const sections = (html: string) => [...html.matchAll(/<section class="(\w+)">/g)].map(([, name]) => name).join(' ')
+  const calm = (change: (answer: any) => void, wide = false) => page(made((answer) => { quiet(answer); answer.pullRequests.items[0].open.items = [pullOf(1)]; change(answer) }, noAccounts), { wide })
+  const order = async (change: (answer: any) => void, wide = false) => sections((await calm(change, wide))())
   assert.equal(await order(() => {}), 'quota you run done')
   assert.equal(await order(() => {}, true), 'you quota run done')
   assert.equal(await order((answer) => { answer.operator.asked.items = [{ project: 'shop', text: '- Say when.', omitted: 0 }] }), 'you quota run done')
   assert.equal(await order((answer) => { answer.operator.asked.omitted = 1 }), 'you quota run done')
+  assert.equal(await order((answer) => { answer.operator.signedOut.items = [{ account: 'codex/1', since: AT }] }), 'you quota run done')
+  // A window that gets room for two columns, or loses it, is drawn anew.
+  const turned = await calm(() => {})
+  turned.widen(true)
+  assert.equal(sections(turned.byId('view').innerHTML), 'you quota run done')
+  turned.widen(false)
+  assert.equal(sections(turned.byId('view').innerHTML), 'quota you run done')
   // Nothing puts them in another order than the document has.
   assert.doesNotMatch(html, /\.home[^{}]*\{[^}]*\border:/)
   const wide = /@media\(min-width:1100px\)\{(\.home\{.*)\}/.exec(html)![1]!
   assert.match(wide, /\.home\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);grid-template-rows:auto auto 1fr\}/)
   assert.match(wide, /\.home>\.top\{grid-area:1\/1\/3\}.*\.home>\.quota\{grid-area:1\/2\}.*\.home>\.run\{grid-area:3\/1\}.*\.home>\.done\{grid-area:2\/2\/4\}/)
   // On a wider one Quota has two columns of rows, and is half as high.
-  assert.match(html, /@media\(min-width:1280px\)\{\.home>\.quota \.box\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
+  const two = /@media\(min-width:1280px\)\{\n([\s\S]*?)\n\}/.exec(html)![1]!
+  assert.match(two, /\.home>\.quota \.box\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);[^}]*align-items:stretch\}/)
+  // There the meters of a row line up: the two Accounts share the lines of their name and their windows, the name of a
+  // window has a line of its own whatever its length, and only a screen reader has the word before the time of a reset.
+  assert.match(two, /\.home>\.quota \.q\{grid-row:span 2;grid-template-rows:1fr auto;grid-template-rows:subgrid\}/)
+  assert.match(two, /\.wn\{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/)
+  assert.match(two, /\.rw\{position:absolute;width:1px;height:1px;overflow:hidden;/)
 })
 
 test('a title on Home is shown without the backticks of its Markdown', async () => {

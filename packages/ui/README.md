@@ -810,11 +810,14 @@ shows that part, and the address bar is not part of the page.
   results that were not published, and Schedules that report a problem. A Host that is not ready is said first, and the
   others are then "more things". The counts of the period come after that.
 - What was not read may hide such a thing, so the sentence then says "At least", or that it is not known, and "Not read:"
-  with the first part and how many more; Health names each. Such a part is an operation that failed or that the Host
-  lacks, a list that was cut, a task whose state could not be checked, the settings of the Schedules, and all that
-  changed since the view when the last read failed.
+  on Home with the first part and how many more, on Health with their number, since it names each below, with why where the
+  Host says it. Such a part is an operation that failed or that the Host
+  lacks, a task list, notes or pull requests that could not be read, a list that was cut, a task whose state could not be
+  checked, the settings of the Schedules, and all that changed since the view when the last read failed.
+- A view over 10 minutes old tells nothing of now: both pages then begin with "This is 3 h old, and how System is now is
+  not known.", also while System is read again, and never say that it is well.
 - The line of failed Works leaves out the settled ones, and there is none when all are settled. It never says more than the count of
-  `status`: "At least" so many where some are not listed, it is not known of some or `status` leaves running Works out.
+  `status` and the failed Works that ran when `status` was read or began after it, which that does not count: "At least" so many where some are not listed, it is not known of some or `status` leaves running Works out.
   Where that leaves open whether there is any, what came after them counts as not read. The line of results that were
   not published leaves out the settled ones too.
 - What could not be read is said to be not known, not to be none: the schedules when
@@ -881,7 +884,7 @@ narrower than 1100 px, shows them so. There "Quota" stands before "For you", in 
 sign-in waits and none may be left out. In a wider window the style puts "For you" and "Running"
 on the left, "Quota" and "Done today" on the right; where "For you" is the shorter of its row,
 "Running" begins level with "Done today". From 1280 px the rows of "Quota" stand in two columns,
-so that it is half as high. A title here shows without the backticks of its Markdown.
+so that it is half as high, and the meters of the two Accounts of a row line up. A title here shows without the backticks of its Markdown.
 
 **For you.** The heading of the page counts what is asked of the operator: the questions and
 notes that [the notes of the Projects](#what-it-shows) ask (`operator.asked` of `status`) and the
@@ -936,7 +939,8 @@ out, and "Read at" a time for a reading that was
 more than an hour old at the read. For the 5-hour and the weekly
 window it shows the percent used, a meter and when the window resets: a time today, else the time and the day.
 Another window of the Provider is shown only when it is fuller than the weekly one. On a phone the two windows are
-columns beside the name, and "5-hour" and "Weekly" stand once above them; a screen reader has them in each row. A row opens
+columns beside the name, and "5-hour" and "Weekly" stand once above them; a screen reader has them in each row. There and from 1280 px the word "resets" before a time is
+for a screen reader alone. A row opens
 the [dialog of the Account](#what-it-shows). Websites are not listed.
 
 **Running.** The three running Works of `status` that began last, and "N more", a fold with the

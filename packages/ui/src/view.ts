@@ -74,6 +74,7 @@ export function view(answers: Answers) {
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
   if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
+  for (const one of status.todo.items) if (one.unknown !== undefined) unknown.push(`task list of ${one.project}: ${one.unknown}`)
   // A missing file or heading says that nothing is asked there; every other cause may hide a question.
   const unreadNotes = status.operator.asked.items.filter((one) => one.unknown !== undefined && !/there is no HANDOFF\.md$|has no heading "/.test(one.unknown))
   for (const one of unreadNotes) unknown.push(`notes of ${one.project}: ${one.unknown}`)
@@ -458,15 +459,17 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
   }
   const groups = new Map<string, { key: string; group: Failure[] }>()
   let open = 0
+  /** Of those that `status` does not count, since they ran when it was read or began after it. */
+  let after = 0
   let unsure = 0
   for (const one of found.values()) {
     const key = keyOf(one)
     const row = groups.get(`${one.status} ${key}`)
     if (row) row.group.push(one)
     else groups.set(`${one.status} ${key}`, { key, group: [one] })
-    if (one.status !== 'failed' || afterStatus(one)) continue
-    if (settledAs(key, one) !== undefined) continue
+    if (one.status !== 'failed' || settledAs(key, one) !== undefined) continue
     if (succeededAfter(key, one) === undefined) unsure++
+    else if (afterStatus(one)) after++
     else open++
   }
   const time = (one: Failure) => one.at ?? one.endedAt ?? ''
@@ -485,9 +488,11 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
       works: group.map(({ id, status, workflow, title, at }) => ({ id, status: status === 'failed' ? status : 'succeeded' as const, workflow, title: short(title, 300), at })),
     }
   }).sort((a, b) => Number(isSettled(a.later)) - Number(isSettled(b.later)) || b.sorted.localeCompare(a.sorted))
+  /** The failed Works of `status` and those after it, of which `open` have not succeeded since. */
+  const all = failed + counted('failed') - counted('failed', afterStatus)
   // Without `work.list`, what came later is not known. Where `status` leaves running Works out, one of them may be among
   // those counted here: never more than its count, and one of those it counts may be missing here.
-  return { rows: rows.map(({ sorted: _, ...row }) => row), left, open: answered ? Math.min(open, failed) : undefined, unsure: unsure + status.running.omitted }
+  return { rows: rows.map(({ sorted: _, ...row }) => row), left, all, open: answered ? Math.min(open, failed) + after : undefined, unsure: unsure + status.running.omitted }
 }
 
 /** The day of a time in the time zone of this process, which is the Host's: the days of a work list are of that zone. */
