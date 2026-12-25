@@ -263,7 +263,8 @@ Always asked, whatever the size:
   the merge button of the dashboard;
 - CI, every file of `scripts/` but those the gate lists as run by neither CI nor
   `pnpm check`, and what says which commands `pnpm check` runs;
-- a new dependency, a raised version, or an install script allowed to run;
+- a new dependency, a raised version, an install script allowed to run, or a change of `.npmrc` or
+  `.pnpmfile.*`;
 - a test deleted, skipped, loosened, a changed time limit included, or isolated so that
   it hides the machine, also in a small change of tests only. A new line that begins with a
   call such as `test.skip(` is always one of these; a lower count, or another line that names
