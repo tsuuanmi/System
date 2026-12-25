@@ -38,6 +38,11 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
   const opened: string[] = []
   /** The Works at whose `work.show`, and the Artifacts at whose `artifact.read`, the Host is lost. */
   const lost = new Set<string>()
+  /** The keys of the Works that were submitted, and the marks of what became of a result. */
+  const keys = new Map<string, string>()
+  const handled = new Set<string>()
+  /** What a person does just after the Host first listed its Works. */
+  const listed: (() => void)[] = []
   // Its message cannot be read, so no reply can be built and the connection ends without one.
   const losing = (id: string) => { if (lost.has(id)) throw { get message(): string { throw new Error(`the Host is lost at ${id}`) } } }
   /** A Work the Host holds. */
@@ -60,7 +65,11 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
     'work.submit': (params) => {
       submitted.push(params)
       if (params.task.title === 'Refused?') throw new ApiError('refused', 'no Worker is ready')
-      return { work: work(params.task, '2026-12-01T00:00:00.000Z', undefined, { project: params.project! }), status: 'running', key: params.key!, duplicate: false }
+      const known = [...keys].find(([, key]) => key === params.key)?.[0]
+      if (known) return { work: known, status: works.get(known)!.status, key: params.key!, duplicate: true }
+      const id = work(params.task, '2026-12-01T00:00:00.000Z', undefined, { project: params.project! })
+      keys.set(id, params.key!)
+      return { work: id, status: 'running', key: params.key!, duplicate: false }
     },
     'work.show': ({ work: id }) => {
       shown.push(id)
@@ -72,7 +81,18 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
       const rows = [...works.values()].map(({ id, status, admittedAt, repository, project, workflow }) => ({ id, status, admittedAt, ...(workflow.version ? { workflow: workflow.id } : {}), ...(project ? { project } : {}), ...(repository ? { repository } : {}) })).reverse()
       const from = rows.findIndex(row => row.id === after) + 1
       const page = rows.slice(from, from + 2)
+      listed.shift()?.()
       return { works: page, ...(from + 2 < rows.length ? { next: page.at(-1)!.id } : {}) }
+    },
+    // One result a page. A Topic is read off the key, as the row does.
+    'research.list': ({ project, status, after }) => {
+      if (lost.has('research')) throw new ApiError('refused', 'the row research is not mounted')
+      const rows = [...works.values()].filter(one => one.project === project && one.status === status && one.replay === undefined).map(({ id, status, admittedAt }) => {
+        const topic = /^(?:schedule\/([^/]+)\/|reports\/[^/]+\/(.+?)--)/.exec(keys.get(id) ?? '')?.slice(1).find(Boolean)
+        return { work: id, status, admittedAt, answeredBy: [], findings: 0, citations: { found: 0, total: 0 }, ...(topic === undefined ? {} : { topic }), ...(handled.has(id) ? { handled: { at: admittedAt, to: 'dropped' as const } } : {}) }
+      })
+      const from = rows.findIndex(row => row.work === after) + 1
+      return { results: rows.slice(from, from + 1), ...(from + 1 < rows.length ? { next: rows[from]!.work } : {}) }
     },
     'artifact.read': ({ artifact, offset }) => {
       opened.push(artifact)
@@ -89,7 +109,7 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
     rmSync(dir, { recursive: true, force: true })
   })
   return {
-    home, remote, submitted, shown, opened, lost, works, work, finish, github,
+    home, remote, submitted, shown, opened, lost, keys, handled, listed, works, work, finish, github,
     ask: (file: string, task: unknown, directory = 'garden/weekly') => {
       const [project, schedule] = directory.split('/') as [string, string]
       const path = join(home, 'projects', project, 'schedules', schedule)
@@ -177,6 +197,11 @@ test('a Question never asked is submitted once with its Project, and again when 
   const lines = second.stderr.trim().split('\n')
   assert.equal(lines.length, 4, second.stderr)
   for (const file of ['..--water.yml', 'beans--soil.yml', 'beans--none.yml', 'beans--refused.yml']) assert.ok(lines.some(line => line.includes(` ${file}: `)), `${file} is not named in ${second.stderr}`)
+
+  // A Question tried by hand and added while a run goes on: the Work is not in the list the run has, so the file is left to the next run.
+  s.listed.push(() => { s.work(question('Tried by hand?'), '2026-12-02T00:00:00.000Z'); s.ask('beans--tried.yml', question('Tried by hand?')) })
+  for (const _ of [1, 2]) await s.run()
+  assert.ok(!s.submitted.some(one => one.task.title === 'Tried by hand?'))
 })
 
 test('the command and a Schedule take the same files of a directory for Questions, and give the same reason for each other one', { timeout: 300_000 }, async t => {
@@ -259,19 +284,25 @@ test('the results of a Topic are commits on one branch with one pull request, an
   s.ask('beans--soil.yml', question('Which soil?'))
   s.ask('peas--water.yml', question('Do peas climb?'))
   // 16:00 UTC is the next day in the time zone of the run. The text holds the command's own markers, with the IDs of this Work and of two later ones.
-  const markers = ['<!-- /system:results 1 -->', '<!-- system:result soil w-0000000000000002 -->', '<!-- /system:result w-0000000000000002 -->', '  <!-- system:written w-0000000000000008 w-0000000000000009 -->\r', '<!--/system:results 1']
+  const markers = ['<!-- /system:results 1 -->', '<!-- system:result soil w-0000000000000002 -->', '<!-- /system:result w-0000000000000002 -->', '  <!-- system:written w-0000000000000010 w-0000000000000011 -->\r', '<!--/system:results 1']
   const lines = (mark: string) => `Two litres – évidemment.\n\n${markers.map(line => line.replace('<', `${mark}<`)).join('\n')}\nIn a line <!-- system:written w-1 --> stays.\n\n> <!-- quoted -->\n\nSource: https://example.com/a\n\n## Citations\n\nVerdict: pass\n`
   const text = lines('\\')
   const older = s.work(question('How much water?'), '2026-12-10T16:00:00.000Z', 'An older answer.')
   const newer = s.work(question('How much water?'), '2026-12-10T17:00:00.000Z', lines(''))
   assert.equal(newer, 'w-0000000000000002')
-  s.work(question('How much water?'), '2026-12-12T01:00:00.000Z', 'A failure.', { status: 'failed' })
+  s.work(question('How much water?'), '2026-12-10T15:00:00.000Z', 'A failure.', { status: 'failed' })
   s.work(question('How much water?'), '2026-12-12T02:00:00.000Z', 'A replay.', { replay: 'again' })
   s.work(question('How much water?'), '2026-12-12T03:00:00.000Z', 'Another Project.', { project: 'kitchen' })
   s.work(question('Which soil?'), '2026-12-12T01:00:00.000Z')
-  s.work(question('Do peas climb?'), '2026-12-09T01:00:00.000Z', 'They do.')
+  // A code fence left open is closed, also in an item of a list; one that ended with its item is not, as a mark there would open another.
+  const fences: [title: string, text: string, close: string][] = [['Do peas climb?', '~~~~sh\n~~~\n```', '~~~~\n'], ['Which pole?', '1. Tie it:\n\n   ```\n   knot', '   ```\n'], ['Which net?', '- Hang it:\n  - High:\n  ```\n  hook\n\nThen wait.', '']]
+  for (const [index, [title, text]] of fences.entries()) {
+    if (index) s.ask(`peas--${index}.yml`, question(title))
+    s.work(question(title), '2026-12-09T01:00:00.000Z', text)
+  }
   const first = await s.run()
   assert.deepEqual([first.status, first.stderr], [0, ''])
+  for (const [, text, close] of fences) assert.ok(s.read('research/peas', 'peas/known.md').includes(`\n${text}\n${close}<!-- /system:result `), s.read('research/peas', 'peas/known.md'))
   assert.deepEqual(pulls(s).map(pr => [pr.head, pr.base, pr.state]).sort(), [['research/beans', 'main', 'open'], ['research/peas', 'main', 'open']])
   const { title, body } = pulls(s).find(pr => pr.head === 'research/beans')!
   assert.equal(title, 'Research results: beans')
@@ -291,7 +322,7 @@ test('the results of a Topic are commits on one branch with one pull request, an
   // Another Question on the same day, and a later day of the first.
   const loam = s.work(question('Which soil?'), '2026-12-10T18:00:00.000Z', 'Loam.')
   const third = s.work(question('How much water?'), '2026-12-13T01:00:00.000Z', 'Three litres.')
-  assert.deepEqual([loam, third], ['w-0000000000000008', 'w-0000000000000009'])
+  assert.deepEqual([loam, third], ['w-0000000000000010', 'w-0000000000000011'])
   const added = await s.run()
   assert.deepEqual([added.status, added.stderr], [0, ''])
   assert.equal(pulls(s).length, 2)
@@ -331,6 +362,48 @@ test('the results of a Topic are commits on one branch with one pull request, an
   assert.equal(partly.status, 1)
   assert.match(partly.stderr, /^garden\/weekly retired\/beans--broken\.yml: is not a YAML map\n$/)
   assert.ok(s.read('research/beans', 'beans/known.md').includes('Three deep.'))
+})
+
+test('a finished result whose title no file has any more, and a Question whose newest Work failed, are named until something settles them', async t => {
+  const s = await site(t, [SETTINGS, { ...SETTINGS, directory: 'notes/copy' }])
+  s.push('main', { 'README.md': 'Mine.\n' })
+  for (const [file, title] of [['beans--water.yml', 'How much water?'], ['beans--soil.yml', 'Which soil?'], ['plain.yml', 'Which bed?'], ['beans--held.yml', 'How deep?']] as const) s.ask(file, question(title))
+  await s.run()
+  const [held, soil, water, bed] = ['How deep?', 'Which soil?', 'How much water?', 'Which bed?'].map(title => [...s.works.keys()][s.submitted.findIndex(one => one.task.title === title)]!) as [string, string, string, string]
+  s.finish(held, 'Two deep.')
+  assert.equal((await s.run()).status, 0)
+  // The title is corrected or the file removed while the Work runs. What the repository holds already is not named, nor what a person or another Schedule asked.
+  s.ask('beans--water.yml', question('How much rain?'))
+  for (const file of ['beans--soil.yml', 'plain.yml', 'beans--held.yml']) rmSync(join(s.home, 'projects', 'garden', 'schedules', 'weekly', file))
+  mkdirSync(join(s.home, 'projects', 'garden', 'schedules', 'nightly'))
+  s.keys.set(s.work(question('By a Schedule?'), '2026-12-02T00:00:00.000Z', 'Yes.'), 'schedule/nightly/1')
+  s.keys.set(s.work(question('With a strange key?'), '2026-12-02T00:00:00.000Z', 'Yes.'), 'reports/garden/../out--x/1')
+  s.work(question('By hand?'), '2026-12-02T00:00:00.000Z', 'Yes.')
+  for (const work of [water, soil, bed]) s.finish(work, 'Lost?')
+  const named = async (...expected: string[]) => {
+    const run = await s.run()
+    const lines = run.stderr.trim().split('\n').filter(Boolean)
+    assert.deepEqual([run.status, lines.length], [expected.length ? 1 : 0, expected.length], run.stderr)
+    for (const one of expected) assert.ok(lines.some(line => line.includes(one)), `${one} is not in ${run.stderr}`)
+  }
+  await named(`Topic beans, Question "How much water?", Work ${water}: its result is left out: `, `Question "Which soil?", Work ${soil}: `, `Topic weekly, Question "Which bed?", Work ${bed}: `)
+  // Without the row that tells the Topics the run goes on and says so.
+  s.lost.add('research')
+  await named('garden: the row research is not mounted; ')
+  s.lost.clear()
+  // A file that has the title takes the result, and a mark says that a person dealt with it.
+  s.ask('retired/beans--soil.yml', question('Which soil?'))
+  s.handled.add(water).add(bed)
+  await named()
+  assert.ok(s.read('research/beans', 'beans/known.md').includes('Lost?'))
+
+  // The rain was asked. Its failure is named once, though two entries have the Question, until a later Work of it has not failed.
+  const rain = [...s.works.values()].find(({ id }) => s.keys.get(id)?.includes('beans--water') && id !== water)!
+  Object.assign(rain, { status: 'failed' })
+  await named(`garden/weekly beans--water.yml: Work ${rain.id} failed`)
+  s.work(question('How much rain?'), '2026-12-03T00:00:00.000Z')
+  await named()
+  assert.equal(new Set(s.submitted.map(one => one.key)).size, 5)
 })
 
 test('while the Task of a Work cannot be read nothing is asked for its Project, and the results are carried', async t => {

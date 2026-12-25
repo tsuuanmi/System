@@ -47,7 +47,10 @@ carry many Topics. The command does not need the Schedule to exist.
   that gives no Topic. A run that repeats the request finds
   the same Work. A change to the Task asks again; a change to a comment in the file does
   not. A Schedule's `round` is not counted as a change. Asking again later, or after a
-  failure, is the Schedule's.
+  failure, is the Schedule's. The files are read before the Works are listed, so a Question
+  tried by hand and then added is not asked twice.
+- **Failed.** An active Question whose present Task was asked, and whose newest Work, by its title, failed, is
+  named with that Work in each run, until a later Work of it is there or the Question rests.
 - **Nothing asked on a guess.** While the Task of one `research` Work of a Project cannot be
   read, that Work may have asked any Question, so a run submits nothing for the Project. It
   names the Work and says so, and still carries the results of the other Works. This lasts
@@ -61,6 +64,20 @@ carry many Topics. The command does not need the Schedule to exist.
   directory cannot be listed, the second is asked and carried: this is accepted.
   Two entries may name one directory, to carry its results to two places. A link to a directory
   counts as another directory, so its files have the titles of the first. A replay is no result.
+- **Whose title is gone.** A result that a run finished under a title that no file of the entries of its
+  Project has any more, as after a correction of the title or the removal of the file, is not written. It
+  is named with its Topic, its title and its Work in each run, until
+
+  - a file has the title: one in `retired/` takes the result and is never asked;
+  - [`research.change`](../research/README.md#what-is-here) marks the result as handled;
+  - the `directory` of an entry of the Project holds it, as it does one written before the file went.
+
+  Of several of one day and title only the newest is named. No operation gives the key of a Work, so
+  that the command asked it is read from the `topic` in `research.list`. A Topic with the name of an entry's
+  Schedule can be of either, so a result of that Schedule is named too. One with the name of another
+  directory in `schedules/` is taken for that Schedule's, and is not named. A Schedule whose directory
+  was removed is taken for a Topic. A Work submitted by hand is not named.
+  Where the Host has no `research` row, one line says that this is not known.
 - **At rest.** The files in the directory's `retired/` are Questions
   [at rest](../../.agents/skills/research/schedules.md): none is ever asked, and a result the repository does not
   hold yet is carried as that of any other, also when its Work ended after the move. A missing
@@ -96,9 +113,10 @@ For each Topic, only inside `<directory>/<topic>/`:
 | `<page>` | One part for each Question, with its newest result |
 
 A part gives the Question's title, the day, the Work ID and the result as the Host stored
-it, with its citation block. One thing is changed: a line of a result that starts, after
+it, with its citation block. Two things are changed. A line of a result that starts, after
 any spaces, as one of the markers below gets a backslash before its `<`, so
-`<!-- /system:results 1 -->` is written `\<!-- /system:results 1 -->` and ends nothing.
+`<!-- /system:results 1 -->` is written `\<!-- /system:results 1 -->` and ends nothing. A code
+fence that the result leaves open is closed below it, so that it takes in nothing that follows.
 A result's day is the day its Work was admitted, in the time zone of the machine that runs
 the command. A running or failed Work writes nothing.
 
@@ -143,8 +161,8 @@ lines of their own. An example inside a line of text is no marker.
 A part inside a fenced block, of backticks or tildes, is an example and never the command's:
 the file is refused. So is a file without markers that ends inside an unclosed fence, where
 an added part would land. A closing fence is at least as long as its opening, and a fence
-written inside an HTML comment is none. What a result leaves open inside the part does not
-count.
+written inside an HTML comment is none. Only the text before the part counts, not what is
+open inside it.
 
 **The branch.** A Topic's branches are `research/<topic>`, then `research/<topic>.2`, `.3`
 and so on. Each has one pull request:
@@ -184,7 +202,8 @@ node ~/.system/current/packages/reports/bin/reports.ts
 
 It needs a serving Host in `SYSTEM_HOME` (default `~/.system`) and `gh` on the `PATH`,
 signed in to an account that may write to the repositories. It prints one line for each
-Question asked and each pull request written. Each failure is one line on stderr, and the
+Question asked and each pull request written. Each failure is one line on stderr, as is each
+[failed Question and each result](#questions) that is not written, and the
 exit status is then 1; other Questions, Topics and entries are still carried. Two runs at
 once do no harm: GitHub refuses the later move of a branch, that run says so, and the next
 run does the rest. A run that finds its pull request closed before the move leaves the branch as
@@ -216,12 +235,14 @@ still going.
 Host asks GitHub about each of those that has a pull request, such as a round. It also lists
 the pull requests of each repository, 100 a call. With many of either, run the timer less
 often. A Topic whose Questions all rest costs the same calls of GitHub as any other while the Host
-holds a result of it. The command follows every page of `work.list`. A Host whose `work.list` names no Workflow is
+holds a result of it, and so does the Topic of a result whose title is gone. While there is one, the run also reads
+`research.list`. The command follows every page of `work.list`. A Host whose `work.list` names no Workflow is
 refused, because what was asked is then not known.
 
-**Known limit: credentials.** The command does not look for credentials in what it carries. A
-token or password in a result goes into the private repository as the Host stored it, and stays
-in its history.
+**Known limit: credentials and private text.** The command does not look for credentials, or for
+anything else that is private, in what it carries. A token or password, a line of the Project's Memory,
+which goes with each Question, or a path of the machine in a result goes into the private repository as the Host stored
+it, and stays in its history.
 
 ## Tests
 

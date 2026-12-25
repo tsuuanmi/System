@@ -30,7 +30,8 @@ of what became of it, the findings and insights of each Project, and removes raw
 - **A verdict or a proposal that is not there.** A line that says more than its form allows
   gives no `outcome`, no `points` and no `evidence: found`: words after `found` can take it
   back. A result that succeeded without a finding that could be read has a `note` that says so,
-  also when its Workflow asks for no section `Findings`, as `brainstorm` does not.
+  also when its Workflow asks for no section `Findings`, as `brainstorm` does not. So has one whose
+  section `Findings` holds only a line that ends in a colon: that line stays its one finding.
   [The fields](../api/README.md#a-research-result) say what each is read from.
 - **What is a result.** Each `research` Work, and each `brainstorm` Work that a Schedule
   asked for. A brainstorm asked for by hand is not listed and cannot be marked.
@@ -51,6 +52,14 @@ or a program of its own does, and writes what came of it with `research.record`.
 - **IDs.** A finding is `<topic>/F<number>` and an insight `I<number>`, each within its
   Project. An entry written without an ID gets the next number. No entry is deleted, so
   no number is used twice: one that is settled is `closed`, with its reason.
+- **Projects.** A Project is known when it is a workspace, has a directory under `projects/` in the Host home, or
+  has a Work, a finding or an insight here. Any other name is `not_found` in `research.list`,
+  `research.findings`, `research.insights` and `research.record`, which then writes nothing.
+- **Recorded once.** A new finding without an ID is refused when a result it comes from is already marked as handled,
+  whatever the mark: another session may have kept it. It comes from the Works in its `seen`, and also from all in
+  the call's `handled` when `seen` names none of those. The refusal names the result, and nothing of the call is
+  written. To keep one that is new all the same, send it with an ID not used yet, or take the mark
+  away first with `research.change`. Entries with an ID, insights, and a call without a new finding are written as ever.
 - **Writing.** An entry with a known ID changes only the fields it gives, and `null`
   takes an optional one away. One with a new ID must be whole, which is how a list kept
   elsewhere is brought in. Every entry of a call is checked before the first is written,
