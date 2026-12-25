@@ -75,7 +75,10 @@ approved workspace. The Host records the version of the schema itself.
   changes no repository. Its record is in the Host. A report worth keeping is submitted
   as a Work that adds it to the repository.
 - **A `review` Work reads the pull request of a recorded Work** at the head the Host
-  pinned, on a login that wrote none of it, and the Host posts its text as one comment.
+  pinned, on a login that wrote none of it.
+- **One comment of the Host says what the reviews found.** It names each review and each
+  repair of the pull request and says whether the newest head is clean. The Host makes it
+  anew from its records and changes no comment but its own.
 - **A research round is one pull request, opened by a Coordinator, that many research
   Works report to.** A `research` Task may name its `round`, the number of that pull
   request. When such a Work succeeds, the Host posts its stored result there as one
@@ -90,7 +93,8 @@ approved workspace. The Host records the version of the schema itself.
 
 ### Review and merge
 
-- **Review lives on the pull request and nowhere else.** Any session reviews with
+- **The text of a `review` Work lives in the Host, and what a session reviews itself is
+  written on the pull request.** A session reviews with
   a comment review: every session acts under the operator's GitHub account, and
   GitHub lets no account approve its own pull request. A comment an agent writes
   begins with a line that names its role and its model, so a comment without that
@@ -162,6 +166,8 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-25: a pull request has one short comment on its reviews and repairs, kept up to date,
+  so that its reader sees the state of the newest head at once.
 - 2026-12-24: a command of `ui` merges what the operator approved, at exactly the head they
   saw, so that an approval needs no chat with a Coordinator.
 - 2026-12-23: the body of a pull request puts the result first, for its reader.

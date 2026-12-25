@@ -162,7 +162,7 @@ function astText(node: any, parts: string[], topLevel = false): void {
 export interface Answer { phase: string; conversationId: string; model: string; text: string; errors: Record<string, any>[] }
 export const emptyAnswer = (): Answer => ({ phase: '', conversationId: '', model: '', text: '', errors: [] })
 
-/** AGX selects a response by ID and keeps cumulative text, preferring a terminal snapshot even when shorter. */
+/** AGX selects a response by ID. A later snapshot replaces the text held, unless it is only the beginning of it in a frame that does not end the turn. */
 export function summarize(items: Record<string, any>[], answer: Answer): void {
   for (const item of items) {
     if (Array.isArray(item.errors)) answer.errors.push(...item.errors)
@@ -197,7 +197,7 @@ export function summarize(items: Record<string, any>[], answer: Answer): void {
         if (resp.finalResponse === true || TERMINAL.has(gen.phase)) answer.text = ''
       }
     }
-    if (text && (text.length >= answer.text.length || TERMINAL.has(gen.phase))) answer.text = text
+    if (text && (TERMINAL.has(gen.phase) || !answer.text.startsWith(text))) answer.text = text
   }
 }
 

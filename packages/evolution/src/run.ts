@@ -14,7 +14,7 @@ const PUBLICATIONS = 3
 
 /** The longest answer of a check that is read, in characters: a usual one has less than 20000. */
 const ANSWER_LENGTH = 30_000
-/** The longest Task of a repair, in characters: the Host posts it with what the Worker says of the repair, and the git host takes 65536. */
+/** The longest Task of a repair, in characters. */
 const REPAIR_LENGTH = 50_000
 /** The longest Task of a change. That of a repair repeats most of it, and has room for a review besides. */
 const CHANGE_LENGTH = 40_000
@@ -128,7 +128,7 @@ function repairTask(run: Run, check: string, answer: Answer, change: string, rev
   if (said.length <= REPAIR_LENGTH - JSON.stringify(holding('')).length) return holding(said)
   // Its findings can stand anywhere, and its last line counts them.
   const goal = `Close every important finding of the review ${review} that the context shows. It holds the beginning and the end of that review: its middle is left out, and its last line says how many important findings it names.`
-  const note = (count: number) => `\n\n[${count} characters of the middle are left out here, because the review is too long for a comment: Work ${review} holds the whole.]\n\n`
+  const note = (count: number) => `\n\n[${count} characters of the middle are left out here, because the review is too long for this Task: Work ${review} holds the whole.]\n\n`
   const half = Math.floor((REPAIR_LENGTH - JSON.stringify(holding(note(said.length), goal)).length) / 2)
   const first = said.slice(0, half).replace(/[\uD800-\uDBFF]$/, '')
   const last = said.slice(-half).replace(/^[\uDC00-\uDFFF]/, '')
@@ -146,7 +146,7 @@ export type Move =
 
 /**
  * What to do next for a run that has not ended. `clean` takes out of a text of a Work what must not be published: the Host
- * posts the Task of a change or a repair as it is written. `proposer` is the provider that proposed the finding.
+ * posts the Task of a change as it is written. `proposer` is the provider that proposed the finding.
  */
 export function next(run: Run, stepAt: (step: StepName) => Step | undefined, clean: (work: string, text: string) => string, proposer?: string): Move {
   const asked = { check: 0, change: 0, review: 0, repair: 0 }
