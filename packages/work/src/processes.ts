@@ -11,6 +11,8 @@ const GRACE_MS = 1_000
 const KILL_WAIT_MS = 1_000
 /** Scans after the wait for KILL that may still find a process not seen before. */
 const LATE_SCANS = 5
+/** How long the processes of an Attempt may take to be gone once they are killed. */
+const GONE_MS = 30_000
 
 /**
  * The `sandbox-exec` profile of a command's launchd job on macOS: `signals`, the default, lets it signal only what it starts.
@@ -141,4 +143,12 @@ export async function settleAttempt(attempt: string, platform: Platform = here):
     if (giveUp) return false
     await delay(25)
   }
+}
+
+/** End every process that carries the mark of the Attempt, but this one. */
+export async function endProcesses(attempt: string): Promise<boolean> {
+  let settled = await settleAttempt(attempt)
+  // On a busy machine its own time can pass before it has killed anything, so false is asked again, as the Work Controller does.
+  for (const until = Date.now() + GONE_MS; !settled && Date.now() < until; settled = await settleAttempt(attempt)) await delay(100)
+  return settled
 }
