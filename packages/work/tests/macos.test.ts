@@ -48,6 +48,10 @@ function start(t: TestContext, here: Here, attempt: string, argv: string[], env:
   return { child, ended, stderr: () => stderr }
 }
 const group = (child: ChildProcess, signal: NodeJS.Signals) => process.kill(-child.pid!, signal)
+/** Wait for every part that runs at once, so that none still runs when the test ends, then fail as the first that failed. */
+async function together(parts: Promise<unknown>[]): Promise<void> {
+  for (const part of await Promise.allSettled(parts)) if (part.status === 'rejected') throw part.reason
+}
 
 /** A command that leaves a child which forked twice, in a session of its own and with no environment, and writes its ID to `file`. */
 const strayed = (file: string) => `perl -MPOSIX -e 'exit if fork; POSIX::setsid(); exit if fork; open my $f, ">", "$ARGV[0].new"; print $f $$; close $f; rename "$ARGV[0].new", $ARGV[0]; %ENV = (); exec "/bin/sleep", "300"' '${file}' > /dev/null 2>&1; while [ ! -e '${file}' ]; do sleep 0.02; done`
@@ -189,6 +193,8 @@ test('TERM and the settlement give the command its grace, one whose caller is go
     const pid = await until(t, () => numberIn(file))
     return { ...started, pid, cleaned: () => existsSync(cleaned), job: jobs(here, attempt)[0]! }
   }
+  // The groups run at once; what is in one runs in turn.
+  await together([async () => {
   const aborted = await running('abort')
   group(aborted.child, 'SIGTERM')
   assert.deepEqual([await aborted.ended, aborted.cleaned(), alive(aborted.pid)], [{ code: 5, signal: null }, true, false], aborted.stderr())
@@ -203,6 +209,7 @@ test('TERM and the settlement give the command its grace, one whose caller is go
   alone.child.kill('SIGTERM')
   await alone.ended
   assert.deepEqual([alone.cleaned(), alive(alone.pid)], [false, false], 'a caller that signals one process gets no grace')
+  }, async () => {
   /** Another process as the caller. After `before`, a shell script, comes the outside part; $0 is the caller's ID. */
   const calling = (before: string, after: string) => (command: readonly string[]) => [process.execPath, '--input-type=module', '-e', `
     import { spawn } from 'node:child_process'
@@ -218,19 +225,20 @@ test('TERM and the settlement give the command its grace, one whose caller is go
   const orphan = start(t, { ...here, platform: { ...here.platform, argv: calling('while kill -0 "$0" 2> /dev/null; do sleep 0.02; done; ', 'process.exit()') } }, 'orphan', ['/bin/sh', '-c', `: > '${ran}'`])
   await orphan.ended
   assert.deepEqual([existsSync(ran), orphan.stderr(), jobs(here, 'orphan')], [false, 'ended by SIGKILL before the command ran\n', []], 'a caller that is gone before the outside part can look')
-
+  }, async () => {
   const outside = await running('outside')
   group(outside.child, 'SIGKILL')
   await nothingLeft(here, 'outside', outside.job)
   assert.equal(alive(outside.pid), false)
-
+  }, async () => {
   const lost = await running('inside')
   process.kill(await inside(here, lost.job), 'SIGKILL')
   assert.deepEqual(await lost.ended, { code: 137, signal: null })
   assert.deepEqual([await left(here, 'inside', lost.job), alive(lost.pid)], [[], false], lost.stderr())
+  }].map(part => part()))
 
   // Before the command, a TERM to the group does not end the programs of the outside part, so the signal is what is told.
-  for (const moment of ['session', 'bootstrap'] as const) {
+  await together((['session', 'bootstrap'] as const).map(async moment => {
     const { here, hold, release, reached } = watched(macosHere(t))
     const ran = join(here.root, 'ran')
     hold(moment)
@@ -240,12 +248,13 @@ test('TERM and the settlement give the command its grace, one whose caller is go
     release(moment)
     assert.deepEqual([await ended, stderr()], [{ code: 143, signal: null }, 'ended by SIGTERM before the command ran\n'], moment)
     assert.deepEqual([existsSync(ran), jobs(here, moment)], [false, []])
-  }
+  }))
 })
 
 test('a KILL of the outside part before the command, during it, at its final answer and while it removes the job leaves nothing behind, without an Attempt too', BOUND, async t => {
-  for (const attempt of ['', 'w-1.implement.1']) {
-    for (const moment of ['bootstrap', 'look', 'command', 'empty', 'bootout'] as const) {
+  // Ten rows at once, each with a home and an Attempt of its own.
+  await together([false, true].flatMap(named => (['bootstrap', 'look', 'command', 'empty', 'bootout'] as const).map(async moment => {
+      const attempt = named ? `w-1.implement.${moment}` : ''
       const { here, hold, release, reached, main, job } = watched(macosHere(t))
       const file = join(here.root, 'pid')
       if (moment !== 'command') hold(moment)
@@ -265,8 +274,7 @@ test('a KILL of the outside part before the command, during it, at its final ans
       assert.deepEqual(existsSync(here.records) ? readdirSync(here.records) : [], [])
       const pid = numberIn(file)
       assert.equal(pid && alive(pid), false)
-    }
-  }
+  })))
   // Before launchd is asked at all, the directory is known only to the process that made it.
   const { here, hold, release, reached } = watched(macosHere(t))
   hold('session')
