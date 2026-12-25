@@ -33,7 +33,9 @@ function spentOn(attempts: ReturnType<typeof workerAttempts>) {
   const spent = { inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }
   for (const attempt of attempts) {
     spent.attempts++
-    if (!attempt.usage) { spent.attemptsWithoutUsage++; continue }
+    // A CLI that was stopped before it told its tokens still leaves a duration.
+    if (attempt.usage?.inputTokens === undefined && attempt.usage?.outputTokens === undefined) spent.attemptsWithoutUsage++
+    if (!attempt.usage) continue
     spent.inputTokens += attempt.usage.inputTokens ?? 0
     spent.outputTokens += attempt.usage.outputTokens ?? 0
     if (attempt.usage.costUsd === undefined) spent.attemptsWithoutCost++
