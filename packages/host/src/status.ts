@@ -8,6 +8,7 @@ import { basename, join } from 'node:path'
 import { ApiError, type Params, type Result } from '@system/api'
 import { git } from '@system/git'
 import { countingWindows, destinationRepository, failureClass, openPullRequests, pullRequestStates, scheduleKey, type Facts, type PullRequestState, type WorkService } from '@system/work'
+import { groupFailures, withoutEmails } from '@system/work/report'
 import type { Readiness } from './index.ts'
 import { inRelease } from './release.ts'
 import { linkerOf, nameOf, readList, runs, stateOf, type Item, type Linked, type Lookup, type Stated } from './todo.ts'
@@ -49,8 +50,6 @@ const NOTES = 4500
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? 'unknown error'
 const cut = <T>(list: readonly T[], most: number) => ({ items: list.slice(0, most), omitted: Math.max(0, list.length - most) })
-/** A Worker, a provider or a person wrote these texts, so an email in one is taken out. */
-const withoutEmails = (text: string) => text.replace(/[^\s@<>()"'`,;:]{1,64}@[^\s@<>()"'`,;:]{1,255}\.[A-Za-z]{2,}/g, '[email]')
 /** The first characters of a text that take at most `most` bytes: a Vietnamese letter takes up to three. */
 const within = (text: string, most: number) => {
   const bytes = Buffer.from(text)
@@ -73,19 +72,6 @@ async function describe({ view, title }: Work) {
   return { id: view.id, ...(text === undefined ? {} : { title: line(text, TITLE) }), workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.submittedFrom === undefined ? {} : { submittedFrom: view.submittedFrom }) }
 }
 
-/** Why a Work failed, with what differs between two Works that failed for one reason taken out. */
-const sameReason = (reason: string) =>
-  // Before a number in one is taken out, which would hide it from the pattern.
-  withoutEmails(reason)
-    .replace(/\bw-[0-9a-f]{16}\b/g, '<work>')
-    .replace(/\bsha256:[0-9a-f]{64}\b/g, '<artifact>')
-    .replace(/\b(?:[0-9a-f]{40}|[0-9a-f]{12})\b/g, '<commit>')
-    .replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, '<time>')
-
-/** What may differ between two failures of one group: the Workers listed after "no Worker is left for ...:", and each number. */
-const VARIES = /(?<=no Worker is left for [^:]*: )(?<workers>.+?)(?=; the pool |$)|\d+(?:[.,]\d+)*/gs
-const variantsOf = (reason: string) => [...reason.matchAll(VARIES)].map(({ 0: text, groups }) => ({ text, name: groups?.workers === undefined ? '<number>' : '<Workers>' }))
-
 /** The Works that ended since then. One that succeeded and whose last publication attempt failed is not published, and counts from that attempt. */
 async function endedOf(works: readonly Work[], since: number): Promise<Status['ended']> {
   const ended = works
@@ -105,31 +91,15 @@ async function endedOf(works: readonly Work[], since: number): Promise<Status['e
     const of = (one: (typeof ended)[number]['status']) => list.filter(({ status }) => status === one).length
     return { succeeded: of('succeeded'), failed: of('failed'), notPublished: of('not-published') }
   }
-  /** `variants` has what each Work of the group says alike, and a name where they differ. */
-  const groups = new Map<string, { class: Status['ended']['failures']['items'][number]['class']; reason: string; variants: string[]; ids: string[]; lastAt: string }>()
-  for (const { work: { view }, at, status, reason: said } of ended) {
-    if (status === 'succeeded') continue
-    const kind = status === 'failed' ? failureClass(view) : status
-    const reason = sameReason(said ?? 'no reason was recorded')
-    const variants = variantsOf(reason)
-    const key = `${kind} ${reason.replace(VARIES, '<>')}`
-    const group = groups.get(key)
-    if (group) {
-      group.ids.push(view.id)
-      group.variants = variants.map(({ text, name }, n) => (group.variants[n] === text ? text : name))
-      // `ended` is newest first, so the Work that opens a group gives its time.
-    } else groups.set(key, { class: kind, reason, variants: variants.map(({ text }) => text), ids: [view.id], lastAt: at })
-  }
-  const reasonOf = ({ reason, variants }: { reason: string; variants: string[] }) => {
-    let n = 0
-    return line(reason.replace(VARIES, () => variants[n++]!))
-  }
+  const groups = groupFailures(ended.flatMap(({ work: { view }, at, status, reason }) =>
+    status === 'succeeded' ? [] : [{ class: status === 'failed' ? failureClass(view) : status, reason: reason ?? 'no reason was recorded', id: view.id, at }]))
   const latest = cut(submitted, MOST.latest)
   return {
     since: new Date(since).toISOString(),
     submitted: counted(submitted),
     schedules: counted(ended.filter(({ work }) => scheduled(work))),
-    failures: cut([...groups.values()].sort((a, b) => b.ids.length - a.ids.length).map((group) => ({ class: group.class, reason: reasonOf(group), count: group.ids.length, lastAt: group.lastAt, works: cut(group.ids, MOST.works) })), MOST.failures),
+    // `ended` is newest first, so the first Work of a group gives its time.
+    failures: cut(groups.sort((a, b) => b.members.length - a.members.length).map(({ class: kind, reason, members }) => ({ class: kind, reason: line(reason), count: members.length, lastAt: members[0]!.at, works: cut(members.map(({ id }) => id), MOST.works) })), MOST.failures),
     latest: {
       ...latest,
       items: await Promise.all(latest.items.map(async ({ work, endedAt, status, reason }) => ({

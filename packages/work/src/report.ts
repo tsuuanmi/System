@@ -4,7 +4,7 @@
  * finds the ones that belong together by a map.
  */
 import type { Result, WorkView } from '@system/api'
-import { providerOf } from './record.ts'
+import { isProgram, providerOf } from './record.ts'
 
 export type Report = Result<'work.report'>
 
@@ -123,9 +123,8 @@ function timesFromAdmission(works: ReportWork[], moment: (work: ReportWork) => s
 
 const durationsOf = (works: ReportWork[]) => timesFromAdmission(works, work => work.status === 'running' ? undefined : work.endedAt)
 
-/** The providers of the Workers with which the Host does a step itself: they use no Account's quota. */
-const HOST_PROVIDERS = new Set(['citations', 'engineering'])
-const byHost = (worker: string | undefined) => worker !== undefined && HOST_PROVIDERS.has(providerOf(worker))
+/** Whether the Host does the step itself with this Worker: it uses no Account's quota. */
+const byHost = (worker: string | undefined) => worker !== undefined && isProgram(worker)
 
 /** One entry for each Workflow of these Works, by ID: how many there are and what their Worker Attempts used. */
 function workflowsOf(views: WorkView[]): Report['workflows'] {
@@ -198,29 +197,98 @@ function schedulesOf(input: ReportInput): Report['schedules'] {
   })
 }
 
-/** The most bytes of the list of unknown pull requests, and the most characters of a reason once the list is cut. */
-const UNKNOWN_BYTES = 64 * 1024
-const UNKNOWN_REASON = 300
+/** A Worker, a provider or a person wrote these texts, so an email in one is taken out. */
+export const withoutEmails = (text: string) => text.replace(/[^\s@<>()"'`,;:]{1,64}@[^\s@<>()"'`,;:]{1,255}\.[A-Za-z]{2,}/g, '[email]')
+
+/** Why a Work failed, with what differs between two Works that failed for one reason taken out. */
+const sameReason = (reason: string) =>
+  // Before a number in one is taken out, which would hide it from the pattern.
+  withoutEmails(reason)
+    .replace(/\bw-[0-9a-f]{16}\b/g, '<work>')
+    .replace(/\bsha256:[0-9a-f]{64}\b/g, '<artifact>')
+    .replace(/\b(?:[0-9a-f]{40}|[0-9a-f]{12})\b/g, '<commit>')
+    .replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, '<time>')
+
+/** What may differ between two failures of one group: the Workers listed after "no Worker is left for ...:", and each number. */
+const VARIES = /(?<=no Worker is left for [^:]*: )(?<workers>.+?)(?=; the pool |$)|\d+(?:[.,]\d+)*/gs
+const variantsOf = (reason: string) => [...reason.matchAll(VARIES)].map(({ 0: text, groups }) => ({ text, name: groups?.workers === undefined ? '<number>' : '<Workers>' }))
+
+/** The failures by class and reason, in the order of their first members. A reason has a name in place of what differs between the members. */
+export function groupFailures<T extends { class: string; reason: string }>(failures: readonly T[]): { class: T['class']; reason: string; members: T[] }[] {
+  /** `variants` has what each member of the group says alike, and a name where they differ. */
+  const groups = new Map<string, { class: T['class']; reason: string; variants: string[]; members: T[] }>()
+  for (const failure of failures) {
+    const reason = sameReason(failure.reason)
+    const variants = variantsOf(reason)
+    const key = `${failure.class} ${reason.replace(VARIES, '<>')}`
+    const group = groups.get(key)
+    if (group) {
+      group.members.push(failure)
+      group.variants = variants.map(({ text, name }, n) => (group.variants[n] === text ? text : name))
+    } else groups.set(key, { class: failure.class, reason, variants: variants.map(({ text }) => text), members: [failure] })
+  }
+  return [...groups.values()].map(({ class: kind, reason, variants, members }) => {
+    let n = 0
+    return { class: kind, reason: reason.replace(VARIES, () => variants[n++]!), members }
+  })
+}
+
+/**
+ * The most bytes of the list of failures and of that of unknown pull requests, and, once a list is cut, the most
+ * characters of a reason and the most Works of an entry of failures.
+ */
+const LIST_BYTES = 64 * 1024
+const CUT_REASON = 300
+const CUT_WORKS = 20
+
+/** How many entries, from the first, a list has room for. */
+function fitting(entries: readonly object[]): number {
+  let room = LIST_BYTES
+  const end = entries.findIndex((entry) => (room -= Buffer.byteLength(JSON.stringify(entry))) < 0)
+  return end === -1 ? entries.length : end
+}
+/** The cut may fall between the two halves of a character: the first half goes too. */
+const cutReason = (reason: string) => reason.length <= CUT_REASON ? reason : `${reason.slice(0, CUT_REASON - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
 
 /**
  * The first entries of the list that have room. A client may refuse a field it does not know, so how many are left out is
  * said in the reason of the last entry; it is also what the counts of the states leave of `recorded`, less the entries shown.
  */
 function cutUnknown(unknown: Report['pullRequests']['unknown']): Report['pullRequests']['unknown'] {
-  const fitting = (entries: typeof unknown) => {
-    let room = UNKNOWN_BYTES
-    const end = entries.findIndex((entry) => (room -= Buffer.byteLength(JSON.stringify(entry))) < 0)
-    return end === -1 ? entries.length : end
-  }
   if (fitting(unknown) === unknown.length) return unknown
-  // The cut may fall between the two halves of a character: the first half goes too.
-  const cut = (reason: string) => `${reason.slice(0, UNKNOWN_REASON - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
-  const short = unknown.map((entry) => entry.reason.length <= UNKNOWN_REASON ? entry : { ...entry, reason: cut(entry.reason) })
+  const short = unknown.map((entry) => ({ ...entry, reason: cutReason(entry.reason) }))
   // At least one is shown: with its reason cut, an entry is far smaller than the room.
   const shown = short.slice(0, fitting(short))
   const omitted = unknown.length - shown.length
   const last = shown.at(-1)!
   return omitted === 0 ? shown : [...shown.slice(0, -1), { ...last, reason: `${last.reason}; ${omitted} more pull requests of unknown state are left out of this list` }]
+}
+
+/**
+ * The failed Works by class, those of class `other` by reason too. A list without room for all is grouped as `status`
+ * groups it and cut: the classes without a reason first, then the entries with the most Works. As in `cutUnknown`, a reason
+ * says how many are left out.
+ */
+function failuresOf(views: WorkView[]): Report['failures'] {
+  const failed = views.filter((view) => view.status === 'failed').map((view) => {
+    const kind = failureClass(view)
+    return { id: view.id, class: kind, reason: kind === 'other' ? view.reason ?? 'no reason was recorded' : '' }
+  })
+  const entry = (kind: Report['failures'][number]['class'], works: string[], reason: string) => ({ class: kind, works, ...(reason === '' ? {} : { reason }) })
+  const whole = [...Map.groupBy(failed, (one) => `${one.class} ${one.reason}`).values()].map((same) => entry(same[0]!.class, same.map(({ id }) => id), same[0]!.reason))
+  if (fitting(whole) === whole.length) return whole
+  const entries = groupFailures(failed)
+    .sort((a, b) => Number(a.reason !== '') - Number(b.reason !== '') || b.members.length - a.members.length)
+    .map(({ class: kind, reason, members }) => {
+      const omitted = members.length - CUT_WORKS
+      const says = [...(reason === '' ? [] : [cutReason(reason)]), ...(omitted > 0 ? [`${omitted} more Works of this entry are left out`] : [])]
+      return { entry: entry(kind, members.slice(0, CUT_WORKS).map(({ id }) => id), says.join('; ')), count: members.length }
+    })
+  const room = fitting(entries.map((one) => one.entry))
+  const shown = entries.slice(0, room).map((one) => one.entry)
+  const omitted = entries.slice(room).reduce((sum, { count }) => sum + count, 0)
+  const last = shown.at(-1)!
+  return omitted === 0 ? shown : [...shown.slice(0, -1), { ...last, reason: `${last.reason === undefined ? '' : `${last.reason}; `}${omitted} more failed Works are left out of this list` }]
 }
 
 export function report(input: ReportInput): Report {
@@ -256,16 +324,6 @@ export function report(input: ReportInput): Report {
   }
   times.sort((a, b) => a - b)
 
-  const failures = new Map<string, Report['failures'][number]>()
-  for (const view of views.filter((one) => one.status === 'failed')) {
-    const kind = failureClass(view)
-    const reason = kind === 'other' ? view.reason ?? 'no reason was recorded' : undefined
-    const key = reason === undefined ? kind : `${kind} ${reason}`
-    const group = failures.get(key)
-    if (group) group.works.push(view.id)
-    else failures.set(key, { class: kind, works: [view.id], ...(reason === undefined ? {} : { reason }) })
-  }
-
   const repairWorks = groups.reduce((sum, group) => sum + group.repairs.length, 0)
   return {
     works: { total: views.length, byWorkflow, byStatus },
@@ -273,7 +331,7 @@ export function report(input: ReportInput): Report {
     acceptedOutcomes: { count: count.merged, ...spentOn(accepted) },
     criteria: criteriaOf(views),
     timeToMerge: { count: times.length, ...(times.length === 0 ? {} : { medianMs: median(times), longestMs: times.at(-1)! }) },
-    failures: [...failures.values()],
+    failures: failuresOf(views),
     workers: workersOf(views),
     schedules: schedulesOf(input),
     scheduleDuration: durationsOf(input.views.filter(work => scheduleKey(work))),
