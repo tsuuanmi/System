@@ -38,7 +38,7 @@ nvm install && nvm use            # or select Node 24 your own way
 corepack enable                   # puts the pinned pnpm on PATH
 pnpm install --frozen-lockfile    # no dependency install script runs
 pnpm check                        # the Check: documentation check, typecheck, then every test
-pnpm host check                   # boot the Host's Profile and print its readiness
+SYSTEM_HOME=$(mktemp -d) pnpm host check    # boot the Host's Profile on a home of its own and print its readiness
 ```
 
 ## Expected result
@@ -126,7 +126,8 @@ with one entry for each row the
 ## Add a Project
 
 Follow this section from top to bottom on an installed Host that already carries
-Works. Use the Host's user and Node 24. For a custom Host home, set `SYSTEM_HOME`
+Works. Use the Host's user and Node 24: a machine set up by `install.sh` may have
+[no `node` on `PATH`](#install-with-one-command). For a custom Host home, set `SYSTEM_HOME`
 to that home before starting.
 
 1. **Before approving.** Approving a workspace lets Workers run commands in its
@@ -198,7 +199,8 @@ to that home before starting.
    The `work` row needs the trial and restart below, as does
    every edit that [does not apply live](../../packages/host/README.md#edits-while-the-host-serves);
    `system host status` names the rows that wait in `settings.pendingRestart`, and
-   `settings.reason` says why it refused an edit of a row that applies live.
+   `settings.reason` says, before any restart, why it refuses an edit of a row that applies
+   live or of the `work` row, and names a patch whose `id` is no row.
 
 3. **Try the settings before the restart.** Run the installed release's launcher
    directly: the installed `system` launcher fixes its Host home. These commands
@@ -213,7 +215,8 @@ to that home before starting.
    SYSTEM_HOME="$project_trial" node "$project_host/current/packages/host/bin/host.ts" check
    ```
 
-   Success is exit 0 and JSON with `"ready": true`. A refused workspace row gives
+   Success is exit 0 and JSON with `"ready": true`. A patch whose `id` is no row, such as a
+   misspelt one, gives that too and does nothing: only `settings.reason` names it. A refused workspace row gives
    exit 1, `"ready": false`, and `"state": "not mounted"` for `work` and rows
    depending on it; stderr identifies the invalid setting. A malformed patch can
    stop boot before any JSON is printed. Fix the settings and repeat the trial
@@ -478,7 +481,8 @@ is read only below its anchor, so keep the `checks` row above them.
    serving Host gives an edit of the line to `claude-code` and `codex` within a few
    seconds, for the Attempts that start after it. `checks` goes on as it was until the
    [restart](#add-a-project) of step 4 there, and `settings.pendingRestart` names it.
-   Any value but `true` or `false` is refused by each row with a reason.
+   Any value but `true` or `false` is refused: `settings.reason` says so for `claude-code`
+   and `codex`, and only the trial or the next start, which fails, for `checks`.
 
 4. **Look.** `host.sandbox` of `system status` says `on` or `off` for each of the three
    rows as it runs now, not as the file has it.
@@ -606,9 +610,10 @@ command, so an Account has no `tokenRef`. In place of steps 1 to 3 above:
    ([authentication](https://code.claude.com/docs/en/authentication)):
 
    ```sh
-   mkdir -p -m 700 ~/.system ~/.system/accounts/claude-code/2
-   CLAUDE_CONFIG_DIR=~/.system/accounts/claude-code/2 claude auth login
-   ls -l ~/.system/accounts/claude-code/2/.credentials.json
+   home=${SYSTEM_HOME:-~/.system}
+   mkdir -p -m 700 "$home" "$home/accounts/claude-code/2"
+   CLAUDE_CONFIG_DIR="$home/accounts/claude-code/2" claude auth login
+   ls -l "$home/accounts/claude-code/2/.credentials.json"
    ```
 
    The last line must show the file with mode `-rw-------`. Without it the login went to
@@ -630,8 +635,9 @@ uses your own `~/.codex`.
    example through `ssh -t <host>`:
 
    ```sh
-   mkdir -p -m 700 ~/.system ~/.system/accounts/codex/1
-   CODEX_HOME=~/.system/accounts/codex/1 codex login --device-auth
+   home=${SYSTEM_HOME:-~/.system}
+   mkdir -p -m 700 "$home" "$home/accounts/codex/1"
+   CODEX_HOME="$home/accounts/codex/1" codex login --device-auth
    ```
 
 2. **List the Account** in `cordis.patch.yml`, with the model of each tier it
@@ -748,7 +754,8 @@ typed on a command line or pasted into a chat.
    the others and the comments, replaces `.credentials.yaml` by a file of mode 600
    and prints no value. Nothing else may write `.credentials.yaml` while it runs: it
    reads the whole file and replaces it, so one of two writes would be lost. It uses
-   the `yaml` package of the [installed release](#install-the-host); set `SYSTEM_HOME`
+   the `yaml` package of the [installed release](#install-the-host) and
+   [a Node 24 on `PATH`](#install-with-one-command); set `SYSTEM_HOME`
    for another Host home. A client whose permissions deny `.credentials.yaml`, such as
    the [Codex profile](#connect-a-coordinator), leaves this step to the operator. Copy
    it without the list's indentation, or the shell waits for its `EOF`.
@@ -786,8 +793,9 @@ A Project's Memory is one file in the Host home, under the name chosen in
 [Add a Project](#add-a-project) (`System` in this example):
 
 ```sh
-mkdir -p -m 700 ~/.system ~/.system/projects/System
-$EDITOR ~/.system/projects/System/memory.md
+home=${SYSTEM_HOME:-~/.system}
+mkdir -p -m 700 "$home" "$home/projects/System"
+$EDITOR "$home/projects/System/memory.md"
 ```
 
 | Topic | Behaviour |
@@ -907,6 +915,10 @@ you turn it on:
 3. **See it.** `system evolution list` says `"on": true`, then each run with its state,
    its reason and its Works.
 
+While the row is on, an open run submits its next Work by itself, at any moment. Before a backup
+or a copy that has to hold every Work, see that `system evolution list --limit 100` shows no run as
+`running` or `waiting`, or turn the row off until you submit again.
+
 To turn it off, set `on: false` and restart. No open run goes on, a Work that already runs
 ends as any other, and the runs continue when the row is on again. The Host closes no pull
 request: close the one of a stopped run yourself.
@@ -922,7 +934,7 @@ First, as the user the Host is for:
 ```sh
 chmod go-w ~
 umask 077    # in your shell profile too
-mkdir -p -m 700 ~/.system
+mkdir -p -m 700 "${SYSTEM_HOME:-$HOME/.system}"
 ```
 
 - **Roots and caches.** Give each [`root`](#turn-the-sandbox-on-or-off), the `commandHome` and a
@@ -949,7 +961,7 @@ the script says that `--to` is ignored and names `system update --to`.
 | Topic | Behaviour |
 | --- | --- |
 | Which machines | Linux on x86_64 or aarch64 (macOS is not supported yet), with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. |
-| Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used. |
+| Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used, and may be missing or older: before a command of this guide that calls `node`, put the Host's own first, `export PATH=~/.system/node/v<version>/bin:$PATH`. The script prints that line where it is needed. |
 | sudo | Only to install a missing git or bubblewrap, to [allow bubblewrap its namespaces](#allow-bubblewrap-its-namespaces-on-ubuntu-2404), and to enable linger where `loginctl` refuses it. It prints the commands and runs them after your `y`. On any other answer, and without a terminal, it stops, except for linger, without which it goes on. |
 | Linger | Without it, systemd stops the Host when you log out. While it is off, the script says so with the command that enables it. |
 | Running it again | It never updates or moves an install, replaces a unit file or restarts a serving Host; [update](#update-and-go-back) does the first. A run cut short is finished by the next, or the script says what it found and exits 1. Before you start a stopped Host with a command it prints, be sure that the Host was not moved to another machine: two Hosts would run on copies of one store. |
@@ -1013,13 +1025,41 @@ What to know about the unit:
 | --- | --- |
 | Which code runs | The release `current` names when the unit starts. `system unit` and `host unit` boot nothing and write only to stdout. |
 | A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on [a scratch home](recovery-and-releases.md#rehearse-a-release-on-a-machine), not for the Host that carries Works. |
-| Moving or changing | Write the unit again after changing Node or `PATH`, then run `daemon-reload` and restart. |
+| Moving or changing | [Write the unit again](#write-the-unit-again) after changing `PATH` or Node. The launcher `bin/system` names its Node too, and the unit takes it from there: a new Node goes into the launcher first. |
 | Stop | A stop or restart sends SIGTERM to the Host alone (`KillMode=mixed`), which cancels its Attempts, keeps their changes and records them. systemd kills what is left of the service when the Host has ended or after 30 s. |
-| A unit without `KillMode=mixed` or `StartLimitIntervalSec=0` | An older release wrote it; without the second line systemd gives up on a Host that keeps failing. No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the lines only when it is written again. After `system update`, in a shell as in step 3 and with no Work running: `system unit > ~/.config/systemd/user/system-host.service`, `chmod go-w ~/.config/systemd/user ~/.config/systemd/user/system-host.service`, `systemctl --user daemon-reload`, `systemctl --user restart system-host`. |
+| A unit without `KillMode=mixed` or `StartLimitIntervalSec=0` | An older release wrote it; without the second line systemd gives up on a Host that keeps failing. No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the lines only when, after `system update`, it is [written again](#write-the-unit-again). |
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
 | Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker, a step of a program for the same one, or the Check runs again on the same candidate; the Work fails only when no Worker can take it, when a case does not let its faults run again or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again a minute after each crash, however many there were ([pace and cost](../../packages/host/README.md#use)). Between two starts `systemctl --user is-active system-host` prints `activating`, not `failed`; `journalctl --user -u system-host` has the reason of each crash. Once the cause is mended, `systemctl --user restart system-host` starts it without the wait, and `systemctl --user stop system-host` ends the tries. systemd does not start it again after a usage error (exit 2) or when a Host already serves the home (exit 3). |
-| Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home. |
+| Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home, and `node` where `install.sh` made it. |
+
+#### Write the unit again
+
+After changing Node, first have the launcher name the new one: it names the Node that ran the
+last update. This runs one with the new Node to the release that is there already, which
+restarts no Host that is ready on that release:
+
+```sh
+node=<full path of the new node>
+home=${SYSTEM_HOME:-~/.system}
+PATH="${node%/*}:$PATH" SYSTEM_HOME="$home" "$node" "$home/current/packages/host/bin/host.ts" update --to "$(basename "$(readlink "$home/current")")"
+```
+
+Then, with no Work running and in a shell as in step 3 above, write the unit and restart the Host. A unit that is not
+whole, as on a full disk, does not replace the one that works:
+
+```sh
+(
+  set -e
+  unit=~/.config/systemd/user/system-host.service
+  "${SYSTEM_HOME:-$HOME/.system}/bin/system" unit > "$unit.new"
+  tail -n 1 "$unit.new" | grep -qx WantedBy=default.target || { echo "the unit was not written whole; $unit is as it was" >&2; exit 1; }
+  mv "$unit.new" "$unit"
+  chmod go-w ~/.config/systemd/user "$unit"
+  systemctl --user daemon-reload
+  systemctl --user restart system-host
+)
+```
 
 ### Connect a Coordinator
 
@@ -1511,16 +1551,19 @@ A release from before the `ui` row runs no page. For its entry, which can stay, 
 (`tailscale serve --https=8443 off`, with the `--socket` you use if any): nothing of yours listens on its port afterwards. Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
 ```sh
+# The directory of the backup is beside the Host home, where a restore looks:
+home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd)
 # Once no Work runs, to the head of origin/main; a backup that fails starts no update:
-system backup --to ~/.system-backups/before-update && system update
+system backup --to "$home-backups/before-update" && system update
 # Instead, to <commit>, one that is not on main yet:
-#   system backup --to ~/.system-backups/before-update && system update --to <commit>
+#   system backup --to "$home-backups/before-update" && system update --to <commit>
 # With --to <branch> it is the head of that branch on origin.
 # Back to <commit>, an earlier release, without a backup:
 #   system update --to <commit>
 ```
 
-Submit nothing between the backup and the update, and see that no Schedule is due:
+Submit nothing between the backup and the update, and see that no Schedule is due and that
+[no run of a finding](#carry-findings-through-as-runs) submits a Work by itself:
 that backup is the only way back when the new release writes a record that the
 older one [cannot read](#what-closes-the-way-back), and it holds nothing that came after it.
 In a directory of its own it is not among the backups that a [daily one](#back-up-every-day)
@@ -1533,7 +1576,7 @@ Then it switches and, when the unit `system-host` runs the Host, restarts it, an
 when the Host does not come up on the new release within five minutes. It keeps the release before, for `--to`, and removes
 the older ones; it removes none when no ready Host answered from a release before the switch, or when the release before is
 not known ([Removal](../../packages/host/README.md#the-install)). It switches code only and never
-reads or rewrites the store, so it does not make it safe to go back to a release that cannot read what
+reads or rewrites the store or the unit file ([when to write that again](#install-the-host)), so it does not make it safe to go back to a release that cannot read what
 a newer one wrote. Interrupting it while it waits for the Works is safe: running it again finishes it.
 One interrupted after the switch, as while it waits for the new Host, does not go back, and neither does the next run:
 `current` stays on the new release. When that Host does not come up, or listens and does not answer, go back by hand.
@@ -1654,18 +1697,23 @@ sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until
    backup made before an update, `<time>` there is `before-update/<time>`. The logins stay in
    the home, so there is nothing to sign in to.
 4. Put back what came after the backup, from the directory that the block made in
-   `~/.system-replaced`, `<set aside>` below:
+   `<Host home>-replaced` (`~/.system-replaced` by default), `<set aside>` below:
    - The notes, the work list and the Questions, all in `projects/`. The notes then name Works
      that the store no longer has.
 
      ```sh
-     mv ~/.system/projects ~/.system-replaced/<set aside>/projects-of-the-backup &&
-     cp -a ~/.system-replaced/<set aside>/projects ~/.system/
+     (
+       home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd) || { echo "no Host home there; nothing was moved" >&2; exit 1; }
+       aside=$home-replaced/'<set aside>'
+       [ -d "$aside/projects" ] || { echo "no projects in $aside; nothing was moved" >&2; exit 1; }
+       if [ -e "$home/projects" ]; then mv "$home/projects" "$aside/projects-of-the-backup" || exit 1; fi
+       cp -a "$aside/projects" "$home/"
+     )
      ```
 
    - The later settings in `cordis.patch.yml`, by hand, without those that
-     [close the way back](#what-closes-the-way-back), and a `reports.yml` that the backup does
-     not hold ([the note under that block](recovery-and-releases.md#back-up-and-restore)).
+     [close the way back](#what-closes-the-way-back), and `reports.yml`, copied over the one of
+     the backup where it holds one.
    - Not `schedules/`: that state belongs to the store it was written with.
 
    With later Questions or settings a Schedule can [stand still after the
@@ -1674,13 +1722,14 @@ sets the later ones aside, and steps 4 and 6 put them back. Submit nothing until
 
    Set the Schedules aside in `cordis.patch.yml` before the start, as in
    [step 3 of a move](recovery-and-releases.md#move-the-host-to-another-machine): one whose
-   time has passed would fire at the start.
+   time has passed would fire at the start. They come back last, as the `cordis.patch.yml` in
+   `<set aside>` lists them, in its comment where they were set aside before. Those paused or
+   deleted on the dashboard are in `ui/`, which a restore leaves as it is.
 5. Read step 4 of a restore, on what happened outside after the backup, then start and look
    as in its step 5.
 6. In this order: move the [machines that run Checks](#update-and-go-back) to this release,
    connect the `system` MCP server again in each open session (`/mcp` in Claude Code), put
-   the Schedules back, as the `cordis.patch.yml` in `<set aside>` lists them, and submit again.
-   Those paused or deleted on the dashboard are in `ui/`, which a restore leaves as it is.
+   the Schedules back, and submit again.
 
 ## Back up every day
 
@@ -1694,7 +1743,8 @@ places. A copy on the same disk does not survive the loss of that disk: add
 
 A systemd user timer runs it every day. Write
 `~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
-on the `ExecStart` line when you want others than the defaults:
+on the `ExecStart` line when you want others than the defaults, and with the full path of
+your Host home there when it is not `~/.system`, since a unit does not see your shell's `SYSTEM_HOME`:
 
 ```ini
 [Unit]
@@ -1737,13 +1787,12 @@ run without a login. A failed backup leaves the unit `failed`
 ## Keep the Host home under version control
 
 Keep settings and Project files, including Questions, in a private local Git
-repository. Run in the Host home (`~/.system` by default; use your configured
-Host home instead when different):
+repository. This block works in the Host home:
 
 ```sh
 (
 set -e
-cd ~/.system
+cd "${SYSTEM_HOME:-$HOME/.system}"
 git init
 cat > .gitignore <<'EOF'
 /.credentials.yaml
@@ -1800,13 +1849,13 @@ uses in this repository and the one plugin to install.
 | `not connected` from the command line or an MCP tool | No Host is serving this home, or one is still starting, which can take a minute or longer. Run `systemctl --user is-active system-host`: when it prints `active` or `activating`, start nothing and ask again; when no answer comes, `journalctl --user -u system-host` says why, such as a Host that crashes and is [started again each minute](#install-the-host). Otherwise start the service, or `pnpm host serve` where no unit runs the Host; do not submit a new Work to recover an old one. |
 | A Work failed | Follow [After a failure](work-and-clients.md#after-a-failure). With one Account for a step, a Host stop can end the Work (`stopped with the Host`): submit it again with a new `--key`. |
 | `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
-| `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before; when the release was installed already, `current` stays on it. `journalctl --user -u system-host` has the reason. Before you call the release bad, look there for a start that was only slow: one that needs longer than [the wait](../../packages/host/README.md#the-install) counts as failed, and shows no error between its start and its stop. Then find what slowed it and run the update again. |
+| `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before; only when `current` named that release already and the Host ran no other is there none to go back to, and `current` stays on it. `journalctl --user -u system-host` has the reason. Before you call the release bad, look there for a start that was only slow: one that needs longer than [the wait](../../packages/host/README.md#the-install) counts as failed, and shows no error between its start and its stop. Then find what slowed it and run the update again. |
 | `system update` exits 1 with "the launcher bin/system could not be written" | The update did switch: `current` names the new release. Fix what the message names under `bin/` in the Host home and run the update again to write the launcher. |
 | `system update` exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, such as one started by `cron` or `sudo -u`, so the update cannot tell whether the unit runs the Host. Nothing was switched. Run it from a login session of the user, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)`. |
 | `system update` exits 1 with "listens and does not answer" | A Host serves the home and left three asks in a row unanswered. Nothing was switched. Run the update again once the Host answers or is stopped. |
 | `system update` exits 3 | Another update of this home is running. |
 | `system update` says that the Host is not the unit, or runs from a checkout | It switched `current` and restarted nothing. A Host that runs from the install is restarted by whoever started it; one from a checkout moves to the install when you stop it, [write the unit](#install-the-host) and restart the unit. |
-| `system`: "No such file or directory" under `current` | No install yet, or `current` was removed. Run the first update from a checkout: `pnpm --silent host update`. |
+| `system` ends with "Cannot find module" and a path under `current`, or the shell finds no `bin/system` | `current` or the launcher was removed, or there is no install yet. Run the first update from a checkout: `pnpm --silent host update`. |
 
 An older Node only warns outside the install: a Host was seen to boot on
 Node 22, which DSH does not support. Check `node --version` before trusting a run.
