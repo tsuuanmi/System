@@ -1117,16 +1117,20 @@ an unnamed rest after `quota`: an Account that rests after an overloaded answer 
 
 When a provider's own words say that the account or its organization is disabled, deactivated, suspended or banned, the
 Worker says `blocked` beside `unavailable: signed-out`, and no other Account of that provider gets a step: the same use can
-get the next one blocked too. A step goes to another provider, or fails as when no Worker is left. An Attempt that already runs on
+get the next one blocked too. Only a line that is the provider's own counts: in doubt, as with a page, a word of an MCP server or a name
+of another service before it, the failure is read as without the block. A step goes to another provider, or fails as when no Worker is left. An Attempt that already runs on
 another Account is not stopped. An HTTP status, a redirect or a sign-in page alone is no block, and neither is an answer to
 a question for the quota. The rows `claude-code`, `codex` and `chatgpt-website` read such words; a block of an Account whose
 Attempts run on another machine counts as signed out.
 
 Time does not end the pause. It ends when the blocked Account
 
-- **holds another login** than the one it held when the lane first looked after the block or, for a block read back from the records,
-  after the start of the Host. So a login stored before that look counts as the blocked one, and one that a command renews
-  by itself after it counts as another. One that shows no values never counts as another;
+- **holds another login** than the one it held as the block was said, or, when none could be read then, than the one the blocked Attempt
+  began with. For a block read back from the records it is the one held when the lane first looks after the start of the Host, and when
+  none can be read then, any that can be later is another. So a CLI that renews its login while the blocked Attempt runs does not end the
+  pause, a login stored in that time counts as the blocked one, and a login that a command renews by itself later, also during a try after
+  a restart, ends it. One that shows no values never counts as another, and one that changes again without a success since is
+  [looked at after 10 minutes](#how-long-an-account-rests);
 - **works**: after a restart the blocked Account is tried once, and a success ends the pause. A try that ends `unavailable`
   for any reason but `too-long` leaves it `signed-out` until the next restart or another login; one that fails for the Task's own reason, or is
   cancelled, says nothing, and the next step may try it again. A success of an Attempt that began

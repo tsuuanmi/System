@@ -378,13 +378,16 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     const result = await (await setup(t, { turn: (res: ServerResponse) => res.writeHead(status).end('{"detail":{"code":"account_deactivated"}}') })).worker.run(request())
     assert.deepEqual([result.unavailable, result.blocked], [unavailable, blocked], `${status}`)
   }
+  const sentence = await (await setup(t, { turn: (res: ServerResponse) => res.writeHead(403).end('{"detail":"Your account has been suspended."}') })).worker.run(request())
+  assert.deepEqual([sentence.unavailable, sentence.blocked], ['signed-out', true])
   for (const [error, blocked] of [
     ['Your account has been deactivated.', true], ['Too many requests: this organization was suspended', true], [{ code: 'account_deactivated' }, true],
     ['this model is deactivated', undefined], ['unauthorized: if your account was suspended, contact support', undefined],
-    ['Your ChatGPT account has been banned.', true],
+    ['Your ChatGPT account has been banned.', true], [{ message: 'Forbidden', code: 'account_deactivated' }, true], ['Your account has been disabled for violating our policies.', true],
     ...['When your account is disabled, contact your admin.', 'Unless your account was suspended, retry.', 'Access to this feature for your ChatGPT account is disabled.',
-      'Your account is disabled from using this model.', '{"account_disabled":false}'].map(error => [`unauthorized. ${error}`, undefined] as const),
-    ['<html>unauthorized: this account has been suspended</html>', undefined],
+      'Your account is disabled from using this model.', '{"account_disabled":false}',
+      'GitHub: your account is suspended', 'GitHub. Your account is suspended', 'GitHub:\nyour account is suspended', 'npm error: Account suspended', 'GitHub: account_suspended', 'account_disabled: false', 'Your account was disabled for image generation.'].map(error => [`unauthorized. ${error}`, undefined] as const),
+    ['<html>unauthorized: this account has been suspended</html>', undefined], ['unauthorized: this account has been suspended</p>', undefined], ['<p>\nunauthorized.\nThis account has been suspended.\n</p>', undefined],
   ] as const) {
     const result = await (await setup(t, reported(error))).worker.run(request())
     assert.deepEqual([result.unavailable, result.blocked], ['signed-out', blocked], JSON.stringify(error))

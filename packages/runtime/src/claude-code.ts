@@ -319,6 +319,8 @@ interface Parsed {
   blocked?: true
   /** What may say that the Account or the prompt is why it failed, each text by itself, where its result says that it failed. */
   said?: string[]
+  /** Its result says that the provider blocked the Account. */
+  barred?: boolean
   /** The Account had reached a limit when the CLI failed. */
   limited?: true
   apiStatus?: number
@@ -427,7 +429,7 @@ function parse(stdout: string, started: number, produces?: WorkerRequest['produc
     const errors = Array.isArray(last.errors) ? last.errors.filter(spoken) : []
     const told = spoken(last.result) ? [last.result] : errors.length > 0 ? errors : [last.subtype || 'Claude Code reported an error']
     const said = spoken(last.result) ? told : worked(stdout) ? [] : told.flatMap(linesToRead)
-    return { ...base, ...apiStatus, ok: false, said, ...(NO_CAUSE.includes(last.subtype) && isLimited(stdout) ? { limited: true } : {}), message: told.join('; ') }
+    return { ...base, ...apiStatus, ok: false, said, barred: said.length > 0 && saysBlocked(told.join('\n')), ...(NO_CAUSE.includes(last.subtype) && isLimited(stdout) ? { limited: true } : {}), message: told.join('; ') }
   }
   const final = finalResult(last.structured_output, produces)
   if (typeof final === 'string') return { ...base, ok: false, message: final }
@@ -456,9 +458,8 @@ function lastWords(stdout: string, stderr: string): { words: string; unavailable
   if (worked(stdout)) return { words: errors }
   const plain = stdout.split('\n').filter((line) => line.trim() !== '' && !line.startsWith('{')).join('\n')
   for (const output of [stderr, plain]) {
-    const lines = linesToRead(wholeEnd(output))
-    if (lines.some(saysBlocked)) return { words: output.slice(-END_CHARS), unavailable: 'signed-out', blocked: true }
-    const kind = kindOf(lines, 'claude')
+    if (saysBlocked(`${stderr}\n${plain}`, wholeEnd(output))) return { words: output.slice(-END_CHARS), unavailable: 'signed-out', blocked: true }
+    const kind = kindOf(linesToRead(wholeEnd(output)), 'claude')
     if (kind === 'quota' || kind === 'signed-out' || kind === 'overloaded') return { words: output.slice(-END_CHARS), unavailable: kind }
   }
   return { words: errors || plain.slice(-END_CHARS) }
@@ -734,7 +735,7 @@ async function turnOf(
     // The HTTP status the CLI reports says it first. Its words for a connection that failed are read only where it gives none.
     // A 5xx (529 is Anthropic's "overloaded") is the service's: the Account and the Task are not at fault.
     if (parsed.apiStatus !== undefined && parsed.apiStatus >= 500) return { ...kept, unavailable: 'overloaded', failure: clip(`the Claude API is overloaded or down: ${parsed.message}`) }
-    const blocked = parsed.said?.some(saysBlocked)
+    const blocked = parsed.barred
     const kind = blocked || parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : kindOf(parsed.said ?? [], parsed.apiStatus === undefined ? 'claude' : undefined) ?? (parsed.limited && parsed.apiStatus === undefined ? 'quota' : undefined)
     // None of these is about the Task: the controller may ask another Worker. A change is not one text: its prompt also grows with the work.
     const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' || (kind === 'too-long' && request.produces === 'text') ? { unavailable: kind } : {}

@@ -1044,12 +1044,21 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     'The response stream was malformed and no response was produced. Try again.', 'Part of the response never arrived. The response above may be incomplete.',
   ]) for (const printed of [message, `API Error: ${message}`]) assert.equal(vendorFailure(printed, 'claude'), 'overloaded', printed)
   for (const message of ['the test prints "Connection error." and stops', 'Request timed out of range', 'API Error: 400 Connection error.']) assert.equal(vendorFailure(message, 'claude'), undefined, message)
+  // A page whole and with its beginning cut off, and the words of another service, each also over several lines.
+  const pages = ['API Error: 403 <!DOCTYPE html>\n<html>\n<p>\nYour account has been suspended.\n</p>\n</html>\n', 'gn in\n<p>\nYour account has been suspended.\n</p>\n', `<p>\n${'Sign in to go on.\n'.repeat(30)}Your account has been suspended.\n`]
+  const elsewhere = [
+    'MCP server github:\nAccount suspended\n', `mcp_server github\n${'It did not start.\n'.repeat(30)}Account suspended\n`, 'GitHub:\nYour account is suspended\n', 'GitHub: your account is suspended', 'npm error: Account suspended',
+    'npm error. Account suspended', 'ERROR: Your account is suspended.', 'GitHub: account_suspended', 'Your GITHUB_TOKEN belongs to a disabled organization',
+  ]
   // Only words that say that the account or its organization itself is blocked count as a block.
   for (const message of [
     'Your ANTHROPIC_API_KEY belongs to a disabled organization', 'API Error: 400 This organization has been disabled.',
     'API Error: 401 Your account has been disabled after an automatic review.', 'Your OpenAI account has been deactivated, please check your email.',
     'Your organization is currently suspended', 'Organization org-1a2b has been banned', 'Account suspended', 'Account one@example.org has been disabled',
     'Invalid API key: account_deactivated', "We've suspended your account.", 'Too many requests: your account was suspended',
+    'Your API key belongs to a disabled organization', 'Your account has been disabled for violating our policies.', 'a warning\nAccount suspended',
+    'Please run /login · API Error: 403 {"type":"error","error":{"type":"permission_error","message":"This organization has been disabled."}}',
+    'unexpected status 401 Unauthorized: {"error":{"message":"No.","code":"account_deactivated"}}',
   ]) assert.equal(saysBlocked(message), true, message)
   for (const message of [
     ...said.flatMap(([, messages]) => messages).filter((message) => !message.includes('disabled organization') && !message.includes('This organization has been disabled')),
@@ -1059,6 +1068,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     'Your account is disabled from using this model.', 'This organization has been disabled from using fast mode.', 'Your account is disabled for this feature',
     'MCP server github: the GitHub account is suspended', 'MCP server github: Account suspended', '{"account_disabled":false}',
     'API Error: 403 <!DOCTYPE html><title>Sign in</title><p>This account has been suspended.</p>',
+    'Your account was disabled for image generation.', 'account_disabled: false', ...pages, ...elsewhere,
   ]) assert.equal(saysBlocked(message), false, message)
   const { repo, root, worker, instructions } = await setup(t)
   const run = async (plan: Record<string, unknown>) => worker.run(await makeRequest(repo, { instructions: instructions(plan) }))
@@ -1140,6 +1150,11 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     [{ mode: 'apierror', message: 'API Error: 403 Forbidden', apiStatus: 403 }],
     [{ mode: 'exit3', turn: 'I look.', stderr: `${disabled}\n` }],
     [{ mode: 'blocked', reason: disabled, criteria }],
+    [{ mode: 'apierror', errors: ['a diagnostic', disabled] }, 'signed-out', true],
+    [{ ...afterTurn, errors: [disabled] }],
+    ...[...pages, ...elsewhere.slice(0, 3)].flatMap((text): [Record<string, unknown>][] => [[{ mode: 'exit3', stderr: text }], [{ mode: 'apierror', errors: text.split('\n') }]]),
+    [{ mode: 'exit3', stderr: '', stdout: pages[2] }], [{ mode: 'apierror', message: pages[1] }],
+    [{ mode: 'exit3', stderr: 'MCP server github failed\n', stdout: 'Account suspended\n' }],
   ]
   await Promise.all(blocks.map(async ([plan, unavailable, blocked], at) => {
     const result = await worker.run(await makeRequest(repo, { attempt: `${WORK}.implement.${causes.length + at + 1}`, instructions: instructions(plan) }))

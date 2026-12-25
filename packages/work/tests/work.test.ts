@@ -2652,7 +2652,7 @@ test('a block of one Account pauses its provider, over time and a restart, until
   const account = (ref: string) => add(ref, { concurrency: 3, secrets: async () => logins[ref]!, quota: async () => { asked.push(ref); return {} } })
   const both = () => [account('blocked/1'), account('blocked/2')] as const
   const refs = async () => (await finished((await submit()).work)).steps[0]!.attempts.map(({ worker }) => worker)
-  const states = () => work.workers().filter(({ ref }) => ref.startsWith('blocked/')).sort((a, b) => (a.ref < b.ref ? -1 : 1)).map(({ state, until }) => until === undefined ? state : [state, until])
+  const states = (of = 'blocked/') => work.workers().filter(({ ref }) => ref.startsWith(of)).sort((a, b) => (a.ref < b.ref ? -1 : 1)).map(({ state, until }) => until === undefined ? state : [state, until])
   const fails = (result: Partial<WorkerResult>) => { behave.worker = async (request, by) => by === 'blocked/1' ? { status: 'failed', reason: 'as told', ...result } : succeed(request, by) }
   const restart = async (...registered: string[]) => {
     await ctx.fiber.dispose()
@@ -2712,7 +2712,13 @@ test('a block of one Account pauses its provider, over time and a restart, until
   behave.worker = succeed
   await refs()
   assert.deepEqual(states(), ['blind', 'blind'], 'a second block of the same login does not take in the next one')
+  // Another failure between does not make that Attempt one of the next login.
+  second()
+  fails({ unavailable: 'overloaded' })
+  assert.deepEqual(await refs(), ['blocked/1', 'spare/1'])
+  second = account('blocked/2')
   await late(2, block)
+  minutes(160)
   assert.deepEqual(states(), ['blind', 'blind'])
 
   // Out of the settings.
@@ -2757,6 +2763,34 @@ test('a block of one Account pauses its provider, over time and a restart, until
   logins['blocked/1'] = ['the fifth login']
   minutes(11)
   assert.deepEqual([await refs(), states()], [['blocked/2'], ['blind', 'blind']])
+
+  // No login can be read when the block is taken in: the one the Attempt began with is no other, and any other ends the pause.
+  Object.assign(logins, { 'gone/1': ['the login that goes'], 'gone/2': ['the login of the second'] })
+  await restart('gone/1', 'gone/2')
+  const ends = (result: Partial<WorkerResult>, left: string[]) => { behave.worker = async (request, by) => {
+    if (by !== 'gone/1') return succeed(request, by)
+    logins['gone/1'] = left
+    return { status: 'failed', reason: 'as told', ...result }
+  } }
+  ends(block, [])
+  assert.deepEqual([await refs(), await refs()], [['gone/1', 'spare/1'], ['spare/1']])
+  logins['gone/1'] = ['the login that goes']
+  assert.deepEqual([await refs(), states('gone/')], [['spare/1'], ['signed-out', 'paused']])
+  logins['gone/1'] = ['the next login']
+  assert.deepEqual([await refs(), states('gone/')], [['gone/2'], ['blind', 'blind']])
+  // After a restart the one try finds none; the next time another is stored while it runs, and the step goes on to the second Account.
+  const again = async (before: string[], left: string[]) => {
+    logins['gone/1'] = before
+    minutes(1)
+    await restart('gone/1', 'gone/2')
+    assert.deepEqual(states('gone/'), ['blind', 'paused'])
+    ends({ unavailable: 'signed-out' }, left)
+    return refs()
+  }
+  assert.deepEqual([await again([], []), await refs(), states('gone/')], [['gone/1', 'spare/1'], ['spare/1'], ['signed-out', 'paused']])
+  logins['gone/1'] = ['the login after the try']
+  assert.deepEqual([await refs(), states('gone/')], [['gone/2'], ['blind', 'blind']])
+  assert.deepEqual([await again(['the login after the try'], ['a login stored during the try']), states('gone/')], [['gone/1', 'gone/2'], ['blind', 'blind']])
 
   // A block that is said while the lane reads the repository for another Account of the provider comes before that dispatch.
   await restart()
