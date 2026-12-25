@@ -3,7 +3,7 @@
  * which is the one home of the rule, and the choice of `scripts/tests.ts`, the test files that a change can reach.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -95,18 +95,48 @@ test('the command of the choice counts deleted files and files not committed amo
     write(`packages/a/tests/${name}.test.ts`, `import '../src/${name}.ts'\n`)
   }
   write('packages/a/tests/other.test.ts', '')
+  // Each file under `entry.test.ts` is reached in one way only.
+  write('packages/b/package.json', '{"exports":{"./plain":"./src/plain.ts","./wild/*":"./src/wild/*.ts"}}')
+  write('packages/a/src/entry.ts', `import './deep.ts'
+import '@system/b/plain'
+import '@system/b/wild/one'
+join(import.meta.dirname, '..', 'bin', 'started.ts')
+`)
+  write('packages/a/tests/entry.test.ts', `import '../src/entry.ts'
+resolve(import.meta.dirname, '..', 'data', 'resolved.txt')
+join(dirname(fileURLToPath(import.meta.url)), '..', 'data', 'joined.txt')
+`)
+  const only = ['a/src/deep.ts', 'b/src/plain.ts', 'b/src/wild/one.ts', 'a/bin/started.ts', 'a/data/resolved.txt', 'a/data/joined.txt']
+  for (const file of only.slice(1)) write(`packages/${file}`, '')
+  write('packages/a/src/deep.ts', '')
+  // A directory that `ALSO` names.
+  write('packages/work/package.json', '{}')
+  write('packages/work/src/workflows.ts', '')
+  write('packages/work/workflows/gone.yml', '')
+  write('packages/work/tests/flows.test.ts', `import '../src/workflows.ts'\n`)
   mkdirSync(join(root, 'scripts'))
   copyFileSync(resolve(packages, '..', 'scripts', 'tests.ts'), join(root, 'scripts', 'tests.ts'))
   git('init', '--quiet')
   git('add', '.')
   git('commit', '--quiet', '-m', 'base')
   git('update-ref', 'refs/remotes/origin/dev', 'HEAD')
-  git('rm', '--quiet', 'packages/a/src/committed.ts')
+  git('rm', '--quiet', 'packages/a/src/committed.ts', 'packages/work/workflows/gone.yml')
   git('commit', '--quiet', '-m', 'deleted')
   rmSync(join(root, 'packages/a/src/uncommitted.ts'))
   write('packages/a/tests/new.test.ts', '')
 
-  const chosen = (cwd: string, ...args: string[]) => execFileSync(process.execPath, [join(root, 'scripts', 'tests.ts'), ...args], { cwd, encoding: 'utf8' })
-  assert.equal(chosen(root), ['committed', 'new', 'uncommitted'].map((name) => `packages/a/tests/${name}.test.ts\n`).join(''))
-  assert.equal(chosen(join(root, 'packages/a/src'), 'committed.ts'), 'packages/a/tests/committed.test.ts\n', 'a named file, from where it is named')
+  const run = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [join(root, 'scripts', 'tests.ts'), ...args], { cwd, encoding: 'utf8' })
+  const chosen = (cwd: string, ...args: string[]) => {
+    const { status, stdout, stderr } = run(cwd, ...args)
+    assert.equal(status, 0, stderr)
+    return stdout.split('\n').filter(Boolean).map((test) => test.replace(/^packages\/|\.test\.ts$/g, '').replace('/tests/', '/'))
+  }
+  assert.deepEqual(chosen(root), ['a/committed', 'a/new', 'a/uncommitted', 'work/flows'])
+  assert.deepEqual(chosen(join(root, 'packages/a/src'), 'committed.ts'), ['a/committed'], 'a named file, from where it is named')
+  for (const file of only) assert.deepEqual(chosen(root, `packages/${file}`), ['a/entry'], file)
+  assert.equal(chosen(root, 'package.json').length, 6, 'a file that can change every test')
+  const unknown = run(root, 'packages/a/src/deep.ts', 'packages/a/src/nowhere.ts')
+  assert.notEqual(unknown.status, 0)
+  assert.equal(unknown.stdout, '')
+  assert.match(unknown.stderr, /nowhere\.ts/)
 })

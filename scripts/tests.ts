@@ -3,8 +3,14 @@
  * from the common ancestor with `origin/dev`, files not committed among it. It is a fast choice for the one who writes
  * the change; the Check runs every test.
  *
- * A test reaches what it imports, what a file of the tests or a command names by its path, and the package.json of each.
+ * A test reaches what it imports, what a file it reaches names by its path, and the package.json of each. A file of the
+ * tests means a path from its folder, its package, `packages` or the root; another file from its folder or its package.
  * An `import type` loads nothing: the typecheck covers it.
+ *
+ * Not seen, and for the table `ALSO`: a file reached only through a path put together at run time; through the listing of
+ * a directory, unless a file of the tests names that directory and it is under `tests/`; through a path that a file
+ * outside the tests means from another folder; through a document that only such a file names; through a path that
+ * a file names which is neither TypeScript, JavaScript nor a `cordis.yml`; or by `README.md` or a name with a space.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -19,18 +25,13 @@ const under = (directory: string) => [...files].filter((file) => file.startsWith
 const read = (file: string) => existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : ''
 
 const HOST = 'packages/host/bin/host.ts'
-/** What no import and no path in a test shows. */
+/** What no import and no path shows. A name that ends in `/` is every file of a directory, deleted ones among them. */
 export const ALSO: Record<string, string[]> = {
-  [HOST]: ['packages/host/cordis.yml'],
   'packages/runtime/tests/contract.test.ts': [HOST],
   'packages/website/tests/contract.test.ts': [HOST],
   'packages/schedule/bin/faults.ts': [HOST, 'packages/host/tests/fixtures/schedule-settings.ts', 'packages/runtime/tests/fixtures/fake-claude.mjs'],
-  'packages/verification/src/citations.ts': ['packages/verification/src/page-text.ts'],
-  'packages/work/src/macos.ts': ['packages/work/bin/macos-namespace.ts'],
-  'packages/work/src/workflows.ts': under('packages/work/workflows'),
-  'packages/host/tests/ui.test.ts': ['packages/ui/bin/ui.ts', 'packages/ui/bin/guard.ts', 'packages/ui/tests/support/tailscale.ts'],
-  'packages/host/tests/work.test.ts': ['packages/verification/bin/check-machine.ts', 'packages/runtime/tests/fixtures/fake-codex.mjs'],
-  'packages/host/tests/worker-rows.test.ts': ['packages/host/cordis.yml'],
+  'packages/work/src/workflows.ts': ['packages/work/workflows/'],
+  'packages/host/tests/work.test.ts': ['packages/verification/bin/check-machine.ts'],
 }
 /** These read the whole repository. */
 export const EVERYTHING = ['packages/host/tests/layers.test.ts', 'packages/gate/tests/gate.test.ts']
@@ -56,11 +57,13 @@ function exported(specifier: string): string[] {
 
 const IMPORT = /(?:^|[\s;}])(?:import|export)\s+(?!type\b)(?:[^'"`;]*?\sfrom\s*)?['"]([^'"\n]+)['"]|\bimport\(\s*['"]([^'"\n]+)['"]/gm
 const SPECIFIER = /@system\/[a-z]+(?:\/[a-z-]+)?/g
+/** The arguments of a `join(...)` or `resolve(...)`, with up to two calls inside one another. */
+const JOINED = /\b(?:join|resolve)\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g
 const literals = (text: string) => [...text.matchAll(/['"`]([^'"`\n]{2,160})['"`]/g)].map(([, literal]) => literal!)
 
 /** The files that `file` names in one step, some of which may not be there. */
 function next(file: string): string[] {
-  const found = [...ALSO[file] ?? []]
+  const found = (ALSO[file] ?? []).flatMap((named) => named.endsWith('/') ? under(named.slice(0, -1)) : [named])
   // The rows of a Host: each names a file beside the Profile or an export of a package.
   if (file.endsWith('/cordis.yml')) {
     return [...read(file).matchAll(/\bname: '?([^\s']+)/g)].flatMap(([, name]) => name!.startsWith('.') ? [join(dirname(file), name!)] : exported(name!))
@@ -79,16 +82,16 @@ function next(file: string): string[] {
 
   const ofTests = file.includes('/tests/')
   if (ofTests) found.push(...(code.match(SPECIFIER) ?? []).flatMap(exported))
-  // A path is a literal, or the literals of a `join(...)`.
-  const paths = [...literals(code), ...[...code.matchAll(/join\(([^()]*)\)/g)].map(([, inside]) => literals(inside!).join('/'))]
+  // A path is a literal, or the literals of a `join(...)`. Outside the tests an import is followed above and only there.
+  const text = ofTests ? code : code.replace(IMPORT, '')
+  const paths = [...literals(text), ...[...text.matchAll(JOINED)].map(([, inside]) => literals(inside!).join('/'))]
   const bases = ofTests ? [dirname(file), home, `${home}/src`, `${home}/tests`, `${home}/bin`, 'packages', '.'] : [dirname(file), home]
   for (const literal of paths) {
     const path = literal.replace(/\$\{[^}]*\}\/?/g, '').replace(/^\/+/, '')
     if (!path || path === 'README.md' || path.includes(' ')) continue
     for (const base of bases) {
       const target = normalize(join(base, path))
-      // Outside the tests, a `.ts` file that is named and not imported is not loaded.
-      if (files.has(target)) { if (ofTests || !target.endsWith('.ts')) found.push(target) }
+      if (files.has(target)) found.push(target)
       else if (ofTests && target.includes('/tests/')) found.push(...under(target))
     }
   }
@@ -116,6 +119,12 @@ const differing = () => [
 if (import.meta.main) {
   const given = process.argv.slice(2).map((file) => relative(root, resolve(file)))
   const changed = given.length ? given : differing()
+  // A name that is mistaken would choose too little without a word.
+  if (given.some((file) => !files.has(file))) {
+    const known = new Set([...files, ...differing()])
+    const unknown = given.filter((file) => !known.has(file))
+    if (unknown.length) throw new Error(`neither in the repository nor deleted since the common ancestor with origin/dev: ${unknown.join(', ')}`)
+  }
   // A deleted file is no longer listed by git, and a test can still name it.
   for (const file of changed) files.add(file)
   const tests = [...files].filter((file) => /^packages\/[^/]+\/tests\/[^/]+\.test\.ts$/.test(file) && existsSync(join(root, file))).sort()
