@@ -19,6 +19,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, request, socketPath } from '@system/api/socket'
+import { workflows } from '@system/work/workflows'
 import { acquireLock, defaultPlatform } from '../src/lock.ts'
 import { prepareScratch } from '../src/scratch.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
@@ -1390,6 +1391,39 @@ test('a machine the settings name submits Works for items of the work list throu
   allow({ names: ['another'] })
   assert.match(await refusal('work_list', {}), /do not list the machine laptop-7q/)
   assert.equal((await call(socketPath(home), 'host.status', {})).pid, child.pid)
+})
+
+test('a machine is refused the Workflow whose commands run outside every sandbox, which the Host admits on its own machine, and is admitted with every other bundled one', { timeout: 300_000 }, async t => {
+  const machine = 'laptop-7q'
+  const capabilities = [...new Set(Object.values(workflows).flatMap(({ steps }) => steps.flatMap((step) => (step.kind === 'pool' ? step.steps : step.kind === 'worker' ? [step] : []))).filter((step) => step.instructions !== undefined).map((step) => step.capability))]
+  const { home, repo } = site(t, [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}`, capabilities })), 2, true)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: one\n  TOKEN_2: two\n', { mode: 0o600 })
+  mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
+  writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: each, title: Each Workflow, when: now }\n')
+  const path = join(home, 'cordis.patch.yml')
+  writeFileSync(path, JSON.stringify([...JSON.parse(readFileSync(path, 'utf8')), { id: 'machines', config: { names: [machine], works: 20 } }]))
+  await serve(t, home)
+  const submit = (params: object, from?: string) => request(socketPath(home), 'work.submit', params, undefined, from) as Promise<Result<'work.submit'>>
+
+  const judged = { workflow: 'engineering', repository: repo, key: numbered('each/1'), task: { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' } }
+  await assert.rejects(submit(judged, machine), (error) => error instanceof ApiError && error.code === 'refused' && /workflow: engineering .*outside every sandbox.*submit it on the Host's own machine/.test(error.message))
+  assert.equal((await submit(judged)).duplicate, false, 'the refused submission left no Work')
+
+  const text = { title: 'T', goal: `FAKE ${JSON.stringify({ mode: 'text', text: 'Done.' })}` }
+  const asks = { ...text, decides: 'D', evidence: 'E' }
+  const developed = await submit({ workflow: 'development', repository: repo, key: numbered('each/2'), task: task('Add sum.', adds) }, machine)
+  await publication(home, developed.work)
+  const others: Record<string, object> = {
+    attest: { project: 'repo', task: { title: 'T', report: 'R' } },
+    brainstorm: { project: 'repo', task: text },
+    investigate: { repository: repo, task: asks },
+    research: { project: 'repo', task: asks },
+    review: { task: { title: 'T', reviews: developed.work } },
+    sort: { project: 'repo', task: { ...text, known: 'None.', results: 'R' } },
+  }
+  assert.deepEqual([...Object.keys(others), 'development', 'engineering'].sort(), Object.keys(workflows).sort(), 'each bundled Workflow is tried')
+  const admitted = await Promise.all(Object.entries(others).map(async ([workflow, params], index) => (await submit({ workflow, key: numbered(`each/${index + 3}`), ...params }, machine)).work))
+  for (const work of [developed.work, ...admitted]) assert.equal((await call(socketPath(home), 'work.show', { work })).submittedFrom, machine)
 })
 
 test('an Account whose last Attempts were signed out stays named for the operator when its state has expired, until an Attempt succeeds', { timeout: 300_000 }, async t => {

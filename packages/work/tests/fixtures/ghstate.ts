@@ -1,25 +1,27 @@
 // The state file of the GitHub CLI stand-in: one process at a time changes it, and a reader never meets half of it.
-import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { linkSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' } }
 
-/** A lock whose holder no longer runs, or that has no holder recorded for a while, is not a lock. */
+/** A lock whose holder no longer runs is not a lock. */
 function stale(lock: string): boolean {
   try {
-    const pid = Number.parseInt(readFileSync(lock, 'utf8'), 10)
-    if (Number.isInteger(pid) && pid > 0) return !alive(pid)
-    return Date.now() - statSync(lock).mtimeMs > 2000
+    return !alive(Number.parseInt(readFileSync(lock, 'utf8'), 10))
   } catch { return false }
 }
 
 /** Take the exclusive lock of the state, retrying; a stale lock is moved away at once. */
 export function lockState(file: string): () => void {
   const lock = `${file}.lock`
+  // Written first and then linked to the name of the lock, so that a lock never exists without its holder.
+  const own = `${lock}.${process.pid}`
+  writeFileSync(own, String(process.pid))
   const deadline = Date.now() + 30_000
   for (;;) {
     try {
-      writeFileSync(lock, String(process.pid), { flag: 'wx' })
+      linkSync(own, lock)
+      rmSync(own)
       return () => rmSync(lock, { force: true })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
