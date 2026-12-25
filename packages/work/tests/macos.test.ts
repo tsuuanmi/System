@@ -48,7 +48,7 @@ function start(t: TestContext, here: Here, attempt: string, argv: string[], env:
   return { child, ended, stderr: () => stderr }
 }
 const group = (child: ChildProcess, signal: NodeJS.Signals) => process.kill(-child.pid!, signal)
-/** Wait for every part that runs at once, so that none still runs when the test ends, then fail as the first that failed. */
+/** Wait for every part that runs at once, so that none still runs when the test ends, then fail as the first in the list that failed. */
 async function together(parts: Promise<unknown>[]): Promise<void> {
   for (const part of await Promise.allSettled(parts)) if (part.status === 'rejected') throw part.reason
 }
@@ -185,7 +185,7 @@ test('a command ends only when all it started has, its output and exit status ar
 test('TERM and the settlement give the command its grace, one whose caller is gone ends or never runs, and a KILL of the outside or the inside part leaves nothing behind', BOUND, async t => {
   const here = macosHere(t)
   /** A command that a TERM lets clean up, also when more of them follow, with a child that no signal to a group reaches. */
-  const running = async (attempt: string, argv = (command: readonly string[]) => here.platform.argv(command, [])) => {
+  const running = async (here: Here, attempt: string, argv = (command: readonly string[]) => here.platform.argv(command, [])) => {
     const file = join(here.root, `${encodeURIComponent(attempt)}.pid`)
     const cleaned = `${file}.cleaned`
     const command = ['/bin/sh', '-c', `trap 'trap "" TERM; sleep 0.3; echo yes > "${cleaned}"; exit 5' TERM; ${strayed(file)}; while :; do sleep 0.05; done`]
@@ -193,23 +193,24 @@ test('TERM and the settlement give the command its grace, one whose caller is go
     const pid = await until(t, () => numberIn(file))
     return { ...started, pid, cleaned: () => existsSync(cleaned), job: jobs(here, attempt)[0]! }
   }
-  // The groups run at once; what is in one runs in turn.
-  await together([async () => {
-  const aborted = await running('abort')
+  const aborted = await running(here, 'abort')
   group(aborted.child, 'SIGTERM')
   assert.deepEqual([await aborted.ended, aborted.cleaned(), alive(aborted.pid)], [{ code: 5, signal: null }, true, false], aborted.stderr())
   assert.deepEqual(await left(here, 'abort', aborted.job), [])
 
-  const settled = await running('settled')
+  const settled = await running(here, 'settled')
   assert.equal(await settleAttempt('settled', here.platform), true)
   await settled.ended
   assert.deepEqual([settled.cleaned(), alive(settled.pid), await left(here, 'settled', settled.job)], [true, false, []], 'a settlement gives the same grace')
 
-  const alone = await running('alone', command => here.platform.argv(command, ['--die-with-parent']))
+  const alone = await running(here, 'alone', command => here.platform.argv(command, ['--die-with-parent']))
   alone.child.kill('SIGTERM')
   await alone.ended
   assert.deepEqual([alone.cleaned(), alive(alone.pid)], [false, false], 'a caller that signals one process gets no grace')
-  }, async () => {
+
+  // What needs no grace runs at once, each part in a home of its own.
+  await together([async () => {
+  const here = macosHere(t)
   /** Another process as the caller. After `before`, a shell script, comes the outside part; $0 is the caller's ID. */
   const calling = (before: string, after: string) => (command: readonly string[]) => [process.execPath, '--input-type=module', '-e', `
     import { spawn } from 'node:child_process'
@@ -217,7 +218,7 @@ test('TERM and the settlement give the command its grace, one whose caller is go
     const [settings, command] = process.argv.slice(1).map(one => JSON.parse(one))
     spawn('/bin/sh', ['-c', ${JSON.stringify(`${before}exec "$@"`)}, process.pid, ...macos(settings).argv(command, ['--die-with-parent'])], { stdio: 'inherit' })
     ${after}`, JSON.stringify({ tools: here.tools, records: here.records }), JSON.stringify(command)]
-  const callerless = await running('callerless', calling('', ''))
+  const callerless = await running(here, 'callerless', calling('', ''))
   callerless.child.kill('SIGKILL')
   await nothingLeft(here, 'callerless', callerless.job)
   assert.equal(alive(callerless.pid), false, 'nor does a command whose caller is gone')
@@ -226,12 +227,14 @@ test('TERM and the settlement give the command its grace, one whose caller is go
   await orphan.ended
   assert.deepEqual([existsSync(ran), orphan.stderr(), jobs(here, 'orphan')], [false, 'ended by SIGKILL before the command ran\n', []], 'a caller that is gone before the outside part can look')
   }, async () => {
-  const outside = await running('outside')
+  const here = macosHere(t)
+  const outside = await running(here, 'outside')
   group(outside.child, 'SIGKILL')
   await nothingLeft(here, 'outside', outside.job)
   assert.equal(alive(outside.pid), false)
   }, async () => {
-  const lost = await running('inside')
+  const here = macosHere(t)
+  const lost = await running(here, 'inside')
   process.kill(await inside(here, lost.job), 'SIGKILL')
   assert.deepEqual(await lost.ended, { code: 137, signal: null })
   assert.deepEqual([await left(here, 'inside', lost.job), alive(lost.pid)], [[], false], lost.stderr())

@@ -1,0 +1,44 @@
+You are a Worker for System, a work control plane. Complete this one step, then stop.
+
+Step: implement
+
+Before you change anything, read the skills of the repository whose description fits your Task (in `.agents/skills`, `.claude/skills` or wherever it keeps them), and follow them. Where a skill says otherwise, everything else you were told wins; a repository without skills needs nothing.
+Write the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.
+Before you report, run the tests your change can affect (the test files of each package you changed, and of each package that uses what you changed), the typecheck, where the repository has one, and, for documents, the documentation checks, and fix your change until they pass. What you cannot make pass, report as unmet or blocked criteria and say what failed.
+Do not run the whole Check, unless its command is the only way to run the tests: the Host runs it on your exact result.
+
+Memory of this Project: facts about it that stay true, written by the operator and by coordinators.
+
+The answer is a number.
+
+Instructions:
+title:
+Write the answer while the git host refuses.
+
+goal:
+Write the answer.
+FAKE {"mode":"write","files":{"answer.txt":"42\n"},"criteria":[{"id":"answer","status":"met","evidence":"answer.txt:1"}]}
+
+context:
+An invented repository.
+
+constraints:
+- One file.
+
+acceptance:
+- answer: The answer is 42.
+
+
+Your working directory is /tmp/sw/e85bedef3/claude-1013/system-store-AgJEgU/attempts/w-6e0548c784909bd1.implement.1/work.
+It is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. Make your changes there and leave them in the working tree: System captures the working tree as one commit.
+A repository or an unreadable file that you made in it fails the Attempt when it is not ignored: remove or ignore it before the end. A submodule of the base is none of these.
+Committing is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.
+
+Do not read or change anything outside the working directory.
+A command you run may write to the system's temporary directory: leave `TMPDIR` as it is.
+Run each command in the foreground and wait for it, within the time limit below, however long it takes while it keeps printing; do not start background jobs or monitors.
+This Attempt is stopped at 2026-12-25 02:30 UTC, 60 minutes after it started, whatever it is doing; `date -u` tells the time now. Use the time the step needs, its tests included; before the limit, finish what you are on, leave the change coherent and report what remains.
+Before you report, run the tests your change can affect and the typecheck, where the repository has one, and fix your change until they pass. If you cannot make them pass, report the affected criteria as unmet or blocked and say what failed. Do not run the whole Check, `cat answer.txt && grep -qx 42 answer.txt`, unless that command is the only way to run the tests: System runs it on the exact candidate, and only that run is a Verdict.
+
+End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.
+Include criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository.

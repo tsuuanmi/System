@@ -1,7 +1,7 @@
 ---
 type: operations
 status: active
-summary: A Check for a project's own analysis - the run on the exact commit must give the recorded outputs. It guards against mistakes, stale outputs and unseen changes, not against a hostile candidate.
+summary: A Check for a project's own analysis - the run on the exact commit must give the recorded outputs.
 related: [operations/setup, operations/work-and-clients]
 covers: [scripts/analysis-check.py]
 ---
@@ -20,7 +20,6 @@ candidate: the command is the candidate's own code.
 
 - It is for small inputs and runs of minutes: every run computes everything again, within
   the time limit of the Check.
-- It guards against mistakes, not against a hostile candidate.
 - It does not judge the analysis. A person still judges whether it is right.
 - A changed manifest passes and is only reported. Before the merge a person reads the
   manifest's difference in the pull request, where it is always whole; the report is short.
@@ -111,7 +110,7 @@ An output has one of two comparisons:
    without a common commit is refused. It holds:
    - how the manifest differs from the one at that commit: a changed command, each
      changed or added tolerance (up to 40, then their count) and the number of other
-     changes. A difference alone does not fail the Check.
+     changes.
    - the files that differ from that commit and are not in the manifest, such as an
      added module or a kept intermediate result: up to 20 names, then the count of the rest.
 
