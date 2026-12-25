@@ -5,7 +5,6 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  */
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -14,7 +13,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { absolute, accountDirectory, accountFields, asWritten, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, listeningDirectories, loginNames, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { absolute, accountDirectory, accountFields, asWritten, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, lastLine, listeningDirectories, loginNames, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, since, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome, type Usage } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -199,36 +198,13 @@ function sessionFile(configDir: string, session: string): string | undefined {
   return existsSync(projects) ? readdirSync(projects).map((directory) => join(projects, directory, `${session}.jsonl`)).find((path) => existsSync(path)) : undefined
 }
 
-type Usage = NonNullable<ReturnType<typeof totalUsage>>
-
 /**
  * What a session has used, as the last `cost-state` line of its file says; undefined when that cannot be read. The results of a
- * run that goes on in the session include it. A session can be long, so only that line is made into text.
+ * run that goes on in the session include it.
  */
 async function usedBy(file: string | undefined): Promise<Usage | undefined> {
-  if (!file) return undefined
-  try {
-    const bytes = await readFile(file)
-    const found = bytes.lastIndexOf('"type":"cost-state"')
-    if (found === -1) return undefined
-    const end = bytes.indexOf('\n', found)
-    const state = JSON.parse(bytes.toString('utf8', bytes.lastIndexOf('\n', found) + 1, end === -1 ? bytes.length : end)) as ClaudeResult
-    return state.modelUsage && totalUsage([state], true)
-  } catch {
-    return undefined
-  }
-}
-
-/** What a run used beyond the session it went on in; unknown when the figures do not hold what was used before. */
-function since(before: Usage | undefined, all: Usage | undefined): Usage | undefined {
-  if (!before || !all) return all
-  const inputTokens = all.inputTokens - before.inputTokens
-  const outputTokens = all.outputTokens - before.outputTokens
-  if (inputTokens < 0 || outputTokens < 0) return undefined
-  const beyond = (a?: number, b?: number) => (a === undefined || b === undefined ? -1 : a - b)
-  const cacheReadTokens = beyond(all.cacheReadTokens, before.cacheReadTokens)
-  const costUsd = beyond(all.costUsd, before.costUsd)
-  return { inputTokens, ...(cacheReadTokens < 0 ? {} : { cacheReadTokens }), outputTokens, ...(costUsd < 0 ? {} : { costUsd }) }
+  const state: ClaudeResult | undefined = file ? await lastLine(file, '"type":"cost-state"') : undefined
+  return state?.modelUsage && totalUsage([state], true)
 }
 
 /** The sockets in `/tmp` through which a sandboxed command reaches the CLI's own network proxy, which admits only `allowedDomains`. */
@@ -305,7 +281,7 @@ function usageCounts(r: ClaudeResult) {
  * apart. A cost or a count of cache reads that is not reported whole is left out, so a half-reported cost never reads as a
  * cheaper run.
  */
-function totalUsage(results: ClaudeResult[], byModel: boolean): { inputTokens: number; cacheReadTokens?: number; outputTokens: number; costUsd?: number } | undefined {
+function totalUsage(results: ClaudeResult[], byModel: boolean): Usage | undefined {
   const parts = results.flatMap((r) => (byModel ? Object.values(r.modelUsage!).map(modelCounts) : [usageCounts(r)]))
   let inputTokens = 0
   let cacheReadTokens: number | undefined = 0

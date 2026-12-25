@@ -185,6 +185,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
       res.end(`<body><ul>${'<li>Item<br>'.repeat(20_000)}</ul>${'<p>Word<img src="x">'.repeat(20_000)}<!-- ${tags} --><script>"${tags}"</script><p>End.`); return
     }
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
+    if (req.url === '/encoded') { res.setHeader('content-type', 'text/plain'); res.setHeader('content-encoding', 'br'); res.end('words'); return }
     if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.write('words'); return } // Its body never ends.
     if (req.url!.startsWith('/redirect/')) {
       res.writeHead(302, { location: `/redirect/${Number(req.url!.split('/').at(-1)) + 1}` }); res.end(); return
@@ -268,7 +269,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     assert.deepEqual(timed.mock.calls.map(call => call.arguments[0]), [20_000, 20_000], 'the download and the conversion have twenty seconds each')
   }
   const limits = t.mock.method(AbortSignal, 'timeout').mock
-  for (const [path, reason] of [['error', 'HTTP 503'], ['binary', 'not text'], ['large', 'page too large'], ['redirect/0', 'too many redirects'], ['private', 'not public'], ['slow', 'timed out']])
+  for (const [path, reason] of [['error', 'HTTP 503'], ['binary', 'not text'], ['large', 'page too large'], ['redirect/0', 'too many redirects'], ['private', 'not public'], ['slow', 'timed out'], ['encoded', 'encoded body']])
     assert.deepEqual(await openPage(`${base}/${path}`, signal, resolve), { reason }, path)
   assert.deepEqual([...new Set(limits.calls.map(call => call.arguments[0]))], [20_000], 'each page has twenty seconds')
   assert.equal(hits.filter(path => path.startsWith('/redirect/')).length, 6)
