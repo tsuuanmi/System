@@ -348,13 +348,15 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   numbers, or the text of `waiting` or `doing`. The
   [states and what belongs to an item](../../docs/operations/coordinator-notes.md#the-list-of-the-work)
   are in the notes' own guide.
-- The items `waiting` or `in progress` stand first, then those `to do`, then the
+- The items `waiting` or `in progress` stand first, with the `unknown` ones that have
+  `waiting` set, then those `to do`, then the other
   `unknown` ones, each in the order of the file, then the `done` ones, the last done
   first. So without the git host, items merged long ago, which are then `unknown`, stand
-  after those known to be open.
+  after those that wait or are known to be open.
 - The lists take one item each in turn, so they share equally and what one does not
-  need goes to the others. No done item is shown while an item that is not done is
-  left out of any list. `omittedNotDone` says how many of the `omitted` items of a
+  need goes to the others. They do so first for the items that wait, are in progress or
+  are to do, then for the other `unknown` ones, then for the done ones: none of a later
+  part is shown while one of an earlier part is left out of any list. `omittedNotDone` says how many of the `omitted` items of a
   list are not done.
   `doneEarlier` counts the ones done more than 7 days ago, which are not shown.
 - `released`, on a done item with merged pull requests, says whether the commit the
@@ -362,7 +364,8 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   as for a repository that is not the `origin` of the code the Host runs.
 - `unlisted` names the Works that no Schedule submitted, and the open pull requests,
   that belong to no item: the running Works, oldest first, then those that failed or were
-  [not published](#not-published) in the last 7 days, the last one first. Those of a Project whose list is `unknown` are
+  [not published](#not-published) in the last 7 days, the last one first, unless the last
+  repair of the same change ended well. Those of a Project whose list is `unknown` are
   left out. Its `unknown` names the repositories whose open pull requests were not
   read, and `atLeast` says that more are open than were read.
 

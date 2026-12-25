@@ -298,16 +298,16 @@ export async function itemState(facts: Facts, project: string, item: Item): Prom
 
 type List = NonNullable<Status['todo']['items'][number]['list']>
 type Row = List['items'][number]
-/** A list and what it may show: all that is not done, then the done ones, the last done first. */
-interface Queue { list: List; open: Row[]; done: Row[] }
+/** A list and what it may show: what waits, goes on or is to do, then what may be done long ago, then the done ones, the last done first. */
+interface Queue { list: List; open: Row[]; unknown: Row[]; done: Row[] }
 
 /**
  * Puts items into the lists while `room` bytes last. The lists take one each in turn, so they share equally and what one
- * does not need goes to the others. No done item of any list is shown while an item that is not done is left out.
+ * does not need goes to the others. No item of a later part is shown, of any list, while one of an earlier part is left out.
  */
 function fill(queues: Queue[], room: number): void {
-  for (const part of ['open', 'done'] as const) {
-    let left = part === 'open' ? ITEMS : Infinity
+  let left = ITEMS
+  for (const part of ['open', 'unknown', 'done'] as const) {
     for (let n = 0; queues.some((one) => n < one[part].length); n++) {
       for (const { list, [part]: rows } of queues) {
         const row = rows[n]
@@ -315,10 +315,10 @@ function fill(queues: Queue[], room: number): void {
         const text = JSON.stringify(row, null, 2)
         // In the answer each of its lines is indented by 12 spaces, and a comma and a line break end it.
         room -= Buffer.byteLength(text) + 12 * text.split('\n').length + 2
-        if (room < 0 || left-- === 0) return
+        if (room < 0 || (part !== 'done' && left-- === 0)) return
         list.items.push(row)
         list.omitted--
-        if (part === 'open') list.omittedNotDone--
+        if (part !== 'done') list.omittedNotDone--
       }
     }
   }
@@ -345,14 +345,14 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
     if (!('items' in one)) return 'none' in one ? { project, none: true } : { project, unknown: line(one.unknown) }
     const stated = one.items.map(({ item, linked }) => ({ item, stated: stateOf(item, linked, repository, host.lookup) }))
     const current = stated.filter(({ stated }) => !isEarlier(stated, now))
-    // Without the git host each item merged long ago is unknown, and must not push out what is known to be open.
-    const rank = ({ stated: { state } }: (typeof stated)[number]) => ({ waiting: 0, 'in progress': 0, 'to do': 1, unknown: 2, done: 3 })[state]
+    // Without the git host each item merged long ago is unknown, and must not push out what is known to be open, nor what the list says waits.
+    const rank = ({ stated: { state, waits } }: (typeof stated)[number]) => (waits !== undefined ? 0 : { waiting: 0, 'in progress': 0, 'to do': 1, unknown: 2, done: 3 }[state])
     const doneAt = (one: (typeof stated)[number]) => Date.parse(one.stated.doneAt ?? '') || 0
     const sorted = current.toSorted((a, b) => rank(a) - rank(b) || doneAt(b) - doneAt(a))
-    const rows = sorted.map(({ item, stated }): Row => rowOf(item, stated, contains))
-    const open = rows.filter(({ state }) => state !== 'done')
-    const list = { items: [] as Row[], omitted: rows.length, omittedNotDone: open.length, doneEarlier: stated.length - current.length }
-    queues.push({ list, open, done: rows.slice(open.length, open.length + DONE_ITEMS) })
+    const rowsOf = (...ranks: number[]) => sorted.filter((one) => ranks.includes(rank(one))).map(({ item, stated }): Row => rowOf(item, stated, contains))
+    const [open, unknown, done] = [rowsOf(0, 1), rowsOf(2), rowsOf(3)]
+    const list = { items: [] as Row[], omitted: sorted.length, omittedNotDone: open.length + unknown.length, doneEarlier: stated.length - current.length }
+    queues.push({ list, open, unknown, done: done.slice(0, DONE_ITEMS) })
     return { project, list }
   })
 
@@ -364,9 +364,13 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
   const linkedWorks = new Set(linked.flatMap(({ works }) => works))
   const linkedPulls = new Set(linked.flatMap(({ pulls }) => pulls.map(nameOf)))
   const ofNoItem = works.filter((work) => !scheduled(work) && !linkedWorks.has(work) && !unread.some(({ project }) => project === projectOf(work.view)))
-  /** The last to stop first. */
+  /** The last Work of each change, by its first one, which every repair names. */
+  const changeOf = ({ view: { id, repairs } }: Work) => repairs ?? id
+  const lastOf = new Map(works.map((work) => [changeOf(work), work]))
+  const endedWell = (work: Work) => { const last = lastOf.get(changeOf(work))!; return !runs(last) && stopOf(last) === undefined }
+  /** The last to stop first; what a later repair made good is not told. */
   const stopped = ofNoItem
-    .flatMap((work) => { const stop = runs(work) ? undefined : stopOf(work); return stop && now - Date.parse(stop.at) <= DONE_MS ? [{ work, at: Date.parse(stop.at) }] : [] })
+    .flatMap((work) => { const stop = runs(work) || endedWell(work) ? undefined : stopOf(work); return stop && now - Date.parse(stop.at) <= DONE_MS ? [{ work, at: Date.parse(stop.at) }] : [] })
     .sort((a, b) => b.at - a.at)
   return {
     fill: (room) => fill(queues, room),
@@ -447,8 +451,8 @@ function headingsOf(lines: readonly string[]): number[] {
   })
 }
 
-/** A text that says only that nothing is asked, or says nothing. */
-const NOTHING = /^(?:(?:- )?(?:nothing|none)\.?|-)?$/i
+/** A text that says only that nothing is asked, or says nothing: one line, with or without the mark of a list or of emphasis. */
+const NOTHING = /^(?:(?:[-*+]|\d{1,3}[.)])(?:[ \t]+|$))?(?:[*_(]*(?:nothing|none|n\/a|no(?: open)? questions?)(?: (?:is|asked|open|waits|now|right now|yet|currently|for now|at present|at the moment))*[.!]?[*_)]*)?$/i
 /** When the question of a text that has waited longest was asked, in milliseconds: the times its items say, else when the file changed. */
 function waitsSince(text: string, changedAt: string): number {
   const times = [...text.matchAll(/^(?:[-*]|\d{1,3}[.)])[ \t]+(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC: /gm)].map(([, day, time]) => Date.parse(`${day}T${time}Z`)).filter((time) => !Number.isNaN(time))

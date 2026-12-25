@@ -190,7 +190,7 @@ test('a publication that failed or goes on is not read as fine, failures that di
   assert.ok(!ended.latest.items.some(({ id }) => id === publishing.view.id), 'a Work is running or ended, never both')
 })
 
-test('notes that cannot be read are unknown with the reason, every other part stands, and of ten notes the question that has waited longest is shown first', async (t) => {
+test('notes that cannot be read are unknown with the reason, every other part stands, and the question that has waited longest is shown first, before every note that says in its own way that nothing is asked', async (t) => {
   const sources = sourcesOf(t, [record(1, { status: 'succeeded' })])
   const projects = join(sources.home, 'projects')
   const seen = async () => {
@@ -217,7 +217,7 @@ test('notes that cannot be read are unknown with the reason, every other part st
   writeFileSync(projects, '')
   assert.deepEqual(await seen(), { items: [], omitted: 0, unknown: 'the notes do not tell: projects in the Host home could not be listed (ENOTDIR)' })
 
-  // Eight that ask, and two that ask nothing, one changed last and one long ago. A question waits since the time it says, else since its file changed.
+  // Eight that ask, and more that ask nothing, one changed last and the others long ago. A question waits since the time it says, else since its file changed.
   rmSync(projects)
   const note = (name: string, text: string, changed: number) => {
     mkdirSync(join(projects, name), { recursive: true })
@@ -226,12 +226,13 @@ test('notes that cannot be read are unknown with the reason, every other part st
   }
   const asked = (ago: number) => `- ${at(ago).slice(0, 16).replace('T', ' ')} UTC: Which machine?`
   for (let n = 1; n <= 6; n++) note(`asks-${n}`, asked(n * HOUR), (8 - n) * 60_000)
-  note('asks-7', '- Which machine?', 7 * HOUR)
+  note('asks-7', '- Nothing moves until you name a machine.', 7 * HOUR)
   note('asks-8', `${asked(HOUR / 2)}\n${asked(8 * HOUR)}`, 60_000)
   note('nothing', '- Nothing.', 0)
-  note('quiet', '- Nothing.', 9 * HOUR)
+  const quiet = ['- Nothing.', '* Nothing.', '- Nothing now.', '1. None at the moment.', '_Nothing is asked._', '(none)', 'No open questions.', 'N/A']
+  quiet.forEach((text, n) => note(`quiet-${n}`, text, (9 + n) * HOUR))
   const { items, omitted } = await seen()
-  assert.deepEqual([items.map(({ project }) => project), omitted], [[8, 7, 6, 5, 4, 3, 2, 1].map((n) => `asks-${n}`), 2])
+  assert.deepEqual([items.map(({ project }) => project), omitted], [[8, 7, 6, 5, 4, 3, 2, 1].map((n) => `asks-${n}`), 1 + quiet.length])
 })
 
 /** Sources whose Project `repo` publishes to test/project; `prs` are what the git host has. */
@@ -353,6 +354,14 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
     record(34, failed, { ago: 30 * HOUR, admitted: { ...change, key: 'mine/2' } }), record(35, { status: 'succeeded' }, { ago: 30 * HOUR }),
     record(36, failed, { ago: 30 * HOUR, admitted: { ...change, project: 'bad' } }),
   )
+  // Two changes of no item: a later repair made good what failed or was not published in the first, and the last repair of the second failed.
+  const repairOf = (n: number) => ({ ...change, key: `r${n}`, repair: { ...target, work: record(n).view.id, branch: 'b' } })
+  works.push(
+    record(40, { status: 'succeeded' }, { ago: 60 * HOUR, admitted: { ...change, key: 'k40' }, later: [{ ...unpublished, at: at(60 * HOUR) }] }),
+    record(41, failed, { ago: 50 * HOUR, admitted: repairOf(40) }), record(42, { status: 'succeeded' }, { ago: 40 * HOUR, admitted: repairOf(40) }),
+    record(43, { status: 'succeeded' }, { ago: 60 * HOUR, admitted: { ...change, key: 'k43' } }),
+    record(44, { status: 'succeeded' }, { ago: 50 * HOUR, admitted: repairOf(43) }), record(45, failed, { ago: 40 * HOUR, admitted: repairOf(43) }),
+  )
   const id = (n: number) => `w-${String(n).padStart(16, '0')}`
   const { sources, github } = board(t, works, [{ number: 7, state: 'OPEN' }, { number: 8, state: 'OPEN' }, { number: 9, state: 'OPEN' }], ['other', 'bad'])
   todo(sources.home, 'repo', 'items:\n' + ['idle', 'theirs', 'repaired', 'mine', 'again'].map((one) => `  - { id: ${one}, title: T, when: soon }\n`).join(''))
@@ -372,7 +381,7 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
   assert.deepEqual([found.get('again')!.pulls, found.get('idle')!.works, found.get('idle')!.pulls], [[open(9)], [], []])
 
   // The Work of a Schedule was submitted by no Coordinator, and what the list of `bad` names is not known.
-  assert.deepEqual(answer.todo.unlisted, { works: { items: [id(20), id(8), id(7), id(33), id(30)], omitted: 0 }, pullRequests: { items: ['test/project#8'], omitted: 0 } })
+  assert.deepEqual(answer.todo.unlisted, { works: { items: [id(20), id(8), id(7), id(33), id(30), id(45)], omitted: 0 }, pullRequests: { items: ['test/project#8'], omitted: 0 } })
 
   updateState(github, (state) => { state.mode = 'unreachable' })
   assert.equal((await answerOf(sources)).todo.unlisted.unknown, 'the open pull requests of test/project were not read', 'none named is not none open')
@@ -515,6 +524,23 @@ test('100 items merged long ago hide no open item when the git host does not ans
   updateState(github, (state) => { delete state.unreadable; state.mode = 'unreachable' })
   const away = listOf(await answerOf(sources)).list!
   assert.deepEqual(away.items.slice(0, 11).map(({ id, state }) => [id, state]), [...open.map((id) => [id, 'to do']), ['old-0', 'unknown']])
+})
+
+test('without the git host, what waits and what is to do in every Project is shown before the items that may be merged', async (t) => {
+  const { sources, github } = board(t, [], [], ['other'])
+  updateState(github, (state) => { state.mode = 'unreachable' })
+  const many = (count: number, id: string, more = '') => Array.from({ length: count }, (_, n) => `  - { id: ${id}-${n}, title: T, when: soon${more} }\n`).join('')
+  const asks = '  - { id: asks, title: T, when: soon, pulls: [1], waiting: Which separator? }\n'
+  const shown = async () => (await answerOf(sources)).todo.items.flatMap(({ list }) => (list ? [list.items.map(({ id, state }) => `${id} ${state}`)] : []))
+  const ids = (count: number, id: string, state: string) => Array.from({ length: count }, (_, n) => `${id}-${n} ${state}`)
+
+  todo(sources.home, 'repo', `items:\n${many(70, 'open')}${asks}`)
+  assert.deepEqual(await shown(), [['asks unknown', ...ids(59, 'open', 'to do')]], 'what waits is not left out for what is to do')
+
+  todo(sources.home, 'repo', `items:\n${many(100, 'old', ', pulls: [2]')}${asks}`)
+  todo(sources.home, 'other', `items:\n${many(40, 'open')}`)
+  const lists = await shown()
+  assert.deepEqual(lists.toSorted((a, b) => a.length - b.length), [['asks unknown', ...ids(19, 'old', 'unknown')], ids(40, 'open', 'to do')], 'the old ones of one Project have only the room the open ones of all leave')
 })
 
 test('todo.list asks for every repository of the pull requests of the page, of the sixth Project too, five calls at once', async (t) => {
