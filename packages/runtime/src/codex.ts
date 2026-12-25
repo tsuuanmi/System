@@ -369,7 +369,8 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   // The profile hides `/tmp`, so commands get a temporary directory of the Attempt, which `:workspace` lets them write.
   const temporary: Record<string, string> = {}
   if (config.sandbox) mkdirSync((temporary.TMPDIR = join(dir, 'tmp')), { mode: 0o700 })
-  const started = Date.now()
+  // Not the time of day, which can be set back: a negative duration would cost the whole usage.
+  const started = performance.now()
   const handle = (() => {
     try {
       return spawn(deps.subprocess, {
@@ -394,7 +395,7 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   }
   const log = handle.stdout()
   const parsed = parse(log)
-  const kept = { log, prompt: text, usage: { ...parsed.usage, durationMs: Date.now() - started } as WorkerResult['usage'], ...(model === undefined ? {} : { model }) }
+  const kept = { log, prompt: text, usage: { ...parsed.usage, durationMs: Math.round(performance.now() - started) } as WorkerResult['usage'], ...(model === undefined ? {} : { model }) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`
@@ -416,8 +417,9 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   if (typeof final === 'string') return { ...kept, failure: final }
   const report = final.criteria === undefined ? {} : { report: { status: final.status, reason: final.reason, criteria: final.criteria } }
   if (final.status === 'blocked') return { ...kept, ...report, completed: !exited, failure: clip(`the Worker is blocked: ${final.reason || 'no reason given'}`) }
-  if (exited) return { ...kept, ...report, failure: ended }
-  return { ...kept, ...report, completed: true, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
+  // The text of a CLI that did not end is an answer where the time limit stopped it (`runAttempt`).
+  const answer = { ...kept, ...report, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
+  return exited ? { ...answer, failure: ended } : { ...answer, completed: true }
 }
 
 /** The Workers a config gives, without registering them; it throws when the row refuses the config. */
