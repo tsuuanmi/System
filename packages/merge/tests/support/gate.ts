@@ -1,6 +1,6 @@
 /** Stands in for the gate: the answer, the lines and the exit status of `packages/gate`, for one pull request of the state file. */
 import { spawn } from 'node:child_process'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync } from 'node:fs'
 import { readState, updateState } from '../../../work/tests/fixtures/ghstate.ts'
 
 const file = process.env.GH_STATE!
@@ -12,6 +12,8 @@ if (gate.hang) {
   appendFileSync(`${file}.pids`, `${process.pid}\n${child.pid}\n`)
   await new Promise(done => setTimeout(done, 600_000))
 }
+// Held until the test releases it, or until its site is removed.
+while (gate.hold && existsSync(file) && !existsSync(`${file}.release`)) await new Promise(done => setTimeout(done, 20))
 if (gate.delay) await new Promise(done => setTimeout(done, gate.delay))
 // What someone else did while the gate ran.
 if (gate.after) updateState(file, now => { Object.assign(now.pulls[number], gate.after) })
