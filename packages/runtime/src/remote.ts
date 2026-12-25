@@ -138,8 +138,8 @@ const forget = (attempt: string) => rmSync(fileOf(attempt), { force: true })
 /** What the machine gave is not the change it names, and asking again gives the same. Any other failure to take it can pass, as one of the disk here. */
 class Unfit extends Error {}
 
-/** Brings the change of an answer into the repository of the Host, pinned as a change made here is. It throws for anything but one commit on the base. */
-async function take(attempt: string, base: GitTree, { result: { change }, bundle: sent }: Outcome): Promise<GitTree | undefined> {
+/** Brings the change of an answer into the repository of the Host, pinned as a change made here is. It throws for anything but one commit on the base. An abort of `signal` ends the git that runs. */
+async function take(attempt: string, base: GitTree, { result: { change }, bundle: sent }: Outcome, signal: AbortSignal): Promise<GitTree | undefined> {
   if (!change) return undefined
   const { repository } = base
   const { commit, tree } = change
@@ -150,19 +150,19 @@ async function take(attempt: string, base: GitTree, { result: { change }, bundle
     try {
       const file = join(scratch, 'bundle')
       writeFileSync(file, sent, 'base64')
-      const ref = (await git(repository, ['bundle', 'list-heads', file])).split('\n').find((line) => line.startsWith(`${commit} `))?.slice(commit.length + 1)
+      const ref = (await git(repository, ['bundle', 'list-heads', file], {}, { signal })).split('\n').find((line) => line.startsWith(`${commit} `))?.slice(commit.length + 1)
       if (ref === undefined) throw new Unfit('its bundle holds another commit')
       // Without a ref of its own until it was looked at.
-      await git(repository, ['fetch', '--quiet', '--no-tags', '--no-auto-gc', '--no-recurse-submodules', '--no-write-fetch-head', file, ref])
-      if ((await git(repository, ['rev-list', '--parents', '--max-count=1', commit])).trim() !== `${commit} ${base.commit}`) throw new Unfit(`it is not one commit on the base ${base.commit}`)
+      await git(repository, ['fetch', '--quiet', '--no-tags', '--no-auto-gc', '--no-recurse-submodules', '--no-write-fetch-head', file, ref], {}, { signal })
+      if ((await git(repository, ['rev-list', '--parents', '--max-count=1', commit], {}, { signal })).trim() !== `${commit} ${base.commit}`) throw new Unfit(`it is not one commit on the base ${base.commit}`)
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
   }
-  if ((await resolve(repository, commit, 'tree')) !== tree) throw new Unfit(`its tree is not ${tree}`)
+  if ((await resolve(repository, commit, 'tree', signal)) !== tree) throw new Unfit(`its tree is not ${tree}`)
   const taken = { repository, commit, tree, ...(same ? {} : { parent: base.commit }) }
-  await pin(repository, commit)
-  if (!same) await keepChange(attempt, taken, {})
+  await pin(repository, commit, {}, signal)
+  if (!same) await keepChange(attempt, taken, {}, signal)
   return taken
 }
 
@@ -233,7 +233,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
         sendMs: (CHANGE_BYTES + 3 * TEXT_BYTES) / BYTES_PER_MS,
         use: async (answer) => {
           outcome = answer
-          return base && take(attempt, base, answer)
+          return base && take(attempt, base, answer, signal)
         },
       })
     } catch (error) {

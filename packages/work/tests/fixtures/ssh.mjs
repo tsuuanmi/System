@@ -3,8 +3,8 @@
  * A stand-in for the `ssh` command, put on PATH as `ssh`. It refuses what the runner must not leave out, and runs the
  * command line in another home on this machine, with nothing of the caller's environment. It knows the destinations
  * `checks@<host>` with a file `<host>.json` beside the link, which says which home, and what goes wrong: `faults` maps a
- * request to a fault for every call, or to a list, one for each call in turn. A line for each call, with
- * its options, the names of its environment, the config it asks with and the header of its bundle, goes to `<host>.log`.
+ * request to a fault for every call, or to a list, one for each call in turn. `within` is a command that runs the command
+ * line, as `bwrap` for a machine with processes of its own. A line for each call, with its options, the names of its environment, the config it asks with and the header of its bundle, goes to `<host>.log`.
  */
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -61,7 +61,8 @@ if (fault?.long) {
   await delay(600_000)
 }
 const path = process.env.PATH.split(':').filter((entry) => entry !== here).join(':')
-const child = spawn('/bin/sh', ['-c', command], { env: { PATH: path, HOME: plan.home }, stdio: ['pipe', 'pipe', 'inherit'], detached: true })
+const [file, ...words] = [...(plan.within ?? []), '/bin/sh', '-c', command]
+const child = spawn(file, words, { env: { PATH: path, HOME: plan.home }, stdio: ['pipe', 'pipe', 'inherit'], detached: true })
 child.stdin.on('error', () => {}).end(input)
 let stdout = ''
 child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk))

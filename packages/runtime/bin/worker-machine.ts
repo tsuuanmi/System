@@ -4,7 +4,7 @@
  * (`../src/machine-protocol.ts`). It never calls the Host and holds no queue. The run and the settlement are those of
  * `../src/claude-code.ts`. Everything it keeps is in `~/.system-workers`, as `@system/work/elsewhere` lays it out, and
  *
- *   id                   made once and given by `hello`: every other request names it, and one that names another is refused
+ *   id                   made once: `hello` gives a digest of it and of the machine's own ID, every other request names that, and one that names another is refused
  *   accounts/            the config directories of Accounts whose `configDir` is no absolute path
  *   locks/<Attempt ID>   held by the one call that starts, stops or removes the Attempt
  *
@@ -14,7 +14,7 @@
  * connection. The token of the Account reaches it on its stdin and is written nowhere.
  */
 import { execFile, spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -59,7 +59,10 @@ type Asked = Omit<Start, 'request' | 'id' | 'attempt' | 'token' | 'bundle'>
 const kept = keptAttempts<Asked>({ root: ROOT, program: import.meta.filename, mark: (attempt) => attempt })
 
 const ID = join(ROOT, 'id')
-/** Which machine this is, for a Host whose address for it can lead to another one. Like the claim of a runner, the file is there whole or not at all. */
+/**
+ * Which machine this is, for a Host whose address for it can lead to another one, also one that shares this home and sees no
+ * process of this one. A restart changes nothing of it. Like the claim of a runner, the file is there whole or not at all.
+ */
 function identity(): string {
   if (!there(ID)) {
     const own = `${ID}~${process.pid}`
@@ -72,7 +75,17 @@ function identity(): string {
       rmSync(own, { force: true })
     }
   }
-  return readFileSync(ID, 'utf8')
+  const machine = readFileSync('/etc/machine-id', 'utf8').trim()
+  if (machine === '') throw new Error('/etc/machine-id is empty')
+  return createHash('sha256').update(`${readFileSync(ID, 'utf8')} ${machine}`).digest('hex')
+}
+/** Whether a request with `id` is for this machine. What cannot be read proves nothing, so then it is not. */
+function isOwn(id: unknown): boolean {
+  try {
+    return there(ID) && id === identity()
+  } catch {
+    return false
+  }
 }
 
 /** The root of a config that names none. It is no matter of the `TMPDIR` of a call, and the CLI's sandbox takes no longer path. */
@@ -372,7 +385,7 @@ await serve(run, async (question) => {
   const { request: asks, protocol, id } = (question ?? {}) as { request?: unknown; protocol?: unknown; id?: unknown }
   // Before the rest: a Host of another protocol may send what this one does not know.
   if (asks === 'hello' && protocol !== PROTOCOL) throw new Error(`this program speaks protocol ${PROTOCOL}, not ${String(protocol).slice(0, 20)}`)
-  if (asks !== 'hello' && (!there(ID) || id !== identity())) throw new Error(ANOTHER_MACHINE)
+  if (asks !== 'hello' && !isOwn(id)) throw new Error(ANOTHER_MACHINE)
   const request = requestOf(requestSchema, question)
   mkdirSync(ROOT, { recursive: true, mode: 0o700 })
   switch (request.request) {

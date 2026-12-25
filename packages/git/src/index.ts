@@ -139,9 +139,9 @@ async function ran(dir: string, args: string[], env: Record<string, string>, opt
 }
 
 /** The full object id `rev` names as a commit (or `tree`), or undefined when it names none: `rev-parse --verify --quiet` exits 1 for that, and any other failure is a GitError. */
-export async function resolve(repo: string, rev: string, kind: 'commit' | 'tree' = 'commit'): Promise<string | undefined> {
+export async function resolve(repo: string, rev: string, kind: 'commit' | 'tree' = 'commit', signal?: AbortSignal): Promise<string | undefined> {
   try {
-    return (await git(repo, ['rev-parse', '--verify', '--quiet', `${rev}^{${kind}}`])).trim()
+    return (await git(repo, ['rev-parse', '--verify', '--quiet', `${rev}^{${kind}}`], {}, { signal })).trim()
   } catch (e) {
     if (e instanceof GitError && e.exitCode === 1) return undefined
     throw e
@@ -165,8 +165,8 @@ export async function snapshot(path: string, ref = 'HEAD'): Promise<GitTree> {
 }
 
 /** Keep a commit reachable so garbage collection never drops the subject of a record. */
-export async function pin(repository: string, commit: string, env: Record<string, string> = {}): Promise<void> {
-  await git(repository, ['update-ref', `refs/system/artifacts/${commit}`, commit], env)
+export async function pin(repository: string, commit: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<void> {
+  await git(repository, ['update-ref', `refs/system/artifacts/${commit}`, commit], env, { signal })
 }
 
 /** A backstop for the removal of a worktree that was not finished. */

@@ -49,7 +49,8 @@ function elsewhere(t: TestContext, over: Record<string, unknown> = {}) {
     return JSON.parse(stdout) as any
   }
   const kept = join(home, '.system-workers')
-  const id = () => ({ id: existsSync(join(kept, 'id')) ? readFileSync(join(kept, 'id'), 'utf8') : (ask({ request: 'hello', protocol: PROTOCOL, repository: 'repo', config }).id as string) })
+  let known: string | undefined
+  const id = () => ({ id: (known ??= ask({ request: 'hello', protocol: PROTOCOL, repository: 'repo', config }).id as string) })
   /** With the ID of this machine, unless the question has one. */
   const ask = (question: { request: keyof typeof answers } & Record<string, unknown>, more?: Record<string, string>): any => {
     const answer = call(JSON.stringify(question.request === 'hello' ? question : { ...id(), ...question }), more)
@@ -459,6 +460,9 @@ test('a request that cannot be carried out is refused with its reason before any
   for (const asked of [{ ...question, later: true }, ...(['status', 'stop', 'fetch', 'remove'] as const).map((name) => ({ request: name, attempt: question.attempt }))]) {
     for (const id of ['another', undefined]) assert.deepEqual(other.ask({ ...asked, id }), { refused: ANOTHER_MACHINE }, asked.request)
   }
+  chmodSync(join(other.kept, 'id'), 0)
+  assert.deepEqual(other.ask({ request: 'fetch', attempt: question.attempt }), { refused: ANOTHER_MACHINE }, 'an id that cannot be read')
+  chmodSync(join(other.kept, 'id'), 0o600)
   assert.deepEqual(readdirSync(other.kept).sort(), ['accounts', 'id'], 'a refused request changes nothing after the hello')
 
   writeFileSync(join(repo, 'README.md'), 'second\n')

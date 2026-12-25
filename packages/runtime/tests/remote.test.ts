@@ -53,10 +53,10 @@ describe('an Account that names a machine', LINUX, () => {
     symlinkSync(repo, link)
     const token = `token-${randomBytes(16).toString('hex')}`
     const log = join(bin, `${host}.log`)
-    /** What goes wrong from now on, and the home that the address leads to; the calls are counted anew. */
-    const faults = (planned: object = {}, leadsTo = home) => {
+    /** What goes wrong from now on, the home that the address leads to, and the command that makes it another machine; the calls are counted anew. */
+    const faults = (planned: object = {}, leadsTo = home, within: string[] = []) => {
       rmSync(log, { force: true })
-      writeFileSync(join(bin, `${host}.json`), JSON.stringify({ home: leadsTo, faults: planned }))
+      writeFileSync(join(bin, `${host}.json`), JSON.stringify({ home: leadsTo, faults: planned, within }))
     }
     faults()
     const entry = { name: 'other', ssh: `checks@${host}`, checkout, node: process.execPath, repositories: [link], command: fakeClaude, root, ...over.entry }
@@ -229,6 +229,7 @@ describe('an Account that names a machine', LINUX, () => {
     // The next Host, whose settings name no machine any more.
     const next = s.workerOf({ machines: [] }, { machine: undefined })
     const { attempt, work, step, base } = away.request
+    const record = readFileSync(file(attempt))
     s.faults({ stop: 'down' })
     for (const _ of [1, 2]) assert.equal(await next.settle!(attempt, { work, step, base }), false)
     assert.notDeepEqual(marked(attempt), [], 'the Attempt still runs there')
@@ -243,7 +244,7 @@ describe('an Account that names a machine', LINUX, () => {
     assert.deepEqual([marked(attempt), s.left(), existsSync(file(attempt))], [[], [], false])
     assert.equal(stderr.split('\n').filter((line) => line.includes(`${attempt} of an earlier Host waits`)).length, 1)
     // A Host that ended between the removal there and its record asks again, and finds the change here.
-    writeFileSync(file(attempt), JSON.stringify({ name: 'other', ssh: s.entry.ssh, checkout, node: process.execPath, id: readFileSync(join(s.kept, 'id'), 'utf8') }))
+    writeFileSync(file(attempt), record)
     assert.deepEqual(await next.settle!(attempt, { work, step, base }), { change: left.change })
 
     // As long as a loaded machine needs.
@@ -332,6 +333,7 @@ describe('an Account that names a machine', LINUX, () => {
     const moved = { machines: [{ ...s.entry, ssh: another.entry.ssh }] }
 
     const first = await orphan()
+    const record = readFileSync(file(first.attempt))
     // The entry names another machine now, which holds nothing of the Attempt, and the old address is silent or leads there too.
     assert.equal(await s.workerOf(moved).settle!(first.attempt, first.ended), false)
     leadsTo(another)
@@ -346,13 +348,13 @@ describe('an Account that names a machine', LINUX, () => {
     assert.deepEqual([s.left(), marked(first.attempt), marked(second.attempt)], [[], [], []])
     // Nothing had begun, which that machine says under its new address.
     const never = await s.request({ mode: 'edit' })
-    writeFileSync(file(never.attempt), JSON.stringify({ name: 'other', ssh: s.entry.ssh, checkout, node: process.execPath, id: readFileSync(join(s.kept, 'id'), 'utf8') }))
+    writeFileSync(file(never.attempt), record)
     s.faults({ stop: 'down' })
     assert.notEqual(await s.workerOf(moved).settle!(never.attempt, never), false)
     assert.ok(!existsSync(file(never.attempt)))
     // The machine went down before it kept what was asked: its refusals end the settlement, though not the first.
     mkdirSync(join(s.kept, 'attempts', never.attempt))
-    writeFileSync(file(never.attempt), JSON.stringify({ name: 'other', ssh: s.entry.ssh, checkout, node: process.execPath, id: readFileSync(join(s.kept, 'id'), 'utf8') }))
+    writeFileSync(file(never.attempt), record)
     // Both addresses lead there, and a round asks once.
     s.faults()
     another.faults({}, s.home)
@@ -362,6 +364,56 @@ describe('an Account that names a machine', LINUX, () => {
     for (const end = Date.now() + 120_000; left === false && Date.now() < end; await new Promise((wake) => setTimeout(wake, 50))) left = await next.settle!(never.attempt, never)
     assert.match((left as { reason: string }).reason, /could not be taken: it refused fetch: no runner of Attempt \S+ has begun/)
     assert.deepEqual([another.asked('fetch'), s.asked('fetch'), existsSync(file(never.attempt)), existsSync(join(s.kept, 'attempts', never.attempt))], [2, 0, false, true])
+  })
+
+  test('goes on, and gives its result, while the address leads to another machine that shares the home', async (t) => {
+    const s = await site(t)
+    const release = join(s.out, 'release')
+    const request = await s.request({ mode: 'write', until: release, files: { 'new.txt': 'new\n' } })
+    const run = s.worker.run(request)
+    await until(() => s.ran().length === 1, 'the start of the CLI')
+    const machineId = join(s.dir, 'machine-id')
+    writeFileSync(machineId, `${randomBytes(16).toString('hex')}\n`)
+    s.faults({}, s.home, ['bwrap', '--dev-bind', '/', '/', '--ro-bind', machineId, '/etc/machine-id', '--unshare-pid', '--proc', '/proc', '--'])
+    await until(() => s.calls().length > 3, 'the answers of the other machine')
+    assert.deepEqual(new Set(s.calls().map((call) => call.request)), new Set(['status']), 'the other machine answered for the Attempt')
+    s.faults()
+    writeFileSync(release, '')
+    const result = await run
+    assert.deepEqual([result.status, s.ran()], ['succeeded', ['there']], result.reason)
+    assert.equal(show(s.repo, result, 'new.txt'), 'new\n')
+  })
+
+  test('ends the git that takes its change when the Host stops', async (t) => {
+    const s = await site(t, { clocks: { partingMs: 3_000 } })
+    const alternates = join(s.repo, '.git', 'objects', 'info', 'alternates')
+    git(s.repo, 'config', 'core.filesRefLockTimeout', '-1')
+    t.after(() => { for (const pid of holding('cmdline', s.repo)) try { process.kill(pid, 'SIGKILL') } catch { /* It ended by itself. */ } })
+    /** What the first git that reads the repository waits for, and the last one, that writes the ref of the Attempt. */
+    const holds: ((attempt: string) => unknown)[] = [
+      () => assert.equal(spawnSync('mkfifo', [alternates]).status, 0),
+      (attempt) => {
+        mkdirSync(join(s.repo, '.git', 'refs', 'system', 'attempts'), { recursive: true })
+        writeFileSync(join(s.repo, '.git', 'refs', 'system', 'attempts', `${attempt}.lock`), '')
+      },
+    ]
+    for (const [index, hold] of holds.entries()) {
+      const release = join(s.out, `release-${index}`)
+      const stopper = new AbortController()
+      const request = await s.request({ mode: 'write', until: release, files: { 'new.txt': 'new\n' } }, { signal: stopper.signal })
+      let result: WorkerResult | undefined
+      void s.worker.run(request).then((ended) => (result = ended))
+      await until(() => s.ran().length === index + 1, 'the start of the CLI')
+      hold(request.attempt)
+      writeFileSync(release, '')
+      const waiting = () => holding('cmdline', s.repo).filter((pid) => holding('cmdline', index ? 'update-ref' : 'fetch').includes(pid))
+      await until(() => waiting().length > 0, 'the git that waits')
+      stopper.abort()
+      await until(() => result !== undefined, 'the end of the Attempt')
+      assert.match(result!.reason!, /did not say in time/)
+      await until(() => waiting().length === 0, 'the end of git')
+      rmSync(alternates, { force: true })
+    }
   })
 
   test('refuses a change that is not the one commit on the base that the answer names, asks a bounded number of times for a result that is refused, and leaves there what it did not take', async (t) => {

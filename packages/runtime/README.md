@@ -1124,7 +1124,8 @@ real path. Every other one runs on the Host's machine: a step without a reposito
   removed once the end is proven. While it is there, only that machine says that the Attempt ended.
 - **Which machine answers.** An address can come to lead to another machine, by a changed `ssh` as by a name in the operator's ssh configuration that leads elsewhere. So
   every request about the Attempt names the `id` in the file, and the program of any other machine refuses it before it does anything. That refusal is
-  silence for the Host, and so is whatever is no answer of the program, as from a machine that has none: the Host asks again, counts nothing and ends nothing.
+  silence for the Host, and so is whatever is neither a right answer nor a refusal of the program, as from a machine that has none: the Host asks again, counts nothing and ends nothing.
+  A machine that shares the home of the right one, as the login nodes of a cluster behind one name do, has another `id`. An `id` that cannot be read is answered as that of another machine.
   A `start` has the token in it, so it is sent again only after the right machine has answered a `status`. Only when the address changes between two calls that follow one another does the
   token reach another machine, whose program then drops it.
 - **Lost contact is no end.** The Host asks again after 1 s, then after twice as long each time up to a minute, until there is an answer, and
@@ -1137,7 +1138,8 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 - **The Host stops**: it sends `stop` and waits at most 25 s for the files. That is longer than the 10 s after which a
   stopping Host exits, so an end that nobody proved is not recorded, and the next Host asks again. The files have 12 s there (`STOPPED_LIMIT_MS`) and not
   [the 3 s](#the-attempt) of an Attempt here, because the runner does not exit with the Host. With the 5 s that a Worker may use to end, that leaves the calls 8 of the 25. A Host that exited
-  before the files came finds them at its next start.
+  before the files came finds them at its next start. The stop ends the git that takes a change here too, but not a process that this git started, as the one that
+  unpacks a bundle, which ends by itself. Before the first `start`, it waits for the git calls that move [an earlier change under the same ID](#settlement-after-a-restart) aside.
 - **Settlement.** With the file, `settle` sends `stop` to the machine and takes what `fetch` gives. It asks at the `ssh` of the entry that has the name now, and, when that is
   another one than in the file and gives no end, at the one in the file. Once the right machine has spoken the other address is not asked, so a round costs one `fetch`. No answer is `false`, so no second Attempt begins; it is asked again at the same growing intervals.
   Where the machine holds nothing of the Attempt, and without the file, the [settlement here](#settlement-after-a-restart) decides.
@@ -1185,7 +1187,8 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 **To go back**, take `machine` out of the Account, or `machines` out of the row with the last one. An Attempt that is still there is settled by its file all the same. Then delete
 `~/.system-workers` there.
 
-**When a machine never comes back**, keeps refusing `status` or `stop`, or lost its `~/.system-workers` and so its `id`, its Attempt waits without an end, and so does its Work. Once you know that nothing runs there any more, or
+**When a machine never comes back**, keeps refusing `status` or `stop`, or has another `id` because it lost its `~/.system-workers` or its `/etc/machine-id` changed, its Attempt waits without an end, and so does its Work.
+The same holds while its program answers any request about the Attempt, `fetch` too, in a wrong shape or ends with an error: nothing tells that from another machine, so the Host asks on. Put the checkout there right first. Once you know that nothing runs there any more, or
 never will be read: stop the Host, delete `elsewhere/<Attempt ID>.json` in the Host home, and start the Host. It settles the Attempt as lost with nothing kept, and the step begins
 again. Should the machine come back, its Attempt runs to its limit at most, in its own worktree, and nobody takes its result.
 
@@ -1223,7 +1226,8 @@ and the `id` that `hello` gave; with another `id` it is refused before the rest 
   besides these fails the Attempt, and so does a change whose bundle is over 32 MiB; the reason says which, and a cancelled Attempt
   stays cancelled. Such a change stays there, under `refs/system/attempts/<Attempt ID>` unless that ref could not be written, until a `remove`, which the Host does not send then.
 - **What it keeps there**, in `~/.system-workers` with mode 0700:
-  - `id`: a random name, made once, by which a request says that it is for this machine.
+  - `id`: a random name, made once. The `id` of the machine, by which a request says that it is for it, is a digest of this name and `/etc/machine-id`, so it
+    outlasts a restart. Without `/etc/machine-id` the `hello` is refused.
   - `attempts/<Attempt ID>`: the request without the token and the result, until the `remove`. One that nobody
     removed goes at a `hello` 7 days after its limit.
   - `tmp/<Attempt ID>`: temporary files of the runner.
@@ -1245,11 +1249,11 @@ Limits:
 - With `sandbox` off, a command of the Worker can read and write what the user there can, `~/.system-workers` included.
 - When the ref of a change could not be written and its runner ended before the result was kept, nothing names the commit:
   its `refs/system/artifacts/<commit>` stays in the repository there also after the `remove`.
-
 - A [backup](../host/README.md#backup) does not hold `elsewhere/`. A Host restored from one settles an Attempt that ran on another machine as one of its own, and the step can begin again while the first still runs there ([before the first start](../../docs/operations/recovery-and-releases.md#back-up-and-restore)).
 - Each Attempt asks the machine first, so one that is off costs it the 10 s that `ssh` tries to connect, and one that hangs a minute.
-- A result that can never be given, as when its file there cannot be read, is asked for 6 times all the same, and the Attempt holds its Slot meanwhile.
-- Two machines whose homes are copies of each other have one `id`: delete the file `id` of the copy before it is used.
+- A result that the program refuses for good, as when its file there cannot be read, is asked for 6 times all the same, and the Attempt holds its Slot meanwhile. One that comes in a wrong shape, or for
+  which the program ends with an error, is asked for [without an end](#set-up-a-machine-for-attempts).
+- Two machines with one `/etc/machine-id`, as clones of one image and containers can have, have one `id` when they share a home or one home is a copy of the other: give each a `/etc/machine-id` of its own.
 - When no ref of the Host's repository reaches the base any more, git can refuse the bundle of the change. Git 2.55 was seen to take it as long as the commit itself is there; no earlier one was tried.
 - A Host that is told to stop and goes on living, as one in a test can, records an unproven end after 25 s: the step can then begin again.
 
