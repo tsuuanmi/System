@@ -271,10 +271,12 @@ pages: today the website Workers. Submit with `system work submit --workflow res
 
 - **How many reports.** By default one from each provider whose regular Accounts offer `research.investigate`, and at least
   two: to add a source or take one away, change that capability, not the Workflow. To choose the number, add
-  `--reports <number>`, from 2, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
+  `--reports <number>`, from 1, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
+  One is enough when a wrong answer is cheap to notice and undo; ask for more when it is not, or when sources are likely to disagree.
   [Who writes each](../../packages/work/README.md#lanes) is the Host's choice.
-- **Too few.** At least two reports by different Accounts are needed: with fewer Accounts the Host refuses the Work, and with
-  fewer reports the Work fails. Otherwise its `reason` says how many are missing, and names the provider when all are by one.
+- **Too few.** Without a number, a Host with only one able Account refuses the Work and names `reports: 1`. A Work goes on with
+  one report when the others failed, and fails when none is left. Its `reason` says how many are missing, and names the provider
+  when two or more are all by one.
 - **The synthesis.** To keep one Account writing it and have another step in when it cannot, name `research.synthesis`
   under `standby` on the second website Account ([settings](../../packages/website/README.md#the-rows)).
 - System grants no extra tools to an Account ([Runtime tools](../../packages/runtime/README.md)).

@@ -154,7 +154,7 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(text + '  - id: a\n    kind: check\n', '/w/one.yml'), /one\.yml[^]*distinct/)
   assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
   assert.deepEqual(Object.keys(workflows), ['attest', 'brainstorm', 'development', 'engineering', 'investigate', 'research', 'review', 'sort'], 'the Workflows distributed with the Host are the files of the package')
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 12, 8])
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 13, 8])
   for (const [workflow, step] of [['development', 'implement'], ['research', 'synthesis']] as const) {
     const instructions = workflows[workflow]!.steps.flatMap(one => one.kind === 'worker' && one.id === step ? [one.instructions] : [])[0]
     assert.match(instructions ?? '', /can be published: [^.]*nothing of the Memory/, `${workflow}: the Worker knows that its words are published, because the Host takes out only whole lines of the Memory`)
@@ -252,6 +252,7 @@ test('a synthesis whose quotations step fails is asked once more, and only once'
   assert.deepEqual(moves(1), [{ step: 'lanes-1.quotes', tried: ['q/1'] }])
   const abandoned: Later = { type: 'abandoned', at, step: 'lanes-1.quotes', reason: 'no Worker is left' }
   assert.deepEqual(moves(1, abandoned), [{ step: 'end', tried: [] }])
+  assert.deepEqual(movesOf(1, [...ran('lanes-1.report', 1, 'a/1', 'failed'), ...ran('lanes-2.report', 1, 'b/1', 'failed')]), [{ kind: 'finish', status: 'failed', reason: `${failedWith('lanes-1.report', 1).reason}; the pool lanes needs 1 report and has 0` }])
   assert.deepEqual(moves(2, abandoned), [{ kind: 'finish', status: 'failed', reason: 'step lanes-1.quotes failed: no Worker is left; the pool lanes needs 2 reports and has 1' }])
   // A report whose check has not run is not one the pool has.
   assert.deepEqual(movesOf(2, [...ran('lanes-1.report', 1, 'a/1', 'failed'), ...ran('lanes-2.report', 1, 'b/1')]), [{ kind: 'finish', status: 'failed', reason: `${failedWith('lanes-1.report', 1).reason}; the pool lanes needs 2 reports and has 0` }])

@@ -377,7 +377,7 @@ mode, and a link stays a link. Nothing is written, and the page says why without
 when the file does not hold one row `schedule` with a list of `schedules`, when it changed since it
 was read, when the change cannot be made to that entry alone (such as one that another entry refers
 to by an anchor, or a value with a tag such as `!!js`), when `at` never elapses or is not valid, or
-when the Host would not take the `reports` (2 to 100, of a `research` Schedule alone). Nor is it
+when the Host would not take the `reports` (1 to 100, of a `research` Schedule alone). Nor is it
 when an entry to be kept does not stand alone, such as with an alias of another, when an empty list
 holds a comment inside its brackets, or when a file that would be made is a link to nothing. Taking
 `reports` out removes its line with the comment on it; where it is the first field, the comments
