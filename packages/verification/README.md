@@ -1,8 +1,8 @@
 # verification
 
 Runs a repository's one Check on one exact commit and reports what happened. It decides nothing: the Work Controller
-turns the result into a Verdict. The enabled `verifiers` row also registers deterministic Workers: three that check and write quotations in research reports, and three that measure and judge the limits of an engineering case. Containment, under bubblewrap and [on macOS](#the-containment-on-macos) under `sandbox-exec`, is there and **off** in the
-Development phase ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)): the Check runs as the operator would
+turns the result into a Verdict. The enabled `verifiers` row also registers deterministic Workers: three that check and write quotations in research reports, and three that measure and judge the limits of an engineering case. Containment, under bubblewrap and [on macOS](#the-containment-on-macos) under `sandbox-exec`, is there and **off** by
+default ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)): the Check runs as the operator would
 run it, and `sandbox: true` on the row turns the containment on.
 
 ## Built on
@@ -17,7 +17,7 @@ with inline formatting so headings, links and lists do not change the words or p
 | --- | --- |
 | `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the rules of a macOS profile for the same policy (`containRules`), the directories to hide on each (`dataRoots`, `dataRootsMacos`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). It only reads: the file system, and the machine's list of Unix sockets. |
 | `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `Checker` of `@system/work`. |
-| `src/remote.ts` | [Checks on other machines](#checks-on-other-machines): the `machines` of the row, the calls over `ssh`, and the way back to the Host's own machine. |
+| `src/remote.ts` | [Checks on other machines](#checks-on-other-machines): the `machines` of the row, when a Check goes to one, and the way back to the Host's own machine. The calls over `ssh` and the git bundle are made by [`@system/work/ssh`](../work/README.md#calls-to-another-machine). |
 | `src/protocol.ts` | The requests and answers of those calls, and their version. |
 | `bin/check-machine.ts` | The program that runs on the other machine. |
 | `src/scratch.ts` | The scratch directory of an Attempt of a Check or a case: its name, the checkout in it, its removal and its settlement. |
@@ -301,7 +301,8 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 ## What a run does
 
 1. Makes a scratch directory (`system-check-<attempt>` under the system temp directory, mode 0700), and a linked worktree of the
-   subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit. Replacement refs
+   subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit. Every file of the commit is there,
+   also where the repository's own checkout is sparse: that one stays as it is, and its patterns do not hold in the worktree. Replacement refs
    (`git replace`) of the repository are not followed, because `rev-parse` does not show them: neither here nor by git in
    the command, as long as that keeps the variable `GIT_NO_REPLACE_OBJECTS`. An abort, or a checkout that takes longer than
    30 minutes, ends git and every process it started that carries the Attempt's mark, such as a filter.
@@ -335,7 +336,7 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    the machine and the scratch directory there, once ([left behind](#left-behind)).
    After a Host was killed, the next one [removes them](#settlement-after-a-restart). With the sandbox off a run puts
    nothing of its own in the operator's `HOME`, however it ends. An abort of
-   `request.signal` stops the checkout or the command and rejects with the signal's reason. A checkout that fails or a containment that
+   `request.signal` stops the checkout, the command or the making of a [bundle](#a-check-there) and rejects with the signal's reason. A checkout that fails or a containment that
    cannot be established rejects too: that is no result.
 
 ### The limit on macOS
@@ -460,21 +461,21 @@ Each request is one `ssh` call with one JSON object on stdin and one on stdout.
 | `start` | Keeps the request and starts the Check, which outlives the connection. Sent again with the same Attempt ID it starts nothing, and after a `stop` of that ID it is refused. |
 | `status` | `running`, `done`, `gone` (it ended without a result) or `unknown`. |
 | `fetch` | The result, as often as it is asked. |
-| `stop` | Ends the Check and removes everything of the Attempt. May be repeated. |
+| `stop` | Marks the Attempt as stopped, ends the Check and removes everything else of the Attempt. May be repeated. Where the mark cannot be written, as on a full disk, it does the rest, tries the mark again, and is refused when that fails too. |
 
 - **What travels.** The commit as a git bundle without what the repository kept there has, a digest that names that
   repository, the Attempt ID, the Check's name, command and limit, the row's `env`, and with the sandbox on the row's `network` and the entry's `readable`; back come the exit and the last 16 KiB of each stream. No
-  login, home or variable of the Host goes along, and `ssh` itself gets only `PATH`, `HOME`, `SSH_AUTH_SOCK` and the
-  Attempt's mark, so a `SendEnv` finds nothing to send. A bundle over 256 MiB is not sent, and the Check runs on the Host's machine.
+  login, home or variable of the Host goes along ([what `ssh` is given](../work/README.md#calls-to-another-machine)).
+  A bundle over the limit there is not sent, and the Check runs on the Host's machine.
+  Making the bundle may take 5 minutes, then the Check does not go to that machine.
 - **What is checked there.** An Attempt ID that is not a plain name is refused before it is used in a path, and so is a
   bundle that holds another commit than the one asked for. The Check runs through the same `checkRunner`.
 - **What is kept there**, in `~/.system-checks`: `attempts/<Attempt ID>` and the checkout in `tmp` until the stop; an empty
   file `stopped/<Attempt ID>` for each stop, so that a start that arrives after its stop is refused; and `repositories`,
   bare repositories that only save sending commits again: they grow with each commit checked, and can be deleted while
   no Check runs.
-- **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with
-  `ServerAliveCountMax=3`, one attempt to connect, no change to the known host keys, no forwarding of agent, Kerberos ticket (`GSSAPIDelegateCredentials=no`), X11 or ports, no shared connection, no local
-  command. A call has 30 s, and a start 1 s more for each 256 KB of its bundle. The operator's `~/.ssh/config` gives the rest, such as the port and the key.
+- **The calls.** Their ssh options are those of [`@system/work/ssh`](../work/README.md#calls-to-another-machine). A call has
+  30 s, and a start 1 s more for each 256 KB of its bundle.
 
 ### When it comes back
 
@@ -512,6 +513,9 @@ Files that cannot be deleted there, such as those of another user, change no res
 writes that on its stderr once for the Check, `checks: <machine>: Attempt <ID>: files cannot be deleted there and stay in <scratch directory>: <error>`,
 though it asks for the stop again. The place there stays taken [as after every stop that is not confirmed](#when-it-comes-back).
 Delete them there: the next stop, or a `hello` after the time above, removes the rest.
+
+A stop that is refused because its mark cannot be written has ended and removed the Attempt all the same. The Host asks again until the mark is
+there, so that a start still under way is refused, and the place stays taken until then in the same way.
 
 After a restart the Host asks each machine once to stop the Checks of the earlier Host, and then counts all its places
 as free. Where a machine did not answer, a Check of the earlier Host may still run beside the new ones, so for up to its

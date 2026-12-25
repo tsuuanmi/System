@@ -28,7 +28,7 @@ From the repository root.
 - `packages/<package>/tests/*.test.ts`, beside the package they test, run with `node:test`.
 - A test that needs a Host boots a real one through `packages/host/bin/host.ts` in its own temporary home ([boot.test.ts](../packages/host/tests/boot.test.ts) has the helper). It asserts the exit code and the JSON on stdout.
 - The whole path of a Work is [work.test.ts](../packages/host/tests/work.test.ts): a real `host serve`, the real MCP server and command line, the real Check runner, and a stand-in for the `claude` CLI.
-- Shared stand-ins, each with one home: the `claude` CLI is `packages/runtime/tests/fixtures/fake-claude.mjs` (a line `FAKE {json}` in the structured Task’s `goal` tells it what to do; change plans report criteria with evidence); the MCP test client is `packages/mcp/tests/support/client.ts`; the GitHub CLI is `packages/work/tests/fixtures/gh.mjs`, with a temporary bare remote and no network; the `ssh` client is `packages/verification/tests/fixtures/ssh.mjs`, which runs the real command line in another home of this machine.
+- Shared stand-ins, each with one home: the `claude` CLI is `packages/runtime/tests/fixtures/fake-claude.mjs` (a line `FAKE {json}` in the structured Task’s `goal` tells it what to do; change plans report criteria with evidence); the MCP test client is `packages/mcp/tests/support/client.ts`; the GitHub CLI is `packages/work/tests/fixtures/gh.mjs`, with a temporary bare remote and no network (`gate`, `reports` and `ui` have their own: `tests/fixtures/gh.ts` of the first two, `packages/ui/tests/support/approve-gh.ts`); the `ssh` client is `packages/verification/tests/fixtures/ssh.mjs`, which runs the real command line in another home of this machine.
 
 ## Evidence map
 
@@ -41,7 +41,7 @@ From the repository root.
 | The Host boots | `pnpm host check` exits 0 and its JSON has `"ready": true`; a row's state is read from that report, never from the Profile file |
 | Which code a Host runs | `root` in `system host status`: a checkout, or `<home>/releases/<commit>` for the install. `readlink ~/.system/current` only says what the next start runs |
 | A plugin is mounted, or disabled | The same report: `"state": "mounted"` or `"disabled"` |
-| Merged into `dev` | After `git fetch`: `git merge-base --is-ancestor <commit> origin/dev` |
+| Merged into `dev` | After `git fetch`: `git merge-base --is-ancestor <commit> origin/dev`, with the squash commit that `gh pr view <number> --json state,mergeCommit` gives. The head of a pull request is not in `dev` after its squash merge |
 | A stack version is in use | `pnpm-lock.yaml`, or `pnpm why <package>` |
 | A change at a boundary with the outside works: an agent CLI, the processes of the machine, the git host, the update path | One real run on a Host booted on its own `SYSTEM_HOME`, with its output in the pull request. A test with a stand-in is not this evidence |
 | A commit is fit to release | A Host booted from that commit on its own `SYSTEM_HOME` carried one Work on each enabled Runtime ([steps](../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)). When the update path changed: `system update` and the way back ran on a scratch home |

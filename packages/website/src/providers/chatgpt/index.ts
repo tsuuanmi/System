@@ -20,7 +20,7 @@ const row = websiteRow({
   email: async o => (await chatgptSession({ http: o.http, cookie: o.credential, userAgent: o.account.userAgent, signal: o.signal })).email,
   async turn(o, kept) {
     const [model, effort] = o.mode.split(':')
-    await chatgptTurn({ http: o.http, cookie: o.credential, userAgent: o.account.userAgent, text: o.text, model: model!, ...(effort ? { effort } : {}), signal: o.signal }, kept)
+    await chatgptTurn({ http: o.http, cookie: o.credential, userAgent: o.account.userAgent, text: o.text, model: model!, ...(effort ? { effort } : {}), asksReport: o.asksReport, signal: o.signal }, kept)
   },
 })
 export type ChatgptConfig = z.input<typeof row.schema>

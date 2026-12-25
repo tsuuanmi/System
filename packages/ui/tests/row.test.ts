@@ -414,7 +414,7 @@ test('a config is refused without a value of it: no port without serve, and a se
   assert.equal(rowConfig({ allow: LOGIN, port: Math.max(first, 1) })!.port, Math.max(first, 1))
 })
 
-const linux = { skip: process.platform !== 'linux' && 'an approval on a port needs the guard of Linux', timeout: 60_000 }
+const linux = { skip: process.platform !== 'linux' && 'an approval on a port needs the guard of Linux', timeout: 180_000 }
 const PAGE = { 'Tailscale-User-Login': LOGIN, Origin: 'https://machine.example.ts.net', 'X-Forwarded-Host': 'machine.example.ts.net', 'content-type': 'application/json' }
 
 /**

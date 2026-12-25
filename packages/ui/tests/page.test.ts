@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createContext, runInContext } from 'node:vm'
+import type { Node } from 'typescript/ast'
+import { isArrayLiteralExpression, isArrowFunction, isBlock, isCallExpression, isConditionalExpression, isFunctionDeclaration, isIdentifier, isNumericLiteral, isPropertyAssignment, isStringLiteralLikeNode, isTemplateExpression, isVariableDeclaration } from 'typescript/ast/is'
+import { API } from 'typescript/sync'
 import type { Named } from '../src/names.ts'
 import { detail, view, type Answers } from '../src/view.ts'
 import { AT, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
@@ -1695,11 +1698,17 @@ const MISSING: [string, string][] = [
   [`missing: the run of \`check\` tested the join with dev ${TESTED}, which is out of date: since then dev, now ${DEV}, changed pnpm-lock.yaml`, 'Tests must run again with the newest dev'],
   ['missing: a conversation is open on packages/a/b.ts', 'A conversation is open'],
   [`missing: the review Work ${REVIEWED_BY} of this head is still running`, 'A review is still running'],
+  [`missing: the review Work ${REVIEWED_BY} of an earlier head is still running`, 'A review is still running'],
   ['missing: no review Work that succeeded has read this pull request', 'No finished review yet'],
   [`missing: the review Work ${REVIEWED_BY} read ${TESTED}, and the commits after it are not all clean merges of dev`, 'It changed after its last review'],
   [`missing: the review Work ${REVIEWED_BY} does not end with the fixed line, so what it found is not known`, 'What a review found is not known'],
   [`missing: the review Work ${REVIEWED_BY} names 2 important finding(s)`, 'A review found an important problem'],
   ['missing: 250 lines outside tests and documents are more than 200: reviews by two Accounts are needed, and there is claude-code/1', 'It is large and needs reviews by two Accounts'],
+  ['missing: reviews of this head by two Accounts are needed, and there is claude-code/1: the change touches the merge rule: packages/gate/src/rule.ts', 'It needs reviews by two Accounts'],
+  [`missing: the repair Work ${REVIEWED_BY} is still running`, 'A repair is still running'],
+  [`missing: the repair Work ${REVIEWED_BY} succeeded and has still to push its commit`, 'A repair is done but not yet pushed'],
+  ['missing: a review of this head that names no weakened test is needed: fewer tests are in packages/a/tests/one.test.ts', 'It needs a review of its tests'],
+  [`missing: a review of this head by version 8 or later of its Workflow is needed, which says what to count of a line that names a skip; not counted: the review Work ${REVIEWED_BY} is of version 7: a new line names a skip or its guard: packages/a/tests/one.test.ts`, 'It needs a review by the newer review rules'],
 ]
 /** What the dialog shows without opening a fold. */
 const unfolded = (html: string) => html.replace(/<details[\s\S]*?<\/details>/g, ' ')
@@ -1721,6 +1730,37 @@ test('each cause of a read stands once above the last fold, in the list and in s
   const other = [MISSING[10]![0].replace(REVIEWED_BY, 'w-a623a27dc1896a97'), 'missing: the sky is <grey>', 'missing: the sky is <grey>']
   const seen = text(unfolded(await shownOf('not-yet', [...MISSING.map(([line]) => line), ...other])))
   for (const cause of [...MISSING.map(([, cause]) => cause), 'missing: the sky is <grey>']) assert.equal(occurrences(cause, seen), 1, `${cause}: ${seen}`)
+})
+
+test('the dialog knows each `missing:` line that the source of the gate can print', async (t) => {
+  const api = new API()
+  t.after(() => api.close())
+  using parsed = api.createSourceFileFromFile(join(import.meta.dirname, '../../gate/src/index.ts'))
+  const nodes = (from: Node): Node[] => { const all = [from]; from.forEachChild((child) => { all.push(...nodes(child)) }); return all }
+  const all = nodes(parsed.sourceFile)
+  const declared = (name: string) => all.find((node) => (isVariableDeclaration(node) || isFunctionDeclaration(node)) && node.name?.getText() === name)
+  /** The texts an expression can give, with 7 for what only a run knows. */
+  const texts = (node: Node): string[] => {
+    if (isStringLiteralLikeNode(node) || isNumericLiteral(node)) return [node.text]
+    if (isConditionalExpression(node)) return [...texts(node.whenTrue), ...texts(node.whenFalse)]
+    if (isTemplateExpression(node)) return node.templateSpans.reduce((heads, { expression, literal }) => heads.flatMap((head) => texts(expression).map((text) => head + text + literal.text)), [node.head.text])
+    // What a function of one expression gives.
+    const called = isCallExpression(node) ? declared(node.expression.getText()) : undefined
+    if (called && isVariableDeclaration(called) && called.initializer && isArrowFunction(called.initializer) && !isBlock(called.initializer.body)) return texts(called.initializer.body)
+    const found = isIdentifier(node) ? declared(node.text) : undefined
+    return found && isVariableDeclaration(found) && found.initializer ? texts(found.initializer) : ['7']
+  }
+  const calls = (form: RegExp) => all.filter(isCallExpression).filter((node) => form.test(node.expression.getText()))
+  /** The lines of the first value of `missing`; a value that is no list stands for itself. */
+  const first = all.filter(isVariableDeclaration).filter((node) => node.name.getText() === 'missing').flatMap(({ initializer }) => (!initializer ? [] : isArrayLiteralExpression(initializer) ? [...initializer.elements] : [initializer]))
+  const pushed = [...first, ...calls(/\bmissing\b.*\.push$/).flatMap((node) => [...node.arguments])]
+  const literal = (node: Node) => isStringLiteralLikeNode(node) || isTemplateExpression(node)
+  // The ways in that hold no text themselves. Another one is to be followed here too.
+  assert.deepEqual([...pushed.filter((node) => !literal(node)), ...calls(/^need$/).map((node) => node.arguments[0]!)].map((node) => node.getText().replace(/\([^]*/, '')), ['...failures', 'join.missing', '...await repairsOf', 'red', 'await open'])
+  const given = [...pushed, ...all.filter(isPropertyAssignment).filter((node) => node.name.getText() === 'missing').map((node) => node.initializer), ...['checked', 'open', 'repairsOf'].flatMap((name) => nodes(declared(name)!))]
+  const lines = given.filter(literal).flatMap(texts).filter((text) => text.includes(' '))
+  assert.ok(lines.length >= MISSING.length, lines.join('\n'))
+  for (const line of lines) assert.doesNotMatch(text(unfolded(await shownOf('not-yet', [`missing: ${line}`]))), /missing:/, line)
 })
 
 test('the operator is said to have nothing to do only when each line has a cause that ends without them', async () => {
@@ -1779,6 +1819,8 @@ test('two lines are one decision only when nothing but the path differs, and one
   // Two reviews are two decisions, and a line that is printed twice is one.
   const weakened = `ask: the review Work ${REVIEWED_BY} names 1 test(s) deleted, skipped, loosened or isolated`
   assert.equal((await items(weakened, weakened, weakened.replace(REVIEWED_BY, 'w-a623a27dc1896a97'))).length, 2)
+  assert.deepEqual(await items(...[weakened, `ask: the review Work ${REVIEWED_BY} names what the operator is asked about: ci`].map((line) => line.replace(REVIEWED_BY, `${REVIEWED_BY} (an earlier head)`))),
+    ['An earlier review names 1 test deleted, skipped, loosened or isolated', 'An earlier review names what you are asked about: ci'])
 })
 
 test('the lines of the gate stand whole in a fold, which stays open over a new paint', async () => {

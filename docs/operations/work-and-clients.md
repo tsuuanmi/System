@@ -24,8 +24,8 @@ ID, not a transcript or the previous operator's credentials.
   register one, follow [Add a Project](setup.md#add-a-project): you prepare the row and try it; the operator approves
   it and the restart. To take one off: [Remove a Project](setup.md#remove-a-project). In
   a sandbox or not (`status`, `host.sandbox`), an approved repository holds no sensitive data
-  ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does, do
-  not ask for its approval: do this repository's work without System.
+  ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does,
+  [no Work reads or changes it](../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say): work without System.
 - **The Check passes before the first Task.** For a repository's first `development` Task, first run the block
   of [Add a Project](setup.md#add-a-project), step
   "Prove the Check", and repair what it reports: a red Check found on a Worker's result reads as the Worker's
@@ -148,7 +148,9 @@ Its `case` is the ID of `cases/<id>.yml`, or the path of the file, `<directories
 Call `work_submit` with the `key` `<item id>/<n>`, the item of
 [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) and the next number not yet used for it
 (`status/1`), so that the item moves by itself, and keep the Work ID in `HANDOFF.md`. A repair or a review of a Work
-of the item needs no such key; a Work without a `repository` needs the `project` too. A full Host is no reason to do
+of the item needs no such key. Any other Work without a `repository` names the item's own `project` when the Host
+serves it and its Memory may go to outside websites; else leave `project` out and add the Work ID to the item's
+[`works`](coordinator-notes.md#the-list-of-the-work). A full Host is no reason to do
 the work by hand, a web search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
@@ -245,7 +247,8 @@ Keep a question small enough for the check to open all it quotes: it reads a
 limited number of quotations and addresses of each text
 ([limits](../../packages/verification/README.md#citation-workers)), and with many
 questions in one Task the later ones can go unchecked. One question and a cap on
-the quotations keep a report within them:
+the quotations keep a report within them. In a comparison, the points of `evidence`
+multiply by the things compared, so narrow the candidates first:
 
 ```yaml
 title: Which of two retry methods suits a client of a rate-limited service
@@ -469,11 +472,11 @@ acceptance.
    text, open the sources that carry the decision: the citation check of `research` and `attest` looks for the
    quoted words on the page and does not judge whether they support the claim; nothing checks the quotations
    of `investigate`.
-2. **Ask for a [`review`](#ask-for-a-review) Work** when the Work has an open pull request. An Account that did not
-   write the change reads it, breaks code to try its tests, and posts one comment. Try a new test yourself only when no
+2. **Ask for a [`review`](#ask-for-a-review) Work** when the Work has an open pull request, unless
+   [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks for none. An Account that did not
+   write the change reads it, breaks code to try its tests, and is named in the pull request's one comment on its reviews. Read its [whole text](#ask-for-a-review), of which the comment shows only the important findings. Try a new test yourself only when no
    review did. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
-   with the base before the merge. A later push needs a new review, unless it is only a merge of the base that git
-   made without a conflict and nobody edited. Once as many reviews, by as many Accounts, as the merge needs have
+   with the base before the merge. Whether a later push needs a new review is in that step too. Once as many reviews, by as many Accounts, as the merge needs have
    read the change
    whole, the `context` of the next names the last head they all covered and the earlier findings: it reads what
    changed since, not the whole again. A fault that the reviewer lists as older than the change and not made
@@ -515,7 +518,7 @@ that one quotes verbatim is replaced, a paraphrase is not caught.
    `system work publish --work <id>` (MCP: `work_publish`). No timer retries it.
    The Host finds an existing pull request before creating anything and never
    replaces a closed or merged one. Multiple matches or another base stop the try.
-   It retries a review's and a research round's comment too, and never publishes a
+   It retries the comment for a review, a repair or a research round too, and never publishes a
    replay, or a `development` Work admitted without a destination.
 3. Review on the pull request with a comment review. The first line of a comment
    an agent writes names its role and model, such as `**Coordinator (model name)**`.
@@ -524,7 +527,7 @@ that one quotes verbatim is replaced, a paraphrase is not caught.
 4. To fix what review found, submit a new development Task with `repairs: <work id>`
    naming the Work that owns the pull request. Omit `ref`: the Host fetches and pins
    its remote head, including human commits. A passed repair pushes to that branch
-   and posts one comment with its own Task and evidence. It
+   and gets its line in the [one comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) on the pull request's reviews and repairs; its Task and report are read with `system work show --work <id>`. It
    [waits for the Account that wrote the change](../../packages/work/README.md#repairs-and-publication-safety), also while others are idle,
    and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
    Another Worker takes it when that Account is out of quota, signed out, gone from the settings, resting for longer than
@@ -549,8 +552,8 @@ A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft
 by hand, with a body of the same form. Failed Works and failed Checks
 publish nothing. Of the Workflows that change no repository, a
-[review](#ask-for-a-review) and a research with a
-[`round`](#follow-research-on-a-round) post one comment; the others publish nothing.
+[review](#ask-for-a-review) is named in the one comment on its pull request and a research with a
+[`round`](#follow-research-on-a-round) posts a comment; the others publish nothing.
 
 ### Clear a conflict with `dev`
 
@@ -573,8 +576,9 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 
 `review` is a Workflow that changes no repository. A Worker whose login is
 [no writer of the change](../../packages/work/README.md#review) reads a pull request the Host recorded, at its head, against
-the Task, and the Host posts its text as one comment. A Coordinator submits it after
-a pull request is opened, and again after a repair or a human commit; the Host
+the Task, and the Host brings the one comment on the pull request's reviews and repairs up to date. A Coordinator submits it after
+a pull request is opened, and again after a repair or a human commit, as far as
+[step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks for one; the Host
 starts none.
 
 1. **Let an Account take it.** Give the capability `review.finding` to an Account
@@ -587,17 +591,20 @@ starts none.
    ref. The Host refuses a Work that is unknown, has no recorded pull request or
    whose pull request is not open, and pins the head it reads.
 3. **Read it.** `system work show --work <id>` gives the pull request, the comment's
-   URL and the model that wrote the review. The comment's first line names the role,
-   the Worker, its model, the review Work and the head. If posting failed, fix the
-   cause and run `system work publish --work <id>`; it posts one comment only.
+   URL, the Worker and model that wrote the review, and its `result`:
+   `system artifact read --artifact <result>` opens the whole text. The
+   [comment](../../packages/work/README.md#the-comment-on-reviews-and-repairs) says whether the
+   newest head is clean, has one line for each review and repair, and shows the important findings on that head,
+   as far as 2,500 characters hold them. Its state is that of the head it names: a push by somebody else changes it only when the
+   Host writes the comment again. If writing it failed, fix the
+   cause and run `system work publish --work <id>`; the comment stays one.
 
 A review informs whoever merges: whether each criterion's evidence holds, whether the change
 [keeps the written architecture](../../packages/work/README.md#review), ranked findings and, apart from them, the faults it
 judges older than the change and not made worse by it. What else it reports is in its
 [instructions](../../packages/work/workflows/review.yml). It never runs the whole Check, whose recorded Verdict is in its Evidence. It is no Verdict, merges nothing and blocks
-nothing; the Coordinator still decides. It is about the head it read: a later push needs a new review, unless
-[step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) counts the
-earlier one. A review whose `context` names the last reviewed head reads what changed since
+nothing; the Coordinator still decides. It is about the head it read: whether it still counts after a later push, and whether that push
+needs a review, is in the same step 6. A review whose `context` names the last reviewed head reads what changed since
 then, the code that this touches and whether each earlier finding is closed. It leaves out
 only what a merge of the base brought in without a conflict, and it reads the whole
 change when more than half of it is new since then. Without that head it reads the whole. With

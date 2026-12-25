@@ -138,14 +138,14 @@ export const pullRequestDestination = z.object({ remote: z.string().min(1).regex
 export const publicationAttempt = z.object({
   at: z.string(), outcome: z.enum(['opened', 'found', 'failed']), reason: z.string().optional(),
   commit: sha.optional(), number: count.optional(), url: z.string().optional(),
-  /** The URL of the comment a review Work posted. */
+  /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
   comment: z.string().optional(),
 }).strict()
 export const publicationView = z.object({
   destination: pullRequestDestination.optional(), owner: id.optional(),
   attempts: z.array(publicationAttempt), number: count.optional(), url: z.string().optional(),
   repository: z.string().optional(),
-  /** The URL of the one comment a review Work posted on the pull request. */
+  /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
   comment: z.string().optional(),
   /** Observed only for this response, never stored. */
   state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(), reason: z.string().optional(),
@@ -408,10 +408,10 @@ export const operations = {
   status: operation({
     summary:
       'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, what waits for the operator, and todo: the work each Project lists in its TODO.yml as to do, in progress, waiting or done, a state that follows from the Works and pull requests of the item. ' +
-      'The items of a list that wait or are in progress stand first, then those to do or unknown, then at most 5 done, the last done first. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
+      'The items of a list that wait or are in progress stand first, with those that are unknown and else wait or, without done, have doing set or a last Work that failed or was not published, then those to do, then the other unknown ones, then at most 5 done, the last done first. No other unknown item is shown while one of the earlier ones of any list is left out. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
       'A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. ' +
-      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names the running Works and open pull requests that belong to no item. ' +
-      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked at most twice for each repository, both at once, for at most 10 seconds; nothing is stored and no Account is asked.',
+      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names what belongs to no item: the running Works, then those that failed or were not published in the last 7 days, unless the last repair of the same change ended well, and the open pull requests. ' +
+      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked once for the open pull requests of each repository and, at the same time, once for every 100 pull requests that the items have in it, for at most 10 seconds each; nothing is stored and no Account is asked.',
     read: true,
     params: z.object({ hours: z.number().int().min(1).max(168).default(24).describe('How many hours back the ended Works go, at most 168.') }).strict(),
     result: z.object({
@@ -464,13 +464,13 @@ export const operations = {
       /** The work each Project lists in its `TODO.yml`: the `list`, `none` without the file, or `unknown` with what is wrong with it. `unknown` beside `items` says why the directories of notes could not be listed. */
       todo: cutList(z.object({
         project: z.string(),
-        /** What waits or is in progress first, then what is to do or unknown, each in the order of the file, then what is done, the last done first. `omittedNotDone` of the `omitted` items are not done. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
+        /** What waits or is in progress first, with what is unknown and else waits, then what is to do, then what else is unknown, each in the order of the file, then what is done, the last done first. `omittedNotDone` of the `omitted` items are not done. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
         list: cutList(z.object({ id, title: z.string(), when: z.string(), state: todoState, because: z.string(), released: z.enum(['yes', 'no', 'unknown']).optional() }).strict()).extend({ omittedNotDone: count, doneEarlier: count }).optional(),
         none: z.literal(true).optional(),
         unknown: z.string().optional(),
       }).strict()).extend({
         unknown: z.string().optional(),
-        /** Running Works a Coordinator submitted and open pull requests, as `owner/name#number`, that belong to no item. `unknown` names the repositories whose open pull requests were not read. */
+        /** Works a Coordinator submitted and open pull requests, as `owner/name#number`, that belong to no item. The Works that run, oldest first, then those that failed or were not published in the last 7 days, the last one first, without those of a change whose last repair ended well. `unknown` names the repositories whose open pull requests were not read. */
         unlisted: z.object({ works: cutList(id), pullRequests: cutList(z.string()).extend({ atLeast: z.literal(true).optional() }), unknown: z.string().optional() }).strict(),
       }),
     }).strict(),
@@ -485,7 +485,7 @@ export const operations = {
     summary:
       'List the work of one Project, its TODO.yml, whole and in the order of the file: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), its Works newest first (ID, Workflow, status, and what each repairs or reviews) and its pull requests with their state. work.show then gives the steps of a Work. ' +
       'A page covers 50 items of the file unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page, so a page can hold fewer items than limit, or none, and still have next. ' +
-      'Texts are cut and emails taken out as in status. The git host is asked once for each repository of the pull requests of the page, for at most 10 seconds; nothing is stored.',
+      'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests of the page in each repository, for at most 10 seconds each; nothing is stored.',
     read: true,
     params: z.object({
       project,

@@ -12,7 +12,7 @@ change. It does not establish a requirement or a decision
 ## 1. Write the question
 
 Write four lines before opening anything: the question in one line, what the
-answer decides (the change in System it could cause), what counts as evidence and
+answer decides (the change in the project it could cause), what counts as evidence and
 what does not, and which sources to open by name. A category such as "open-source
 clients" is not a source: two runs find different projects and disagree.
 

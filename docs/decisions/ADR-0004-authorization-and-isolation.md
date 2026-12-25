@@ -2,7 +2,7 @@
 id: ADR-0004
 type: decision
 status: accepted
-date: 2026-12-24
+date: 2026-12-25
 summary: "Keep protected operations separate from untrusted Work and candidate code."
 related: [operations/execution-and-portability, ADR-0009]
 ---
@@ -25,7 +25,7 @@ The authorized effect executor persists intent before calling a remote service. 
 
 Remote machines are execution boundaries, not schedulers or ledgers. Verify peer identity, check capabilities before admission, and transfer only pinned inputs and bounded outputs. Grant repository data read-only per scope and step; do not inherit arbitrary paths, environment or profiles. A disconnected executor's result remains unknown until reconciled. No redispatch or released capacity until it has settled, with one exception.
 
-The exception is a Check. One on another machine that stays silent past its deadline, gives no clean result or does not pass is run again on the Host's own machine before the first run has settled. A Check writes nothing outside its own checkout and the Host takes one result for an Attempt, so a second run is harmless and a late result is never read. Only a pass is taken from another machine, because a difference between the machines can make a Check fail. A pass that only a difference allows stays possible, so a machine whose git or Node is of another version gets no Check. The peer is verified by a pinned SSH host key. How it works is in the [verification package](../../packages/verification/README.md#checks-on-other-machines).
+The exception is a Check. One on another machine that stays silent past its deadline, gives no clean result or does not pass is run again on the Host's own machine before the first run has settled. The Host takes one result for an Attempt, so a late result is never read. A second run is harmless because a Check is to write nothing outside its own checkout, which only [its containment](../../packages/verification/README.md#what-the-containment-enforces) enforces. Only a pass is taken from another machine, because a difference between the machines can make a Check fail. A pass that only a difference allows stays possible, so a machine gets no Check when the first two numbers of its git version, or the first of its Node version, are not the Host's. The peer is verified by a pinned SSH host key. How it works is in the [verification package](../../packages/verification/README.md#checks-on-other-machines).
 
 Workers run only on the Host's machine. One on another machine would need its own `settle`, which answers `true` only on that machine's proof, and lost contact must not end its Attempt as `failed`. The Host would record the target machine before the send, and send again only under the same identity, so that a lost answer cannot start an Attempt twice.
 
@@ -39,12 +39,13 @@ Qualify each platform and mode separately. A macOS Worker pass is not Linux veri
 
 ## Consequences
 
-In the Development phase ([ADR-0009](ADR-0009-development-phase.md)) the isolation above is deferred, authority is not: Workers and candidate Checks run without a sandbox, with the operator's own access, and an ordinary Coordinator or Worker still cannot grant approval, change its own permissions or publish directly to a protected target. Restrict the scope to approved workspaces that hold nothing sensitive. Before sensitive Work is admitted, turn the sandbox on and prove the isolation on the target environment, with a safe offline rejection fixture.
+In the Development phase ([ADR-0009](ADR-0009-development-phase.md)) the isolation above is not yet proven: the sandbox is a setting, and where it is off Workers and candidate Checks have the operator's own access. The limits on authority hold as rules, which nothing enforces: an ordinary Coordinator or Worker may not grant approval, change its own permissions or publish directly to a protected target. Restrict the scope to approved workspaces that hold nothing sensitive. Before sensitive Work is admitted, turn the sandbox on and prove the isolation on the target environment, with a safe offline rejection fixture.
 
 Explicitly qualified post-install checks are a separate release stage, not permission to run arbitrary candidate code against production.
 
 ## Changes
 
-- 2026-12-23: by the operator's decision, no sandbox in the Development phase, and isolation proven before sensitive Work ([ADR-0009](ADR-0009-development-phase.md)).
+- 2026-12-23: by the operator's decision, isolation is proven before sensitive Work ([ADR-0009](ADR-0009-development-phase.md)), and the Development phase had no sandbox; the line of 2026-12-25 replaces that second part.
 - 2026-12-23: a silent Check on another machine may run again before it has settled, and only a pass is taken from there, so that no Work depends on a machine that is only there to help.
 - 2026-12-24: the operator accepted this record.
+- 2026-12-25: the sandbox is a setting in the Development phase, no longer absent from it, because the Host that carries Works runs with it on ([ADR-0009](ADR-0009-development-phase.md#decision)); the isolation still counts as not proven.
