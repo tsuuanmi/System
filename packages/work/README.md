@@ -478,10 +478,14 @@ makes the move once more at once, whatever pause or turns the other Works have, 
 a failure of that try ends the Work.
 While a failure passes, the Work stays running and holds no Slot, Account or Check place, and `waiting` says
 `the <kind> move to be made again: <error>`. The pause is per repository: one second after the first such failure, twice
-as long after each further one, up to 30 seconds. In a pause no move that needs that repository is tried. After it, the
-Works take turns, one try in each pause, until a move succeeds; the lane wakes itself for it. When the last Work that
-waits for the repository makes its move or ends, its pause is forgotten, and the next first failure pauses one second
-again. Works of other repositories go on with their moves.
+as long after each further one, up to 30 seconds. In a pause no move that needs that repository is tried, except the one
+more try above. After it, the Works take turns, one try in each pause, until a move succeeds; the lane wakes itself for
+it. When the last Work that waits for the repository makes its move or ends, its pause is forgotten, and the next first
+failure pauses one second again. A pause can outlast the Works that waited, when the last of them stopped waiting for
+another reason, such as no free Slot. Works of other repositories go on with their moves.
+The first try of a move waits for the pause and its turn as every other does, because only a try shows that an error
+lasts. So a Work whose error lasts ends at once when no other Work waits for the repository and no pause of it is left,
+and otherwise after its turn: at most one pause, and one more for each Work whose turn is before its own.
 The 60 minutes are of one move: they run from the first time it failed, or was passed over for a pause, and the Work ends
 failed with the last error when the move still fails at a try after them. The next move of the Work has its own. They
 begin anew when the move is not tried for another reason, such as no free Slot or Account, and when the Host restarts.
