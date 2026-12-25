@@ -603,7 +603,7 @@ again on the same candidate; the ended Attempt has no Verdict.
 
 The bound is one reopening per step, read from its recorded Attempts. A second
 `lost` or `cancelled` Attempt of that step fails the Work with the ended Attempt's
-reason (no Verdict for a Check), or in a [lane](#lanes) may only drop the lane. Other failures still end the Work, but for an [`unavailable`](#routing) Worker and the
+reason (no Verdict for a Check), or in a [lane](#lanes) may only drop the lane. Other failures still end the Work (in a lane they may only drop it), but for an [`unavailable`](#routing) Worker and the
 time limit below. A stored terminal event stays terminal: where its reason is that of a first such Attempt, the step reads as
 failed, not as open.
 
@@ -1058,7 +1058,7 @@ branch is made, no Work ends, no Attempt of an earlier Host is settled and nothi
 record of a Work, and the next Host that serves goes on from there.
 
 Steps of one Work that ask for the same capability are answered by Workers of
-different providers. A Worker's **provider** is the part of its ref before the slash:
+different providers, except in a Work that reviews its change. A Worker's **provider** is the part of its ref before the slash:
 `gemini-website/2` is of `gemini-website`. When a Worker step is routed, the providers
 of the Workers that answer or answered another Worker step of the Work with
 the same capability (its latest Attempt runs or succeeded) are taken, read from

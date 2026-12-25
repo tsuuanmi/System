@@ -80,6 +80,8 @@ with one entry for each row the
 
    [Add a Project](#add-a-project) says what you approve and what each field means.
    Try the file with `pnpm host check`, then run the Check once by hand (step 5 there).
+   With `pullRequest`, a `development` Work is refused unless an Account offers `review.finding`,
+   which this file gives to none ([how, and to how many](#ask-for-a-brainstorm)).
 
 2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. One Host
    runs per home; a second one exits 3. For a Host that outlives the shell, see
@@ -1028,7 +1030,7 @@ What to know about the unit:
 | Stop | A stop or restart sends SIGTERM to the Host alone (`KillMode=mixed`), which cancels its Attempts, keeps their changes and records them. systemd kills what is left of the service when the Host has ended or after 30 s. |
 | A unit without `KillMode=mixed` or `StartLimitIntervalSec=0` | An older release wrote it; without the second line systemd gives up on a Host that keeps failing. No update writes the unit file, and neither does another run of `install.sh`, so an installed unit gets the lines only when, after `system update`, it is [written again](#write-the-unit-again). |
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
-| Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker, a step of a program for the same one, or the Check runs again on the same candidate; the Work fails only when no Worker can take it, when a case does not let its faults run again or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
+| Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker (a step of a program for the same one, a review or repair step inside a `development` Work for any), or the Check runs again on the same candidate; the Work fails only when no Worker can take it, when a case does not let its faults run again or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again a minute after each crash, however many there were ([pace and cost](../../packages/host/README.md#use)). Between two starts `systemctl --user is-active system-host` prints `activating`, not `failed`; `journalctl --user -u system-host` has the reason of each crash. Once the cause is mended, `systemctl --user restart system-host` starts it without the wait, and `systemctl --user stop system-host` ends the tries. systemd does not start it again after a usage error (exit 2) or when a Host already serves the home (exit 3). |
 | Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home, and `node` where `install.sh` made it. |
 
@@ -1609,7 +1611,9 @@ machine under `machines` of the [`checks` row](../../packages/verification/READM
 [`claude-code` row](../../packages/runtime/README.md#set-up-a-machine-for-attempts).
 After each update, and after going back, move each to the release the Host now runs;
 until then its Checks and Attempts go on with the old code, or on the Host's machine when the two
-no longer understand each other. Move it while no Attempt runs there, and leave its `~/.system-workers` as it is. `<node directory>` holds that machine's `node` and `corepack`:
+no longer understand each other. Move the `machine` of a
+[website Account](../../packages/website/README.md#turns-on-another-machine) too; its turns then fail, and do not run
+on the Host. Move it while no Attempt runs there, and leave its `~/.system-workers` as it is. `<node directory>` holds that machine's `node` and `corepack`:
 
 ```sh
 ssh <ssh> 'cd <checkout> && git fetch --quiet origin && git checkout --quiet --detach <commit> && PATH=<node directory>:$PATH corepack pnpm install --frozen-lockfile'

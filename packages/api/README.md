@@ -275,7 +275,7 @@ figures not reported.
 
 - `works`, how many, and `running`, how many have not ended;
 - `waiting`, how many of the running have no Attempt running now, of a Worker or of the Check. A Work whose publication is
-  pending has ended, so it is in neither;
+  pending after its end is in neither;
 - `toFirstDispatch`, the time from admission to the first dispatch of a step, over the Works that have one.
 
 `providers` sums the Worker Attempts of both kinds by provider (the part of the Worker's ref before `/`): `attempts`,

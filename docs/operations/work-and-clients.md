@@ -334,8 +334,9 @@ A citation check reports each quotation as one of these:
 | --- | --- | --- |
 | `found` | The words are on the page. | Judge that the passage supports the claim, then use it with its link. |
 | `not opened`: `quotation limit`, `address limit` | The text had more than the check reads; the page was not tried. | Open the page yourself and look for the words, or mark the claim as unconfirmed. |
-| `not opened`: any reason but these and those of the next two rows, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
+| `not opened`: any reason but these and those of the next three rows, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
 | `not opened`: `words not in the text of the PDF` | The PDF was read, and its text lacks a passage: the PDF shows it otherwise, as in a table, or does not hold it. | Open the PDF and look for the words before you use the claim. |
+| `not opened`: `HTTP 202`, `no page text`, `needs JavaScript`, `redirected to the home page …`, `search limit` | The page was read, but that cannot prove the words absent. | Open the page and look for the words before you use the claim. |
 | `not opened`: `not public`, `credentials in address` | The address is not a public one, or holds a login. | Do not open it yourself either; mark the claim as unconfirmed. |
 | `not found` | The page opened without these words. | Drop only what rests on this quotation, not the report. |
 | without a source | No address to check. | The same. |
@@ -404,7 +405,7 @@ otherwise the Work fails with a reason that says so. Look at what `faults` left,
 
 | What the record says | What to do |
 |---|---|
-| Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel Work. After a Host stop, follow this same Work ID: a lost or cancelled Attempt reopens its step once, after settlement for a killed Host, with another Worker, the same one for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](#judge-a-running-system), or the Check on the same candidate. Do not submit the Task again while the Work is running. Where no other Worker offers any other step, the Work [ends failed](recovery-and-releases.md#recover-safely), unless a pool goes on without the step, and is then submitted again. |
+| Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel Work. After a Host stop, follow this same Work ID: a lost or cancelled Attempt reopens its step once, after settlement for a killed Host, with another Worker (any, for a review or repair step inside a `development` Work), the same one for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](#judge-a-running-system), or the Check on the same candidate. Do not submit the Task again while the Work is running. Where no other Worker offers any other step, the Work [ends failed](recovery-and-releases.md#recover-safely), unless a pool goes on without the step, and is then submitted again. |
 | Terminal | Read the exact Artifact and any applicable Verdict. In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge. |
 | Cannot reach the same Host | Say **not connected**. Do not infer state from a previous chat or start a new Work to recover the old one. |
 
@@ -462,7 +463,7 @@ or `blocked`, whose report had a wrong, missing or repeated criterion ID, whose 
 unavailable Worker, the time limit or a stop of the Host. Which ones keep nothing is in the
 [Runtime's README](../../packages/runtime/README.md#the-attempt). The kept commit is never the Work's
 candidate: no Check, branch or pull request follows from it. After an unavailable Worker or a stop of the Host another Worker
-goes on from it (`startedFrom` in `work show`), so the Work can still succeed. After the time limit (`timedOut` on the Attempt)
+(after a stop, in a review or repair step inside a `development` Work, any) goes on from it (`startedFrom` in `work show`), so the Work can still succeed. After the time limit (`timedOut` on the Attempt)
 any able Worker does, the same one included, [once for the step](../../packages/work/README.md#an-attempt-that-reached-the-time-limit);
 a second Attempt that reaches the limit ends the Work, and its reason says so. Use the steps below when the Work has failed.
 
@@ -472,7 +473,7 @@ a second Attempt that reaches the limit ends the Work, and its reason says so. U
 2. In the approved repository, run `git show <commit>` to read that exact change.
    When the capture was not whole, the `Left-Out` line of its message names what is missing, the first three paths at most.
    The commit is one commit on that Work's `base`, which for a repair is the
-   pull request head it pinned. The files of a cut-off Worker may be half written or wrong; the Worker of a new Work is
+   pull request head it pinned; for a repair step inside a `development` Work, it is on that Work's candidate. The files of a cut-off Worker may be half written or wrong; the Worker of a new Work is
    not told so, so say it in its Task.
 3. Write a Task that names the failed Work and what remains to be done, then run
    `system work submit --repository <repository> --task <task.yml> --ref <commit>`.
@@ -480,7 +481,7 @@ a second Attempt that reaches the limit ends the Work, and its reason says so. U
    those files. What was left out is not among them, or is an earlier version: the Worker's version
    went with the Attempt's directory. The Task then says to make it again where it is needed, readable and without a `.git` of
    its own. This submits a separate Work; it does not resume the failed one.
-   For a failed repair, submit a new repair instead, with
+   For a failed repair, or a failed `development` Work that has a pull request, submit a new repair instead, with
    `repairs: <original work id>` and no `ref`: a plain Task from the kept commit
    would open a second pull request. The new repair starts from the pull
    request's head, without the kept change, so its Task asks for the whole
