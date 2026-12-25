@@ -73,7 +73,7 @@ async function command(t: TestContext, home: string, args: string[] = []): Promi
   child.stderr.on('data', (chunk) => (errors += chunk))
   const line = await new Promise<string>((resolve, reject) => {
     createInterface({ input: child.stdout }).once('line', resolve)
-    child.once('exit', (code) => reject(new Error(`ui ended with ${code}: ${errors}`)))
+    child.once('close', (code) => reject(new Error(`ui ended with ${code}: ${errors}`)))
   })
   return { port: Number(/:(\d+)\/$/.exec(line)?.[1]), line }
 }
