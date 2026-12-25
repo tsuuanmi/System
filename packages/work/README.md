@@ -749,10 +749,10 @@ the review and replaces none of it. Right after it the text ends with one line, 
 Host reads the numbers for the comment:
 `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
 The numbers count its important findings, without the faults older than the change, which it lists apart, and the tests the
-change deleted, skipped, loosened or isolated. The kinds are those of `credentials`, `permissions`,
+change deleted, skipped, loosened (a changed time limit included) or isolated; one that only moved is none of them. The kinds are those of `credentials`, `permissions`,
 `merge-rule`, `check`, `ci` and `dependency` that the change touches, separated by a comma and a space, or `none`;
 [what each leads to](../gate/README.md#what-it-reads) is the gate's. A Work keeps the Workflow it was admitted with,
-so an earlier one can lack the short part or the line.
+so an earlier one can lack the short part or the line, and one before version 8 was not told when to name `credentials`, nor which lines that name a skip to count.
 
 **Admission.** `reviews` must name a Work of this Host whose pull request the Host
 recorded (for a repair, the pull request of the Work it repairs) and that is open on
@@ -904,7 +904,7 @@ A `resting` or `signed-out` Worker is not asked before its rest ends. A Worker t
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`), its login is refused (`signed-out`), the step's text is longer than it can
-send (`too-long`, as the [Muse row](../website/README.md#muse) reports), or the service behind it is
+send (`too-long`, as the [Muse row](../website/README.md#muse) and [Claude Code](../runtime/README.md#where-claude-code-says-why-it-failed) report), or the service behind it is
 overloaded or down (`overloaded`: a server fault, a timeout, a failed connection, or a website or client
 command that gave no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
 Each but the third makes the Account [rest](#how-long-an-account-rests). Too long
