@@ -21,6 +21,7 @@ const MOST_LISTED = 200
 const MOST_FIELD = 20_000
 const MOST_TITLE = 300
 const MOST_SLUG = 60
+const SAME_TITLE = 'title: an active Question of this Schedule has this title: rest the other one, or choose another title'
 
 /** `unread`: a file the page does not read and the Host asks. */
 type Read = { title: string; task: Record<string, unknown> } | { why: string; unread?: true }
@@ -93,6 +94,22 @@ async function question(within: string, path: string, round: boolean): Promise<R
   } catch (error) {
     return { why: error instanceof Refused ? error.message.trim() : `could not be read (${codeOf(error)})` }
   }
+}
+
+/**
+ * Whether an active Question of the directory has this title, compared as `@system/reports` compares them: it matches a
+ * result to a Question by the title alone. `but` is the file of the Question itself, which may be under both names.
+ */
+async function titled(within: string, directory: string | undefined, title: string, but?: { ino: number; dev: number }): Promise<boolean> {
+  for (const file of ymls(directory)) {
+    const path = join(directory!, file)
+    const found = but && (await stat(path).catch(() => undefined))
+    if (found && found.ino === but.ino && found.dev === but.dev) continue
+    // Also one that holds its own round, which the Host refuses to ask and still counts the title of.
+    const one = await question(within, path, false)
+    if ('title' in one && one.title === title) return true
+  }
+  return false
 }
 
 /** The fields of a new Question as a Task of `research`, checked as the Host checks it at admission. */
@@ -281,6 +298,9 @@ export function createQuestions(schedules: Schedules) {
         }
       }
       if (!another) throw refused('the last Question of a Schedule cannot rest: pause the Schedule instead')
+    } else {
+      const one = await question(within, source, false)
+      if ('title' in one && (await titled(within, directory, one.title, found))) throw refused(SAME_TITLE)
     }
     const target = join(to === 'rest' ? below(directory!, 'retired', true)! : directory!, file)
     try {
@@ -294,17 +314,21 @@ export function createQuestions(schedules: Schedules) {
     unlinkSync(source)
   }
 
-  /** One after the other, so that two rests never both take the other's Question for the one that stays. */
-  let moving: Promise<unknown> = Promise.resolve()
+  /**
+   * One after the other: two rests never both take the other's Question for the one that stays, and no two presses make
+   * two active Questions of one title.
+   */
+  let last: Promise<unknown> = Promise.resolve()
+  function inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const done = last.then(run)
+    last = done.catch(() => {})
+    return done
+  }
 
   return {
     list,
 
-    move(name: unknown, file: unknown, to: 'rest' | 'wake'): Promise<void> {
-      const moved = moving.then(() => move(name, file, to))
-      moving = moved.catch(() => {})
-      return moved
-    },
+    move: (name: unknown, file: unknown, to: 'rest' | 'wake'): Promise<void> => inTurn(() => move(name, file, to)),
 
     /**
      * Add a Question to the Schedule `schedule`, or with `added` to a new one; `projects` are those the page lists
@@ -317,7 +341,6 @@ export function createQuestions(schedules: Schedules) {
       const text = written(task)
       let entry: Record<string, unknown>
       let times: string[] = []
-      let save: (() => void) | undefined
       if (added === undefined) {
         entry = schedules.entry(schedule)
         if (entry.project !== project) throw refused('project: this Schedule is of another Project')
@@ -335,38 +358,41 @@ export function createQuestions(schedules: Schedules) {
         times = await schedules.check(at).catch((error: Error) => {
           throw refused(`at: ${error.message}`)
         })
-        // Read and made after the last wait, and written after the Question.
-        save = schedules.adding(entry as { name: string; project: string; workflow: string; at: string })
       }
       const same = (path: string) => {
         const found = lstatSync(path)
         // Its size first: a file of another size is not read.
         return found.isFile() && found.size === Buffer.byteLength(text) && readFileSync(path, 'utf8') === text
       }
-      const made: Made = { directories: [] }
-      let within: string
-      let directory: string | undefined
-      let file: string
-      try {
-        ;({ within, directory } = folder(entry, true, made.directories))
-        const there = ymls(directory).find((one) => same(join(directory!, one)))
-        // The settings hold this very entry, and its directory not this brief: the name is another Schedule's.
-        if (added !== undefined && !save && there === undefined) throw refused('name: the settings have a Schedule of this name')
-        file = there ?? add(directory!, below(directory!, 'retired', false), task.title as string, text, made)
-        save?.()
-      } catch (error) {
-        // A write can fail after the settings took the entry, which then needs its Question.
-        let held = false
+      const { within, directory, file } = await inTurn(async () => {
+        const before = folder(entry, false)
+        const used = await titled(before.within, before.directory, task.title as string)
+        // Read and made after the last wait, and written after the Question.
+        const save = added === undefined ? undefined : schedules.adding(entry as { name: string; project: string; workflow: string; at: string })
+        const made: Made = { directories: [] }
         try {
-          held = added !== undefined && isDeepStrictEqual(schedules.entry(entry.name), entry)
-        } catch {
-          // Settings that cannot be read hold nothing for the Host.
+          const { within, directory } = folder(entry, true, made.directories)
+          const there = ymls(directory).find((one) => same(join(directory!, one)))
+          // The settings hold this very entry, and its directory not this brief: the name is another Schedule's.
+          if (added !== undefined && !save && there === undefined) throw refused('name: the settings have a Schedule of this name')
+          if (there === undefined && used) throw refused(SAME_TITLE)
+          const file = there ?? add(directory!, below(directory!, 'retired', false), task.title as string, text, made)
+          save?.()
+          return { within, directory: directory!, file }
+        } catch (error) {
+          // A write can fail after the settings took the entry, which then needs its Question.
+          let held = false
+          try {
+            held = added !== undefined && isDeepStrictEqual(schedules.entry(entry.name), entry)
+          } catch {
+            // Settings that cannot be read hold nothing for the Host.
+          }
+          if (!held) undo(made)
+          throw error
         }
-        if (!held) undo(made)
-        throw error
-      }
+      })
       if (added === undefined) times = await schedules.check(entry.at).catch(() => [])
-      const { before, there } = await standing(entry.name as string, within, directory!, file, entry.round !== undefined)
+      const { before, there } = await standing(entry.name as string, within, directory, file, entry.round !== undefined)
       return { name: entry.name as string, ...(times[0] === undefined ? {} : { at: times[0] }), before, ...(added !== undefined && there ? { there } : {}) }
     },
   }
