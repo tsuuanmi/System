@@ -6,6 +6,7 @@
  * (argv, environment, prompt, working directory, the settings file it was given), `model` the model the init event names, `until` a file the mode `write` waits for, for five minutes at most.
  * `pids` is a file written once the CLI hangs; its name is on the command line of the process the CLI started. `run` is a
  * command run before the mode, whose exit status goes to the file `ran`.
+ * `says` is a command whose output the CLI prints in an event of its own, before the mode.
  * `modelUsages` gives the mode `noop` one result for each, with that `modelUsage`.
  * `session` is what the mode `hang` leaves in the file of its own session, in the Account's config directory, once it is stopped.
  * `message`, `errors`, `subtype` and `apiStatus` are the text, the list of errors, the subtype and the HTTP status of the mode `apierror`; `reason` is that of the final result of `text`, `noop` and `blocked`.
@@ -20,6 +21,10 @@ import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const argv = process.argv.slice(2)
+if (argv[0] === '--version') {
+  process.stdout.write('2.1.354 (Claude Code)\n')
+  process.exit(0)
+}
 const schemaIndex = argv.indexOf('--json-schema')
 if (schemaIndex !== -1) {
   const schema = JSON.parse(argv[schemaIndex + 1])
@@ -83,6 +88,8 @@ const result = (extra) => {
     ...extra,
   })
 }
+
+if (plan.says) say({ type: 'user', said: spawnSync(plan.says[0], plan.says.slice(1), { encoding: 'utf8', maxBuffer: Infinity }).stdout })
 
 const mode = (plan.quotaTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'quota'
   : (plan.hangTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'hang' : plan.mode

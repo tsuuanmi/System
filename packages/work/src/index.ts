@@ -427,35 +427,39 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const free = workers.some((worker) => offers(worker, move.capabilities) && !taken.has(providerOf(worker.ref)) && !refused.has(providerOf(worker.ref)))
     return free ? taken : new Map()
   }
-  /** When a step is the first of a lane: the first step of each other lane of its pool, and the pool's `min`. */
-  const otherLanes = (work: WorkState, step: string): { min: number; firsts: WorkView['steps'] } | undefined => {
+  /** When a step is the first of a lane: the first step of each other lane of its pool. */
+  const otherLanes = (work: WorkState, step: string): WorkView['steps'] | undefined => {
     const lanes = lanesOf(work.admitted.workflow)
     const own = lanes.find(({ member }) => member.steps[0] === step)
     if (!own) return undefined
     const others = lanes.filter(({ pool, member }) => pool === own.pool && member !== own.member).map(({ member }) => member.steps[0])
-    return { min: own.pool.min, firsts: work.view.steps.filter(({ id }) => others.includes(id)) }
+    return work.view.steps.filter(({ id }) => others.includes(id))
   }
   /**
    * The logins another lane of the step's pool was given, each with that lane's step: one Account gives a pool one answer.
    * An Account that was unavailable or stopped gave none. Empty for a step that is not the first of a lane.
    */
   const laneLogins = (work: WorkState, step: string): ReadonlyMap<string, string> =>
-    new Map((otherLanes(work, step)?.firsts ?? []).flatMap((first) => first.attempts
+    new Map((otherLanes(work, step) ?? []).flatMap((first) => first.attempts
       .filter((attempt) => attempt.unavailable === undefined && attempt.status !== 'cancelled' && attempt.status !== 'lost')
       .flatMap((attempt) => { const login = loginOf(work, attempt); return login === undefined ? [] : [[login, first.id] as const] })))
   /** The logins that may not take a step: those that wrote the change under review, and those of the other lanes. */
   const barredFor = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): string[] => [...work.admitted.review?.writers ?? [], ...laneLogins(work, move.step).keys()]
+  /** For a review: the logins that run or gave a review of the same pull request at the same head. Empty for any other Work. */
+  const readersOf = ({ admitted: { review } }: WorkState): string[] => review === undefined ? [] : [...table.entries()].map(([, record]) => stateOf(record))
+    .filter(({ admitted }) => admitted.review?.url === review.url && admitted.review.head.commit === review.head.commit)
+    .flatMap(other => other.view.steps.flatMap(step => step.attempts.flatMap(attempt => attempt.status === 'running' || attempt.status === 'succeeded' ? loginOf(other, attempt) ?? [] : [])))
   /**
    * Prefer an unused provider among regular Accounts before considering stand-bys. Wait for its busy Account only
-   * while fewer than `min` providers write or wrote reports; after that prefer an idle Account of an unused provider.
+   * while fewer than two providers write or wrote reports; after that prefer an idle Account of an unused provider.
    */
-  const lanePasses = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, { min, firsts }: NonNullable<ReturnType<typeof otherLanes>>, refused: ReadonlyMap<string, string>, at: number): ReadonlyMap<string, string> => {
+  const lanePasses = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, firsts: WorkView['steps'], refused: ReadonlyMap<string, string>, at: number): ReadonlyMap<string, string> => {
     const taken = new Map(firsts.flatMap(({ id, attempts }) => {
       const last = attempts.at(-1)
       return last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') ? [[providerOf(last.worker), id] as const] : []
     }))
     const barred = barredFor(work, move)
-    const fresh = candidates(work, move, barred, new Map([...taken, ...refused]), at).find(worker => taken.size < min || !busy(worker, work))
+    const fresh = candidates(work, move, barred, new Map([...taken, ...refused]), at).find(worker => taken.size < 2 || !busy(worker, work))
     const [any] = candidates(work, move, barred, refused, at)
     if (fresh && any && (!standsBy(fresh, move.capabilities) || standsBy(any, move.capabilities))) return taken
     return new Map()
@@ -1097,10 +1101,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           if (asked || workers !== before) return true
           const passed = passedOver(work, move, at)
           const writer = writerFor(work, move, at)
-          // A repair goes to the login that wrote the change, or waits for its return below. Any other step goes to one never asked for it first, then to the login running the fewest Attempts; the sort is stable, so ties keep the order of the ranking.
+          // A repair goes to the login that wrote the change, or waits for its return below. A review goes to a login that has not read its head first. Any step then goes to one never asked for it, then to the login running the fewest Attempts; the sort is stable, so ties keep the order of the ranking.
+          const readers = readersOf(work)
           const [worker] = writer ? (writer.back === undefined ? [writer.worker] : []) : candidates(work, move, barred, passed, at).filter(worker => !busy(worker, work))
-            .map(worker => ({ worker, again: Number(askedFor(work, move.step).includes(worker.ref)), running: loginAttempts(worker).length }))
-            .sort((a, b) => a.again - b.again || a.running - b.running)
+            .map(worker => ({ worker, read: Number(readers.includes(login(worker))), again: Number(askedFor(work, move.step).includes(worker.ref)), running: loginAttempts(worker).length }))
+            .sort((a, b) => a.read - b.read || a.again - b.again || a.running - b.running)
             .map(one => one.worker)
           if (worker) {
             const { repair, destination, base } = work.admitted
@@ -1523,11 +1528,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       }
       const expanded = (() => {
         try {
-          return expandPools(declared, (capability, min) => {
+          return expandPools(declared, (capability, least) => {
             const required = [capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])]
             const able = capable(required)
             const regular = able.filter((worker) => !standsBy(worker, required))
-            const asked = new Set(regular.map((worker) => providerOf(worker.ref))).size >= min ? regular : able
+            const asked = new Set(regular.map((worker) => providerOf(worker.ref))).size >= least ? regular : able
             return asked.map((worker) => ({ account: login(worker), provider: providerOf(worker.ref) }))
           }, params.reports)
         } catch (error) {

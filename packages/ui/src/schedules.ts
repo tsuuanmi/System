@@ -21,7 +21,7 @@ export const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code 
 export const MOST_FILE = 1024 * 1024
 const MOST_AT = 200
 /** The limits of `reports` of a research, as the Host has them: it refuses settings outside them. */
-const MIN_REPORTS = 2
+const MIN_REPORTS = 1
 const MAX_REPORTS = 100
 /** How much of a text of a file the view holds. */
 const MOST_SHOWN = 300

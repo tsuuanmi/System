@@ -29,6 +29,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
 | `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, adds rules to it for a [contained Check](../verification/README.md#the-containment-on-macos), or takes none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), where the limits are said, and that it was not yet run on a Mac with a real login. |
 | `src/ssh.ts` | The [calls to a program on another machine](#calls-to-another-machine) over `ssh`, exported as `@system/work/ssh`. |
+| `src/elsewhere.ts` | What the programs that carry a Check ([`verification`](../verification/README.md#checks-on-other-machines)) or an Attempt ([`runtime`](../runtime/README.md#an-attempt-on-another-machine)) on another machine do alike: the files of an Attempt there, the runner that runs once, the order in which a stop is marked and carried out, the removal of what was abandoned, and one request answered. Exported as `@system/work/elsewhere`. |
 | `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares, and `endMark`, the mark that ends a text of others in a prompt, exported as `@system/work/step-text`. At run time it imports `node:crypto` alone. |
 
 ## Config
@@ -306,7 +307,7 @@ keeps a place at that login instead. No process, session or Slot is held for it.
 
 **The session.** At the tier of that Attempt, whatever its age, the request also names the Attempt
 and its commit (`WorkerRequest.continues`), so that a Worker that still holds the session
-goes on in it ([Claude Code](../runtime/README.md#going-on-in-a-session)). Another tier is another model, which would read the
+goes on in it ([Claude Code and Codex](../runtime/README.md#going-on-in-a-session)). Another tier is another model, which would read the
 whole session anew: the repair then starts from the Task and the record.
 
 **The record.** At admission the Host pins as one Artifact what the pull request is about (`WorkerRequest.record`), so an
@@ -672,7 +673,7 @@ steps:
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
-| A step of `kind: pool` | Its `steps`, Worker steps, once for each **lane**, named `<pool>-<n>.<step>`. A `reads` inside the pool names the lane's own steps; a later step that reads the pool reads the last step of every lane left. `min` (one by default) is how many reports the pool needs, of any provider. How many [lanes](#lanes) there are, who takes them and when one drops out is said there. |
+| A step of `kind: pool` | Its `steps`, Worker steps, once for each **lane**, named `<pool>-<n>.<step>`. A `reads` inside the pool names the lane's own steps; a later step that reads the pool reads the last step of every lane left. `min` (one by default) is the fewest reports a Work may ask for and the fewest the pool needs, of any provider; `lanes` is the fewest lanes of a Work that asks for no number, and counts as `min` where it is absent or lower. How many [lanes](#lanes) there are, who takes them and when one drops out is said there. |
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there; JSON is a part of YAML, so the same reader
@@ -703,7 +704,7 @@ commit. How to ask, and how to read the answer, is in
 
 [`investigate.yml`](workflows/investigate.yml) runs one `report` step with
 capability `investigate.report`, `produces: text` and `repository: read`. No citation Verifier checks its
-file quotations. [`research.yml`](workflows/research.yml) has a pool `reports`, at least two reports with two steps
+file quotations. [`research.yml`](workflows/research.yml) has a pool `reports`, by default at least two reports, with two steps
 for each lane, and three steps follow:
 
 | Step | Capability | Reads |
@@ -714,7 +715,7 @@ for each lane, and three steps follow:
 | `quotations` | `citations.quote` | `synthesis`, every `reports-<n>.citations` |
 | `citations` | `citations.note` | `quotations`, every `reports-<n>.citations` |
 
-`reports` on `work.submit`, a whole number from 2 to 100, is how many reports the Work asks for;
+`reports` on `work.submit`, a whole number from 1 to 100, is how many reports the Work asks for;
 a Schedule has the same field ([schedule](../schedule/README.md#settings-and-questions)). Another
 number is another request. Another value, or `reports` for a Workflow without a pool, is
 refused with a message that names the field. Without it the number is that of [Lanes](#lanes).
@@ -743,7 +744,7 @@ at admission. The record holds `project` and `destination` and none of `reposito
 a round is admitted and never published. When the Work succeeded, the Host posts one comment on that pull request in
 the destination's repository (the workspace is looked up by the Project's name then; a Project that is no longer a
 workspace fails the publication). Its first line, `System Host: research Work <id> (research version <n>)`,
-finds the comment again so that none is posted twice. Then come the Task's title, a note that names the provider when all reports are by one, the Artifact IDs of the Task, of each
+finds the comment again so that none is posted twice. Then come the Task's title, a note that names the provider when two reports or more are all by one, the Artifact IDs of the Task, of each
 step's output and of the result, how to open them, and the result as stored.
 
 A path under the home or the temporary directory becomes `[path outside repository]`, and a verbatim line of the
@@ -883,7 +884,9 @@ Other comments of the Host, such as one that begins with `Reviewer:` or `System 
 A Worker step asks for its capability, and for `tier.<name>` as well when the Work
 was submitted with a `tier`. A repair goes to [the login that wrote the change](#repairs-and-publication-safety) while that one can take it,
 and the last place of a login can be [kept for one](#repairs-and-publication-safety). Any other step goes to one of the
-registered Workers that offer all it asks for, are idle and may take it, by the first of these that tells them apart:
+registered Workers that offer all it asks for, are idle and may take it. For a `review`, a login that runs or gave another review of the same
+pull request at the same head comes after the others of its kind, regular or stand-by. An Attempt that ended without a result does not count.
+Then the first of these that tells them apart decides:
 
 1. One never asked for this step comes before one already asked.
 2. The login that runs the fewest Worker Attempts at that moment; a Check is not counted, and Workers that share a login count together.
@@ -1088,9 +1091,9 @@ A step of a pool does not wait for a return and asks no Worker again: its [lane]
 ### Lanes
 
 By default a pool has a lane for each provider with a regular Worker for its first step at admission, and for each able provider,
-stand-by ones included, when those are fewer than `min`; it never has fewer than `min` lanes. A submission can
+stand-by ones included, when those are fewer than the pool's `lanes`, which counts as `min` where it is absent or lower; by default it never has fewer than `lanes`. A submission can
 [ask for more or fewer](#investigate-and-research). With fewer different Accounts on the Host that offer the capability
-than `min` it is refused, naming the Accounts there are. More lanes than able Accounts is no failure: the Work
+than `lanes`, or than `min` where it asks for a number, it is refused, naming the Accounts there are. More lanes than able Accounts is no failure: the Work
 goes on with the reports it can get. The Work pins its lanes, and who took
 each is read from its Attempts, so a restart goes on with the same ones.
 
@@ -1098,9 +1101,9 @@ The first step of a [pool](#workflows)'s lane goes to an Account no other lane o
 another lane runs, succeeded or failed on the question is not asked again, and one that was unavailable or stopped may be.
 Among the rest, regular Accounts come before stand-bys, even when a stand-by is of an unused provider.
 
-While fewer than `min` providers have running or succeeded report Attempts, a lane prefers an unused provider
+While fewer than two providers have running or succeeded report Attempts, a lane prefers an unused provider
 and waits for its busy regular Account rather than taking an idle Account of a used provider. Those Attempts have
-a time limit. Once at least `min` providers have running or succeeded report Attempts, a lane goes first to an idle
+a time limit. Once at least two providers have running or succeeded report Attempts, a lane goes first to an idle
 Account of an unused provider, then to an idle Account of a used provider, without waiting for the unused one.
 Within these preferences, Accounts follow the routing order above.
 
@@ -1114,7 +1117,7 @@ A lane drops out when one of its steps fails, or when no Account is left for it 
 then names each Worker, and one that another lane asked as
 `muse-website/1 (asked by reports-3.report)`. The pool goes on while `min` reports can still come, and the Work's reason says how
 many are missing. Otherwise the Work fails once no other step runs, saying how many reports were needed and
-how many there were. When all reports left are by one provider the Work's reason says so and names it.
+how many there were. When two reports or more are left, all by one provider, the Work's reason says so and names it.
 
 ## Calls to another machine
 
@@ -1132,8 +1135,8 @@ schema of each answer, the longest answer and the time of each call, so each cal
   answer in time. `Refused`: the program answered that it will not or cannot, with its words in `refused`. Any other error: an answer
   that cannot be used, such as one of another protocol, or an `ssh` that did not start. No message holds output of `ssh`, which names addresses; that goes to stderr.
 - **The commit.** `bundle` makes a git bundle without what the other side says it has, and writes nothing to the repository.
-  One over 256 MiB is an error, and so is one that takes longer than the caller's limit. That limit and an abort end git
-  and what it started, and its temporary directory goes.
+  One over 256 MiB, or over the size that the caller gives, is a `TooLarge`. One that takes longer than the caller's limit of time
+  is an error. That limit and an abort end git and what it started, and its temporary directory goes.
 
 ## Not here yet
 

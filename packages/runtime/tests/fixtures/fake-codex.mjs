@@ -4,11 +4,15 @@
  * `mode` is what to do (edit, text, noop, blocked, failed, errorthendone, erroronly, exit3), `text` or `texts` (by step) the text, `message` the text of a failure (in `errorthendone` that of a failed turn before the completed one), `exit` the status it ends with after the mode, `out` a file to
  * write what the CLI saw (argv, environment, prompt, working directory, whether `auth.json` was in `CODEX_HOME`), `run` a command run before the mode,
  * `cached` the cached input of each completed turn, null for a turn that does not say, `stays` a file written once everything
- * is printed, after which the CLI does not end, `after` a list of events printed after those of the mode. It prints
- * the event lines of `codex exec --json` and writes the file of `-o`, as CLI 0.171.0 did.
+ * is printed, after which the CLI does not end, `after` a list of events printed after those of the mode, `unstarted` an end
+ * before the first event, `flood` how many MiB of events follow the first ones, `uncounted` a session that does not say what it used. It prints
+ * the event lines of `codex exec --json` and writes the file of `-o`, as CLI 0.171.0 did. It keeps each session under `sessions`
+ * in `CODEX_HOME`, and `fork <id>` starts one that holds that of the ID, whose use the figures of the turn then include.
+ * In `exit3` `message` is what stderr says.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 const argv = process.argv.slice(2)
@@ -57,6 +61,15 @@ if (plan.out) {
   const auth = existsSync(`${process.env.CODEX_HOME}/auth.json`)
   writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, prompt, cwd: process.cwd(), entries: readdirSync('.'), git: spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status === 0, auth, schema: JSON.parse(readFileSync(flag('--output-schema'), 'utf8')) }))
 }
+if (plan.unstarted) process.exit(3)
+const sessions = `${process.env.CODEX_HOME}/sessions`
+const earlier = argv.includes('fork') ? readEarlier(sessions, flag('fork')) : { text: '', total: [0, 0, 0] }
+const session = randomUUID()
+const now = new Date().toISOString()
+const day = `${sessions}/${now.slice(0, 10).replaceAll('-', '/')}`
+const file = `${day}/rollout-${now.slice(0, 19).replaceAll(':', '-')}-${session}.jsonl`
+mkdirSync(day, { recursive: true })
+writeFileSync(file, `${JSON.stringify({ timestamp: now, type: 'session_meta', payload: { id: session, cwd: process.cwd() } })}\n${earlier.text}`)
 if (plan.run) spawnSync(plan.run[0], plan.run.slice(1), { stdio: 'ignore' })
 const final = (status, reason, extra = {}) => {
   const text = JSON.stringify({ status, reason, ...(plan.mode === 'text' ? {} : { criteria: plan.criteria ?? [] }), ...extra })
@@ -64,10 +77,18 @@ const final = (status, reason, extra = {}) => {
   say({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text } })
 }
 // JSON leaves an undefined figure out.
-const turn = () => (plan.cached ?? [9000]).forEach((cached) => say({ type: 'turn.completed', usage: { input_tokens: 13463, cached_input_tokens: cached ?? undefined, cache_write_input_tokens: 0, output_tokens: 19, reasoning_output_tokens: 0 } }))
+const usageOf = ([input, cached, output]) => ({ input_tokens: input, cached_input_tokens: cached, cache_write_input_tokens: 0, output_tokens: output, reasoning_output_tokens: 0 })
+const turn = () => (plan.cached ?? [9000]).forEach((cached) => {
+  const [input, read, output] = earlier.total
+  const usage = usageOf([input + 13463, cached === null ? undefined : read + cached, output + 19])
+  if (!plan.uncounted) appendFileSync(file, `${JSON.stringify({ timestamp: now, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage }, rate_limits: null } })}\n`)
+  say({ type: 'turn.completed', usage })
+})
 
-say({ type: 'thread.started', thread_id: '01a2' })
+say({ type: 'thread.started', thread_id: session })
 say({ type: 'turn.started' })
+// `exit3` ends without `process.exit`, which would lose what is not yet read.
+for (let n = 0; n < (plan.flood ?? 0); n++) say({ type: 'item.completed', item: { type: 'command_execution', aggregated_output: 'x'.repeat(1024 * 1024) } })
 switch (plan.mode) {
   case 'text':
     writeFileSync('discard.txt', 'not kept')
@@ -104,8 +125,8 @@ switch (plan.mode) {
     process.exit(1)
     break
   case 'exit3':
-    process.stderr.write('boom: the fake CLI crashed\n')
-    process.exit(3)
+    process.stderr.write(`${plan.message ?? 'boom: the fake CLI crashed'}\n`)
+    process.exitCode = 3
     break
   default:
     throw new Error(`unknown mode ${plan.mode}`)
@@ -116,4 +137,18 @@ if (plan.stays) {
   setInterval(() => {}, 1000)
 }
 if (plan.exit) process.exit(plan.exit)
+}
+
+/** The session to fork and what it used; the CLI ends before it asks a model when it cannot fork it. */
+function readEarlier(sessions, id) {
+  const path = existsSync(sessions) ? readdirSync(sessions, { recursive: true }).find((name) => name.endsWith(`-${id}.jsonl`)) : undefined
+  const text = path && readFileSync(`${sessions}/${path}`, 'utf8')
+  if (!text) {
+    const unread = `thread-store internal error: failed to read session metadata ${sessions}/${path}: `
+    process.stderr.write(`Error: thread/fork: thread/fork failed: ${path ? `failed to read thread: ${unread}${unread}rollout at ${sessions}/${path} is empty (code -32603)` : `no rollout found for thread id ${id} (code -32600)`}\n`)
+    process.exit(1)
+  }
+  const counts = text.split('\n').filter((line) => line.includes('"type":"token_count"'))
+  const { input_tokens: input = 0, cached_input_tokens: cached = 0, output_tokens: output = 0 } = counts.length > 0 ? JSON.parse(counts.at(-1)).payload.info.total_token_usage : {}
+  return { text, total: [input, cached, output] }
 }
