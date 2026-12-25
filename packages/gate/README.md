@@ -75,13 +75,14 @@ a time.
   names git 2.38 only where git does not know the option.
 - No review thread is open.
 - No `review` Work of the pull request is still running, whatever head it reads, since what a review
-  of an earlier head names is heard too.
+  of an earlier head names is heard too, and no `development` Work that a commit of the pull request names still
+  goes on [through its own review and repairs](../work/README.md#review-and-repairs-inside-a-work).
 - No repair Work of the pull request is still running or, having succeeded, has still to push its
   commit: the line names it. One that failed or was cancelled, that ended without a commit, or of which a
   try to push ended, refused or not, does not hold it. Of the `development` Works the command opens the
   running ones, and the succeeded ones admitted since the first Work that the reviews and the
   commits of the pull request name.
-- A `review` Work read the head and its text ends with the fixed line that the
+- A `review` Work, or the review step of a `development` Work that a commit of the pull request names, read the head and its text ends with the fixed line that the
   [Workflow](../work/README.md#review) asks for, bare or in one pair of backticks, naming
   no important finding. No review of
   the head names one. A fault older than the change is not in that number
@@ -119,7 +120,7 @@ a time.
 A review of an earlier commit counts as one of the head when every later commit is a merge
 of `dev` whose tree is exactly what `git merge-tree` gives for its two parents. A merge
 that needed a conflict solved or was edited by hand, and any other commit, ends that. The
-`met:` line names every review Work that was counted, and `system work show` gives the head it read.
+`met:` line names every review that was counted, a `review` Work or the Attempt of a review step, and `system work show` gives the head it read.
 
 ### The commit of `dev` that `check` tested
 

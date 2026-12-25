@@ -1,4 +1,4 @@
-/** What of the merge rule is read from the change itself and from a review's fixed line. It reads nothing and asks nobody. */
+/** What of the merge rule is read from the change itself. It reads nothing and asks nobody. */
 import { isDeepStrictEqual } from 'node:util'
 import { parse, parseAllDocuments } from 'yaml'
 import { z } from 'zod'
@@ -12,19 +12,8 @@ export interface Change {
   after?: string
 }
 
-/** The last line a `review` Worker writes; its form is in the instructions of the Workflow. */
-const KIND = '(?:credentials|permissions|merge-rule|check|ci|dependency)'
-const LINE = new RegExp(`^(\`?)Merge evidence: important=(\\d+); tests-weakened=(\\d+); always-asked=(none|${KIND}(?:, ${KIND})*)\\1$`)
-
-export interface Evidence { important: number; weakened: number; kinds: string }
-
 /** The kinds of the line that need clean reviews by two Accounts. The operator is asked about each other one. */
 export const TWICE = ['permissions', 'check']
-
-export function evidenceOf(text: string): Evidence | undefined {
-  const found = LINE.exec(text.trimEnd().split('\n').at(-1)!)
-  return found ? { important: Number(found[2]), weakened: Number(found[3]), kinds: found[4]! } : undefined
-}
 
 export const isTest = (path: string): boolean => /^packages\/[^/]+\/tests\/|\.test\.ts$/.test(path)
 
@@ -73,7 +62,7 @@ const FILES: [string, { test(path: string): boolean }][] = [
   [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex|index)\.ts|website\/src\/(?:row|secrets|providers\/[^/]+\/(?:http|index))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts)$/],
   // The three files of the runtime hold the settings of a sandbox beside those of a login.
   [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$|packages\/runtime\/src\/(?:claude-code|codex|index)\.ts$)/],
-  [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
+  [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
 ]
 
@@ -84,13 +73,13 @@ const PARTS: [string, string, string[]][] = [
   [CHECK, 'packages/git/package.json', ['exports']],
   [CHECK, 'packages/work/package.json', ['exports']],
   // With what gives a reviewer the evidence and the commit it reads.
-  [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf']],
+  [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf', 'evidenceFor', 'readingTask', 'publishStep']],
   // The Check a Work pins, and what a failed one blocks.
-  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'nextMove']],
+  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'movesOf', 'toPublish', 'nextMove']],
   // Where the cookie of the Account is sent.
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   // What makes the guard of `publish.ts`, of which Workers, what passes it on, and what cleans the texts given to a Worker or published.
-  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewText', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'publish', 'service']],
+  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewText', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postChange', 'publishStep', 'publish', 'service']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
@@ -103,7 +92,7 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'same', 'createUi', 'guard']],
   [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'GUARD', 'approveConfig', 'rowConfig']],
   // What keeps a login that wrote the change from reviewing it.
-  [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'chainOf', 'reportsOn', 'admitReview', 'writerFor', 'landed', 'withoutLogins', 'admit']],
+  [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'writes', 'readersOf', 'chainOf', 'reportsOn', 'admitReview', 'changesOf', 'ownChange', 'changeBefore', 'writerFor', 'landed', 'withoutLogins', 'admit']],
   // What records the logins barred from a review and those that made an Attempt, and reads them back from the store.
   [RULE, 'packages/work/src/record.ts', ['admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold']],
 ]

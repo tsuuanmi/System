@@ -14,6 +14,7 @@ import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, everyWork, operations, type Input, type WorkView } from '@system/api'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
 import { type WorkEvent, type WorkRecord } from '../../src/record.ts'
+import { workflows } from '../../src/workflows.ts'
 import { readState, updateState, writeState } from '../fixtures/ghstate.ts'
 import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService } from '../../src/index.ts'
 
@@ -165,6 +166,16 @@ export const head = () => resolve(repo, 'HEAD')
 
 
 /** Wait for observable controller progress; the stand-ins stay open until explicitly released. The deadline is only the backstop against a hang. */
+/** What `look` gives once it gives something, for as long as named: a rule that is gone fails an assertion then, within the time of its test. */
+export async function soon<T>(look: () => T, seconds = 60): Promise<T> {
+  for (let waited = 0; waited < seconds * 100; waited++) {
+    const found = look()
+    if (found) return found
+    await new Promise(done => setTimeout(done, 10))
+  }
+  return look()
+}
+
 export async function until(predicate: () => boolean | Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 120_000
   while (!(await predicate()) && Date.now() < deadline) await new Promise<void>(done => setTimeout(done, 5))
@@ -199,7 +210,7 @@ export async function crafted(parent: string, names: string[], { message = 'safe
 
 /** The remote, the stand-in `gh` and its state file, made once for the file; each test that publishes asks for them and gets `gh` on its PATH and a Host that publishes. */
 let hosted: Promise<string> | undefined
-export async function gitHost(t: TestContext): Promise<string> {
+export async function gitHost(t: TestContext, unreviewed = true): Promise<string> {
   hosted ??= (async () => {
     const remote = join(scratch, 'remote.git')
     await git(repo, ['init', '--bare', remote])
@@ -217,6 +228,12 @@ export async function gitHost(t: TestContext): Promise<string> {
   process.env.FAKE_GH_STATE = join(home, 'github.json')
   t.after(() => { process.env.PATH = oldPath; delete process.env.FAKE_GH_STATE })
   setGithub(s => { delete s.mode })
+  // What an earlier Work pinned, and a repair by hand has: a Work whose steps end with its Check.
+  if (unreviewed) {
+    const { steps } = workflows.development!
+    workflows.development!.steps = steps.filter(step => step.kind !== 'review')
+    t.after(() => { workflows.development!.steps = steps })
+  }
   await ctx.fiber.dispose()
   await start(undefined, [], true)
   return remote

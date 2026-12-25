@@ -1,6 +1,6 @@
 /**
- * The `evolution` row: provides `ctx.evolution`, which carries one finding through `investigate`, `development` and
- * `review` as one run, within the grant of ADR-0003. Each step is an ordinary Work whose key follows from the run, so
+ * The `evolution` row: provides `ctx.evolution`, which carries one finding through `investigate` and `development`
+ * as one run, within the grant of ADR-0003. Each step is an ordinary Work whose key follows from the run, so
  * a run is found again from its Works after any stop. It merges nothing and chooses no finding.
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -13,7 +13,7 @@ import { git } from '@system/git'
 import { destinationRepository, fetchBranch, ghRun, taskErrors, workflows, workIdOf } from '@system/work'
 import { z } from 'zod'
 import { asksOf } from './judge.ts'
-import { checkTask, cut, forbidden, KINDS, next, OPEN_RUNS, providerOfWork, runSchema, stepOf, waitsFor, type Move, type OpenPull, type Run, type StepName } from './run.ts'
+import { answeredIn, checkTask, cut, forbidden, KINDS, next, OPEN_RUNS, providerOfWork, runSchema, stepOf, waitsFor, type Move, type OpenPull, type Run, type StepName } from './run.ts'
 
 export const name = 'evolution'
 export const inject = ['storageDomain', 'artifacts', 'work']
@@ -39,7 +39,7 @@ declare module '@deepseek-ai/cordis' {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 type Steps = { step: StepName; view: WorkView }[]
 /** All that `next` reads of the steps but their texts, which never change: while it is the same, so is the next move. */
-const markOf = (steps: Steps) => JSON.stringify(steps.map(({ step, view }) => [step, view.result, stepOf(view)]))
+const markOf = (steps: Steps) => JSON.stringify(steps.map(({ step, view }) => [step, answeredIn(view), stepOf(view)]))
 const changeOf = (steps: Steps) => steps.findLast(({ step }) => step.startsWith('change-'))?.view
 /** `clean` that does each text once. */
 function once(clean: (text: string) => string): (text: string) => string {
@@ -100,8 +100,10 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
 
   /** The next move from these steps, which are not read again: one that ends while a text is read here has its text only at the next turn. */
   async function moveOf(run: Run, steps: Steps): Promise<Move> {
-    for (const { view: { id, status, result } } of steps) {
-      if (status === 'succeeded' && result !== undefined && !texts.has(id)) texts.set(id, { text: (await artifacts.readText(result))?.text ?? '', clean: once(await work.redaction(id)) })
+    for (const { view } of steps) {
+      const { id, status } = view
+      const answer = answeredIn(view)
+      if (status === 'succeeded' && answer !== undefined && !texts.has(id)) texts.set(id, { text: (await artifacts.readText(answer))?.text ?? '', clean: once(await work.redaction(id)) })
     }
     const proposal = run.proposedBy === undefined ? undefined : work.show(run.proposedBy)
     return next(run, (step) => {
@@ -117,23 +119,15 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   }
   const pause = (run: Run, seen: Seen, reason?: string, length = PAUSE_MS) => void pauses.set(run.id, { ...seen, until: Date.now() + length, reason })
 
-  async function submit(run: Run, seen: Seen, move: Extract<Move, { kind: 'submit' }>, open: () => Promise<OpenPull[]>, own: number | undefined, path: string, base: { remote: string; base: string }): Promise<void> {
-    const { expected, made } = move
-    if (expected || made) {
-      // From where the branch left the base branch as it is now: what a join brought in is no change of the run.
-      const from = made && (await git(path, ['merge-base', made, await fetchBranch(path, base.remote, base.base)])).trim()
-      const changes = made ? await changesOf((...args) => git(path, args), from!, made) : expected!.map(unchanged)
-      const paths = changes.map((change) => change.path)
-      // What ends the run comes first: it must not wait for a pull request only to be stopped after it.
-      const limit = forbidden(paths) ?? (await asksOf(changes)).join('; ')
-      if (limit) return end(run, 'stopped', limit)
-      const waits = waitsFor(paths, await open(), own)
-      if (waits !== undefined) return pause(run, seen, waits)
-    }
-    const { workflow, task } = move.request
-    const pinned = workflow === 'review' || task.repairs !== undefined
-    const ref = pinned ? undefined : await fetchBranch(path, base.remote, base.base)
-    await work.submit({ ...move.request, key: `evolution/${run.id}/${move.step}`, ...(workflow === 'review' ? {} : { repository: path }), ...(ref === undefined ? {} : { ref }) })
+  /** Whether these changes are within every limit now. A run that is not ends or waits here. `own` is the number of its pull request. */
+  async function within(run: Run, seen: Seen, changes: Change[], open: () => Promise<OpenPull[]>, own?: number): Promise<boolean> {
+    const paths = changes.map((change) => change.path)
+    // What ends the run comes first: it must not wait for a pull request only to be stopped after it.
+    const limit = forbidden(paths) ?? (await asksOf(changes)).join('; ')
+    if (limit) await end(run, 'stopped', limit)
+    const waits = limit ? undefined : waitsFor(paths, await open(), own)
+    if (waits !== undefined) pause(run, seen, waits)
+    return !limit && waits === undefined
   }
 
   async function turn(run: Run): Promise<void> {
@@ -163,15 +157,16 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     if (!project?.pullRequest) return pause(run, seen, `the Project ${run.project} is no workspace with a pull request destination`)
     const { path, pullRequest } = project
     const open = async () => openPulls(await destinationRepository(path, pullRequest), pullRequest.base)
-    if (move.kind === 'submit') return submit(run, seen, move, open, change?.publication?.number, path, pullRequest)
-    // Only a git host that answers has refused the change, and only that counts as a try.
-    await open()
-    if ((await work.publish(move.work)).publication?.attempts.at(-1)?.outcome !== 'failed') return
-    // The failed try is itself a change of the step, and must not end the pause that follows it.
-    const after = stepsOf(run)
-    const then = await moveOf(run, after)
-    if (then.kind === 'stop') return end(run, 'stopped', then.reason)
-    pause(run, { mark: markOf(after), move: then }, 'reason' in then ? then.reason : undefined)
+    const newest = () => fetchBranch(path, pullRequest.remote, pullRequest.base)
+    if (move.kind === 'judge') {
+      // From where the branch left the base branch as it is now: what a join brought in is no change of the run.
+      const from = (await git(path, ['merge-base', move.made, await newest()])).trim()
+      if (!await within(run, seen, await changesOf((...args) => git(path, args), from, move.made), open, change?.publication?.number)) return
+      await table.put(run.id, { ...run, judged: move.made })
+      return pause(run, { mark: seen.mark, move: { kind: 'ready' } })
+    }
+    if (move.expected && !await within(run, seen, move.expected.map(unchanged), open)) return
+    await work.submit({ ...move.request, key: `evolution/${run.id}/${move.step}`, repository: path, ref: await newest() })
   }
 
   function tick(): void {

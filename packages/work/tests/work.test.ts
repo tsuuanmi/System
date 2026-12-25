@@ -45,7 +45,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 9 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 10 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -3123,7 +3123,7 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   const result = await work.report(period)
   assert.deepEqual([calls() - viewed, puts.length, reads.length, events()], [1, 0, 0, before], 'one call of the git host for two pull requests, no Task read, and no event or Artifact written')
   assert.equal(result.works.total, 3)
-  assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
+  assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, mergedRepairedInside: 0, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.timeToMerge.count], [1, 7, 1])
   const ledger = ctx.storageDomain.get('system_work')!.table('work')
   // From the ledger: each Work dispatched its Worker step first and its Check later.
@@ -3142,7 +3142,7 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   setGithub(s => { const pr = s.prs.find((p: any) => p.number === first.publication!.number); pr.state = 'MERGED'; pr.mergedAt = '2026-12-04T00:00:00Z' })
   const cut = await work.report({ since, until: repair.admittedAt })
   assert.equal(cut.works.total, 2, 'the repair is not a Work of the period')
-  assert.deepEqual(cut.pullRequests, { recorded: 2, open: 0, merged: 2, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
+  assert.deepEqual(cut.pullRequests, { recorded: 2, open: 0, merged: 2, closed: 0, mergedWithoutRepair: 1, mergedRepairedInside: 0, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([cut.acceptedOutcomes.count, cut.acceptedOutcomes.inputTokens], [2, 21], 'the repair costs into the accepted outcome of the first Work')
   // A repair in the period whose first Work is before it is in the Works and in no group.
   const late = await work.report({ since: second.admittedAt, until: period.until })

@@ -1,6 +1,7 @@
-# A change to a repository: one Worker makes it, test first, and the repository's Check runs on the exact result.
+# A change to a repository: one Worker makes it, test first, and the repository's Check runs on the exact result. Where the
+# Host opens a pull request for it, another Account reads that, and what it finds important goes back to the writer.
 id: development
-version: 9
+version: 10
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -20,3 +21,9 @@ steps:
       What you report and the files you change can be published: say nothing of the Memory in them, not in other words either, no real person's email address, no name or address of a real machine, and no name of another project of the operator. What you saw in your own run you may report.
   - id: check
     kind: check
+  # The step of the `review` Workflow on the pull request, then after each review with an important finding one repair with
+  # the instructions of `implement` behind this line, the Check, and a review again: `repairs` times at most.
+  - id: review
+    kind: review
+    repairs: 2
+    say: A review of your change names at least one important finding. Check each finding below against the code, close every important one, test first, and each minor one that is small, and where a finding is wrong change nothing for it and show why in your report.

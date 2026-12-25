@@ -7,6 +7,7 @@ import { join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import { git, GitError, resolve, snapshot, type GitOptions, type GitTree } from '@system/git'
+import { evidenceOf } from '@system/api/evidence'
 import type { WorkView } from '@system/api'
 import type { Worker } from './ports.ts'
 import { oneProvider, type WorkState } from './record.ts'
@@ -17,6 +18,8 @@ const fields = 'number,url,state,isDraft,baseRefName,headRefName,headRefOid'
 const prSchema = z.object({ number: z.number().int().positive(), url: z.string().url(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), isDraft: z.boolean(), baseRefName: z.string(), headRefName: z.string(), headRefOid: z.string().regex(/^[0-9a-f]{40}$/), comments: z.array(z.object({ body: z.string(), url: z.string(), viewerDidAuthor: z.boolean() })).optional() })
 type PullRequest = z.infer<typeof prSchema>
 type Outcome = NonNullable<WorkView['publication']>['attempts'][number]
+/** A try that the same try made again cannot better: the pull request is closed or merged, its branch moved, or a text holds a login value. */
+export class Refused extends Error {}
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 const gh = (args: string[]): Promise<string> => ghRun(['pr', ...args])
@@ -296,8 +299,6 @@ export async function postRound(repository: string, number: number, line: string
   }
 }
 
-/** The last line of a review, in the form its Workflow asks for: the pattern by which the gate reads it. In any other form its numbers are unknown. */
-const EVIDENCE = /^(`?)Merge evidence: important=(\d+); tests-weakened=(\d+); always-asked=(none|(?:credentials|permissions|merge-rule|check|ci|dependency)(?:, (?:credentials|permissions|merge-rule|check|ci|dependency))*)\1$/
 /** The line above the short part of a review: from there to the last line it has one line for each finding, or `- none`. */
 const SHORT = 'Short findings:'
 
@@ -313,22 +314,23 @@ export interface Findings {
 
 export function findingsOf(text: string): Findings {
   const lines = text.trimEnd().split(/\r?\n/)
-  const evidence = EVIDENCE.exec(lines.at(-1)!)
+  const evidence = evidenceOf(text)
   const at = lines.lastIndexOf(SHORT)
   const part = at === -1 ? [] : lines.slice(at + 1, evidence ? -1 : undefined).filter(line => line.trim())
   const entries = part.map(line => /^- (important|minor): (.*\S)/.exec(line))
   const important = entries.flatMap(entry => entry?.[1] === 'important' ? [entry[2]!] : [])
   const whole = part.length > 0 && (entries.every(Boolean) || (part.length === 1 && part[0]!.trimEnd() === '- none'))
-  const [said, weakened] = [Number(evidence?.[2]), Number(evidence?.[3])]
+  const said = evidence?.important ?? NaN
   return {
     important,
     open: important.length > 0 || said > 0,
-    ...(whole && said === important.length && Number.isSafeInteger(weakened) ? { numbers: { important: said, minor: entries.filter(entry => entry?.[1] === 'minor').length, weakened } } : {}),
+    ...(whole && evidence && said === important.length ? { numbers: { important: said, minor: entries.filter(entry => entry?.[1] === 'minor').length, weakened: evidence.weakened } } : {}),
   }
 }
 
 /** A review or a repair, as the comment on its pull request names it. */
 export interface Entry {
+  /** The Work, or the Attempt of a Work that goes on through its review. */
   work: string
   /** The head a review read, or the commit a repair pushed. */
   head: string
@@ -376,6 +378,7 @@ export function summaryBody(entries: readonly Entry[], head: string | undefined,
 
   const parts = [SUMMARY, state, ...(asWritten ? [shownAsWritten] : []), works.join('\n')]
   const foot = 'The Host wrote this from its records; it does not know of a commit pushed since. The whole text of a review is its `result`, and that of a repair its `task` and report: `system work show --work <Work ID>` names them, and `system artifact read --artifact <Artifact ID>` opens one.'
+    + (entries.some(({ work }) => work.includes('.')) ? ' An ID with a dot is an Attempt of the Work before the dot: there the text of a review is the `output` of the Attempt.' : '')
   const heading = 'Important findings on the newest head:'
   const shown: string[] = []
   const left = new Map<string, number>()
@@ -683,7 +686,7 @@ export async function publicationGuard(workers: readonly Worker[]): Promise<(tex
   return (text, location) => {
     const whole = flat(text)
     for (const { ref, values } of logins) {
-      if (values.some(value => whole.includes(flat(value)))) throw new Error(`${location} holds a credential of Worker ${ref}; replace that credential before publishing`)
+      if (values.some(value => whole.includes(flat(value)))) throw new Refused(`${location} holds a credential of Worker ${ref}; replace that credential before publishing`)
     }
   }
 }
@@ -810,11 +813,11 @@ async function inspectCandidate(work: WorkState, guard: (text: string, location:
   }
 }
 
-/** Push the candidate, then open its draft pull request. That of a repair goes to the pull request it repairs, where `comment` names it. */
-export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void, comment: () => Promise<{ comment: string }>): Promise<Omit<Outcome, 'at'>> {
+/** Push the candidate, then open its draft pull request. That of a repair goes `into` the pull request it repairs, where `comment` names it. */
+export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void, comment: () => Promise<{ comment: string }>, into?: { branch: string; number: number }): Promise<Omit<Outcome, 'at'> & { refused?: boolean }> {
   const { view, admitted } = work
   const destination = admitted.destination!
-  const branch = admitted.repair?.branch ?? view.integration.branch!
+  const branch = into?.branch ?? view.integration.branch!
   let pushed: string | undefined
   let pr: PullRequest | undefined
   try {
@@ -823,24 +826,27 @@ export async function publishCandidate(work: WorkState, repository: string, body
     guard(title, 'the title')
     guard(body(false), "the Task or Worker's statement")
     guard(body(true), "the Task or Worker's statement")
-    if (pr && pr.state !== 'OPEN') throw new Error(notReplaced(pr))
-    if (!admitted.repair && pr) return { outcome: 'found', number: pr.number, url: pr.url }
-    if (admitted.repair) {
-      if (!pr || pr.number !== admitted.repair.number) throw new Error('the repair has no matching open pull request')
+    if (pr && pr.state !== 'OPEN') throw new Refused(notReplaced(pr))
+    if (!into && pr) return { outcome: 'found', number: pr.number, url: pr.url }
+    if (into) {
+      if (!pr || pr.number !== into.number) throw new Error('the repair has no matching open pull request')
       const current = await readPullRequest(repository, pr.number)
-      if (current.state !== 'OPEN') throw new Error(`pull request ${pr.url} is ${current.state.toLowerCase()}; a new repair is needed`)
+      if (current.state !== 'OPEN') throw new Refused(`pull request ${pr.url} is ${current.state.toLowerCase()}; a new repair is needed`)
     }
     try {
       await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
     } catch (error) {
-      if (!admitted.repair || !(error instanceof GitError) || !/rejected|non-fast-forward|fetch first/.test(error.stderr)) throw error
+      const said = error instanceof GitError ? error.stderr : ''
+      // git says `[rejected]` of a branch at another commit, and `[remote rejected]` of a git host that fails too.
+      const failure = (why: string) => new (said.includes('[rejected]') ? Refused : Error)(why)
+      if (!into || !/rejected|non-fast-forward|fetch first/.test(said)) throw failure(message(error))
       // An earlier try may have pushed it, and others may have added to it since.
       const tip = await fetchBranch(admitted.repository!, destination.remote, branch)
       const held = await git(admitted.repository!, ['merge-base', '--is-ancestor', view.candidate!.commit, tip]).then(() => true, () => false)
-      if (!held) throw new Error(branchMoved)
+      if (!held) throw failure(branchMoved)
     }
     pushed = view.candidate!.commit
-    if (admitted.repair) return { outcome: 'found', commit: pushed, number: pr!.number, url: pr!.url, comment: (await comment()).comment }
+    if (into) return { outcome: 'found', commit: pushed, number: pr!.number, url: pr!.url, comment: (await comment()).comment }
     const posting = await chosen(repository, body(false), () => body(true))
     await withBody(posting, file => gh(['create', '--repo', repository, '--head', branch, '--base', destination.base, '--draft', '--title', title, '--body-file', file]))
     // Read back the identity. If this answer is lost, the next try finds the same PR before creating anything.
@@ -848,7 +854,7 @@ export async function publishCandidate(work: WorkState, repository: string, body
     if (!pr) throw new Error('the git host did not return the created pull request')
     return { outcome: 'opened', commit: pushed, number: pr.number, url: pr.url }
   } catch (error) {
-    return { outcome: 'failed', reason: message(error), ...(pushed ? { commit: pushed } : {}), ...(pr ? { number: pr.number, url: pr.url } : {}) }
+    return { outcome: 'failed', reason: message(error), refused: error instanceof Refused, ...(pushed ? { commit: pushed } : {}), ...(pr ? { number: pr.number, url: pr.url } : {}) }
   }
 }
 

@@ -83,6 +83,11 @@ and stop; a Host that was just started can say so for a minute or longer, so ask
 The Worker's report is its own statement, and a passing Check covers only what the Check runs. Neither is
 acceptance. How to prove it: `docs/operations/work-and-clients.md`, "Prove the result".
 
+A `development` Work that opens a pull request has it reviewed before it ends, by an Account that did not write it,
+and repairs important findings itself, at most twice. Submit no review and no repair while it runs. What is left to
+you: a second `review` Work for a large change, one for a head that a `repairs` Work, a person or a join with the
+base made, a `repairs` Work for what is still wrong once the Work has ended, and the merge.
+
 ## When to ask the operator
 
 **Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge (unless

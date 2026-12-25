@@ -84,16 +84,26 @@ recommendation, which can be to do the work by hand.
 A Worker's report and a passing Check are not acceptance.
 
 1. Read the diff against each acceptance criterion.
-2. Submit a [`review`](../../../docs/operations/work-and-clients.md#ask-for-a-review)
-   Work, which another Account carries, unless [step 6](#6-merge) asks for none, and read its whole text: the comment on the pull
-   request only counts its findings and shows the important ones of the newest head.
+2. Read the review that the `development` Work had by itself. The Host opened the pull
+   request, had it read by an Account that wrote none of it, and gave important
+   findings back to the writer, at most twice
+   ([what a Work does by itself](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)).
+   Submit no review and no repair while that Work runs. Submit a
+   [`review`](../../../docs/operations/work-and-clients.md#ask-for-a-review) Work, which
+   another Account carries, for what is left, unless [step 6](#6-merge) asks for none: the
+   second review of a large change, and a head that a `repairs` Work, a human commit or a
+   join made. Read the whole text of each: the comment on the pull request only counts the
+   findings and shows the important ones of the newest head.
 3. Break the code yourself only for a new test that no review says it broke, and see
    the test go red ([`lean.md`](../test/lean.md), [`verify`](../verify/SKILL.md)).
-4. For what is wrong, wait for every review of the head, then submit one repair Task
+4. For what is still wrong, such as an important finding of the second review or one
+   that CI showed, wait for every review of the head, then submit one repair Task
    that names the Work and which findings of which review to repair: the Worker is given the review texts.
-   A pull request gets at most two repairs of review findings; a join with `dev`, a
+   A pull request gets at most two repairs of review findings, those inside the Work
+   counted; a join with `dev`, a
    new run of CI and a commit that only adds a test or changes wording are not repairs, but
-   such a commit is still read and CI is green on it. When the review after the second still names an important finding, cut
+   such a commit is still read and CI is green on it. When the review after the second still names an important finding, as the
+   reason of a Work that ended `failed` for it says, cut
    the change, write the Task anew or ask the operator. A repair waits for the Account
    that wrote the change where that is possible, because every Account that wrote a
    part is lost as a reviewer.
@@ -177,7 +187,7 @@ the operator afterwards, with the link. The conditions are:
   The Host does not bar the writers from it, so look up that Account. Its Task asks for
   the [fixed line](../../../packages/work/README.md#review), the Coordinator posts its
   text on the pull request, and all else here about reviews holds for it;
-- no `review` Work of it still runs, whatever head it reads;
+- no `review` Work of it still runs, whatever head it reads, and the `development` Work that opened it has ended;
 - no repair Work of it runs or has still to push its commit;
 - no review that counts for the head names an important finding. A repair and a new
   review of its head close one, never the Coordinator's own answer; a disputed one goes to the

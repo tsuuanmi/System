@@ -7,11 +7,12 @@ import { delimiter, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers, type WorkView } from '@system/api'
+import { evidenceOf } from '@system/api/evidence'
 import { serve, socketPath } from '@system/api/socket'
 import { Repository } from '@system/reports/github'
 import { commitTree, git, tipOf, treeOn } from '../../reports/tests/support/remote.ts'
 import { workflows } from '../../work/src/workflows.ts'
-import { asks, evidenceOf, isRead, recounts, rereads } from '../src/rule.ts'
+import { asks, isRead, recounts, rereads } from '../src/rule.ts'
 
 const ROOT = join(import.meta.dirname, '..', '..', '..')
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'gate.ts')
@@ -37,6 +38,8 @@ test('the last line `review.yml` asks for is read, with each kind it names', () 
     const written = form.replace('<number>', '2').replace('<number>', '3').replace('<kinds>', asked)
     assert.deepEqual(evidenceOf(`Read.\n\n${written}\n`), { important: 2, weakened: 3, kinds: asked }, written)
   }
+  // A number that no record can hold is not a count.
+  assert.equal(evidenceOf(`Merge evidence: important=${'9'.repeat(400)}; tests-weakened=0; always-asked=none`), undefined)
 })
 
 const lines = (count: number, word = 'line') => Array.from({ length: count }, (_, at) => `${word} ${at}\n`).join('')
@@ -257,7 +260,7 @@ const FILES: Record<string, string[]> = {
     'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/work/src/accounts.ts', 'packages/work/src/publish.ts',
   ],
   [PERMISSIONS]: ['.claude/settings.json', 'packages/host/cordis.yml', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts'],
-  [RULE]: ['CLAUDE.md', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],
+  [RULE]: ['CLAUDE.md', 'packages/api/src/evidence.ts', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
 }
 /** Files the repository may hold and does not. */
@@ -267,10 +270,10 @@ const PARTS: [string, string, string[]][] = [
   [CI, '.agents/project.md', ['Commands']],
   [CHECK, 'packages/git/package.json', ['exports']],
   [CHECK, 'packages/work/package.json', ['exports']],
-  [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf']],
-  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'nextMove']],
+  [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf', 'evidenceFor', 'readingTask', 'publishStep']],
+  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'movesOf', 'toPublish', 'nextMove']],
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
-  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewText', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'publish', 'service']],
+  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewText', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'ownRecord', 'postChange', 'publishStep', 'publish', 'service']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
@@ -279,7 +282,7 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
-  [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'chainOf', 'reportsOn', 'admitReview', 'writerFor', 'landed', 'withoutLogins', 'admit']],
+  [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'writes', 'readersOf', 'chainOf', 'reportsOn', 'admitReview', 'changesOf', 'ownChange', 'changeBefore', 'writerFor', 'landed', 'withoutLogins', 'admit']],
   [RULE, 'packages/work/src/record.ts', ['admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold']],
   [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'same', 'createUi', 'guard']],
   [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'GUARD', 'approveConfig', 'rowConfig']],
@@ -908,6 +911,34 @@ describe('the command', () => {
   test('in a line written for a Workflow before version 6 `permissions` and `check` can mean the merge rule and CI, so they are `ask`', { timeout: LIMIT }, async t => {
     const here = await site(t, { reviews: [{ version: 5, text: line(0, 0, 'permissions, check') }] })
     await answers(here, 'ask', /ask: .*w-0000000000000001 names .*: permissions, check$/)
+  })
+
+  test('a review that a development Work had by itself counts for the commit it read, whether or not the comment names it, and the Work is waited for while it goes on', { timeout: LIMIT }, async t => {
+    const here = await site(t, { reviews: [] })
+    const id = 'w-00000000000000aa'
+    const head = repaired(here, id, { 'packages/api/src/a.ts': 'export const a = 3\n' })
+    const own = (commit: string, status: WorkView['status'] = 'succeeded', text = CLEAN, outcome: 'opened' | 'failed' = 'opened', url = URL) => {
+      const { result } = here.works.get(here.review({ text }))!
+      here.works.clear()
+      const at = '2026-12-01T00:00:00.000Z'
+      development(here, id, 'claude-code/1', {
+        status, steps: [{ id: 'implement', kind: 'worker', state: 'succeeded', attempts: [{ id: `${id}.implement.1`, status: 'succeeded', worker: 'claude-code/1' }] }, { id: 'review', kind: 'worker', state: 'succeeded', attempts: [{ id: `${id}.review.1`, status: 'succeeded', worker: 'codex/1', output: result! }] }],
+        publication: { url, attempts: [{ at, step: 'implement', outcome: 'opened', commit }, { at, step: 'review', outcome, commit, comment: `${URL}#issuecomment-1` }] },
+      })
+    }
+    own(head)
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read with its fixed line by the review Attempt w-00000000000000aa\.review\.1/)
+    own(head, 'succeeded', line(1, 0, 'none'))
+    await answers(here, 'not-yet', /missing: the review Attempt \S+ names 1 important/)
+    own(head, 'running')
+    await answers(here, 'not-yet', /missing: the review of Work w-00000000000000aa is still running, or a repair after it/)
+    own('a'.repeat(40), 'succeeded', line(1, 0, 'none'))
+    await answers(here, 'not-yet', /missing: the review Attempt .* read a{40}/)
+    // What one names that the comment does not name is heard; one of a Work whose commit was taken from another pull request is not.
+    own(head, 'failed', line(1, 0, 'none'), 'failed')
+    await answers(here, 'not-yet', /missing: the review Attempt \S+ names 1 important/)
+    own(head, 'succeeded', line(1, 0, 'none'), 'opened', `${URL}9`)
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: no review is needed/)
   })
 
   test('a large change with reviews by two Accounts, also of one provider, is `merge`, also when one writes the fixed line in backticks', { timeout: LIMIT }, async t => {

@@ -893,8 +893,8 @@ that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 
 ## Carry findings through as runs
 
-The `evolution` row carries a finding that you or a Coordinator start through its check,
-change, review and repairs, up to a draft pull request that waits for you
+The `evolution` row carries a finding that you or a Coordinator start through its check
+and its change, which has its own review and repairs, up to a draft pull request that waits for you
 ([what a run does and what stops it](../../packages/evolution/README.md)). It is off until
 you turn it on:
 
@@ -1569,6 +1569,10 @@ older one [cannot read](#what-closes-the-way-back), and it holds nothing that ca
 In a directory of its own it is not among the backups that a [daily one](#back-up-every-day)
 prunes. Make none when you go back to an earlier release: enough of them would remove it.
 
+Before an update to a release whose `development` Workflow is version 10 or later, give an Account
+the capability `review.finding` ([how, and to how many](#ask-for-a-brainstorm)). While no Account offers it, that
+release refuses each `development` submission for a workspace with a pull request destination, except a Task with `repairs` and a replay.
+
 The update boots the new release once on a copy of your settings and waits, without a limit and with
 no way to force it, until the Host has no unfinished Work; one that waits for a Worker to be
 [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back) is unfinished too.
@@ -1617,6 +1621,10 @@ ignore is a new event type. The way back stays closed by an event type or a valu
 of a known field that the older release does not know, by a record that lacks a
 field it requires, and by an Artifact record with a field it does not know. What
 follows says what else closes it.
+
+A store with a `development` Work of version 10 or later that was admitted for a workspace
+with a pull request destination, finished or unfinished, cannot be opened by an older release: its pinned
+review and repair steps require a release that can read them.
 
 A store with a
 `research` Work of version 8 or later, finished or unfinished, cannot be opened by an older
