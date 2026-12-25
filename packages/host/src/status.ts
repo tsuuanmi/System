@@ -78,6 +78,7 @@ const sameReason = (reason: string) =>
   // Before a number in one is taken out, which would hide it from the pattern.
   withoutEmails(reason)
     .replace(/\bw-[0-9a-f]{16}\b/g, '<work>')
+    .replace(/\bsha256:[0-9a-f]{64}\b/g, '<artifact>')
     .replace(/\b(?:[0-9a-f]{40}|[0-9a-f]{12})\b/g, '<commit>')
     .replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, '<time>')
 
