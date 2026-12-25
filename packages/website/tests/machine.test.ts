@@ -69,7 +69,7 @@ async function visit(t: TestContext, row: string, turn: (res: ServerResponse) =>
   const [seen, log] = [join(home, 'seen'), join(bin, `${host}.log`)]
   const lines = (file: string): any[] => existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line)) : []
   const env = { WEBSITE: website, SEEN: seen, NODE_OPTIONS: `--import=${join(import.meta.dirname, 'fixtures', 'elsewhere.mjs')}` }
-  const plan = (faults: object = {}) => writeFileSync(join(bin, `${host}.json`), JSON.stringify({ home, faults, env }))
+  const plan = (faults: object = {}, more: object = {}) => writeFileSync(join(bin, `${host}.json`), JSON.stringify({ home, faults, env: { ...env, ...more } }))
   plan()
   const machine = { name: 'studio', ssh: `checks@${host}`, checkout, node: process.execPath }
   const make = (more: object, config: object = {}) => site.workers({ ...config, accounts: [{ ...site.account, ...more }] }, {
@@ -272,6 +272,23 @@ test('the login and what the turn learned stay out of every command line, enviro
   assert.deepEqual([site.calls().length, site.programs().length], [4, 4])
   clean(site.calls(), 'ssh')
   clean(site.programs(), 'the program')
+
+  // An error outside the turn's own calls reaches no handler of them, and Node would print it with all it holds.
+  for (const crash of ['timer', 'rejection']) {
+    printed = ''
+    const turns = site.turns().length
+    process.stderr.write = ((chunk: string) => { printed += chunk; return true }) as typeof write
+    let crashed: WorkerResult
+    try {
+      site.plan({}, { CRASH: crash })
+      crashed = await site.there().run(request())
+    } finally { process.stderr.write = write }
+    clean(printed, `stderr of the Host, ${crash}`)
+    clean(crashed, `the result of a crash, ${crash}`)
+    assert.equal(printed, 'website: studio: turn: no answer (1)\n', crash)
+    assert.deepEqual([crashed.status, crashed.unavailable, crashed.reason], ['failed', 'overloaded', 'the machine studio: its program ended with exit status 1 on turn; the request was not repeated'])
+    assert.equal(site.turns().length, turns + 1, 'the text is sent once')
+  }
 
   // A request that was cut is no JSON, and the error of a parser quotes it.
   for (const input of [credential, JSON.stringify({ request: 'turn', credential, [credential]: 1 })]) {

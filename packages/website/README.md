@@ -357,7 +357,8 @@ that runs it elsewhere.
 A turn is two calls of [`@system/work/ssh`](../work/README.md#calls-to-another-machine): `hello`, which compares the protocol and
 has 30 seconds, and `turn`, which lasts as long as the turn. The login is only on the stdin of the call: in no command line,
 environment, file or line on stderr. What the provider learned that must not be recorded, such as an access token, comes back in
-the answer for the Host to redact.
+the answer for the Host to redact. An error that nothing in the program catches, which could quote either, ends it with exit
+status 1 and without a word of the error; the Attempt fails as `overloaded` with a reason that names the status.
 
 The program writes a space to its stdout every second, which JSON allows before the answer. When that fails, the connection has
 ended: it aborts its request, deletes the chat where the row does, and ends, within 15 seconds in all. That is how a cancelled Attempt

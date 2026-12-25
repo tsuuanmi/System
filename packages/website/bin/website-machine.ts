@@ -2,7 +2,8 @@
 /**
  * The program on another machine that runs a website turn, or asks which email a login is signed in as, for a Host that
  * calls it over ssh (`../src/remote.ts`). It ends with its call and leaves nothing: no process, no file. The login comes on
- * stdin, and no message of an error it did not expect is passed on, because such a message can quote it.
+ * stdin, and no message of an error it did not expect is passed on, because such a message can quote it: one that nothing
+ * catches ends the program without a word.
  */
 import { spec as chatgpt } from '../src/providers/chatgpt/index.ts'
 import { spec as deepseek } from '../src/providers/deepseek/index.ts'
@@ -27,6 +28,8 @@ const lost = new AbortController()
  */
 const quit = () => process.exit(1)
 let end = setTimeout(quit, REQUEST_MS)
+// Node prints what nothing catches, from a timer, an event or a rejected promise, and the Host passes stderr on.
+process.on('uncaughtException', quit)
 
 async function answer(text: string): Promise<Answer[keyof Answer] | { refused: string }> {
   let given: unknown
