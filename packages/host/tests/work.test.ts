@@ -1720,7 +1720,7 @@ syncBuiltinESMExports()`
 test('a backup keeps each file its own when others are saved by rename meanwhile, holds no login that is linked or moved, and the documented restore puts it back', async (t) => {
   const user = realpathSync(mkdtempSync(join(tmpdir(), 'system-saved-')))
   t.after(() => rmSync(user, { recursive: true, force: true }))
-  const home = join(user, '.system')
+  const home = join(user, 'a home')
   const notes = join(home, 'projects', 'repo')
   for (const directory of [notes, join(home, 'projects', 'account'), join(home, 'projects', 'signed'), join(home, 'schedules'), join(home, 'accounts', 'codex', '1')]) mkdirSync(directory, { recursive: true })
   new DatabaseSync(join(home, 'state.sqlite')).close()
@@ -1846,17 +1846,24 @@ fs.chmodSync = (...args) => {
   assert.ok(leftOut.includes('schedules/later'), 'a file with the number of a login counts as the login')
   for (const name of ['one', 'two']) assert.ok(leftOut.includes(`projects/repo/${name}`), `the credentials led to ${name}`)
 
-  // The block of the recovery guide, on this home.
+  // The block of the recovery guide, on this home: its path is relative, has a space and ends in a slash.
   const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/recovery-and-releases.md'), 'utf8')
-  const block = /```sh\n([^`]*\n\s*backup=\$home-backups\/[^`]*)```/.exec(guide)![1]!.replaceAll('<time>', report.path.slice(`${home}-backups/`.length))
+  const block = /```sh\n([^`]*\n\s*backup=\$home-backups\/[^`]*)```/.exec(guide)![1]!
+  const restore = (time: string) => execute('sh', ['-c', `cd "$HOME" &&\n${block.replaceAll('<time>', time)}`], { ...process.env, HOME: user, SYSTEM_HOME: 'a home/', CDPATH: '.' })
   writeFileSync(join(home, 'reports.yml'), 'later')
-  const restore = await execute('sh', ['-c', block], { ...process.env, HOME: user })
-  assert.equal(restore.status, 0, restore.stderr)
+  const before = tree(home)
+  const none = await restore('none')
+  assert.equal(none.status, 1, none.stderr)
+  assert.match(none.stderr, /nothing was moved/)
+  assert.deepEqual([tree(home), existsSync(`${home}-replaced`)], [before, false], 'without the backup nothing is moved')
+  const restored = await restore(report.path.slice(`${home}-backups/`.length))
+  assert.equal(restored.status, 0, restored.stderr)
   assert.equal(readFileSync(join(home, 'reports.yml'), 'utf8'), '[]\n')
-  const [replaced] = readdirSync(join(user, '.system-replaced'))
-  assert.equal(readFileSync(join(user, '.system-replaced', replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
+  const [replaced] = readdirSync(`${home}-replaced`)
+  assert.equal(readFileSync(join(`${home}-replaced`, replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
 
   // The block of the same guide that copies the store beside a serving Host, for a user whose files others may read.
+  symlinkSync(home, join(user, '.system'))
   const beside = /```sh\n([^`]*require\("node:sqlite"\)[^`]*)```/.exec(guide)![1]!
   const env = { ...process.env, HOME: user, TMPDIR: user, PATH: `${dirname(process.execPath)}:${process.env.PATH}` }
   const taken = await execute('sh', ['-c', `umask 022\n${beside}`], env)

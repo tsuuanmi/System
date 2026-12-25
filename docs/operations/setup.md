@@ -934,7 +934,7 @@ First, as the user the Host is for:
 ```sh
 chmod go-w ~
 umask 077    # in your shell profile too
-mkdir -p -m 700 ${SYSTEM_HOME:-~/.system}
+mkdir -p -m 700 "${SYSTEM_HOME:-$HOME/.system}"
 ```
 
 - **Roots and caches.** Give each [`root`](#turn-the-sandbox-on-or-off), the `commandHome` and a
@@ -1052,7 +1052,7 @@ whole, as on a full disk, does not replace the one that works:
 (
   set -e
   unit=~/.config/systemd/user/system-host.service
-  ${SYSTEM_HOME:-~/.system}/bin/system unit > "$unit.new"
+  "${SYSTEM_HOME:-$HOME/.system}/bin/system" unit > "$unit.new"
   tail -n 1 "$unit.new" | grep -qx WantedBy=default.target || { echo "the unit was not written whole; $unit is as it was" >&2; exit 1; }
   mv "$unit.new" "$unit"
   chmod go-w ~/.config/systemd/user "$unit"
@@ -1786,7 +1786,7 @@ repository. This block works in the Host home:
 ```sh
 (
 set -e
-cd ${SYSTEM_HOME:-~/.system}
+cd "${SYSTEM_HOME:-$HOME/.system}"
 git init
 cat > .gitignore <<'EOF'
 /.credentials.yaml

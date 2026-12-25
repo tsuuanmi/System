@@ -59,7 +59,7 @@ To restore one:
 
    ```sh
    (
-     home=${SYSTEM_HOME:-~/.system}
+     home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd) || { echo "no Host home there; nothing was moved" >&2; exit 1; }
      backup=$home-backups/'<time>'
      [ -f "$backup/backup.json" ] && [ -f "$backup/state.sqlite" ] || { echo "no backup in $backup; nothing was moved" >&2; exit 1; }
      old=$home-replaced/$(date -u +%Y-%m-%dT%H-%M-%SZ)
@@ -331,9 +331,7 @@ checked by that release's own `recordSchema`, and named here.
 
 - every value of a field: of the reasons a Worker is unavailable only the spent quota is
   stored, and no research round or Check that timed out is;
-- the fields that the installed release does not write, which `newerThanTheStore` in `store.test.ts`
-  lists: `admitted.submittedFrom`, `attempt-lost.reason`, and `machine`, `returned`,
-  `returnedStderr` and `returnedStdout` of `verified`;
+- the fields that the installed release does not write: `newerThanTheStore` in `store.test.ts` names each;
 - a Schedule's state;
 - a store of real size, or one that several releases wrote. That is what
   [a copy of the store](#open-a-copy-of-the-store) is opened for before a release;
