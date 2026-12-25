@@ -11,7 +11,7 @@ import { serve, socketPath } from '@system/api/socket'
 import { Repository } from '@system/reports/github'
 import { commitTree, git, tipOf, treeOn } from '../../reports/tests/support/remote.ts'
 import { workflows } from '../../work/src/workflows.ts'
-import { asks, evidenceOf, isRead, recounts, rereads } from '../src/rule.ts'
+import { asks, evidenceOf, isRead, judging, recounts, rereads } from '../src/rule.ts'
 
 const ROOT = join(import.meta.dirname, '..', '..', '..')
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'gate.ts')
@@ -244,7 +244,8 @@ const PERMISSIONS = 'permissions'
 const RULE = 'the merge rule'
 const INSTALL = 'how packages are installed'
 const UNRUN = 'a script that neither CI nor `pnpm check` runs'
-/** The kinds that need reviews by two Accounts. The operator is asked about each other one. */
+const JUDGES = 'what judges Research or Engineering, or a skill'
+/** The kinds that need reviews by two Accounts. The operator is asked about each other one but `JUDGES`, which needs one review. */
 const TWICE = [CHECK, LOGINS, PERMISSIONS, UNRUN]
 /** Every listed file, by what it holds. */
 const FILES: Record<string, string[]> = {
@@ -259,9 +260,16 @@ const FILES: Record<string, string[]> = {
   [PERMISSIONS]: ['.claude/settings.json', 'packages/host/cordis.yml', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts'],
   [RULE]: ['CLAUDE.md', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
+  // Some are listed above too, or in part below, and lead to that as well.
+  [JUDGES]: [
+    ...['development/SKILL', 'docs/SKILL', 'orchestration/SKILL', 'release/SKILL', 'research/SKILL', 'research/schedules', 'test/SKILL', 'test/lean', 'test/standard', 'verify/SKILL'].map(name => `.agents/skills/${name}.md`),
+    'cases/small.yml', 'packages/mcp/skills/intent/SKILL.md', 'packages/mcp/skills/system/SKILL.md', 'packages/schedule/bin/faults.ts', 'packages/schedule/bin/measure.ts', 'packages/schedule/cases/schedules.yml',
+    ...['checks', 'citations', 'contain', 'engineering', 'index', 'page-text', 'pdf-text', 'protocol', 'remote', 'scratch'].map(name => `packages/verification/src/${name}.ts`),
+    ...['attest', 'brainstorm', 'development', 'engineering', 'investigate', 'research', 'review', 'sort'].map(name => `packages/work/workflows/${name}.yml`),
+  ],
 }
 /** Files the repository may hold and does not. */
-const ABSENT = ['.claude/settings.json', 'scripts/new.sh', ...FILES[INSTALL]!]
+const ABSENT = ['.claude/settings.json', 'cases/small.yml', 'scripts/new.sh', ...FILES[INSTALL]!]
 /** Every listed part: what it holds, its file and its name, which is a Markdown heading, a declaration or a key of a `package.json`. */
 const PARTS: [string, string, string[]][] = [
   [CI, '.agents/project.md', ['Commands']],
@@ -304,7 +312,7 @@ const touched = (reasons: string[]): Record<string, string[]> =>
   Object.fromEntries(reasons.map(reason => /^the change touches (.+?): (.+)$/.exec(reason) ?? assert.fail(reason)).map(([, kind, what]) => [kind, what!.split('; ').sort()]))
 
 describe('what the change itself asks', () => {
-  test('each listed file and part is asked about, or needs reviews by two Accounts, by what it holds', () => {
+  test('each listed file and part is asked about, or needs one review or reviews by two Accounts, by what it holds', () => {
     const base: Record<string, string> = {}
     const change: Record<string, string> = {}
     for (const path of Object.values(FILES).flat()) {
@@ -318,9 +326,10 @@ describe('what the change itself asks', () => {
     const expected = structuredClone(FILES)
     for (const [kind, path, names] of PARTS) expected[kind]!.push(...names.map(name => `${path} (${name})`))
     for (const paths of Object.values(expected)) paths.sort()
-    const only = (twice: boolean) => Object.fromEntries(Object.entries(expected).filter(([kind]) => TWICE.includes(kind) === twice))
-    assert.deepEqual(touched(asksOf(base, change)), only(false))
-    assert.deepEqual(touched(rereadsOf(base, change)), only(true))
+    const only = (kinds: string[]) => Object.fromEntries(Object.entries(expected).filter(([kind]) => kinds.includes(kind)))
+    assert.deepEqual(touched(asksOf(base, change)), only([CI, RULE, INSTALL]))
+    assert.deepEqual(touched(rereadsOf(base, change)), only(TWICE))
+    assert.deepEqual(touched(asksOf(base, change, judging)), only([JUDGES]))
   })
 
   test('each file that a source of the Check imports by a relative path is listed as the Check', () => {
@@ -716,6 +725,19 @@ describe('the command', () => {
     const none = /missing: no review Work/
     await answers(await site(t, { change: { 'packages/api/src/a.ts': lines(20) }, reviews: [] }), 'not-yet', none)
     await answers(await site(t, { change: { 'CLAUDE.md': 'Changed\n' }, reviews: [] }), 'not-yet', none, /ask: .*the merge rule: CLAUDE\.md$/)
+  })
+
+  test('a small change of what judges Research or Engineering, or of a skill, added, removed or moved, is `merge` with one review of the head, and the operator is not asked', { timeout: LIMIT }, async t => {
+    const [measure, sort, skill] = ['packages/schedule/bin/measure.ts', 'packages/work/workflows/sort.yml', '.agents/skills/test/lean.md']
+    const here = await site(t, {
+      base: { [measure]: 'old\n', [sort]: 'id: sort\n' },
+      change: { [measure]: undefined, [sort]: undefined, 'docs/sort.yml': 'id: sort\n', [skill]: lines(400), 'packages/api/cases/new.yml': 'id: new\n' },
+      reviews: [{ head: 'a'.repeat(40) }],
+    })
+    const what = `the change touches what judges Research or Engineering, or a skill: ${[skill, 'packages/api/cases/new.yml', measure, sort].join('; ')}$`
+    await answers(here, 'not-yet', /missing: .*w-0000000000000001 read a{40}/, new RegExp(`missing: a review of this head is needed, whatever the size: ${what}`))
+    here.review()
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000002; 4 lines/, new RegExp(`met: a review of this head was needed, whatever the size: ${what}`))
   })
 
   test('a small change of permissions or of the code that runs the Check, read from git or named by a review, needs clean reviews of the head by two Accounts', { timeout: LIMIT }, async t => {

@@ -1691,6 +1691,7 @@ const MISSING: [string, string][] = [
   [`missing: the repair Work ${REVIEWED_BY} is still running`, 'A repair is still running'],
   [`missing: the repair Work ${REVIEWED_BY} succeeded and has still to push its commit`, 'A repair is done but not yet pushed'],
   ['missing: a review of this head that names no weakened test is needed: fewer tests are in packages/a/tests/one.test.ts', 'It needs a review of its tests'],
+  ['missing: a review of this head is needed, whatever the size: the change touches what judges Research or Engineering, or a skill: packages/verification/src/citations.ts', 'It needs a review, however small it is'],
   [`missing: a review of this head by version 8 or later of its Workflow is needed, which says what to count of a line that names a skip; not counted: the review Work ${REVIEWED_BY} is of version 7: a new line names a skip or its guard: packages/a/tests/one.test.ts`, 'It needs a review by the newer review rules'],
 ]
 /** What the dialog shows without opening a fold. */
