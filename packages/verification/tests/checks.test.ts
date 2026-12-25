@@ -194,7 +194,7 @@ test("an abort during the run stops the command, rejects and cleans up; with the
   assert.ok(existsSync(cleaned), 'the command was told to stop, and had time')
 })
 
-test('settling one Attempt is not done while its processes stay, then ends its Check, whose run then removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
+test('settling one Attempt is not done while its processes stay, then ends its Check and removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
   const controller = new AbortController()
   const runs: Promise<unknown>[] = []
   // Whatever fails here, both have ended and removed their scratch directories before the next test counts those.
@@ -215,7 +215,9 @@ test('settling one Attempt is not done while its processes stay, then ends its C
   unheard.mock.restore()
   assert.equal(settled, false)
   assert.deepEqual([scratches().length, running(nap(9))], [2, 1])
-  assert.equal(await checker.settle!(ending), true)
+  // With the repository, as the Work Controller asks: settlement can end the run's `git worktree remove`, and then
+  // only the settlement itself is left to remove the registration.
+  assert.equal(await checker.settle!(ending, repository), true)
   assert.deepEqual([scratches(), running(nap(9)), running(nap(10))], [[`system-check-${other}`], 0, 1])
   await ended
   // Git names a checkout by its real path, and /var is a symlink on macOS.
