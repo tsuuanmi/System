@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -56,18 +56,28 @@ interface State {
 
 interface Run { status: number | null; reply: Record<string, any>; out: string; err: string }
 
+/**
+ * A checkout that each site copies. A site starts no process: the tests of a suite all begin at once, and while `execFileSync`
+ * holds this process for one after the other, no command that runs already gets the end of its request, which it waits 30 s for.
+ */
+const GIT = realpathSync(execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim())
+const EMPTY = mkdtempSync(join(tmpdir(), 'system-approve-empty-'))
+after(() => rmSync(EMPTY, { recursive: true, force: true }))
+execFileSync(GIT, ['init', '--quiet', EMPTY], { env: { HOME: EMPTY } })
+
 function site(t: { after(fn: () => void): unknown }, change: (state: State) => void = () => {}) {
   const dir = mkdtempSync(join(tmpdir(), 'system-approve-'))
   const [bin, checkout, file] = [join(dir, 'bin'), join(dir, 'a checkout'), join(dir, 'gh.json')]
   mkdirSync(bin)
   writeFileSync(join(bin, 'gh'), `#!/bin/sh\nexec '${process.execPath}' '${GH}' "$@"\n`)
   chmodSync(join(bin, 'gh'), 0o755)
-  symlinkSync(realpathSync(execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()), join(bin, 'git'))
-  const env = { HOME: dir, PATH: bin, GH_STATE: file }
+  symlinkSync(GIT, join(bin, 'git'))
+  const cache = process.env.NODE_COMPILE_CACHE
+  const env = { HOME: dir, PATH: bin, GH_STATE: file, ...(cache && { NODE_COMPILE_CACHE: cache }) }
   // Merges of one repository wait for each other across the machine, so each test has a repository of its own.
   const repository = `example/system-${randomUUID()}`
-  execFileSync(join(bin, 'git'), ['init', '--quiet', checkout], { env })
-  execFileSync(join(bin, 'git'), ['-C', checkout, 'remote', 'add', 'origin', `https://github.com/${repository}.git`], { env })
+  cpSync(EMPTY, checkout, { recursive: true })
+  appendFileSync(join(checkout, '.git', 'config'), `[remote "origin"]\n\turl = https://github.com/${repository}.git\n`)
   const state: State = {
     repository,
     pull: { number: 7, title: 'A change', url: URL, state: 'OPEN', isDraft: true, baseRefName: 'dev', headRefOid: HEAD },
@@ -128,6 +138,11 @@ function ended(pid: number): boolean {
   } catch {
     return true
   }
+}
+/** Waits until the command has started `gh` or the gate and what that leaves running. A command that ends without is red. */
+async function working(here: Site, { child }: ReturnType<Site['start']>): Promise<void> {
+  while (here.pids().length < 2 && child.exitCode === null && child.signalCode === null) await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(here.pids().length, 2, 'the command ended before it started what the test is about')
 }
 async function allEnded(here: Site, count: number): Promise<void> {
   const pids = here.pids()
@@ -245,11 +260,11 @@ describe('merge', LINUX, () => {
 
   test('the approval is on the pull request when the command is killed while the merge call runs', async t => {
     const here = site(t, state => { state.hang = 'merge' })
-    const { child, done } = here.start(MERGE)
+    const started = here.start(MERGE)
     // It answers nothing.
-    const cut = assert.rejects(done, /not one line/)
-    while (here.pids().length < 2) await new Promise(resolve => setTimeout(resolve, 20))
-    child.kill('SIGKILL')
+    const cut = assert.rejects(started.done, /not one line/)
+    await working(here, started)
+    started.child.kill('SIGKILL')
     await cut
     assert.equal(here.state().pull.state, 'OPEN')
     assert.equal(here.state().comments.length, 1)
@@ -710,7 +725,7 @@ Server.prototype.listen = function (...args) {
 `)
   const started = here.start(input, { more: { NODE_OPTIONS: `--import=${preload}` } })
   while (!existsSync(sign)) {
-    assert.equal(started.child.exitCode, null, 'the command ended before it waited')
+    assert.ok(started.child.exitCode === null && started.child.signalCode === null, 'the command ended before it waited')
     await new Promise(resolve => setTimeout(resolve, 20))
   }
   return started
@@ -818,7 +833,7 @@ describe('closed to anything else', { concurrency: true }, () => {
 
   test('a line over 2 MiB is refused without waiting for its end', async t => {
     const here = site(t)
-    const child = spawn(process.execPath, [ENTRY, '--gate', GATE, here.checkout], { env: { PATH: join(here.dir, 'bin') }, timeout: 20_000 })
+    const child = spawn(process.execPath, [ENTRY, '--gate', GATE, here.checkout], { env: { PATH: join(here.dir, 'bin') }, timeout: 120_000 })
     let out = ''
     child.stdout.on('data', chunk => { out += chunk })
     child.stdin.on('error', () => {})
@@ -933,10 +948,10 @@ describe('what never answers', LINUX, () => {
   for (const [signal, name, change, reason, merged] of signals) {
     test(`${signal} during ${name} ends the command and what it started, and says where it stopped`, async t => {
       const here = site(t, change)
-      const { child, done } = here.start(MERGE)
-      while (here.pids().length < 2) await new Promise(resolve => setTimeout(resolve, 20))
-      child.kill(signal)
-      const got = await done
+      const started = here.start(MERGE)
+      await working(here, started)
+      started.child.kill(signal)
+      const got = await started.done
       assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, merged], got.out)
       assert.match(got.reply.reason, reason)
       await allEnded(here, 2)

@@ -63,6 +63,8 @@ export const CLOCKS = {
    * Host stops: a Host that is gone by then has recorded no end that nobody proved, and the next one settles the Attempt.
    */
   partingMs: 25_000,
+  /** How long the bundle of the commits may take. */
+  bundleMs: 600_000,
   /** How long a result waits for the removal there. */
   removeMs: 5_000,
   /** How often a result that the machine refuses to give, or that cannot be taken here, is asked for: half a minute with the waits above. */
@@ -267,7 +269,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     })
     if (hello.unable !== undefined) throw new Error(`it cannot run an Attempt: ${hello.unable}`)
     // The kept commit is one on the base, so its bundle holds both.
-    const sending = await Promise.race([bundle(path, worker.kept ?? named.commit, hello.has, 'refs/system/attempt'), aborted(signal)])
+    const sending = await bundle(path, worker.kept ?? named.commit, hello.has, 'refs/system/attempt', { attempt, signal, limitMs: clocks.bundleMs })
     // An Attempt here does so too: nothing under this ID may be taken for what this one left.
     await setEarlierAside(attempt, path, {})
     const to = { ...at, id: hello.id }

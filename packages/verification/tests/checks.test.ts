@@ -117,6 +117,25 @@ test("a Check runs on the exact commit, not on the repository's working tree or 
   assert.equal(failed.timedOut, false)
   assert.ok(failed.stderr.length <= 16 * 1024 && failed.stderr.endsWith('err\nfinish\n') && !failed.stderr.includes('start'), 'the last 16 KiB of a long stream are kept')
   await assertCleaned(repository, 'after a fail')
+
+  // A name is checked out as what it names now, which is not the subject.
+  await assert.rejects(runner().run(request({ ...subject, commit: 'main' }, check('true'))), { message: `checked out ${trees[1]!.commit}, not main` })
+  await assertCleaned(repository, 'after another commit than the subject was checked out')
+})
+
+test("a Check has every file of the commit, also after its command resets the checkout, whatever the repository's own sparse checkout leaves out, and that stays as it is", { skip: onlyLinux }, async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'in/test.sh': 'exit 0\n', 'out/test.sh': 'exit 3\n' })
+  await git(repository, ['sparse-checkout', 'set', 'in'])
+  const own = async () => [readdirSync(repository).sort(), await git(repository, ['sparse-checkout', 'list']), await git(repository, ['config', '--list']), await git(repository, ['status', '--porcelain'])]
+  const before = await own()
+  assert.deepEqual(before.slice(0, 2), [['.git', 'in'], 'in\n'])
+  const every = 'for file in */test.sh; do echo $file; sh $file || exit; done'
+  for (const command of [every, `git reset --quiet --hard && ${every}`]) {
+    const result = await runner({ sandbox: false }).run(request(trees[0]!, check(command)))
+    assert.deepEqual([result.stdout, result.exitCode], ['in/test.sh\nout/test.sh\n', 3], command)
+  }
+  assert.deepEqual(await own(), before)
+  await assertCleaned(repository, 'after the Checks')
 })
 
 test('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', async (t) => {
@@ -896,9 +915,12 @@ test("reads: the operator's home, the Host home, the runtime directory and a hid
 
   // Those homes lie in directories that are hidden for every Check. In a system directory, which stays in view, only their own
   // denial hides them. The test cannot make one there, so two that every machine has stand for them.
-  const [inUse, operator] = ['/usr/share', '/etc/pam.d']
-  for (const path of [inUse, operator]) assert.ok(readdirSync(path).length > 0, path)
+  const [inUse, operator, session] = ['/usr/share', '/etc/pam.d', '/etc/profile.d']
+  for (const path of [inUse, operator, session]) assert.ok(readdirSync(path).length > 0, path)
   process.env.DSH_HOME = inUse
+  const runtimeDir = process.env.XDG_RUNTIME_DIR
+  process.env.XDG_RUNTIME_DIR = session
+  t.after(() => runtimeDir === undefined ? delete process.env.XDG_RUNTIME_DIR : (process.env.XDG_RUNTIME_DIR = runtimeDir))
   const account = userInfo()
   t.mock.method(os, 'userInfo', () => ({ ...account, homedir: operator }))
   syncBuiltinESMExports()
@@ -906,8 +928,8 @@ test("reads: the operator's home, the Host home, the runtime directory and a hid
     t.mock.restoreAll()
     syncBuiltinESMExports()
   })
-  const system = await runner().run(request(trees[0]!, check(`ls -A ${inUse}; echo ---; ls -A ${operator}`)))
-  assert.deepEqual([system.exitCode, system.stdout], [0, '---\n'], "the Host home and the operator's home are hidden wherever they are")
+  const system = await runner().run(request(trees[0]!, check(`ls -A ${inUse}; echo ---; ls -A ${operator}; echo ---; ls -A ${session}`)))
+  assert.deepEqual([system.exitCode, system.stdout], [0, '---\n---\n'], "the Host home, the operator's home and the runtime directory are hidden wherever they are")
 })
 
 test('writes: only the checkout, its HOME and a writable path the row names; the repository is read-only, and git works in the checkout', { skip: onlyLinux }, async (t) => {

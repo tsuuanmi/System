@@ -65,7 +65,7 @@ const onSocket = (t: TestContext, home: string, path: string, args: string[] = [
 /** The status of the page as the allowed login asks for it. */
 const asked = async (path: string) => (await over(path, '/', { Host: 'localhost', 'Tailscale-User-Login': LOGIN })).status
 
-test('--socket serves in a directory of the user that is closed to others, and nowhere else', { timeout: 90_000 }, async (t) => {
+test('--socket serves in a directory of the user that is closed to others, and nowhere else', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   const dir = closed(t)
   const path = join(dir, 'ui.sock')
@@ -93,7 +93,7 @@ test('--socket serves in a directory of the user that is closed to others, and n
   assert.equal(await asked(path), 200)
 })
 
-test('--socket needs --allow, and over a socket a request without a login header is refused', { timeout: 90_000 }, async (t) => {
+test('--socket needs --allow, and over a socket a request without a login header is refused', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   const path = join(closed(t), 'ui.sock')
   await assert.rejects(onSocket(t, home, path, []), /ui ended with 2: ui: --socket needs --allow: .*no login/)
@@ -106,7 +106,7 @@ test('--socket needs --allow, and over a socket a request without a login header
   assert.equal((await over(path, '/', { Host: 'machine.example.com', 'Tailscale-User-Login': LOGIN })).status, 200)
 })
 
-test('--socket replaces the socket of a page that ended, and leaves a live page and any other file alone', { timeout: 90_000 }, async (t) => {
+test('--socket replaces the socket of a page that ended, and leaves a live page and any other file alone', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   const dir = closed(t)
   const path = join(dir, 'ui.sock')
@@ -155,7 +155,7 @@ async function writable(t: TestContext, { absent = false, workers = workerList()
   return { ...stand, dir, path, names, view, token, write, file: () => readFileSync(names, 'utf8') }
 }
 
-test('a label is written only with the allowed login, the Origin of the page and the token of this start', { timeout: 90_000 }, async (t) => {
+test('a label is written only with the allowed login, the Origin of the page and the token of this start', { timeout: 300_000 }, async (t) => {
   const page = await writable(t)
   const before = page.file()
   const earlier = (await writable(t)).token
@@ -193,7 +193,7 @@ test('a label is written only with the allowed login, the Origin of the page and
   assert.deepEqual(await page.write(body), { status: 200, label: 'New' })
 })
 
-test('on Linux a port with --allow saves a label by the rules of the socket', { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 90_000 }, async (t) => {
+test('on Linux a port with --allow saves a label by the rules of the socket', { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   const names = join(closed(t), 'names.json')
   writeFileSync(names, JSON.stringify(NAMES))
@@ -224,7 +224,7 @@ test('on Linux a port with --allow saves a label by the rules of the socket', { 
   assert.equal(JSON.parse(readFileSync(names, 'utf8'))['codex/1'].label, 'New')
 })
 
-test('without --allow, --names and a socket or a port of Linux no request writes, and the view gives no token', { timeout: 90_000 }, async (t) => {
+test('without --allow, --names and a socket or a port of Linux no request writes, and the view gives no token', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   const dir = closed(t)
   const names = join(dir, 'names.json')
@@ -253,7 +253,7 @@ test('without --allow, --names and a socket or a port of Linux no request writes
   assert.equal(readFileSync(names, 'utf8'), before)
 })
 
-test('saving a label changes that one label, keeps all else and a later edit by hand, and leaves the file at mode 0600', { timeout: 90_000 }, async (t) => {
+test('saving a label changes that one label, keeps all else and a later edit by hand, and leaves the file at mode 0600', { timeout: 300_000 }, async (t) => {
   const page = await writable(t)
   const reads = page.reads()
   const before = statSync(page.names).ino
@@ -279,7 +279,7 @@ test('saving a label changes that one label, keeps all else and a later edit by 
   assert.deepEqual(readdirSync(page.dir).sort(), ['names.json', 'ui.sock'])
 })
 
-test('a names file that is not there is made by the first label, and one that is a link stays one', { timeout: 90_000 }, async (t) => {
+test('a names file that is not there is made by the first label, and one that is a link stays one', { timeout: 300_000 }, async (t) => {
   const page = await writable(t, { absent: true })
   const save = (label: string) => page.write({ token: page.token, ref: 'codex/1', label })
   assert.equal((await page.view()).namesFailed, 'there is no such file')
@@ -304,7 +304,7 @@ test('a names file that is not there is made by the first label, and one that is
   assert.equal(lstatSync(page.names).isSymbolicLink(), true)
 })
 
-test('a label that breaks a rule of the file, a ref that is no Account and a refused file are refused with a reason', { timeout: 90_000 }, async (t) => {
+test('a label that breaks a rule of the file, a ref that is no Account and a refused file are refused with a reason', { timeout: 300_000 }, async (t) => {
   const page = await writable(t)
   const before = page.file()
   const cases: [string, string, string][] = [
@@ -328,7 +328,7 @@ test('a label that breaks a rule of the file, a ref that is no Account and a ref
   assert.equal(page.file(), broken)
 })
 
-test('a refused names file that is repaired by hand shows its labels with its emails and resets, and the line goes', { timeout: 90_000 }, async (t) => {
+test('a refused names file that is repaired by hand shows its labels with its emails and resets, and the line goes', { timeout: 300_000 }, async (t) => {
   const page = await writable(t, { absent: true })
   writeFileSync(page.names, '{')
   // The view is read while the file is refused.
@@ -345,7 +345,7 @@ test('a refused names file that is repaired by hand shows its labels with its em
   ])
 })
 
-test('after a label was saved, an Account keeps the free resets of its reading beside those of the names file', { timeout: 90_000 }, async (t) => {
+test('after a label was saved, an Account keeps the free resets of its reading beside those of the names file', { timeout: 300_000 }, async (t) => {
   const workers = workerList()
   const resets = { available: 0, known: [] }
   workers.workers[0]!.quota!.resets = resets

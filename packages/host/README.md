@@ -114,7 +114,9 @@ fails after that cuts off what runs, and a step cut off
 [a second time](../work/README.md#slots-ownership-and-restart) fails, so no step is repeated without end.
 
 A row is `mounted`, `disabled` or `not mounted`. The Host is ready when no enabled
-row is `not mounted`. `check` writes only the report to stdout; pnpm adds its own
+row is `not mounted`. A row that the Loader left out because its options are wrong, such as
+`disabled: no`, is listed as `not mounted` too, and does not keep the Host from being ready:
+[`settings.reason`](#edits-while-the-host-serves) says what is wrong. `check` writes only the report to stdout; pnpm adds its own
 banner unless called as `pnpm --silent host check`.
 
 `serve` listens on `host.sock` in the Host home and prints one line,
@@ -149,14 +151,14 @@ one that contains it, is refused.
 | Part | Behaviour |
 | --- | --- |
 | Destination | `--to`, or the home's path with `-backups` (`~/.system-backups`). One directory a backup, named by its UTC time, such as `2026-12-22T03-00-00.000Z`. Directories are made readable by their owner only (0700). A destination that belongs to another user, or whose mode lets group or others write, is refused, the second with the `chmod` that closes it. A disk that keeps no modes, or refuses a link that the copy needs, ends the run with the advice to name a directory on another. |
-| Holds | `state.sqlite`, `attachments/` (without its staging directory), `cordis.patch.yml`, `projects/`, [`reports.yml`](../reports/README.md#settings) and the Schedule state in `schedules/`, each when the home has it, and `backup.json`, which marks the directory as this command's and records the home's real path. |
+| Holds | `state.sqlite`, `attachments/` (without its staging directory), `cordis.patch.yml`, `projects/`, [`reports.yml`](../reports/README.md#settings) and the Schedule state in `schedules/`, each when the home has it, and `backup.json`, which marks the directory as this command's and records the home's real path and, as `release`, the commit of the code that made it, which a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore) needs, or a newer one. The field is absent when git does not tell the commit. |
 | Symlinks | The store and those entries may be symlinks, and are followed; the write-ahead log of a linked store is read beside the file the link leads to. No symlink below them is followed. One whose real target is within an entry that copies it is made again as a relative link to the same file of the copy, even when another entry excludes that target. Every other one (to a login, to anything outside, broken or a loop) is left out, and `leftOut` lists it. |
-| Never holds | A login: `.credentials.yaml` and `accounts/`, neither through a symlink nor as the same file under another name, by a hard link or by a rename while the backup runs. That covers each file reached through `accounts/`, linked Account directories included, and what is saved under its path or in those directories meanwhile. A file is the same by its inode number and its time of birth; where every path of the logins has 0 or its time of the last change for a time of birth, the file system is not taken to tell that time, and a file with the number of a login is left out as that login. Not recognised is a login whose text was written to another file, a file of a copied entry to which a link among the logins is made only once the files are being copied, one first saved while the backup runs and then moved or linked into a copied entry, one that takes the place of a file in the instant that file is copied, and a file to which a link among the logins leads only once the files are being copied, having led to nothing before, or only between the two looks for logins, before and after the store is copied. Linked login directories are walked once each, so loops end. After a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore), sign in to every Account again. |
-| Order | The store first, with SQLite's online backup, then the files. An attachment is written before the record that names it, so the copy holds each file its records name, but those of texts that a cleaning removed. A file that is saved by a rename meanwhile is in the copy as it was before or after. |
+| Never holds | A login: `.credentials.yaml` and `accounts/`, neither through a symlink nor as the same file under another name, by a hard link or by a rename while the backup runs. That covers each file reached through `accounts/`, linked Account directories included, and what is saved under its path or in those directories meanwhile. A file is the same by its inode number and its time of birth; where every path of the logins has 0 or its time of the last change for a time of birth, the file system is not taken to tell that time, and a file with the number of a login is left out as that login. Not recognised is a login whose text was written to another file, a file of a copied entry to which a link among the logins is made only once the files are being copied, one first saved while the backup runs and then moved or linked into a copied entry, one that takes the place of a file in the instant that file is copied, and a file to which a link among the logins leads only once the files are being copied, having led to nothing before, or only between two of the looks for logins, which come before the Schedule state, after it and after the store. Linked login directories are walked once each, so loops end. After a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore), sign in to every Account again. |
+| Order | The Schedule state first, then `projects/` with the Questions and the settings, then the store, with SQLite's online backup, then the attachments. A Firing between the state and the store is in the store and not in the state, so after a restore the Schedule sends it again under the same key and gets the Work it has. Its request is built again from the copied Question and settings. An edit of either while the backup runs, up to the copy of the store, can make that [a different request](#a-schedule-that-stands-still-after-a-restore). An attachment is written before the record that names it, so the copy holds each file its records name, but those of texts that a cleaning removed. A file that is saved by a rename meanwhile is in the copy as it was before or after. |
 | Attachments | An attachment whose bytes equal those of the newest complete backup of this home is a hard link to that copy. Nothing is linked to the live home. A run reads both to compare them. |
 | Check | The copy of the store passes SQLite's integrity check, and the file of every Artifact record that no [cleaning](../research/README.md#what-cleaning-removes) marked as removed is in the copy with the recorded size and SHA-256. A failure names the Artifacts. |
 | Complete or nothing | The copy is made under `.system-backup-partial-` followed by its UTC timestamp and renamed after the check. A failed run removes it; the next run removes leftovers with exactly that name format. Other names stay. |
-| Kept | The newest `--keep` complete backups of this home, 7 by default. One counts when its directory belongs to the user who runs the command and holds a store and the whole `backup.json`. Older ones are removed only after a new one passed. One that cannot be removed, or a leftover, is named on stderr, and that run still makes its copy; so do later ones, which try again. A backup of another home, and anything else in the destination, stays. |
+| Kept | The newest `--keep` complete backups of this home, 7 by default. One counts when its directory belongs to the user who runs the command and holds a store and the whole `backup.json`, with or without `release`. Older ones are removed only after a new one passed. One that cannot be removed, or a leftover, is named on stderr, and that run still makes its copy; so do later ones, which try again. A backup of another home, and anything else in the destination, stays. |
 
 It prints `{"path", "works", "artifacts", "bytes", "notIncluded", "leftOut"}`:
 `bytes` is the size of the files in that backup, shared ones included,
@@ -164,6 +166,27 @@ It prints `{"path", "works", "artifacts", "bytes", "notIncluded", "leftOut"}`:
 paths left out of the copied entries: excluded logins, unresolved links (including a broken entry itself), and paths that vanish before they are read. An entry absent at the start is not listed. A copy on the same disk as the home does
 not survive the loss of that disk: `--to` names another one. The setup guide has
 the [daily timer](../../docs/operations/setup.md#back-up-every-day).
+
+#### A Schedule that stands still after a restore
+
+A Firing that is sent again must ask what the store has under its key. It does not when later `projects/` or a later
+`cordis.patch.yml` are put back over those of the backup. Nor does it when, between the copies of the Schedule state and
+of the store, the Schedule fired and its Question or its entry in the settings was edited, in either order:
+
+- The Firing came first, then the edit, then the copy of what was edited: the backup holds the later text, and the store
+  the Work of the earlier one.
+- The copy came first, then the edit, then the Firing: the backup holds the earlier text, and the store the Work of the
+  later one.
+
+The Schedule then admits no Work at any due time, and its `reason` in `host.status` says
+`the key schedule/<name>/<number> already admitted Work <id> for a different request`.
+Either way out works:
+
+- Give the Schedule a new `name` in the settings, and its directory of Questions,
+  `projects/<project>/schedules/<name>/`, the same one. It starts with its first Question and keys of its own.
+- Put the Question and the entry of the Schedule back as that Work was asked, until the next due time has passed: the
+  Schedule gets that Work and goes on, and the ones you want can be put in place again. The Task of that Work, named by
+  `system work show --work <id>`, holds the text of the Question.
 
 ### A scratch Host
 
@@ -286,6 +309,21 @@ client reads it, the [read-only mode](../mcp/README.md#read-only-mode) included.
 token stored while the Host serves is used by the next Attempt of an Account that
 takes steps.
 
+`settings.reason` also tells what the file says and a start passes over without a word.
+The rows are judged as all patches of the file leave them, so what a later patch mends is no fault.
+Each fault names the row, the key and the line, and no value; one whose line is not found, as in a group written without `group: true`, is not told. It stops neither a start nor the rest of the edit:
+
+| Fault | What the Host does with it |
+| --- | --- |
+| An option of the wrong kind, such as a `disabled` that is neither a boolean nor a `!!js` expression: YAML reads `no` as a text. | The next start leaves the row out. |
+| A key of a row that the Loader does not define, such as `accounts` beside `config` or `disable`; beside `insert`, any key but `id`. | It has no effect. |
+| A patch that gives a row a `config` where an earlier one of the file gave it one. A patch that DSH skips, such as one with another `name` than the row's, gives none. | Only the last one counts. |
+| A Schedule whose `project` is no workspace, neither of the file nor of the running `work` row. | Each of its Firings is refused when it is due. |
+
+A file that is missing changes nothing at first, and `settings.reason` says so: what it said last
+holds, for the `machines` row too. After some ten seconds without it (20 reads in a row) it counts as
+removed, and the Host goes on as with a file without patches. Deleting it is thus a way to take every setting back.
+
 A login renewed under the same credential name ends a `signed-out` mark at the next step
 routed, without an edit and without a restart. The exception is Claude Code on your own login, whose login the Host does
 not read: its mark ends with its rest or at a restart of the Host. The Host goes on believing the other
@@ -332,6 +370,11 @@ has `disabled: true`; `settings.reason` says what is wrong. A config that does n
 stops a boot, as that of any row does. What the row does not limit is a request without a
 name: whoever reaches the socket is the Host's own user.
 
+From a listed machine the Host refuses a Workflow with a program step that gets a checkout, a
+worker step without `instructions` that reads or changes a repository: it runs commands of the
+repository outside every sandbox. Of the bundled Workflows that is `engineering`, for the
+[commands of its case](../verification/README.md#engineering-workers); submit it on the Host's own machine.
+
 ### The install
 
 The install is these paths in the Host home. `host update` keeps the first four:
@@ -355,8 +398,8 @@ changes the store, the attachments and `accounts/`, and never writes a unit file
 | Part | What the update does |
 | --- | --- |
 | Lock | The update lock, not that of the Host, which serves meanwhile. Boot trials that killed updates of this user left in the temporary directory are then removed; one that cannot be is named on stderr, and the update goes on. One in use is locked and stays, but a [lock](#locks) is not seen from another network namespace on Linux, and a trial by a release that does not lock it is locked only once its Host boots. |
-| Fetch | `<rev>`, `origin/main` when absent, is a branch of `origin` first, also when a tag has that name, then whatever git reads it as in `source/`. One that names no commit fails. |
-| Release | A directory `releases/<commit>` that is there already is used only when it is a worktree of `source/` at that commit with its tracked files unchanged. Otherwise it is replaced, unless `current` names it: a Host may run from it, so the update exits 1 and changes nothing. The install from the lockfile runs also in a release that is used again, so running a killed update again finishes it. One killed after it restarted the Host is not taken back by the next run, also when that goes to a newer commit. |
+| Fetch | The clone may take 30 minutes and the fetch 5; each says so on stderr before it starts. A clone that fails, or passes its limit, leaves no `source/`. What git started for either is ended with it; when that cannot be confirmed, stderr says so. When the fetch fails or passes its limit, the update goes on, and says so, only for a `--to` that is a full commit id `source/` holds: the way back needs no remote. For any other `<rev>` it exits 1 with the words of git and switches to no release; a `source/` cloned just before stays. `<rev>`, `origin/main` when absent, is a branch of `origin` first, also when a tag has that name, then whatever git reads it as in `source/`. One that names no commit fails. |
+| Release | A directory `releases/<commit>` that is there already is used only when it is a worktree of `source/` at that commit with its tracked files unchanged. Otherwise it is replaced, unless `current` names it: a Host may run from it, so the update exits 1 and changes nothing. When `source/` lacks a tree or a file of the commit, the update exits 1 with the words of git and switches to no release. The install from the lockfile runs also in a release that is used again, so running a killed update again finishes it. One killed after it restarted the Host is not taken back by the next run, also when that goes to a newer commit. |
 | Trial | `host check` of the release in a temporary home with copies of `cordis.patch.yml` and `.credentials.yaml`, removed afterwards, also on SIGINT, SIGTERM or SIGHUP. Any exit but 0 fails the update. Of the report the reason quotes only the `id` of each row `not mounted`, because the trial runs on the operator's settings; before them stands the end of what `check` wrote on stderr, which can cut the fault of a row. `host check`, run from that commit with the same settings, shows there the field of each refused row and the repair. |
 | Host | A Host that listens and leaves 3 asks in a row for `host.status` unanswered, here or during the wait, fails the update before it switches. With no Host listening, the update only switches. |
 | Checkout | A Host that runs from a checkout is never restarted, also when the unit runs it: the update switches and says so. That Host moves to the install when the unit that `system unit` prints is installed and restarted. |

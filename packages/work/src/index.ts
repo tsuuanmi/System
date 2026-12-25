@@ -22,12 +22,12 @@ import { countingWindows, rankByHeadroom } from './headroom.ts'
 import { openReadings, weeksOf } from './readings.ts'
 import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 import { places } from './places.ts'
-import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, stoppedByHost, storedRecordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, stoppedByHost, storedRecordSchema, storedReport, timedOutWithChange, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
-import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
+import { taskErrors, taskCriteria, taskInstructions, reportErrors, shownStatus, unmetCriteria, type Task } from './task.ts'
 
 export { countingWindows } from './headroom.ts'
 export { destinationRepository, fetchBranch, ghRun, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
@@ -513,7 +513,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       .filter((worker) => !move.tried.includes(worker.ref))
       .flatMap((worker) => { const at = returnOf(worker, from); return at === undefined ? [] : [{ worker, at }] })
       .sort((a, b) => a.at - b.at)
-  /** The latest return a step waits for. The record says when the step became ready, so a restart keeps the bound. */
+  /** The latest return a step waits for. The record says when the step became ready, or that its Attempt reached the time limit, so a restart keeps the bound. */
   const latestReturn = (work: WorkState, step: string): number => Date.parse(readySince(table.get(work.view.id)!, step)) + RETURN_MS
   /**
    * For a repair, the Worker of the login that changed the pull request last, as a regular Worker or as a stand-by, while
@@ -528,15 +528,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (order.length > 0) return { worker: own.find((worker) => worker.ref === order[0])! }
     const resting = own.filter((worker) => states[worker.ref]!.state === 'resting')
     if (resting.length === 0) return undefined
-    // The wait for a place of that login has no bound, so it uses none of the time: once asked, the login has it from then.
+    // The wait for a place of that login has no bound, so it uses none of the time: once asked, the login has it from then,
+    // or from the end of a later Attempt that reached the time limit.
     const asked = table.get(work.view.id)!.events.findLast((event) => event.type === 'dispatched' && event.step === move.step && (event.login ?? event.worker) === last.login)
-    const latest = asked ? Date.parse(asked.at) + RETURN_MS : latestReturn(work, move.step)
+    const latest = Math.max(latestReturn(work, move.step), asked ? Date.parse(asked.at) + RETURN_MS : 0)
     const [first] = resting.flatMap((worker) => { const back = returnOf(worker, at); return back === undefined || back > latest ? [] : [{ worker, back }] }).sort((a, b) => a.back - b.back)
     return first
   }
   /**
    * The Worker a step outside a pool waits for when none it may go to can work now: the first one back, unless that is
-   * more than RETURN_MS after the step became ready. A repair waits for the login that wrote the change, whoever can work now, as `writerFor` says.
+   * later than `latestReturn`. A repair waits for the login that wrote the change, whoever can work now, as `writerFor` says.
    */
   const awaited = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, at: number): { ref: string; step: string; at: number; wrote?: true } | undefined => {
     if (inPool(work.admitted.workflow, move.step)) return undefined
@@ -686,6 +687,19 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
+  /** Store the text of a text step. It is the step's result, so a store that fails is asked again until it takes it. */
+  const keepOutput = async (text: string, work: string, attempt: string): Promise<string> => {
+    for (let said = false; ; said = true) {
+      try {
+        return (await artifacts.putText({ kind: 'worker-output', text, work, attempt })).id
+      } catch (error) {
+        if (!said) process.stderr.write(`work: the worker-output of Attempt ${attempt} could not be stored and is tried again until it is: ${message(error)}\n`)
+        // Between two tries the event loop is free, so a caller can bound a stop that waits here.
+        await new Promise<void>((done) => setTimeout(done, WRITE_RETRY_MS))
+      }
+    }
+  }
+
   /** What the Worker returned, bound to the repository: a success is exactly one commit on the base, or the base itself. */
   const bind = async (result: WorkerResult, base: GitTree): Promise<WorkerResult> => {
     if (result.status !== 'succeeded') return result
@@ -718,7 +732,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const pinned = work.admitted.repair?.record
     const begun = { at: Date.now(), login: await loginDigest(worker) }
     let result: WorkerResult
-    let output: string | undefined
     try {
       const evidence = review && move.repository === 'read' ? (await artifacts.readText(review.evidence))?.text : undefined
       if (review && move.repository === 'read' && evidence === undefined) throw new Error(`the evidence ${review.evidence} is missing from the Artifact store`)
@@ -749,13 +762,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (result.status === 'succeeded') {
           if (result.text === undefined || result.text.trim() === '') result = { ...result, status: 'failed', reason: 'the Worker finished without writing anything' }
           else if (Buffer.byteLength(result.text, 'utf8') > 256 * 1024) result = { ...result, status: 'failed', reason: 'the Worker text exceeds the limit of 256 KiB' }
-          else output = (await artifacts.putText({ kind: 'worker-output', text: result.text, work: id, attempt: move.attempt })).id
         }
       } else {
         if (result.status === 'succeeded' || result.report !== undefined) {
           const errors = reportErrors(result.report?.criteria, criteria)
           const unmet = errors.length || result.report === undefined ? [] : unmetCriteria(result.report.criteria)
-          if (errors.length) result = { ...result, report: undefined, status: 'failed', change: undefined, reason: `invalid structured final result: ${errors.join('; ')}` }
+          // The change stays with the failed Attempt. One stopped at the time limit says so first.
+          if (errors.length) result = { ...result, report: undefined, status: 'failed', reason: `${result.timedOut && result.reason ? `${result.reason}; ` : ''}invalid structured final result: ${errors.join('; ')}` }
           else if (unmet.length) {
             const reason = result.reason || (result.report?.status === 'blocked' ? `the Worker is blocked: ${result.report.reason}` : 'the Worker is blocked')
             result = { ...result, status: 'failed', reason: `${reason}; criteria not met: ${unmet.join(', ')}` }
@@ -771,6 +784,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (registered(worker) && result.status === 'succeeded') probed.delete(worker.ref)
     if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) }, begun, Date.parse(result.quota?.observedAt ?? ''), move.attempt)
     if (registered(worker) && result.status === 'succeeded') succeeded(worker.ref)
+    // Outside the `try` above: a store that fails is no failure of the Worker. Before the log and the prompt, so that they find the store working again.
+    const output = move.produces === 'text' && result.status === 'succeeded' ? await keepOutput(result.text!, id, move.attempt) : undefined
     const log = await keep('worker-log', result.log === undefined ? undefined : boundedLog(result.log), id, move.attempt)
     const prompt = await keep('worker-prompt', result.prompt, id, move.attempt)
     return {
@@ -783,7 +798,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       ...(output === undefined ? {} : { output }),
       ...(result.reason === undefined ? {} : { reason: result.reason }),
       ...(away === undefined ? {} : { unavailable: away }),
-      ...(result.report === undefined ? {} : { report: result.report }),
+      ...(result.timedOut ? { timedOut: true } : {}),
+      ...(result.report === undefined ? {} : { report: storedReport(result.report) }),
       ...(result.summary === undefined ? {} : { summary: result.summary }),
       ...(log === undefined ? {} : { log }),
       ...(prompt === undefined ? {} : { prompt }),
@@ -984,11 +1000,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   /**
    * What is recorded of an Attempt that ended: one that failed once the Host was told to stop is cancelled, whatever it
-   * says, because the signal may have killed its processes. A success and an Account that was unavailable stand. The
-   * reason names the stop, and the Artifacts with the output of a Check, which has no Verdict to name them.
+   * says, because the signal may have killed its processes. A success, an Account that was unavailable and an Attempt that
+   * reached the time limit with a change stand. The reason names the stop, and the Artifacts with the output of a Check,
+   * which has no Verdict to name them.
    */
-  const stoppedOr = (event: Exclude<WorkEvent, Admitted>): Exclude<WorkEvent, Admitted> => {
-    if (!holding) return event
+  const stoppedOr = (event: Exclude<WorkEvent, Admitted>, base: GitTree | undefined): Exclude<WorkEvent, Admitted> => {
+    if (!holding || timedOutWithChange(event, base)) return event
     if (event.type === 'observed' && event.status !== 'succeeded' && event.unavailable === undefined) {
       return { ...event, status: 'cancelled', reason: `${event.reason === undefined ? '' : `${event.reason}; `}the Host was stopping` }
     }
@@ -1001,7 +1018,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const launch = (work: WorkState, move: Extract<Move, { kind: 'worker' | 'check' }>, run: () => Promise<Exclude<WorkEvent, Admitted>>) => {
     const { id } = work.view
     const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: 'failed', reason })
-    const task = Promise.resolve().then(run).catch(error => failed(`the Attempt could not be run: ${message(error)}`)).then(stoppedOr).then(event => {
+    const task = Promise.resolve().then(run).catch(error => failed(`the Attempt could not be run: ${message(error)}`)).then(event => stoppedOr(event, work.admitted.base)).then(event => {
       outcomes.push(async () => {
         try {
           await append(id, event)
@@ -1305,16 +1322,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       // Further in than any line of the Host, whose lines begin with `- ` or two spaces.
       const own = (text: string) => redact(text).replace(/(\r\n?|\n)(?=[^\r\n])/g, '$1    ')
       const parts: Parameters<typeof withoutLogins>[0][number][] = [{ name: `The Task of Work ${work.view.id}`, text: [`Work ${work.view.id}${work.admitted.repair ? ` (a repair of Work ${work.admitted.repair.work})` : ''}:`, `Task of Work ${work.view.id}, in full:`, declaration ? taskInstructions(JSON.parse(text.text) as Task, declaration).trimEnd() : text.text, ''].join('\n') }]
+      const check = work.view.check
       for (const step of work.view.steps) for (const attempt of step.attempts) {
         if (step.kind !== 'worker') continue
         const { report, reason, summary } = attempt
         const lines = (said: (text: string) => string) => [
           `- Attempt ${attempt.id} by ${attempt.worker ?? 'unknown Worker'}: ${attempt.status}${reason ? `: ${said(reason)}` : ''}`,
-          ...(report ? [`  report: ${said(report.reason)}`, ...report.criteria.map(c => `  - ${c.id}: ${c.status}: ${said(c.evidence)}`)] : summary ? [`  summary: ${said(summary)}`] : []),
+          ...(report ? [`  report: ${said(report.reason)}`, ...report.criteria.map(c => `  - ${c.id}: ${shownStatus(c.status, check)}: ${said(c.evidence)}`)] : summary ? [`  summary: ${said(summary)}`] : []),
         ].join('\n')
         parts.push({ name: `The report of Attempt ${attempt.id} of Work ${work.view.id}`, text: lines(text => text), shown: lines(own) })
       }
-      const check = work.view.check
       parts.push({ name: `The Check Verdict of Work ${work.view.id}`, text: check ? `- Check Verdict of the Host: ${check.verdict} on ${check.subject}; command ${check.run}; exit status ${check.exitCode}; timed out: ${check.timedOut}` : '- no Check Verdict' })
       return parts
     }))

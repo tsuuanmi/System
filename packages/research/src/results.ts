@@ -101,7 +101,7 @@ function addressOf(line: string): string | undefined {
   return address.slice(0, end)
 }
 
-/** Each passage of the quotations, in the order the citation check numbers them; a quotation without words has a number too. */
+/** Each passage of the quotations, but for marked lines, in the order the citation check numbers them; a quotation without words has a number too. */
 function passagesOf(lines: string[]): { quote: string; source?: string }[] {
   const all: { quote: string; source?: string }[] = []
   // The passages that still wait for the address below them: quotations with nothing between them share one.
@@ -133,7 +133,8 @@ function passagesOf(lines: string[]): { quote: string; source?: string }[] {
   return all
 }
 
-function citationsOf(body: string, block: string): Shown['citations'] {
+/** `marked` are the lines with those inside a code fence marked: the check numbers no quotation there from version 6 on. */
+function citationsOf(lines: string[], marked: string[], block: string): Shown['citations'] {
   const states = new Map<number, 'found' | 'not found'>()
   const unopened = new Map<string, string>()
   for (const line of block.split('\n')) {
@@ -142,7 +143,8 @@ function citationsOf(body: string, block: string): Shown['citations'] {
     const closed = /^- not opened: (\S+) \((.*)\)$/.exec(line)
     if (closed) unopened.set(closed[1]!, closed[2]!)
   }
-  return passagesOf(body.split('\n')).map(({ quote, source }, index): Shown['citations'][number] => {
+  const version = Number(/^\s*---\nCitation check \(citations, version (\d+)\)/.exec(block)?.[1] ?? 0)
+  return passagesOf(version < 6 ? lines : marked).map(({ quote, source }, index): Shown['citations'][number] => {
     const reason = source === undefined ? undefined : unopened.get(source)
     const state = states.get(index + 1) ?? (reason === undefined ? 'unchecked' : 'not opened')
     return { quote, ...(source === undefined ? {} : { source }), state, ...(state === 'not opened' ? { reason: reason! } : {}) }
@@ -274,7 +276,7 @@ function labelOf(lines: string[], at: number): Pick<Shown, 'evidence' | 'missing
   return { evidence, ...(missing ? { missing } : {}) }
 }
 
-/** What a final text says, field by field; `counted` when its Workflow asks for an outcome and a count. `note` says why it has no finding. */
+/** What a final text says, field by field; `counted` when its Workflow asks for an outcome and a count. `note` says why it has no finding, or none but a line that leads into one. */
 export function readResult(text: string, counted: boolean): Pick<Shown, 'outcome' | 'points' | 'conclusion' | 'evidence' | 'missing' | 'findings' | 'citations' | 'note'> {
   const at = text.lastIndexOf('\n\n---\nCitation check (')
   const body = (at < 0 ? text : text.slice(0, at)).replaceAll('\r\n', '\n')
@@ -290,13 +292,15 @@ export function readResult(text: string, counted: boolean): Pick<Shown, 'outcome
   const conclusion = start < 0 || start === evidence ? '' : withoutMarks(joined(lines.slice(start, end < 0 ? undefined : end)))
   const section = sectionOf(lines)
   const findings = findingsOf(section ?? [])
+  const leads = findings.length === 1 && /:[*_]*$/.test(findings[0]!) && !section!.some((line) => ITEM.test(line) || isHeading(line))
+  const note = section === undefined ? 'the final text has no section Findings' : leads ? 'the section Findings of the final text gives only a line that leads into something else' : findings.length ? undefined : 'the section Findings of the final text gives no proposal'
   return {
     ...opening,
     ...(conclusion ? { conclusion } : {}),
     ...label,
     findings,
-    ...(findings.length ? {} : { note: section ? 'the section Findings of the final text gives no proposal' : 'the final text has no section Findings' }),
-    citations: citationsOf(body, at < 0 ? '' : text.slice(at)),
+    ...(note === undefined ? {} : { note }),
+    citations: citationsOf(body.split('\n'), lines, at < 0 ? '' : text.slice(at)),
   }
 }
 
@@ -341,7 +345,7 @@ const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 
 /** Whether the Workflow asks for an outcome and a count of points, in place of the label that says whether evidence was found. */
 const isCounted = (work: Work) => isResearch(work) && work.view.workflow.version >= 11
 /** Which reader takes a result. Raise a number when that form is read differently, so that what is kept of it is read again. */
-const readerOf = (work: Work) => (isCounted(work) ? 5 : 4)
+const readerOf = (work: Work) => (isCounted(work) ? 7 : 6)
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 

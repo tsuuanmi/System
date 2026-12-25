@@ -7,6 +7,7 @@
 import { execFile } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { ATTEMPT_ENV } from '@system/work/processes'
+import { plainText } from './citations.ts'
 import { resolveBwrap } from './contain.ts'
 
 /** Of a PDF without a text, such as a scan, or one that needs a password, more time or more room, the reason says only that it is unreadable. */
@@ -28,6 +29,6 @@ export async function pdfText(pdf: Buffer, limits: { signal: AbortSignal; second
     child.stdin!.on('error', () => {}).end(pdf)
   })
   if (output === undefined) return { reason: 'no PDF reader' }
-  const text = output.replace(/\s+/g, ' ').trim()
+  const text = plainText(output)
   return text ? { text } : { reason: 'unreadable PDF' }
 }

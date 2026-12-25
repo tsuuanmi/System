@@ -1,0 +1,203 @@
+/** Follows a settings file with the clock of the test: `tick` is one read of the file. */
+import assert from 'node:assert/strict'
+import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
+import { loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
+import { configNow, followSettings } from '../src/settings.ts'
+
+const profile = resolve(import.meta.dirname, '..', 'cordis.yml')
+const ctx = { get: () => undefined, schedule: { stop: async () => {}, start: () => {} } } as never
+
+/** Follows `path` from a boot on what it holds now. `applied` has the rows given a new config. */
+function follow(t: TestContext, path: string) {
+  const applied: string[] = []
+  const settings = followSettings(ctx, profile, path, loadOptionalPatches('host', path) ?? [], (async (_ctx: unknown, _patches: unknown, _name: unknown, ids: string[]) => void applied.push(...ids)) as never)
+  t.after(() => settings.stop())
+  const tick = async () => {
+    t.mock.timers.tick(500)
+    await setImmediate()
+  }
+  /** What is told once the settled file was read to its end. */
+  const told = async () => {
+    for (let reads = 0; reads < 3; reads++) await tick()
+    await settings.stop()
+    return settings.status()
+  }
+  return { applied, tick, told, status: settings.status }
+}
+function file(t: TestContext): string {
+  const home = mkdtempSync(join(tmpdir(), 'system-settings-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  return join(home, 'cordis.patch.yml')
+}
+
+test('a settings file that is gone is told and takes nothing away for some ten seconds, then it counts as removed; a home without one has no reason', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const path = file(t)
+  const contents = `- id: machines
+  config: { names: [laptop] }
+- id: schedule
+  config: { schedules: [{ name: watch, project: repo, workflow: research, at: daily }] }
+- id: work
+  config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] }
+`
+  writeFileSync(path, contents)
+  const { applied, tick, status } = follow(t, path)
+  const machines = () => configNow(ctx, profile, path, 'machines')
+  const until = async (what: string, holds: () => boolean) => {
+    // The clock of the file stands still unless it is ticked here; an import of a row takes real time.
+    for (let reads = 0; !holds() && reads < 200; reads++) await tick().then(() => sleep(10))
+    assert.ok(holds(), `${what}: ${JSON.stringify(status())}`)
+  }
+  for (let reads = 0; reads < 3; reads++) await tick()
+  assert.deepEqual(status(), { pendingRestart: [] })
+
+  rmSync(path)
+  // Nine seconds.
+  for (let reads = 0; reads < 18; reads++) {
+    await tick()
+    assert.match(status().reason ?? 'no reason', /^cordis\.patch\.yml: the file is missing/)
+  }
+  assert.deepEqual([applied, status().pendingRestart, machines()], [[], [], { names: ['laptop'] }])
+
+  // Back in time, it is as it was, and the next time it is missing counts from its own start.
+  writeFileSync(path, contents)
+  await until('the file that is back has no reason', () => status().reason === undefined)
+  assert.deepEqual([applied, status()], [[], { pendingRestart: [] }])
+
+  rmSync(path)
+  for (let reads = 0; reads < 18; reads++) await tick()
+  assert.deepEqual(applied, [])
+  for (let reads = 0; reads < 6; reads++) await tick()
+  await until('the file counts as removed', () => status().reason === undefined)
+  assert.deepEqual([applied, status(), machines()], [['schedule'], { pendingRestart: ['work'] }, undefined])
+
+  const none = follow(t, join(path, '..', 'never.yml'))
+  for (let reads = 0; reads < 3; reads++) await none.tick()
+  assert.deepEqual(none.status(), { pendingRestart: [] })
+})
+
+test('the patches of the setup guide and a `disabled` expression give no reason', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
+  const examples = [...guide.matchAll(/^( *)```yaml\n([^]*?)^ *```/gm)].map(([, indent, text]) => text!.replaceAll(new RegExp(`^${indent}`, 'gm'), '')).filter((text) => text.startsWith('- id: '))
+  assert.ok(examples.length > 5, 'the guide has examples of patches')
+  const wide = `- insert:
+    - id: added
+      name: cordis:group
+      group: true
+      disabled: !!js 'true'
+      config:
+        - { id: within, name: '@system/website/kimi', inject: [], intercept: {}, isolate: {}, config: {} }
+- { id: kimi-website, name: '@system/website/kimi', disabled: !!js "process.platform === 'none'" }
+- { id: codex, disabled: null }
+`
+  // Each row is right as the later patch leaves it.
+  const filled = `- insert: [{ id: added, name: cordis:group, group: true }]
+- { id: added, insert: [{ id: within, name: '@system/website/kimi' }] }
+`
+  const mended = `- insert: [{ id: added, name: '@system/website/kimi', disabled: no }]
+- { id: added, disabled: false }
+- { id: codex, disabled: no }
+- { id: codex, disabled: true }
+`
+  for (const text of [...examples, wide, filled, mended]) {
+    const path = file(t)
+    writeFileSync(path, text)
+    assert.deepEqual(await follow(t, path).told(), { pendingRestart: [] }, text)
+  }
+})
+
+test('a reason is true of the row that the patches leave, and names the line that makes it so', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const kind = 'is refused: disabled must be a boolean, and a start leaves out a row that has it'
+  const key = 'is no key of a row and has no effect: a setting of the plugin stands under config'
+  for (const [text, ...reasons] of [
+    [`- insert:
+  - { id: empty, name: cordis:group, group: true }
+  - { id: broken, name: '@system/website/kimi' }
+- { id: broken, disabled: no }
+`, 'empty: config (line 2) is refused: config is required, and a start leaves out a row that has it', `broken: disabled (line 4) ${kind}`],
+    // The rows of a group that a patch supplies, one of them without an id.
+    [`- insert: [{ id: added, name: cordis:group, group: true, config: [] }]
+- id: added
+  config:
+  - { id: within, name: '@system/website/kimi', disabled: no }
+  - { name: '@system/website/kimi', model: sonnet }
+`, 'added: config (line 3) replaces the config that an earlier patch of this file gives the row: only the last one counts', `within: disabled (line 4) ${kind}`, `a row without an id: model (line 5) ${key}`],
+    // The Loader mounts the rows of a `cordis:group` whatever its `group` says.
+    [`- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/kimi', disabled: no }] }]
+- { id: added, group: false }
+`, `within: disabled (line 1) ${kind}`],
+    // DSH skips the patch with the other name, so neither replaces a config of this file.
+    [`- { id: codex, config: {} }
+- { id: codex, name: '@example/other', config: {} }
+`, 'patch: name mismatch for "codex" (expected "@system/runtime/codex", got "@example/other"), skipping'],
+    [`- { id: codex, name: '@example/other', config: {} }
+- { id: codex, config: {} }
+`, 'patch: name mismatch for "codex" (expected "@system/runtime/codex", got "@example/other"), skipping'],
+  ] as const) {
+    const path = file(t)
+    writeFileSync(path, text)
+    const { reason } = await follow(t, path).told()
+    assert.deepEqual(reason?.replace('cordis.patch.yml: ', '').split('; ').toSorted(), reasons.toSorted(), text)
+  }
+})
+
+test('a Schedule may name a Project that only the running `work` row approves', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const path = file(t)
+  const schedule = '- { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: daily }] } }\n'
+  writeFileSync(path, `${schedule}- { id: work, config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] } }\n`)
+  const { told } = follow(t, path)
+  writeFileSync(path, schedule)
+  assert.deepEqual(await told(), { pendingRestart: ['work'] })
+})
+
+test('an edit applies live beside rows that are patched in a group with `group: false`, and a fault without a line is not told', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const path = file(t)
+  const contents = (at: string) => `- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/kimi' }] }]
+- { id: added, group: false }
+- { id: within, config: {} }
+- insert: [{ id: other, name: '@system/website/kimi', group: true, config: [{ id: lost, name: '@system/website/kimi' }] }]
+- { id: other, group: false }
+- { id: lost, config: {} }
+- insert: [{ id: plain, name: cordis:group, config: [null, { name: '@system/website/kimi', disabled: no }] }]
+- { id: work, config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] } }
+- { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: ${at} }] } }
+`
+  writeFileSync(path, contents('daily'))
+  const { applied, told } = follow(t, path)
+  writeFileSync(path, contents('weekly'))
+  assert.deepEqual([await told(), applied], [{ pendingRestart: [] }, ['schedule']])
+})
+
+test('a settings file that goes away between its two reads takes nothing away', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const path = file(t)
+  writeFileSync(path, '- { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: daily }] } }\n')
+  const { applied, tick, told, status } = follow(t, path)
+  let reads = 0
+  const read = fs.readFileSync
+  t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof read>) => {
+    const contents = read(...args)
+    // The second read alike settles the file; DSH then reads it on its own.
+    if (args[0] === path && ++reads === 2) rmSync(path)
+    return contents
+  })
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+  await tick()
+  await tick()
+  assert.equal(status().reason, 'cordis.patch.yml: settings refused: the file went away while it was read')
+  assert.match((await told()).reason ?? 'no reason', /the file is missing/)
+  assert.deepEqual(applied, [])
+})

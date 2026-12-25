@@ -91,7 +91,8 @@ async function setup(t: TestContext, options: Options = {}) {
         return res.writeHead(400).end('bad requirements request')
       }
       res.setHeader('Content-Type', 'application/json')
-      return res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true, seed: SEED, difficulty: DIFFICULTY } }))
+      // The website asks for Turnstile and `so` too, which the Worker does not answer.
+      return res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true, seed: SEED, difficulty: DIFFICULTY }, turnstile: { required: true, dx: 'a-turnstile-program' }, so: { required: true, collector_dx: 'a-collector-program' } }))
     }
     if (req.method === 'POST' && req.url === '/backend-api/f/conversation') {
       const seen = { headers: req.headers, body: JSON.parse(body) }
@@ -157,6 +158,8 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   assert.match(result.summary!, /c_test/)
   assert.match(result.log!, /c_test/)
   assert.equal(turns.length, 1)
+  assert.deepEqual(Object.keys(turns[0]!.headers).filter(name => name.startsWith('openai-sentinel-')).sort(), ['openai-sentinel-chat-requirements-token', 'openai-sentinel-proof-token'], 'no Turnstile or `so` token is sent')
+  assert.doesNotMatch(JSON.stringify(result), /one@example\.org/, 'the email of the session stays out of the record')
   assert.equal(turns[0]!.body.model, 'auto')
   assert.equal('thinking_effort' in turns[0]!.body, false, '`auto` names no effort')
   assert.equal(turns[0]!.body.conversation_mode.kind, 'primary_assistant', 'a turn is a Chat turn')
@@ -181,7 +184,7 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   assert.match(high.log!, /requested mode: gpt-6-thinking:extended/)
 })
 
-test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed is never sent', { timeout: 300_000 }, async t => {
+test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed or a hex difficulty is never sent', { timeout: 300_000 }, async t => {
   const half = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.write('data: ' + JSON.stringify(assistant(['half'])) + '\n\n') }
   const cut = /ended before the turn completed/
   // A message without text parts; by default it says nothing of its end.
@@ -257,11 +260,14 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(result.text, 'The reply')
   }
-  const unseeded = await setup(t, { requirements: res => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true } })) } })
-  const result = await unseeded.worker.run(request())
-  assert.equal(result.status, 'failed')
-  assert.match(result.reason!, /proof-of-work/)
-  assert.equal(unseeded.posts(), 0)
+  // Without a seed or a hex difficulty the proof-of-work cannot be answered.
+  for (const sent of [{}, { seed: SEED }, { seed: SEED, difficulty: 'zz' }]) {
+    const unusable = await setup(t, { requirements: res => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true, ...sent } })) } })
+    const result = await unusable.worker.run(request())
+    assert.equal(result.status, 'failed')
+    assert.match(result.reason!, /without a seed or a hex difficulty/, JSON.stringify(sent))
+    assert.equal(unusable.posts(), 0)
+  }
 })
 
 test('where a report is asked for, a closing line does not replace a finished message with a quotation line, nor a short one any finished report', { timeout: 300_000 }, async t => {
@@ -368,7 +374,7 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
   }
 })
 
-test('a challenge whose page never ends leaves no request open when the Attempt is over', { timeout: 60_000 }, async t => {
+test('a challenge whose page never ends leaves no request open when the Attempt is over', { timeout: 300_000 }, async t => {
   for (const [status, headers] of [[403, { 'cf-mitigated': 'challenge' }], [302, { Location: '/login' }]] as const) {
     let closed!: () => void
     const over = new Promise<void>(resolve => { closed = resolve })

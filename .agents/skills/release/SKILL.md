@@ -73,6 +73,10 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
   - Faults from pull requests merged without a review of their own can end
     [the trial of the merge rule](../orchestration/SKILL.md#6-merge), which says how
     many do. When they end it, tell the operator.
+- Run `corepack pnpm audit --prod` in a checkout of the release commit: it lists the known
+  security faults of the packages the Host runs, and exits 0 when there is none. One rated
+  `high` or `critical` holds step 4 until it is repaired or the operator decides; name the
+  others to the operator. When the audit cannot be asked, say that the release goes out without it.
 - [Rehearse the release](../../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)
   on a Host of its own.
 - [Open a copy of the store](../../../docs/operations/recovery-and-releases.md#open-a-copy-of-the-store)
@@ -95,13 +99,16 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
 2. Read `system host status`: the release that serves now is the one to go back to.
    Note its commit in `HANDOFF.md`.
 3. Submit nothing from here on, and stop the timer that submits, where there is one:
-   `systemctl --user stop system-reports.timer system-reports.service`. No Schedule
+   `systemctl --user stop system-reports.timer system-reports.service`. An open run of the
+   `evolution` row submits by itself: see that none does, or
+   [turn the row off](../../../docs/operations/setup.md#carry-findings-through-as-runs) until step 9:
+   that needs a restart, which cancels running Attempts, so restart only at `works.running` 0. No Schedule
    may be due before step 8 is done (`nextAt` in `system host status`). When one is, or
    shows no `nextAt`, set the Schedules aside until step 9, as
    [steps 3 and 10 of a move](../../../docs/operations/recovery-and-releases.md#move-the-host-to-another-machine)
    do on one Host; one whose time passes meanwhile fires once when it is back.
-4. Wait for `works.running` 0 there, then `system backup --to ~/.system-backups/before-update`,
-   where no daily backup removes it: it can be the only way back
+4. Wait for `works.running` 0 there, then `system backup --to <Host home>-backups/before-update`
+   (`~/.system-backups/before-update` by default), where no daily backup removes it: it can be the only way back
    ([why](../../../docs/operations/setup.md#what-closes-the-way-back)). Note the `path` it
    prints in `HANDOFF.md`. When it fails because an attachment is missing, on a release
    without `research.clean` after a cleaning, make it with `pnpm --silent host backup` and the same `--to`,
@@ -110,11 +117,16 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
 5. `system update --to <commit>`, directly after it.
 6. Wait until `system host status` says `ready: true`, after an update that went back too.
    When no Host answers within some minutes, see [Go back](#6-go-back).
+   No update writes the unit file. After one that stayed, when
+   `grep StartLimitIntervalSec=0 ~/.config/systemd/user/system-host.service` prints nothing,
+   [write the unit again](../../../docs/operations/setup.md#write-the-unit-again), which restarts the
+   Host, and wait for `ready: true` once more.
 7. Move the checkout on each machine under `machines` of the `checks` and the `claude-code` row to the release
    that serves now ([command](../../../docs/operations/setup.md#update-and-go-back)).
 8. Connect the `system` MCP server again in each open session (`/mcp` in Claude
    Code): until then the session keeps the process of the release before.
-9. Submit again: start the timer you stopped in step 3 and put back the Schedules you set aside.
+9. Where you turned the `evolution` row off, turn it on and restart once more, at `works.running` 0.
+   Then submit again: start the timer you stopped in step 3 and put back the Schedules you set aside.
 10. After an update that stayed, add a setting that only the new release understands now, not before.
 
 ## 5. Look, then record

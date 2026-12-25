@@ -13,7 +13,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
-import { ATTEMPT_ENV } from './processes.ts'
+import { ATTEMPT_ENV, endProcesses } from './processes.ts'
 
 export const absolute = z.string().refine(isAbsolute, 'must be an absolute path')
 
@@ -136,28 +136,50 @@ export function callMachine<Answers extends Record<string, z.ZodType>, Name exte
   })
 }
 
+/** The bundle of a commit is over the limit. */
+export class TooLarge extends Error {
+  readonly bytes: number
+  constructor(bytes: number, limit: number) {
+    super(`the commit needs ${Math.ceil(bytes / 1024 / 1024)} MiB sent, over the limit of ${limit / 1024 / 1024}`)
+    this.bytes = bytes
+  }
+}
+
 /**
  * `commit` as a git bundle that carries it under `ref`, without what `has` reaches, or undefined when that is all of it.
- * Nothing is written to the repository.
+ * Nothing is written to the repository. The bundle is made in a directory of its own in `within`. One of more than `limit`
+ * bytes is `TooLarge`. An abort of `signal`, which rejects with its reason, and `limitMs` for all of it end git and what it
+ * started, which carry the mark of `attempt`.
  */
-export async function bundle(repository: string, commit: string, has: string[], ref: string): Promise<Buffer | undefined> {
-  const listed = await git(repository, ['cat-file', '--batch-check=%(objecttype) %(objectname)'], {}, { input: has.map((sha) => `${sha}\n`).join('') })
-  const known = listed.split('\n').flatMap((line) => (line.startsWith('commit ') ? [`^${line.slice('commit '.length)}`] : []))
-  if (!(await git(repository, ['rev-list', '--max-count=1', commit, ...known])).trim()) return undefined
-  const scratch = mkdtempSync(join(tmpdir(), 'system-bundle-'))
+export async function bundle(repository: string, commit: string, has: string[], ref: string, { attempt, signal, limitMs, limit = BUNDLE_BYTES, within = tmpdir() }: { attempt: string; signal?: AbortSignal; limitMs: number; limit?: number; within?: string }): Promise<Buffer | undefined> {
+  const options = { signal: AbortSignal.any([AbortSignal.timeout(limitMs), ...(signal ? [signal] : [])]) }
+  const env = { [ATTEMPT_ENV]: attempt }
+  let scratch: string | undefined
   try {
+    const listed = await git(repository, ['cat-file', '--batch-check=%(objecttype) %(objectname)'], env, { ...options, input: has.map((sha) => `${sha}\n`).join('') })
+    const known = listed.split('\n').flatMap((line) => (line.startsWith('commit ') ? [`^${line.slice('commit '.length)}`] : []))
+    if (!(await git(repository, ['rev-list', '--max-count=1', commit, ...known], env, options)).trim()) return undefined
+    scratch = mkdtempSync(join(within, 'system-bundle-'))
     // A bundle needs a ref. It is made in a repository of its own that borrows the objects.
     const borrowing = join(scratch, 'borrowing.git')
-    await git(scratch, ['init', '--quiet', '--bare', borrowing])
-    const objects = resolve(repository, (await git(repository, ['rev-parse', '--git-path', 'objects'])).replace(/\n$/, ''))
+    await git(scratch, ['init', '--quiet', '--bare', borrowing], env, options)
+    const objects = resolve(repository, (await git(repository, ['rev-parse', '--git-path', 'objects'], env, options)).replace(/\n$/, ''))
     writeFileSync(join(borrowing, 'objects', 'info', 'alternates'), `${objects}\n`)
-    await git(borrowing, ['update-ref', ref, commit])
+    await git(borrowing, ['update-ref', ref, commit], env, options)
     const file = join(scratch, 'bundle')
-    await git(borrowing, ['bundle', 'create', '--quiet', file, ref, ...known])
+    await git(borrowing, ['bundle', 'create', '--quiet', file, ref, ...known], env, options)
     const { size } = statSync(file)
-    if (size > BUNDLE_BYTES) throw new Error(`the commit needs ${Math.ceil(size / 1024 / 1024)} MiB sent, over the limit of ${BUNDLE_BYTES / 1024 / 1024}`)
+    if (size > limit) throw new TooLarge(size, limit)
     return readFileSync(file)
+  } catch (error) {
+    if (options.signal.aborted) {
+      // Git's own processes, such as the one that packs, outlive it and still write.
+      await endProcesses(attempt)
+      signal?.throwIfAborted()
+      throw new Error(`the commit was not bundled within ${limitMs / 1000} s`)
+    }
+    throw error
   } finally {
-    rmSync(scratch, { recursive: true, force: true })
+    if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true })
   }
 }

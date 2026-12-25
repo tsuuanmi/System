@@ -3,7 +3,7 @@
  * stored; its status, its steps and what it waits for are read off the events each time: a pure fold, and a pure
  * decision of the next move.
  */
-import { publicationAttempt, pullRequestDestination, gitTree, tier, unavailable, usage, workerReport, type GitTree, type WorkView } from '@system/api'
+import { publicationAttempt, pullRequestDestination, gitTree, tier, unavailable, usage, criterionReport, workerReport, type GitTree, type WorkerReport, type WorkView } from '@system/api'
 import { z } from 'zod'
 import { exitStatus } from './processes.ts'
 import { taskDeclaration } from './task.ts'
@@ -108,6 +108,22 @@ const admitted = z
     return present === 0 || present === 3
   }, 'repository, base and check must be present together or absent together')
 
+/**
+ * A report as the store holds it. A release that does not know the status `check` refuses the whole record for it, and
+ * passes over a field it does not know: so such a criterion is stored as `blocked`, which that release never takes for met,
+ * with `answeredBy`.
+ */
+const storedCriterion = criterionReport.extend({ status: criterionReport.shape.status.exclude(['check']), answeredBy: z.literal('check').optional() })
+const storedReportSchema = workerReport.extend({ criteria: z.array(storedCriterion) })
+type StoredReport = z.infer<typeof storedReportSchema>
+
+/** The form in which the store holds a report. */
+export const storedReport = (report: WorkerReport): StoredReport =>
+  ({ ...report, criteria: report.criteria.map(({ status, ...one }) => status === 'check' ? { ...one, status: 'blocked', answeredBy: 'check' } : { ...one, status }) })
+/** The report that a stored one stands for. */
+const reportOf = (stored: StoredReport): WorkerReport =>
+  ({ ...stored, criteria: stored.criteria.map(({ answeredBy, ...one }) => answeredBy === undefined ? one : { ...one, status: answeredBy }) })
+
 export const laterEvent = z.discriminatedUnion('type', [
   publicationAttempt.extend({ type: z.literal('published'), repository: z.string().optional() }).strict(),
   z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional(), login: z.string().optional() }).strict(),
@@ -122,8 +138,10 @@ export const laterEvent = z.discriminatedUnion('type', [
       output: id.optional(),
       reason: z.string().optional(),
       unavailable: unavailable.optional(),
+      /** The Attempt reached its time limit. */
+      timedOut: z.boolean().optional(),
       summary: z.string().optional(),
-      report: workerReport.optional(),
+      report: storedReportSchema.optional(),
       log: id.optional(),
       prompt: id.optional(),
       usage: usage.optional(),
@@ -202,6 +220,10 @@ export interface WorkState {
 export const stoppedByHost = (attempt: AttemptView) => attempt.status === 'lost' || attempt.status === 'cancelled'
 const opensAfterStop = (step: StepView) => step.attempts.filter(stoppedByHost).length === 1
 
+/** Whether an Attempt reached its time limit with a change on `base` that another can go on from. */
+export const timedOutWithChange = (event: WorkEvent, base: GitTree | undefined): boolean =>
+  event.type === 'observed' && event.timedOut === true && event.change !== undefined && event.change.commit !== base?.commit
+
 /** The commit the next Attempt of a step starts from instead of the base: the change of its latest Attempt that kept one. */
 const keptBy = (step: StepView): string | undefined => step.attempts.findLast((attempt) => attempt.change !== undefined)?.change!.commit
 
@@ -263,10 +285,14 @@ export function fold(stored: WorkRecord): WorkState {
         // another Worker or, outside a pool, once more for one that was out of quota or overloaded, when it is back.
         const open = step.kind === 'worker' && event.status === 'failed' && event.unavailable !== undefined
         if (open) attempt.unavailable = event.unavailable
+        // One that reached the time limit with a change is gone on from once; the next to reach it ends the step, whatever else ended it.
+        const secondLimit = event.timedOut === true && step.attempts.some((other) => other !== attempt && other.timedOut === true && other.change !== undefined)
+        const goesOn = timedOutWithChange(event, first.base) && !secondLimit
+        if (secondLimit) attempt.reason = `${event.reason ?? 'the Attempt reached the time limit'}; it is the second Attempt of the step that reached the time limit`
         if (event.status !== 'succeeded' && event.change !== undefined && event.change.commit !== first.base?.commit) attempt.change = event.change
-        const { type: _, at: _at, step: _step, attempt: _attempt, status: _status, change: _change, reason: _reason, unavailable: _unavailable, ...told } = event
-        Object.assign(attempt, told)
-        step.state = attempt.status === 'succeeded' ? 'succeeded' : open || (attempt.status === 'cancelled' && opensAfterStop(step)) ? 'pending' : 'failed'
+        const { type: _, at: _at, step: _step, attempt: _attempt, status: _status, change: _change, reason: _reason, unavailable: _unavailable, report, ...told } = event
+        Object.assign(attempt, told, report === undefined ? {} : { report: reportOf(report) })
+        step.state = attempt.status === 'succeeded' ? 'succeeded' : open || goesOn || (attempt.status === 'cancelled' && opensAfterStop(step) && !secondLimit) ? 'pending' : 'failed'
         if (step.kind === 'worker' && attempt.status === 'succeeded' && event.change) view.candidate = event.change
         if (step === steps.at(-1) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output
         break
@@ -508,7 +534,8 @@ export const nextMove = (state: WorkState): Move => nextMoves(state)[0]!
 
 /**
  * Since when a step that can start now could: the time of the event after which it was never anything but ready or
- * running. Its own Attempts that left it open, and events of steps it does not wait for, do not move that time.
+ * running. Its own Attempts that left it open, and events of steps it does not wait for, do not move that time, but for
+ * one that reached the time limit with a change: the step could start again from its end.
  */
 export function readySince(record: WorkRecord, step: string): string {
   const [first, ...later] = record.events
@@ -516,7 +543,9 @@ export function readySince(record: WorkRecord, step: string): string {
   for (let count = later.length; count >= 0; count--) {
     const state = fold({ ...record, events: [first, ...later.slice(0, count)] })
     if (state.view.steps.find((one) => one.id === step)!.state !== 'running' && !nextMoves(state).some((move) => move.kind === 'worker' && move.step === step)) break
-    since = record.events[count]!.at
+    const event = record.events[count]!
+    since = event.at
+    if (event.type === 'observed' && event.step === step && timedOutWithChange(event, first.base)) break
   }
   return since
 }

@@ -28,6 +28,7 @@ import { git, resolve } from '@system/git'
 import type { Worker, WorkerResult } from '@system/work'
 import { keptAttempts, list, message, receive, requestOf, serve, there } from '@system/work/elsewhere'
 import { inNamespace, probeNamespace, settleAttempt } from '@system/work/processes'
+import { bundle, TooLarge } from '@system/work/ssh'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { resolved, workerEnv } from '../src/index.ts'
 import { ANOTHER_MACHINE, CHANGE_BYTES, PROTOCOL, requestSchema, TEXT_BYTES, type Outcome, type Request, type Start } from '../src/machine-protocol.ts'
@@ -43,6 +44,8 @@ const changeRef = (attempt: string) => `refs/system/attempts/${attempt}`
 const ABANDONED_MS = 7 * 86_400_000
 /** How long a runner that was asked to end may take: the time a Worker has to answer a cancel. */
 const END_MS = 30_000
+/** How long the bundle of a change may take. */
+const BUNDLE_MS = 10 * 60_000
 /**
  * How long the change of a stopped Attempt may take here, where no Host that exits after 10 s waits for it. With the 5 s that a
  * Worker may use to end it leaves the Host, which waits 25 s, 8 s for its calls.
@@ -273,8 +276,8 @@ function finish(attempt: string, whole: WorkerResult, token?: string): void {
   if (token !== undefined && result.reason !== undefined) result.reason = result.reason.split('…').map((part, at, parts) => (at < parts.length - 1 ? withoutStart(part, token) : part)).join('…')
   const size = Buffer.byteLength(JSON.stringify(result))
   if (size > TEXT_BYTES) {
-    const { status, usage, quota, model, unavailable } = result
-    result = failed({ status, ...(usage && { usage }), ...(quota && { quota }), ...(model === undefined ? {} : { model }), ...(unavailable && { unavailable }) }, `the result has ${size} bytes besides its log, and the answer of another machine takes at most ${TEXT_BYTES}`)
+    const { status, usage, quota, model, unavailable, timedOut } = result
+    result = failed({ status, ...(usage && { usage }), ...(quota && { quota }), ...(model === undefined ? {} : { model }), ...(unavailable && { unavailable }), ...(timedOut && { timedOut }) }, `the result has ${size} bytes besides its log, and the answer of another machine takes at most ${TEXT_BYTES}`)
   }
   if (log !== undefined) result.log = bounded(log)
   if (prompt !== undefined) result.prompt = bounded(prompt)
@@ -285,23 +288,19 @@ function finish(attempt: string, whole: WorkerResult, token?: string): void {
   kept.finish(attempt, JSON.stringify(result))
 }
 
-/** The result, with its change as a bundle that each call makes anew from the ref: one that could not be made is made by the next. */
+/** The result, with its change as a bundle that each call makes anew from the commit, which may have no ref: one that could not be made is made by the next. */
 async function fetched(attempt: string): Promise<Outcome> {
   if (!kept.done(attempt)) throw new Error(`Attempt ${attempt} has no result: it is ${(await kept.status(attempt)).state}`)
   const result = kept.fetched(attempt) as Outcome['result']
   const { change, ...rest } = result
   const { repository, worker: { base } } = kept.askedIn(kept.directory(attempt))!
   if (!change || change.commit === base!.commit) return { result }
-  const file = join(kept.directory(attempt), `bundle~${randomUUID()}`)
   try {
-    await git(repositoryPath(repository), ['bundle', 'create', '--quiet', file, changeRef(attempt), `^${base!.commit}`])
-    const { size } = statSync(file)
-    if (size <= CHANGE_BYTES) return { result, bundle: readFileSync(file, 'base64') }
-    return { result: failed(rest, `the change ${change.commit} cannot be sent: it needs ${size} bytes, and the answer of another machine takes at most ${CHANGE_BYTES}`) }
+    const made = await bundle(repositoryPath(repository), change.commit, [base!.commit], changeRef(attempt), { attempt, limitMs: BUNDLE_MS, limit: CHANGE_BYTES, within: kept.directory(attempt) })
+    return { result, bundle: made!.toString('base64') }
   } catch (error) {
+    if (error instanceof TooLarge) return { result: failed(rest, `the change ${change.commit} cannot be sent: it needs ${error.bytes} bytes, and the answer of another machine takes at most ${CHANGE_BYTES}`) }
     throw new Error(`the change ${change.commit} cannot be sent now: ${message(error)}`)
-  } finally {
-    rmSync(file, { force: true })
   }
 }
 
@@ -334,44 +333,40 @@ async function status(attempt: string) {
   return seen.state === 'unknown' && there(join(LOCKS, attempt)) ? locked(attempt, () => kept.status(attempt), ['--shared', '--nonblock']) : seen
 }
 
-async function stop(attempt: string) {
-  kept.markStopped(attempt)
-  return locked(attempt, async () => {
-    await end(attempt)
-    const asked = there(kept.directory(attempt)) ? kept.askedIn(kept.directory(attempt)) : undefined
-    if (asked && !kept.done(attempt)) {
-      const { change, reason } = await settle(attempt, asked)
-      finish(attempt, { status: 'cancelled', reason: ['cancelled; its runner had ended without a result', reason].filter(Boolean).join('; '), ...(change && { change }) })
-    }
-    return { state: 'stopped' }
-  })
-}
+const stop = (attempt: string) => kept.stopping(attempt, 'ended', () => locked(attempt, async () => {
+  await end(attempt)
+  const asked = there(kept.directory(attempt)) ? kept.askedIn(kept.directory(attempt)) : undefined
+  if (asked && !kept.done(attempt)) {
+    const { change, reason } = await settle(attempt, asked)
+    finish(attempt, { status: 'cancelled', reason: ['cancelled; its runner had ended without a result', reason].filter(Boolean).join('; '), ...(change && { change }) })
+  }
+  return { state: 'stopped' }
+}))
 
-async function remove(attempt: string) {
-  kept.markStopped(attempt)
-  return locked(attempt, async () => {
-    await end(attempt)
-    const dir = kept.directory(attempt)
-    const asked = kept.askedIn(dir)
-    if (asked) {
-      await settle(attempt, asked)
-      const place = join(resolved(asked.config.root!), attempt)
-      if (there(place)) throw new Error(`files cannot be deleted there and stay in ${place}`)
-      const repository = repositoryPath(asked.repository)
-      if (asked.worker.base && existsSync(repository)) {
-        const change = await resolve(repository, changeRef(attempt))
-        for (const ref of [changeRef(attempt), ...(change === undefined ? [] : [`refs/system/artifacts/${change}`])]) await git(repository, ['update-ref', '-d', ref])
-      }
+const remove = (attempt: string) => kept.stopping(attempt, 'ended and removed', () => locked(attempt, async () => {
+  await end(attempt)
+  const dir = kept.directory(attempt)
+  const asked = kept.askedIn(dir)
+  if (asked) {
+    await settle(attempt, asked)
+    const place = join(resolved(asked.config.root!), attempt)
+    if (there(place)) throw new Error(`files cannot be deleted there and stay in ${place}`)
+    const repository = repositoryPath(asked.repository)
+    if (asked.worker.base && existsSync(repository)) {
+      // The ref may never have been written; the result names the change then.
+      const change = (await resolve(repository, changeRef(attempt))) ?? (kept.done(attempt) ? (kept.fetched(attempt) as Outcome['result']).change?.commit : undefined)
+      // The ref that names the change goes last: a removal that was cut short finds the other by it.
+      for (const ref of [...(change === undefined ? [] : [`refs/system/artifacts/${change}`]), changeRef(attempt)]) await git(repository, ['update-ref', '-d', ref])
     }
-    rmSync(kept.temporary(attempt), { recursive: true, force: true })
-    // What an earlier call that was cut short left too. The directory gives up its name whole, so no part of it reads as an Attempt that is gone.
-    const clear = () => list(kept.attempts).filter((name) => name.startsWith(`${attempt}~`)).forEach((name) => rmSync(join(kept.attempts, name), { recursive: true, force: true }))
-    clear()
-    if (there(dir)) renameSync(dir, `${dir}~removed`)
-    clear()
-    return { state: 'removed' }
-  })
-}
+  }
+  rmSync(kept.temporary(attempt), { recursive: true, force: true })
+  // What an earlier call that was cut short left too. The directory gives up its name whole, so no part of it reads as an Attempt that is gone.
+  const clear = () => list(kept.attempts).filter((name) => name.startsWith(`${attempt}~`)).forEach((name) => rmSync(join(kept.attempts, name), { recursive: true, force: true }))
+  clear()
+  if (there(dir)) renameSync(dir, `${dir}~removed`)
+  clear()
+  return { state: 'removed' }
+}))
 
 await serve(run, async (question) => {
   const { request: asks, protocol, id } = (question ?? {}) as { request?: unknown; protocol?: unknown; id?: unknown }

@@ -3,13 +3,15 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  * The Profile row `codex`: one Worker for each Codex Account it lists, each running the Codex CLI (`codex exec`) in the
  * Attempt's worktree and returning what it changed as one commit.
  */
+import { createHash } from 'node:crypto'
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { lstat, mkdir, opendir, readFile, rm, unlink, writeFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { absolute, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, keepInView, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, placesOf, prompt, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
+import { absolute, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, keepInView, lastLine, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, placesOf, prompt, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, since, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome, type Usage } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -58,16 +60,29 @@ export interface Deps extends Machine {
 
 /** What the CLI's `--json` stream said. */
 interface Parsed {
+  /** The ID the CLI gave its session. */
+  session?: string
   /** The message of a `turn.failed`, or of an `error` no completed turn followed. */
   failure?: string
   turns: number
-  usage?: { inputTokens: number; cacheReadTokens?: number; outputTokens: number }
+  /** The model began another turn after the last completed one. */
+  later: boolean
+  usage?: Usage
+}
+
+/** The `usage` of a turn or a session as the CLI gives it; undefined without input or output. */
+function usageOf(counts: Record<string, unknown> | undefined): Usage | undefined {
+  const { input_tokens: inputTokens, cached_input_tokens: cacheReadTokens, output_tokens: outputTokens } = counts ?? {}
+  if (!isCount(inputTokens) || !isCount(outputTokens)) return undefined
+  return { inputTokens, ...(isCount(cacheReadTokens) ? { cacheReadTokens } : {}), outputTokens }
 }
 
 function parse(stdout: string): Parsed {
+  let session: string | undefined
   let failure: string | undefined
   let unrecovered: string | undefined
   let turns = 0
+  let later = false
   let inputTokens = 0
   let cacheReadTokens: number | undefined = 0
   let outputTokens = 0
@@ -75,17 +90,20 @@ function parse(stdout: string): Parsed {
   for (const event of jsonLines(stdout, (line) => line.startsWith('{'))) {
     if (event?.type === 'turn.completed') {
       turns++
+      later = false
       unrecovered = undefined
-      const { input_tokens: input, cached_input_tokens: cached, output_tokens: output } = event.usage ?? {}
-      if (isCount(input) && isCount(output)) {
-        inputTokens += input
-        cacheReadTokens = cacheReadTokens !== undefined && isCount(cached) ? cacheReadTokens + cached : undefined
-        outputTokens += output
+      const used = usageOf(event.usage)
+      if (used) {
+        inputTokens += used.inputTokens
+        cacheReadTokens = cacheReadTokens !== undefined && used.cacheReadTokens !== undefined ? cacheReadTokens + used.cacheReadTokens : undefined
+        outputTokens += used.outputTokens
       } else known = false
     } else if (event?.type === 'turn.failed') failure ??= String(event.error?.message ?? 'the turn failed')
+    else if (event?.type === 'turn.started') later = turns > 0
+    else if (event?.type === 'thread.started' && typeof event.thread_id === 'string') session ??= event.thread_id
     else if (event?.type === 'error') unrecovered = String(event.message ?? 'the CLI reported an error')
   }
-  return { turns, ...((failure ?? unrecovered) === undefined ? {} : { failure: failure ?? unrecovered }), ...(turns > 0 && known ? { usage: { inputTokens, ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }), outputTokens } } : {}) }
+  return { ...(session === undefined ? {} : { session }), turns, later, ...((failure ?? unrecovered) === undefined ? {} : { failure: failure ?? unrecovered }), ...(turns > 0 && known ? { usage: { inputTokens, ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }), outputTokens } } : {}) }
 }
 
 /** A string as a TOML value: a JSON string is a TOML basic string. */
@@ -183,12 +201,11 @@ function checkProgram(config: Settled, machine: Machine, logins: string[]): void
 const signInAct = ({ home }: Signed) => `run CODEX_HOME=${home} codex login --device-auth`
 
 /** The command line of one run: the prompt is on stdin (`-`), not here. */
-function argvFor(config: Settled, machine: Machine, model: string | undefined, worktree: string, schemaFile: string, resultFile: string): string[] {
+function argvFor(config: Settled, machine: Machine, model: string | undefined, worktree: string, schemaFile: string, resultFile: string, earlier: Earlier | undefined): string[] {
   return [
     config.command,
     'exec',
     '--json',
-    '--ephemeral',
     '--skip-git-repo-check',
     '--ignore-user-config',
     // No app connector and no plugin of the login.
@@ -204,6 +221,8 @@ function argvFor(config: Settled, machine: Machine, model: string | undefined, w
     schemaFile,
     '-o',
     resultFile,
+    // Not `resume`, which writes in the earlier session itself.
+    ...(earlier ? ['fork', earlier.id] : []),
     '-',
   ]
 }
@@ -235,7 +254,7 @@ export function codexWorkers(input: unknown, deps: Deps): Worker[] {
       ...(account.standby === undefined ? {} : { standby: account.standby }),
       ...(account.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
       run(request) {
-        return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, account) })
+        return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => goOnOrStart(config, deps, turn, account) })
       },
       quota: (signal) => quotaOf(config, deps, account, signal),
     }
@@ -352,9 +371,78 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
   }
 }
 
-async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, signal, limit }: TurnContext, account: Signed): Promise<TurnOutcome> {
-  // The CLI is run without keeping its sessions, so there is none to go on in.
-  const text = prompt({ ...request, continues: undefined }, worktree, limit)
+/** How many days a session file stays in a login after its last change. */
+const SESSION_DAYS = 30
+
+/**
+ * The file that holds the ID of the session of an Attempt: the CLI chooses the ID itself, and its own files name the Attempt only
+ * in their text. It is named by a hash of the Attempt's ID, so a later Host finds it without a look at any other, and lies with
+ * the sessions, so it goes when they do. The CLI keeps its files there in directories named by the year.
+ */
+const noteOf = (home: string, attempt: string) => join(home, 'sessions', 'system', createHash('sha256').update(attempt).digest('hex'))
+
+/** The session of an earlier Attempt, and what it used; without `used` that is not known. */
+interface Earlier {
+  id: string
+  used: Usage | undefined
+}
+
+/**
+ * Removes the files under `sessions` of a login that did not change for `SESSION_DAYS`, and returns the file of the session `id`
+ * where it is kept. No link is followed, one in the place of `sessions` included. It never throws: what cannot be read or removed stays.
+ */
+async function tidySessions(home: string, id: string | undefined, signal: AbortSignal): Promise<string | undefined> {
+  const oldest = Date.now() - SESSION_DAYS * 86_400_000
+  let found: string | undefined
+  const top = join(home, 'sessions')
+  const left = (await lstat(top).catch(() => undefined))?.isDirectory() ? [top] : []
+  for (let directory = left.pop(); directory !== undefined; directory = left.pop()) {
+    try {
+      for await (const entry of await opendir(directory)) {
+        if (signal.aborted) return found
+        const path = join(directory, entry.name)
+        if (entry.isDirectory()) left.push(path)
+        else if (entry.isFile()) {
+          try {
+            if ((await lstat(path)).mtimeMs < oldest) await unlink(path)
+            else if (id !== undefined && entry.name.endsWith(`-${id}.jsonl`)) found = path
+          } catch {
+            // Another Attempt of this login removed it, or it cannot be removed; the others can.
+          }
+        }
+      }
+    } catch {
+      // It went, or it cannot be read.
+    }
+  }
+  return found
+}
+
+/**
+ * One turn, in a fork of the session of an earlier Attempt when the request names one this login keeps. When the CLI cannot fork
+ * it, it asked no model, so the turn is started once more, from the Task and the whole record.
+ */
+async function goOnOrStart(config: Settled, deps: Deps, turn: TurnContext, account: Signed): Promise<TurnOutcome> {
+  const { continues, ...alone } = turn.request
+  // The ID can have been given before (`setEarlierAside`): that session is not this Attempt's.
+  await rm(noteOf(account.home, alone.attempt), { force: true }).catch(() => {})
+  const id = continues && (await readFile(noteOf(account.home, continues.attempt), 'utf8').catch(() => undefined))
+  const file = await tidySessions(account.home, id, turn.signal)
+  const fresh = { ...turn, request: alone }
+  if (continues === undefined) return turnOf(config, deps, fresh, account)
+  let why = 'no session of it is known'
+  if (id) {
+    const used = file === undefined ? undefined : usageOf((await lastLine(file, '"type":"token_count"'))?.payload?.info?.total_token_usage)
+    const outcome = await turnOf(config, deps, turn, account, { id, used })
+    if (outcome.unforked === undefined) return outcome
+    why = outcome.unforked
+  }
+  const again = await turnOf(config, deps, fresh, account)
+  return { ...again, log: `[the session of ${continues.attempt} could not be gone on in: ${why}]\n${again.log ?? ''}` }
+}
+
+async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, signal, limit }: TurnContext, account: Signed, earlier?: Earlier): Promise<TurnOutcome & { unforked?: string }> {
+  const text = prompt(request, worktree, limit)
   if (!existsSync(join(account.home, 'auth.json')))
     return { failure: `the Account ${account.ref} is signed out: ${signInAct(account)}`, unavailable: 'signed-out', prompt: text }
   config = resolveWritable(config)
@@ -368,12 +456,14 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   writeFileSync(schemaFile, finalResultSchema(request, { counts: false }), { mode: 0o600 })
   // The profile hides `/tmp`, so commands get a temporary directory of the Attempt, which `:workspace` lets them write.
   const temporary: Record<string, string> = {}
-  if (config.sandbox) mkdirSync((temporary.TMPDIR = join(dir, 'tmp')), { mode: 0o700 })
-  const started = Date.now()
+  // It is there when the turn is started once more.
+  if (config.sandbox) mkdirSync((temporary.TMPDIR = join(dir, 'tmp')), { recursive: true, mode: 0o700 })
+  // Not the time of day, which can be set back: a negative duration would cost the whole usage.
+  const started = performance.now()
   const handle = (() => {
     try {
       return spawn(deps.subprocess, {
-        argv: argvFor(config, deps, model, worktree, schemaFile, resultFile),
+        argv: argvFor(config, deps, model, worktree, schemaFile, resultFile, earlier),
         cwd: worktree,
         env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, CODEX_HOME: account.home, ...temporary },
         stdin: text,
@@ -393,8 +483,16 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
     throw new Error(`could not run ${config.command}: ${error instanceof Error ? error.message : String(error)}`)
   }
   const log = handle.stdout()
+  const durationMs = Math.round(performance.now() - started)
   const parsed = parse(log)
-  const kept = { log, prompt: text, usage: { ...parsed.usage, durationMs: Date.now() - started } as WorkerResult['usage'], ...(model === undefined ? {} : { model }) }
+  if (parsed.session !== undefined) {
+    const note = noteOf(account.home, request.attempt)
+    // Without it a repair starts from the Task, which is no reason to fail this Attempt.
+    await mkdir(dirname(note), { recursive: true }).then(() => writeFile(note, parsed.session!)).catch(() => {})
+  }
+  // The turn of a fork counts from the start of the earlier session. Two of them could both hold it, and are not told apart.
+  const used = !earlier ? parsed.usage : earlier.used && parsed.turns === 1 ? since(earlier.used, parsed.usage) : undefined
+  const kept = { log, prompt: text, usage: { ...used, durationMs } as WorkerResult['usage'], ...(model === undefined ? {} : { model }) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`
@@ -405,7 +503,9 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
     const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' ? { unavailable: kind } : {}
     return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'codex', signInAct(account))}: ${parsed.failure}` : parsed.failure) }
   }
-  if (parsed.turns === 0) return { ...kept, failure: ended }
+  // Once its session starts the CLI prints events, of which a cut leaves the end: only where it printed none was no model asked.
+  const unforked = earlier && log === '' ? /thread\/fork failed.*/.exec(stderr)?.[0] : undefined
+  if (parsed.turns === 0) return { ...kept, failure: ended, ...(unforked === undefined ? {} : { unforked }) }
   let value: unknown
   try {
     value = JSON.parse(readFileSync(resultFile, 'utf8'))
@@ -416,8 +516,9 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   if (typeof final === 'string') return { ...kept, failure: final }
   const report = final.criteria === undefined ? {} : { report: { status: final.status, reason: final.reason, criteria: final.criteria } }
   if (final.status === 'blocked') return { ...kept, ...report, completed: !exited, failure: clip(`the Worker is blocked: ${final.reason || 'no reason given'}`) }
-  if (exited) return { ...kept, ...report, failure: ended }
-  return { ...kept, ...report, completed: true, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
+  // The text of a CLI that did not end is an answer where the time limit stopped it (`runAttempt`), unless a later turn was running.
+  const answer = { ...kept, ...report, summary: final.reason, ...(final.text === undefined || (signal.aborted && parsed.later) ? {} : { text: final.text }) }
+  return exited ? { ...answer, failure: ended } : { ...answer, completed: true }
 }
 
 /** The Workers a config gives, without registering them; it throws when the row refuses the config. */
