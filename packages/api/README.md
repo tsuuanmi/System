@@ -20,12 +20,12 @@ generated from this table, so the two always offer the same operations. Built on
 | `work.wait` | No | A wait of at most 20 seconds for a Work to end; the command line repeats it up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
 | `work.publish` | Yes | Tries the publication of a finished Work again: the draft pull request of a candidate that passed its Check, the comment on the reviews and repairs of a pull request for a review, or the comment of a research Work on the pull request of its round. |
 | `work.list` | No | The Works, newest first, [in pages](#lists-in-pages): of each its ID, `status`, `title`, `workflow`, `admittedAt` and, where it has one, its `project`, `repository`, pull request read (`reviews`) and `reason`. |
-| `research.list` | No | The results of `research` Works and of the [`brainstorm` Works of a Schedule](../research/README.md#what-is-here), newest first, [in pages](#lists-in-pages), narrowed by Project, topic, status, time, words or mark. See [a research result](#a-research-result). |
+| `research.list` | No | The results of `research` Works and of the [`brainstorm` Works of a Schedule](../research/README.md#what-is-here), newest first, [in pages](#lists-in-pages), narrowed by Project, topic, status, time, words or mark. A `project` the Host [does not know](../research/README.md#findings-and-insights) is `not_found`, here and in the three below that take one. See [a research result](#a-research-result). |
 | `research.show` | No | One [research result](#a-research-result), field by field and whole. |
 | `research.change` | Yes | Marks research results as handled, or takes the mark away. Every Work named is checked before the first is marked. |
 | `research.findings` | No | The [findings](../research/README.md#findings-and-insights) of a `project` by Topic and number, 50 at a time without a `limit` and at most 100; `next`, sent as `after`, gives those that follow. |
 | `research.insights` | No | The insights of a `project` that are not done or closed, or those of a `state`, by `rank` and then by number. |
-| `research.record` | Yes | [Writes](../research/README.md#findings-and-insights) `findings` and `insights` of a `project`, and marks the results they came from (`handled`). All or none. |
+| `research.record` | Yes | [Writes](../research/README.md#findings-and-insights) `findings` and `insights` of a `project`, and marks the results they came from (`handled`). All or none. A new finding without an `id` from a result that is already marked is [`refused`](../research/README.md#findings-and-insights). |
 | `research.cleanable` | No | What `research.clean` would remove now, by [rule](../research/README.md#what-cleaning-removes): Artifacts, Works and bytes. `bytes` counts each text whole, also one that stays because a kept Artifact has it too. |
 | `research.clean` | Yes | The same answer; with `delete` it removes those texts for good, [in parts and within limits](../research/README.md#what-cleaning-removes). Refused until the operator's settings allow it, and while a backup or another cleaning runs. |
 | `evolution.start` | Yes | Starts the [run](../evolution/README.md) that carries one `finding` of a `project` through its check, change, review and repairs. The same finding with the same Task finds its run (`duplicate`). [Refused](../evolution/README.md#starting) while the operator has the row off or a limit is reached. |
@@ -91,7 +91,7 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 
 `research.change`, `research.clean` and `evolution.start` are as safe to send again as `todo.change`. Before another
 `research.record` with an entry that has no `id`, look with `research.findings` or `research.insights` whether the first was
-written: such an entry gets a new number each time. After `internal`, follow the message.
+written: such an entry gets a new number each time, unless it is a finding from a result that the first marked, which is `refused`. After `internal`, follow the message.
 
 ### Exit statuses
 
@@ -158,7 +158,7 @@ Work, whenever it ended. The final text itself is the Artifact
 | `findings` | The items and paragraphs of the section headed `Findings`, the first of the shallowest level where one with no further words comes before one with more, without a paragraph that ends in a colon and only leads into a list or a heading. A heading with nothing below it but quotations and `Source:` lines is one, and so is a numbered one over a list. Headings of the section's own level that are numbered from 1 belong to it. Nothing inside a code fence is a heading or an item. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one; a statement that the Host left out does not. |
 | `citations` | One for each passage of a quotation, in order: `quote`, `source` and `state`, which is what the last citation check says: `found`, `not found`, `not opened` (with the `reason`), or `unchecked` where it does not name the passage, as in the checks up to version 4 of `citations`. `found` says that the words are on the page, not that the claim follows from them. |
 | `handled`, `overdue` | The mark `research.change` recorded; or, on a result that succeeded and has none, that it has waited longer than the row's `overdueDays`. A replay is never overdue. |
-| `note` | Why fields are missing: the result succeeded and gives no finding that could be read, or a text of the Work could not be read ([when](../research/README.md#what-is-here)). |
+| `note` | Why fields are missing: the result succeeded and gives no finding that could be read, or only a line that ends in a colon, or a text of the Work could not be read ([when](../research/README.md#what-is-here)). |
 
 #### A line that gives no field
 

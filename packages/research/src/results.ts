@@ -274,7 +274,7 @@ function labelOf(lines: string[], at: number): Pick<Shown, 'evidence' | 'missing
   return { evidence, ...(missing ? { missing } : {}) }
 }
 
-/** What a final text says, field by field; `counted` when its Workflow asks for an outcome and a count. `note` says why it has no finding. */
+/** What a final text says, field by field; `counted` when its Workflow asks for an outcome and a count. `note` says why it has no finding, or none but a line that leads into one. */
 export function readResult(text: string, counted: boolean): Pick<Shown, 'outcome' | 'points' | 'conclusion' | 'evidence' | 'missing' | 'findings' | 'citations' | 'note'> {
   const at = text.lastIndexOf('\n\n---\nCitation check (')
   const body = (at < 0 ? text : text.slice(0, at)).replaceAll('\r\n', '\n')
@@ -290,12 +290,14 @@ export function readResult(text: string, counted: boolean): Pick<Shown, 'outcome
   const conclusion = start < 0 || start === evidence ? '' : withoutMarks(joined(lines.slice(start, end < 0 ? undefined : end)))
   const section = sectionOf(lines)
   const findings = findingsOf(section ?? [])
+  const leads = findings.length === 1 && /:[*_]*$/.test(findings[0]!) && !section!.some((line) => ITEM.test(line) || isHeading(line))
+  const note = section === undefined ? 'the final text has no section Findings' : leads ? 'the section Findings of the final text gives only a line that leads into something else' : findings.length ? undefined : 'the section Findings of the final text gives no proposal'
   return {
     ...opening,
     ...(conclusion ? { conclusion } : {}),
     ...label,
     findings,
-    ...(findings.length ? {} : { note: section ? 'the section Findings of the final text gives no proposal' : 'the final text has no section Findings' }),
+    ...(note === undefined ? {} : { note }),
     citations: citationsOf(body, at < 0 ? '' : text.slice(at)),
   }
 }
@@ -341,7 +343,7 @@ const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 
 /** Whether the Workflow asks for an outcome and a count of points, in place of the label that says whether evidence was found. */
 const isCounted = (work: Work) => isResearch(work) && work.view.workflow.version >= 11
 /** Which reader takes a result. Raise a number when that form is read differently, so that what is kept of it is read again. */
-const readerOf = (work: Work) => (isCounted(work) ? 5 : 4)
+const readerOf = (work: Work) => (isCounted(work) ? 7 : 6)
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
