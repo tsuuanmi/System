@@ -22,6 +22,9 @@ const EVENTS = [
   'pre-rebase', 'post-rewrite', 'post-checkout', 'post-merge', 'pre-push', 'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update',
   'push-to-checkout', 'reference-transaction', 'pre-auto-gc', 'post-index-change',
 ]
+/** With these git flushes the objects and refs that it writes to the disk (README, "What is flushed to the disk"). */
+export const FLUSHED = { 'core.fsync': 'committed', 'core.fsyncMethod': 'batch' }
+const FLUSH = Object.entries(FLUSHED).flatMap(([name, value]) => ['-c', `${name}=${value}`])
 /** Never run repository hooks or sign. */
 const SAFE = ['core.hooksPath=/dev/null', 'core.fsmonitor=false', ...SIGNING.map((name) => `${name}=false`), ...EVENTS.map((event) => `hook.${event}.enabled=false`)].flatMap((setting) => ['-c', setting])
 /** The commit identity of the product: every commit System makes is by System, whoever asked for it. */
@@ -63,6 +66,8 @@ export interface GitOptions {
   input?: string
   /** Aborted, the call is killed and fails. */
   signal?: AbortSignal
+  /** False, git is not told to flush what it writes: for a call that has little time. */
+  flush?: boolean
 }
 
 /** A failed git call; `exitCode` is the exit status (a number) or the system error code, `stdout` what it wrote before failing. Its message is for humans: read the fields. */
@@ -120,9 +125,9 @@ export async function git(dir: string, args: string[], env: Record<string, strin
 async function ran(dir: string, args: string[], env: Record<string, string>, options: GitOptions): Promise<{ stdout: string; stderr: string }> {
   // Git silently ignores -C '' and would operate on the caller's checkout instead.
   if (dir === '') throw new GitError(`git ${args[0]} failed: empty working directory`, undefined, '', '')
-  const { timeoutMs, maxBytes = Infinity, input, signal } = options
+  const { timeoutMs, maxBytes = Infinity, input, signal, flush = true } = options
   try {
-    const call = run('git', ['-C', dir, ...SAFE, ...args], {
+    const call = run('git', ['-C', dir, ...SAFE, ...(flush ? FLUSH : []), ...args], {
       env: environment(env),
       maxBuffer: maxBytes,
       killSignal: 'SIGKILL',
@@ -139,9 +144,9 @@ async function ran(dir: string, args: string[], env: Record<string, string>, opt
 }
 
 /** The full object id `rev` names as a commit (or `tree`), or undefined when it names none: `rev-parse --verify --quiet` exits 1 for that, and any other failure is a GitError. */
-export async function resolve(repo: string, rev: string, kind: 'commit' | 'tree' = 'commit'): Promise<string | undefined> {
+export async function resolve(repo: string, rev: string, kind: 'commit' | 'tree' = 'commit', signal?: AbortSignal): Promise<string | undefined> {
   try {
-    return (await git(repo, ['rev-parse', '--verify', '--quiet', `${rev}^{${kind}}`])).trim()
+    return (await git(repo, ['rev-parse', '--verify', '--quiet', `${rev}^{${kind}}`], {}, { signal })).trim()
   } catch (e) {
     if (e instanceof GitError && e.exitCode === 1) return undefined
     throw e
@@ -165,8 +170,8 @@ export async function snapshot(path: string, ref = 'HEAD'): Promise<GitTree> {
 }
 
 /** Keep a commit reachable so garbage collection never drops the subject of a record. */
-export async function pin(repository: string, commit: string, env: Record<string, string> = {}): Promise<void> {
-  await git(repository, ['update-ref', `refs/system/artifacts/${commit}`, commit], env)
+export async function pin(repository: string, commit: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<void> {
+  await git(repository, ['update-ref', `refs/system/artifacts/${commit}`, commit], env, { signal })
 }
 
 /** A backstop for the removal of a worktree that was not finished. */
@@ -397,8 +402,10 @@ export async function leftOutOf(repository: string, commit: string): Promise<str
  * No sparse checkout is in force here. A file that is in the worktree is captured wherever it is; of one that is not there, the
  * worktree's own index and patterns say whether it was left out, and keeps what that index holds, or was deleted. Where they
  * disagree the capture fails.
+ *
+ * With `flush` false git is not told to flush what it writes.
  */
-export async function captureTree(repository: string, worktree: string, base: string, message: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<Captured> {
+export async function captureTree(repository: string, worktree: string, base: string, message: string, env: Record<string, string> = {}, signal?: AbortSignal, flush = true): Promise<Captured> {
   // Few calls, because a stopped Attempt has little time for its capture. The path comes first and may hold any character.
   const [, directory, baseTree] = /^(.*)\n(\w+)\n$/s.exec(await git(repository, ['rev-parse', '--git-common-dir', `${base}^{tree}`], env, { signal })) ?? []
   if (directory === undefined) throw new Error(`git does not say where the git directory of ${repository} is`)
@@ -410,7 +417,7 @@ export async function captureTree(repository: string, worktree: string, base: st
     const index = { GIT_INDEX_FILE: join(scratch, 'index') }
     const places = { ...env, GIT_COMMON_DIR: common, GIT_WORK_TREE: top }
     // A split index would leave its shared part in the git directory of the repository.
-    const heard = (args: string[], more: Record<string, string>, input?: string) => ran(top, ['-c', 'core.quotePath=true', '-c', 'core.splitIndex=false', '-c', 'core.sparseCheckout=false', ...args], { ...places, ...more }, { input, signal })
+    const heard = (args: string[], more: Record<string, string>, input?: string) => ran(top, ['-c', 'core.quotePath=true', '-c', 'core.splitIndex=false', '-c', 'core.sparseCheckout=false', ...args], { ...places, ...more }, { input, signal, flush })
     const call = async (args: string[], more: Record<string, string>, input?: string) => (await heard(args, more, input)).stdout
     const scratched = { GIT_DIR: common, ...index }
     const inside = (args: string[], input?: string) => call(args, scratched, input)

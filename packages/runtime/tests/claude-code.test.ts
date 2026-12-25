@@ -16,7 +16,7 @@ import { prompt, removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { codexWorkers } from '../src/codex.ts'
-import { abandoned, bootTree, changeSchema, datagram, fakeClaude, git, LEFT_TO_CHECK, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot, TEXT_SCHEMA, WORK } from './support/index.ts'
+import { abandoned, bootTree, changeSchema, datagram, fakeClaude, flushing, git, LEFT_TO_CHECK, listening, mac, makeRepo, makeRequest, onPath, operatorLogins, quietHostHomes, scratch, shortRoot, TEXT_SCHEMA, WORK } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the settings of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -217,7 +217,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   const at = (part: string) => prompt.indexOf(part)
   assert.ok(at('Follow the rules of this step.') < at('The Check needs Node 24.') && at('The Check needs Node 24.') < at('Change the README.'), 'the Memory follows the step and comes before the Task')
 
-  const allowed = ['SYSTEM_ATTEMPT', 'PWD', 'PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_TMPDIR']
+  const allowed = ['SYSTEM_ATTEMPT', 'PWD', 'PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_TMPDIR']
   assert.deepEqual(Object.keys(env).filter((key) => !allowed.includes(key)), [], 'nothing of the Host environment but the names a Worker keeps')
   assert.deepEqual([env.PATH, env.GIT_AUTHOR_NAME], [process.env.PATH, 'System'])
   assert.match(env.GIT_SSH_COMMAND!, /no push access/)
@@ -810,6 +810,12 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(went, { resumed: written, own: anew.own, forked: true, told: true, used: went.used })
   assert.notEqual(anew.own, written)
   for (const read of [undefined, 3]) assert.equal((await repair({ modelUsages: [total(1105, 50, 0.0123, read)] })).used[3], undefined, 'a run that does not say what it read from the cache, or less than the session before it, records no such figure')
+  // A repair inside its Work: the session has the Task, so it is told one line and the reviews. The plan of the stand-in rides in that line's place.
+  const line = `Close the findings.\nFAKE ${JSON.stringify({ out, mode: 'noop' })}`
+  await one!.run(await makeRequest(repo, { continues: { ...continues, say: line }, record: { works: 'Report of an earlier Work.', reviews: 'Line 3 is wrong.' }, instructions: 'The whole Task.', memory: 'A fact.', stepInstructions: 'How it is done.' }))
+  const short = seen().prompt
+  assert.ok(short.startsWith(`${line}\n\n`) && short.includes('Line 3 is wrong.') && short.includes(TOLD('change', 60, started())), short)
+  for (const part of ['The whole Task.', 'A fact.', 'How it is done.', 'Report of an earlier Work.']) assert.ok(!short.includes(part), part)
   assert.deepEqual((await repair({ refuseResume: true })), anew, 'a session the CLI cannot go on in costs the repair nothing: it starts from the Task')
   assert.equal((await repair({ mode: 'exit3' })).resumed, written, 'a run that failed for another reason is not done twice in one worktree')
   writeFileSync(join(kept, `${written}.jsonl`), `${state(95, 0.0023)}\n`)
@@ -1600,6 +1606,34 @@ test('a worktree whose removal was cut short never replaces the change kept from
   assert.equal(finished.reason, undefined)
   assert.deepEqual(['finished.txt', 'README.md'].map((file) => git(repo, 'show', `${finished.change?.commit}:${file}`)), ['finished\n', 'original\n'])
   assert.equal(existsSync(join(root, request.attempt)), false, 'its files are removed')
+})
+
+test('git flushes the change of a finished turn and its refs to the disk, and is asked to flush nothing of a stopped Attempt', BOUND, async (t) => {
+  const repo = makeRepo(t)
+  // So only what System asks for is flushed.
+  git(repo, 'config', 'core.fsync', 'none')
+  const root = scratch(t)
+  // The environment of an Attempt is not the test's: git finds the trace in the configuration of the user.
+  const home = scratch(t)
+  const trace = join(home, 'trace')
+  writeFileSync(join(home, '.gitconfig'), `[trace2]\n\teventTarget = ${trace}\n`)
+  const saved = process.env.HOME
+  t.after(() => { process.env.HOME = saved })
+  process.env.HOME = home
+  /** What git flushed since the end of a turn, or since its cancel. */
+  const attempt = async (step: number, cancel: boolean) => {
+    const controller = new AbortController()
+    const { change } = await runAttempt({ root, request: await makeRequest(repo, { attempt: `${WORK}.implement.${step}`, signal: controller.signal }), turn: async ({ worktree }) => {
+      writeFileSync(join(worktree, `${step}.txt`), `${step}\n`)
+      writeFileSync(trace, '')
+      if (cancel) controller.abort()
+      return { completed: true }
+    } })
+    assert.equal(git(repo, 'rev-parse', `refs/system/attempts/${WORK}.implement.${step}`).trim(), change?.commit)
+    return flushing(trace).map((argv) => ['add', 'write-tree', 'commit-tree', 'refs/system/artifacts/', 'refs/system/attempts/'].find((part) => argv.some((arg) => arg.startsWith(part))))
+  }
+  assert.deepEqual(await attempt(1, false), ['add', 'write-tree', 'commit-tree', 'refs/system/artifacts/', 'refs/system/attempts/'])
+  assert.deepEqual(await attempt(2, true), [])
 })
 
 test('an Attempt whose capture is not whole fails, or says so when it is cancelled or settled, keeps the rest, and runs no program that a nested repository names', BOUND, async (t) => {

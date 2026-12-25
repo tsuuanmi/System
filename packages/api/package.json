@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./questions": "./src/questions.ts",
+    "./evidence": "./src/evidence.ts",
     "./socket": "./src/socket.ts"
   },
   "dependencies": {

@@ -77,7 +77,7 @@ approved workspace. The Host records the version of the schema itself.
   one of its own. A Worker never pushes.
 - **A replay has none.** It runs a recorded Task again on its base commit, is never
   published and is counted apart in the report.
-- **A Work without such a candidate has none**: one that failed, or whose Workflow
+- **A Work without such a candidate has none**: one that failed before it had one, or whose Workflow
   changes no repository. Its record is in the Host. A report worth keeping is submitted
   as a Work that adds it to the repository.
 - **A `review` Work reads the pull request of a recorded Work** at the head the Host
@@ -94,7 +94,7 @@ approved workspace. The Host records the version of the schema itself.
   is not merged for them.
 - **A Task holds nothing that may not be published.** The pull request shows the whole
   Task, and the repository may be public. The Memory of a Project is never put in one.
-- **A repair is a Task that names the Work it repairs.** It starts from the head of that
+- **A repair is a Task that names the Work it repairs, or a step of that Work.** It starts from the head of that
   Work's pull request, and its candidate is added there as one more commit.
 - **There is no milestone branch.** One Work is one pull request to `dev`, merged by
   squash, and `dev` stays releasable after every merge.
@@ -162,7 +162,8 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 - Works of one repository run side by side, within the
   [Slots and limits](../../packages/work/README.md#slots-ownership-and-restart) the
   operator sets. [Publishing](../operations/work-and-clients.md#from-a-work-to-dev) runs
-  after the result is stored and is retried only by `work.publish`. What a repair refuses
+  after the result is stored, or between the steps of a Work that reviews its change, and
+  after the end of a Work is retried only by `work.publish`. What a repair refuses
   is in the [`work` package](../../packages/work/README.md#repairs-and-publication-safety).
 - A Worker runs the tests its change can affect and the typecheck before it reports. For a
   Work the whole Check runs on the Host and in CI and in no other step, unless its command
@@ -177,6 +178,8 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 - 2026-12-25: a review reads, and the writer shows that its tests went red, because running and
   breaking took about three quarters of the time of a review. What only breaking the code
   found is asked of the writer, and one aimed run stays for a doubt that reading leaves open.
+- 2026-12-25: a repair can be a step of the Work it repairs, whose results are published between its steps, so that
+  a change is reviewed and repaired without a Coordinator's call. Such a Work can fail and have a pull request.
 - 2026-12-25: a Worker can leave a criterion to the Check, so that a finished change is not lost
   over what only the Host runs.
 - 2026-12-25: a pull request has one short comment on its reviews and repairs, kept up to date,

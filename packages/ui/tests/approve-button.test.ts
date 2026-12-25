@@ -842,7 +842,7 @@ async function ui(t: TestContext, args: string[], home: string, node: string[] =
 test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its process group, and then ends by that signal', { timeout: 300_000 }, async (t) => {
   await Promise.all((['SIGTERM', 'SIGINT', 'SIGHUP'] as const).map(async (signal) => {
     const stand = standIn()
-    stand.says({ read: { hang: true } })
+    stand.says({ read: { hang: true, tidies: true } })
     const file = join(stand.dir, 'approve.json')
     writeFileSync(file, JSON.stringify(stand.setup))
     const path = join(stand.dir, 'ui.sock')
@@ -853,6 +853,8 @@ test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its proc
     child.kill(signal)
     assert.equal(await exited, signal)
     await gone(stand.pids())
+    // SIGTERM first: on it `approve.ts` ends what it started in groups of its own.
+    assert.equal(existsSync(join(stand.dir, 'says.json.term')), true, 'SIGTERM first')
   }))
 })
 

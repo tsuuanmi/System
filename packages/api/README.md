@@ -28,7 +28,7 @@ generated from this table, so the two always offer the same operations. Built on
 | `research.record` | Yes | [Writes](../research/README.md#findings-and-insights) `findings` and `insights` of a `project`, and marks the results they came from (`handled`). All or none. A new finding without an `id` from a result that is already marked is [`refused`](../research/README.md#findings-and-insights). |
 | `research.cleanable` | No | What `research.clean` would remove now, by [rule](../research/README.md#what-cleaning-removes): Artifacts, Works and bytes. `bytes` counts each text whole, also one that stays because a kept Artifact has it too. |
 | `research.clean` | Yes | The same answer; with `delete` it removes those texts for good, [in parts and within limits](../research/README.md#what-cleaning-removes). Refused until the operator's settings allow it, and while a backup or another cleaning runs. |
-| `evolution.start` | Yes | Starts the [run](../evolution/README.md) that carries one `finding` of a `project` through its check, change, review and repairs. The same finding with the same Task finds its run (`duplicate`). [Refused](../evolution/README.md#starting) while the operator has the row off or a limit is reached. |
+| `evolution.start` | Yes | Starts the [run](../evolution/README.md) that carries one `finding` of a `project` through its check and its change, which has its own review and repairs. The same finding with the same Task finds its run (`duplicate`). [Refused](../evolution/README.md#starting) while the operator has the row off or a limit is reached. |
 | `evolution.list` | No | The runs, newest first, [in pages](#lists-in-pages): of each its `state`, `reason`, `pullRequest` and steps; `on` says whether the row is on. |
 | `work.report` | No | What the Works of a period cost and how they ended, the due times of each Schedule and what each Account lost of each week. It is not stored. See [the report](#the-report). |
 | `worker.list` | No | The Workers ready on the Host: what each offers, its [state, last Quota reading and ceiling](../work/README.md#routing), and `until` when it is over, resting or signed out and the end is known. |
@@ -187,7 +187,7 @@ by its own admission, so a repair in the period whose first Work is before it is
 | --- | --- |
 | `works` | How many, by Workflow and by status. |
 | `workflows` | [What the Works of each Workflow took](#the-workflows-of-the-report). |
-| `pullRequests` | `recorded`, and `open`, `merged` and `closed` now; `mergedWithoutRepair`; `repairWorks` and `repairsPerPullRequest`; `unknown`, with the reason: those the git host does not name, every one of a call that fails (`gh` missing or signed out, the git host out of reach, no answer in 10 seconds), and those without an answer when the 20 seconds for all calls end. The rest of the report is given all the same. [A long list is cut](#the-unknown-pull-requests-of-the-report). |
+| `pullRequests` | `recorded`, and `open`, `merged` and `closed` now; `mergedWithoutRepair`; `mergedRepairedInside`, the merged ones that were repaired and whose every repair a `development` Work [made by itself](../work/README.md#review-and-repairs-inside-a-work); `repairWorks`, which counts such a repair like a repair Work, and `repairsPerPullRequest`; `unknown`, with the reason: those the git host does not name, every one of a call that fails (`gh` missing or signed out, the git host out of reach, no answer in 10 seconds), and those without an answer when the 20 seconds for all calls end. The rest of the report is given all the same. [A long list is cut](#the-unknown-pull-requests-of-the-report). |
 | `acceptedOutcomes` | The groups whose pull request is merged, and the tokens, cost and Worker time of every Worker Attempt of them, failed ones and repairs included. |
 | `criteria` | Of the first Works, those that start from a commit of a repository and are no repair: how many criteria the last report of a Worker Attempt gave (`declared`) and how many it called `met`. A Work without a report is in `worksWithoutReport` only. It is the Workers' own statement, not a Verdict, and moves only with the Works that failed on a criterion, which open no pull request, and with the criteria left to the Check, which are declared and not met. |
 | `timeToMerge` | For merged groups, from the first Work's admission to the merge time the git host gives. |
@@ -220,11 +220,12 @@ The class is read from the record's steps, Attempts and Verdict, not from the wo
 
 - `criterion-not-met`, `check-failed` and `check-no-verdict`;
 - `attempt-lost`: the last Attempt of the failed step was `lost`, also where the first `lost` Attempt of a step ended the Work, which its recorded reason tells;
-- `no-worker`: the Worker step is still pending. Accounts were out of quota or signed out, a text was too long, none was capable
+- `no-worker`: a Worker step is still pending, and not because of the pull request, as below. Accounts were out of quota or signed out, a text was too long, none was capable
   or only the writer of the change under review was, the Work's own branch was already there, or the Host could not carry out the
   move to a Worker: the class does not tell them apart;
-- `branch-not-made`: every step succeeded and no branch was made, or no candidate produced;
-- `other`, with its reason.
+- `branch-not-made`: every step succeeded, or a Check with a review after it, and no branch was made for the result, or no candidate produced;
+- `other`, with its reason: also of a Work that [reviews its change](../work/README.md#review-and-repairs-inside-a-work) and could not put a
+  result on its pull request, or whose repair no Worker was asked for, as when the pull request was closed.
 
 #### The Schedules of the report
 
@@ -498,6 +499,7 @@ those of the file. They submit, stop and publish no Work.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
+| `src/evidence.ts` | The one reader of the fixed last line of a [review](../work/README.md#review), for the Host, the `evolution` row and the [`gate`](../gate/README.md), exported as `@system/api/evidence`. |
 | `src/questions.ts` | The one reader of a directory of [Questions](../schedule/README.md#settings-and-questions), for the Schedule and the `reports` command, exported as `@system/api/questions`. It is here because both may import this package; the caller gives the YAML parser. |
 | `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. The socket has mode 600 from the moment it exists, whatever the umask and the mode of the home, so another user cannot open it (root can). A request line over 1 MiB is refused as `invalid_params` and ends the connection: neither it nor what follows it runs. A request made for [another machine](#a-session-on-another-machine) has its name in the field `machine`; one that is no text is refused. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 

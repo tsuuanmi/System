@@ -23,7 +23,7 @@ import { workIdOf } from '../src/index.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
 import { status } from '../../host/src/status.ts'
 import type { WorkerRequest, WorkerResult, Worker } from '../src/index.ts'
-import { profile, scratch, home, repo, stranger, unapproved, thirdRepo, CHECK, ctx, work, seen, unregister, behave, change, passing, start, registerWorker, registerCheck, adopt, wakeLane, failWrites, eventsOf, taskObject, report, nextSerial, submit, listPage, every, finished, refused, read, branch, head, until, github, setGithub, publication, gitHost, outline, folded } from './support/work-host.ts'
+import { profile, scratch, home, repo, stranger, unapproved, thirdRepo, CHECK, ctx, work, seen, unregister, behave, change, passing, start, registerWorker, registerCheck, adopt, wakeLane, failWrites, eventsOf, taskObject, report, nextSerial, submit, listPage, every, finished, refused, read, branch, head, until, github, setGithub, publication, gitHost, outline, folded, faultyGit } from './support/work-host.ts'
 
 test('a Work runs its Worker, then the Check on the exact candidate, and only then puts the candidate on its own branch', async () => {
   const base = (await head())!
@@ -45,7 +45,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 10 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 11 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -412,32 +412,6 @@ test('a Work whose branch cannot be written waits for up to 60 minutes and then 
   assert.equal(blocked.status, 'failed')
   assert.match(blocked.reason!, /^the Host could not carry out the integrate move: git update-ref .*exists; cannot create/s)
 })
-
-/**
- * A `git` first on the PATH notes each call on `repository` that names a ref under `refs/heads/system`, and fails it
- * while the file `fault` is there, or one time when the file `once` is.
- */
-function faultyGit(t: TestContext, repository: string) {
-  const bin = mkdtempSync(join(scratch, 'faulty-git-'))
-  const [calls, fault, once] = [join(bin, 'calls'), join(bin, 'fault'), join(bin, 'once')]
-  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
-  writeFileSync(join(bin, 'git'), `#!/bin/sh
-case "$2 $*" in '${repository} '*refs/heads/system*)
-  echo "$*" >>'${calls}'
-  if [ -e '${fault}' ] || rm '${once}' 2>/dev/null; then echo 'fatal: the fault of this test' >&2; exit 128; fi;;
-esac
-exec ${realGit} "$@"
-`, { mode: 0o755 })
-  const path = process.env.PATH
-  process.env.PATH = `${bin}:${path}`
-  t.after(() => { process.env.PATH = path })
-  return {
-    fail: () => writeFileSync(fault, ''),
-    failOnce: () => writeFileSync(once, ''),
-    mend: () => rmSync(fault),
-    calls: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').length : 0),
-  }
-}
 
 /** Submits a Work in `stranger` and waits until it says which move is to be made again, or has ended. */
 async function stalls(move: 'worker' | 'integrate', over: Partial<Input<'work.submit'>> = {}): Promise<string> {
@@ -3574,7 +3548,7 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   const result = await work.report(period)
   assert.deepEqual([calls() - viewed, puts.length, reads.length, events()], [1, 0, 0, before], 'one call of the git host for two pull requests, no Task read, and no event or Artifact written')
   assert.equal(result.works.total, 3)
-  assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
+  assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, mergedRepairedInside: 0, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.timeToMerge.count], [1, 7, 1])
   const ledger = ctx.storageDomain.get('system_work')!.table('work')
   // From the ledger: each Work dispatched its Worker step first and its Check later.
@@ -3593,7 +3567,7 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   setGithub(s => { const pr = s.prs.find((p: any) => p.number === first.publication!.number); pr.state = 'MERGED'; pr.mergedAt = '2026-12-04T00:00:00Z' })
   const cut = await work.report({ since, until: repair.admittedAt })
   assert.equal(cut.works.total, 2, 'the repair is not a Work of the period')
-  assert.deepEqual(cut.pullRequests, { recorded: 2, open: 0, merged: 2, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
+  assert.deepEqual(cut.pullRequests, { recorded: 2, open: 0, merged: 2, closed: 0, mergedWithoutRepair: 1, mergedRepairedInside: 0, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([cut.acceptedOutcomes.count, cut.acceptedOutcomes.inputTokens], [2, 21], 'the repair costs into the accepted outcome of the first Work')
   // A repair in the period whose first Work is before it is in the Works and in no group.
   const late = await work.report({ since: second.admittedAt, until: period.until })

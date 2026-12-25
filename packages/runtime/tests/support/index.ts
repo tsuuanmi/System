@@ -8,6 +8,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { TestContext } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { snapshot } from '@system/git'
@@ -175,6 +176,13 @@ export async function makeRequest(repo: string, over: Partial<Omit<WorkerRequest
 
 export const git = sh
 
+/** The command lines of the git processes in a trace2 event file (`GIT_TRACE2_EVENT`) that flushed anything to the disk. */
+export function flushing(trace: string): string[][] {
+  const events = fs.readFileSync(trace, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as { event: string; sid: string; category?: string; argv?: string[] })
+  const flushed = new Set(events.filter(({ category }) => category === 'fsync').map(({ sid }) => sid))
+  return events.flatMap(({ event, sid, argv }) => (event === 'start' && flushed.has(sid) ? [argv!] : []))
+}
+
 /** What a killed Host leaves of an Attempt: its directory with `files` written, no process, and nobody to clean up. */
 export async function abandoned(root: string, request: WorkerRequest, files: Record<string, string> = {}): Promise<{ dir: string; worktree: string }> {
   return new Promise((left, fail) => {
@@ -198,3 +206,21 @@ export async function bootTree(t: TestContext, file: string, home = scratch(t, '
   })
   return { subprocess: ctx.get('subprocess') as SubprocessRuntime }
 }
+
+/** Instructions that make the stand-in do `plan`. */
+export const told = (plan: object) => ({ instructions: `Change the README.\nFAKE ${JSON.stringify(plan)}` })
+
+/** Waits for what another process does; the deadline is only the backstop against a hang. */
+export async function until(done: () => boolean, what: string): Promise<void> {
+  for (const end = Date.now() + 120_000; !done(); await delay(50)) if (Date.now() > end) throw new Error(`${what} did not happen`)
+}
+/** The processes of this user whose file `name` in /proc holds `text`. */
+export const holding = (name: 'environ' | 'cmdline', text: string) => fs.readdirSync('/proc').filter((pid) => {
+  try {
+    return /^\d+$/.test(pid) && fs.readFileSync(`/proc/${pid}/${name}`, 'utf8').split('\0').some((entry) => (name === 'environ' ? entry === text : entry.includes(text)))
+  } catch {
+    return false
+  }
+}).map(Number)
+/** The processes that carry the mark of an Attempt. */
+export const marked = (attempt: string) => holding('environ', `SYSTEM_ATTEMPT=${attempt}`)

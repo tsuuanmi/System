@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { after, before, beforeEach, type TestContext } from 'node:test'
@@ -14,6 +14,7 @@ import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, everyWork, operations, type Input, type WorkView } from '@system/api'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
 import { type WorkEvent, type WorkRecord } from '../../src/record.ts'
+import { workflows } from '../../src/workflows.ts'
 import { readState, updateState, writeState } from '../fixtures/ghstate.ts'
 import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService } from '../../src/index.ts'
 
@@ -164,6 +165,16 @@ export const branch = (id: string) => resolve(repo, `refs/heads/system/${id}`)
 export const head = () => resolve(repo, 'HEAD')
 
 
+/** What `look` gives once it gives something, for as long as named: a rule that is gone fails an assertion then, within the time of its test. */
+export async function soon<T>(look: () => T, seconds = 60): Promise<T> {
+  for (let waited = 0; waited < seconds * 100; waited++) {
+    const found = look()
+    if (found) return found
+    await new Promise(done => setTimeout(done, 10))
+  }
+  return look()
+}
+
 /** Wait for observable controller progress; the stand-ins stay open until explicitly released. The deadline is only the backstop against a hang. */
 export async function until(predicate: () => boolean | Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 120_000
@@ -199,7 +210,7 @@ export async function crafted(parent: string, names: string[], { message = 'safe
 
 /** The remote, the stand-in `gh` and its state file, made once for the file; each test that publishes asks for them and gets `gh` on its PATH and a Host that publishes. */
 let hosted: Promise<string> | undefined
-export async function gitHost(t: TestContext): Promise<string> {
+export async function gitHost(t: TestContext, unreviewed = true): Promise<string> {
   hosted ??= (async () => {
     const remote = join(scratch, 'remote.git')
     await git(repo, ['init', '--bare', remote])
@@ -217,6 +228,12 @@ export async function gitHost(t: TestContext): Promise<string> {
   process.env.FAKE_GH_STATE = join(home, 'github.json')
   t.after(() => { process.env.PATH = oldPath; delete process.env.FAKE_GH_STATE })
   setGithub(s => { delete s.mode })
+  // What an earlier Work pinned, and a repair by hand has: a Work whose steps end with its Check.
+  if (unreviewed) {
+    const { steps } = workflows.development!
+    workflows.development!.steps = steps.filter(step => step.kind !== 'review')
+    t.after(() => { workflows.development!.steps = steps })
+  }
   await ctx.fiber.dispose()
   await start(undefined, [], true)
   return remote
@@ -242,3 +259,29 @@ case " $* " in *' fetch '*) ${realGit} -C '${repo}' fetch --quiet --refmap= orig
 export const outline = (body: string): string[] => body.replace(/^(`{3,}).*\n[^]*?\n\1$/gm, '').replace(/(`+)[^`].*?\1/g, '').match(/^##+ .*|<summary>.*|<\/?(?!summary)[a-z]+>/gm) ?? []
 
 export const folded = (summary: string, ...headings: string[]) => ['<details>', `<summary>${summary}</summary>`, ...headings, '</details>']
+
+/**
+ * A `git` first on the PATH notes each call on `repository` that names a ref under `refs/heads/system`, and fails it
+ * while the file `fault` is there, or one time when the file `once` is.
+ */
+export function faultyGit(t: TestContext, repository: string) {
+  const bin = mkdtempSync(join(scratch, 'faulty-git-'))
+  const [calls, fault, once] = [join(bin, 'calls'), join(bin, 'fault'), join(bin, 'once')]
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh
+case "$2 $*" in '${repository} '*refs/heads/system*)
+  echo "$*" >>'${calls}'
+  if [ -e '${fault}' ] || rm '${once}' 2>/dev/null; then echo 'fatal: the fault of this test' >&2; exit 128; fi;;
+esac
+exec ${realGit} "$@"
+`, { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => { process.env.PATH = path })
+  return {
+    fail: () => writeFileSync(fault, ''),
+    failOnce: () => writeFileSync(once, ''),
+    mend: () => rmSync(fault),
+    calls: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').length : 0),
+  }
+}

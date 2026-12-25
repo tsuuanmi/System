@@ -4,6 +4,7 @@
  * (`../src/machine-protocol.ts`). It never calls the Host and holds no queue. The run and the settlement are those of
  * `../src/claude-code.ts`. Everything it keeps is in `~/.system-workers`, as `@system/work/elsewhere` lays it out, and
  *
+ *   id                   made once: `hello` gives a digest of it and of the machine's own ID, every other request names that, and one that names another is refused
  *   accounts/            the config directories of Accounts whose `configDir` is no absolute path
  *   locks/<Attempt ID>   held by the one call that starts, stops or removes the Attempt
  *
@@ -13,8 +14,9 @@
  * connection. The token of the Account reaches it on its stdin and is written nowhere.
  */
 import { execFile, spawn } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -29,7 +31,7 @@ import { inNamespace, probeNamespace, settleAttempt } from '@system/work/process
 import { bundle, TooLarge } from '@system/work/ssh'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { resolved, workerEnv } from '../src/index.ts'
-import { CHANGE_BYTES, PROTOCOL, requestSchema, TEXT_BYTES, type Outcome, type Request, type Start } from '../src/machine-protocol.ts'
+import { ANOTHER_MACHINE, CHANGE_BYTES, PROTOCOL, requestSchema, TEXT_BYTES, type Outcome, type Request, type Start } from '../src/machine-protocol.ts'
 
 /** By its real path, as git names a repository. */
 const ROOT = join(realpathSync(homedir()), '.system-workers')
@@ -44,12 +46,47 @@ const ABANDONED_MS = 7 * 86_400_000
 const END_MS = 30_000
 /** How long the bundle of a change may take. */
 const BUNDLE_MS = 10 * 60_000
+/**
+ * How long the change of a stopped Attempt may take here, where no Host that exits after 10 s waits for it. With the 5 s that a
+ * Worker may use to end it leaves the Host, which waits 25 s, 8 s for its calls.
+ */
+const STOPPED_LIMIT_MS = 12_000
 /** How long a call waits for another one of the same Attempt. */
 const LOCK_S = 60
 
-type Asked = Omit<Start, 'request' | 'attempt' | 'token' | 'bundle'>
+type Asked = Omit<Start, 'request' | 'id' | 'attempt' | 'token' | 'bundle'>
 /** The mark is the Attempt ID itself, which `claudeCodeWorkers` gives the processes it starts. */
 const kept = keptAttempts<Asked>({ root: ROOT, program: import.meta.filename, mark: (attempt) => attempt })
+
+const ID = join(ROOT, 'id')
+/**
+ * Which machine this is, for a Host whose address for it can lead to another one, also one that shares this home and sees no
+ * process of this one. A restart changes nothing of it. Like the claim of a runner, the file is there whole or not at all.
+ */
+function identity(): string {
+  if (!there(ID)) {
+    const own = `${ID}~${process.pid}`
+    writeFileSync(own, randomUUID(), { mode: 0o600, flush: true })
+    try {
+      linkSync(own, ID)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    } finally {
+      rmSync(own, { force: true })
+    }
+  }
+  const machine = readFileSync('/etc/machine-id', 'utf8').trim()
+  if (machine === '') throw new Error('/etc/machine-id is empty')
+  return createHash('sha256').update(`${readFileSync(ID, 'utf8')} ${machine}`).digest('hex')
+}
+/** Whether a request with `id` is for this machine. What cannot be read proves nothing, so then it is not. */
+function isOwn(id: unknown): boolean {
+  try {
+    return there(ID) && id === identity()
+  } catch {
+    return false
+  }
+}
 
 /** The root of a config that names none. It is no matter of the `TMPDIR` of a call, and the CLI's sandbox takes no longer path. */
 const DEFAULT_ROOT = '/tmp/system-attempts'
@@ -64,7 +101,7 @@ function workerOf(config: Start['config'], token?: string, subprocess?: Subproce
   const own = ['attempts', 'tmp', 'accounts'].map((name) => join(ROOT, name))
   const denyRead = Array.isArray(config.denyRead) ? [...(config.denyRead as unknown[]), ...own] : (config.denyRead ?? own)
   const credentials = { resolve: async () => (token === undefined ? undefined : { value: token }) }
-  return claudeCodeWorkers({ ...config, denyRead }, { subprocess: subprocess!, credentials })[0]!
+  return claudeCodeWorkers({ ...config, denyRead }, { subprocess: subprocess!, credentials, stoppedLimitMs: STOPPED_LIMIT_MS })[0]!
 }
 
 /** `text` without the start of the token at its end, where a cut can have left one. */
@@ -155,7 +192,7 @@ async function hello({ repository, config }: Extract<Request, { request: 'hello'
   }
   const path = repositoryPath(repository)
   const has = existsSync(path) ? (await git(path, ['for-each-ref', '--sort=-creatordate', '--count=64', '--format=%(objectname)', 'refs/workers/', 'refs/system/artifacts/'])).split('\n').filter(Boolean) : []
-  return { protocol: PROTOCOL, platform: `${process.platform}-${process.arch}`, node: process.version, ...(await able(settled(config))), has: [...new Set(has)] }
+  return { protocol: PROTOCOL, id: identity(), platform: `${process.platform}-${process.arch}`, node: process.version, ...(await able(settled(config))), has: [...new Set(has)] }
 }
 
 /** Brings the commits that `asked` names into the repository kept here. A bundle that lacks one is refused. */
@@ -184,7 +221,7 @@ async function receiveCommits({ repository: name, worker: { base, kept: earlier 
   }
 }
 
-const start = ({ request: _, attempt, token, bundle, ...given }: Start) => locked(attempt, async () => {
+const start = ({ request: _, id: __, attempt, token, bundle, ...given }: Start) => locked(attempt, async () => {
   if (kept.isStopped(attempt)) throw new Error(`Attempt ${attempt} was stopped`)
   const asked = { ...given, config: settled(given.config) }
   if (!there(kept.directory(attempt))) {
@@ -345,9 +382,10 @@ const remove = (attempt: string) => kept.stopping(attempt, 'ended and removed', 
 }))
 
 await serve(run, async (question) => {
-  const { request: asks, protocol } = (question ?? {}) as { request?: unknown; protocol?: unknown }
+  const { request: asks, protocol, id } = (question ?? {}) as { request?: unknown; protocol?: unknown; id?: unknown }
   // Before the rest: a Host of another protocol may send what this one does not know.
   if (asks === 'hello' && protocol !== PROTOCOL) throw new Error(`this program speaks protocol ${PROTOCOL}, not ${String(protocol).slice(0, 20)}`)
+  if (asks !== 'hello' && !isOwn(id)) throw new Error(ANOTHER_MACHINE)
   const request = requestOf(requestSchema, question)
   mkdirSync(ROOT, { recursive: true, mode: 0o700 })
   switch (request.request) {

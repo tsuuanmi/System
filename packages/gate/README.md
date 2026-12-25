@@ -48,12 +48,13 @@ commit statuses of the head, its review threads and, when the head does not hold
 newest `dev`, the [log of the job `check`](https://docs.github.com/en/rest/actions/workflow-jobs#download-job-logs-for-a-workflow-run). **From git**: it fetches the head and
 `dev` from `origin` into a temporary directory and reads the change from the merge base.
 **From the Host**: the `review` Works of the pull request that succeeded or still run, each
-with the head it reads, its Worker and its text. A comment on the pull request is not read.
+with the head it reads, its Worker and its text, and the same of each review that a `development` Work named by a commit
+of the pull request [had by itself](../work/README.md#review-and-repairs-inside-a-work), also of one that failed for want of its fixed line. A comment on the pull request is not read.
 
 A row of [`work.list`](../api/README.md#lists-in-pages) names the pull request a `review` Work
 was admitted to read. The command opens, with `work.show`, the `review` Works whose row names this
-pull request, and those whose row names none, as an older Host gives them. It opens eight Works at
-a time.
+pull request, and those whose row names none, as an older Host gives them. It also opens the Works that
+the commits name, as far as this Host holds them. It opens eight Works at a time.
 
 `not-yet` is answered when any of these lacks:
 
@@ -75,13 +76,14 @@ a time.
   names git 2.38 only where git does not know the option.
 - No review thread is open.
 - No `review` Work of the pull request is still running, whatever head it reads, since what a review
-  of an earlier head names is heard too.
+  of an earlier head names is heard too, and no `development` Work that a commit of the pull request names still
+  goes on [through its own review and repairs](../work/README.md#review-and-repairs-inside-a-work).
 - No repair Work of the pull request is still running or, having succeeded, has still to push its
   commit: the line names it. One that failed or was cancelled, that ended without a commit, or of which a
   try to push ended, refused or not, does not hold it. Of the `development` Works the command opens the
   running ones, and the succeeded ones admitted since the first Work that the reviews and the
   commits of the pull request name.
-- A `review` Work read the head and its text ends with the fixed line that the
+- A `review` Work, or the review step of a `development` Work that a commit of the pull request names, read the head and its text ends with the fixed line that the
   [Workflow](../work/README.md#review) asks for, bare or in one pair of backticks, naming
   no important finding. No review of
   the head names one. A fault older than the change is not in that number
@@ -121,7 +123,7 @@ a time.
 A review of an earlier commit counts as one of the head when every later commit is a merge
 of `dev` whose tree is exactly what `git merge-tree` gives for its two parents. A merge
 that needed a conflict solved or was edited by hand, and any other commit, ends that. The
-`met:` line names every review Work that was counted, and `system work show` gives the head it read.
+`met:` line names every review that was counted, a `review` Work or the Attempt of a review step, and `system work show` gives the head it read.
 
 ### The commit of `dev` that `check` tested
 
@@ -190,10 +192,10 @@ not compared, and code behind or between comments counts with the declaration be
 | --- | --- | --- | --- |
 | CI, or what `pnpm check` runs | Asked | `.github/`, `scripts/` but the two of the next row, the root `package.json`, `tsconfig.json`, `.nvmrc` | `.agents/project.md`: Commands |
 | A script that neither CI nor `pnpm check` runs, but a test that runs it as the thing it tests | Two reviews | `scripts/analysis-check.py`, `scripts/reopen-remote-control.sh` | |
-| The code that runs or contains the Check | Two reviews | `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts`, `src/contain.ts`, `src/protocol.ts`, `src/remote.ts`, `src/scratch.ts` and `bin/check-machine.ts`, `packages/work/src/processes.ts`, `elsewhere.ts`, `ssh.ts`, `macos.ts` and `workflows.ts`, `packages/work/bin/macos-namespace.ts`, `packages/work/workflows/development.yml` | `packages/git/package.json` and `packages/work/package.json`: `exports`. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`, and `runWorker` and `baseOf`, which give a reviewer the evidence and the commit it reads. `packages/work/src/record.ts`: `checkSchema`, `dropped`, `nextMoves`, `nextMove` |
-| Logins or credentials | Two reviews | `packages/runtime/src/claude-code.ts`, `codex.ts` and `index.ts`; `packages/website/bin/website-machine.ts`; in `packages/website/src/`, `remote.ts`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts` and `publish.ts`, which keeps a login value out of what is published; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/website/src/providers/gemini/protocol.ts`: `ORIGIN`, `endpoints`. `packages/work/src/index.ts`, which makes the guard of `publish.ts` of the Workers, passes it on and cleans the texts it gives: `workers`, `staged`, `retired`, `complete`, `registered`, `service`, `redaction`, `reviewText`, `recordOf`, `fitFindings`, `entriesOf`, `comment`, `publish` |
+| The code that runs or contains the Check | Two reviews | `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts`, `src/contain.ts`, `src/protocol.ts`, `src/remote.ts`, `src/scratch.ts` and `bin/check-machine.ts`, `packages/work/src/processes.ts`, `elsewhere.ts`, `ssh.ts`, `macos.ts` and `workflows.ts`, `packages/work/bin/macos-namespace.ts`, `packages/work/workflows/development.yml` | `packages/git/package.json` and `packages/work/package.json`: `exports`. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`, and `runWorker`, `baseOf`, `evidenceFor`, `readingTask` and `publishStep`, which give a reviewer the evidence and the commit it reads. `packages/work/src/record.ts`: `checkSchema`, `dropped`, `nextMoves`, `movesOf`, `toPublish`, `nextMove` |
+| Logins or credentials | Two reviews | `packages/runtime/src/claude-code.ts`, `codex.ts` and `index.ts`; `packages/website/bin/website-machine.ts`; in `packages/website/src/`, `remote.ts`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts` and `publish.ts`, which keeps a login value out of what is published; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/website/src/providers/gemini/protocol.ts`: `ORIGIN`, `endpoints`. `packages/work/src/index.ts`, which makes the guard of `publish.ts` of the Workers, passes it on and cleans the texts it gives: `workers`, `staged`, `retired`, `complete`, `registered`, `service`, `redaction`, `reviewAsWritten`, `reviewText`, `partsOn`, `recordOf`, `fitFindings`, `entriesOf`, `comment`, `ownRecord`, `postReview`, `postChange`, `publishStep`, `publish` |
 | Permissions | Two reviews | `.claude/`, `packages/host/cordis.yml`, and `packages/runtime/src/claude-code.ts`, `codex.ts` and `index.ts`, which hold the settings of a sandbox beside those of a login | `docs/decisions/ADR-0009-development-phase.md`: Decision |
-| The merge rule, what keeps a reviewer independent and who may press the merge button of the dashboard | Asked | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml`, and the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), `packages/ui/src/approve.ts` and `bin/approve.ts`, with `src/approve-button.ts`, `src/peer.ts` and `bin/guard.ts` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1 to 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `chainOf`, `reportsOn`, `admitReview`, `writerFor`, `landed`, `withoutLogins`, and `admit`, which records the logins barred from a review. `packages/work/src/record.ts`, which declares those logins and reads them back from the store: `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`. `packages/ui/src/server.ts`: `HERE`, `TAILNET`, `allowed`, `same`, `createUi`, `guard`. `packages/ui/src/row.ts`: `APPROVE`, `GUARD`, `approveConfig`, `rowConfig` |
+| The merge rule, what keeps a reviewer independent and who may press the merge button of the dashboard | Asked | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/api/src/evidence.ts`, which reads the last line of a review, `packages/work/workflows/review.yml`, and the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), `packages/ui/src/approve.ts` and `bin/approve.ts`, with `src/approve-button.ts`, `src/peer.ts` and `bin/guard.ts` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1 to 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `writes`, `gaveNone`, `writersIn`, `chainOf`, `reportsOn`, `admitReview`, `changesOf`, `ownChange`, `changeBefore`, `writerFor`, `landed`, `withoutLogins`, and `publishStep` and `admit`, which record the logins barred from a review. `packages/work/src/record.ts`, which declares those logins and reads them back from the store: `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`. `packages/ui/src/server.ts`: `HERE`, `TAILNET`, `allowed`, `same`, `createUi`, `guard`. `packages/ui/src/row.ts`: `APPROVE`, `GUARD`, `approveConfig`, `rowConfig` |
 | How packages are installed | Asked | `.npmrc` and `.pnpmfile.cjs`, `.mjs` or `.js`, in any directory | |
 | What judges Research or Engineering, or a skill | One review. What a row above lists too leads to that as well | `packages/verification/src/`, `packages/work/workflows/`, `packages/schedule/bin/`, which the case of this repository runs, every case, a file `cases/<id>.yml` at the root or below any directory, `.agents/skills/`, `packages/mcp/skills/` | |
 
@@ -212,7 +214,7 @@ at most 20 lines without a review the Coordinator's own reading.
 - Whether the operator gave a standing yes, or refused this pull request. Without a
   recorded yes every merge is asked, whatever the answer here.
 - Whether an `investigate` Work counts as a review of a pull request that no Work owns. It
-  reads only `review` Works, so there it answers `not-yet` also when step 6 is met, unless the
+  reads only `review` Works and the reviews inside `development` Works, so there it answers `not-yet` also when step 6 is met, unless the
   change is small enough to need no review.
 - Whether `HANDOFF.md` notes a correction of the operator. It reads no notes, so it can
   answer `merge` for a head that step 6 holds.

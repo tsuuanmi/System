@@ -22,7 +22,29 @@ const code = '\0'
 const fence = /^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)*(?:(`{3,})[^`]*|(~{3,}).*)$/
 const fenceEnd = /^\s*(`{3,}|~{3,})\s*$/
 
-/** The lines of the text, those after the opening line of a code fence marked, its last one too. A fence that nothing closes is none. */
+const opensQuotation = /^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)*>/
+/**
+ * Whether the lines from `start` up to `end` hold a quotation line, also in a list item, with a `Source:` address below
+ * its paragraph, at most one blank line between. `research.show` reads it the same way (packages/research/src/results.ts).
+ */
+function holdsSourced(lines: string[], start: number, end: number): boolean {
+  let quoted = false
+  let blank = false
+  for (let i = start; i < end; i++) {
+    const line = lines[i]!
+    if (!line.trim()) { if (blank) quoted = false; blank = true; continue }
+    if (quoted && /^\s*Source:[^]*https?:\/\/[^\s<>[\]"]/.test(line)) return true
+    if (opensQuotation.test(line)) quoted = true
+    else if (blank) quoted = false
+    blank = false
+  }
+  return false
+}
+
+/**
+ * The lines of the text, those after the opening line of a code fence marked, its last one too. A fence that nothing
+ * closes is none, and one that holds a quotation with its address is not marked. A fence around the whole text goes.
+ */
 function linesOf(text: string): string[] {
   const lines = text.split(/\r?\n/)
   // From the last line up: the next line that closes a fence of each mark and length, so that nothing is searched for in vain.
@@ -34,11 +56,16 @@ function linesOf(text: string): string[] {
     // A fence is closed by a mark at least as long; one longer than 20 counts as 20.
     if (mark) { next = new Map(next); for (let n = Math.min(mark.length, 20); n >= 3; n--) next.set(mark[0]! + n, i) }
   }
+  const first = lines.findIndex(line => line.trim())
+  const last = lines.findLastIndex(line => line.trim())
   for (let i = 0; i < lines.length; i++) {
     const [, ticks, tildes] = lines[i]!.match(fence) ?? []
     const mark = ticks ?? tildes
     const end = mark && closing[i]!.get(mark[0]! + Math.min(mark.length, 20))
-    if (end) while (i < end) { i++; lines[i] = code + lines[i] }
+    if (!end) continue
+    if (i === first && end === last) return linesOf(lines.slice(i + 1, end).join('\n'))
+    if (holdsSourced(lines, i + 1, end)) i = end
+    else while (i < end) { i++; lines[i] = code + lines[i] }
   }
   return lines
 }
@@ -668,8 +695,8 @@ function meant<T>(sources: Map<string, T>, name: string): T | undefined {
 }
 
 const listItem = /^\s*(?:[-*+]|[0-9]+[.)])\s+/
-/** A heading, a table row, a quotation or its source, a code fence or a line in it, or a rule or heading's underline. */
-const notAStatement = /^\0|^\s*(?:#{1,6}\s|\||>|Source:|```|~~~|([-=*_])(?:\s*\1){2,}\s*$)/
+/** A heading, a table row, a quotation or its source, a code fence, also in a list item, or a line in it, or a rule or heading's underline. */
+const notAStatement = /^\0|^\s*(?:#{1,6}\s|\||>|Source:|(?:(?:[-*+]|[0-9]+[.)])\s+)*(?:```|~~~)|([-=*_])(?:\s*\1){2,}\s*$)/
 
 interface Passage { lines: string[]; address: string; forms: string[] }
 
