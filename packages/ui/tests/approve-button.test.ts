@@ -107,6 +107,19 @@ async function served(t: TestContext, options: Parameters<typeof approvals>[1] =
   return { ...stand, path, ...await client(path) }
 }
 
+test('what a read says of a pull request that is no longer open, and that a merge wrote its comment, reach the page', { timeout: 60_000 }, async (t) => {
+  const page = await served(t)
+  const closed = { merged: true, into: 'dev', commit: 'd'.repeat(40) }
+  const reply = (more: object) => ({ out: line({ ...JSON.parse(readAnswer('not-yet').out), ...more }) })
+  page.says({ read: reply({ closed }) })
+  // `answer` and `reasons` are for a page that was opened before it knew of `closed`.
+  assert.deepEqual(await page.read(), { title: 'A receipt', head: HEAD, url: URL_41, answer: 'not-yet', reasons: ['met: all'], closed })
+  page.says({ read: readAnswer('merge'), merge: { out: line({ ok: false, number: 41, head: HEAD, merged: false, reason: 'refused', recorded: true }) } })
+  const { shown } = await page.read()
+  await page.press({ do: 'merge', number: 41, head: HEAD, shown })
+  assert.equal((await page.ended('merge')).merge!.recorded, true)
+})
+
 test('a read or a merge is started only with the allowed login, the Origin of the page and the token of this start', { timeout: 60_000 }, async (t) => {
   const page = await served(t)
   const body = { do: 'read', number: 41 }
@@ -443,6 +456,15 @@ test('each answer of the command, and each way to have none, is kept as what is 
   for (const part of [readAnswer('merge', 7), ...[HEAD.slice(1), `${HEAD}a`, 'g'.repeat(40)].map((head) => ({ out: good.replace(HEAD, head) })), { out: good.replace('"met: all"', '1') }]) {
     gives(read(part), { failed: 'the command\'s answer is not one to this read' })
   }
+
+  // What it says of one that is no longer open has its form as well, and never comes with an answer that can merge.
+  const over = { merged: true, into: 'dev', commit: OTHER }
+  const ended = (closed: unknown, answer = 'not-yet') => read({ out: line({ ...JSON.parse(good), answer, closed }) })
+  gives(ended({ merged: false, into: 'dev' }), { title: 'A receipt', head: HEAD, url: URL_41, answer: 'not-yet', reasons: ['met: all'], closed: { merged: false, into: 'dev' } })
+  for (const closed of [null, { ...over, merged: 'yes' }, { ...over, into: 1 }, { ...over, commit: [OTHER] }, { ...over, commit: `${OTHER}b` }, { ...over, commit: `b${OTHER}` }, { ...over, commit: OTHER.slice(1) }]) {
+    gives(ended(closed), { failed: 'the command\'s answer is not one to this read' })
+  }
+  gives(ended(over, 'merge'), { failed: 'the command\'s answer is not one to this read' })
 
   const told = { ok: false, number: 41, head: HEAD, merged: false, reason: 'the gate answers not-yet', answer: 'not-yet', reasons: ['missing: x'] }
   gives(merge({ out: line(told), status: 1 }), { ok: false, merged: false, reason: told.reason, answer: 'not-yet', reasons: told.reasons })
