@@ -59,12 +59,13 @@ function readZoneAgain(): void {
 }
 
 /**
- * What tells the machine's time zone from another: `TZ` where it is set, else the rules in `/etc/localtime`. Node's own
- * name of the zone is the one it read first.
+ * What tells the machine's time zone from another: the zone `TZ` names, else the rules in the file it names or in
+ * `/etc/localtime`. Node's own name of the zone is the one it read first.
  */
 export function machineZone(): string {
-  if (process.env.TZ !== undefined) return process.env.TZ
-  try { return createHash('sha256').update(readFileSync('/etc/localtime')).digest('hex') } catch { return 'UTC' }
+  const named = process.env.TZ?.replace(/^:/, '') ?? '/etc/localtime'
+  if (!named.startsWith('/')) return named
+  try { return createHash('sha256').update(readFileSync(named)).digest('hex') } catch { return 'UTC' }
 }
 
 /** systemd is Linux's. macOS has none, so the row computes there. */

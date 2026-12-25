@@ -17,8 +17,6 @@ interface Io {
   home: string
   work: Pick<WorkService, 'submit' | 'show'>
   now(): number
-  /** Milliseconds on a clock that only goes forward, for the waits. */
-  elapsed?(): number
   calendar: Calendar
   /** What the Host keeps when an edit makes the row anew. Without it, the row begins with a Host of its own. */
   host?: Serving
@@ -40,6 +38,7 @@ type Trouble = NonNullable<Result<'host.status'>['schedules'][number]['trouble']
 type DueTimes = NonNullable<Result<'work.report'>['dueTimes']>[number]
 /** Why no Firing was made on time for the due times from `since` through `until`. */
 type Gap = Omit<DueTimes['gaps'][number], 'message'> & { detail?: string }
+interface Lookup { at: string; zone: string; nextAt: string }
 interface State {
   /** The expressions the Schedule ran under, each from the time it was adopted until it was replaced or the Schedule removed. */
   cadences?: { at: string; since: string; until?: string }[]
@@ -57,7 +56,11 @@ interface State {
   at?: string
   nextAt?: string
   /** When and in which zone `nextAt` was asked for. A release that does not know it moves only `nextAt`, so it holds only while both are equal. */
-  lookup?: { at: string; zone: string; nextAt: string }
+  lookup?: Lookup
+  /** The lookup a step back of the clock replaced, and the start of its cadence. It holds again once the clock reads its time. */
+  replaced?: Lookup & { since: string }
+  /** The latest due times that were handled, so that a clock that steps back over one does not fire it again. */
+  handled?: string[]
   lastQuestion?: string
   last?: Pending & { work: string; retryAsked?: boolean }
   pending?: Pending
@@ -88,7 +91,10 @@ const LIST_SIZE = 1000
 const LIST_PAGES = 100
 /** How many refused files a reason names. */
 const REFUSED_SHOWN = 10
+const HANDLED_KEPT = 100
 const iso = (time: number) => new Date(time).toISOString()
+/** Milliseconds on a clock that only goes forward, for the waits. */
+const elapsed = () => performance.now()
 const later = (one: string, other: string) => Date.parse(one) > Date.parse(other) ? one : other
 function settle(turns: Turns): void {
   delete turns.calendarError
@@ -134,6 +140,7 @@ const mapOf = (fields: Record<string, Shape>): Shape => value => isMap(value) &&
 const PENDING = {
   firing: whole, file: text, request: mapOf({ project: optional(text) }), retry: optional(flag), due: optional(time), missedAt: optional(time),
 }
+const LOOKUP = { at: time, zone: text, nextAt: time }
 const STATE: Record<keyof State, Shape> = {
   cadences: optional(listOf(mapOf({ at: text, since: time, until: optional(time) }))),
   gaps: optional(listOf(mapOf({ kind: text, since: time, until: time, count: optional(whole), work: optional(text), detail: optional(text) }))),
@@ -141,7 +148,7 @@ const STATE: Record<keyof State, Shape> = {
   trouble: optional(listOf(mapOf({ kind: text, since: time, message: text, count: optional(whole), work: optional(text) }))),
   skipped: optional(mapOf({ since: time, count: whole })),
   next: whole, at: optional(text), nextAt: optional(time), lastQuestion: optional(text),
-  lookup: optional(mapOf({ at: time, zone: text, nextAt: time })),
+  lookup: optional(mapOf(LOOKUP)), replaced: optional(mapOf({ ...LOOKUP, since: time })), handled: optional(listOf(time)),
   last: optional(mapOf({ ...PENDING, work: text, retryAsked: optional(flag) })),
   pending: optional(mapOf(PENDING)),
   reason: optional(text), refusedFiles: optional(text),
@@ -267,7 +274,6 @@ function gapMessage({ kind, since, until, count, work, detail }: Gap): string {
 /** Time and the machine's calendar command can be controlled without replacing the row's rules. */
 export function createSchedules(raw: unknown, io: Io): ScheduleService {
   const host: Serving = io.host ?? { turns: new Map() }
-  const elapsed = io.elapsed ?? (() => performance.now())
   const entries = validateSchedules(raw).map(plan => {
     const path = join(io.home, 'schedules', `${plan.name}.json`)
     let state: State = { next: 0 }
@@ -294,7 +300,14 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       else {
         while (io.work.show(workIdOf(`schedule/${plan.name}/${state.next}`))) state.next++
         // A Schedule with a Work is not new: its state file is lost.
-        if (state.next > 0) state.recordedSince = iso(now)
+        if (state.next > 0) {
+          state.recordedSince = iso(now)
+          const firing = state.next - 1
+          const key = `schedule/${plan.name}/${firing}`
+          const retried = io.work.show(workIdOf(`${key}/retry`))
+          // It is waited for while it runs. Without a known request it is not asked again.
+          state.last = { firing, file: '', request: {} as Request, work: (retried ?? io.work.show(workIdOf(key))!).id, retry: retried !== undefined }
+        }
       }
     }
     const open = state.cadences?.at(-1)
@@ -302,6 +315,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     if (adopted) closeCadence(state, now, io.work)
     if (state.at !== plan.at) delete state.nextAt
     if (adopted) {
+      delete state.replaced
       state.cadences = [...(state.cadences ?? []), { at: plan.at, since: iso(now) }]
       // The stored time of a Schedule added again still fires, but was due when the Schedule did not exist.
       state.dueFrom = state.nextAt !== undefined && (served || Date.parse(state.nextAt) > now) ? state.nextAt : iso(now)
@@ -353,7 +367,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
    * Ask for the next time, or keep the reason why it is not known. After a change of zone, `rezoned` is the lookup of
    * the old one, whose time stays stored until the calendar answers.
    */
-  async function calendar(entry: typeof entries[number], rezoned?: NonNullable<State['lookup']>): Promise<void> {
+  async function calendar(entry: typeof entries[number], rezoned?: Lookup): Promise<void> {
     const { state, plan, turns } = entry
     const cadence = state.cadences!.at(-1)!
     // Read before the calendar is asked, so that a change meanwhile is seen at the next turn.
@@ -382,11 +396,11 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     state.lookup = { ...asked, nextAt }
     explain(state, { calendar: undefined })
     const now = io.now()
-    if (rezoned) {
-      if (skipped !== undefined) record(state, { kind: 'dropped', since: skipped, until: iso(now) }, now)
-      state.dueFrom = later(nextAt, cadence.since)
-      // The record of a late Firing still needs what the turns saw.
-      if (Date.parse(nextAt) > now) settle(turns)
+    if (skipped !== undefined) record(state, { kind: 'dropped', since: skipped, until: iso(now) }, now)
+    if (rezoned && Date.parse(nextAt) <= now) {
+      // It fires late, and what passed is recorded after that, from the old zone's time when that was earlier.
+      const due = later(nextAt, cadence.since)
+      if (later(state.dueFrom!, due) !== due) state.dueFrom = due
       return
     }
     // systemd gives the next time from now, so whatever was due since the last settled time is passed over.
@@ -522,15 +536,25 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         // A retry may have ended already, and the due Firing below replaces it.
         outcome(entry)
       }
+      const now = io.now()
+      const ahead = (lookup: Lookup) => Date.parse(lookup.at) - now >= MINUTE
+      const cadence = state.cadences!.at(-1)!
+      if (state.replaced && !ahead(state.replaced) && (state.nextAt === undefined || state.lookup?.nextAt === state.nextAt)) {
+        // The clock was behind, and is not any more.
+        const { since, ...lookup } = state.replaced
+        delete state.replaced
+        state.lookup = lookup
+        state.nextAt = lookup.nextAt
+        state.dueFrom = later(lookup.nextAt, since)
+        cadence.since = since
+      }
       const { lookup } = state
       if (lookup !== undefined && lookup.nextAt === state.nextAt) {
-        const now = io.now()
-        if (Date.parse(lookup.at) - now >= MINUTE) {
-          // The clock ran ahead when the time was asked for, so the calendar is asked again below. A smaller step back
-          // keeps the time: asking again could give the due time that just fired.
+        if (ahead(lookup)) {
+          // The clock ran ahead when the time was asked for, or is behind now. The calendar is asked again below.
+          state.replaced ??= { ...lookup, since: cadence.since }
           delete state.nextAt
           state.dueFrom = iso(now)
-          const cadence = state.cadences!.at(-1)!
           if (Date.parse(cadence.since) > now) cadence.since = state.dueFrom
         } else if (lookup.zone !== machineZone()) {
           if (elapsed() < entry.calendarAfter) return
@@ -538,8 +562,13 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
           save(entry)
           // Without an answer the old zone's time does not fire.
           if (stopped || state.lookup === lookup) return
+        } else if (state.reasons?.calendar !== undefined) {
+          // The stored time holds again without an answer, as when the zone was changed back.
+          explain(state, { calendar: undefined })
+          if (Date.parse(lookup.nextAt) > now) settle(turns)
         }
       }
+      if (state.nextAt !== undefined && Date.parse(state.nextAt) <= io.now() && state.handled?.includes(state.nextAt)) delete state.nextAt
       if (state.nextAt !== undefined && Date.parse(state.nextAt) <= io.now()) {
         const at = state.nextAt
         // One from before the Schedule was added again fires, and is in no gap.
@@ -549,6 +578,9 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         // The due time is not consumed: the next start finds it.
         if (stopped) return
         // Otherwise it is, also on a skipped or refused Firing. A restart never queues missed times.
+        state.handled = [...(state.handled ?? []), at].slice(-HANDLED_KEPT)
+        // The clock reached a time it had not before, so it is not taken for one that is behind.
+        delete state.replaced
         if (asked) {
           delete state.refusedFiles
           if ('error' in asked) {

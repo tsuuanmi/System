@@ -39,7 +39,7 @@ parser names a place, its line and column. The parser's own message quotes the f
 A state file that parses is refused in the same way when it has no usable `next`, when a field this Schedule reads has
 a wrong type, a time that does not parse included, or when an entry lacks a field it needs; the reason names the path and,
 for another field than `next`, the field. An entry of `cadences` needs `at` and `since`, one of `gaps` `kind`, `since` and
-`until`, one of `trouble` `kind`, `since` and `message`, `skipped` `since` and `count`, `lookup` `at`, `zone` and `nextAt`, `pending` `firing`, `file` and
+`until`, one of `trouble` `kind`, `since` and `message`, `skipped` `since` and `count`, `lookup` `at`, `zone` and `nextAt`, `replaced` those three and `since`, `pending` `firing`, `file` and
 `request`, and `last` those three and `work`. Every other field may be absent; a kept request without `retry` is no retry.
 Of a kept request only `project` is checked here; admission checks the rest when it is sent.
 A refused state file fires nothing for its own Schedule, holds back no other, and stays as it is.
@@ -136,26 +136,38 @@ an uncertain retry receipt keeps its pending request and idempotency key.
 ### When the clock or the zone changes
 
 `lookup` holds the clock's time (`at`) and the `zone` in which the calendar was asked, and the `nextAt` it gave. The zone is
-`TZ` where the Host has it, else a digest of `/etc/localtime`, so new rules for the same zone count as a change too.
+the one `TZ` names where the Host has it, else a digest of `/etc/localtime` or of the file `TZ` names, so new rules for
+the same zone count as a change too.
 Each turn compares them with the machine, also the first one after a restart, before a due time fires:
 
-- **The clock reads a minute or more before the lookup**, as when it ran ahead and was corrected: the stored time is
-  discarded and the calendar asked again from now. A due time that fired under the wrong clock comes again when the
-  right one reaches it. After a step back of less than a minute the stored time stays.
+- **The clock reads a minute or more before the lookup.** It ran ahead and was corrected, or it is behind now, and nothing
+  tells which. The calendar is asked again from now, and the replaced lookup is kept as `replaced`. When the clock reads
+  that lookup's time again before a new due time was handled, the lookup and its `nextAt` hold again. After a
+  step back of less than a minute the stored time stays.
 - **The zone is another one**: the calendar is asked again, and the old zone's time does not fire. While the calendar
-  gives no answer nothing fires, and the `reason` says why. A time that had already passed in the new zone when the change
-  was seen is recorded as `dropped`. Only when the old zone's time has passed too, as when the Host was down over both, does
-  the first time of the new zone since the lookup fire late, once.
+  gives no answer nothing fires, and the `reason` says why, until it answers or the zone is the old one again. A time that
+  had already passed in the new zone when the change was seen is recorded as `dropped`. Only when the old zone's time has
+  passed too, as when the Host was down over both, does the first time of the new zone since the lookup fire late, once;
+  when that one is still ahead, nothing fires late. The old zone's time that passed is in a gap either way.
 
-A `lookup` for another `nextAt` than the stored one says nothing of it. A release that does not know the field leaves
-such a one: it reads the file, keeps `lookup` and moves only `nextAt`. That time, and one in a file without `lookup`, is kept until
+`handled` holds the latest 100 due times that fired, were refused or were skipped. One of them is passed over when the
+clock reaches it again, without a new gap. Two cases remain that the row cannot tell apart from a right clock:
+
+- **Passed over:** a time that was handled while the clock ran ahead does not fire when the right clock reaches it, while
+  it is among the 100.
+- **Fired again:** a time older than the 100, or handled by a release that does not keep them, fires once more when a
+  clock that is behind reaches it.
+
+A `lookup` for another `nextAt` than the stored one says nothing of it. A release that does not know these fields leaves
+such a one: it reads the file, keeps them and moves only `nextAt`. That time, and one in a file without `lookup`, is kept until
 it is due, whatever the clock and the zone do.
 
 ### When the state file is lost
 
 A Schedule without a state file whose Works exist goes on under the first firing number that has no Work, so its next due
-time admits a new one. It waits for that time as a new Schedule does and begins with the first Question. What the file held
-is not known any more: the last Work is not waited for when it still runs, and not retried when it failed.
+time admits a new one. It waits for that time as a new Schedule does and begins with the first Question. While the last
+Work runs, a retry included, due Firings are skipped as ever. Its request is not known any more, so it is not
+asked again when it fails and counts for no `failing` trouble; `last` in the file then has an empty `file` and `request`.
 
 ### Trouble
 

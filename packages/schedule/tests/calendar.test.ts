@@ -128,6 +128,10 @@ test('a change of the machine\'s time zone moves the next time of a running proc
     unlinkSync('/etc/localtime')
     symlinkSync('/usr/share/zoneinfo/Asia/Ho_Chi_Minh', '/etc/localtime')
     if (zone === machineZone()) throw new Error('the change of zone is not seen')
+    const moved = machineZone()
+    process.env.TZ = ':/etc/localtime'
+    if (machineZone() !== moved) throw new Error('the file that TZ names is not read')
+    delete process.env.TZ
     process.stdout.write(before + await next())`
   const env = { ...process.env }
   delete env.TZ

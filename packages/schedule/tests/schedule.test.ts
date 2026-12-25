@@ -62,11 +62,13 @@ test('calendar output of systemd is read in UTC, including a UTC-only line and b
 })
 
 const utc = (hour: string) => `2026-12-21T${hour}:00:00.000Z`
+/** The clock that only goes forward, which the waits are measured with. */
+let elapsed = 0
 function harness(t: TestContext, schedules: unknown[] = [declaration]) {
   const files = site(t)
   let time = utc('00')
   let next = utc('03')
-  let elapsed = 0
+  t.mock.method(performance, 'now', () => elapsed)
   const submitted: Params<'work.submit'>[] = []
   const lookups: string[] = []
   const works = new Map<string, WorkView>()
@@ -74,7 +76,7 @@ function harness(t: TestContext, schedules: unknown[] = [declaration]) {
   let answer: ((params: Params<'work.submit'>) => void) | undefined
   let calendar: ((at: string, list?: { after: string; count: number }) => Promise<string>) | undefined
   const io = {
-    home: files.home, now: () => Date.parse(time), elapsed: () => elapsed,
+    home: files.home, now: () => Date.parse(time),
     calendar: async (at: string, list?: { after: string; count: number }) => {
       lookups.push(at)
       return calendar ? calendar(at, list) : `Next elapse: Mon ${next.slice(0, 10)} ${next.slice(11, 19)} UTC\n`
@@ -954,6 +956,8 @@ test('the due times are unknown with the reason, never 0, where the state, its s
     gaps: [{}, [null], ...[{ kind: 1 }, { since: 'soon' }, { until: undefined }, { count: '1' }, { work: 1 }, { detail: 1 }].map(patch => [{ ...gap, ...patch }])],
     trouble: [{}, ...[{ kind: 1 }, { since: 'soon' }, { message: undefined }, { count: '1' }, { work: 1 }].map(patch => [{ ...trouble, ...patch }])],
     lookup: [1, ...[{ at: 'soon' }, { zone: 1 }, { nextAt: undefined }].map(patch => ({ at: utc('00'), zone: 'UTC', nextAt: utc('03'), ...patch }))],
+    handled: [{}, ['soon']],
+    replaced: [1, { at: utc('00'), zone: 'UTC', nextAt: utc('03') }],
     pending: [1, ...[{ firing: '0' }, { file: 1 }, { request: null }, { request: { project: 1 } }, { retry: 'no' }, { due: 'soon' }, { missedAt: 'soon' }].map(patch => ({ ...pending, ...patch }))],
     last: [{ ...pending }, { ...admitted, retryAsked: 'no' }],
   }
@@ -976,6 +980,7 @@ test('the due times are unknown with the reason, never 0, where the state, its s
     const two = createSchedules({ schedules: [threeHourly, { ...threeHourly, name: 'other' }] }, beside.io)
     await two.tick()
     beside.at('03', '03')
+    for (const work of beside.works.values()) work.status = 'succeeded'
     const before = beside.submitted.length
     await two.tick()
     assert.deepEqual(beside.submitted.slice(before).map(params => params.key), [`schedule/other/${firing}`], contents)
@@ -1035,12 +1040,64 @@ for (const restart of [false, true]) test(`after a clock that ran months ahead i
   assert.equal(row.status()[0]!.nextAt, utc('06'))
 
   // A release that does not know `lookup` keeps it and moves `nextAt` on: the lookup then says nothing of that time.
-  const saved = JSON.parse(readFileSync(h.state, 'utf8'))
-  writeFileSync(h.state, JSON.stringify({ ...saved, nextAt: utc('09') }))
+  const { cadences, gaps, recordedSince, dueFrom: _, seal: __, ...rest } = JSON.parse(readFileSync(h.state, 'utf8'))
+  const moved = { ...rest, nextAt: utc('09'), replaced: { ...rest.lookup, at: utc('00'), since: utc('00') } }
+  const seal = createHash('sha256').update(JSON.stringify(moved)).digest('hex')
+  writeFileSync(h.state, JSON.stringify({ ...moved, cadences, gaps, recordedSince, dueFrom: utc('09'), seal }))
   h.setClock(utc('01'))
   row = createSchedules({ schedules: [threeHourly] }, h.io)
   await row.tick()
   assert.equal(row.status()[0]!.nextAt, utc('09'))
+})
+
+test('a due time makes one Work however the clock steps back over it, and a clock that ran ahead and fired there is still corrected', async t => {
+  const daily = { ...declaration, at: String(24 * 60) }
+  for (const { plan, fired, steps, keys, nextAt } of [
+    // Behind for a moment, and right again before or after the next due time.
+    { plan: daily, fired: '2026-12-22T00:00:00.000Z', steps: ['2026-12-21T22:00:00.000Z', '2026-12-22T10:01:00.000Z'], keys: 1, nextAt: '2026-12-23T00:00:00.000Z' },
+    { plan: threeHourly, fired: utc('03'), steps: ['2026-12-20T22:00:00.000Z', '2026-12-20T20:00:00.000Z', utc('04')], keys: 1, nextAt: utc('06') },
+    { plan: threeHourly, fired: utc('03'), steps: ['2026-12-20T22:00:00.000Z', utc('07')], keys: 2, nextAt: utc('09') },
+    // Behind until the due time comes again.
+    { plan: threeHourly, fired: utc('03'), steps: ['2026-12-21T02:58:53.000Z', utc('03'), '2026-12-21T03:00:07.000Z'], keys: 1, nextAt: utc('06') },
+    { plan: threeHourly, fired: utc('03'), steps: ['2026-12-21T01:00:00.000Z', '2026-12-21T02:00:00.000Z', utc('03'), '2026-12-21T03:01:00.000Z', utc('06')], keys: 2, nextAt: utc('09') },
+    { plan: threeHourly, fired: utc('03'), steps: [utc('06'), utc('02'), utc('03'), utc('04'), utc('09')], keys: 3, nextAt: utc('12') },
+    // The clock was months ahead and stays corrected.
+    { plan: threeHourly, fired: '2027-03-21T03:00:00.000Z', steps: [utc('02'), utc('03'), utc('06')], keys: 3, nextAt: utc('09') },
+  ]) for (const restart of [false, true]) {
+    const h = harness(t)
+    periodic(h)
+    h.setClock(new Date(Date.parse(fired) - 3_600_000).toISOString())
+    let row = createSchedules({ schedules: [plan] }, h.io)
+    await row.tick()
+    for (const step of [fired, ...steps]) {
+      h.setClock(step)
+      if (restart) row = createSchedules({ schedules: [plan] }, h.io)
+      await row.tick()
+      for (const work of h.works.values()) work.status = 'succeeded'
+    }
+    const told = `${steps.join(', ')}${restart ? ' with restarts' : ''}`
+    assert.equal(h.submitted.length, keys, told)
+    assert.equal(row.status()[0]!.nextAt, nextAt, told)
+    if (plan === threeHourly && fired === utc('03')) assert.equal((await row.history(day))[0]!.unreported, 0, told)
+    if (fired !== '2027-03-21T03:00:00.000Z') continue
+    // The lookup of the wrong time has no say when that time comes.
+    h.setClock('2027-03-22T01:00:00.000Z')
+    await row.tick()
+    assert.ok((await row.history({}))[0]!.gaps.some(gap => gap.since === utc('09')), 'what passed since the last due time is recorded')
+  }
+
+  // Nor has it one after the expression was changed.
+  const h = harness(t)
+  periodic(h)
+  h.setClock(utc('05'))
+  await createSchedules({ schedules: [threeHourly] }, h.io).tick()
+  h.setClock(utc('01'))
+  await createSchedules({ schedules: [threeHourly] }, h.io).tick()
+  const row = createSchedules({ schedules: [{ ...threeHourly, at: '240' }] }, h.io)
+  await row.tick()
+  h.setClock(utc('05'))
+  await row.tick()
+  assert.equal(row.status()[0]!.nextAt, utc('08'))
 })
 
 test('after a change of the time zone the next Firing comes once, at the time of the new zone', async t => {
@@ -1088,8 +1145,23 @@ test('after a change of the time zone the next Firing comes once, at the time of
   assert.deepEqual(await fired(east.h, east.row, 8), [])
   assert.deepEqual(await told(east.row), [['dropped', utc('02'), '2026-12-21T07:59:00.000Z']])
 
+  // A change that is taken back while the calendar cannot answer leaves the stored time, and no reason.
+  const back = await started()
+  process.env.TZ = 'Asia/Ho_Chi_Minh'
+  back.h.calendar(async () => { throw new Error('cannot run') })
+  await back.row.tick()
+  assert.equal(back.row.status()[0]!.reason, 'cannot run')
+  process.env.TZ = 'Europe/Berlin'
+  await back.row.tick()
+  assert.deepEqual(back.row.status(), [{ name: 'nightly', nextAt: utc('08') }])
+  back.h.calendar(localCalendar(back.h.io.now))
+  back.h.at('08', '08')
+  back.h.answer(() => back.h.at('10', '10'))
+  await back.row.tick()
+  assert.deepEqual(await told(back.row), [['delayed', utc('08'), utc('10')]], 'the calendar is not blamed for a later wait')
+
   // The Host was down over the change and the time of the old zone: a time of the new one that passed too fires late.
-  for (const [start, hours, gaps] of [[10, [14], []], [16, [17], [['missed', utc('14'), utc('16')], ['idle', utc('16'), utc('17')]]]] as const) {
+  for (const [start, hours, gaps] of [[10, [14], [['missed', utc('08'), utc('10')], ['idle', utc('10'), utc('11')]]], [16, [17], [['missed', utc('08'), utc('16')], ['idle', utc('16'), utc('17')]]]] as const) {
     const { h } = await started()
     process.env.TZ = 'America/New_York'
     h.at(String(start), '23')
@@ -1131,6 +1203,34 @@ for (const edited of [false, true]) test(`after its state file was lost a Schedu
   await row.tick()
   assert.deepEqual(h.submitted.map(params => params.key), ['schedule/nightly/0', 'schedule/nightly/1', 'schedule/nightly/2'])
   assert.equal(row.status()[0]!.reason, undefined)
+})
+
+for (const retry of [false, true]) test(`after its state file was lost a Schedule fires nothing while the last ${retry ? 'retry' : 'Work'} runs, and does not ask it again when it fails`, async t => {
+  const h = harness(t)
+  periodic(h)
+  await createSchedules({ schedules: [threeHourly] }, h.io).tick()
+  h.at('03', '03')
+  let row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  if (retry) {
+    h.works.get('w-1')!.status = 'failed'
+    await row.tick()
+  }
+  const last = `w-${h.submitted.length}`
+  rmSync(h.state)
+  for (const hour of ['04', '06', '09']) {
+    h.at(hour, hour)
+    // The Work is still known after another restart.
+    row = createSchedules({ schedules: [threeHourly] }, h.io)
+    await row.tick()
+  }
+  assert.equal(h.submitted.at(-1)!.key, `schedule/nightly/0${retry ? '/retry' : ''}`)
+  assert.deepEqual(row.status()[0]!.last, { work: last, status: 'running', retry })
+  h.works.get(last)!.status = 'failed'
+  await row.tick()
+  h.at('12', '12')
+  await row.tick()
+  assert.deepEqual(h.submitted.slice(retry ? 2 : 1).map(params => params.key), ['schedule/nightly/1'])
 })
 
 test('a due time whose admission a kill cut off is handled once, whatever its request is answered', async t => {
