@@ -27,7 +27,12 @@ function follow(t: TestContext, path: string) {
     await settings.stop()
     return settings.status()
   }
-  return { applied, tick, told, status: settings.status }
+  /** Reads until `holds`. The clock of the file stands still unless it is ticked here; an import of a row takes real time. */
+  const until = async (what: string, holds: () => boolean) => {
+    for (let reads = 0; !holds() && reads < 200; reads++) await tick().then(() => sleep(10))
+    assert.ok(holds(), `${what}: ${JSON.stringify(settings.status())}`)
+  }
+  return { applied, tick, told, until, status: settings.status }
 }
 function file(t: TestContext): string {
   const home = mkdtempSync(join(tmpdir(), 'system-settings-'))
@@ -46,13 +51,8 @@ test('a settings file that is gone is told and takes nothing away for some ten s
   config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] }
 `
   writeFileSync(path, contents)
-  const { applied, tick, status } = follow(t, path)
+  const { applied, tick, until, status } = follow(t, path)
   const machines = () => configNow(ctx, profile, path, 'machines')
-  const until = async (what: string, holds: () => boolean) => {
-    // The clock of the file stands still unless it is ticked here; an import of a row takes real time.
-    for (let reads = 0; !holds() && reads < 200; reads++) await tick().then(() => sleep(10))
-    assert.ok(holds(), `${what}: ${JSON.stringify(status())}`)
-  }
   for (let reads = 0; reads < 3; reads++) await tick()
   assert.deepEqual(status(), { pendingRestart: [] })
 
@@ -158,7 +158,7 @@ test('a Schedule may name a Project that only the running `work` row approves', 
   assert.deepEqual(await told(), { pendingRestart: ['work'] })
 })
 
-test('an edit applies live beside rows that are patched in a group with `group: false`, and a fault without a line is not told', async (t) => {
+test('an edit applies live beside rows that are patched in a group with `group: false`, and a fault without a line is not told; a later edit saved by halves is not applied', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const path = file(t)
   const contents = (at: string) => `- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/kimi' }] }]
@@ -172,7 +172,26 @@ test('an edit applies live beside rows that are patched in a group with `group: 
 - { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: ${at} }] } }
 `
   writeFileSync(path, contents('daily'))
-  const { applied, told } = follow(t, path)
+  const { applied, told, until } = follow(t, path)
+  writeFileSync(path, contents('weekly'))
+  await until('the edit is applied', () => applied.length > 0)
+
+  // Half of a save, a shorter list that is valid without the row of the Schedules, is read once; then the whole is there.
+  const half = contents('weekly').slice(0, contents('weekly').lastIndexOf('- { id: schedule'))
+  let halves = 0
+  const read = fs.readFileSync
+  t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof read>) => {
+    const found = read(...args)
+    if (args[0] === path && String(found) === half) halves++
+    return found
+  })
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+  writeFileSync(path, half)
+  await until('the half is read', () => halves > 0)
   writeFileSync(path, contents('weekly'))
   assert.deepEqual([await told(), applied], [{ pendingRestart: [] }, ['schedule']])
 })
