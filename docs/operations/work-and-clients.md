@@ -50,6 +50,12 @@ that comes from the operator's own words goes through the skill
 [`intent`](../../packages/mcp/skills/intent/SKILL.md) first: what to look up, what little to ask, and how to compare
 the Task with what they said.
 
+- **A line for the operator.** When the operator will see or can do something new, or something they met is
+  repaired, the last line of `goal` is `Changelog: <sentence>`: one plain sentence of at most 80 characters that says what
+  they get, with no name of a file or package and no concept that [GLOSSARY.md](../../GLOSSARY.md) has to explain. Every other
+  change has no such line. Good: `Changelog: You can hide email addresses on the dashboard.` Bad:
+  `Changelog: view.ts masks the login of each Account.` The line reaches the pull request with the goal, and
+  [a command of `ui`](../../packages/ui/README.md#tell-what-each-release-brought) puts it under its release.
 - **One whole Task.** Split work only for a reason, such as parts that are independent.
 - **Scope.** `goal` says what must be true and why; `constraints` say what must stay as it is and what is out
   of scope.
@@ -271,10 +277,12 @@ pages: today the website Workers. Submit with `system work submit --workflow res
 
 - **How many reports.** By default one from each provider whose regular Accounts offer `research.investigate`, and at least
   two: to add a source or take one away, change that capability, not the Workflow. To choose the number, add
-  `--reports <number>`, from 2, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
+  `--reports <number>`, from 1, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
+  One is enough when a wrong answer is cheap to notice and undo; ask for more when it is not, or when sources are likely to disagree.
   [Who writes each](../../packages/work/README.md#lanes) is the Host's choice.
-- **Too few.** At least two reports by different Accounts are needed: with fewer Accounts the Host refuses the Work, and with
-  fewer reports the Work fails. Otherwise its `reason` says how many are missing, and names the provider when all are by one.
+- **Too few.** Without a number, a Host with only one able Account refuses the Work and names `reports: 1`. A Work goes on with
+  one report when the others failed, and fails when none is left. Its `reason` says how many are missing, and names the provider
+  when two or more are all by one.
 - **The synthesis.** To keep one Account writing it and have another step in when it cannot, name `research.synthesis`
   under `standby` on the second website Account ([settings](../../packages/website/README.md#the-rows)).
 - System grants no extra tools to an Account ([Runtime tools](../../packages/runtime/README.md)).
@@ -442,14 +450,16 @@ recorded as above is asked again.
 ## Read a failed Worker's change
 
 An Attempt of a change step that did not succeed can leave a kept commit: one that ended `blocked` or with a criterion `unmet`
-or `blocked`, whose capture was [not whole](../../packages/runtime/README.md#what-a-capture-takes), or that was cut off by an
+or `blocked`, whose report had a wrong, missing or repeated criterion ID, whose capture was [not whole](../../packages/runtime/README.md#what-a-capture-takes), or that was cut off by an
 unavailable Worker, the time limit or a stop of the Host. Which ones keep nothing is in the
 [Runtime's README](../../packages/runtime/README.md#the-attempt). The kept commit is never the Work's
 candidate: no Check, branch or pull request follows from it. After an unavailable Worker or a stop of the Host another Worker
-goes on from it (`startedFrom` in `work show`), so the Work can still succeed. Use the steps below when the Work has failed.
+goes on from it (`startedFrom` in `work show`), so the Work can still succeed. After the time limit (`timedOut` on the Attempt)
+any able Worker does, the same one included, [once for the step](../../packages/work/README.md#an-attempt-that-reached-the-time-limit);
+a second Attempt that reaches the limit ends the Work, and its reason says so. Use the steps below when the Work has failed.
 
 1. Run `system work show --work <work id>`. Read the Attempt,
-   its reason, report (absent when it was cut off) and optional `change.commit`. A capture failure is included
+   its reason, report (absent when it was cut off or its criterion IDs were wrong) and optional `change.commit`. A capture failure is included
    in the reason alongside the step failure.
 2. In the approved repository, run `git show <commit>` to read that exact change.
    When the capture was not whole, the `Left-Out` line of its message names what is missing, the first three paths at most.

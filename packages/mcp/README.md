@@ -32,8 +32,10 @@ place of `~/.local/bin/system mcp`, as here with Claude Code:
 claude mcp add system -- node /absolute/path/to/System/packages/mcp/bin/mcp.ts
 ```
 
-For a Host home that is not `~/.system`, add `--env SYSTEM_HOME=/path/to/home`: after the name
-`system` in Claude Code, before it in Antigravity CLI and Codex CLI. For one Claude Code session,
+For a Host home that is not `~/.system`, an installed Host is chosen by its launcher: register
+`<home>/bin/system mcp`, which sets `SYSTEM_HOME` to [its own home](../host/README.md#the-host-home)
+whatever the client gives. The entry of a checkout takes `--env SYSTEM_HOME=/path/to/home`: after the
+name `system` in Claude Code, before it in Antigravity CLI and Codex CLI. For one Claude Code session,
 `claude --mcp-config <file>` takes a JSON file with `command`, `args` and `env` under
 `mcpServers.system`.
 

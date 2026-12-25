@@ -688,7 +688,7 @@ function asksForm(prompt: string) {
 test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 300_000 }, async (t) => {
   const { home, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis', 'findings.sort'] }])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
-  // A second Account, so the research pool has the two it needs.
+  // A second Account, so the research pool has the two it needs without a number.
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, root: join(dir, 'attempts'), accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } }, { id: 'research', config: { delete: true, keepDays: { logs: 0 } } }]))
   mkdirSync(join(home, 'accounts', 'codex', '1'), { recursive: true })
@@ -796,15 +796,15 @@ test('brainstorm and research Works store their final texts and supply the earli
     assert.deepEqual([done.repository, done.project, done.memory, done.candidate, done.check, done.integration], [undefined, undefined, undefined, undefined, undefined, { state: 'none' }])
     const finalText = (await client.call('artifact_read', { artifact: done.result! })).structuredContent.text
     assert.ok(finalText.startsWith('Left out: a statement, as it rests on a quotation no citation check found.\n\n---\n'), finalText)
-    assert.match(finalText, /Citation check \(citations, version 5\).*: no verdict\n0 quotations: 0 found, 0 not found, 0 not opened, 0 without a source\./)
+    assert.match(finalText, /Citation check \(citations, version 6\).*: no verdict\n0 quotations: 0 found, 0 not found, 0 not opened, 0 without a source\./)
     assert.match(finalText, /words are on the page, not that the report's claim follows from them\.$/)
     assert.equal(done.steps.at(-1)!.attempts[0]!.worker, 'citations/note')
     const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'synthesis')!.attempts[0]!.prompt! })).text
     const [first, second] = ['reports-1.report', 'reports-2.report'].map(id => done.steps.find(step => step.id === id)!.attempts[0]!.worker!)
     assert.deepEqual([first, second].sort(), ['claude-code/1', 'codex/1'])
     assert.ok(prompt.includes(`Text of step ${first}.citations:\nFirst report with sources.`) && prompt.includes(`Text of step ${second}.citations:\nSecond report with sources.`), prompt)
-    assert.ok(prompt.includes(`Citation check (citations, version 5) of step ${first}.report,`), 'the labels of a report name who wrote it')
-    assert.equal(prompt.match(/Citation check \(citations, version 5\)/g)?.length, 2)
+    assert.ok(prompt.includes(`Citation check (citations, version 6) of step ${first}.report,`), 'the labels of a report name who wrote it')
+    assert.equal(prompt.match(/Citation check \(citations, version 6\)/g)?.length, 2)
     assert.equal(prompt.split(`- not opened: ${address} (not public)`).length, 3, 'each report was checked')
     const lane = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'reports-2.report')!.attempts[0]!.prompt! })).text
     for (const text of [prompt, lane]) {
@@ -841,6 +841,24 @@ test('brainstorm and research Works store their final texts and supply the earli
     const copy = await host(home, 'backup')
     assert.equal(copy.status, 0, copy.stderr)
   }
+  // One report, asked for by the tool and by the command line: the same request, so the same Work.
+  const single = { ...asked, title: 'Answer from one report.' }
+  const alone = await client.call('work_submit', { workflow: 'research', task: single, reports: 1 })
+  assert.equal(alone.isError, undefined, JSON.stringify(alone.content))
+  const file = join(dir, 'question.json')
+  writeFileSync(file, JSON.stringify(single))
+  const typed = (reports: string) => system(home, 'work', 'submit', '--workflow', 'research', '--task', file, '--reports', reports)
+  const again = await typed('1')
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(JSON.parse(again.stdout).work, alone.structuredContent.work)
+  const answered = await finished(home, alone.structuredContent.work)
+  assert.deepEqual([answered.status, answered.reason], ['succeeded', undefined])
+  assert.deepEqual(answered.steps.map(step => [step.id, step.state]), ['reports-1.report', 'reports-1.citations', 'synthesis', 'quotations', 'citations'].map(id => [id, 'succeeded']))
+  const brief = (await call(socketPath(home), 'artifact.read', { artifact: answered.steps[2]!.attempts[0]!.prompt! })).text.replace(/\s+/g, ' ')
+  assert.ok(brief.includes('With two reports or more, say where they differ and what only one of them found; with one, do not say that reports agree or differ.'), brief)
+  const none = await client.call('work_submit', { workflow: 'research', task: single, reports: 0 })
+  assert.equal(none.isError, true)
+  for (const said of [JSON.stringify(none.content), (await typed('0')).stderr]) assert.match(said, />=1 → at reports/)
   assert.equal(fetched, 0, 'a real Host never connects to the local page')
 })
 

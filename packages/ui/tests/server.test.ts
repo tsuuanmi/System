@@ -267,7 +267,7 @@ test('a view that is read again is given at once, says that a read runs, and the
   clock += 270_000
   const old = await viewOf(port)
   assert.deepEqual([old.running[0].title, old.reading, old.at], ['read 1', true, good.at])
-  // A press on Refresh during the read, and after it: the same.
+  // A press on "Read again" during the read, and after it: the same.
   assert.deepEqual([(await viewOf(port, '?refresh')).reading, stand.reads()], [true, 2])
   release()
   const next = await readOf(port)

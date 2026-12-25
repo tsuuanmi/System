@@ -1629,7 +1629,7 @@ fails the boot trial and the update exits before switching; if the key were adde
 before an update that failed after switching, the automatic rollback would put
 `current` back on a release that cannot mount those rows.
 
-Two settings close it without an unknown key:
+Three settings close it without an unknown key:
 
 - **`disabled: true` on the `schedule` row**, for a release without commit `bad4929`: it
   passes the boot trial and then stops at its start. Before going back, take that
@@ -1637,6 +1637,8 @@ Two settings close it without an unknown key:
   comment: that also fires nothing.
 - **`sandbox: true` together with `machines` on the `checks` row**, for a release
   without commit `e2edf62`: it refuses the row, so the boot trial fails. Take out one of the two.
+- **`reports: 1` on a Schedule**, for a release whose `packages/work/workflows/research.yml` has a
+  `version` below 13: it refuses the `schedule` row, so the boot trial fails. Take `reports` out, or write 2 or more.
 
 A store in which a Work ended or continued after a `too-long`
 [refusal](../../packages/work/README.md#routing), or in which a `lost` Attempt

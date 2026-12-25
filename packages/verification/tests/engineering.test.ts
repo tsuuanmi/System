@@ -138,6 +138,13 @@ test('a limit no command measured is not measured, with the reason, and never me
   assert.equal(existsSync(outlived), false, 'the time limit stopped the command')
   assert.match(slow.rows[0]![1]!, /ran longer than 0\.3 s/)
   assert.equal(slow.rows[0]![3], 'not measured')
+  // The command ends well and prints a value, but the subprocess service cannot say that nothing of it is left.
+  const unsettled = { spawn: (spec: Parameters<typeof tree.subprocess.spawn>[0]) => {
+    const handle = tree.subprocess.spawn(spec)
+    return { done: handle.done, collected: handle.collected, waitForExit: async () => false, terminate() {} }
+  } } as unknown as typeof tree.subprocess
+  const left = await run('measure', (await repoWith(t, JSON.stringify(caseOf({ measure: print({ delay: good }) })))).trees[0]!, {}, undefined, unsettled)
+  assert.deepEqual(JSON.parse(left.text!).results, { delay: { unknown: 'left processes that could not be ended' } }, left.reason)
 })
 
 test('the case holds only when every limit is met, bounds included, whichever command measured it', async t => {
@@ -146,11 +153,11 @@ test('the case holds only when every limit is met, bounds included, whichever co
     limits,
     measure: print({ low: { value: 5, source: 'a | b\nc' }, twice: { value: 1, source: 'measured' } }),
     // More than is kept of the output comes before the last line.
-    faults: `head -c 70000 /dev/zero | tr '\\0' x; echo; ${print({ high: { value: 5, source: 'faults' }, low: { unknown: 'not here' }, twice: { value: 2, source: 'injected' } })}`,
+    faults: `head -c 70000 /dev/zero | tr '\\0' x; echo; ${print({ high: { value: 5, source: 'faults' }, low: { unknown: 'not | here' }, twice: { value: 2, source: 'injected' } })}`,
   })
   assert.match(held.text, /^The case holds: 3 met, 0 broken, 0 not measured\.$/m)
   assert.deepEqual(held.rows, [
-    ['low: low stays in bounds (min 5 ms)', '5 ms', 'measure: a \\| b c', 'met'],
+    ['low: low stays in bounds (min 5 ms)', '5 ms', 'measure: a \\| b c; faults did not measure it: not \\| here', 'met'],
     ['high: high stays in bounds (max 5 ms)', '5 ms', 'faults: faults', 'met'],
     ['twice: twice stays in bounds (max 5 ms)', '1 ms', 'measure: measured', 'met'],
   ])

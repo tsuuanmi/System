@@ -101,7 +101,7 @@ function addressOf(line: string): string | undefined {
   return address.slice(0, end)
 }
 
-/** Each passage of the quotations, in the order the citation check numbers them; a quotation without words has a number too. */
+/** Each passage of the quotations, but for marked lines, in the order the citation check numbers them; a quotation without words has a number too. */
 function passagesOf(lines: string[]): { quote: string; source?: string }[] {
   const all: { quote: string; source?: string }[] = []
   // The passages that still wait for the address below them: quotations with nothing between them share one.
@@ -133,7 +133,8 @@ function passagesOf(lines: string[]): { quote: string; source?: string }[] {
   return all
 }
 
-function citationsOf(body: string, block: string): Shown['citations'] {
+/** `marked` are the lines with those inside a code fence marked: the check numbers no quotation there from version 6 on. */
+function citationsOf(lines: string[], marked: string[], block: string): Shown['citations'] {
   const states = new Map<number, 'found' | 'not found'>()
   const unopened = new Map<string, string>()
   for (const line of block.split('\n')) {
@@ -142,7 +143,8 @@ function citationsOf(body: string, block: string): Shown['citations'] {
     const closed = /^- not opened: (\S+) \((.*)\)$/.exec(line)
     if (closed) unopened.set(closed[1]!, closed[2]!)
   }
-  return passagesOf(body.split('\n')).map(({ quote, source }, index): Shown['citations'][number] => {
+  const version = Number(/^\s*---\nCitation check \(citations, version (\d+)\)/.exec(block)?.[1] ?? 0)
+  return passagesOf(version < 6 ? lines : marked).map(({ quote, source }, index): Shown['citations'][number] => {
     const reason = source === undefined ? undefined : unopened.get(source)
     const state = states.get(index + 1) ?? (reason === undefined ? 'unchecked' : 'not opened')
     return { quote, ...(source === undefined ? {} : { source }), state, ...(state === 'not opened' ? { reason: reason! } : {}) }
@@ -298,7 +300,7 @@ export function readResult(text: string, counted: boolean): Pick<Shown, 'outcome
     ...label,
     findings,
     ...(note === undefined ? {} : { note }),
-    citations: citationsOf(body, at < 0 ? '' : text.slice(at)),
+    citations: citationsOf(body.split('\n'), lines, at < 0 ? '' : text.slice(at)),
   }
 }
 

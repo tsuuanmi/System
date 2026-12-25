@@ -5,6 +5,7 @@
  * The two sides are updated apart, so `PROTOCOL` is raised in the change that alters a request or an answer, what one
  * means, or how the program runs a Check. The Host then takes no Check from a machine until its checkout is moved.
  */
+import { plain, sha } from '@system/work/elsewhere'
 import { absolute } from '@system/work/ssh'
 import { z } from 'zod'
 
@@ -14,11 +15,8 @@ export const BUNDLE_REF = 'refs/system/check'
 /** The end of each output stream that a Check keeps, in bytes, so never more characters. */
 const TAIL = 16 * 1024
 
-/** A name that is one plain path segment: no separator, no `..`, no leading dot or dash. `~` is left for the program's own names. */
-const plain = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/, 'not a plain name')
 /** The containment the Check needs, absent when it needs none. `readable` names paths of the other machine: no path of the Host's travels. */
 const sandbox = z.object({ network: z.boolean(), readable: z.array(absolute) }).strict().optional()
-const sha = z.string().regex(/^[0-9a-f]{40}$/, 'not a commit')
 
 export const requestSchema = z.discriminatedUnion('request', [
   /** `repository` is the Host's name for a repository: a digest, so no path of the Host travels. */
