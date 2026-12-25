@@ -35,7 +35,9 @@ after(async () => {
 
 const check = (run: string, timeoutSeconds = 60): Check => ({ name: 'unit', run, timeoutSeconds })
 let attempts = 0
-const request = (subject: GitTree, c: Check, more: Partial<CheckRequest> = {}): CheckRequest => ({ work: 'w-1', attempt: `w-${process.pid}.check.${++attempts}`, subject, check: c, signal: new AbortController().signal, ...more })
+/** Of this run of the tests alone: the end of an Attempt ends every process of the user that carries its ID. */
+const RUN = randomInt(1e6, 1e7)
+const request = (subject: GitTree, c: Check, more: Partial<CheckRequest> = {}): CheckRequest => ({ work: 'w-1', attempt: `w-${RUN}.check.${++attempts}`, subject, check: c, signal: new AbortController().signal, ...more })
 
 let hosts = 0
 /** Another machine with a home of its own, that the stand-in for ssh leads to. */
@@ -142,7 +144,7 @@ async function startRequest(dir: string, subject: GitTree, command: Check, bundl
   const file = join(dir, 'bundle')
   await git(subject.repository, ['update-ref', 'refs/system/check', bundled])
   await git(subject.repository, ['bundle', 'create', '--quiet', file, 'refs/system/check'])
-  return { request: 'start', attempt: `w-${process.pid}.check.${++attempts}`, repository: 'repo', commit: subject.commit, check: command, env: {}, bundle: readFileSync(file, 'base64') }
+  return { request: 'start', attempt: `w-${RUN}.check.${++attempts}`, repository: 'repo', commit: subject.commit, check: command, env: {}, bundle: readFileSync(file, 'base64') }
 }
 
 test('a start sent twice at the same moment, and again later, runs the command once, and a stop at the end, in the middle or before the start leaves nothing of the Attempt', LINUX, async (t) => {
