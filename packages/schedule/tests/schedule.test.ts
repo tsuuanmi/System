@@ -163,6 +163,17 @@ test('a Schedule waits, fires in filename order, skips running Work, wraps, rere
   assert.deepEqual(row.status()[0]!.last, { work: 'w-4', status: 'failed', retry: false }, 'a Work the Host no longer holds is not running')
 })
 
+test('a Schedule without a Round leaves the Round of the Task as it is', async t => {
+  const { round: _round, ...plain } = declaration
+  const h = harness(t, [plain])
+  writeFileSync(join(h.questions, 'a.yml'), 'title: a\ngoal: ask a\nround: "5"\n')
+  const row = createSchedules({ schedules: [plain] }, h.io)
+  await row.tick()
+  h.at('03', '06')
+  await row.tick()
+  assert.equal(h.submitted[0]!.task.round, '5')
+})
+
 test('a refused entry is named with its reason while the other Questions are asked, until a Firing finds it repaired', async t => {
   const h = harness(t)
   const path = join(h.questions, 'a.yml')
@@ -240,7 +251,11 @@ test('a stored due time reports missed once, survives restart and clears at an o
   assert.deepEqual(trouble, [{ kind: 'missed', since: utc('03'), work: 'w-1', message: 'Firing due 2026-12-21T03:00:00.000Z was made more than one minute late.' }])
   row = createSchedules({ schedules: [declaration] }, h.io)
   assert.deepEqual(row.status()[0]!.trouble, trouble)
-  h.works.get('w-1')!.status = 'succeeded'
+  h.works.get('w-1')!.status = 'failed'
+  await row.tick()
+  assert.equal(h.submitted.at(-1)!.key, 'schedule/nightly/0/retry')
+  assert.deepEqual(row.status()[0]!.trouble, trouble, 'a retry does not clear it')
+  h.works.get('w-2')!.status = 'succeeded'
   h.at('09', '12')
   h.advance(60_000)
   await row.tick()
