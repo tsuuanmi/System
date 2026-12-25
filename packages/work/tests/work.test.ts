@@ -3365,6 +3365,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     succeeded(await research(['a/1', 'b/1'], 1), ['a/1'])
     succeeded(await research(['a/1', { ref: 'b/1', answer: { status: 'failed', reason: 'no page opened' } }], 2), ['a/1'], /^the pool reports went on with 1 of 2 reports, 1 missing: reports-2$/)
     await assert.rejects(research(['a/1']), refused(/^the pool reports needs 2 Accounts with research\.investigate; this Host has 1: a\/1; for one report, ask with reports: 1$/))
+    await assert.rejects(research([]), refused(/^the pool reports needs 2 Accounts with research\.investigate; this Host has 0$/))
   })
   await t.test('two reports of one provider: the reason names it', async () => {
     succeeded(await research(['a/1', 'a/2', { ref: 'b/1', answer: out('quota') }]), ['a/1', 'a/2'], /^all reports are by one provider: a$/)

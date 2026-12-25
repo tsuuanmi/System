@@ -660,7 +660,7 @@ steps:
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
-| A step of `kind: pool` | Its `steps`, Worker steps, once for each **lane**, named `<pool>-<n>.<step>`. A `reads` inside the pool names the lane's own steps; a later step that reads the pool reads the last step of every lane left. `min` (one by default) is the fewest reports a Work may ask for and the fewest the pool needs, of any provider; `lanes` (`min` by default) is the fewest lanes of a Work that asks for no number. How many [lanes](#lanes) there are, who takes them and when one drops out is said there. |
+| A step of `kind: pool` | Its `steps`, Worker steps, once for each **lane**, named `<pool>-<n>.<step>`. A `reads` inside the pool names the lane's own steps; a later step that reads the pool reads the last step of every lane left. `min` (one by default) is the fewest reports a Work may ask for and the fewest the pool needs, of any provider; `lanes` is the fewest lanes of a Work that asks for no number, and counts as `min` where it is absent or lower. How many [lanes](#lanes) there are, who takes them and when one drops out is said there. |
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there; JSON is a part of YAML, so the same reader
@@ -1076,7 +1076,7 @@ A step of a pool does not wait for a return and asks no Worker again: its [lane]
 ### Lanes
 
 By default a pool has a lane for each provider with a regular Worker for its first step at admission, and for each able provider,
-stand-by ones included, when those are fewer than the pool's `lanes`; it never has fewer than `lanes` by default. A submission can
+stand-by ones included, when those are fewer than the pool's `lanes`, which counts as `min` where it is absent or lower; by default it never has fewer than `lanes`. A submission can
 [ask for more or fewer](#investigate-and-research). With fewer different Accounts on the Host that offer the capability
 than `lanes`, or than `min` where it asks for a number, it is refused, naming the Accounts there are. More lanes than able Accounts is no failure: the Work
 goes on with the reports it can get. The Work pins its lanes, and who took

@@ -855,7 +855,7 @@ export async function publishCandidate(work: WorkState, repository: string, body
 /** The longest comment the Host posts, in characters: the git host takes 65536, and the fenced form and the inert mentions add a little. */
 const commentLimit = 60_000
 
-/** The comment of a research Work on its round's pull request: the first line that finds it again, then a note when two reports or more are all by one provider, the Artifact IDs that lead back to the store, then the result as stored, with the machine's paths and the lines of the Memory replaced. */
+/** The comment of a research Work on its round's pull request: the first line that finds it again, then a note when all reports are by one provider, the Artifact IDs that lead back to the store, then the result as stored, with the machine's paths and the lines of the Memory replaced. */
 export function roundComment(state: WorkState, title: string, result: { id: string; text: string }, memory?: string): { line: string; text: string } {
   const { view } = state
   const clean = (text: string) => withoutMemory(machinePaths(text), memory)
