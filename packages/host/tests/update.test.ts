@@ -35,7 +35,9 @@ function site(t: TestContext) {
   const env: Record<string, string | undefined> = { ...process.env, SYSTEM_HOME: home, TMPDIR: tmp, PATH: `${join(fixtures, 'bin')}:${process.env.PATH}`, FAKE_SOCKET_MODULE: resolve(import.meta.dirname, '..', '..', 'api', 'src', 'socket.ts') }
   t.after(async () => {
     try {
-      process.kill(Number(readFileSync(join(home, 'host.pid'), 'utf8')), 'SIGKILL')
+      const named = pid(home)
+      // An empty file reads as 0, which would signal the whole process group of this run.
+      if (named > 0) process.kill(named, 'SIGKILL')
     } catch {}
     // A test that failed partway can leave more than the Host `host.pid` names. The directory goes after all of them.
     await until('the processes of the home to end', () => killOfHome(home) === 0)

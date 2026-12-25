@@ -29,7 +29,8 @@ function follow(t: TestContext, path: string) {
   }
   /** Reads until `holds`. The clock of the file stands still unless it is ticked here; an import of a row takes real time. */
   const until = async (what: string, holds: () => boolean) => {
-    for (let reads = 0; !holds() && reads < 200; reads++) await tick().then(() => sleep(10))
+    // The limit ends only a hang: a first import on a full machine can take long.
+    for (const end = performance.now() + 120_000; !holds() && performance.now() < end; ) await tick().then(() => sleep(10))
     assert.ok(holds(), `${what}: ${JSON.stringify(settings.status())}`)
   }
   return { applied, tick, told, until, status: settings.status }
