@@ -50,10 +50,17 @@ A record of System can name a commit, so what the commit adds has to be on the d
 Git does not write again, and so does not flush, an object that the repository has: a Worker's own `git add` or
 `git commit` leaves such objects. `captureTree` therefore flushes, itself, every object that its commit has and `base`
 has not, whoever wrote it. The Worker's own commits are flattened into that commit, so no record names them and they are
-not flushed. When one of the objects is in a pack it flushes every pack. A failure of this step fails no capture, and only
-a stop or a time limit that ends the capture ends it too. A file that cannot be flushed keeps no other from it; when git
-cannot list the objects, the step flushes none. The listing and the flush have 10 seconds together (`FLUSH_MS`): at their
-end the capture returns the commit it made, and what was not flushed by then may not be on the disk.
+not flushed. When one of the objects is in a pack it flushes every pack. A file that cannot be flushed keeps no other from
+it; when git cannot list the objects, the step flushes none.
+
+The step fails no capture. The listing and the flush have 10 seconds together (`FLUSH_MS`): at their end the capture returns
+the commit it made, and what was not flushed by then may not be on the disk. A stop, or a time limit of the capture, that
+comes during the step fails the capture, as at any other time.
+
+It flushes 2 files at a time (`FLUSHES`). Each flush holds one of the file threads of the Host's Node, 4 by default, and
+the capture of a stopped Attempt beside it has 3 seconds and needs them too: with all 4 held by a large flush it loses its
+change. The number is that of one capture: two large ones that flush at once hold all 4. A flush that the disk never ends
+cannot be ended: the capture goes on, and still holds those 2 threads.
 
 **A stopped Attempt is captured with `flush: false`**, so with neither the settings nor this step, at a cancel and when a
 later Host settles it: it has [3 seconds](../runtime/README.md#the-attempt) at a cancel, a flush of some thousand files

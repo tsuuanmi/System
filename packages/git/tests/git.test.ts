@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs, { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { getEventListeners } from 'node:events'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -575,10 +576,12 @@ test('the objects of a capture are flushed to the disk, in one batch for its fil
   assert.deepEqual(ran('update-ref').map(({ flushes }) => flushes > 0), [true], 'the branch')
 })
 
-/** The paths that are flushed from here on; `before` runs ahead of each flush. An open that waits, as that of a pipe can, is let go after 5 seconds and told in `waited`. */
-function watchFlushes(t: TestContext, before = () => {}): { flushed: string[]; waited: string[] } {
+/** The paths that are flushed from here on; `before` runs ahead of each flush, and `most` is how many were under way at once. An open that waits, as that of a pipe can, is let go after 5 seconds and told in `waited`. */
+function watchFlushes(t: TestContext, before: () => unknown = () => {}): { flushed: string[]; waited: string[]; most: () => number } {
   const flushed: string[] = []
   const waited: string[] = []
+  let under = 0
+  let most = 0
   const open = fs.promises.open
   t.after(() => syncBuiltinESMExports())
   t.mock.method(fs.promises, 'open', async (...args: Parameters<typeof open>) => {
@@ -590,14 +593,19 @@ function watchFlushes(t: TestContext, before = () => {}): { flushed: string[]; w
     const file = await open(...args).finally(() => clearTimeout(writer))
     const sync = file.sync.bind(file)
     file.sync = async () => {
-      before()
-      await sync()
+      most = Math.max(most, ++under)
+      try {
+        await before()
+        await sync()
+      } finally {
+        under--
+      }
       flushed.push(path)
     }
     return file
   })
   syncBuiltinESMExports()
-  return { flushed, waited }
+  return { flushed, waited, most: () => most }
 }
 
 test('a capture flushes what the Worker stored with its own git, which git does not write again, loose or packed', async (t) => {
@@ -617,13 +625,17 @@ test('a capture flushes what the Worker stored with its own git, which git does 
   const stored = ['HEAD:dir', 'HEAD:dir/committed.txt', ':added.txt', 'HEAD:HEAD'].map((name) => own('rev-parse', name))
   stored.push(...own('ls-tree', '--object-only', 'HEAD:dir').split('\n'))
 
-  const { flushed } = watchFlushes(t)
+  // Each flush is held, so that those under way at once are counted.
+  const { flushed, most } = watchFlushes(t, () => new Promise((done) => setTimeout(done, 10)))
+  const joined = t.mock.method(AbortSignal, 'any')
   const objects = join(repo, '.git', 'objects')
   const loose = (id: string) => join(objects, id.slice(0, 2), id.slice(2))
 
   const first = await captureTree(repo, work, base, 'system: capture')
   assert.deepEqual([...stored, first.commit, first.tree].filter((id) => !flushed.includes(loose(id))), [], 'every object the capture adds to its base')
   assert.ok(!flushed.includes(loose(own('rev-parse', 'HEAD'))), "the Worker's commit, which no record names")
+  assert.equal(most(), 2, 'of the 4 file threads of Node, 2 stay free')
+  assert.deepEqual(getEventListeners(joined.mock.calls[0]!.result!, 'abort'), [], 'nothing listens on the limit of a flush that ended')
 
   // As `git gc` leaves them: in a pack, which the capture cannot tell apart from the others.
   own('repack', '-a', '-d', '--quiet')
@@ -632,6 +644,13 @@ test('a capture flushes what the Worker stored with its own git, which git does 
   const packs = readdirSync(join(objects, 'pack')).filter((name) => /\.(pack|idx)$/.test(name)).map((name) => join(objects, 'pack', name))
   assert.deepEqual(packs.filter((path) => !flushed.includes(path)), [], 'the packs')
   assert.equal(packs.length, 2)
+
+  // A second pack: the flushes of packs are no more at once.
+  execFileSync('git', ['-C', repo, 'pack-objects', '--quiet', join(objects, 'pack', 'pack')], { input: `${base}\n` })
+  const before = most()
+  flushed.length = 0
+  await captureTree(repo, work, base, 'system: capture')
+  assert.deepEqual([flushed.filter((path) => path.startsWith(join(objects, 'pack'))).length, before, most()], [4, 2, 2])
 })
 
 test('an object that cannot be flushed costs a capture nothing and keeps no other from the disk, and a stop still ends it', { timeout: 60_000 }, async (t) => {
@@ -667,15 +686,25 @@ test('an object that cannot be flushed costs a capture nothing and keeps no othe
   writeFileSync(join(work, 'dir', 'kept.txt'), 'changed\n')
   own('commit', '--quiet', '-am', 'changed')
   writeFileSync(join(work, 'dir', 'kept.txt'), 'kept\n')
+  // And a listing that fails: that tree is damaged.
+  rmSync(tree)
+  writeFileSync(tree, 'damaged')
+  assert.notEqual((await captureTree(repo, work, head, 'system: capture')).commit, head)
+
   rmSync(tree)
   execFileSync('mkfifo', [tree])
   assert.notEqual((await captureTree(repo, work, head, 'system: capture')).commit, head)
-  // The limit ended git too: nothing reads the pipe any more.
-  await new Promise((done) => setTimeout(done, 500))
-  assert.throws(() => openSync(tree, constants.O_WRONLY | constants.O_NONBLOCK), { code: 'ENXIO' })
+  // The limit ended git too: no child of this process stays, which would be one that reads the pipe.
+  for (let at = 0; process.getActiveResourcesInfo().includes('ProcessWrap'); at++) {
+    if (at === 500) {
+      closeSync(openSync(tree, constants.O_WRONLY | constants.O_NONBLOCK))
+      assert.fail('git still reads the pipe')
+    }
+    await new Promise((done) => setTimeout(done, 10))
+  }
 })
 
-test('the listing and the flush of a capture have one limit, at whose end it returns the commit it made', async (t) => {
+test('the listing and the flush of a capture have one limit, at whose end it returns the commit it made', { timeout: 30_000 }, async (t) => {
   const { repo, base } = await repository(t)
   const work = await worktree(t, repo, base)
   writeFileSync(join(work, 'added.txt'), 'added\n')
@@ -687,12 +716,15 @@ test('the listing and the flush of a capture have one limit, at whose end it ret
   const open = fs.promises.open
   let opened = 0
   let synced = 0
+  let closed = 0
   t.after(() => (release(), syncBuiltinESMExports()))
   t.mock.method(fs.promises, 'open', async (...args: Parameters<typeof open>) => {
-    const file = await open(...args)
     opened++
-    // The commit, its tree and the file.
-    file.sync = () => (++synced === 3 && reached(), held)
+    const file = await open(...args)
+    // As many as are under way at once, of the commit, its tree and the file.
+    file.sync = () => (++synced === 2 && reached(), held)
+    const close = file.close.bind(file)
+    file.close = async () => (await close(), void closed++)
     return file
   })
   syncBuiltinESMExports()
@@ -720,6 +752,11 @@ test('the listing and the flush of a capture have one limit, at whose end it ret
   t.mock.timers.tick(10_000)
   await given(captured)
   assert.equal(limits(), 1, 'one limit, not one for each')
+  // The disk comes back: the two that were under way end, and the third is not begun.
+  release()
+  while (closed < 2) await new Promise(setImmediate)
+  await new Promise(setImmediate)
+  assert.equal(opened, 2, 'nothing is opened once the limit has ended the step')
 
   atOnce = true
   opened = 0

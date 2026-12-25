@@ -384,8 +384,11 @@ export async function leftOutOf(repository: string, commit: string): Promise<str
   return line?.slice(LEFT_OUT.length)
 }
 
-/** How many files a capture flushes at a time. */
-const FLUSHES = 32
+/**
+ * How many files a capture flushes at a time. Each holds one of Node's file threads, 4 by default, and the capture of a stopped
+ * Attempt that runs beside this one has 3 seconds and needs them too.
+ */
+const FLUSHES = 2
 /** How long a capture takes to list and flush what it adds: a pipe in place of a tree holds git for ever, and a disk can hold a flush. */
 const FLUSH_MS = 10_000
 
@@ -565,6 +568,8 @@ export async function captureTree(repository: string, worktree: string, base: st
       // A flush that the disk holds cannot be ended: the capture goes on without it.
       await Promise.race([flushed(), once(until, 'abort')]).catch(() => {})
       clearTimeout(timer)
+      // Ends what the step left waiting, such as the listener of `once`.
+      limit.abort()
       signal?.throwIfAborted()
     }
     return { repository, commit, tree, parent: base, ...leftOut }
