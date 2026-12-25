@@ -306,7 +306,7 @@ keeps a place at that login instead. No process, session or Slot is held for it.
 
 **The session.** At the tier of that Attempt, whatever its age, the request also names the Attempt
 and its commit (`WorkerRequest.continues`), so that a Worker that still holds the session
-goes on in it ([Claude Code](../runtime/README.md#going-on-in-a-session)). Another tier is another model, which would read the
+goes on in it ([Claude Code and Codex](../runtime/README.md#going-on-in-a-session)). Another tier is another model, which would read the
 whole session anew: the repair then starts from the Task and the record.
 
 **The record.** At admission the Host pins as one Artifact what the pull request is about (`WorkerRequest.record`), so an
