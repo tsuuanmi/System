@@ -10,7 +10,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
 import { call, socketPath } from '@system/api/socket'
 import { acquireLock } from '../src/lock.ts'
 import { inRelease, launcherText, notUp, ready, unitLauncher } from '../src/release.ts'
@@ -72,6 +72,9 @@ const systemd = process.platform === 'darwin' && 'Linux: on macOS the Host is ke
 const current = (home: string) => readlinkSync(join(home, 'current'))
 const pid = (home: string) => Number(readFileSync(join(home, 'host.pid'), 'utf8'))
 
+// Each test has a home, a repository and a Host of its own and mostly waits for them.
+// Not indented, so that the texts of several lines in it stay as they are.
+describe('system update', { concurrency: 4 }, () => {
 test('a first update installs a release and writes a launcher that runs it; one that cannot write it says which release current names', async (t) => {
   const s = site(t)
   chmodSync(s.home, 0o775)
@@ -771,4 +774,5 @@ test('a root under <home>/releases is a release of the home, and a unit from one
   const unit = (root: string) => unitText({ node: '/n/node', launcher: unitLauncher(home, root, '/srv/checkout/packages/host/bin/host.ts'), path: '/usr/bin', home })
   assert.match(unit(`${home}/releases/${'a'.repeat(40)}`), /ExecStart="\/n\/node" "\/srv\/home\/current\/packages\/host\/bin\/host\.ts" serve/)
   assert.match(unit('/srv/checkout'), /"\/srv\/checkout\/packages\/host\/bin\/host\.ts" serve/)
+})
 })
