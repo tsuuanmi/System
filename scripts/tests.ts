@@ -10,7 +10,8 @@
  * Not seen, and for the table `ALSO`: a file reached only through a path put together at run time; through the listing of
  * a directory, unless a file of the tests names that directory and it is under `tests/`; through a path that a file
  * outside the tests means from another folder; through a document that only such a file names; through a path that
- * a file names which is neither TypeScript, JavaScript nor a `cordis.yml`; or by `README.md` or a name with a space.
+ * a file names which is neither TypeScript, JavaScript nor a `cordis.yml`; through a path whose quote pairs with one
+ * before it on the line, as in a shell line or a regular expression; or by `README.md` or a name with a space.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -59,7 +60,12 @@ const IMPORT = /(?:^|[\s;}])(?:import|export)\s+(?!type\b)(?:[^'"`;]*?\sfrom\s*)
 const SPECIFIER = /@system\/[a-z]+(?:\/[a-z-]+)?/g
 /** The arguments of a `join(...)` or `resolve(...)`, with up to two calls inside one another. */
 const JOINED = /\b(?:join|resolve)\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g
-const literals = (text: string) => [...text.matchAll(/['"`]([^'"`\n]{2,160})['"`]/g)].map(([, literal]) => literal!)
+/**
+ * A string of no or one character that stands as one in code. It is taken out before the paths are read: left in, its
+ * quote pairs with the quote of the next string. Quotes inside a longer string, as of a shell line, are left.
+ */
+const SHORT = /(?<=(?:[([{,=:?+|&>]|\breturn|\bcase)\s*)(['"`])(?:\\.|(?!\1)[^\\\n])?\1(?=\s*(?:[,)\]}:;+?|&.=!]|$))/gm
+const literals = (text: string) => [...text.replace(SHORT, '').matchAll(/['"`]([^'"`\n]{2,160})['"`]/g)].map(([, literal]) => literal!)
 
 /** The files that `file` names in one step, some of which may not be there. */
 function next(file: string): string[] {

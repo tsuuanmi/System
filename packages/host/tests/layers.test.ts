@@ -105,8 +105,10 @@ join(import.meta.dirname, '..', 'bin', 'started.ts')
   write('packages/a/tests/entry.test.ts', `import '../src/entry.ts'
 resolve(import.meta.dirname, '..', 'data', 'resolved.txt')
 join(dirname(fileURLToPath(import.meta.url)), '..', 'data', 'joined.txt')
+f('', '../data/after-empty.txt')
+f('.', '../data/after-one.txt')
 `)
-  const only = ['a/src/deep.ts', 'b/src/plain.ts', 'b/src/wild/one.ts', 'a/bin/started.ts', 'a/data/resolved.txt', 'a/data/joined.txt']
+  const only = ['a/src/deep.ts', 'b/src/plain.ts', 'b/src/wild/one.ts', 'a/bin/started.ts', 'a/data/resolved.txt', 'a/data/joined.txt', 'a/data/after-empty.txt', 'a/data/after-one.txt']
   for (const file of only.slice(1)) write(`packages/${file}`, '')
   write('packages/a/src/deep.ts', '')
   // A directory that `ALSO` names.
@@ -131,7 +133,12 @@ join(dirname(fileURLToPath(import.meta.url)), '..', 'data', 'joined.txt')
     assert.equal(status, 0, stderr)
     return stdout.split('\n').filter(Boolean).map((test) => test.replace(/^packages\/|\.test\.ts$/g, '').replace('/tests/', '/'))
   }
-  assert.deepEqual(chosen(root), ['a/committed', 'a/new', 'a/uncommitted', 'work/flows'])
+  // The whole paths, one to a line: what `node --test` is given.
+  assert.equal(run(root).stdout, `packages/a/tests/committed.test.ts
+packages/a/tests/new.test.ts
+packages/a/tests/uncommitted.test.ts
+packages/work/tests/flows.test.ts
+`)
   assert.deepEqual(chosen(join(root, 'packages/a/src'), 'committed.ts'), ['a/committed'], 'a named file, from where it is named')
   for (const file of only) assert.deepEqual(chosen(root, `packages/${file}`), ['a/entry'], file)
   assert.equal(chosen(root, 'package.json').length, 6, 'a file that can change every test')
