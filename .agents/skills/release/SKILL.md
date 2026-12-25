@@ -20,7 +20,9 @@ Put the whole batch to the operator as one question, before the first merge:
   which spares only the question about the merge; name each merged change whose
   stored data an older release cannot read;
 - the trials still to run, with the limit of each (which Account, how many Works);
-- when you stop: a red Check, a red run on macOS, a failed trial, an update that went back.
+- that the [reading of the whole release](#3-rehearse-that-commit) follows the merges;
+- when you stop: a red Check, a red run on macOS, a failed trial, an important fault
+  found by the reading, an update that went back.
 
 A yes covers the merges, `main` and `system update` for exactly that batch, and
 going back when the new release fails. Ask again only when the batch changes: a
@@ -55,6 +57,22 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
 
 ## 3. Rehearse that commit
 
+- Have the release read once as a whole. `git fetch` first: the Host resolves a commit in
+  the local repository. An `investigate` Work at the release commit
+  ([how to ask](../../../docs/operations/work-and-clients.md#ask-for-research)) reads the
+  change from the release that serves to that commit. Read the commit that serves yourself
+  (`root` in `system host status` ends in it) and write both into the Task. A change too
+  large for one Work is divided by package, a Work for each part, with nothing left out.
+  The Task asks for every fault of behaviour, `important` or `minor`, with its file and line
+  and the pull request it came from; the guide's limit on quotations does not limit the faults.
+  - Step 4 waits for the reading, and an important fault holds it until it is repaired or
+    the operator decides.
+  - When the release commit moves after a reading, by a repair or any other merge, a Work
+    reads in the same way everything after the last commit read, and the code it touches,
+    not the whole again. Step 4 waits for that reading too.
+  - Faults from pull requests merged without a review of their own can end
+    [the trial of the merge rule](../orchestration/SKILL.md#6-merge), which says how
+    many do. When they end it, tell the operator.
 - [Rehearse the release](../../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)
   on a Host of its own.
 - [Open a copy of the store](../../../docs/operations/recovery-and-releases.md#open-a-copy-of-the-store)
