@@ -5,27 +5,19 @@ session has to stay open to join `dev`, wait for CI and merge. One run is one pa
 pull requests, then it ends; a timer starts the next. It merges at most one a run, or joins `dev`
 into at most one.
 
-Until [step 6 of the `orchestration` skill](../../.agents/skills/orchestration/SKILL.md#6-merge),
-[ADR-0010](../../docs/decisions/ADR-0010-task-and-pull-request.md#review-and-merge) and
-[the list of the gate](../gate/README.md#listed-files-and-parts) name this program, and ten of its
-decisions matched those of a Coordinator, **run it without `--merge`**: it then prints what it would
-do and writes nothing to GitHub.
+Without `--merge` it prints what it would do and writes nothing to GitHub. **Only the operator turns
+`--merge` on**, and only on a release whose [gate lists this program](../gate/README.md#listed-files-and-parts):
+the gate of an older one lets a change of tests only through without a review
+([on and off](#run-it-from-a-timer)).
 
 The [gate](../gate/README.md) decides, the one beside this program in the same release. A gate that
 `dev`, the checkout or a pull request holds is not run, so a changed rule acts only after a release.
 
 ## The ready mark
 
-The Host opens pull requests as drafts, and a draft is never touched, only counted. By marking a
-pull request ready for review a Coordinator gives it to the program, and says with it what the gate
-cannot tell:
-
-- they read the change, also where the gate asks for no review;
-- no correction of the operator holds it;
-- it is to be merged, not only read.
-
-The mark stays when a new commit is pushed. Make the pull request a draft again (`gh pr ready --undo
-<number>`) before a repair, and to take it back from the program.
+The Host opens pull requests as drafts, and a draft is never touched, only counted. What a
+Coordinator says with the mark, and what stays with them, is in
+[step 6 of the `orchestration` skill](../../.agents/skills/orchestration/SKILL.md#6-merge).
 
 A pull request from another repository is never written to and holds no join back: its author can
 mark it ready.
@@ -104,12 +96,6 @@ After 8 minutes no further pull request is judged; each of the rest gets a line 
 processes it started. A gate that is killed can leave its directory `system-gate-objects-*` in the
 temporary directory.
 
-## Try it
-
-Run it without `--merge` beside a Coordinator and compare each line with what they do. It takes no
-lock then and harms no other run. The operator turns `--merge` on only when both hold: ten decisions matched, and step 6, ADR-0010 and
-the list of the gate name this program.
-
 ## Run it from a timer
 
 Neither the Host nor its update installs or starts these. Write the two units by hand, with the
@@ -132,12 +118,13 @@ WantedBy=timers.target
 
 Then `systemctl --user daemon-reload` and `systemctl --user enable --now system-merge.timer`. The
 lines are in `journalctl --user -u system-merge`. systemd starts no second run while one still goes.
-To merge, [once that is allowed](#try-it), add `--merge` before the checkout in `ExecStart` and reload.
 
-**Stop it:** `systemctl --user disable --now system-merge.timer`, then
+**Turn merging on:** add `--merge` before the checkout in `ExecStart`, then `systemctl --user daemon-reload`.
+**Turn it off:** take `--merge` out again and reload; a run that still goes ends as it began.
+
+**Stop the program:** `systemctl --user disable --now system-merge.timer`, then
 `systemctl --user stop system-merge.service` for a run that still goes. One that is stopped during a
-merge or a join names the pull request in its last line; look at that one. To stop it for one pull request
-only, make that a draft.
+merge or a join names the pull request in its last line; look at that one.
 
 ## What it cannot tell
 
@@ -152,25 +139,6 @@ only, make that a draft.
   and the next run reads GitHub anew: it leaves a head that was tried, and joins one that still needs it.
 - Pull requests before the newest 1000 open ones.
 - A merge made in another way: the lock holds only this program and `approve.ts`, on one machine.
-
-## What it leaves to a Coordinator
-
-[Step 6](../../.agents/skills/orchestration/SKILL.md#6-merge) asks more around a merge than this program
-does. The change that names it there is to say who does each:
-
-- telling the operator after the merge, with the link, and what two Accounts read when the gate's `met:`
-  line asks for that;
-- listing the pull requests merged without a review, of at most 20 lines, and ending that trial after the
-  20th or by its faults: the gate goes on answering `merge` for them, and this program goes on merging them;
-- telling the operator when two pull requests that were each green make `dev` red, and following the note
-  in `coordinator.md` that CI is then to test the join with the newest `dev` before every merge. This
-  program reads no notes, and merges on a run that the gate says still covers the join;
-- writing down, as work of its own, a fault that a review lists as older than the change: the gate does
-  not count it, so this program merges and tells nobody of it.
-
-The same change names the program in the sentence of [AGENTS.md](../../AGENTS.md#boundaries) on who merges
-into `dev`, and in the table of what is approved in
-[component boundaries](../../docs/architecture/component-boundaries.md#who-may-grant-an-approval).
 
 ## Tests
 

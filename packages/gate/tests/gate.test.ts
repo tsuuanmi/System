@@ -261,7 +261,7 @@ const FILES: Record<string, string[]> = {
     'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/work/src/accounts.ts', 'packages/work/src/publish.ts',
   ],
   [PERMISSIONS]: ['.claude/settings.json', 'packages/host/cordis.yml', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts'],
-  [RULE]: ['CLAUDE.md', 'packages/api/src/evidence.ts', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],
+  [RULE]: ['CLAUDE.md', 'packages/api/src/evidence.ts', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/merge/README.md', 'packages/merge/bin/merge.ts', 'packages/merge/package.json', 'packages/merge/src/index.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
   // Some are listed above too, or in part below, and lead to that as well.
   [JUDGES]: [
@@ -294,6 +294,7 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'packages/work/src/record.ts', ['admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold']],
   [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'same', 'createUi', 'guard']],
   [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'GUARD', 'approveConfig', 'rowConfig']],
+  [RULE, 'packages/ui/package.json', ['exports']],
 ]
 const source = (path: string): string => readFileSync(join(ROOT, path), 'utf8')
 /** `text` with the part `name` changed where it ends: a section under it at its end, or the end of the line that closes the declaration. */
@@ -730,6 +731,26 @@ describe('the command', () => {
     await answers(await site(t, { change: { 'CLAUDE.md': 'Changed\n' }, reviews: [] }), 'not-yet', none, /ask: .*the merge rule: CLAUDE\.md$/)
   })
 
+  test('a change of tests with 0 lines outside tests and documents is `merge` only with a clean review of the head, and one of documents alone, or with 1 line outside, needs none', { timeout: LIMIT }, async t => {
+    const [loosened, added] = ['packages/api/tests/a.test.ts', 'packages/api/tests/b.json']
+    // As many tests and assertions as before, so that only a reader sees the loosened one.
+    const here = await site(t, { change: { [loosened]: "test('a', () => { assert.ok(a) })\n", [added]: '{}\n', 'docs/a.md': lines(30) }, reviews: [] })
+    const what = `whatever the size: the change has 0 lines outside tests and documents, and changes tests: ${loosened}; ${added}$`
+    const lacks = new RegExp(`missing: a review of this head is needed, ${what}`)
+    await answers(here, 'not-yet', /missing: no review Work/, lacks)
+    here.review({ head: 'a'.repeat(40) })
+    await answers(here, 'not-yet', /missing: .*w-0000000000000001 read a{40}/, lacks)
+    const found = here.review({ text: line(1, 0, 'none') })
+    await answers(here, 'not-yet', new RegExp(`missing: the review Work ${found} names 1 important`))
+    here.works.delete(found)
+    here.review()
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*; 0 lines/, new RegExp(`met: a review of this head was needed, ${what}`))
+
+    for (const [change, size] of [[{ 'docs/a.md': lines(30) }, 0], [{ [loosened]: '', 'packages/api/src/new.ts': lines(1) }, 1]] as const) {
+      await answers(await site(t, { base: { [loosened]: '// a\n' }, change, reviews: [] }), 'merge', /met: /, /met: /, /met: /, new RegExp(`met: no review is needed: ${size} lines`))
+    }
+  })
+
   test('a small change of what judges Research or Engineering, or of a skill, added, removed or moved, is `merge` with one review of the head, and the operator is not asked', { timeout: LIMIT }, async t => {
     const [measure, sort, skill] = ['packages/schedule/bin/measure.ts', 'packages/work/workflows/sort.yml', '.agents/skills/test/lean.md']
     const here = await site(t, {
@@ -866,11 +887,13 @@ describe('the command', () => {
     const move = { [from]: one, [to]: two }
     const base = { [from]: one + two }
     const counts = `fewer tests are in ${from}; fewer assertions are in ${from}`
+    // Tests alone changed, which is a second reason for that review.
+    const alone = /: a review of this head (?:is|was) needed, whatever the size: the change has 0 lines /
     const here = await site(t, { base, change: move, reviews: [] })
-    await answers(here, 'not-yet', /missing: no review Work/, new RegExp(`missing: a review of this head that names no weakened test is needed: ${counts}$`))
+    await answers(here, 'not-yet', /missing: no review Work/, new RegExp(`missing: a review of this head that names no weakened test is needed: ${counts}$`), alone)
     // Of a lower count each version of the Workflow asks where it went.
     const clean = here.review({ version: 7 })
-    await answers(here, 'merge', ...four, new RegExp(`met: a review of this head names no weakened test, and the operator is told after the merge: ${counts}$`))
+    await answers(here, 'merge', ...four, new RegExp(`met: a review of this head names no weakened test, and the operator is told after the merge: ${counts}$`), alone)
     here.works.delete(clean)
     here.review({ text: line(0, 1, 'none') })
     await answers(here, 'ask', /ask: .* names 1 test/)
@@ -887,12 +910,12 @@ describe('the command', () => {
       base: { [from]: `${later}test('one', { skip: later }, () => { assert.ok(1) })\n` },
       change: { [from]: `${later}test('two', { skip: later }, () => { assert.ok(1) })\ntest('three', { skip: 'later' }, () => {})\nconst data = 'test.skip()'\nanswer.todo.items = []\n` }, reviews: [],
     })
-    await answers(guard, 'not-yet', /missing: no review Work/, /missing: a review of this head .*names a skip/)
+    await answers(guard, 'not-yet', /missing: no review Work/, /missing: a review of this head .*names a skip/, alone)
     const old = guard.review({ version: 7 })
     await answers(guard, 'not-yet', new RegExp(`missing: a review of this head by version 8 or later of its Workflow is needed, .*not counted: the review Work ${old} is of version 7.*: a new line names a skip`))
     guard.works.delete(old)
     const read = guard.review()
-    await answers(guard, 'merge', ...four, /met: a review of this head .*names a skip/)
+    await answers(guard, 'merge', ...four, /met: a review of this head .*names a skip/, alone)
     guard.works.delete(read)
     guard.review({ text: line(0, 1, 'none') })
     await answers(guard, 'ask', /ask: .* names 1 test/)
