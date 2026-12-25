@@ -64,10 +64,10 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
 - A change at a boundary with the outside needs its one real run
   ([evidence map](../../project.md#evidence-map)), within the limit the operator
   gave.
-
-Note whether the release before can still read what this one writes: a new event
-kind, Workflow or setting can close the way back
-([Update and go back](../../../docs/operations/setup.md#update-and-go-back)).
+- [Rehearse the way back](../../../docs/operations/recovery-and-releases.md#rehearse-the-way-back):
+  the release before opens a store this one wrote. It tries neither every kind of record nor
+  the settings: note also whether a new event kind, Workflow or setting
+  [closes the way back](../../../docs/operations/setup.md#what-closes-the-way-back).
 
 ## 4. Move `main`, update the Host
 
