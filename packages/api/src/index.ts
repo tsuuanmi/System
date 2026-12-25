@@ -80,6 +80,8 @@ export const attemptView = z
     reason: z.string().optional(),
     /** Set when the Worker was out of quota or signed out: the step went on to another Worker. */
     unavailable: unavailable.optional(),
+    /** Set when the Attempt reached its time limit: a change step goes on once from the change such an Attempt kept. */
+    timedOut: z.boolean().optional(),
     summary: z.string().optional(),
     report: workerReport.optional(),
     /** The change kept from an Attempt that failed, was cancelled or was lost; a successful change is the Work's candidate. */
