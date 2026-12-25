@@ -24,6 +24,8 @@ Name a Schedule's Question files by where their results go:
 
 ## Write a research Question
 
+Schedule no Question that only asks to judge code: start from a recorded failure and put its evidence in the brief.
+
 Use the [research fields](../../../docs/operations/work-and-clients.md#ask-for-research)
 to write a brief that can stand alone:
 
