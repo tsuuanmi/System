@@ -29,9 +29,9 @@ Run real code through its public seam: real files in a temporary directory, a re
 ## Reliable by construction
 
 - **Machine-readable output.** Assert exit codes, JSON, structured fields and files; a regex over a tool's human-readable text breaks on its next release.
-- **Isolated.** Tests run in any order and in parallel, and never touch the real repository, home or service.
+- **Isolated.** Each test owns its directory, ports, environment and state, so tests run in any order and in parallel, and never touch the real repository, home or service.
 - **No secrets.** A test reads no real credential.
-- **No clock bounds.** A sleep is either too short on a busy machine or wasted on an idle one.
+- **No clock bounds.** Wait for a condition, not for a duration: a sleep is either too short on a busy machine or wasted on an idle one.
 - **Fails loud.** A missing prerequisite fails the test; a skip happens only behind an explicit, named switch.
 
 ## Automation and scripts

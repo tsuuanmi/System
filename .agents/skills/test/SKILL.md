@@ -38,13 +38,13 @@ The test sits at a **seam**: the public boundary where the behaviour is observab
 
 1. Before the body, name the production change that would make the test fail. The expected value never comes from the code under test, and only what is outside the system is faked ([the standard](standard.md)). A bug fix starts with a test that reproduces the bug.
 2. Run only that test, filtered by name when the runner allows.
-3. **Red** means an assertion fails with the message you predicted, because the behaviour is missing. An import, syntax or type error, a missing fixture or a timeout is not red: fix it and run again. A test that passes already is testing what holds: change it, or report that the behaviour already exists.
+3. **Red** means an assertion fails with the message you predicted, because the behaviour is missing. An import, syntax or type error, a missing fixture or a timeout is not red: fix it and run again. A test that passes at once tests existing behaviour: break that code once to see it red, or change it.
 4. Keep the proof: the test's name, the command, the line it failed with, and why that is the predicted reason. The evidence of a criterion in your report quotes it. From here on the test is not weakened to reach green.
 
 ## 4. Green
 
 1. Write the least code that turns the test green. Unasked behaviour and compatibility shims stay out.
-2. Run the test again: green, with no new warnings.
+2. Run it again: green, without new warnings.
 3. Run the affected tests (the project's command, else those the baseline named and those of any other module you changed), then build, typecheck and lint where the project has them.
 4. An existing test that pins behaviour you changed on purpose is updated, with one line `<path>: <reason>` in your result. A test that pins an invariant you were told to keep is never edited to pass.
 
