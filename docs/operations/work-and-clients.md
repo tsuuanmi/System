@@ -587,7 +587,8 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
    test that repeats another, and a test that holds the old source text.
 4. Push. The new head needs everything that
    [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks. The
-   `context` of its review names each side's added rule, for the reviewer to break.
+   `context` of its review names each side's added rule, for the reviewer to read whether a
+   test still holds each of them.
 
 ## Ask for a review
 
