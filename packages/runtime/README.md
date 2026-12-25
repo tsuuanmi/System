@@ -671,8 +671,9 @@ takes back from the repository's own `.claude/settings.json` are [those of Linux
   sandbox of Claude Code. A script writes `mktemp "$TMPDIR/x.XXXXXX"`.
 - `ps` is refused in both sandboxes. A command of Claude Code can commit; one of Codex cannot, as `.git` is read-only.
 
-**Not yet run on a Mac with a real login.** On GitHub's macOS 15 and 26, 2026-12-23, with made-up logins, the table held for
-reads (also through a symlink), writes and the network, and a command could not signal the Host: for Claude Code 2.1.357 in a turn
+**Not yet run on a Mac with a real login.** On GitHub's macOS 15 and 26, 2026-12-23, with made-up logins, a command
+read no login file, also through a symlink, wrote only where the table says, reached no network but an allowed domain of Claude
+Code, and could not signal the Host: for Claude Code 2.1.357 in a turn
 whose model was a stand-in, and for the commands of Codex 0.180.0 through `codex sandbox` with the row's own arguments. Both
 sandboxes, tried without the rows, also refused `launchctl submit`.
 
@@ -809,7 +810,8 @@ and its Read and Edit tools are not in the sandbox.
 Claude Code 2.1.353 and 2.1.354, 2026-12-19 to 2026-12-24, the sandbox on where nothing else is said:
 
 - Compound Bash commands were refused without `--allowedTools Bash`, so the row passes it.
-- A path that is hidden from commands reads as "No such file or directory" or as an empty directory, not as a refusal.
+- A denied path: the Read tool and a plain `cat` are refused by rule; `sh -c cat` and Node's `readFileSync` get "No such file or
+  directory", because the sandbox hides it, and `ls` shows a hidden directory empty.
 - With an empty `CLAUDE_CONFIG_DIR` and no token the CLI is not logged in: it does not use the operator's login.
 - `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, the CLI's own switch for keeping its login
   from its commands, broke its sandbox (`bwrap: Can't create file at
@@ -825,7 +827,8 @@ Claude Code 2.1.353 and 2.1.354, 2026-12-19 to 2026-12-24, the sandbox on where 
   `allowWrite`, and with a `commondir` denied that is not there git failed in the worktree.
 - `git commit` works, with a line on standard error about `packed-refs.lock`.
 - The list of tools in [Confinement](#confinement) binds a subagent too: seen with the sandbox off. Not tried with the sandbox
-  on: what a subagent lists as its tools, and what a Worker lists as its skills and instruction files.
+  on: what a subagent lists as its tools, and what a Worker lists as its skills and instruction files; nor that
+  listing by a Worker of another model.
 
 ### Known limits
 

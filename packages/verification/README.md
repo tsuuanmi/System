@@ -55,8 +55,8 @@ the others `note` reads are texts of the same Work with their own result blocks.
   blocks list as found.
 
   In the first text, a quotation line that holds a label (a label line) is replaced by quotations of the
-  labelled passages, in the order of the labels, each as its checked text wrote it, with one `Source:` line for passages next to
-  each other that have the same address. Label lines with other text between them are separate groups. Every label on the line
+  labelled passages, in the order of the labels, each as its checked text wrote it. Label lines with nothing but empty quotation
+  lines between them form one group; in a group, passages next to each other with the same address share one `Source:` line. Every label on the line
   counts, and what stands beside them is dropped, as are empty quotation lines among them and the quotation's own `Source:` line.
   Every line that is no quotation is returned as written, apart from what is left out, as below.
   Only the last block of a checked text, the one the check appended, lists labels; passage and address are read from
@@ -67,7 +67,8 @@ the others `note` reads are texts of the same Work with their own result blocks.
   Only in this first text, two more lines count as quotation lines: one that opens in a list item (`- > words`), unless it
   holds no label and the next line that is not blank is a label line (`- > 50% more was sold.`), and one without `>` that
   continues the paragraph of a quotation line without a label. Lines of the second kind count only when a `Source:` line ends
-  them, directly or after one blank line, with only such lines between. Other lines without `>` are prose and stay.
+  them, directly or after one blank line. Where a line that holds a label, a list item, a heading or another line that is
+  never part of a statement (below), or another blank line stands before that `Source:` line, they do not count. Other lines without `>` are prose and stay.
 
   Quotation lines without a label are the text's own quotation. One with the words, normalised as for matching, and the
   address of a found passage counts as that passage and is written as its report wrote it. Any other counts as a wrong label.
@@ -131,7 +132,7 @@ reason `page too complex`: one nested tens of thousands of levels deep, or some 
 short. The parser's time is quadratic in the nesting. No number of levels is fixed, because `<li>` and
 `<p>` without end tags can nest in the parser on an ordinary long page.
 
-The hungriest page of 8 MiB tried on Node 24 needs more than 768 MiB of heap and fits into 1,024. A lower limit is not a safer one:
+A page of 8 MiB on Node 24, among the hungriest tried, needs more than 768 MiB of heap and fits into 1,024. A lower limit is not a safer one:
 V8 can end the whole process when a thread runs out, as it did in 1 of 5 runs of that page with 512 MiB.
 A V8 heap flag on the Host's command, such as `--max-old-space-size`, replaces the limit of the thread.
 The search for the nearest words of absent passages runs in the Host's process and can hold it for some seconds on the worst
@@ -518,8 +519,10 @@ limit there can be more Checks there than `checks`. It writes only in its own ch
   - `LANG`, which is that of a command over SSH there, and the git settings of the user and the machine there.
 - **Workers.** Only Checks run on another machine.
 
-The tests use a stand-in for `ssh` that runs the real program in another home of the same machine. Whole Checks of this
-repository, cuts of the connection and a stop were tried over a real SSH connection between two Linux machines, with the sandbox off.
+The tests use a stand-in for `ssh` that runs the real program in another home of the same machine. Over a real
+SSH connection between two Linux machines, with the sandbox off, 28 of 29 whole Checks of this repository passed there, and the other
+passed when it ran again on the Host's machine; cuts of 30 s and 60 s were ridden out, one of 200 s gave the Check back after 120 s,
+and a stop left nothing there.
 Not verified: a contained Check over a real SSH connection, and a repository of hundreds of MiB.
 
 ## What the containment enforces
