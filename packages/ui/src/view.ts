@@ -110,19 +110,57 @@ export function view(answers: Answers) {
     })
   }
 
+  /** The repositories, in small letters, of which `status` lists every open pull request. */
+  const whole = new Set(status.pullRequests.items.flatMap((one) => (one.open && !one.open.omitted && !one.open.atLeast ? [one.repository.toLowerCase()] : [])))
+
   /**
-   * The open pull requests an asked text names: by number as above, as "pull request 41" or "PR 41", or by address. One
-   * named by its address or as `owner/name#41` is `named`: a number alone may be that of another repository.
+   * The repository of a Project as `todo.list` tells it: the one its tasks have pull requests in, without those a reason
+   * names with a number, which are not the Project's own. None where the Host names a pull request without one.
    */
-  const linkedIn = (text: string) => {
+  const repositoryOf = (project: string) => {
+    const answer = answers.lists?.find(([name]) => name === project)?.[1]
+    const items = answer && 'result' in answer ? answer.result.items ?? [] : []
+    const own = items.flatMap((item) => item.pulls)
+    if (own.some((pull) => pull.repository === undefined)) return
+    const foreign = new Set(items.flatMap(({ because }) => because.match(/(?<![\w./#-])[\w.-]+\/[\w.-]+(?=#\d)/g) ?? []))
+    const found = [...new Set(own.map((pull) => pull.repository!))].filter((one) => !foreign.has(one))
+    return found.length === 1 ? found[0] : undefined
+  }
+
+  /**
+   * The pull requests an asked text of a Project names: by number as above, as "pull request 41" or "PR 41", or by
+   * address. One named by its address or as `owner/name#41` is `named`: a number alone may be that of another repository.
+   * One that `status` does not list, of a repository whose list is not whole, is `unlisted`. With several repositories
+   * a spoken number is `ofProject`, that of the repository of the Project. The page shows those two only for the
+   * repository it may approve in.
+   */
+  const linkedIn = (text: string, project: string) => {
     const spoken = [...text.matchAll(SPOKEN)].flatMap(([, many, list]) => list!.match(/\d+/g)!.slice(0, many ? undefined : 1)).map((number) => `#${number}`)
     const refs = pullsIn(`${text}\n${spoken.join(' ')}`)
-    return pulls.flatMap(({ repository, number, url }) => {
+    const found: { repository: string; number: number; named?: true; unlisted?: true; ofProject?: true }[] = pulls.flatMap(({ repository, number, url }) => {
       const by = refs.filter((ref) => ref.url === url)
       // Not an address that only starts another, such as that of 41 in that of 410.
       const named = by.some(({ ref }) => !ref.startsWith('#')) || text.split(url).slice(1).some((after) => !/^[\d…]/.test(after))
-      return named || by.length ? [{ repository, number, ...(named ? { named } : {}) }] : []
+      return named || by.length ? [{ repository, number, ...(named ? { named: true as const } : {}) }] : []
     })
+    const keyOf = (repository: string, number: number) => `${repository.toLowerCase()}#${number}`
+    const seen = new Set(found.map(({ repository, number }) => keyOf(repository, number)))
+    const add = (repository: string, number: number, ofProject?: true) => {
+      if (seen.has(keyOf(repository, number))) return
+      seen.add(keyOf(repository, number))
+      const listed = pulls.find((pull) => keyOf(pull.repository, pull.number) === keyOf(repository, number))
+      if (listed && ofProject) found.push({ repository: listed.repository, number, ofProject })
+      else if (!listed && !whole.has(repository.toLowerCase())) found.push({ repository, number, unlisted: true, ...(ofProject ? { ofProject } : {}) })
+    }
+    for (const [, repository, number] of [...text.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g), ...text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?![\d…])/g)]) add(repository!, Number(number))
+    if (sole) {
+      const only = status.pullRequests.items[0]!.repository
+      for (const { ref, number } of refs) if (ref.startsWith('#')) add(only, number)
+    } else {
+      const mine = repositoryOf(project)
+      if (mine !== undefined) for (const ref of spoken) add(mine, Number(ref.slice(1)), true)
+    }
+    return found
   }
 
   const running = status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
@@ -313,6 +351,10 @@ export function view(answers: Answers) {
       count: status.pullRequests.items.reduce((sum, one) => sum + (one.open?.omitted ?? 0), 0),
       atLeast: status.pullRequests.omitted > 0 || status.pullRequests.items.some((one) => one.open?.atLeast),
       repositories: status.pullRequests.omitted,
+      /** The repositories of which `status` lists some open pull requests and not all. */
+      cut: status.pullRequests.items.flatMap((one) => (one.open && (one.open.omitted || one.open.atLeast) ? [one.repository] : [])),
+      /** The repositories that `status` lists, also one whose pull requests are not known. */
+      listed: status.pullRequests.items.map((one) => one.repository),
     },
     listsLeft: status.todo.omitted,
     /** Where these are set, an empty list does not say that there is none. */
@@ -727,8 +769,8 @@ function noteOf(text: string, head: number): { note: string; rest?: string } {
 }
 
 /** With the open pull requests that its texts name; without, when they name none. */
-function linked(asked: Asked, linkedIn: (text: string) => { repository: string; number: number }[]) {
-  const found = linkedIn([asked.question, asked.options, asked.recommend, asked.note, asked.rest].filter(Boolean).join('\n'))
+function linked(asked: Asked, linkedIn: (text: string, project: string) => { repository: string; number: number }[]) {
+  const found = linkedIn([asked.question, asked.options, asked.recommend, asked.note, asked.rest].filter(Boolean).join('\n'), asked.project)
   return found.length ? { ...asked, linked: found } : asked
 }
 

@@ -461,7 +461,9 @@ file, may be a link only to a place below that `schedules/`.
 With `--socket`, `--allow` and `--approve` together, or on Linux with the setting `approve` of
 [the row](#the-row-of-the-host), which needs `serve`, "Review" stands on each open pull
 request of one repository: in the list on Health, on each [ready one of Home](#home), and on an
-asked item of Home that [names one](#home). Otherwise the page has no such button and
+asked item of Home that [names one](#home), listed or not. Where Health says that open pull
+requests of that repository are not shown, a field there takes the number of one, 1 to 9 digits,
+and "Review" or Enter opens its dialog. Otherwise the page has no such button and
 every such request is refused. `--approve` without `--socket` and `--allow`, or with a file that
 is not right, stops the start with the reason: a proxy to a port can stay when the page has ended,
 and [then serves whoever listens there](#on-a-phone). The row's page on another system than Linux
@@ -855,6 +857,13 @@ names one by its address, as `owner/name#41`, or, where `status` lists only one 
 bare number can be that of another repository, which no rule on words can rule out, so the row
 says which pull request "Review" reads, and the fold lists it too. One named by its address or as
 `owner/name#41` leaves the fold.
+
+Where the page can approve, a question also has such a row for a pull request of that repository
+that `status` does not list, unless it lists all of its open ones: with the repository, the number,
+that the Host does not list it, and "Review". The address is then that of GitHub. With several
+repositories, "pull request 41" or "PR 41" gives a row, listed or not, where `todo.list` tells that
+the Project's repository is the one of the buttons: the pull requests of its tasks, without those a
+reason names as `owner/name#41`, are all of that one repository, and none is without a repository.
 
 Under the section, in small text, are the lines on stalled tasks, the Host, failed and
 unpublished Works, Schedules that report a problem and limit resets that expire.
