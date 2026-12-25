@@ -129,6 +129,10 @@ test('a reason is true of the row that the patches leave, and names the line tha
   - { id: within, name: '@system/website/kimi', disabled: no }
   - { name: '@system/website/kimi', model: sonnet }
 `, 'added: config (line 3) replaces the config that an earlier patch of this file gives the row: only the last one counts', `within: disabled (line 4) ${kind}`, `a row without an id: model (line 5) ${key}`],
+    // The Loader mounts the rows of a `cordis:group` whatever its `group` says.
+    [`- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/kimi', disabled: no }] }]
+- { id: added, group: false }
+`, `within: disabled (line 1) ${kind}`],
     // DSH skips the patch with the other name, so neither replaces a config of this file.
     [`- { id: codex, config: {} }
 - { id: codex, name: '@example/other', config: {} }
@@ -152,6 +156,25 @@ test('a Schedule may name a Project that only the running `work` row approves', 
   const { told } = follow(t, path)
   writeFileSync(path, schedule)
   assert.deepEqual(await told(), { pendingRestart: ['work'] })
+})
+
+test('an edit applies live beside rows that are patched in a group with `group: false`, and a fault without a line is not told', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const path = file(t)
+  const contents = (at: string) => `- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/kimi' }] }]
+- { id: added, group: false }
+- { id: within, config: {} }
+- insert: [{ id: other, name: '@system/website/kimi', group: true, config: [{ id: lost, name: '@system/website/kimi' }] }]
+- { id: other, group: false }
+- { id: lost, config: {} }
+- insert: [{ id: plain, name: cordis:group, config: [null, { name: '@system/website/kimi', disabled: no }] }]
+- { id: work, config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] } }
+- { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: ${at} }] } }
+`
+  writeFileSync(path, contents('daily'))
+  const { applied, told } = follow(t, path)
+  writeFileSync(path, contents('weekly'))
+  assert.deepEqual([await told(), applied], [{ pendingRestart: [] }, ['schedule']])
 })
 
 test('a settings file that goes away between its two reads takes nothing away', async (t) => {

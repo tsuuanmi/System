@@ -286,7 +286,7 @@ takes steps.
 
 `settings.reason` also tells what the file says and a start passes over without a word.
 The rows are judged as all patches of the file leave them, so what a later patch mends is no fault.
-Each fault names the row, the key and the line, and no value. It stops neither a start nor the rest of the edit:
+Each fault names the row, the key and the line, and no value; one whose line is not found, as in a group written without `group: true`, is not told. It stops neither a start nor the rest of the edit:
 
 | Fault | What the Host does with it |
 | --- | --- |

@@ -108,8 +108,10 @@ function faults(profile: string, patches: Patches, contents: string): { found: s
     const rows = new Map<string, EntryOptions>()
     const visit = (list: EntryOptions[]) => {
       for (const row of list) {
+        if (typeof row !== 'object' || row === null) continue
         rows.set(row.id, row)
-        if (row.group && Array.isArray(row.config)) visit(row.config)
+        // The Loader mounts the rows of a `cordis:group` whatever its `group` says.
+        if ((row.group || row.name === 'cordis:group') && Array.isArray(row.config)) visit(row.config)
       }
     }
     visit(data)
@@ -125,7 +127,10 @@ function faults(profile: string, patches: Patches, contents: string): { found: s
 
   const found: string[] = []
   for (const [id, row] of rows) {
-    const tell = ([key, ...rest]: Path, what: string) => found.push(`${unnamed.has(id) ? 'a row without an id' : id}: ${[key, ...rest].join('.')}${where(id, String(key), rest)} ${what}`)
+    const tell = ([key, ...rest]: Path, what: string) => {
+      const at = where(id, String(key), rest)
+      if (at) found.push(`${unnamed.has(id) ? 'a row without an id' : id}: ${[key, ...rest].join('.')}${at} ${what}`)
+    }
     for (const key of Object.keys(row)) if (!Object.hasOwn(ROW_KEYS, key)) tell([key], 'is no key of a row and has no effect: a setting of the plugin stands under config')
     // The Loader's own rule for the options it refuses.
     for (const { message, path } of validateOptions(row, EntryTree.sep)) tell(path as Path, `is refused: ${message}, and a start leaves out a row that has it`)
@@ -139,7 +144,8 @@ function faults(profile: string, patches: Patches, contents: string): { found: s
       // DSH skips a patch that does not fit its row, and says so.
       if (given.type !== 'patch' || given.index !== index) continue
       const before = after(index)
-      if ('config' in before.rows.get(id)! && before.index.key(id, 'config').type !== 'file') found.push(`${id}: config${line([index, 'config'])} replaces the config that an earlier patch of this file gives the row: only the last one counts`)
+      const row = before.rows.get(id)
+      if (row && 'config' in row && before.index.key(id, 'config').type !== 'file') found.push(`${id}: config${line([index, 'config'])} replaces the config that an earlier patch of this file gives the row: only the last one counts`)
     }
   }
   return { found, where }
