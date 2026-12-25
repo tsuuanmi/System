@@ -956,8 +956,6 @@ test('the due times are unknown with the reason, never 0, where the state, its s
     gaps: [{}, [null], ...[{ kind: 1 }, { since: 'soon' }, { until: undefined }, { count: '1' }, { work: 1 }, { detail: 1 }].map(patch => [{ ...gap, ...patch }])],
     trouble: [{}, ...[{ kind: 1 }, { since: 'soon' }, { message: undefined }, { count: '1' }, { work: 1 }].map(patch => [{ ...trouble, ...patch }])],
     lookup: [1, ...[{ at: 'soon' }, { zone: 1 }, { nextAt: undefined }].map(patch => ({ at: utc('00'), zone: 'UTC', nextAt: utc('03'), ...patch }))],
-    handled: [{}, ['soon']],
-    replaced: [1, { at: utc('00'), zone: 'UTC', nextAt: utc('03') }],
     pending: [1, ...[{ firing: '0' }, { file: 1 }, { request: null }, { request: { project: 1 } }, { retry: 'no' }, { due: 'soon' }, { missedAt: 'soon' }].map(patch => ({ ...pending, ...patch }))],
     last: [{ ...pending }, { ...admitted, retryAsked: 'no' }],
   }
@@ -1041,7 +1039,7 @@ for (const restart of [false, true]) test(`after a clock that ran months ahead i
 
   // A release that does not know `lookup` keeps it and moves `nextAt` on: the lookup then says nothing of that time.
   const { cadences, gaps, recordedSince, dueFrom: _, seal: __, ...rest } = JSON.parse(readFileSync(h.state, 'utf8'))
-  const moved = { ...rest, nextAt: utc('09'), replaced: { ...rest.lookup, at: utc('00'), since: utc('00') } }
+  const moved = { ...rest, nextAt: utc('09') }
   const seal = createHash('sha256').update(JSON.stringify(moved)).digest('hex')
   writeFileSync(h.state, JSON.stringify({ ...moved, cadences, gaps, recordedSince, dueFrom: utc('09'), seal }))
   h.setClock(utc('01'))
@@ -1050,163 +1048,32 @@ for (const restart of [false, true]) test(`after a clock that ran months ahead i
   assert.equal(row.status()[0]!.nextAt, utc('09'))
 })
 
-test('a due time makes one Work however the clock steps back over it, and a clock that ran ahead and fired there is still corrected', async t => {
-  const daily = { ...declaration, at: String(24 * 60) }
-  for (const { plan, fired, steps, keys, nextAt } of [
-    // Behind for a moment, and right again before or after the next due time.
-    { plan: daily, fired: '2026-12-22T00:00:00.000Z', steps: ['2026-12-21T22:00:00.000Z', '2026-12-22T10:01:00.000Z'], keys: 1, nextAt: '2026-12-23T00:00:00.000Z' },
-    { plan: threeHourly, fired: utc('03'), steps: ['2026-12-20T22:00:00.000Z', '2026-12-20T20:00:00.000Z', utc('04')], keys: 1, nextAt: utc('06') },
-    { plan: threeHourly, fired: utc('03'), steps: ['2026-12-20T22:00:00.000Z', utc('07')], keys: 2, nextAt: utc('09') },
-    // Behind until the due time comes again.
-    { plan: threeHourly, fired: utc('03'), steps: ['2026-12-21T02:58:53.000Z', utc('03'), '2026-12-21T03:00:07.000Z'], keys: 1, nextAt: utc('06') },
-    { plan: threeHourly, fired: utc('03'), steps: ['2026-12-21T01:00:00.000Z', '2026-12-21T02:00:00.000Z', utc('03'), '2026-12-21T03:01:00.000Z', utc('06')], keys: 2, nextAt: utc('09') },
-    { plan: threeHourly, fired: utc('03'), steps: [utc('06'), utc('02'), utc('03'), utc('04'), utc('09')], keys: 3, nextAt: utc('12') },
-    // The clock was months ahead and stays corrected.
-    { plan: threeHourly, fired: '2027-03-21T03:00:00.000Z', steps: [utc('02'), utc('03'), utc('06')], keys: 3, nextAt: utc('09') },
+test('a due time that was never handled is asked however the clock was set, and one that fired can come again', async t => {
+  // Every three hours. Each step is what the clock reads at a turn, and `asked` what it read at each Work.
+  for (const { declared, steps, asked } of [
+    // Ahead and corrected: served over the due time, or down until after the wrong time, also when that clock fired.
+    { declared: '2026-12-21T03:01:30.000Z', steps: [utc('02'), utc('03'), utc('06')], asked: [utc('03'), utc('06')] },
+    { declared: '2026-12-22T01:00:00.000Z', steps: [utc('01'), '2026-12-22T02:00:00.000Z'], asked: ['2026-12-22T02:00:00.000Z'] },
+    { declared: '2026-12-22T01:00:00.000Z', steps: ['2026-12-22T03:00:00.000Z', utc('02'), '2026-12-22T04:00:00.000Z'], asked: ['2026-12-22T03:00:00.000Z', '2026-12-22T04:00:00.000Z'] },
+    // Behind after 03 fired: until 03 comes again, or right again before 06 or after it.
+    { declared: utc('01'), steps: [utc('03'), utc('02'), utc('03'), utc('06')], asked: [utc('03'), utc('03'), utc('06')] },
+    { declared: utc('01'), steps: [utc('03'), utc('02'), utc('04'), utc('06')], asked: [utc('03'), utc('04'), utc('06')] },
+    { declared: utc('01'), steps: [utc('03'), utc('02'), utc('07'), utc('09')], asked: [utc('03'), utc('07'), utc('09')] },
   ]) for (const restart of [false, true]) {
     const h = harness(t)
     periodic(h)
-    h.setClock(new Date(Date.parse(fired) - 3_600_000).toISOString())
-    let row = createSchedules({ schedules: [plan] }, h.io)
+    h.setClock(declared)
+    let row = createSchedules({ schedules: [threeHourly] }, h.io)
     await row.tick()
-    for (const step of [fired, ...steps]) {
+    for (const step of steps) {
       h.setClock(step)
-      if (restart) row = createSchedules({ schedules: [plan] }, h.io)
+      if (restart) row = createSchedules({ schedules: [threeHourly] }, h.io)
       await row.tick()
       for (const work of h.works.values()) work.status = 'succeeded'
     }
-    const told = `${steps.join(', ')}${restart ? ' with restarts' : ''}`
-    assert.equal(h.submitted.length, keys, told)
-    assert.equal(row.status()[0]!.nextAt, nextAt, told)
-    if (plan === threeHourly && fired === utc('03')) assert.equal((await row.history(day))[0]!.unreported, 0, told)
-    if (fired !== '2027-03-21T03:00:00.000Z') continue
-    // The lookup of the wrong time has no say when that time comes.
-    h.setClock('2027-03-22T01:00:00.000Z')
-    await row.tick()
-    assert.ok((await row.history({}))[0]!.gaps.some(gap => gap.since === utc('09')), 'what passed since the last due time is recorded')
+    assert.deepEqual([...h.works.values()].map(work => work.admittedAt), asked, `${declared}, ${steps.join(', ')}${restart ? ' with restarts' : ''}`)
+    await told(row)
   }
-
-  // Nor has it one after the expression was changed.
-  const h = harness(t)
-  periodic(h)
-  h.setClock(utc('05'))
-  await createSchedules({ schedules: [threeHourly] }, h.io).tick()
-  h.setClock(utc('01'))
-  await createSchedules({ schedules: [threeHourly] }, h.io).tick()
-  const row = createSchedules({ schedules: [{ ...threeHourly, at: '240' }] }, h.io)
-  await row.tick()
-  h.setClock(utc('05'))
-  await row.tick()
-  assert.equal(row.status()[0]!.nextAt, utc('08'))
-})
-
-/**
- * What happens to a Schedule: the clock is set and the Host serves on, the Host serves until a time, is down until one,
- * or has `at` edited; `broken` is a clock set while the calendar cannot answer.
- */
-type Happening = [what: 'clock' | 'serve' | 'down' | 'edit' | 'broken', to: string]
-const tomorrow = (hour: string) => utc(hour).replace('-21T', '-22T')
-const yesterday = (hour: string) => utc(hour).replace('-21T', '-20T')
-// Every three hours, and the right day is the 21st unless told otherwise. `asked` is what the clock read at each Work.
-for (const { name, declared, then, asked, due } of [
-  // The clock ran ahead when the Schedule was declared, and was corrected: no due time of the right day was handled.
-  { name: 'ahead, corrected, served', declared: tomorrow('01'), then: [['clock', utc('01')], ['serve', utc('04')]], asked: [utc('03')] },
-  { name: 'ahead, corrected, down until before the wrong time', declared: tomorrow('01'), then: [['clock', utc('01')], ['down', utc('07')], ['serve', utc('09')]], asked: [utc('07'), utc('09')] },
-  { name: 'ahead, corrected, down past the wrong time', declared: tomorrow('01'), then: [['clock', utc('01')], ['down', tomorrow('02')], ['serve', tomorrow('03')]], asked: [tomorrow('02'), tomorrow('03')] },
-  { name: 'ahead by an hour and seconds, corrected, served over the wrong time', declared: '2026-12-21T03:00:30.000Z', then: [['clock', utc('02')], ['serve', utc('06')]], asked: [utc('03'), utc('06')] },
-  { name: 'ahead, corrected while the calendar fails, down past the wrong time', declared: tomorrow('01'), then: [['broken', utc('01')], ['down', tomorrow('02')], ['serve', tomorrow('03')]], asked: [tomorrow('02'), tomorrow('03')] },
-  // The time of 03 was handled while the clock ran ahead, and is the first one after the correction.
-  { name: 'ahead, 03 handled, corrected, served', declared: utc('01'), then: [['clock', tomorrow('01')], ['clock', utc('02')], ['serve', utc('06')]], asked: [tomorrow('01'), utc('06')] },
-  { name: 'ahead, 03 handled, corrected, down over 03 alone', declared: utc('01'), then: [['clock', tomorrow('01')], ['clock', utc('02')], ['down', utc('04')], ['serve', utc('06')]], asked: [tomorrow('01'), utc('06')] },
-  { name: 'ahead, 03 handled, corrected, down until before the wrong time', declared: utc('01'), then: [['clock', tomorrow('01')], ['clock', utc('02')], ['down', utc('07')], ['serve', utc('09')]], asked: [tomorrow('01'), utc('07'), utc('09')] },
-  { name: 'ahead, 03 handled, corrected, down past the wrong time', declared: utc('01'), then: [['clock', tomorrow('01')], ['clock', utc('02')], ['down', tomorrow('02')], ['serve', tomorrow('03')]], asked: [tomorrow('01'), tomorrow('02'), tomorrow('03')] },
-  // `at` was edited while the clock ran ahead, to every two hours.
-  { name: 'ahead, edited, corrected, served', declared: utc('01'), then: [['clock', tomorrow('01')], ['edit', '120'], ['clock', utc('05')], ['serve', utc('06')]], asked: [tomorrow('01'), utc('06')] },
-  { name: 'ahead, edited, corrected, down past the wrong time', declared: utc('01'), then: [['clock', tomorrow('01')], ['edit', '120'], ['clock', utc('05')], ['down', tomorrow('01')], ['serve', tomorrow('02')]], asked: [tomorrow('01'), tomorrow('01'), tomorrow('02')] },
-  // The clock was behind for a while.
-  { name: 'behind, right again before a due time', declared: yesterday('20'), then: [['serve', utc('03')], ['clock', yesterday('22')], ['clock', utc('04')], ['serve', utc('06')]], asked: [yesterday('21'), utc('00'), utc('03'), utc('06')] },
-  { name: 'behind, right again after a due time that passed', declared: yesterday('20'), then: [['serve', utc('03')], ['clock', yesterday('22')], ['down', utc('07')], ['serve', utc('09')]], asked: [yesterday('21'), utc('00'), utc('03'), utc('07'), utc('09')] },
-  { name: 'behind while the calendar fails, right again', declared: yesterday('20'), then: [['serve', utc('03')], ['broken', yesterday('22')], ['down', utc('04')], ['serve', utc('06')]], asked: [yesterday('21'), utc('00'), utc('03'), utc('06')] },
-  { name: 'behind until before an edit, right again', declared: utc('01'), then: [['serve', '2026-12-21T03:10:00.000Z'], ['edit', '60'], ['clock', utc('02')], ['clock', '2026-12-21T03:40:00.000Z'], ['serve', utc('04')]], asked: [utc('03'), utc('04')], due: 2 },
-  { name: 'behind, served until right', declared: utc('01'), then: [['serve', utc('03')], ['clock', utc('02')], ['serve', utc('06')]], asked: [utc('03'), utc('06')] },
-] as { name: string; declared: string; then: Happening[]; asked: string[]; due?: number }[]) test(`each due time is asked once, late after a time without a Host: ${name}`, async t => {
-  const h = harness(t)
-  periodic(h)
-  h.setClock(declared)
-  let plan = threeHourly
-  let row = createSchedules({ schedules: [plan] }, h.io)
-  const tick = async () => {
-    await row.tick()
-    for (const work of h.works.values()) work.status = 'succeeded'
-  }
-  await tick()
-  for (const [what, to] of then) {
-    if (what === 'serve') {
-      while (h.io.now() < Date.parse(to)) { h.advance(15_000); await tick() }
-      continue
-    }
-    if (what === 'edit') plan = { ...plan, at: to }
-    else if (what === 'down') h.advance(Date.parse(to) - h.io.now())
-    else h.setClock(to)
-    if (what === 'broken') h.calendar(async () => { throw new Error('cannot run') })
-    else periodic(h)
-    if (what === 'edit' || what === 'down') row = createSchedules({ schedules: [plan] }, h.io)
-    await tick()
-  }
-  assert.deepEqual([...h.works.values()].map(work => work.admittedAt), asked)
-  if (due !== undefined) assert.equal((await row.history(day))[0]!.due, due, 'no due time is counted under two cadences')
-})
-
-test('a due time that a release without the list handled is not asked again after the calendar failed on a clock that was behind', async t => {
-  const h = harness(t)
-  periodic(h)
-  h.setClock(utc('02'))
-  const row = createSchedules({ schedules: [threeHourly] }, h.io)
-  await row.tick()
-  h.at('03', '03')
-  await row.tick()
-  h.works.get('w-1')!.status = 'succeeded'
-  h.calendar(async () => { throw new Error('cannot run') })
-  h.setClock(utc('01'))
-  await row.tick()
-  // That release handles 06 on the right clock, and its calendar fails too: it moves only what it knows.
-  writeFileSync(h.state, JSON.stringify({ ...JSON.parse(readFileSync(h.state, 'utf8')), dueFrom: utc('06') }))
-  periodic(h)
-  h.at('07', '07')
-  const upgraded = createSchedules({ schedules: [threeHourly] }, h.io)
-  await upgraded.tick()
-  assert.deepEqual([h.submitted.length, upgraded.status()[0]!.nextAt], [1, utc('09')])
-})
-
-test('of more due times than the list keeps, the newest do not fire again, and the reason says which a Schedule waits for', async t => {
-  const h = harness(t)
-  periodic(h)
-  const row = createSchedules({ schedules: [{ ...declaration, at: '1' }] }, h.io)
-  await row.tick()
-  const serve = async (minutes: number) => {
-    for (let minute = 0; minute < minutes; minute++) {
-      h.advance(60_000)
-      await row.tick()
-      for (const work of h.works.values()) work.status = 'succeeded'
-    }
-  }
-  await serve(180)
-  assert.equal(h.submitted.length, 180)
-  assert.equal(row.status()[0]!.reason, undefined)
-  h.setClock(utc('00'))
-  await row.tick()
-  await serve(80)
-  assert.equal(h.submitted.length, 260, 'the 80 oldest are not known any more')
-  assert.equal(row.status()[0]!.reason, `the clock was set back: the due times through ${utc('03')} that were handled before do not fire again`)
-  await serve(20)
-  h.advance(5 * 60_000)
-  await row.tick()
-  assert.match(row.status()[0]!.reason!, /the clock was set back/, 'also after a wait in which only handled times passed')
-  await serve(75)
-  assert.equal(h.submitted.length, 260)
-  assert.equal(row.status()[0]!.reason, undefined)
-  await serve(1)
-  assert.equal(h.submitted.length, 261)
 })
 
 test('after a change of the time zone the next Firing comes once, at the time of the new zone', async t => {
