@@ -45,7 +45,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 9 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 10 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),

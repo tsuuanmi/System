@@ -1,6 +1,6 @@
 # A change to a repository: one Worker makes it, test first, and the repository's Check runs on the exact result.
 id: development
-version: 9
+version: 10
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -16,6 +16,7 @@ steps:
     instructions: |
       Before you change anything, read the skills of the repository whose description fits your Task (in `.agents/skills`, `.claude/skills` or wherever it keeps them), and follow them. Where a skill says otherwise, everything else you were told wins; a repository without skills needs nothing.
       Write the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.
+      In the `evidence` of each criterion, name the test that holds it and say why that test was red before the code was there, or which break of the code turned it red; where no test holds it, say so and why.
       For documents, run the documentation checks too.
       What you report and the files you change can be published: say nothing of the Memory in them, not in other words either, no real person's email address, no name or address of a real machine, and no name of another project of the operator. What you saw in your own run you may report.
   - id: check
