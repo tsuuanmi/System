@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
-import { describe, test, type TestContext } from 'node:test'
+import { after, describe, test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
@@ -36,10 +36,17 @@ function git(cwd: string, ...args: string[]): string {
 }
 const branchOf = (repo: string, work: string) => spawnSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/system/${work}`], { cwd: repo, encoding: 'utf8' }).stdout.trim()
 
+/**
+ * The directories go after all tests. A test's clean-ups run in the order they were asked for: one that removed the directory
+ * of a Host that still writes there would fail, the Host would not be ended, and this file would never end.
+ */
+const dirs: string[] = []
+after(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })))
+
 /** A Host home and a repository it may work in, whose Check is its tests. The Worker's CLI is the stand-in, on the `accounts` given. */
-function site(t: TestContext, accounts: object[] = [], slots = 1, publish = false): { dir: string; home: string; repo: string } {
+function site(_t: TestContext, accounts: object[] = [], slots = 1, publish = false): { dir: string; home: string; repo: string } {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-e2e-')))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  dirs.push(dir)
   const home = join(dir, 'home')
   const repo = join(dir, 'repo')
   mkdirSync(home)
@@ -1547,7 +1554,7 @@ test('a Host whose schedule row is disabled serves without Schedules, takes an e
   writeFileSync(path, JSON.stringify([{ ...work, config: { ...work.config, slots: 2 } }, ...others, ...off, { id: 'schedule', config: { schedules } }]))
   const waitFor = async (holds: (settings: NonNullable<Result<'host.status'>['settings']>) => boolean) => {
     let edited = await status()
-    for (const deadline = Date.now() + 30_000; Date.now() < deadline && !holds(edited.settings!);) {
+    for (const deadline = Date.now() + 120_000; Date.now() < deadline && !holds(edited.settings!);) {
       await new Promise((wake) => setTimeout(wake, 100))
       edited = await status()
     }

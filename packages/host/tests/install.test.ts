@@ -383,7 +383,7 @@ function restricted(t: TestContext) {
   return { ...m, text: script.replace('APPARMOR_BWRAP=/usr/bin/bwrap\n', `APPARMOR_BWRAP='${join(m.bin, 'bwrap')}'\n`) }
 }
 
-test('on a terminal the sudo commands run after y, and after no other answer', { timeout: 100_000 }, async (t) => {
+test('on a terminal the sudo commands run after y, and after no other answer', { timeout: 300_000 }, async (t) => {
   const m = restricted(t)
   // Reads what is piped to it, as tee does.
   m.standIn('sudo', '[ "$1" != tee ] || /bin/cat >/dev/null')

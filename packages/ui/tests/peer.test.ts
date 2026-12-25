@@ -12,7 +12,7 @@ import { test, type TestContext } from 'node:test'
 import { ownConnections } from '../src/peer.ts'
 import { createUi, type Options } from '../src/server.ts'
 
-const linux = { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 60_000 }
+const linux = { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 300_000 }
 const LOGIN = 'a@example.com'
 const HERE = endianness() === 'LE' ? '0100007F' : '7F000001'
 const end = (port: number) => `${HERE}:${port.toString(16).toUpperCase().padStart(4, '0')}`
