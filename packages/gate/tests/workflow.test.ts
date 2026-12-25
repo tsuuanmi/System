@@ -94,7 +94,9 @@ const naming = (files: Record<string, string>): Record<string, string[]> => Obje
 }))
 
 test('nothing that CI or `pnpm check` runs names a script that two reviews settle, but the test of that script', () => {
-  const under = (directory: string) => readdirSync(join(ROOT, directory), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile() && !entry.parentPath.includes('node_modules')).map(entry => join(entry.parentPath, entry.name).slice(ROOT.length + 1))
+  // What is installed is not entered: another test can hold a directory there that nobody can read.
+  const under = (directory: string): string[] => readdirSync(join(ROOT, directory), { withFileTypes: true }).filter(({ name }) => name !== 'node_modules')
+    .flatMap(entry => entry.isDirectory() ? under(join(directory, entry.name)) : entry.isFile() ? [join(directory, entry.name)] : [])
   // The list itself and its tests are in this package.
   const paths = ['package.json', ...under('.github'), ...under('scripts'), ...under('packages').filter(path => !path.startsWith('packages/gate/') && /\.(?:[cm]?[jt]s|json|ya?ml|sh|py)$/.test(path))]
   const files = Object.fromEntries(paths.map(path => [path, readFileSync(join(ROOT, path), 'utf8')]))

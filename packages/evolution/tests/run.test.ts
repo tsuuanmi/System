@@ -135,7 +135,7 @@ test('a run stops at what the merge rule asks about and at what it wants reviewe
   assert.match(await tests("test('a', b)\ntest('b', b)\n", "test('a', b)\n"), /^fewer tests are in /)
   const guard = "const mac = platform === 'darwin'\n"
   const words = [[`${guard}test('a', { skip: mac }, b)`, `${guard}test('b', { skip: mac }, b)`], ['', "const data = 'test.skip()'"], ['', 'answer.todo.items = []']] as const
-  for (const [before, after] of words) assert.match(await tests(before, after), /^a line that names a skip changes/, after)
+  for (const [before, after] of words) assert.match(await tests(before, after), /^a new line names a skip/, after)
 })
 
 test('a text the merge rule cannot read in time ends the reading, and holds nothing else up meanwhile', async () => {
@@ -143,7 +143,7 @@ test('a text the merge rule cannot read in time ends the reading, and holds noth
   assert.deepEqual(await asksOf([{ path, added: 1, deleted: 1, before: "test('a', b)", after: "test('a', b)" }]), [])
   let turns = 0
   const timer = setInterval(() => turns++, 10)
-  const answer = await asksOf([{ path, added: 1, deleted: 0, before: '', after: '  skip,\n'.repeat(100_000) }], 1_000)
+  const answer = await asksOf([{ path, added: 1, deleted: 0, before: '', after: '/*\n'.repeat(200_000) }], 1_000)
   clearInterval(timer)
   assert.deepEqual(answer, ['the change could not be read in 1 s'])
   assert.ok(turns > 20, `${turns} turns`)

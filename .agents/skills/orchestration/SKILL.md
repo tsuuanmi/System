@@ -155,9 +155,9 @@ the operator afterwards, with the link. The conditions are:
     may name `credentials`, and a line of a `review` before version 8 does not count.
   - A test file with fewer tests or assertions, as when they moved to another file, needs
     one clean review of the exact head that names no test deleted, skipped, loosened or
-    isolated, whatever the size. So does a line that names a skip and that the gate sees skip
-    nothing more: the same named guard behind an edited title, the word in a string, or a
-    property of a value.
+    isolated, whatever the size. So does a new line that names a skip, todo, only or guard and
+    does not begin with a call that skips or isolates, such as `test.skip(`: the review
+    counts what [`review.yml`](../../../packages/work/workflows/review.yml) says.
   - At most 20 lines need no review, as a trial, when the change touches nothing of the
     two points before and nothing always asked. All else here holds. Your own reading of the
     diff is then the only one: look for what the gate does not see, a loosened test, a changed
@@ -229,8 +229,9 @@ Always asked, whatever the size:
   `pnpm check`, and what says which commands `pnpm check` runs;
 - a new dependency, a raised version, or an install script allowed to run;
 - a test deleted, skipped, loosened, a changed time limit included, or isolated so that
-  it hides the machine, also in a small change of tests only. A lower count alone is none
-  of these once a review says so, as above;
+  it hides the machine, also in a small change of tests only. A new line that begins with a
+  call such as `test.skip(` is always one of these; a lower count, or another line that names
+  a skip, is none once a review says so, as above;
 - every release and every step on the installed Host;
 - a pull request of the
   [findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop)

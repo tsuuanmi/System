@@ -257,7 +257,7 @@ const FILES: Record<string, string[]> = {
     'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/work/src/accounts.ts',
   ],
   [PERMISSIONS]: ['.claude/settings.json', 'packages/host/cordis.yml', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts'],
-  [RULE]: ['CLAUDE.md', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/gate/src/skips.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],
+  [RULE]: ['CLAUDE.md', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
 }
 /** Files the repository may hold and does not. */
@@ -402,7 +402,7 @@ describe('what the change itself asks', () => {
   /** A test file that changes: what asks the operator, and what needs a review of the head. */
   const both = (before: string, after: string | undefined): [string[], string[]] => [asksOf({ [path]: before }, { [path]: after }), asksOf({ [path]: before }, { [path]: after }, recounts)]
   const asked = [`a test may be skipped or isolated: ${path}`]
-  const reviewed = [`a line that names a skip changes and seems to skip nothing more: ${path}`]
+  const reviewed = [`a new line names a skip or its guard: ${path}`]
 
   test('fewer tests or assertions need a review of the head, and a removed test file is asked', () => {
     assert.deepEqual(both(whole, undefined), [[`a test file is removed: ${path}`], []])
@@ -414,49 +414,33 @@ describe('what the change itself asks', () => {
     assert.deepEqual(asksOf({ [shared]: 'assert.ok(1)\n' }, { [shared]: undefined }, recounts), [`fewer assertions are in ${shared}`])
   })
 
-  const guard = "const linux = process.platform === 'linux'\nconst systemd = !linux && 'needs systemd'\n"
-  const guarded = `${guard}test('old title', { timeout: 1, skip: systemd }, () => {})\n`
-  const skipped: [string, string, string][] = [
-    ['`test.skip`', whole, `${whole}test.skip('c', () => {})\n`],
-    ['`test.only`', whole, whole.replace("test('b'", "test.only('b'")],
-    ['`test.todo`', whole, `${whole}test.todo('later')\n`],
-    ['`test.skip` under another name', whole, `${whole}const later = test.skip\nlater('c', () => {})\n`],
-    ['`skip` taken out of `test`', whole, `${whole}const { skip: later } = test\n`],
-    ['`skip.call` of another name', whole, `${whole}later.skip.call(undefined, 'c', () => {})\n`],
-    ['a property of a test function under the name it is imported by', `import { test as own } from 'node:test'\n`, `import { test as own } from 'node:test'\nown.only.limit = 1\n`],
-    ["`test['skip']`", whole, `${whole}test['skip']('c', () => {})\n`],
-    ['the option `skip: true`, on a line like one that was there', whole, `${whole}test('c', { skip: true }, () => {})\n`],
-    ["the option `'skip'` with a text", whole, `${whole}test('d', { 'skip': 'later' }, () => {})\n`],
-    ['the option `skip`', whole, `${whole}test('c', { skip }, () => {})\n`],
-    ['an edited title before `skip: true`', whole, whole.replace("test('c'", "test('d'")],
-    ['`context.skip()`', whole, whole.replace('  assert(2)\n', '  assert(2)\n  context.skip()\n')],
-    ['`options.skip = true`', whole, `${whole}options.skip = true\n`],
-    ['a skip inside `${}` of a template string', whole, `${whole}const a = \`\${test.skip('c', () => {})}\`\n`],
-    ['a skip that was text of a template string', `const data = \`\ntest.skip('c', () => {})\n\`\n${whole}`, `test.skip('c', () => {})\n${whole}`],
-    ['a skip beside the same words in a string', `const data = "test.skip('c')"\n${whole}`, `const data = "test.skip('c')"\n${whole}test.skip('c')\n`],
-    ['a skip behind a regular expression that holds a quote', whole, `${whole}const quote = /[\`']/\ntest.skip('c', () => {})\nconst other = /\`/\n`],
-    ['a skip where strings cannot be told from code', whole, `${whole}if (1) /\`/.test('')\ntest.skip('c', () => {})\nif (1) /\`/.test('')\n`],
-    ['a skip behind a division that looks like a regular expression', whole, `${whole}const a = (1) / 2, b = '/\`'\ntest.skip('c', () => {})\n// \`\n`],
-    ['an edited title before a condition that is no single name', guarded.replace('skip: systemd', 'skip: !linux && 1'), guarded.replace('skip: systemd', 'skip: !linux && 1').replace('old title', 'new title')],
-    ['a new named guard on a new test', guarded, `${guarded}test('new', { timeout: 1, skip: systemd }, () => {})\n`],
-    ['a named guard on an old test', `${guard}test('a', () => {})\n`, `${guard}test('a', { skip: systemd }, () => {})\n`],
-    ['another named guard', guarded, guarded.replace('skip: systemd', 'skip: linux')],
-    ['a named guard turned round', guarded, guarded.replace('skip: systemd', 'skip: !systemd')],
-    ['a named guard whose condition changed', guarded, guarded.replace("!linux && 'needs systemd'", "linux && 'needs systemd'")],
-    ['a named guard whose condition takes a name that changed', guarded, guarded.replace("=== 'linux'", "!== 'linux'")],
-    ['an edited title before a named guard that can be assigned', guarded.replaceAll('const', 'let'), guarded.replaceAll('const', 'let').replace('old title', 'new title')],
-    ['an edited title before a guard of another file', "import { systemd } from './support.ts'\ntest('a', { skip: systemd }, () => {})\n", "import { systemd } from './support.ts'\ntest('b', { skip: systemd }, () => {})\n"],
-  ]
-  for (const [name, before, after] of skipped) test(`${name} is asked`, () => assert.deepEqual(both(before, after)[0], asked))
+  test('a new line that begins with a call that skips or isolates is asked, whatever stands around it', () => {
+    for (const call of ["test.skip('d', () => {})", "  it.only('d', () => {})", "t.todo('later')", '  context.skip()', "describe.skip('d', () => {})"]) assert.deepEqual(both(whole, `${whole}${call}\n`), [asked, []], call)
+    const skips = "test.skip('d', () => {})\n"
+    assert.deepEqual(both(skips, skips), [[], []])
+    assert.deepEqual(both(skips, `${skips}${skips}`), [asked, []], 'a second one like the first')
+    assert.deepEqual(both(skips, skips.replace("'d'", "'e'")), [asked, []], 'an edited title')
+    assert.deepEqual(both(whole, `${whole}${skips}test('e', { skip }, () => {})\n`), [asked, reviewed], 'beside a line that only names one')
+  })
 
-  const kept: [string, string, string][] = [
-    ['an edited title before the same named guard', guarded, guarded.replace('old title', 'new title')],
-    ['an edited title before the same guard turned round', guarded.replace('skip: systemd', 'skip: !linux'), guarded.replace('skip: systemd', 'skip: !linux').replace('old title', 'new title')],
+  const guarded = "const systemd = process.platform !== 'linux' && 'needs systemd'\ntest('old title', { timeout: 1, skip: systemd }, () => {})\n"
+  const named: [string, string, string][] = [
+    ['an edited title before the same guard', guarded, guarded.replace('old title', 'new title')],
+    ['a new named guard on a new test', guarded, `${guarded}test('new', { skip: systemd }, () => {})\n`],
+    ['another condition of a named guard', guarded, guarded.replace('!==', '===')],
+    ['the option `skip: true`, on a line like one that was there', whole, `${whole}test('c', { skip: true }, () => {})\n`],
+    ['`skip` with a text', whole, `${whole}test('d', { 'skip': 'later' }, () => {})\n`],
+    ['the option `skip` on a line of its own', whole, `${whole}test('d', {\n  skip\n}, () => {})\n`],
+    ["`test['skip']`", whole, `${whole}test['skip']('d', () => {})\n`],
+    ['a skip behind other code', whole, `${whole}if (late) test.skip('d', () => {})\n`],
     ['the words in a string', whole, `${whole}const data = "test.skip('c', { skip: true })"\n`],
-    ['the words in a template string of several lines', whole, `${whole}const data = \`\n  test.skip('c', () => {})\n  skip: true,\n  \${whole}\n\`\n`],
     ['a property of a value', whole, `${whole}answer.todo.items = []\n`],
   ]
-  for (const [name, before, after] of kept) test(`${name} needs a review of the head and is not asked`, () => assert.deepEqual(both(before, after), [[], reviewed]))
+  for (const [name, before, after] of named) test(`${name} needs a review of the head and is not asked`, () => assert.deepEqual(both(before, after), [[], reviewed]))
+
+  test('the words in prose, and a declaration that is no guard, give no reason', () => {
+    assert.deepEqual(both(guarded, `${guarded}const linux = 1\ntest('only the newest counts, and a todo list may skip one', () => {})\n`), [[], []])
+  })
 
   const dependencies: [string, Record<string, string | undefined>, ...RegExp[]][] = [
     ['a lock file that is removed', { 'pnpm-lock.yaml': undefined }, /^pnpm-lock\.yaml is added or removed$/],
@@ -833,7 +817,7 @@ describe('the command', () => {
     }
   })
 
-  test('tests that moved, and lines that only name a skip, are `merge` with one review that names no weakened test, at any size, and any other reason still asks', { timeout: LIMIT }, async t => {
+  test('tests that moved, and lines that name a skip but begin with none, are `merge` with one review that names no weakened test, at any size, and any other reason still asks', { timeout: LIMIT }, async t => {
     const [from, to] = ['packages/api/tests/a.test.ts', 'packages/api/tests/b.test.ts']
     const [one, two] = ["test('one', () => { assert.ok(1) })\n", "test('two', () => { assert.ok(2) })\n"]
     const move = { [from]: one, [to]: two }
@@ -855,13 +839,16 @@ describe('the command', () => {
     for (const [files, reason] of more) await answers(await site(t, { base, change: { ...move, ...files } }), 'ask', reason)
 
     const later = 'const later = 1 > 2\n'
-    const named = await site(t, {
+    const guard = await site(t, {
       base: { [from]: `${later}test('one', { skip: later }, () => { assert.ok(1) })\n` },
-      change: { [from]: `${later}test('two', { skip: later }, () => { assert.ok(1) })\nconst data = 'test.skip()'\nanswer.todo.items = []\n` }, reviews: [],
+      change: { [from]: `${later}test('two', { skip: later }, () => { assert.ok(1) })\ntest('three', { skip: 'later' }, () => {})\nconst data = 'test.skip()'\nanswer.todo.items = []\n` }, reviews: [],
     })
-    await answers(named, 'not-yet', /missing: no review Work/, /missing: a review of this head .*names a skip/)
-    named.review()
-    await answers(named, 'merge', ...four, /met: a review of this head .*names a skip/)
+    await answers(guard, 'not-yet', /missing: no review Work/, /missing: a review of this head .*names a skip/)
+    const read = guard.review()
+    await answers(guard, 'merge', ...four, /met: a review of this head .*names a skip/)
+    guard.works.delete(read)
+    guard.review({ text: line(0, 1, 'none') })
+    await answers(guard, 'ask', /ask: .* names 1 test/)
   })
 
   test('what a review of an earlier head names is asked, or needs two reviews of the head, whatever the size', { timeout: LIMIT }, async t => {

@@ -106,8 +106,8 @@ a time.
     login a review counts only when its Account wrote no part of the change, as above, and its
     Workflow is of version 8 or later, which says when to name `credentials`; the `missing:` line
     says which was not counted. The `met:` line says what to tell the operator after the merge.
-  - When a test file has fewer tests or fewer calls of `assert` than before, or a changed line
-    [only names a skip](#skipped-and-isolated-tests), one review has read the head, whatever
+  - When a test file has fewer tests or fewer calls of `assert` than before, or a new line
+    [names a skip and begins with none](#skipped-and-isolated-tests), one review has read the head, whatever
     the size, and names no weakened test. The `met:` line names the files for the operator.
   - With at most 20 lines, and nothing that is asked or that needs a review by the two points
     before, no review is needed. The `met:` line says so, and what the Coordinator's own reading must cover. A review of
@@ -154,7 +154,7 @@ and the reason holds the message of `gh`.
   `overrides`, `patchedDependencies` or `settings`. A workspace package that takes a version
   already in the lock file asks for nothing. A package's `scripts` changed.
 - A `*.test.ts` file was removed, or another file under `packages/*/tests/` that held a test, or
-  a test file may [skip or isolate a test](#skipped-and-isolated-tests) that it did not.
+  a new line of a test file [begins with a call that skips or isolates](#skipped-and-isolated-tests).
 - A review of any head of the pull request names a deleted, skipped, loosened or isolated test, or the kind
   `credentials`, `merge-rule`, `ci` or `dependency`: the line says which review, and whether it read an
   earlier head. Or a review of the head does not end with the fixed line beside
@@ -164,22 +164,14 @@ and the reason holds the message of `gh`.
 
 ### Skipped and isolated tests
 
-[`skips.ts`](src/skips.ts) reads a file under `packages/*/tests/` or named `*.test.ts` for `test.skip`,
-`test['skip']`, `context.skip()`, `{ skip }`, `{ skip: ... }`, and the same with `only` and `todo`. A line that
-holds one, and that the file did not have, is asked about. So is a line that stayed when
-something that its condition is made of in the same file changed. Three kinds of new line only name a skip, and need a review of the head instead:
+Of a file under `packages/*/tests/` or named `*.test.ts` the lines are read that the file did not have:
 
-- The line was edited and its guard stayed: `skip: systemd` or `skip: !systemd`, one name that a
-  `const` or a function of the file declares, made of the same as before. A guard more than before is asked about.
-  A guard can move from one test to another this way, which is for the review to see.
-- The word stands in the text of a string or a template string. Code in `${}` is code.
-- Something is read of what the property holds, as in `answer.todo.items`, and its owner is
-  a plain name that is not `test`, `t` or another name of a test function.
-
-What cannot be told apart is asked about: a guard from another file of the repository or one that is
-a `let`, a condition that is no single name, the word in a comment or a regular expression, a property
-that is only passed on or assigned, and every such line of a file whose strings cannot be told from
-its code.
+- One that begins, after its spaces, with a call of a test function that skips or isolates is asked about:
+  `skip`, `only` or `todo` of `test`, `it`, `describe`, `suite`, `t` or `context`, as in `test.skip(`.
+- Every other one that names a skip needs a review of the head: `.skip`, `['skip']`, `{ skip }`, `skip: ...`,
+  the same with `only` and `todo`, and the declaration of a name that a `skip:` of the file holds. The
+  command does not tell code from a string there, nor a test from another value.
+  [`review.yml`](../work/workflows/review.yml) says which of them the reviewer counts.
 
 ### Listed files and parts
 
@@ -236,7 +228,7 @@ workspaces. The reviewer's line covers them.
   name, such as a rule written into a new section: it relies on the reviewer's line for those, and
   for a small change without a review on the Coordinator's own reading.
 - A test that was loosened with as many tests and assertions as before, a changed time limit, a removed row of a
-  table that makes tests, a test that returns early, or one isolated so that it hides the
+  table that makes tests, a guard whose condition changed in another file or behind a second name, a test that returns early, or one isolated so that it hides the
   machine. It relies on the reviewer's line, or that reading, for those too.
 - Whether a review is right. It takes the numbers of the fixed line and reads no other text.
   That the reviewer is another Account than the writer is the Host's rule.

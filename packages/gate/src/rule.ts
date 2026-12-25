@@ -2,7 +2,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { parse, parseAllDocuments } from 'yaml'
 import { z } from 'zod'
-import { added } from './skips.ts'
 
 /** One changed file. A binary one has no counts. `before` and `after` are its text where `isRead`, absent where the file is not there. */
 export interface Change {
@@ -185,6 +184,23 @@ const COMMENTS = /^[ \t]*(?:\/\/.*|\/\*[\s\S]*?\*\/)/gm
 const TESTS = /(?<![\w.$])(?:(?:test|it)(?:\.\w+)?|(?:await\s+[\w$]+|t|context)\.test)\s*\(/g
 const ASSERTIONS = /\bassert(?:\.\w+)*\s*\(/g
 
+/** Read of a line without the space around it: one that begins with the call of a test function that skips or isolates. */
+const SKIPS = /^(?:test|it|describe|suite|t|context)\.(?:skip|only|todo)\s*\(/
+/** A line that names one of the words as code does: as a property, in brackets or as an option. In a string it looks the same. */
+const NAMES = /\.(?:skip|only|todo)\b|(?:^|[{,[]\s*)(['"`]?)(?:skip|only|todo)\1\s*(?:[\]},:(]|$)/
+const DECLARED = /^(?:export )?(?:const|let|var|function) ([\w$]+)/
+
+/** The new lines of a test file that name a skip, or declare what a `skip:` of the file names. */
+function skips(before: string, after: string): string[] {
+  const guards = new Set(['skip', ...[...after.matchAll(/\bskip\W{0,3}:(.*)/g)].flatMap(([, condition]) => condition!.match(/[\w$]+/g) ?? [])])
+  const [had, now] = [before, after].map(text => text.split('\n').map(line => line.trim()).filter(line => NAMES.test(line) || guards.has(DECLARED.exec(line)?.[1] ?? '')))
+  return now!.filter(line => {
+    const at = had!.indexOf(line)
+    if (at >= 0) had!.splice(at, 1)
+    return at < 0
+  })
+}
+
 const count = (text: string, what: RegExp): number => text.replace(COMMENTS, '').match(what)?.length ?? 0
 
 /**
@@ -194,13 +210,13 @@ const count = (text: string, what: RegExp): number => text.replace(COMMENTS, '')
 function weakened({ path, before = '', after }: Change): { ask: string[]; review: string[] } {
   if (after === undefined && (path.endsWith('.test.ts') || count(before, TESTS))) return { ask: [`a test file is removed: ${path}`], review: [] }
   const now = after ?? ''
-  const { skips, words } = added(before, now)
+  const added = skips(before, now)
   return {
-    ask: skips ? [`a test may be skipped or isolated: ${path}`] : [],
+    ask: added.some(line => SKIPS.test(line)) ? [`a test may be skipped or isolated: ${path}`] : [],
     review: [
       ...(count(now, TESTS) < count(before, TESTS) ? [`fewer tests are in ${path}`] : []),
       ...(count(now, ASSERTIONS) < count(before, ASSERTIONS) ? [`fewer assertions are in ${path}`] : []),
-      ...(words ? [`a line that names a skip changes and seems to skip nothing more: ${path}`] : []),
+      ...(added.some(line => !SKIPS.test(line)) ? [`a new line names a skip or its guard: ${path}`] : []),
     ],
   }
 }
