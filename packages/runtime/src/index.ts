@@ -90,6 +90,8 @@ export interface AttemptOptions {
   root: string
   /** A backstop for a turn that hangs, not a budget. Absent, only a cancel stops the turn. */
   timeoutMs?: number
+  /** How long the change of a cancelled Attempt may take; absent, as long as a Host that stops can wait. */
+  stoppedLimitMs?: number | undefined
   turn(context: TurnContext): Promise<TurnOutcome>
 }
 
@@ -217,7 +219,7 @@ const commitMessage = ({ work, step }: EndedAttempt, attempt: string) => `system
 const attemptRef = (attempt: string) => `refs/system/attempts/${pathSafe(attempt)}`
 
 /** Keep the change of an Attempt under its ref, before the removal of its files starts: from then on they cannot give it again. */
-const keepChange = (attempt: string, { repository, commit }: GitTree, env: Record<string, string>, signal?: AbortSignal, flush?: boolean) =>
+export const keepChange = (attempt: string, { repository, commit }: GitTree, env: Record<string, string>, signal?: AbortSignal, flush?: boolean) =>
   git(repository, ['update-ref', attemptRef(attempt), commit], env, { signal, flush })
 
 /** Whether the last ref that keeps a captured commit names it: that of the Attempt, or for the base itself the one of `pin`. */
@@ -240,7 +242,7 @@ async function keptChange(attempt: string, { repository, commit: base }: GitTree
  * Move what is kept under the ID of an Attempt that starts now to `refs/system/earlier/<attempt>`. An earlier Attempt left
  * it: a restored store, or one that no longer holds the Work, gives an ID again.
  */
-async function setEarlierAside(attempt: string, repository: string, env: Record<string, string>): Promise<void> {
+export async function setEarlierAside(attempt: string, repository: string, env: Record<string, string>): Promise<void> {
   const ref = attemptRef(attempt)
   const commit = await resolve(repository, ref)
   if (commit) await git(repository, ['update-ref', '--stdin'], env, { input: `update refs/system/earlier/${pathSafe(attempt)} ${commit}\ndelete ${ref}\n` })
@@ -396,7 +398,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const cancelledTurn = async (): Promise<WorkerResult> => {
     if (text) return cancelled()
     try {
-      const { change, reason } = await limited(CANCELLED_LIMIT_MS, async (signal) => {
+      const { change, reason } = await limited(o.stoppedLimitMs ?? CANCELLED_LIMIT_MS, async (signal) => {
         if (!(await settleAttempt(request.attempt))) throw new Error(MAY_RUN)
         signal.throwIfAborted()
         return captureStopped(request.attempt, request, place, signal)
@@ -593,7 +595,7 @@ export function since(before: Usage | undefined, all: Usage | undefined): Usage 
 }
 
 /** The Host home, which the launcher sets for every row. */
-const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
+export const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 
 /** Where an Account keeps its login: `given`, a relative path taken from `accounts` in the Host home. */
 export const accountDirectory = (given: string) => (isAbsolute(given) ? given : join(hostHome(), 'accounts', given))

@@ -221,7 +221,7 @@ with the exit status unchanged. A SIGKILL leaves them:
 place their files through `DSH_HOME`, and the launcher always sets that to the Host
 home: a `DSH_HOME` already in the environment, or DSH's default `~/.dsh`, may
 belong to a DSH installation and is never used. A Host writes `state.sqlite`, the
-attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/`; on macOS
+attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/` and, for each Attempt that is on [another machine](../runtime/README.md#where-an-attempt-runs), a file under `elsewhere/`; on macOS
 also a [record of each running job](../runtime/README.md#in-place-of-the-namespace-on-macos) under `namespaces/`. With the
 [`ui` row](../ui/README.md#the-row-of-the-host) on it makes the names file, `ui/names.json`, and the page it
 runs writes [labels](../ui/README.md#save-a-label-on-the-page) there and, with `schedules: true`,

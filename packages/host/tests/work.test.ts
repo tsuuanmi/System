@@ -280,6 +280,104 @@ test('a candidate that fails the Check is not integrated: the Work fails and no 
   assert.match((await call(socketPath(home), 'artifact.read', { artifact: view.check!.stdout! })).text, /fail 1/)
 })
 
+/** A Host whose first Account has its Attempts on another machine, `builder`, a home of its own on this one. The second runs here. */
+function builder(t: TestContext) {
+  const { dir, home, repo } = site(t, [], 3)
+  const [there, out, root] = ['there', 'out', 'there-root'].map((name) => join(dir, name)) as [string, string, string]
+  for (const made of [there, out, join(home, 'bin')]) mkdirSync(made)
+  symlinkSync(resolve(import.meta.dirname, '../../work/tests/fixtures/ssh.mjs'), join(home, 'bin', 'ssh'))
+  const tokens = [1, 2].map(() => `token-${randomInt(1e9, 1e10)}-${randomInt(1e9, 1e10)}`)
+  writeFileSync(join(home, '.credentials.yaml'), `version: 1\nrefs:\n  TOKEN_ONE: ${tokens[0]}\n  TOKEN_TWO: ${tokens[1]}\n`, { mode: 0o600 })
+  const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
+  Object.assign(settings[1].config, {
+    accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', machine: 'builder' }, { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO' }],
+    machines: [{ name: 'builder', ssh: 'checks@builder', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, repositories: [repo], command: fakeClaude, root }],
+  })
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
+  const reach = (faults: object = {}) => writeFileSync(join(home, 'bin', 'builder.json'), JSON.stringify({ home: there, faults }))
+  const asked = (name: string) => readFileSync(join(home, 'bin', 'builder.log'), 'utf8').split(`"request":"${name}"`).length - 1
+  const until = async (done: () => boolean, what: string) => {
+    for (const end = Date.now() + 120_000; !done(); await new Promise((wake) => setTimeout(wake, 50))) if (Date.now() > end) assert.fail(`${what} did not happen`)
+  }
+  const pids = join(out, 'pids')
+  t.after(() => { for (const pid of matching(pids)) try { process.kill(Number(pid), 'SIGKILL') } catch { /* It has ended. */ } })
+  reach()
+  return { home, repo, there, root, pids, tokens, reach, asked, until }
+}
+
+test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, its files are kept, and a later Work is carried there', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
+  const { home, repo, there, root, pids, tokens, reach, asked, until } = builder(t)
+  const first = await serve(t, home)
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Outlive the Host.', { ...adds, hangTokens: [tokens[0]], pids }) })
+  await until(() => existsSync(pids), 'the start of the CLI')
+  first.kill('SIGKILL')
+  await exited(first)
+  reach(Object.fromEntries(['hello', 'start', 'status', 'stop', 'fetch', 'remove'].map((name) => [name, 'down'])))
+  await serve(t, home)
+  await until(() => asked('stop') >= 3, 'the questions of the next Host')
+  assert.deepEqual((await call(socketPath(home), 'host.status', {})).unconfirmed, [`${work}.implement.1`])
+  assert.equal((await call(socketPath(home), 'work.show', { work })).steps[0]!.attempts.length, 1, 'a second Attempt began')
+  assert.notDeepEqual(matching(pids), [], 'the Attempt still runs there')
+  reach()
+  const settled = await finished(home, work)
+  assert.equal(settled.status, 'succeeded', settled.reason)
+  const attempts = settled.steps[0]!.attempts
+  assert.deepEqual(attempts.map(({ worker, status }) => [worker, status]), [['claude-code/1', 'lost'], ['claude-code/2', 'succeeded']])
+  assert.match(attempts[0]!.reason!, /it ran on the machine builder/)
+  assert.equal(git(repo, 'show', `${attempts[0]!.change!.commit}:half.txt`), 'interrupted edit')
+  assert.equal(attempts[1]!.startedFrom, attempts[0]!.change!.commit)
+  assert.deepEqual(matching(pids), [])
+
+  const later = (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Be carried there.', adds) })).work
+  const view = await finished(home, later)
+  assert.equal(view.status, 'succeeded', view.reason)
+  const [attempt] = view.steps[0]!.attempts
+  assert.equal((await call(socketPath(home), 'artifact.read', { artifact: attempt!.log! })).text.split('\n')[0], '[this Attempt ran on the machine builder]')
+  assert.deepEqual([view.steps[0]!.attempts.length, view.check?.verdict, view.check?.subject, view.candidate!.parent], [1, 'pass', view.candidate!.commit, view.base!.commit])
+  assert.deepEqual([view.integration, branchOf(repo, later)], [{ state: 'done', branch: `system/${later}` }, view.candidate!.commit])
+  const kept = join(there, '.system-workers')
+  assert.deepEqual(['attempts', 'tmp'].flatMap((name) => readdirSync(join(kept, name))).concat(readdirSync(root), readdirSync(join(home, 'elsewhere'))), [])
+  const [stored] = readdirSync(join(kept, 'repositories'))
+  assert.equal(git(join(kept, 'repositories', stored!), 'for-each-ref', '--format=%(refname)'), `refs/workers/${view.base!.commit}`)
+  // The Task of the first Work names one, for the stand-in, so the store is not looked through.
+  for (const token of tokens) assert.equal(spawnSync('grep', ['-rlaF', '-e', token, there, root, repo, join(home, 'bin')], { encoding: 'utf8' }).stdout, '', 'a token is in a file')
+})
+
+test('a stopped Host keeps the files of its Attempt on another machine, and when the runner there ends another Worker goes on from them', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
+  const { home, repo, there, pids, tokens, until } = builder(t)
+  const submit = async (words: string) => {
+    rmSync(pids, { force: true })
+    const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, hangTokens: [tokens[0]], pids }) })
+    await until(() => existsSync(pids), `the start of the CLI: ${words}`)
+    return work
+  }
+  /** The first Attempt was cut off, and the second went on from its files. */
+  const handedOver = async (work: string) => {
+    const view = await finished(home, work)
+    assert.equal(view.status, 'succeeded', view.reason)
+    const { attempts } = view.steps[0]!
+    assert.deepEqual(attempts.map(({ worker }) => worker), ['claude-code/1', 'claude-code/2'])
+    const [cut, last] = attempts
+    assert.equal(git(repo, 'show', `${cut!.change?.commit}:half.txt`), 'interrupted edit', cut!.reason)
+    assert.equal(last!.startedFrom, cut!.change!.commit)
+    assert.deepEqual([matching(pids), readdirSync(join(home, 'elsewhere'))], [[], []])
+    return cut!
+  }
+  const first = await serve(t, home)
+  const stopped = await submit('Go on after a stop.')
+  first.kill('SIGTERM')
+  await exited(first)
+  await serve(t, home)
+  // A loaded machine can answer after the Host has gone: then the next one took the files.
+  assert.match((await handedOver(stopped)).status, /^(cancelled|lost)$/)
+
+  const ended = await submit('Go on after the end of the runner.')
+  process.kill(Number(readFileSync(join(there, '.system-workers', 'attempts', `${ended}.implement.1`, 'runner'), 'utf8')), 'SIGKILL')
+  const { status, reason } = await handedOver(ended)
+  assert.equal(status, 'failed')
+  assert.match(reason!, /^its runner on the machine builder ended/)
+})
+
 test('a Host killed under a running Attempt settles it, replaces its Account in the same Work and publishes once', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t, [
     { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' },
@@ -398,7 +496,7 @@ function elsewhere(dir: string, home: string, checks: number, faults: object = {
   const other = join(dir, 'elsewhere')
   mkdirSync(other)
   mkdirSync(join(home, 'bin'), { recursive: true })
-  symlinkSync(resolve(import.meta.dirname, '../../verification/tests/fixtures/ssh.mjs'), join(home, 'bin', 'ssh'))
+  symlinkSync(resolve(import.meta.dirname, '../../work/tests/fixtures/ssh.mjs'), join(home, 'bin', 'ssh'))
   writeFileSync(join(home, 'bin', 'host.json'), JSON.stringify({ home: other, faults }))
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   settings.push({ id: 'checks', config: { machines: [{ name: 'other', ssh: 'checks@host', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, checks }] } })

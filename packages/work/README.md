@@ -1211,17 +1211,18 @@ how many there were. When two reports or more are left, all by one provider, the
 `@system/work/ssh` (`src/ssh.ts`) calls a program of System on a machine that the operator names on a row. Each request is
 one `ssh` call with one JSON object on stdin and one on stdout. The caller gives the program, its protocol number, the
 schema of each answer, the longest answer and the time of each call, so each caller has a protocol of its own;
-[Checks on other machines](../verification/README.md#checks-on-other-machines) are one, and
-[website turns](../website/README.md#turns-on-another-machine) another.
+[Checks on other machines](../verification/README.md#checks-on-other-machines),
+[Attempts of Claude Code](../runtime/README.md#an-attempt-on-another-machine) and
+[website turns](../website/README.md#turns-on-another-machine) are the three.
 
 - **The entry of a machine.** `sshMachineSchema` has `name`, `ssh`, `checkout` and `node`, and a row extends it with its own fields.
 - **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with
   `ServerAliveCountMax=3`, one attempt to connect, no change to the known host keys, no forwarding of agent, Kerberos ticket (`GSSAPIDelegateCredentials=no`), X11 or ports, no shared connection, no local
   command. The operator's `~/.ssh/config` gives the rest, such as the port and the key.
-- **What `ssh` is given.** Only `PATH`, `HOME`, `SSH_AUTH_SOCK` and the Attempt's mark, so a `SendEnv` finds nothing to send.
+- **What `ssh` is given.** Only `PATH`, `HOME`, `SSH_AUTH_SOCK` and, for a Check and a website turn, the Attempt's mark, so a `SendEnv` finds nothing to send.
 - **How a call fails.** `Silence`: nothing is known of what the program did, because the connection failed, was lost or gave no
   answer in time. `Refused`: the program answered that it will not or cannot, with its words in `refused`. Any other error: an answer
-  that cannot be used, such as one of another protocol, or an `ssh` that did not start. No message holds output of `ssh`, which names addresses; that goes to stderr.
+  that cannot be used, such as one of another protocol, or an `ssh` that did not start. No message holds output of `ssh`, which names addresses; that goes to stderr, unless the caller asks for a `quiet` call.
 - **The commit.** `bundle` makes a git bundle without what the other side says it has, and writes nothing to the repository.
   One over 256 MiB, or over the size that the caller gives, is a `TooLarge`. One that takes longer than the caller's limit of time
   is an error. That limit and an abort end git and what it started, and its temporary directory goes.
@@ -1246,7 +1247,8 @@ The comment above `Worker` in [`src/ports.ts`](src/ports.ts) lists the rules the
 `node --test "packages/work/tests/*.test.ts"`: the controller with stand-in ports
 on real storage and real git, the record's moves alone, and the report over records written by hand. The whole path with the
 real Worker adapter and the real Check runner is
-[`packages/host/tests/work.test.ts`](../host/tests/work.test.ts).
+[`packages/host/tests/work.test.ts`](../host/tests/work.test.ts). `ssh.test.ts` has what every caller of
+[another machine](#calls-to-another-machine) relies on, and the tests of each caller the rest.
 
 The one GitHub CLI stand-in is [`tests/fixtures/gh.mjs`](tests/fixtures/gh.mjs), used by in-process Work
 and real Host publishing tests with a temporary bare remote; its state is in `tests/fixtures/ghstate.ts`. It checks explicit repository

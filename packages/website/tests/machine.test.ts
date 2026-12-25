@@ -30,7 +30,7 @@ const BOUND = { timeout: 300_000 }
 const bin = mkdtempSync(join(tmpdir(), 'website-ssh-'))
 const path = process.env.PATH
 before(() => {
-  symlinkSync(join(checkout, 'packages', 'verification', 'tests', 'fixtures', 'ssh.mjs'), join(bin, 'ssh'))
+  symlinkSync(join(checkout, 'packages', 'work', 'tests', 'fixtures', 'ssh.mjs'), join(bin, 'ssh'))
   process.env.PATH = `${bin}:${path}`
 })
 after(() => {
