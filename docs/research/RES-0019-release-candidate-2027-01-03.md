@@ -3,11 +3,11 @@ id: RES-0019
 type: research
 status: active
 date: 2026-12-25
-summary: What the release candidate of 2027-01-03 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result.
+summary: What the release candidate of 2027-01-01 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result.
 related: [requirements/stability, ADR-0009, architecture/component-boundaries, operations/recovery-and-releases]
 ---
 
-# Release candidate of 3 January 2027
+# Release candidate of 1 January 2027
 
 ## Question
 
@@ -33,7 +33,7 @@ what is here is only what is particular to this candidate. The scope is the oper
 | Allowed Workflows | `development` and `research` [serve these use cases](../requirements/purpose.md#target-outcomes). Whether others, such as `review`, `investigate` or `attest`, belong to the claim: not recorded. |
 | Supported environment | One operator and one Host on Linux; [a Host on macOS is not supported yet](../operations/recovery-and-releases.md#what-has-been-tried). The versions of the distribution, kernel, Node, git, bubblewrap and systemd: not recorded. |
 | Sandbox | On, for the commands of the Claude Code and Codex Workers and for the Check ([what holds](../requirements/stability.md#the-sandbox)). |
-| Observation window | 48 hours, from 1 to 3 January 2027. The hour it starts: not recorded. A repair in that time makes a new commit, starts the 48 hours again and moves the date; this record keeps its name. The same commit goes on to 7 days, from 1 to 8 January 2027, for the stable level, which this record does not claim. |
+| Observation window | 48 hours, from 1 to 3 January 2027. The hour it starts: not recorded. What a repair repeats, and whether it starts the window again: [the requirement](../requirements/stability.md#two-levels). A new start moves the dates; this record keeps its name. The candidate goes on to 7 days, from 1 to 8 January 2027, for the stable level, which this record does not claim. |
 | Sample size | 10 real tasks, [listed before the window starts](#the-ten-tasks). |
 | Risks | [Below](#known-risks). That the operator agreed to them: not recorded. |
 | Pass criteria | Gates 1 to 3, the whole window without a blocker, and each of the 10 tasks judged by the evidence its use case asks for. How many of the 10 must be accepted: not recorded. |
@@ -85,7 +85,7 @@ the two use cases: not recorded.
 
 Gate 2 also asks for at least one real failure with its repair, hold or recovery. A repair of a
 task's own result is such a case and leaves the candidate as it is; a repair of System is a new
-commit and starts the window again.
+commit, [treated as the requirement says](../requirements/stability.md#two-levels).
 
 ## Recovery cases
 

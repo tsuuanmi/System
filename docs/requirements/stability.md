@@ -23,16 +23,21 @@ An Engineering result holds only for the system it names, not for another deploy
 | Level | What it claims |
 | --- | --- |
 | Release candidate | One pinned commit that passed gates 1 to 3 and 48 hours of real use without a blocker. |
-| Stable | The same commit after 7 consecutive days of real use without a blocker, accepted at gate 4. |
+| Stable | The last pinned commit of the candidate after 7 consecutive days of real use without an open blocker, accepted at gate 4. |
 
-A fix makes a new commit: repeat the gates it touches and start the window again.
+A fix makes a new commit: repeat the gates it touches. Whether the window starts
+again depends on the fault: the operator decides it on a written assessment (what
+the fault did, what the fix touches), which the scope record holds with the reason,
+and until then the window does not count as passed. A blocker in the 48 hours of a
+release candidate starts them again, since that level claims none. The claim is for
+the last pinned commit, and the scope record names the fixes of the window.
 A new feature makes a new candidate, which passes every gate again. The 7 days
 are a choice for one operator on one machine, not a figure taken from another
 project. A wider environment needs its own window.
 
-The scope record of the candidate of 2027-01-03 is
+The scope record of the candidate of 2027-01-01 is
 [RES-0019](../research/RES-0019-release-candidate-2027-01-03.md); its 7 days
-begin on 2027-01-01, together with its 48 hours.
+begin that day, together with its 48 hours.
 
 A **blocker** is any of these in the qualified workflows:
 
@@ -46,7 +51,7 @@ A **blocker** is any of these in the qualified workflows:
 
 1. **Pin scope before testing.** Record the candidate, allowed workflows and supported environments. Agree on observation window, sample size, risks, pass criteria, blockers and who approves; document installation, update, approval and diagnosis. Record the external configuration too: the exact model ID and CLI version of each Worker, not an alias that moves, and for a website that cannot be pinned the date it was tested. When one of them changes, qualify the part it affects again.
 2. **Observe real use.** Count admitted qualification tasks before knowing results. Include representative successes and at least one real failure with its repair, hold or recovery. Claim unattended operation only if it was tested within its authorization.
-3. **Exercise recovery and safety.** Exercise the [recovery cases](#recovery-cases) on the candidate. A blocker disqualifies it. The sandbox counts only when a process inside it cannot reach the container daemon of the machine, whose socket gives control of the host. Record skipped checks and limitations of test coverage.
+3. **Exercise recovery and safety.** Exercise the [recovery cases](#recovery-cases) on the candidate. A blocker disqualifies it until it is repaired and assessed. The sandbox counts only when a process inside it cannot reach the container daemon of the machine, whose socket gives control of the host. Record skipped checks and limitations of test coverage.
 4. **Review the evidence.** Record exact Work, Artifacts and Verdicts, known incidents, interventions, costs and unknowns in a reviewable result. The operator accepts the pinned release, not a moving branch. If only one use case qualifies, name that limit instead of silently broadening the label.
 
 ## Recovery cases
@@ -80,7 +85,7 @@ This is the sandbox of the Claude Code and Codex Workers' commands and of the Ch
 | For | What holds |
 | --- | --- |
 | Now | A setting, off by default. The Host that carries this repository's Works runs with it on ([ADR-0009](../decisions/ADR-0009-development-phase.md#decision)). |
-| A release candidate | Its scope record says whether it is on; for the candidate of 2027-01-03 it is. It counts as evidence only as gate 3 says. |
+| A release candidate | Its scope record says whether it is on; for the candidate of 2027-01-01 it is. It counts as evidence only as gate 3 says. |
 | Stable | On, and verified in the target environment by the real runs of [the condition](../architecture/component-boundaries.md#full-checks-condition). |
 
 ## Comparison with a single agent
