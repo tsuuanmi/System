@@ -139,7 +139,7 @@ bounding fetch and parsing cost; larger pages are refused rather than increasing
 
 A PDF (`application/pdf`) is turned into text by `pdftotext` of Poppler, when the Host finds it on its `PATH`. A PDF of the
 web is untrusted input, so the program runs under bubblewrap: it has the PDF on its standard input, the system directories
-read-only, nothing to write to, no home, no network and no variable but the mark of its Attempt, 1 GiB of address space for each process,
+read-only, nothing to write to, no home, no network and no variable of the Host, only the mark of its Attempt, 1 GiB of address space for each process,
 20 seconds of its own and an output of at most 8 MiB. bubblewrap can outlive a stop that comes while it starts; the 20 seconds
 are counted inside, so they end that too, and after a kill of the Host [the next one](#settlement-after-a-restart) does so at its start. Without the program, or when it or bubblewrap cannot start, the PDF is not opened,
 with reason `no PDF reader`; one that gives no text,
