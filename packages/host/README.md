@@ -326,6 +326,11 @@ has `disabled: true`; `settings.reason` says what is wrong. A config that does n
 stops a boot, as that of any row does. What the row does not limit is a request without a
 name: whoever reaches the socket is the Host's own user.
 
+From a listed machine the Host refuses a Workflow with a program step that gets a checkout, a
+worker step without `instructions` that reads or changes a repository: it runs commands of the
+repository outside every sandbox. Of the bundled Workflows that is `engineering`, for the
+[commands of its case](../verification/README.md#engineering-workers); submit it on the Host's own machine.
+
 ### The install
 
 The install is these paths in the Host home. `host update` keeps the first four:

@@ -156,7 +156,10 @@ always have a macOS runner: they run once a day and before a release, and hold n
    repositories, and for the Check: `sandbox: true` on the `claude-code`, `codex` and
    `checks` rows. On Linux the `codex` row
    [needs `allowLocalSockets: true` with it](../../packages/runtime/README.md#the-codex-row). The
-   condition does not depend on the DSH `sandbox` row.
+   condition does not depend on the DSH `sandbox` row. It leaves out one kind of command: `measure` and
+   `faults` of an [engineering case](../../packages/verification/README.md#engineering-workers) run in no
+   sandbox, whatever these rows say, with the operator's access to files and network. So the Host
+   [refuses that Workflow from another machine](../../packages/host/README.md#other-machines).
 3. That sandbox is verified in the target environment by real runs: a real Claude Code Worker
    and a real Codex Worker each carried a `development` Work from Task to a passing Check with
    it on, and these, tried from a command of each Worker and, but for the press, from the Check, fail:
