@@ -6,11 +6,11 @@
  * a63a90cec90dea3fea3e272d22f8c5799de14e30, chatgpt/ChatService.py; see
  * ../../../LICENSE.chat2api.
  */
-import { hasQuotation } from '../../answer.ts'
+import { hasQuotation, isNoReport } from '../../answer.ts'
 import { WebsiteError, noAnswer, refuse, saysTooLong, signedOut, statusFault, tooLong } from '../../errors.ts'
 import type { Kept } from '../../row.ts'
 import { transport } from '../../transport.ts'
-import { ChatGPTStream, accountError, answerToken, emptyChatAnswer, isComplete, isCut, proofConfig, renderCitations, requirementsToken } from './protocol.ts'
+import { ChatGPTStream, accountError, answerToken, emptyChatAnswer, isWhole, lastText, proofConfig, renderCitations, requirementsToken, uncutTexts } from './protocol.ts'
 
 const ORIGIN = 'https://chatgpt.com'
 
@@ -117,7 +117,7 @@ export async function chatgptTurn(
   const parser = new ChatGPTStream(answer)
   const decoder = new TextDecoder()
   let started = false
-  const keep = () => Object.assign(kept, { model: answer.model, conversation: answer.conversationId, text: answer.text })
+  const keep = () => Object.assign(kept, { model: answer.model, conversation: answer.conversationId, text: lastText(answer) })
   // A 200 has a body.
   for await (const chunk of turnRes.body!) {
     const text = decoder.decode(chunk, { stream: true })
@@ -138,6 +138,10 @@ export async function chatgptTurn(
     if (refused) throw refused
   }
   if (answer.errors.length) throw noAnswer('the website reported an error on the turn')
-  if (!isComplete(answer) && (!parser.done || isCut(answer))) throw noAnswer('the answer stream ended before the turn completed; the request was not repeated')
-  kept.text = renderCitations(o.asksReport && !hasQuotation(answer.text) && answer.quoting || answer.text, answer.sources)
+  if (answer.unplaced) throw noAnswer('the answer stream sent a text without its place in the answer; the request was not repeated')
+  if (!isWhole(answer, parser.done)) throw noAnswer('the answer stream ended before the turn completed; the request was not repeated')
+  // Where a report is asked for, a closing message does not replace it. A marker counts as the address it becomes.
+  const texts = uncutTexts(answer).map(text => renderCitations(text, answer.sources))
+  const report = o.asksReport ? texts.findLast(hasQuotation) ?? texts.findLast(text => !isNoReport(text)) : undefined
+  kept.text = report ?? texts.at(-1) ?? ''
 }

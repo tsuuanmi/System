@@ -297,12 +297,13 @@ A failed turn ends the Attempt, and why it failed says what happens to the step,
   the turn completed, an error the website reports on the turn (a content filter included, since another provider may
   answer), a completed turn without text or, on Gemini, with nothing but one of the
   [error sentences](#protocol-and-qualification) it is known to write, [no report](#when-an-answer-is-no-answer) where
-  one is asked for, a ChatGPT proof-of-work search without a result, a refused fresh XSRF token, and the
+  one is asked for, a refused fresh XSRF token, and the
   [Muse](#muse) failures that say the service did not answer. The Worker does not repeat the turn; the controller may
   give the step to another Worker while this one rests. That is safe even when the website may have accepted the turn,
   since a website step only writes a text.
 - **A plain failure**, which ends the Work: the request itself is refused as wrong (another 4xx, or an error code that
-  says the same), a proof-of-work or a WAF challenge the Worker does not answer, and Muse output that cannot be read.
+  says the same), a proof-of-work or a WAF challenge the Worker does not answer, a ChatGPT proof-of-work search
+  without a result included, and Muse output that cannot be read.
 
 The Worker neither solves a challenge of the last kind nor selects another Account; the controller owns routing.
 
@@ -343,26 +344,29 @@ The `chatgpt-website` row replays the ChatGPT web client's own request flow on
    to `POST /backend-api/f/conversation` with the requirements and proof tokens.
    The search gives the Host's thread back after every thousand tries and stops when
    the Attempt is cancelled or times out. One without a result after 500,000 tries
-   fails as `overloaded`, before the turn is sent.
+   is a [plain failure](#one-attempt), before the turn is sent.
 4. The streamed answer, its `conversation_id` and its `model_slug` (`auto`
    resolves to the website's default, `gpt-6` on 2026-12-20) are read from the
    event stream. The stream sends whole messages or deltas against the message
    it last added; only the text of an assistant message with text parts is the
    answer, so what extends a thinking message is not. A delta names a field and
    an operation (`replace` puts a new text in place of the old one); one that names
-   neither continues the field named last. When the
+   neither continues the field named last. A string that continues a `patch`, whose value is a
+   list of operations, has no known place: a turn whose answer has one fails as `overloaded`. When the
    website searched the web, the text marks each citation (`<Cite ref="…"/>`)
    and the message metadata holds the reference's address. The Worker writes
    each marker as its address in parentheses, without `utm_source`, and drops
    a marker whose address the stream did not give.
 
-The answer is the last assistant message with text parts. The turn is complete when that
+The answer is the last assistant message with a text that is not empty. The turn is complete when that
 message and every assistant message after it are finished, whether the stream says so in the
-message or by a later patch. When the stream ends with `[DONE]`, a message that names no
-status counts as finished too; one whose status is another than `finished_successfully` does not. A
+message or by a later patch. When the stream ends with `[DONE]`, only the answer counts: a message without
+text after it costs nothing, whatever its status, and an answer that names no
+status is finished too; one whose status is another than `finished_successfully` is not. A
 stream that ends otherwise fails, even with partial text. In a step that
-[asks for a report](#when-an-answer-is-no-answer), a last message without a quotation line does not replace an
-earlier one that has one, unless that one named a status and was not finished. An error in the stream
+[asks for a report](#when-an-answer-is-no-answer), the answer is the last message with a quotation line, else the
+last that has not the form of no report, with its citation markers written as addresses; one that named a status
+and was not finished is passed over. An error in the stream
 may be a sentence or an object; an object is read by its `message`, `code`, `type`,
 `detail` and `error`, for the kinds [every row](#one-attempt) has.
 A proof-of-work challenge without a seed or a hex difficulty fails
@@ -596,7 +600,9 @@ whether it may, or refuses. Such a text is not a report. The Attempt fails as `o
 its reason: the Account rests and another may take the step. The text is not sent again.
 
 [`isNoReport`](src/answer.ts) tells it by its form alone, whatever its words: at most 300 characters,
-no quotation line (`>`) and no `http://` or `https://` address. Of the 1716 succeeded research reports
+no quotation line (`>`), no `http://` or `https://` address, and not both lines that the synthesis of `research` is
+asked for, such as `Decision: cannot tell` and `Evidence: 0 of 3 found`, each at the start of a line: a short synthesis
+with them is an answer. Of the 1716 succeeded research reports
 on the operator's Host, read on 2026-12-22, 47 had that form (12 of 375 from Gemini, 35 of 758 from Muse) and
 none was a report: the longest had 212 characters, and the next shortest text without a quotation and
 an address had 1798. A report that found or could open nothing is told the same way, so one of that

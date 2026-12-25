@@ -333,15 +333,23 @@ test('a private home that cannot be removed whole costs no answer, and keeps no 
   assert.equal(existsSync(join(home, '.config', 'muse-cli', 'cookies.txt')), false)
 })
 
-test('a short text without a quotation or an address is no report, and only a step that asks for a report is judged so', () => {
+test('a short text without a quotation, an address or the two lines of a synthesis is no report, and only a step that asks for a report is judged so', () => {
   const longest = "I have read the two release pages and the changelog, and the numbers in them do not agree with each other. Next I'll open the repository in the live browser and compare the tagged files before I write the report."
   assert.equal(longest.length, 212, 'as long as the longest seen')
   for (const text of [
     "Exact line numbers aren't recoverable from the text, so I am checking both in the live GitHub pages.",
     "Sorry, I can't help you with this request right now. Is there anything else I can help you with?",
     longest,
+    'I will read the reports first, then write the lines Decision: cannot tell and Evidence: 0 of 3 found.',
+    'Decision: I will say it once the reports are read.\n\nEvidence: 0 of 3 found so far.',
+    'Decision: cannot tell\n\nI am counting the points now.',
+    'Evidence: 0 of 3 found\n\nNext I write the decision.',
   ]) assert.equal(isNoReport(text), true, text)
-  for (const text of ['Read https://example.org/limits: the limit is 20.', 'The limit:\n> at most 20 events']) assert.equal(isNoReport(text), false, text)
+  for (const text of [
+    'Read https://example.org/limits: the limit is 20.', 'The limit:\n> at most 20 events',
+    'Decision: cannot tell\n\nNo report found a figure.\n\nEvidence: 0 of 2 found; missing: the limit; its date\n\n## Findings\n\nThe answer suggests no change.',
+    ...['change needed', 'no change needed'].map(outcome => `Decision: ${outcome}\n\nBoth reports agree.\n\nEvidence: 2 of 2 found`),
+  ]) assert.equal(isNoReport(text), false, text)
   const asking = research.filter(({ instructions, reads }) => asksReport(request({ stepInstructions: instructions, inputs: reads?.map(step => ({ step, text: 'The limit is 20.' })) })))
   assert.deepEqual(asking.map(step => step.id), ['report', 'synthesis'], 'of every step of the research Workflow')
   assert.equal(asksReport(request({ ...quoting, inputs: [{ step: 'report', text: 'The limit is 20.' }] })), false)

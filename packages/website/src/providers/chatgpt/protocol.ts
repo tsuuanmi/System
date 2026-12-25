@@ -12,8 +12,7 @@
  * base64 config, never its contents.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { hasQuotation } from '../../answer.ts'
-import { noAnswer, outOfQuota, signedOut, type WebsiteError } from '../../errors.ts'
+import { WebsiteError, outOfQuota, signedOut } from '../../errors.ts'
 
 /** The opaque preimage for the proof-of-work. The two mutated slots are index 3 and 9. */
 export function proofConfig(userAgent: string): (string | number)[] {
@@ -46,7 +45,7 @@ async function solveProof(seed: string, difficulty: string, config: (string | nu
     const hash = createHash('sha3-512').update(seed + encoded).digest('hex')
     if (hash.slice(0, difficulty.length) <= difficulty) return encoded
   }
-  throw noAnswer('the proof-of-work was not found within 500,000 tries; the turn was not sent')
+  throw new WebsiteError('the proof-of-work was not found within 500,000 tries; the turn was not sent')
 }
 
 /** The token sent with the chat-requirements request, as the web client sends it. */
@@ -55,25 +54,26 @@ export const requirementsToken = async (config: (string | number)[], signal: Abo
 /** The proof-of-work answer token for a turn's seed and difficulty. */
 export const answerToken = async (seed: string, difficulty: string, config: (string | number)[], signal: AbortSignal): Promise<string> => 'gAAAAAB' + await solveProof(seed, difficulty, config, signal)
 
-export interface ChatAnswer {
+/** An assistant message of the stream. */
+interface Message {
+  id: unknown
+  /** Empty for a message without text parts, such as a thinking message. */
   text: string
+  /** Empty when the message named none. */
+  status: string
+  finished: boolean
+}
+
+export interface ChatAnswer {
+  /** The assistant messages in the order the stream sent them; it extends the last. */
+  messages: Message[]
   model: string
   conversationId: string
-  /** Whether the message the stream is extending is finished. */
-  finished: boolean
-  /** Whether the last text, and each assistant message after it and before the current one, is finished. */
-  earlierFinished: boolean
-  /** The status of the message the stream is extending, empty when it named none. */
-  status: string
-  /** Whether the last text, or an assistant message after it and before the current one, named a status and is not finished. */
-  earlierCut: boolean
-  /** The last earlier text with a quotation line whose message was not cut. */
-  quoting: string
+  /** Whether the stream sent a string for the answer that names no place in it, so the text is not whole. */
+  unplaced: boolean
   /** The path and the operation the stream named last, which a string without them continues. */
   path: string
   op: string
-  /** The ID of the last assistant message the stream sent whole. */
-  messageId: unknown
   errors: string[]
   /** The author of the message the stream is extending; only an assistant's text is the answer. */
   role: string
@@ -83,7 +83,7 @@ export interface ChatAnswer {
   sources: Record<string, string>
 }
 export function emptyChatAnswer(): ChatAnswer {
-  return { text: '', model: '', conversationId: '', finished: false, earlierFinished: false, status: '', earlierCut: false, quoting: '', path: '', op: '', messageId: undefined, errors: [], role: '', hasText: false, sources: {} }
+  return { messages: [], model: '', conversationId: '', unplaced: false, path: '', op: '', errors: [], role: '', hasText: false, sources: {} }
 }
 
 /** Collect every `{ ref_id, url }` pair a frame holds, wherever the website nests it. */
@@ -114,14 +114,24 @@ export function renderCitations(text: string, sources: Record<string, string>): 
     .replace(/\s*\ue200cite\ue202([^\ue201]*)\ue201/g, (_, refs: string) => render(refs))
 }
 
-/** Whether the answer is whole without `[DONE]`: its last text and every assistant message after it are finished. */
-export function isComplete(answer: ChatAnswer): boolean {
-  return answer.earlierFinished && answer.finished
-}
+const hasWords = (message: Message): boolean => message.text.trim() !== ''
+/** Whether a message says that it is not finished, which `[DONE]` does not mend. */
+const isCut = (message: Message): boolean => message.status !== '' && !message.finished
 
-/** Whether the last text or an assistant message after it says that it is not finished, which `[DONE]` does not mend. */
-export function isCut(answer: ChatAnswer): boolean {
-  return answer.earlierCut || (answer.status !== '' && !answer.finished)
+/** The text of the last message that has one. */
+export const lastText = ({ messages }: ChatAnswer): string => messages.findLast(hasWords)?.text ?? ''
+
+/** The texts of the messages that were not cut, in their order. */
+export const uncutTexts = ({ messages }: ChatAnswer): string[] => messages.filter(message => hasWords(message) && !isCut(message)).map(message => message.text)
+
+/**
+ * Whether the answer is whole. With `[DONE]` its last text must not be cut, and a message without text after it changes
+ * nothing; without `[DONE]` that text and every assistant message after it must be finished.
+ */
+export function isWhole({ messages }: ChatAnswer, done: boolean): boolean {
+  const last = messages.findLastIndex(hasWords)
+  if (done) return last === -1 || !isCut(messages[last]!)
+  return last !== -1 && messages.slice(last).every(message => message.finished)
 }
 
 /** Whether a patch operation marks the current message as finished. */
@@ -161,21 +171,15 @@ function fold(frame: unknown, answer: ChatAnswer): void {
     if (authorRole === 'assistant') {
       const metadata = message.metadata as Record<string, unknown> | undefined
       // A message sent again under its ID is the same message, not one more.
-      const again = message.id !== undefined && message.id === answer.messageId
-      answer.messageId = message.id
-      if (answer.hasText) {
-        if (!again && hasQuotation(answer.text) && !isCut(answer)) answer.quoting = answer.text
-        answer.text = (parts as unknown[]).filter(p => typeof p === 'string').join('')
-        const slug = metadata?.model_slug
-        if (typeof slug === 'string' && slug) answer.model = slug
-        answer.earlierFinished = true
-        answer.earlierCut = false
-      } else if (!again) {
-        answer.earlierFinished &&= answer.finished
-        answer.earlierCut = isCut(answer)
-      }
-      answer.status = typeof message.status === 'string' ? message.status : ''
-      answer.finished = message.status === 'finished_successfully' || metadata?.is_complete === true
+      const again = message.id !== undefined && message.id === answer.messages.at(-1)?.id ? answer.messages.pop() : undefined
+      answer.messages.push({
+        id: message.id,
+        text: answer.hasText ? (parts as unknown[]).filter(p => typeof p === 'string').join('') : again?.text ?? '',
+        status: typeof message.status === 'string' ? message.status : '',
+        finished: message.status === 'finished_successfully' || metadata?.is_complete === true,
+      })
+      const slug = metadata?.model_slug
+      if (answer.hasText && typeof slug === 'string' && slug) answer.model = slug
     }
   }
   // A path without an operation appends, as the stream's strings do.
@@ -185,13 +189,16 @@ function fold(frame: unknown, answer: ChatAnswer): void {
   collectSources(f, answer.sources)
   if (f.error) answer.errors.push(errorText(f.error))
   if (f.type === 'moderation' && f.blocked === true) answer.errors.push('moderation blocked the turn')
-  if (answer.role !== 'assistant') return
+  const current = answer.messages.at(-1)
+  if (answer.role !== 'assistant' || !current) return
+  // The value of a patch is its operations: a string in place of them does not say where it belongs.
+  if (answer.hasText && answer.op === 'patch' && typeof f.v === 'string' && (typeof f.p !== 'string' || f.p === '' || f.p === TEXT)) answer.unplaced = true
   for (const operation of Array.isArray(f.v) ? f.v : [{ p: answer.path || TEXT, o: answer.op, v: f.v }]) {
     if (typeof operation !== 'object' || operation === null) continue
     const { p, o, v } = operation as Record<string, unknown>
-    if (p === '/message/status' && typeof v === 'string') answer.status = v
-    if (finishes({ p, v })) answer.finished = true
-    if (answer.hasText && p === TEXT && typeof v === 'string' && o !== 'patch') answer.text = o === 'replace' ? v : answer.text + v
+    if (p === '/message/status' && typeof v === 'string') current.status = v
+    if (finishes({ p, v })) current.finished = true
+    if (answer.hasText && p === TEXT && typeof v === 'string') current.text = o === 'replace' ? v : current.text + v
   }
 }
 
