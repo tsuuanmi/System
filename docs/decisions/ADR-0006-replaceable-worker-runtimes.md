@@ -15,7 +15,7 @@ Runtimes differ in capabilities, availability and capacity. A single registry ca
 
 ## Decision
 
-Register eligibility, readiness and capacity through one Worker contract. Runtimes use scoped credential handles and report health and concurrency; the credential service holds secrets and policy grants scope. Sign-in and recheck are explicit optional operations. A Coordinator reports unsupported or unavailable rather than reaching into a runtime's private state.
+Register eligibility, readiness and capacity through one Worker contract. Runtimes use scoped credential handles and report health and concurrency; the credential service holds secrets, except that an Account signed in by its CLI keeps a login file in its own directory, and policy grants scope. A Coordinator reports unsupported or unavailable rather than reaching into a runtime's private state.
 
 Use only authorized Accounts. Coding Workers use supported CLIs. Do not expose full operator or agent homes to an Attempt; record Runtime and Account references without storing secrets in results. Keep Runtime configuration versioned. Not built: the Host records no version of its settings, and the record of an Attempt names none; the operator can [keep the Host home under version control](../operations/setup.md#keep-the-host-home-under-version-control).
 
