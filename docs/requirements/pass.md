@@ -55,7 +55,7 @@ The subject is a commit: the candidate of a Work, then the head of its pull requ
 | The reviews that the merge rule asks for were made by Accounts that wrote none of the change, and name no important finding. | Reader, then program | A [review](../../packages/work/README.md#review), then the [gate](../../packages/gate/README.md#what-it-reads), with [known limits](../../packages/gate/README.md#what-it-cannot-tell) |
 | The head holds each noted correction of the operator. | Reader | The [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge); the gate [cannot tell](../../packages/gate/README.md#what-it-cannot-tell). |
 | Each acceptance criterion names the test that proves it or says that none does, and a reader confirmed that. | Not built | The [report](../../packages/work/README.md#the-task-and-criterion-report) and the [review](../../packages/work/workflows/review.yml) speak of evidence for each criterion; neither has to name a test. |
-| A new test for changed behaviour fails on the code before the change. | Not built | The [Worker](../../packages/work/workflows/development.yml) is told to see it fail; its [report](../../packages/work/README.md#the-task-and-criterion-report) has no field for that. |
+| A new test for changed behaviour fails on the code before the change. | Reader | The [reviewer](../../packages/work/workflows/review.yml) is asked to break the code, for the rules that matter most, and see whether a test fails; the [Coordinator](../../.agents/skills/orchestration/SKILL.md#5-prove-the-result), for a new test that no review says it broke, to see it go red. No program reads a record of either. |
 | The reviewer counts the criteria that do not hold or cannot be told, and the count is 0. | Not built | The [last line of a review](../../packages/work/README.md#review) has no such number. |
 
 **A pass allows** a merge into `dev` where nothing asks the operator.
@@ -90,7 +90,7 @@ The subject is a case at a commit over a window.
 | The release that ran is the commit that is judged. | Not built | The same guide says to name that commit; nothing compares the two. |
 | The window is over, and long enough with enough samples. | Not built | The program only asks that the window [ends after it begins](../../packages/verification/README.md#engineering-workers). |
 | The `faults` command lists each fault that took effect. | Not built | Its [output](../../packages/verification/README.md#engineering-workers) has values for limits and no field for faults. |
-| A reader found the commands of the case sound before the run. | Reader | The guide says to [review and merge the case](../operations/work-and-clients.md#judge-a-running-system) before its window; nothing else ensures that, and no program looks for that review. |
+| A reader found the commands of the case sound before the run. | Reader | The guide says to [review and merge the case](../operations/work-and-clients.md#judge-a-running-system) before its window, and the [gate](../../packages/gate/README.md#listed-files-and-parts) asks for a review of every pull request that changes a case. No program checks that the case was reviewed and merged before its window, or that it came by a pull request at all. |
 
 **A pass says** that this version kept its limits in this window. It is evidence for a
 [release](stability.md). **It does not allow** anything by itself: it releases nothing.
