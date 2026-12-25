@@ -37,9 +37,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The files of `pnpm test`, each in one shard.
       - run: node --test --test-shard=${{ matrix.shard }}/3 "packages/*/tests/*.test.ts"
-        env:
-          # The tests make many small repositories and stores, each written through to the disk. In memory that costs little.
-          TMPDIR: /dev/shm
 
   rest:
     runs-on: ubuntu-24.04
