@@ -74,7 +74,8 @@ const alive = (pid: number) => {
     return false
   }
 }
-const gone = (pids: number[], missed?: () => string) => until(() => pids.every((pid) => !alive(pid)), missed)
+/** The 20 s are the promise: the processes would live for ten minutes. */
+const gone = (pids: number[], missed?: () => string) => until(() => pids.every((pid) => !alive(pid)), missed, 20_000)
 
 const over = (path: string, url: string, headers: OutgoingHttpHeaders, method = 'GET', body?: string) =>
   new Promise<{ status: number; body: any }>((resolve, reject) => {
@@ -532,7 +533,9 @@ test('at its time limit, 11 minutes for a read and 35 for a merge, the command a
       assert.ok(pids.every(alive), 'not before the limit')
       t.mock.timers.tick(1)
       // The command ends on SIGTERM; what it started does not, and gets SIGKILL with it.
-      await until(() => (t.mock.timers.tick(3000), done()), missed(`the page to say the end of the command at its ${minutes} min limit`))
+      // Once, for the grace after the limit: a tick at each look would let a limit that is much later pass.
+      t.mock.timers.tick(3000)
+      await until(done, missed(`the page to say the end of the command at its ${minutes} min limit`))
     } finally {
       t.mock.timers.reset()
     }
