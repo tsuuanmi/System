@@ -9,7 +9,7 @@ is not a Sandbox, and nothing here pushes, merges or publishes.
 
 | Function | What it does |
 | --- | --- |
-| `git(dir, args, env?, options?)` | Runs git in `dir` with no hooks, no signing ([how](#hooks-and-signing)) and no prompt, in an environment built from `PATH` and `HOME` alone, as the author `System`. It reads a commit as it is: `refs/replace` is not followed. A failure is a `GitError` with the exit status and output. |
+| `git(dir, args, env?, options?)` | Runs git in `dir` with no hooks, no signing ([how](#hooks-and-signing)) and no prompt, in an environment built from `PATH` and `HOME` alone, as the author `System`. The objects and refs it writes are [flushed to the disk](#what-is-flushed-to-the-disk). It reads a commit as it is: `refs/replace` is not followed. A failure is a `GitError` with the exit status and output. |
 | `snapshot(path, ref)` | The exact commit and tree `ref` names in the repository holding `path`. |
 | `pin(repository, commit, env?)` | Keeps the commit reachable under `refs/system/artifacts/`, so garbage collection cannot drop the subject of a record. |
 | `addWorktree(repository, path, commit, env?, { signal, timeoutMs }?)` | A detached, locked worktree at a commit: registered [in turn](#calls-that-read-every-registration), then its files checked out. A checkout that fails, is aborted or takes longer than `timeoutMs` leaves nothing, and neither does a registration that takes longer, [but for two cases](#calls-that-read-every-registration). |
@@ -36,6 +36,28 @@ repository has, as one on a server does.
 
 `commit.gpgSign`, `tag.gpgSign` and `push.gpgSign` are `false`. Filter drivers and credential helpers of the
 configuration do run ([what the Host starts](../runtime/README.md#the-process-namespace)).
+
+## What is flushed to the disk
+
+A record of System can name a commit, so what git writes for it has to be on the disk before the record is. Every call
+of `git()` sets, on its command line and in no configuration file:
+
+| Setting | What it does |
+| --- | --- |
+| `core.fsync=committed` | Flushes the objects (commits, trees and files, loose or in a pack) and the refs that git writes, on top of what git flushes without it. A commit of a capture, the refs under `refs/system/` and a branch are written so. An index is not flushed: it records nothing. |
+| `core.fsyncMethod=batch` | Writes the loose files of one `git add` out and flushes the disk once for all of them, not once for each. |
+
+The method is `batch` because a stopped Attempt has [3 seconds for its capture](../runtime/README.md#the-attempt).
+A capture of 300 new files of 4 kB with its `pin`, on ext4 on a loaded machine, took about 0.4 s without a flush,
+0.6 s with `batch` and 1.3 s with git's default method, `fsync`.
+
+What this does not cover:
+
+- An object that the repository already has is not written again, and so not flushed: one that a Worker wrote with its own
+  `git add` or `git commit`, which a capture then finds there, is on the disk only when the system has written it.
+- git flushes what is in a file, not the directory that names it. That relies on the file system keeping the new name
+  once a later flush has returned, as ext4 does with its journal in order. A real power cut was not tried.
+- A push to a repository on this machine: the git that receives it does not get these settings.
 
 ## Calls that read every registration
 

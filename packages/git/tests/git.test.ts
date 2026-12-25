@@ -532,3 +532,45 @@ test('a removal does not wait for ever for one that hangs', { timeout: 60_000 },
   assert.ok(removed, 'the removal went on')
   assert.equal(await hasWorktree(repo, work), false)
 })
+
+/** The git processes that a trace2 event file holds: the command of each and how often it flushed to the disk. */
+function traced(file: string): { command: string; flushes: number; writeouts: number }[] {
+  const processes = new Map<string, { command: string; flushes: number; writeouts: number }>()
+  for (const line of readFileSync(file, 'utf8').split('\n').filter(Boolean)) {
+    const event = JSON.parse(line) as { event: string; sid: string; name?: string; category?: string; count?: number }
+    const found = processes.get(event.sid) ?? { command: '', flushes: 0, writeouts: 0 }
+    processes.set(event.sid, found)
+    if (event.event === 'cmd_name') found.command = event.name!
+    else if (event.category === 'fsync' && event.name === 'hardware-flush') found.flushes += event.count!
+    else if (event.category === 'fsync' && event.name === 'writeout-only') found.writeouts += event.count!
+  }
+  return [...processes.values()]
+}
+
+test('the objects of a capture are flushed to the disk, in one batch for its files, and so is every ref that names a commit', async (t) => {
+  const { repo, base } = await repository(t)
+  const work = await worktree(t, repo, base)
+  for (const name of ['one.txt', 'two.txt']) writeFileSync(join(work, name), `${name}\n`)
+  const home = scratch(t)
+  const trace = join(home, 'trace')
+  const env = { GIT_TRACE2_EVENT: trace }
+  const ran = (command: string) => traced(trace).filter((found) => found.command === command)
+
+  const { commit } = await captureTree(repo, work, base, 'system: capture', env)
+  for (const command of ['add', 'write-tree', 'commit-tree']) assert.ok(ran(command).some(({ flushes }) => flushes > 0), `${command} flushes what it wrote`)
+  // One flush of the disk for all the files: one for each would take too long for a stopped Attempt.
+  assert.deepEqual(ran('add').map(({ flushes, writeouts }) => [flushes, writeouts]), [[1, 2]])
+
+  await pin(repo, commit, env)
+  await git(repo, ['update-ref', 'refs/system/attempts/w-1.implement.1', commit], env)
+  assert.deepEqual(ran('update-ref').map(({ flushes }) => flushes > 0), [true, true], 'the refs of the artifact and of the Attempt')
+
+  // `createBranch` takes no environment: git finds the trace in the configuration of the user.
+  const saved = process.env.HOME
+  t.after(() => { process.env.HOME = saved })
+  writeFileSync(join(home, '.gitconfig'), `[trace2]\n\teventTarget = ${trace}\n`)
+  writeFileSync(trace, '')
+  process.env.HOME = home
+  await createBranch(repo, 'feat/kept', commit)
+  assert.deepEqual(ran('update-ref').map(({ flushes }) => flushes > 0), [true], 'the branch')
+})

@@ -22,8 +22,13 @@ const EVENTS = [
   'pre-rebase', 'post-rewrite', 'post-checkout', 'post-merge', 'pre-push', 'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update',
   'push-to-checkout', 'reference-transaction', 'pre-auto-gc', 'post-index-change',
 ]
-/** Never run repository hooks or sign. */
-const SAFE = ['core.hooksPath=/dev/null', 'core.fsmonitor=false', ...SIGNING.map((name) => `${name}=false`), ...EVENTS.map((event) => `hook.${event}.enabled=false`)].flatMap((setting) => ['-c', setting])
+/**
+ * What a call writes of objects and refs is on the disk when it returns, so that a power cut leaves no record that names what
+ * the repository does not have. `batch` because a stopped Attempt has little time for its capture (README, "What is flushed to the disk").
+ */
+const DURABLE = ['core.fsync=committed', 'core.fsyncMethod=batch']
+/** Never run repository hooks or sign, and flush what is written. */
+const SAFE = [...DURABLE, 'core.hooksPath=/dev/null', 'core.fsmonitor=false', ...SIGNING.map((name) => `${name}=false`), ...EVENTS.map((event) => `hook.${event}.enabled=false`)].flatMap((setting) => ['-c', setting])
 /** The commit identity of the product: every commit System makes is by System, whoever asked for it. */
 export const IDENTITY = {
   GIT_AUTHOR_NAME: 'System',
