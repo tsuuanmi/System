@@ -351,10 +351,11 @@ test('after a read over a command its process is gone, also when the read failed
   const view = await read(running('good', `/usr/bin/env SYSTEM_HOME="${home}" '${process.execPath}' '${MCP}' --read-only`))
   assert.equal(view.running.length, 1)
   gone('good')
-  await assert.rejects(read(running('refused', refusing)), /no/)
-  gone('refused')
-  await assert.rejects(read(running('slow', stubborn()), 1_000), /the read took over 1 s/)
-  gone('slow')
+  // Each waits for the end of a process that takes no SIGTERM, so the two run side by side.
+  await Promise.all([
+    assert.rejects(read(running('refused', refusing)), /no/).then(() => gone('refused')),
+    assert.rejects(read(running('slow', stubborn()), 1_000), /the read took over 1 s/).then(() => gone('slow')),
+  ])
 })
 
 test('with --allow, only a request with that login is answered, on every path', { timeout: 60_000 }, async (t) => {
@@ -627,7 +628,7 @@ test('a read follows work.list until a page ends before the period, and only a l
 })
 
 test('a Host whose further pages of work.list never answer, or fail, still gives the view and says how many failed Works are not listed', { timeout: 60_000 }, async () => {
-  for (const further of [() => new Promise<never>(() => {}), async () => { throw new Error('gone') }]) {
+  await Promise.all([() => new Promise<never>(() => {}), async () => { throw new Error('gone') }].map(async (further) => {
     const open = (): Session => ({
       ask: async (name, params) => {
         if (name === 'work.list' && (params as { after?: string }).after !== undefined) return further()
@@ -640,7 +641,7 @@ test('a Host whose further pages of work.list never answer, or fail, still gives
     const view = await read(open(), 4_500)
     assert.deepEqual([view.failures.rows.map((row) => row.id), view.failures.left.failed, view.tasks.length, view.running[0]!.step], [[ID(31), ID(4)], 3, 1, 'implement'])
     assert.ok(view.unknown.some((line) => /^work\.list, further pages: (they were not in within 1\.5 s|gone)$/.test(line)), view.unknown.join())
-  }
+  }))
 })
 
 test('an operation the Host lacks is told apart from a failure, over MCP and over the socket', { timeout: 60_000 }, async (t) => {

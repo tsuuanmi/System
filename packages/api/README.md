@@ -30,7 +30,7 @@ generated from this table, so the two always offer the same operations. Built on
 | `research.clean` | Yes | The same answer; with `delete` it removes those texts for good, [in parts and within limits](../research/README.md#what-cleaning-removes). Refused until the operator's settings allow it, and while a backup or another cleaning runs. |
 | `evolution.start` | Yes | Starts the [run](../evolution/README.md) that carries one `finding` of a `project` through its check, change, review and repairs. The same finding with the same Task finds its run (`duplicate`). [Refused](../evolution/README.md#starting) while the operator has the row off or a limit is reached. |
 | `evolution.list` | No | The runs, newest first, [in pages](#lists-in-pages): of each its `state`, `reason`, `pullRequest` and steps; `on` says whether the row is on. |
-| `work.report` | No | What the Works of a period cost and how they ended, the due times of each Schedule and what each Account lost of each week. It is not stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `work.report` | No | What the Works of a period cost and how they ended, the due times of each Schedule and what each Account lost of each week. It is not stored. See [the report](#the-report). |
 | `worker.list` | No | The Workers ready on the Host: what each offers, its [state, last Quota reading and ceiling](../work/README.md#routing), and `until` when it is over, resting or signed out and the end is known. |
 | `account.list` | No | The website Accounts of the Host, each asked at the call where its website can say: see [which login an Account holds](../website/README.md#which-login-an-account-holds). |
 | `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. A part holds at least one whole character. |
@@ -171,6 +171,141 @@ line or the end of the text after it. `points` is absent too when:
 - `found` and the names do not add up to `asked`, which is from 1 to 999;
 - a mark in the names can be emphasis or half a code span. `src/**`, `**/*.ts` and `waiting_age` are given; `**cost**` is
   not, and neither is `**/etc/**` or `**/*.ts; src/**`, which can be read both ways.
+
+### The report
+
+`work.report` is computed when asked, from the Work records, the git host and the kept
+[quota readings](../work/README.md#quota-readings). A Work is in the period by its admission time: at or after `since`,
+before `until`. The git host is asked for the pull requests the period recorded by their numbers, however old they are, at
+most 100 of one repository in one call and five calls at once.
+
+A pull request and the Works on it are one **group**: the Work that opened it and each repair that names that Work, whenever
+the repair was admitted and also when it failed. A group is in the period by the Work that opened it; `works` counts each Work
+by its own admission, so a repair in the period whose first Work is before it is in `works` and in no group.
+
+| Part | What it gives |
+| --- | --- |
+| `works` | How many, by Workflow and by status. |
+| `workflows` | [What the Works of each Workflow took](#the-workflows-of-the-report). |
+| `pullRequests` | `recorded`, and `open`, `merged` and `closed` now; `mergedWithoutRepair`; `repairWorks` and `repairsPerPullRequest`; `unknown`, with the reason: those the git host does not name, every one of a call that fails (`gh` missing or signed out, the git host out of reach, no answer in 10 seconds), and those without an answer when the 20 seconds for all calls end. The rest of the report is given all the same. [A long list is cut](#the-unknown-pull-requests-of-the-report). |
+| `acceptedOutcomes` | The groups whose pull request is merged, and the tokens, cost and Worker time of every Worker Attempt of them, failed ones and repairs included. |
+| `criteria` | Of the first Works, those that start from a commit of a repository and are no repair: how many criteria the last report of a Worker Attempt gave (`declared`) and how many it called `met`. A Work without a report is in `worksWithoutReport` only. It is the Workers' own statement, not a Verdict, and moves only with the Works that failed on a criterion, which open no pull request. |
+| `timeToMerge` | For merged groups, from the first Work's admission to the merge time the git host gives. |
+| `failures` | The failed Works by [class](#the-classes-of-failures), with their IDs. |
+| `workers` | Each Worker, by its ref, that made a Worker Attempt in a Work of the period: `attempts`, `byStatus` (`succeeded`, `failed`, `cancelled`, `lost` or `running`), `unavailable` (how many ended out of quota, signed out or as another kind the Worker reported) and `medianDurationMs` over the Attempts that reported a duration. It shows which Accounts carry the work and which fail, and says nothing of the quality of a text. |
+| `schedules`, `scheduleDuration` | [The Questions of each Schedule](#the-schedules-of-the-report), and how long all their Works took. |
+| `dueTimes` | [What became of the due times](#the-schedules-of-the-report) of each Schedule. |
+| `projects` | [The Works and Attempts of each Project](#the-projects-of-the-report). |
+| `replays` | One entry for each label, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works`, `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and the `cost` of every Worker Attempt of those Works. A replay is in none of the other figures. |
+| `weeks` | [What each Account lost of each week](#the-weeks-of-the-report) at its reset. |
+
+**Cost.** A figure a Runtime did not report is not guessed: `attemptsWithoutUsage` says how many Attempts reported
+neither `inputTokens` nor `outputTokens`, and `attemptsWithoutCost` how many reported some figure and no `costUsd`. An Attempt that
+reported only its duration, such as one stopped before its CLI told its tokens, is in both, and its duration is in the sum.
+A `costUsd` of 0 beside an `attemptsWithoutCost` above 0 is a cost not reported, not a free run. `acceptedOutcomes`, `workflows`, `replays` and the providers of `projects` have these fields.
+
+**Times** have `count`, `medianMs` and `longestMs`, and those of Schedules and Projects also `p95Ms`. The median averages the
+middle pair of an even sample; p95 is the nearest rank, the sorted value at position `ceil(0.95 * count)` starting at one. An
+empty sample has only `count: 0`.
+
+**What it cannot know.** A Work without a pull request (a prose Work, or a workspace without a destination) is in no group,
+because the report does not say whether its result was used. For a `research` result that was marked as handled the Host knows
+what became of it: the mark is in `research.list` ([marks](../research/README.md#what-is-here)). A `review` Work and a research
+Work that posted to a round are in `works` and in no group, and their cost is not a group's: it is in `workflows`. Operator
+acts are in no record yet.
+
+#### The classes of failures
+
+The class is read from the record's steps, Attempts and Verdict, not from the words of a reason:
+
+- `criterion-not-met`, `check-failed`, `check-no-verdict` and `attempt-lost`;
+- `no-worker`: the Worker step is still pending. Accounts were out of quota or signed out, a text was too long, none was capable
+  or only the writer of the change under review was, the Work's own branch was already there, or the Host could not carry out the
+  move to a Worker: the class does not tell them apart;
+- `branch-not-made`: every step succeeded and no branch was made, or no candidate produced;
+- `other`, with its reason.
+
+#### The Schedules of the report
+
+`schedules` has one entry for each Schedule name in the admission keys `schedule/<name>/<firing>` and
+`schedule/<name>/<firing>/retry`; other keys and replays are left out.
+
+- `questionsEnded` counts the first Works admitted in the period that succeeded, or failed and have a retry that ended, also
+  one admitted outside the period. A failed first Work without a retry has ended too once a first Work of a later Firing of
+  the same Schedule exists, inside or outside the period.
+- Of those, `firstFailures` counts the failed first Works, and `unanswered` those whose retry failed or never existed.
+- `pendingQuestions` counts the other first Works: running, or failed with a running retry or none.
+  `failedPendingQuestions` counts the failed ones among them, those with a refused retry, a changed Project or a removed
+  Schedule included, until a later Firing shows that the Question ended.
+- `retries` counts the retry Works admitted in the period, and `running` the running Works.
+- `failures` counts the failed Works, retries included, by the classes above. `otherSteps` counts those of the class `other` by
+  the ID of the failed step that ended the Work, the one its reason names, or `(no failed step)`: the first in Workflow order,
+  leaving out the lanes a pool went on without.
+- `duration` is the time from admission to the recorded end, over the Works that ended, first Works and retries each on its own;
+  a later publication does not extend it. `scheduleDuration` pools it over all Schedule Works, and is no percentile of
+  percentiles. The [Schedule case](../schedule/README.md#the-schedule-case) measures with it.
+
+`dueTimes` has one entry for each Schedule the Host has or had, from its state file and the
+[calendar](../schedule/README.md#time-and-state), which is systemd's on Linux only:
+
+- `due`: the due times in the period up to now.
+- `unreported`: those with neither a Work nor a record, the first twenty in `unreportedAt`.
+- `gaps`: the due times that were missed or skipped, the newest 100 (`gapsOmitted` counts the rest), each with its `kind`,
+  `since`, `until`, a `message` and, for an overrun, its `count` and `work`. The record goes back at least 31 days, or as far as
+  the last 1,000 gaps reach ([what is recorded](../schedule/README.md#the-record-of-due-times)).
+- `unknown` stands in place of the counts when they cannot be told and says why, for example for a period that starts before the
+  record. State files that cannot be listed give one unknown entry named `(removed Schedules)`.
+
+#### The Workflows of the report
+
+`workflows` has one entry for each Workflow with Works in the period, by its ID, to read what `research` takes beside
+`development`: `workflow`, the ID, all its versions together; `works`, how many; and `attempts`, `durationMs`, `inputTokens`,
+`outputTokens` and the fields of **Cost** above, summed over the Worker Attempts of those Works, failed ones and repairs
+included. Replays, Checks and the steps the Host does itself are left out, as in `projects`. Website Accounts report no tokens,
+so between a Workflow that they carry and one that they do not, only Attempts and Worker time compare: token figures of 0 are
+figures not reported.
+
+#### The Projects of the report
+
+`projects` has one entry for each Project with Works in the period, by name, and one with `project: null` for the Works that name none.
+`direct` holds the Works submitted directly and `scheduled` those of Schedules, retries included, each with:
+
+- `works`, how many, and `running`, how many have not ended;
+- `waiting`, how many of the running have no Attempt running now, of a Worker or of the Check. A Work whose publication is
+  pending has ended, so it is in neither;
+- `toFirstDispatch`, the time from admission to the first dispatch of a step, over the Works that have one.
+
+`providers` sums the Worker Attempts of both kinds by provider (the part of the Worker's ref before `/`): `attempts`,
+`durationMs`, `inputTokens`, `outputTokens` and the fields of **Cost** above; a running Attempt has reported nothing yet.
+Checks, and the steps the Host does itself (the providers `citations` and `engineering`), use no Account's quota and are left
+out. Website Accounts report no quota or tokens: their token figures of 0 are figures not reported, so only their Attempts and time compare.
+
+#### The weeks of the report
+
+`weeks` has one entry for each Account and each week (the window `seven_day`) that ended in the period and up to now:
+`account` (the Worker's ref), `resetsAt` (the last reset time announced for the week), and `percentUsed` and `observedAt` of
+the last reading before the reset. `lost` is 100 less `percentUsed`, in points. In its place stands:
+
+- `unknown`, when the last reading is more than 6 hours older than the reset;
+- `resetEarlyBy`, when the week was reset early: a reading taken before the old reset time names a new one. The week ends at the
+  time that reading counts from, which is the value, and no loss is counted.
+
+How readings are put to weeks:
+
+- Reset times within an hour of each other name one week.
+- A later reset time after a reading of 0 percent, taken before the old time passed, is the same week, not started: a provider
+  that starts a week at its first use moves the reset until then. The old time gives no entry and no loss.
+- A reading can be dated earlier than it was taken ([Quota](../runtime/README.md#accounts)). One dated before its week could
+  begin, 7 days before the reset, counts from an hour after that beginning, or from the end of its Attempt, or two minutes after
+  its date for one an asked Account gave, where that is sooner. So a reset less than an hour early can be told as one on time.
+- Of readings of one week that count from the same time, the one with the most used is the last.
+
+An Account of which no week is known has one entry, whatever the period, with `account` and `unknown`: its provider gives no
+quota reading, none of it is kept, none names the reset of a week, or the kept readings cannot be read.
+
+It cannot tell what one Attempt cost, because several run at once and the operator uses the same Accounts; what was used after
+the last reading; a week in which no reading was taken, which is not listed; or a week whose readings are older than the
+[90 days they are kept](../work/README.md#quota-readings).
 
 ### The unknown pull requests of the report
 

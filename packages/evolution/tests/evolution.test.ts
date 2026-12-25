@@ -306,7 +306,7 @@ test('each broken limit ends its run before the next Work', { timeout: 300_000 }
   const fine = writes({ 'a.ts': 'export const a = 1\n' })
   const checkOnly = ['check-1']
   const seen = [
-    await end(await start(here, 'loops/F2', asks(['.github/workflows/check.yml'], fine)), checkOnly, /the change touches CI, the Check/),
+    await end(await start(here, 'loops/F2', asks(['.github/workflows/check.yml'], fine)), checkOnly, /the change touches CI or/),
     await end(await start(here, 'loops/F3', asks(['a.ts'], fine, { verdict: 'propose', reason: 'it changes a login' })), checkOnly, /says propose: it changes a login/),
   ]
   // The Account that checks is of the provider that proposed this one.

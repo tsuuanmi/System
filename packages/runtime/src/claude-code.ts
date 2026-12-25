@@ -6,15 +6,15 @@ import { ATTEMPT_ENV } from '@system/work/processes'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { checkCeilings, accountDirectory, clip, finalResult, finalResultSchema, gitMounts, hostHomes, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { absolute, accountDirectory, accountFields, checkAccounts, clip, finalResult, finalResultSchema, gitMounts, hostHomes, isCount, jsonLines, listeningDirectories, loginPaths, loginValues, NO_LOCAL_SOCKETS, openLogin, openRoot, prompt, removeDirectory, resolved, resolveWritable, rowFields, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -27,7 +27,8 @@ export const inject = ['work', 'subprocess', 'credentials']
 /** The Worker on the operator's own login, when the row lists no Account. */
 const REF = 'claude-code/1'
 const TIERS = ['economy', 'standard', 'frontier'] as const
-const absolute = z.string().refine(isAbsolute, 'must be an absolute path')
+const { models, maxConcurrentAttempts, ...otherAccountFields } = accountFields
+const { timeoutMinutes, root, allowWrite, ...otherFields } = rowFields
 
 /**
  * One login of the CLI. It keeps its state in a directory of its own and signs in with the token the credentials service holds
@@ -42,18 +43,11 @@ const accountSchema = z
     tokenRef: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier').optional(),
     /** The CLI's config directory for this login (`CLAUDE_CONFIG_DIR`). Default `accounts/<ref>` in the Host home; a relative path is taken from `accounts` there. */
     configDir: z.string().min(1).optional(),
-    /** The model of each tier this Account offers. A step that asks for a tier goes only to an Account that maps it. */
-    models: z.object({ economy: z.string().min(1).optional(), standard: z.string().min(1).optional(), frontier: z.string().min(1).optional() }).strict().default({}),
-    /** Concurrent Attempts for this Account; absent, the row's default. */
-    maxConcurrentAttempts: z.number().int().min(1).optional(),
+    models,
+    maxConcurrentAttempts,
     /** The CLI removes files of sessions in `configDir` that are older than this many days. Absent: it is not told to. */
     sessionDays: z.number().int().min(1).optional(),
-    /** The steps this Account may take. */
-    capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
-    /** The steps it takes only when no regular Worker is left for them. */
-    standby: z.array(z.string().min(1)).min(1).optional(),
-    /** The percent used, 1 to 100, from which it takes no step; absent, that of the `work` row. */
-    quotaCeilingPercent: z.number().optional(),
+    ...otherAccountFields,
   })
   .strict()
 
@@ -63,26 +57,20 @@ const configSchema = z
     command: z.string().min(1).default('claude'),
     /** `--model` when an Account maps no model; absent, the CLI's own default. */
     model: z.string().min(1).optional(),
-    /** The backstop for one Attempt, not a budget. Node reduces an out-of-range timer to 1 ms, so the range is checked. */
-    timeoutMinutes: z.number().positive().max(Math.floor((2 ** 31 - 1) / 60_000)).default(60),
-    /** Where Attempt directories go: outside the Host home, so the Host home can be denied. */
-    root: absolute.default(join(tmpdir(), 'system-attempts')),
+    timeoutMinutes,
+    root,
     /** The CLI's own sandbox for the Worker's commands. Off in the Development phase (ADR-0009); true turns it on. */
     sandbox: z.boolean().default(false),
-    /** Paths the Worker may not read, besides the Host home and the CLI's login file. */
+    /** Paths the Worker may not read, besides the Host home and the CLI's login file; with the sandbox on, besides every login. */
     denyRead: z.array(absolute).default([]),
-    /** Paths the Worker's commands may write besides the worktree, for example a package manager's store. */
-    allowWrite: z.array(absolute).default([]),
+    allowWrite,
     /** Domains the Worker's commands may reach. None: no network. */
     allowedDomains: z.array(z.string().min(1)).default([]),
     /** The Worker's commands may open and use Unix sockets. The directories that hold those of the machine are hidden, `/tmp` too. Refused on macOS with the sandbox on. */
     allowLocalSockets: z.boolean().default(false),
     /** The Worker's commands may make user namespaces, as a bubblewrap of their own does. Refused on macOS with the sandbox on. */
     allowNestedNamespaces: z.boolean().default(false),
-    /** The `HOME` of the Worker's commands, which they may write. The operator makes the directory. Absent: the operator's home, read-only. */
-    commandHome: absolute.optional(),
-    /** Default concurrent Attempts for each configured Account. */
-    maxConcurrentAttempts: z.number().int().min(1).default(1),
+    ...otherFields,
     /** The logins to run on, one Worker each. None: one Worker, `claude-code/1`, on the operator's own login. */
     accounts: z.array(accountSchema).default([]),
   })
@@ -197,6 +185,8 @@ const NAME_CHARS = 9
  */
 const temporaryDirectory = (root: string, attempt: string) => join(root, createHash('sha256').update(attempt).digest('hex').slice(0, NAME_CHARS))
 
+const removeTemporary = (path: string, attempt: string) => removeDirectory(path, attempt, 'claude-code', 'temporary directory')
+
 /** The CLI's session of an Attempt, named by a hash of the Attempt's ID, so that a later Attempt finds it without a record of it. */
 function sessionOf(attempt: string): string {
   const hex = createHash('sha256').update(`system.session/v1 ${attempt}`).digest('hex')
@@ -240,9 +230,6 @@ function since(before: Usage | undefined, all: Usage | undefined): Usage | undef
   const costUsd = beyond(all.costUsd, before.costUsd)
   return { inputTokens, ...(cacheReadTokens < 0 ? {} : { cacheReadTokens }), outputTokens, ...(costUsd < 0 ? {} : { costUsd }) }
 }
-
-/** The Host's own homes and the CLI's login file, which a Worker never reads. */
-const hostPaths = () => [...hostHomes(), join(homedir(), '.claude', '.credentials.json')]
 
 /** The sockets in `/tmp` through which a sandboxed command reaches the CLI's own network proxy, which admits only `allowedDomains`. */
 const PROXY_SOCKETS = ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock']
@@ -296,8 +283,7 @@ interface ClaudeResult {
   modelUsage?: Record<string, unknown>
 }
 
-const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
-const isPrice = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
+const isAmount = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
 
 /** One model's entry of a result's `modelUsage`, which includes the models of subagents. */
 function modelCounts(m: unknown) {
@@ -328,7 +314,7 @@ function totalUsage(results: ClaudeResult[], byModel: boolean): { inputTokens: n
     inputTokens += input + (read ?? 0) + (write ?? 0)
     cacheReadTokens = cacheReadTokens !== undefined && read !== undefined ? cacheReadTokens + read : undefined
     outputTokens += output
-    costUsd = costUsd !== undefined && isPrice(cost) ? costUsd + cost : undefined
+    costUsd = costUsd !== undefined && isAmount(cost) ? costUsd + cost : undefined
   }
   return { inputTokens, ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }), outputTokens, ...(costUsd === undefined ? {} : { costUsd }) }
 }
@@ -344,19 +330,17 @@ interface Parsed {
   blocked?: true
   apiStatus?: number
   text?: string
-  summary?: string
   usage?: Usage
   quota?: Quota
 }
 
-const isShare = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
 const isoOf = (seconds: unknown): string | undefined => (typeof seconds === 'number' && Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : undefined)
 
 /** One window of a `rate_limit_event`: a share used from 0 to 1, or full when it is rejected and gives none. */
 function windowOf(w: unknown): { percentUsed: number; resetsAt?: string } | undefined {
   if (!w || typeof w !== 'object') return undefined
   const { utilization, resetsAt, status } = w as Record<string, unknown>
-  const percentUsed = isShare(utilization) ? Math.min(100, Math.round(utilization * 100)) : status === 'rejected' ? 100 : undefined
+  const percentUsed = isAmount(utilization) ? Math.min(100, Math.round(utilization * 100)) : status === 'rejected' ? 100 : undefined
   if (percentUsed === undefined) return undefined
   const reset = isoOf(resetsAt)
   return { percentUsed, ...(reset === undefined ? {} : { resetsAt: reset }) }
@@ -401,30 +385,14 @@ function readQuota(stdout: string, started: number): Quota | undefined {
  * no such event names one, also because the kept output lost it.
  */
 function readModel(stdout: string): string | undefined {
-  for (const line of stdout.split('\n')) {
-    if (!line.includes('"init"')) continue
-    try {
-      const event = JSON.parse(line)
-      if (event?.type === 'system' && event.subtype === 'init' && typeof event.model === 'string' && event.model) return event.model
-    } catch {
-      continue
-    }
-  }
+  for (const event of jsonLines(stdout, (line) => line.includes('"init"')))
+    if (event?.type === 'system' && event.subtype === 'init' && typeof event.model === 'string' && event.model) return event.model
   return undefined
 }
 
 /** `stream-json` prints one `result` per turn, so a follow-up turn adds one. */
 function parse(stdout: string, started: number, produces?: WorkerRequest['produces']): Parsed {
-  const results: ClaudeResult[] = []
-  for (const line of stdout.split('\n')) {
-    if (!line.includes('"result"')) continue
-    try {
-      const event = JSON.parse(line)
-      if (event?.type === 'result') results.push(event)
-    } catch {
-      continue
-    }
-  }
+  const results: ClaudeResult[] = [...jsonLines(stdout, (line) => line.includes('"result"'))].filter((event) => event?.type === 'result')
   const terminal = results.at(-1)
   const quota = readQuota(stdout, started)
   if (!terminal) return { ...(quota ? { quota } : {}), ok: false, noResult: true, message: 'Claude Code printed no result event' }
@@ -443,7 +411,7 @@ function parse(stdout: string, started: number, produces?: WorkerRequest['produc
   if (typeof final === 'string') return { ...base, ok: false, message: final }
   const report = final.criteria === undefined ? undefined : { status: final.status, reason: final.reason, criteria: final.criteria }
   if (final.status === 'blocked') return { ...base, report, ok: false, blocked: true, message: `the Worker is blocked: ${final.reason || 'no reason given'}` }
-  return { ...base, report, ok: true, message: final.reason, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
+  return { ...base, report, ok: true, message: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
 }
 
 /** The command line of one run: the prompt is on stdin, not here. */
@@ -491,7 +459,8 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
     runtime: 'claude-code',
     concurrency: account ? account.maxConcurrentAttempts ?? config.maxConcurrentAttempts : 1,
     login: !account ? 'claude-code/operator' : account.tokenRef === undefined ? account.configDir : `claude-code/credential/${account.tokenRef}`,
-    settle: (attempt, ended) => settleIn(config.root, attempt, ended),
+    // Whatever `sandbox` says now: the Host that died may have run the Attempt with it on.
+    settle: (attempt, ended) => settleIn(config.root, attempt, ended, () => removeTemporary(temporaryDirectory(config.root, attempt), attempt)),
     async secrets() {
       if (!account) return []
       // The names of scopes and tiers are the same for every login.
@@ -511,29 +480,33 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
   })
   if (config.accounts.length === 0) return [worker(REF, ['develop.implement'])]
   if (!deps.credentials && config.accounts.some(({ tokenRef }) => tokenRef !== undefined)) throw new Error('the claude-code row lists Accounts, and no credentials service holds their tokens')
-  const refs = config.accounts.map((account) => account.ref)
-  const twice = refs.find((ref, index) => refs.indexOf(ref) !== index)
-  if (twice !== undefined) throw new Error(`the config of the claude-code row lists the Account ${twice} twice`)
-  checkCeilings('claude-code', config.accounts)
-  for (const { ref, capabilities, standby } of config.accounts) {
-    const both = standby?.find((capability) => capabilities.includes(capability))
-    if (both !== undefined) throw new Error(`the config of the claude-code row: the Account ${ref} names ${both} in both capabilities and standby`)
-  }
+  checkAccounts('claude-code', config.accounts)
   return config.accounts.map((account) => {
     const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
     return worker(account.ref, [...account.capabilities, ...tiers], { ...account, configDir: openLogin(account.configDir ?? account.ref) })
   })
 }
 
+/**
+ * What the operator does to sign a login in again; absent, that is the operator's own, which `claude` may put in the Keychain on
+ * macOS, where it does not count with the sandbox on. It names a credential, never a value.
+ */
+function signInAct(account?: Signed, onMac = false): string {
+  if (!account) return onMac ? 'list an Account in the claude-code row' : 'run `claude` and log in; it is given no step until its rest ends or the Host restarts, and `status` names it until an Attempt on it succeeds'
+  if (account.tokenRef === undefined) return `run ${signInWith(account.configDir)} over SSH, where the CLI cannot put the login in the Keychain`
+  return `run \`claude setup-token\` and store the token as the credential ${account.tokenRef}`
+}
+
 /** What signs the CLI in to an Account, as its environment, or why it is signed out. The token is read each time, so one the operator replaced is used by the next Attempt. */
-async function signIn(deps: Deps, { ref, tokenRef, configDir }: Signed): Promise<{ env: Record<string, string> } | { signedOut: string }> {
+async function signIn(deps: Deps, account: Signed): Promise<{ env: Record<string, string> } | { signedOut: string }> {
+  const { ref, tokenRef, configDir } = account
   const env = { CLAUDE_CONFIG_DIR: configDir }
   if (tokenRef === undefined) {
     if (existsSync(join(configDir, LOGIN_FILE))) return { env }
-    return { signedOut: `the Account ${ref} is signed out: there is no ${LOGIN_FILE} in ${configDir}. Run ${signInWith(configDir)} over SSH, where the CLI cannot put the login in the Keychain` }
+    return { signedOut: `the Account ${ref} is signed out: there is no ${LOGIN_FILE} in ${configDir}. To sign it in, ${signInAct(account)}` }
   }
   const token = (await deps.credentials!.resolve(credentialRef(tokenRef)))?.value
-  return token ? { env: { ...env, CLAUDE_CODE_OAUTH_TOKEN: token } } : { signedOut: `the credential ${tokenRef} of the Account ${ref} is not set` }
+  return token ? { env: { ...env, CLAUDE_CODE_OAUTH_TOKEN: token } } : { signedOut: `the credential ${tokenRef} of the Account ${ref} is not set: ${signInAct(account)}` }
 }
 
 const QUOTA_PROMPT = 'Reply with the single word: ok'
@@ -615,12 +588,14 @@ async function turnOf(
   const onMac = seatbelt(config, deps)
   // The operator's own login may be in the Keychain, which no setting here hides.
   const inFile = !onMac || existsSync(join(configDirOf(), LOGIN_FILE))
-  const signed = account ? await signIn(deps, account) : inFile ? { env: {} } : { signedOut: `the claude-code row lists no Account and there is no ${LOGIN_FILE} in ${configDirOf()}: list an Account` }
+  const signed = account ? await signIn(deps, account) : inFile ? { env: {} } : { signedOut: `the claude-code row lists no Account and there is no ${LOGIN_FILE} in ${configDirOf()}: ${signInAct(undefined, onMac)}` }
   if ('signedOut' in signed) return { failure: signed.signedOut, unavailable: 'signed-out', prompt: text }
   const model = account ? ((request.tier ? account.models[request.tier] : account.models.standard) ?? config.model) : config.model
-  const named = [...hostPaths(), ...(account ? [account.configDir] : []), ...config.denyRead]
-  // Seatbelt compares the path a file really has.
-  const denied = [...new Set(onMac ? [...named, ...loginPaths()].flatMap((path) => [path, resolved(path)]) : named)]
+  // With the sandbox off, only the tools are refused what is named, and of the logins only the CLI's own.
+  const logins = config.sandbox ? loginPaths() : [join(homedir(), '.claude', LOGIN_FILE), ...(account ? [account.configDir] : [])]
+  const named = [...hostHomes(), ...config.denyRead]
+  // Seatbelt compares the path a file really has. bubblewrap may fail on a link, so there a login is named only by the place it leads to.
+  const denied = [...new Set(onMac ? [...named, ...logins].flatMap((path) => [path, resolved(path)]) : [...named, ...(config.sandbox ? logins.map(resolved) : logins)])]
   // The worktree is named by its real path; an entry may be a symlink or end in a slash.
   const inside = denied.find((path) => within(worktree, resolved(path)))
   if (inside !== undefined) return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }
@@ -676,7 +651,7 @@ async function turnOf(
   } catch (error) {
     throw new Error(`could not ${handle ? 'run' : 'start'} ${config.command}: ${error instanceof Error ? error.message : String(error)}`)
   } finally {
-    if (temporary !== undefined) await removeDirectory(temporary, request.attempt, 'claude-code', 'temporary directory')
+    if (temporary !== undefined) await removeTemporary(temporary, request.attempt)
   }
   const log = handle.stdout()
   const durationMs = Date.now() - started
@@ -702,10 +677,10 @@ async function turnOf(
     const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message, parsed.apiStatus === undefined ? 'claude' : undefined)
     // None of these is about the Task: the controller may ask another Worker.
     const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' ? { unavailable: kind } : {}
-    return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'claude')}: ${parsed.message}` : parsed.message) }
+    return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'claude', signInAct(account, onMac))}: ${parsed.message}` : parsed.message) }
   }
   if (exited) return { ...kept, failure: clip(`${config.command} ${status}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
-  return { ...kept, completed: true, ...(parsed.text === undefined ? {} : { text: parsed.text }), ...(parsed.summary === undefined ? {} : { summary: parsed.summary }) }
+  return { ...kept, completed: true, ...(parsed.text === undefined ? {} : { text: parsed.text }), summary: parsed.message }
 }
 
 /** The Workers a config gives, without registering them; it throws when the row refuses the config. */

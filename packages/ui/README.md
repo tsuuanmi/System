@@ -420,7 +420,16 @@ Before anything is written, the brief is checked with the schema of the Workflow
 admission; a new Schedule with the Host's check of its entry, its `at` as "Change" does, and its Project against the
 workspaces that the row `work` of the settings file lists: without one it lists none, and no Project takes a new
 Schedule. A new Schedule cannot take the name of an entry that is paused or deleted, nor of one in the settings,
-unless that is this very entry and its directory holds this brief.
+unless that is this very entry and its directory holds this brief. Nor can it take, unless the settings hold this
+very entry, a name that has a state file in `<Host home>/schedules/`: an entry taken out of the settings by hand leaves
+one, and the Host would take it up, so that a stored time that has passed fires at once. The refusal names the name and
+says to take another.
+
+A title that an active Question of the Schedule has is refused, unless the brief is the whole text of one:
+[reports](../reports/README.md) matches a result to a Question by its title alone, so the titles are compared as it
+compares them, character for character. The refusal names the title and says to rest the other one or to choose another
+title, and the form keeps what was typed. A title of a resting Question, or of another Schedule, is taken. The page
+does not compare with a file it does not read: one over 1 MiB, or a link out of `schedules/`.
 
 A refused press says why, in the middle of the dialog, or in Research when the dialog was closed or another is open; for a field it names the form's words and puts the focus there. Where an existing Schedule was chosen, a refusal that names its name or cadence stands at "When".
 What was typed for a Project stays in the page, also after "Close" or Escape, until its Question is added or the page
@@ -449,7 +458,8 @@ already holds Questions asks those too, and the answer says how many are there. 
 with why, and the resting ones folded away; at most 200 of each, with the number of the rest. "Rest" moves a file into
 `retired/` and "Wake" moves it back. Neither overwrites a file. A Question rests only beside another that the page
 reads and whose Task the Workflow of the entry takes, its `round` included; a link to the file that is to rest does
-not count. Otherwise pause the Schedule. A file that is a link is moved by hand. One rest or wake is sent at a time,
+not count. Otherwise pause the Schedule. A Question does not wake beside an active one of its title, and is refused in
+the same words as a new one. A file that is a link is moved by hand. One rest or wake is sent at a time,
 the resting ones stay folded or unfolded, and the focus stays in the dialog.
 
 The page reads no file over 1 MiB. For a Question it writes nothing outside
@@ -524,16 +534,43 @@ with no SSH.
 
 ### What the dialog does
 
-"Review" asks the command to read the pull request, and shows its title, a link to it, the
-head (12 digits, linked to the commit), the gate's answer in words (`merge`: "Everything is
-there"; `ask`: "Yours to decide"; `not-yet`: "Evidence is missing") and the reasons, the
-missing ones first. Under `merge` and `ask` stands "Approve and merge", which merges that
-commit into `dev`; `approve.ts` reads CI and the reviews again right before.
+"Review" asks the command to read the pull request, and shows, from the top:
 
-When the gate then gives [what the dialog did not show](#what-a-merge-needs), nothing is
-merged: the dialog says "Not merged" with the new reasons, shows the gate's answer and
-reasons as they are now, and has "Approve and merge" again, for a press on those. Where the read
-is no longer kept, the reasons stand with the end of the merge.
+- its title, with a link to it and its head (12 digits, linked to the commit);
+- the gate's answer in words (`merge`: "Can be merged"; `ask`: "Can be merged if you agree";
+  `not-yet`: "Cannot be merged yet");
+- one sentence on who acts next. Under `not-yet` it is "You have nothing to do now." only when
+  each `missing:` line has a cause that ends without the operator, such as a run of CI, a review
+  or a repair. With an open conversation, or a line of a form the page does not know, it says that
+  it may wait for the operator;
+- under "Still waited for", what the `missing:` lines say, each cause once and nowhere else, in
+  short words without a hash, a Work ID or a path;
+- under "Yours to decide", an item for each `ask:` line, in words that name what it is about
+  and, where it has paths, the number of files. Lines that differ only in their path are one item,
+  and the paths are folded; an item on the lock file or the workspace file names that file, and
+  one on a version that moves names the package it moves in. Under `not-yet` it says that the
+  decision is not for now;
+- under `merge` and `ask`, "Approve and merge", the one filled button of the dialog, which
+  merges that commit into `dev`; `approve.ts` reads CI and the reviews again right before;
+- in a fold, "The lines as they were given", every line of the gate, whole.
+
+A `missing:` or `ask:` line of a form the page does not know is also shown whole on its side,
+outside the folds, and so is a line that begins with none of `met:`, `missing:` and `ask:`.
+
+Of a pull request that is no longer open, also one that was merged or closed while the gate ran,
+the dialog says that it is merged, into which branch and as which commit, or that it was closed
+without a merge. A command that does not say this gives the gate's `missing: the pull request is
+closed`, and the dialog then says that it is no longer open. In neither case does it say what a merge
+would need, outside the fold, or have a button to merge.
+
+From a press of "Approve and merge" on, the dialog no longer shows the answer, the sentence and the
+lists of the read before it: not while the merge runs, nor after it ended, nor when the outcome is
+not known. The lines of that read stay in the fold, "The lines as they were given before the press",
+unless the end of the merge brings lines of its own, which then stand for them.
+The exception is a gate that gives [what the dialog did not show](#what-a-merge-needs): nothing is
+merged, and the dialog shows the gate's answer and reasons as they are now, says "Not merged: what
+is yours to decide has changed", and has "Approve and merge" again, for a press on those. Where the
+read is no longer kept, the reasons stand with the end of the merge.
 
 A read takes seconds to minutes and a merge can take over ten, so neither waits on a
 request of the browser: the server starts it, keeps its state in memory, and the open
@@ -558,7 +595,9 @@ merged and why; or, when no answer came or it does not know, that the outcome is
 with a link to look. When the pull request is merged and the command did not carry out the
 request, as when the merge was of another head or into another branch, the dialog
 says that it is merged, gives the reason and says to look at it on GitHub, where the comment
-that records the approval may be missing, as for a merge by someone else. Only a refusal of the server says that a press
+that records the approval is, or, where the command did not see it written, may be missing, as
+for a merge by someone else. "Not merged" says that the pull request holds that comment where
+the command wrote it before the merge was refused. Only a refusal of the server says that a press
 started nothing: after any other failure of one, the dialog says that this is not known and
 asks for the state, with no button until it has it. A refusal in plain text, with status
 403, 404 or 405, as of a server that was started again without the button, ends the asking:
@@ -742,9 +781,11 @@ shows that part, and the address bar is not part of the page.
 - A failed Work is settled when a later success of the same work is known, when a later repair of
   the same Work succeeded, or when an item of the work list that names it is done. Where that list says on which day
   the item was done, this holds for a Work that ended before that day, or on it unless the Host says it is the item's
-  last Work and failed or was not published: else which came first is not known. The day a Work ended is taken in the
-  time zone of the Host, and a Work whose end time `status` does not give is not settled by a day. A row is settled
-  when all its Works are, and says which: "succeeded later", "repaired later" or "its task is done".
+  last Work and failed: else which came first is not known. Such a day settles no unpublished Work, since the Host does
+  not tell when a publication failed; its item settles it where its merged pull requests alone make it done. The day a
+  Work ended is taken in the time zone of the Host, and a Work whose end time `status` does not give is not settled by
+  a day. A row is settled when all its Works are, and says which: "succeeded later", "repaired later" or "its task is
+  done".
   The page takes what a Work repairs from the lists of `todo.list`, and a repair counts under the same rule of
   unpublished Works as a success. A Work whose publication is still open counts as running. It cannot
   see: a task that went on in a Work that neither repairs the failed one nor has its title (a second
@@ -967,7 +1008,8 @@ such as a phone on its side.
   scrolls sideways where it does not fit, until the filters are opened.
 - A dialog comes up from the bottom at full width. Its heading stays in sight at the
   top while its content scrolls, with "Close" at its right, and "Approve and merge" stays at
-  the bottom, away from it; "Save" stays beside its field.
+  the bottom, away from it; "Save" stays beside its field. A field that is brought into view
+  stands above the bar of pages.
   The page behind does not scroll. How far the keyboard of the phone leaves the buttons in
   sight is up to the browser.
 - Where the pointer is coarse, at any width, buttons, fields, links and folds are at least
@@ -1120,8 +1162,8 @@ such a key to the dashboard alone. It does not know who asks.
 
 | Request | Answer, beside `ok` |
 | --- | --- |
-| `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, and the gate's `answer` and `reasons` |
-| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"]}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons`, and `unshown: true` when it stopped for what was not shown |
+| `{"do":"read","number":7}` | `number`, `title`, `head`, `url`, and the gate's `answer` and `reasons`. Of a pull request that is no longer open, before the gate or once it has run, `closed` holds `merged`, `into` (its base) and, when merged, `commit`, beside `answer` `not-yet` and the one line that it is closed, which a page that knows no `closed` shows |
+| `{"do":"merge","number":7,"head":"<40 hex>","answer":"ask","reasons":["ask: …"]}` | `number`, `head`, `url`, `merged` (`true`, `false` or `unknown`), and a `reason` for what did not go as asked; when the gate's answer stopped it, the gate's `answer` and `reasons`, and `unshown: true` when it stopped for what was not shown; `recorded: true` when it did not succeed after the command saw the comment written |
 
 `ok` is `false`, with a `reason`, when the request was not carried out; the exit status is
 then 1, and otherwise 0. An answer to something that failed or was stopped holds `ok`,
@@ -1163,8 +1205,9 @@ pull request ready, not a draft again.
 and when. It does not say that the pull request was merged, and it holds for that head alone:
 whether it was merged is what GitHub shows. It is left when a step after it refused or failed,
 or the command was ended there. When the head has moved since and the command reads the pull
-request, the reason says that the approval was written for the earlier head, where the command saw
-the comment written. It cannot say so where that read fails. A
+request, also one that was closed or retargeted, the reason says that the approval was written
+for the earlier head, where the command saw the comment written. The answer then has
+`recorded: true`, as it has for any merge that did not succeed after that comment. It cannot say so where that read fails. A
 [signal](#after-something-goes-wrong) leaves no time to read, so the answer after one does not say
 whether the head moved, and a command killed with SIGKILL gives none. A second press on the same
 head writes a second comment.
@@ -1211,9 +1254,9 @@ head writes a second comment.
 - Each step has a time limit: 30 seconds for the request and for `git`, 60 for each call of
   `gh`, 10 minutes for the gate. The answer names the step that did not end.
 - Each program it starts is ended with its process group, also when the command gets
-  SIGTERM, SIGINT or SIGHUP. A signal leaves no time to read, so `merged` is then `unknown`
-  unless the pull request was already seen merged. A process that left that group, such as a connection that
-  `ssh` keeps open for later use, is not ended. When the command is killed with SIGKILL it
+  SIGTERM, SIGINT or SIGHUP. A signal leaves no time to read, so `merged` is then `unknown`.
+  A process that left that group, such as a connection that `ssh` keeps open for later use, is
+  not ended. When the command is killed with SIGKILL it
   ends nothing: a step that runs goes on, so read the pull request before asking again.
 
 `tests/approve.test.ts` runs the command with a stand-in `gh` and a stand-in gate, on a

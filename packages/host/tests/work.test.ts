@@ -628,7 +628,7 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   assert.deepEqual([existsSync(join(home, 'state.sqlite')), git(repo, 'branch', '--list', 'system/*')], [false, ''], 'the installed home and its workspace are untouched')
 })
 
-test('a scratch Host adds the installed home to what its Workers may not read, for Codex where its sandbox can hide it', async (t) => {
+test('a scratch Host adds the installed home to what its Workers may not read, for Codex with its sandbox on', async (t) => {
   const { home } = site(t)
   const denyRead = ['/srv/private']
   const given = async (codex: object) => {
@@ -643,8 +643,7 @@ test('a scratch Host adds the installed home to what its Workers may not read, f
   }
   const hidden = [...denyRead, home]
   assert.deepEqual(await given({ sandbox: true, allowLocalSockets: true }), [hidden, hidden])
-  // The row would refuse each Attempt for an entry that it cannot hide.
-  assert.deepEqual(await given({ sandbox: true }), [hidden, denyRead])
+  assert.deepEqual(await given({ sandbox: true }), [hidden, hidden], 'the sandboxed row that macOS takes')
   assert.deepEqual(await given({ allowLocalSockets: true }), [hidden, denyRead], 'the sandbox is off')
   // The page of the installed Host has its port.
   const scratched = await prepareScratch(home, resolve(import.meta.dirname, '..', 'cordis.yml'), ['claude-code/2'])
@@ -1609,14 +1608,35 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
 
   await serve(t, home)
   const before = tree(home).filter((entry) => !entry.startsWith('state.sqlite'))
-  const child = spawn(process.execPath, [launcher, 'backup'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+  // Loaded into the backup's process: once it has copied the store, it stands until the Work is admitted. The first
+  // `chmodSync` of the copy of the store follows that copy.
+  const held = join(dir, 'held')
+  const admitted = join(dir, 'admitted')
+  const hold = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const chmod = fs.chmodSync
+fs.chmodSync = (path, ...rest) => {
+  chmod(path, ...rest)
+  if (!String(path).endsWith('state.sqlite') || fs.existsSync(${JSON.stringify(held)})) return
+  fs.writeFileSync(${JSON.stringify(held)}, '')
+  const sleeper = new Int32Array(new SharedArrayBuffer(4))
+  for (const end = Date.now() + 60_000; !fs.existsSync(${JSON.stringify(admitted)}); Atomics.wait(sleeper, 0, 0, 20)) {
+    if (Date.now() > end) throw new Error('the test did not say that the Work was admitted')
+  }
+}
+syncBuiltinESMExports()`
+  const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(hold)}`, launcher, 'backup'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+  t.after(() => void child.kill('SIGKILL'))
   let stdout = ''
   let stderr = ''
   child.stdout.on('data', (chunk) => (stdout += chunk))
   child.stderr.on('data', (chunk) => (stderr += chunk))
   const ended = new Promise<number | null>((done) => child.once('close', done))
+  for (const end = Date.now() + 60_000; !existsSync(held) && child.exitCode === null && Date.now() < end;) await new Promise((wake) => setTimeout(wake, 20))
+  assert.ok(existsSync(held), `the backup was not held after its copy of the store: ${stderr}`)
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum second.', adds) })
   assert.equal(child.exitCode, null, 'the Work was admitted while the backup ran')
+  writeFileSync(admitted, '')
   assert.equal(await ended, 0, stderr)
   const report = JSON.parse(stdout) as { path: string; works: number; artifacts: number; bytes: number; notIncluded: string; leftOut: string[] }
   assert.equal(join(report.path, '..'), `${home}-backups`, 'the default destination is beside the home')

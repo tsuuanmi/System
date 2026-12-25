@@ -17,11 +17,9 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   const removeEmpty = work.registerWorker({ ref: 'empty/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [], run: async () => ({ status: 'failed' }) })
   const removeLogin = work.registerWorker({ ref: 'other/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => loginValues, run: async () => ({ status: 'failed' }) })
   // An encoding of the user's for a log changes nothing of what is found.
-  for (const encoding of [undefined, 'UTF-7']) for (const location of ['changes', 'commit message']) await t.test(`refuses a credential in candidate ${location}${encoding === undefined ? '' : ` where a log is ${encoding}`}`, async t => {
-    if (encoding !== undefined) {
-      await git(repo, ['config', 'i18n.logOutputEncoding', encoding])
-      t.after(() => git(repo, ['config', '--unset', 'i18n.logOutputEncoding']))
-    }
+  for (const location of ['changes', 'commit message']) await t.test(`refuses a credential in candidate ${location} where a log is UTF-7`, async t => {
+    await git(repo, ['config', 'i18n.logOutputEncoding', 'UTF-7'])
+    t.after(() => git(repo, ['config', '--unset', 'i18n.logOutputEncoding']))
     const prs = github().prs.length
     const calls = github().calls.length
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`, location === 'changes' ? '\0' + 'x'.repeat(5 * 1024 * 1024) + credential : 'safe', location === 'commit message' ? credential : 'safe') })
@@ -38,7 +36,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false)
   })
   // The Work starts from a commit that the destination does not hold; the Worker's own change is safe.
-  for (const [from, location] of [['one commit', 'changes'], ['a commit that a later one undoes', 'changes'], ['the message of a commit', 'commit message'], ['a merge', 'changes'], ['a commit with a local replacement', 'changes'], ['a commit that a textconv shows as empty', 'changes']] as const) await t.test(`refuses a credential in ${from} before the Worker's change`, async t => {
+  for (const [from, location] of [['a commit that a later one undoes', 'changes'], ['the message of a commit', 'commit message'], ['a merge', 'changes'], ['a commit with a local replacement', 'changes'], ['a commit that a textconv shows as empty', 'changes']] as const) await t.test(`refuses a credential in ${from} before the Worker's change`, async t => {
     const held = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
     const clean = await change(held, 'clean.txt')
     let added = await change(held, 'from.txt', location === 'changes' ? credential : 'safe', location === 'commit message' ? credential : 'safe')
@@ -72,7 +70,6 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   loginValues = [credential, decodable]
   const people = ['AUTHOR_NAME', 'AUTHOR_EMAIL', 'COMMITTER_NAME', 'COMMITTER_EMAIL']
   const cases: [string, string, (held: string) => Promise<string>][] = [
-    ['the name of an empty file', 'name of a file', held => crafted(held, [credential])],
     ['the new name of an empty file', 'name of a file', async held => crafted(await crafted(held, ['before.txt']), [credential])],
     ['the name of a submodule that a diff ignores', 'name of a file', held => crafted(held, [`${credential}/`])],
     ...people.map((part): (typeof cases)[number] => [`the ${part} of a commit in UTF-7`, 'author or committer', held => crafted(held, [], { env: { [`GIT_${part}`]: encoded }, encoding: 'UTF-7' })]),

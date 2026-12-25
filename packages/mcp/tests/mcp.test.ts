@@ -5,41 +5,17 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { ApiError, operationNames, operations, perform, type Handlers } from '@system/api'
+import { operationNames, operations, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { connect, ENTRY } from './support/client.ts'
 
 const SHA = 'a'.repeat(40)
 const base = { repository: '/repo', commit: SHA, tree: SHA }
 
-const handlers: Handlers = {
-  status: () => { throw new ApiError('refused', 'not asked here') },
-  'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
-  'todo.list': () => { throw new ApiError('refused', 'not asked here') },
-  'todo.add': () => { throw new ApiError('refused', 'not asked here') },
-  'todo.change': () => { throw new ApiError('refused', 'not asked here') },
+const handlers = {
   'work.submit': () => ({ work: 'work:1', status: 'running', base, key: 'k', duplicate: false }),
-  'work.show': ({ work }) => {
-    throw new ApiError('not_found', `no Work ${work}`)
-  },
-  'work.wait': ({ work }) => ({ id: work, status: 'running' }),
-  'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
-    'work.list': () => ({ works: [] }),
-    'research.list': () => ({ results: [] }),
-    'research.show': () => { throw new ApiError('refused', 'not asked here') },
-    'research.change': () => { throw new ApiError('refused', 'not asked here') },
-    'research.cleanable': () => { throw new ApiError('refused', 'not asked here') },
-    'research.clean': () => { throw new ApiError('refused', 'not asked here') },
-    'research.findings': () => { throw new ApiError('refused', 'not asked here') },
-    'research.insights': () => { throw new ApiError('refused', 'not asked here') },
-    'research.record': () => { throw new ApiError('refused', 'not asked here') },
-    'evolution.start': () => { throw new ApiError('refused', 'not asked here') },
-    'evolution.list': () => ({ on: false, runs: [] }),
-    'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
-  'worker.list': () => ({ workers: [] }),
-  'account.list': () => ({ accounts: [] }),
-  'artifact.read': () => ({ id: 'a', kind: 'text', bytes: 0, offset: 0, text: '', more: false }),
-}
+  'work.list': () => ({ works: [] }),
+} as Partial<Handlers> as Handlers
 
 /** A Host of a temporary home; `reached` takes the name of each operation that gets to it. */
 async function withHost(t: TestContext, reached: unknown[] = []): Promise<string> {
@@ -118,8 +94,9 @@ test('with no Host running, a call says not connected, to ask again before the o
   assert.doesNotMatch(result.content[0].text, /not running/, 'one that is starting answers the same')
 })
 
-test('with --read-only, tools/list holds the operations that change nothing, without account.list, and the instructions say the session cannot submit', async (t) => {
-  const c = await connect(t, await withHost(t), ['--read-only'])
+test('with --read-only, tools/list holds the operations that change nothing, without account.list, and the instructions say the session cannot submit; a call of a tool that is left out is refused and does not reach the Host', async (t) => {
+  const reached: string[] = []
+  const c = await connect(t, await withHost(t, reached), ['--read-only'])
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
   assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|account_list/, 'no line sends the session to a tool it does not have')
   assert.match(c.initialized.instructions, /asks how System is doing, call status first/)
@@ -130,11 +107,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
     tools.map((tool: any) => tool.name).sort(),
     operationNames.filter((name) => operations[name].read && name !== 'account.list').map((name) => name.replace('.', '_')).sort(),
   )
-})
 
-test('with --read-only, a call of a tool that is left out is refused and does not reach the Host', async (t) => {
-  const reached: string[] = []
-  const c = await connect(t, await withHost(t, reached), ['--read-only'])
   for (const name of ['work_submit', 'work_publish', 'account_list']) {
     const reply = await c.rpc('tools/call', { name, arguments: { work: 'work:1', task: {} } })
     assert.ok(reply.error !== undefined || reply.result.isError === true, name)

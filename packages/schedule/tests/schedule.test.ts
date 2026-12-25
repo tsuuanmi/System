@@ -1,6 +1,7 @@
 /** The schedule row with controlled time, real Question files and durable state. */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { call, socketPath } from '@system/api/socket'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -40,7 +41,7 @@ test('settings refuse unknown fields, duplicate names, missing required fields a
 })
 
 // Parsing the UTC line avoids interpreting the machine's local abbreviation.
-test('calendar output of systemd is read in UTC, including a UTC-only line and both words for a later time, and refuses never and parse failure', () => {
+test('calendar output of systemd is read in UTC, including a UTC-only line and both words for a later time, and refuses never and output without a UTC time', () => {
   assert.equal(parseCalendar('    Next elapse: Mon 2026-12-21 11:00:00 CET\n       (in UTC): Mon 2026-12-21 10:00:00 UTC\n'), '2026-12-21T10:00:00.000Z')
   assert.equal(parseCalendar('    Next elapse: Mon 2026-12-21 10:00:00 UTC\n'), '2026-12-21T10:00:00.000Z')
   // From systemd 253 on a later time is named `Iteration #2:`. In UTC no `(in UTC):` line says it again.
@@ -55,7 +56,7 @@ test('calendar output of systemd is read in UTC, including a UTC-only line and b
   assert.deepEqual(parseTimes('    Next elapse: Thu 2026-01-01 09:00:00 GMT\n       (in UTC): Thu 2026-01-01 09:00:00 UTC\n       Iter. #2: Fri 2026-01-02 09:00:00 GMT\n       (in UTC): Fri 2026-01-02 09:00:00 UTC\n'),
     ['2026-01-01T09:00:00.000Z', '2026-01-02T09:00:00.000Z'])
   assert.throws(() => parseCalendar('    Next elapse: never\n'), /never/)
-  assert.throws(() => parseCalendar('Failed to parse calendar specification \"wrong\": Invalid argument\n'), /Failed to parse/)
+  assert.throws(() => parseCalendar('Failed to parse calendar specification "wrong": Invalid argument\n'), /gave no next UTC time/)
   assert.throws(() => parseCalendar('    Next elapse: Mon 2026-12-21 11:00:00 CET\n'), /UTC/)
 })
 
@@ -351,7 +352,7 @@ test('a failed Firing is asked once more immediately with its pinned Task, inclu
 
 test('each Schedule keeps its reason, isolates trouble and recovers; a refused admission leaves the Question in place', async t => {
   const cases: { name: string; reason: RegExp; break(h: ReturnType<typeof harness>): void; fix(h: ReturnType<typeof harness>): void }[] = [
-    { name: 'wrong expression', reason: /Failed to parse/, break: h => h.calendar(async at => at === declaration.at ? 'Failed to parse calendar specification' : `Next elapse: Mon 2026-12-21 03:00:00 UTC`), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
+    { name: 'wrong expression', reason: /gave no next UTC time/, break: h => h.calendar(async at => at === declaration.at ? 'Failed to parse calendar specification' : `Next elapse: Mon 2026-12-21 03:00:00 UTC`), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
     { name: 'never', reason: /never/, break: h => h.calendar(async at => at === declaration.at ? 'Next elapse: never' : `Next elapse: Mon 2026-12-21 03:00:00 UTC`), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
     { name: 'cannot run', reason: /ENOENT/, break: h => h.calendar(async at => { if (at === declaration.at) throw new Error('systemd-analyze: ENOENT'); return 'Next elapse: Mon 2026-12-21 03:00:00 UTC' }), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
     { name: 'missing directory', reason: /ENOENT.*nightly/, break: h => rmSync(h.questions, { recursive: true }), fix: h => { mkdirSync(h.questions); writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') } },
@@ -752,10 +753,58 @@ test('a new Schedule, a changed cadence and a removed Schedule give no false cou
     await createSchedules({ schedules: [{ ...declaration, at: 'x' }] }, h.io).tick()
     h.advance(60_000)
     const row = createSchedules({ schedules: change === 'removed' ? [] : [threeHourly] }, h.io)
-    await row.tick()
+    row.start()
+    await row.stop()
     const [entry] = await row.history(day)
     assert.deepEqual([entry!.unknown, entry!.due, entry!.unreported], [undefined, 1, 0], 'an expression without a time had no due times')
     assert.deepEqual(entry!.gaps.map(gap => [gap.kind, gap.since, gap.until]), [['dropped', utc('05'), '2026-12-21T05:01:00.000Z']])
+  })
+
+  // The due time 03 fired, and the calendar fails: the next time is not known when the cadence ends.
+  for (const fired of ['admitted', 'retried', 'without a receipt']) for (const change of ['removed', 'cadence changed']) await t.test(`${fired}, then ${change} before the next time is known`, async t => {
+    const h = harness(t)
+    periodic(h)
+    const row = createSchedules({ schedules: [threeHourly] }, h.io)
+    await row.tick()
+    h.at('03', '03')
+    h.calendar(async () => { throw new Error('cannot run') })
+    if (fired === 'without a receipt') h.answer(() => { throw new ApiError('internal', 'lost receipt') })
+    await row.tick()
+    if (fired === 'retried') {
+      h.works.get('w-1')!.status = 'failed'
+      h.advance(1_000)
+      await row.tick()
+      assert.equal(h.submitted.at(-1)!.key, 'schedule/nightly/0/retry')
+    }
+    h.at('05', '05')
+    periodic(h)
+    const after = createSchedules({ schedules: change === 'removed' ? [] : [{ ...declaration, at: '360' }] }, h.io)
+    after.start()
+    await after.stop()
+    const [entry] = await after.history(day)
+    assert.deepEqual(entry!.gaps.filter(gap => gap.kind === 'dropped').map(gap => [gap.since, gap.until]), [['2026-12-21T03:00:00.001Z', utc('05')]])
+    assert.deepEqual([entry!.unknown, entry!.unreported], [undefined, 0])
+  })
+
+  await t.test('a retry admitted past a due time that is not handled yet leaves that time dropped', async t => {
+    const h = harness(t)
+    periodic(h)
+    const row = createSchedules({ schedules: [threeHourly] }, h.io)
+    await row.tick()
+    h.at('03', '03')
+    await row.tick()
+    h.works.get('w-1')!.status = 'failed'
+    h.at('06', '06')
+    let stopped: Promise<void> | undefined
+    h.answer(() => { stopped = row.stop() })
+    await row.tick()
+    await stopped
+    assert.equal(h.submitted.at(-1)!.key, 'schedule/nightly/0/retry')
+    h.at('07', '07')
+    const after = createSchedules({ schedules: [] }, h.io)
+    after.start()
+    await after.stop()
+    assert.deepEqual((await after.history(day))[0]!.gaps.map(gap => [gap.kind, gap.since, gap.until]), [['dropped', utc('06'), utc('07')]])
   })
 
   for (const change of ['removed', 'cadence changed']) await t.test(change, async t => {
@@ -767,12 +816,12 @@ test('a new Schedule, a changed cadence and a removed Schedule give no false cou
     h.at('07', '07')
     const schedules = change === 'removed' ? [] : [{ ...declaration, at: '360' }]
     row = createSchedules({ schedules }, h.io)
-    await row.tick()
     if (change === 'removed') {
+      row.start()
       h.at('10', '10')
       row = createSchedules({ schedules: [threeHourly] }, h.io)
-      await row.tick()
     }
+    await row.tick()
     h.at('12', '12')
     await row.tick()
     const [entry] = await row.history(day)
@@ -807,10 +856,11 @@ test('the due times are unknown with the reason, never 0, where the state, its s
 
   // A file without the fields of the record is read without an error.
   const { next, at, nextAt, lastQuestion, last } = JSON.parse(readFileSync(h.state, 'utf8'))
-  writeFileSync(h.state, JSON.stringify({ next, at, nextAt, lastQuestion, last, settledFiring: 0 }))
+  writeFileSync(h.state, JSON.stringify({ next, at, nextAt, lastQuestion, last, settledFiring: 0, later: { field: null } }))
   row = createSchedules({ schedules: [threeHourly] }, h.io)
   await row.tick()
   assert.equal(row.status()[0]!.reason, undefined)
+  assert.deepEqual(JSON.parse(readFileSync(h.state, 'utf8')).later, { field: null }, 'an unknown field is no fault and is kept')
   await unknown(row, /recorded only since 2026-12-21T05/)
   h.at('06', '06')
   row = createSchedules({ schedules: [threeHourly] }, h.io)
@@ -818,6 +868,23 @@ test('the due times are unknown with the reason, never 0, where the state, its s
   const after = { since: '2026-12-21T05:30:00.000Z', until: day.until }
   assert.deepEqual((await row.history(after)).map(entry => [entry.due, entry.unreported]), [[1, 0]], 'the start of the record survives a restart')
   h.works.get('w-2')!.status = 'succeeded'
+
+  // The first form of a kept request has no retry, and a project only where its declaration named one.
+  for (const project of ['P', undefined]) {
+    const old = harness(t)
+    periodic(old)
+    mkdirSync(join(old.home, 'schedules'))
+    writeFileSync(old.state, JSON.stringify({ next: 0, pending: { firing: 0, file: '/tasks/a.yml', request: { workflow: 'research', project, task: { title: 'kept' } } } }))
+    const row = createSchedules({ schedules: [threeHourly] }, old.io)
+    await row.tick()
+    assert.deepEqual(old.submitted.map(params => [params.key, params.task.title]), project ? [['schedule/nightly/0', 'kept']] : [])
+    assert.deepEqual(row.status()[0]!.last, project ? { work: 'w-1', status: 'running', retry: false } : undefined)
+    assert.match(row.status()[0]!.reason ?? 'none', project ? /^none$/ : /dropped: it was never admitted/)
+    if (project) old.works.get('w-1')!.status = 'succeeded'
+    old.at('03', '03')
+    await createSchedules({ schedules: [threeHourly] }, old.io).tick()
+    assert.equal(old.submitted.at(-1)?.key, `schedule/nightly/${project ? 1 : 0}`, 'the Schedule goes on, also after a restart')
+  }
 
   // The fields of the record are there, but the others were changed without them: the time was moved on, or taken and none stored.
   const saved = JSON.parse(readFileSync(h.state, 'utf8'))
@@ -835,21 +902,71 @@ test('the due times are unknown with the reason, never 0, where the state, its s
 
   rmSync(h.state)
   await unknown(createSchedules({ schedules: [threeHourly] }, h.io), /recorded only since/)
-  // The state file holds the text of a Question, so its parser's message is not repeated either.
-  for (const [contents, fault] of [['{"next": ann@example.com}', 'SyntaxError'], ['{"next": "ann@example.com', 'SyntaxError at line 1, column 26'], ['{}', 'state is not one this Schedule wrote']] as const) {
+  // The state file holds the text of a Question, so neither its parser's message nor a value is repeated.
+  const shape = 'state is not one this Schedule wrote'
+  // The seal of this one fits its `{"next":0}`, so it is read as a record this release wrote.
+  const sealed = JSON.stringify({ next: 0, cadences: {}, dueFrom: '2025-12-29T15:36:17.000Z', seal: createHash('sha256').update('{"next":0}').digest('hex') })
+  for (const [contents, fault] of [['{"next": ann@example.com}', 'SyntaxError'], ['{"next": "ann@example.com', 'SyntaxError at line 1, column 26'], ['{}', shape], ['null', shape],
+    ['{"next":1,"last":null}', `${shape}: last has a wrong shape`], [sealed, `${shape}: cadences has a wrong shape`]] as const) {
     writeFileSync(h.state, contents)
     for (const schedules of [[threeHourly], []]) {
       h.at('14', '14')
       const row = createSchedules({ schedules }, h.io)
       const before = h.submitted.length
+      row.start()
       await row.tick()
       h.at('15', '15')
       await row.tick()
+      await row.stop()
       assert.equal(h.submitted.length, before, `a due time fires nothing on ${contents}`)
       assert.equal(readFileSync(h.state, 'utf8'), contents)
       const [entry] = await row.history(day)
       assert.deepEqual([entry!.unknown, entry!.due, entry!.unreported], [`${h.state}: ${fault}`, undefined, undefined])
+      if (schedules.length) assert.equal(row.status()[0]!.reason, `${h.state}: ${fault}`)
     }
+  }
+
+  // Each field that is read has its shape, down to the fields of its entries.
+  const request = { project: 'P', workflow: 'research', task: {} }
+  const pending = { firing: 0, file: 'a.yml', request, retry: false }
+  const admitted = { ...pending, work: 'w-1' }
+  const cadence = { at: '180', since: utc('00') }
+  const gap = { kind: 'dropped', since: utc('00'), until: utc('00') }
+  const trouble = { kind: 'failing', since: utc('00'), message: 'failed' }
+  const wrong: Record<string, unknown[]> = {
+    at: [1], nextAt: [1, 'soon'], dueFrom: ['soon', null], recordedSince: [false, 'soon'], seal: [1], lastQuestion: [[]], reason: [{}], refusedFiles: [1], settledFiring: ['0', -1],
+    reasons: [[], { firing: 1 }, { calendar: 1 }],
+    skipped: [null, { count: 1 }, { since: utc('00'), count: '1' }],
+    cadences: [[null], [{ ...cadence, at: 1 }], [{ ...cadence, since: 'soon' }], [{ ...cadence, until: 1 }]],
+    gaps: [{}, [null], ...[{ kind: 1 }, { since: 'soon' }, { until: undefined }, { count: '1' }, { work: 1 }, { detail: 1 }].map(patch => [{ ...gap, ...patch }])],
+    trouble: [{}, ...[{ kind: 1 }, { since: 'soon' }, { message: undefined }, { count: '1' }, { work: 1 }].map(patch => [{ ...trouble, ...patch }])],
+    pending: [1, ...[{ firing: '0' }, { file: 1 }, { request: null }, { request: { project: 1 } }, { retry: 'no' }, { due: 'soon' }, { missedAt: 'soon' }].map(patch => ({ ...pending, ...patch }))],
+    last: [{ ...pending }, { ...admitted, retryAsked: 'no' }],
+  }
+  for (const [field, values] of Object.entries(wrong)) for (const value of values) {
+    const contents = JSON.stringify({ next: 0, [field]: value })
+    writeFileSync(h.state, contents)
+    assert.equal(createSchedules({ schedules: [threeHourly] }, h.io).status()[0]!.reason, `${h.state}: ${shape}: ${field} has a wrong shape`, contents)
+  }
+
+  // Beside a file of a wrong shape another Schedule still fires at its due time.
+  const beside = harness(t)
+  periodic(beside)
+  mkdirSync(join(beside.home, 'projects', 'P', 'schedules', 'other'), { recursive: true })
+  writeFileSync(join(beside.home, 'projects', 'P', 'schedules', 'other', 'a.yml'), 'title: a\n')
+  mkdirSync(join(beside.home, 'schedules'))
+  for (const contents of ['{"next":1,"last":null}', sealed]) {
+    writeFileSync(beside.state, contents)
+    rmSync(join(beside.home, 'schedules', 'other.json'), { force: true })
+    beside.at('00', '00')
+    const two = createSchedules({ schedules: [threeHourly, { ...threeHourly, name: 'other' }] }, beside.io)
+    await two.tick()
+    beside.at('03', '03')
+    const before = beside.submitted.length
+    await two.tick()
+    assert.deepEqual(beside.submitted.slice(before).map(params => params.key), ['schedule/other/0'], contents)
+    assert.equal(two.status()[0]!.reason!.startsWith(`${beside.state}: ${shape}`), true)
+    assert.equal(readFileSync(beside.state, 'utf8'), contents)
   }
   rmSync(join(h.home, 'schedules'), { recursive: true })
   writeFileSync(join(h.home, 'schedules'), '')
@@ -860,14 +977,14 @@ test('the due times are unknown with the reason, never 0, where the state, its s
     periodic(h)
     await createSchedules({ schedules: [threeHourly] }, h.io).tick()
     h.at('01', '01')
-    await createSchedules({ schedules: [] }, h.io).tick()
+    createSchedules({ schedules: [] }, h.io).start()
     const saved = JSON.parse(readFileSync(h.state, 'utf8'))
     writeFileSync(h.state, JSON.stringify(record === 'missing' ? { next: 0, at: '180' } : { ...saved, next: 1 }))
     // Refuse the atomic write even when the tests run as a user who can write the directory.
     mkdirSync(`${h.state}.${process.pid}.tmp`)
     h.at('05', '05')
     const row = createSchedules({ schedules: [] }, h.io)
-    await row.tick()
+    row.start()
     await unknown(row, /record|seal/)
     await unknown(createSchedules({ schedules: [] }, h.io), /record|seal/)
   })
@@ -945,7 +1062,7 @@ test('a due time whose admission a kill cut off is handled once, whatever its re
   // The stored time is from before the Schedule was added again, so the request does not name it as a due time.
   const added = await killed(async h => {
     h.at('01', '01')
-    await createSchedules({ schedules: [] }, h.io).tick()
+    createSchedules({ schedules: [] }, h.io).start()
     h.at('03', '03')
     h.advance(30_000)
   })
@@ -962,7 +1079,7 @@ test('a due time whose admission a kill cut off is handled once, whatever its re
   await row.tick()
   retried.at('03', '03')
   await row.tick()
-  await createSchedules({ schedules: [] }, retried.io).tick()
+  createSchedules({ schedules: [] }, retried.io).start()
   retried.works.get('w-1')!.status = 'failed'
   retried.at('07', '07')
   await createSchedules({ schedules: [threeHourly] }, retried.io).tick()

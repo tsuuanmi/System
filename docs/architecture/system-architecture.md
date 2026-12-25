@@ -176,8 +176,8 @@ The [package index](../../packages/README.md#built-on) says what each package is
 and what System adds; the catalog in `pnpm-workspace.yaml` is where a version is chosen.
 [RES-0010](../research/RES-0010-dsh-0-3-stack-qualification.md) records what was
 qualified, which does not include a Host that carries Work, and
-[execution and portability](../operations/execution-and-portability.md) what each
-environment must prove.
+[ADR-0009](../decisions/ADR-0009-development-phase.md) what an environment must prove
+before sensitive Work.
 
 See [Component Boundaries](component-boundaries.md) and the [ADRs](../decisions/README.md)
 for ownership, accepted decisions, open proposals and qualification evidence.

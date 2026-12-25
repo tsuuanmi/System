@@ -81,14 +81,33 @@ a time.
   the head names one. A fault older than the change is not in that number
   ([what the reviewer counts](../work/README.md#review)); one that the line does count gives
   `not-yet` also when the Coordinator finds it older than the change, and the Coordinator
-  decides there, by step 6. With more than 200 lines added or deleted outside tests
-  (`packages/*/tests/` and `*.test.ts`) and documents (`*.md`), two such reviews by Workers
-  of two Accounts.
+  decides there, by step 6.
+- The number of reviews fits the change. Its size is the lines added or deleted outside tests
+  (`packages/*/tests/` and `*.test.ts`) and documents (`*.md`):
+  - With more than 200 lines, Workers of two Accounts have reviewed the pull request, each with
+    the fixed line, at this head or an earlier one. A review of an earlier head counts while at
+    most 200 such lines came after it: those that the head has beside git's own merge of the
+    earlier head and the `dev` it holds, so a conflict solved by hand counts and a merge that git
+    makes alone does not. A file that is binary on either side counts as more than 200. A review
+    of a head that is not at hand, as one pushed over, does not count. An Account that may
+    have written a part of the change is not counted for an earlier head: the trailer `Attempt:`
+    of each commit names a Work, and the Account of every Attempt of that Work is a writer. The
+    `work.show` it asks does not tell an Attempt that left nothing from one whose record names no
+    change, which [is a writer](../work/README.md#review). The `missing:` line says why an
+    earlier review is not counted.
+  - When the change touches permissions or code that runs or contains the Check
+    ([the list](#listed-files-and-parts), or the kind `permissions` or `check` in the line of a
+    review of the head), Workers of two Accounts have reviewed the head, whatever the size. The
+    `met:` line says what to tell the operator after the merge.
+  - With at most 20 lines, and nothing that is asked or that needs two Accounts, no review is
+    needed. The `met:` line says so, and what the Coordinator's own reading must cover. A review of
+    the head still holds the merge as above, and so does one that still runs, whatever head it reads. An
+    earlier review that named anything, or whose line cannot be read, makes one of the head needed.
 
 A review of an earlier commit counts as one of the head when every later commit is a merge
 of `dev` whose tree is exactly what `git merge-tree` gives for its two parents. A merge
 that needed a conflict solved or was edited by hand, and any other commit, ends that. The
-`met:` line names the review Work, and `system work show` gives the head it read.
+`met:` line names every review Work that was counted, and `system work show` gives the head it read.
 
 ### The commit of `dev` that `check` tested
 
@@ -117,7 +136,7 @@ and the reason holds the message of `gh`.
 `ask` is answered when the evidence is there and any of these holds:
 
 - The pull request goes into another branch than `dev`.
-- A file or a part of a file [listed below](#files-and-parts-always-asked-about) changed. A
+- A file or a part of a file [listed below](#listed-files-and-parts) as asked changed. A
   listed file that was moved elsewhere is one that was removed.
 - `pnpm-workspace.yaml` adds or raises a catalog entry or changes anything else, such as an
   `allowBuilds` answer. `pnpm-lock.yaml` holds a package or a content it did not, or moves a
@@ -128,47 +147,60 @@ and the reason holds the message of `gh`.
   has fewer tests or fewer calls of `assert` than before, or a line it did not have that
   skips or isolates a test: `test.skip`, `context.skip()`, `{ skip }`, `{ skip: ... }`, and
   the same with `only` and `todo`. An edited line of a test gives no reason by itself.
-- A review of the head names a deleted, skipped, loosened or isolated test, or a kind that
-  is always asked, or does not end with the fixed line beside one that does.
+- A review of the head names a deleted, skipped, loosened or isolated test, or the kind
+  `credentials`, `merge-rule`, `ci` or `dependency`, or does not end with the fixed line beside
+  as many as are needed that do. In the line of a `review` Work of a version before 6
+  `permissions` can mean the merge rule and `check` CI, so there both are asked.
 - A file is binary, or one of the files above cannot be read.
 
-### Files and parts always asked about
+### Listed files and parts
 
 The lists are `FILES` and `PARTS` in [`rule.ts`](src/rule.ts). A part is a section of a
-document, named by its heading and with the sections under it, or a declaration of a source,
-named by what it declares. Its text before and after the change is compared, so a change
-elsewhere in the file gives no reason. A part that only one side has, because it was removed,
-renamed or added, asks. The comment above a declaration is not compared, and code behind
-or between comments counts with the declaration before it.
+document, named by its heading and with the sections under it, a declaration of a source,
+named by what it declares, or a key of a `package.json`. Its text before and after the
+change is compared, so a change elsewhere in the file gives no reason. A part that only one
+side has, because it was removed, renamed or added, counts. The comment above a declaration is
+not compared, and code behind or between comments counts with the declaration before it.
 
-| Holds | Whole files | Parts |
-| --- | --- | --- |
-| CI, the Check or the code that runs or contains it | `.github/`, `scripts/`, `package.json`, `tsconfig.json`, `.nvmrc`, `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts`, `src/contain.ts`, `src/protocol.ts`, `src/remote.ts`, `src/scratch.ts` and `bin/check-machine.ts`, `packages/work/src/processes.ts` and `macos.ts`, `packages/work/bin/macos-namespace.ts`, `packages/work/workflows/development.yml` | `.agents/project.md`: Commands. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`. `packages/work/src/record.ts`, which holds the recorded Verdict and the logins barred from a review: `checkSchema`, `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`, `dropped`, `nextMoves`, `nextMove` |
-| Logins or credentials | `packages/runtime/src/claude-code.ts` and `codex.ts`; in `packages/website/src/`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts`; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/runtime/src/index.ts`: `hostHome`, `accountDirectory`, `known`, `loginPaths`, `openLogin`, `loginValues`, `spawn`, `KEEP`, `workerEnv`. `packages/website/src/providers/gemini/protocol.ts`: `ORIGIN`, `endpoints`. `packages/work/src/publish.ts`: `publicationGuard` |
-| Permissions | `.claude/`, `packages/host/cordis.yml` | `docs/decisions/ADR-0009-development-phase.md`: Decision. `packages/runtime/src/index.ts`: `GIT_SSH_REFUSAL` and what the sandbox hides or lets a Worker write, `seatbelt`, `hostHomes`, `SOCKET_DIRECTORIES`, `within`, `resolved`, `resolveWritable`, `listeningDirectories` |
-| The merge rule, and what keeps a reviewer independent | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml`, and the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), `packages/ui/src/approve.ts` and `bin/approve.ts` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1, 2 and 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `chainOf`, `reportsOn`, `admitReview`, `writerFor`, `landed`, `withoutLogins` |
-| How packages are installed | `.npmrc` and `.pnpmfile.cjs`, `.mjs` or `.js`, in any directory | |
+| Holds | Leads to | Whole files | Parts |
+| --- | --- | --- | --- |
+| CI, or what `pnpm check` runs | Asked | `.github/`, `scripts/`, the root `package.json`, `tsconfig.json`, `.nvmrc` | `.agents/project.md`: Commands |
+| The code that runs or contains the Check | Two reviews | `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts`, `src/contain.ts`, `src/protocol.ts`, `src/remote.ts`, `src/scratch.ts` and `bin/check-machine.ts`, `packages/work/src/processes.ts`, `macos.ts` and `workflows.ts`, `packages/work/bin/macos-namespace.ts`, `packages/work/workflows/development.yml` | `packages/git/package.json` and `packages/work/package.json`: `exports`. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`, and `runWorker` and `baseOf`, which give a reviewer the evidence and the commit it reads. `packages/work/src/record.ts`: `checkSchema`, `dropped`, `nextMoves`, `nextMove` |
+| Logins or credentials | Asked | `packages/runtime/src/claude-code.ts` and `codex.ts`; in `packages/website/src/`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts`; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/runtime/src/index.ts`: `hostHome`, `accountDirectory`, `known`, `loginPaths`, `openLogin`, `loginValues`, `spawn`, `KEEP`, `workerEnv`. `packages/website/src/providers/gemini/protocol.ts`: `ORIGIN`, `endpoints`. `packages/work/src/publish.ts`: `publicationGuard` |
+| Permissions | Two reviews | `.claude/`, `packages/host/cordis.yml` | `docs/decisions/ADR-0009-development-phase.md`: Decision. `packages/runtime/src/index.ts`: `GIT_SSH_REFUSAL` and what the sandbox hides or lets a Worker write, `seatbelt`, `hostHomes`, `SOCKET_DIRECTORIES`, `within`, `placesOf`, `resolved`, `resolveWritable`, `listeningDirectories`, `rowFields` |
+| The merge rule, what keeps a reviewer independent and who may press the merge button of the dashboard | Asked | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml`, and the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), `packages/ui/src/approve.ts` and `bin/approve.ts`, with `src/approve-button.ts`, `src/peer.ts` and `bin/guard.ts` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1, 2 and 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `chainOf`, `reportsOn`, `admitReview`, `writerFor`, `landed`, `withoutLogins`, and `admit`, which records the logins barred from a review. `packages/work/src/record.ts`, which declares those logins and reads them back from the store: `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`. `packages/ui/src/server.ts`: `HERE`, `TAILNET`, `allowed`, `same`, `createUi`, `guard`. `packages/ui/src/row.ts`: `APPROVE`, `GUARD`, `approveConfig`, `rowConfig` |
+| How packages are installed | Asked | `.npmrc` and `.pnpmfile.cjs`, `.mjs` or `.js`, in any directory | |
 
 ## What it cannot tell
 
 - Whether the operator gave a standing yes, or refused this pull request. Without a
   recorded yes every merge is asked, whatever the answer here.
 - Whether an `investigate` Work counts as a review of a pull request that no Work owns. It
-  reads only `review` Works, so it answers `not-yet` there also when step 6 is met.
+  reads only `review` Works, so there it answers `not-yet` also when step 6 is met, unless the
+  change is small enough to need no review.
 - Whether `HANDOFF.md` notes a correction of the operator. It reads no notes, so it can
   answer `merge` for a head that step 6 holds.
 - Whether a release or a step on the installed Host goes with the merge. Those are always
   asked.
-- Logins, permissions, the merge rule or the Check in a file or part that the table does not
-  name, such as a rule written into a new section: it relies on the reviewer's line for those.
+- How many pull requests of the trial of step 6 there were, or whether it ended: it answers
+  `merge` for a small change without a review also after the 20th.
+- Whether an earlier review read the whole change or only a repair. It counts both for a large
+  change.
+- Who wrote a commit without the trailer `Attempt:`, such as one made by hand.
+- That a pull request is one of the
+  [findings loop](../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop), which
+  step 6 can ask about whatever it touches.
+- Logins, permissions, the merge rule, CI or the Check in a file or part that the table does not
+  name, such as a rule written into a new section: it relies on the reviewer's line for those, and
+  for a small change without a review on the Coordinator's own reading.
 - A test that was loosened with as many tests and assertions as before, a removed row of a
   table that makes tests, a test that returns early, or one isolated so that it hides the
-  machine. It relies on the reviewer's line for those too. A line that already skipped a test
+  machine. It relies on the reviewer's line, or that reading, for those too. A line that already skipped a test
   and was edited counts as new, because it may now skip another.
 - Whether a review is right. It takes the numbers of the fixed line and reads no other text.
   That the reviewer is another Account than the writer is the Host's rule.
 - The login behind a Worker, a known limit. It counts Accounts by the name of the Worker's
-  row, so two rows signed in to one login count as the two Accounts a large change needs.
+  row, so two rows signed in to one login count as two Accounts.
 - Whether an important finding is disputed, which goes to the operator: only a new head or
   review closes it here.
 - A check that GitHub does not list yet, and who reported a check or status. It takes the
@@ -192,6 +224,6 @@ GitHub.
 
 `tests/workflow.test.ts` holds [`check.yml`](../../.github/workflows/check.yml) to what the gate
 takes from it: `check` succeeds only when every other job of the workflow did and begins with
-the same checkout as they, the jobs run every part of `pnpm check`, and each test file is in
+the same checkout as they, no job or step can fail or be left out and still count, the jobs run every part of `pnpm check`, and each test file is in
 one shard. It runs the command of the shards over small files of its own and the last step of
 `check` with each result; no test runs the workflow on GitHub.

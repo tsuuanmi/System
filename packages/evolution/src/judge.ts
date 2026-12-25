@@ -1,12 +1,12 @@
 /** The merge rule's reading of a change, in a thread of its own: a text can be made that takes it very long. */
 import { parentPort, Worker, workerData } from 'node:worker_threads'
-import { asks, type Change } from '@system/gate/rule'
+import { asks, rereads, type Change } from '@system/gate/rule'
 
 const LIMIT_MS = 30_000
 
-if (parentPort && workerData?.judge) parentPort.postMessage(asks(workerData.judge))
+if (parentPort && workerData?.judge) parentPort.postMessage([...asks(workerData.judge), ...rereads(workerData.judge)])
 
-/** Every reason of the merge rule to ask the operator about these changes. */
+/** Every reason of the merge rule to ask the operator about these changes or to have two Accounts review them: a run stops at both. */
 export async function asksOf(changes: Change[], limitMs = LIMIT_MS): Promise<string[]> {
   const thread = new Worker(import.meta.filename, { workerData: { judge: changes } })
   const { promise, resolve, reject } = Promise.withResolvers<string[]>()

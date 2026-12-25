@@ -33,7 +33,7 @@ interface Serving { since?: number; turns: Map<string, Turns> }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 type Request = Omit<Params<'work.submit'>, 'key'>
-interface Pending { firing: number; file: string; request: Request; retry: boolean; due?: string; missedAt?: string }
+interface Pending { firing: number; file: string; request: Request; retry?: boolean; due?: string; missedAt?: string }
 type Trouble = NonNullable<Result<'host.status'>['schedules'][number]['trouble']>[number]
 type DueTimes = NonNullable<Result<'work.report'>['dueTimes']>[number]
 /** Why no Firing was made on time for the due times from `since` through `until`. */
@@ -112,6 +112,32 @@ function parseQuestion(contents: string): unknown {
   }
 }
 
+/** Whether a value read from a state file is what the Schedule can use. An absent field is read as `undefined`. */
+type Shape = (value: unknown) => boolean
+const text: Shape = value => typeof value === 'string'
+const flag: Shape = value => typeof value === 'boolean'
+const time: Shape = value => typeof value === 'string' && !Number.isNaN(Date.parse(value))
+const whole: Shape = value => Number.isSafeInteger(value) && (value as number) >= 0
+const optional = (shape: Shape): Shape => value => value === undefined || shape(value)
+const listOf = (shape: Shape): Shape => value => Array.isArray(value) && value.every(shape)
+/** A map with these fields. Others are no fault: another release may write them. */
+const mapOf = (fields: Record<string, Shape>): Shape => value => isMap(value) && Object.entries(fields).every(([key, shape]) => shape(value[key]))
+const PENDING = {
+  firing: whole, file: text, request: mapOf({ project: optional(text) }), retry: optional(flag), due: optional(time), missedAt: optional(time),
+}
+const STATE: Record<keyof State, Shape> = {
+  cadences: optional(listOf(mapOf({ at: text, since: time, until: optional(time) }))),
+  gaps: optional(listOf(mapOf({ kind: text, since: time, until: time, count: optional(whole), work: optional(text), detail: optional(text) }))),
+  recordedSince: optional(time), dueFrom: optional(time), seal: optional(text), settledFiring: optional(whole),
+  trouble: optional(listOf(mapOf({ kind: text, since: time, message: text, count: optional(whole), work: optional(text) }))),
+  skipped: optional(mapOf({ since: time, count: whole })),
+  next: whole, at: optional(text), nextAt: optional(time), lastQuestion: optional(text),
+  last: optional(mapOf({ ...PENDING, work: text, retryAsked: optional(flag) })),
+  pending: optional(mapOf(PENDING)),
+  reason: optional(text), refusedFiles: optional(text),
+  reasons: optional(mapOf({ firing: optional(text), calendar: optional(text) })),
+}
+
 function readState(path: string): State {
   const contents = readFileSync(path, 'utf8')
   let saved: unknown
@@ -120,7 +146,11 @@ function readState(path: string): State {
     const at = /\(line (\d+) column (\d+)\)$/.exec(message(error))
     throw new Error(fault('SyntaxError', at ? { line: Number(at[1]), col: Number(at[2]) } : undefined))
   }
-  if (!isMap(saved) || !Number.isSafeInteger(saved.next) || (saved.next as number) < 0) throw new Error('state is not one this Schedule wrote')
+  const refusal = 'state is not one this Schedule wrote'
+  if (!isMap(saved) || !STATE.next(saved.next)) throw new Error(refusal)
+  // Only a name from the list above is told, never what the file holds.
+  const wrong = Object.entries(STATE).find(([field, shape]) => !shape(saved[field]))
+  if (wrong) throw new Error(`${refusal}: ${wrong[0]} has a wrong shape`)
   return saved as unknown as State
 }
 
@@ -187,7 +217,7 @@ function record(state: State, gap: Gap, now: number): void {
  * End the open cadence. Due times it reached and never settled are recorded, because nothing asks them any more. An
  * expression for which the calendar never gave a time is not kept: asking for its due times would fail again.
  */
-function closeCadence(state: State, now: number): void {
+function closeCadence(state: State, now: number, work: Io['work']): void {
   const open = state.cadences?.at(-1)
   if (!open || open.until !== undefined) return
   open.until = iso(now)
@@ -197,6 +227,11 @@ function closeCadence(state: State, now: number): void {
     // Its request is still to be sent again, so only what came after it is dropped.
     record(state, { kind: 'uncertain', since: due, until: due, detail: 'the Host ended before the answer' }, now)
     since = now - Date.parse(due) < MINUTE ? undefined : iso(Date.parse(due) + 1)
+  } else if (since !== undefined && state.nextAt === undefined) {
+    // The next time is not known, so `dueFrom` may be the due time that fired. It has a Work when one was admitted since,
+    // as a retry's, and it may have one while its request has no receipt.
+    const admitted = state.last && work.show(state.last.work)?.admittedAt
+    if (due === since || (admitted !== undefined && Date.parse(admitted) >= Date.parse(since))) since = iso(Date.parse(since) + 1)
   }
   if (since !== undefined && since <= open.until) record(state, { kind: 'dropped', since, until: open.until }, now)
   if (state.at !== open.at) state.cadences = state.cadences!.filter(cadence => cadence !== open)
@@ -250,7 +285,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     }
     const open = state.cadences?.at(-1)
     const adopted = !open || open.until !== undefined || open.at !== plan.at
-    if (adopted) closeCadence(state, now)
+    if (adopted) closeCadence(state, now, io.work)
     if (state.at !== plan.at) delete state.nextAt
     if (adopted) {
       state.cadences = [...(state.cadences ?? []), { at: plan.at, since: iso(now) }]
@@ -506,11 +541,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     }
     return files.filter(file => /^[a-z0-9-]+\.json$/.test(file)).map(file => join(directory, file)).filter(path => !entries.some(entry => entry.path === path))
   }
-  /** The first start without a Schedule ends its cadence. A file that cannot be read or written makes the report say so. */
-  let retired = false
+  /** A start without a Schedule ends its cadence. A file that cannot be read or written makes the report say so. */
   function retire(): void {
-    if (retired) return
-    retired = true
     let paths: string[] = []
     try { paths = others() } catch { return }
     for (const path of paths) {
@@ -520,7 +552,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         if (unrecorded(state)) {
           state.recordedSince = iso(io.now())
           state.cadences = []
-        } else if (open && open.until === undefined) closeCadence(state, io.now())
+        } else if (open && open.until === undefined) closeCadence(state, io.now(), io.work)
         else continue
         writeState(path, contentsOf(state))
       } catch { /* history reads the file again and gives the reason */ }
@@ -600,7 +632,6 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     },
     async tick() {
       if (stopped) return
-      retire()
       await Promise.all(entries.map(entry => entry.turning ??= turn(entry)
         .catch(error => { entry.unwritten ??= message(error) })
         .finally(() => { entry.turning = undefined; entry.turns.ended = io.now() })))
@@ -644,7 +675,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     },
     status() {
       return entries.map(entry => ({ ...entry, reason: reasonOf(entry) })).map(({ plan, state, reason }) => ({ name: plan.name, ...(state.nextAt === undefined ? {} : { nextAt: state.nextAt }),
-        ...(state.last === undefined ? {} : { last: { work: state.last.work, status: io.work.show(state.last.work)?.status ?? 'failed', retry: state.last.retry } }),
+        ...(state.last === undefined ? {} : { last: { work: state.last.work, status: io.work.show(state.last.work)?.status ?? 'failed', retry: state.last.retry ?? false } }),
         ...(reason === undefined ? {} : { reason }),
         ...(!state.trouble?.length ? {} : { trouble: state.trouble }),
       }))

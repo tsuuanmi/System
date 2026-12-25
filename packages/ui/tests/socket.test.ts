@@ -69,19 +69,23 @@ test('--socket serves in a directory of the user that is closed to others, and n
   const { home } = await host(t)
   const dir = closed(t)
   const path = join(dir, 'ui.sock')
-  for (const mode of [0o755, 0o710, 0o701]) {
-    chmodSync(dir, mode)
-    await assert.rejects(onSocket(t, home, path), /ui ended with 1: ui: the directory .* is open to other users/, mode.toString(8))
-    assert.equal(existsSync(path), false)
-  }
-  chmodSync(dir, 0o700)
-  // The root directory is another user's.
-  await assert.rejects(onSocket(t, home, '/system-ui.sock'), /ui ended with 1: ui: the directory \/ belongs to another user/)
-  await assert.rejects(onSocket(t, home, join(dir, 'none', 'ui.sock')), /ui ended with 1: ui: there is no directory/)
-  // A socket address holds about 100 bytes, and a longer one would be cut to another path.
-  await assert.rejects(onSocket(t, home, join(dir, 'x'.repeat(120))), /ui ended with 1: ui: .* is too long for a Unix socket/)
-  await assert.rejects(onSocket(t, home, path, ['--allow', LOGIN, '--port', '0']), /ui ended with 2: ui: give --socket or --port, not both/)
-  await assert.rejects(onSocket(t, home, ''), /ui ended with 2: ui: --socket needs a path/)
+  // Each start that is refused stands alone, so they run side by side; each open directory is its own.
+  const open = [0o755, 0o710, 0o701].map(async (mode) => {
+    const own = closed(t)
+    chmodSync(own, mode)
+    await assert.rejects(onSocket(t, home, join(own, 'ui.sock')), /ui ended with 1: ui: the directory .* is open to other users/, mode.toString(8))
+    assert.equal(existsSync(join(own, 'ui.sock')), false)
+  })
+  await Promise.all([
+    ...open,
+    // The root directory is another user's.
+    assert.rejects(onSocket(t, home, '/system-ui.sock'), /ui ended with 1: ui: the directory \/ belongs to another user/),
+    assert.rejects(onSocket(t, home, join(dir, 'none', 'ui.sock')), /ui ended with 1: ui: there is no directory/),
+    // A socket address holds about 100 bytes, and a longer one would be cut to another path.
+    assert.rejects(onSocket(t, home, join(dir, 'x'.repeat(120))), /ui ended with 1: ui: .* is too long for a Unix socket/),
+    assert.rejects(onSocket(t, home, path, ['--allow', LOGIN, '--port', '0']), /ui ended with 2: ui: give --socket or --port, not both/),
+    assert.rejects(onSocket(t, home, ''), /ui ended with 2: ui: --socket needs a path/),
+  ])
 
   const page = await onSocket(t, home, path)
   assert.equal(page.line, `ui: unix:${path}`)
