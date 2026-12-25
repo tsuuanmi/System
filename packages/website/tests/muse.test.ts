@@ -536,6 +536,8 @@ test('settle ends what carries the mark of an Attempt whose Host was killed, the
   const left = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300_000)'], { env: { SYSTEM_ATTEMPT: attempt }, stdio: 'ignore' })
   t.after(() => { left.kill('SIGKILL') })
   await once(left, 'spawn')
+  // A process that has just started may not show its environment yet.
+  while (!t.signal.aborted && !processes({ request: { attempt } }).includes(left.pid!)) await new Promise(resolve => setTimeout(resolve, 20))
   assert.ok(processes({ request: { attempt } }).includes(left.pid!), 'the case sees the marked process')
 
   const kill = t.mock.method(process, 'kill', () => { throw Object.assign(new Error('not permitted'), { code: 'EPERM' }) })
