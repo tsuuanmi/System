@@ -22,12 +22,12 @@ import { countingWindows, rankByHeadroom } from './headroom.ts'
 import { openReadings, weeksOf } from './readings.ts'
 import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 import { places } from './places.ts'
-import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, stoppedByHost, storedRecordSchema, timedOutWithChange, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, stoppedByHost, storedRecordSchema, storedReport, timedOutWithChange, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, findingsOf, newestHead, postRound, postSummary, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repairOutdated, repositoryPaths, reviewHead, shownFinding, summaryBody, withoutMemory, type Entry } from './publish.ts'
 import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
-import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
+import { taskErrors, taskCriteria, taskInstructions, reportErrors, shownStatus, unmetCriteria, type Task } from './task.ts'
 
 export { countingWindows } from './headroom.ts'
 export { destinationRepository, fetchBranch, ghRun, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
@@ -799,7 +799,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       ...(result.reason === undefined ? {} : { reason: result.reason }),
       ...(away === undefined ? {} : { unavailable: away }),
       ...(result.timedOut ? { timedOut: true } : {}),
-      ...(result.report === undefined ? {} : { report: result.report }),
+      ...(result.report === undefined ? {} : { report: storedReport(result.report) }),
       ...(result.summary === undefined ? {} : { summary: result.summary }),
       ...(log === undefined ? {} : { log }),
       ...(prompt === undefined ? {} : { prompt }),
@@ -1322,16 +1322,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       // Further in than any line of the Host, whose lines begin with `- ` or two spaces.
       const own = (text: string) => redact(text).replace(/(\r\n?|\n)(?=[^\r\n])/g, '$1    ')
       const parts: Parameters<typeof withoutLogins>[0][number][] = [{ name: `The Task of Work ${work.view.id}`, text: [`Work ${work.view.id}${work.admitted.repair ? ` (a repair of Work ${work.admitted.repair.work})` : ''}:`, `Task of Work ${work.view.id}, in full:`, declaration ? taskInstructions(JSON.parse(text.text) as Task, declaration).trimEnd() : text.text, ''].join('\n') }]
+      const check = work.view.check
       for (const step of work.view.steps) for (const attempt of step.attempts) {
         if (step.kind !== 'worker') continue
         const { report, reason, summary } = attempt
         const lines = (said: (text: string) => string) => [
           `- Attempt ${attempt.id} by ${attempt.worker ?? 'unknown Worker'}: ${attempt.status}${reason ? `: ${said(reason)}` : ''}`,
-          ...(report ? [`  report: ${said(report.reason)}`, ...report.criteria.map(c => `  - ${c.id}: ${c.status}: ${said(c.evidence)}`)] : summary ? [`  summary: ${said(summary)}`] : []),
+          ...(report ? [`  report: ${said(report.reason)}`, ...report.criteria.map(c => `  - ${c.id}: ${shownStatus(c.status, check)}: ${said(c.evidence)}`)] : summary ? [`  summary: ${said(summary)}`] : []),
         ].join('\n')
         parts.push({ name: `The report of Attempt ${attempt.id} of Work ${work.view.id}`, text: lines(text => text), shown: lines(own) })
       }
-      const check = work.view.check
       parts.push({ name: `The Check Verdict of Work ${work.view.id}`, text: check ? `- Check Verdict of the Host: ${check.verdict} on ${check.subject}; command ${check.run}; exit status ${check.exitCode}; timed out: ${check.timedOut}` : '- no Check Verdict' })
       return parts
     }))

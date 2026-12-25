@@ -169,6 +169,11 @@ test('unit prints a systemd user unit that serves from this checkout with this N
   assert.equal(own.status, 0, own.stderr)
   assert.doesNotMatch(own.stdout, /SYSTEM_HOME/, 'the default Host home needs no line')
   assert.deepEqual(readdirSync(home), [])
+
+  // On a full disk the unit is not whole, and a command that goes on would put it in the place of one that works.
+  const full = spawnSync('/bin/sh', ['-c', '"$0" "$1" unit > /dev/full', process.execPath, launcher], { env: { ...process.env, SYSTEM_HOME: home }, encoding: 'utf8', timeout: 120_000 })
+  assert.equal(full.status, 1, full.stderr)
+  assert.match(full.stderr, /^host unit: the unit was not written whole \(ENOSPC[^\n]*\)[^\n]*\n$/)
 })
 
 /** What a real XML parser reads in a property list: Python's, which takes it through expat. */

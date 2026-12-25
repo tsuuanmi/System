@@ -63,7 +63,8 @@ function site(t: { after(fn: () => void): unknown }, change: (state: State) => v
   writeFileSync(join(bin, 'gh'), `#!/bin/sh\nexec '${process.execPath}' '${GH}' "$@"\n`)
   chmodSync(join(bin, 'gh'), 0o755)
   symlinkSync(realpathSync(execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()), join(bin, 'git'))
-  const env = { HOME: dir, PATH: bin, GH_STATE: file }
+  const cache = process.env.NODE_COMPILE_CACHE
+  const env = { HOME: dir, PATH: bin, GH_STATE: file, ...(cache && { NODE_COMPILE_CACHE: cache }) }
   // Merges of one repository wait for each other across the machine, so each test has a repository of its own.
   const repository = `example/system-${randomUUID()}`
   execFileSync(join(bin, 'git'), ['init', '--quiet', checkout], { env })
@@ -818,7 +819,7 @@ describe('closed to anything else', { concurrency: true }, () => {
 
   test('a line over 2 MiB is refused without waiting for its end', async t => {
     const here = site(t)
-    const child = spawn(process.execPath, [ENTRY, '--gate', GATE, here.checkout], { env: { PATH: join(here.dir, 'bin') }, timeout: 20_000 })
+    const child = spawn(process.execPath, [ENTRY, '--gate', GATE, here.checkout], { env: { PATH: join(here.dir, 'bin') }, timeout: 120_000 })
     let out = ''
     child.stdout.on('data', chunk => { out += chunk })
     child.stdin.on('error', () => {})

@@ -45,7 +45,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 8 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 9 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -1085,6 +1085,12 @@ test('the controller refuses wrong criterion IDs and unmet criteria before the C
       seen.check = []
     }
   }
+  // One left to the Check does not end the step, and is not named beside those that do.
+  const mixed = (['met', 'check', 'unmet', 'blocked'] as const).map(status => ({ id: `is-${status}`, status, evidence: 'added.txt:1' }))
+  behave.worker = async request => ({ status: 'succeeded', report: { ...report, criteria: mixed }, change: await change(request.base!) })
+  const beside = await finished((await submit({ task: { ...taskObject('Report each status.'), acceptance: mixed.map(({ id }) => ({ id, requirement: 'Hold.' })) } })).work)
+  assert.equal(beside.reason, 'step implement failed: the Worker is blocked; criteria not met: is-unmet, is-blocked')
+  assert.deepEqual([beside.steps[0]!.attempts[0]!.report!.criteria, seen.check.length], [mixed, 0])
   behave.worker = async () => ({
     status: 'failed',
     reason: 'the Worker is blocked; could not capture the change: broken git',

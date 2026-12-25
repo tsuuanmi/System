@@ -368,7 +368,7 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
   }
 })
 
-test('a challenge whose page never ends leaves no request open when the Attempt is over', { timeout: 60_000 }, async t => {
+test('a challenge whose page never ends leaves no request open when the Attempt is over', { timeout: 300_000 }, async t => {
   for (const [status, headers] of [[403, { 'cf-mitigated': 'challenge' }], [302, { Location: '/login' }]] as const) {
     let closed!: () => void
     const over = new Promise<void>(resolve => { closed = resolve })

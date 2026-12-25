@@ -1,9 +1,9 @@
 /** Holds `.github/workflows/check.yml` to what the gate takes from it: that `check` stands for the whole Check, on the commit its log names. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
 import { SCRIPTS } from '../src/rule.ts'
@@ -70,6 +70,11 @@ test('CI runs each part of `pnpm check` and the boot of the Host once, and each 
   assert.ok(slow.length >= 3, 'each shard has a slow file')
   for (const file of slow) assert.ok(existsSync(join(ROOT, file)), `${file} is named as slow and is not there`)
 
+  // The shell splits a name at a space and Node reads brackets as a pattern: such a file would run in no shard, and none fails.
+  const real = globSync('packages/*/tests/*.test.ts', { cwd: ROOT })
+  assert.ok(slow.every(file => real.includes(file)), 'the files of `pnpm test` are looked at')
+  assert.deepEqual(real.filter(file => !/^[\w./-]+$/.test(file)), [], 'a test file has only letters, digits, _ . and - in its name')
+
   // The commands themselves, over files that only say that they ran.
   const dir = mkdtempSync(join(tmpdir(), 'system-shards-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -80,15 +85,35 @@ test('CI runs each part of `pnpm check` and the boot of the Host once, and each 
   }
   // A run of tests inside another one is skipped while this variable is set.
   const { NODE_TEST_CONTEXT: _, ...env } = process.env
+  const start = (command: string) => spawnSync('bash', ['-e', '-c', command], { cwd: dir, env, encoding: 'utf8', timeout: 120_000 })
   const ran = (command: string) => {
-    const { status, stdout, stderr } = spawnSync('bash', ['-e', '-c', command], { cwd: dir, env, encoding: 'utf8', timeout: 120_000 })
+    const { status, stdout, stderr } = start(command)
     assert.equal(status, 0, stdout + stderr)
     return [...stdout.matchAll(/ran (\S+)/g)].map(match => match[1]!)
   }
   assert.deepEqual(ran(scripts.test!).sort(), files)
-  const shards = strategy.matrix.shard.map(shard => ran(run.replaceAll('${{ matrix.shard }}', String(shard))))
+  const divided = strategy.matrix.shard.map(shard => run.replaceAll('${{ matrix.shard }}', String(shard)))
+  const shards = divided.map(ran)
   assert.deepEqual(shards.flat().sort(), files)
   for (const [at, shard] of shards.entries()) assert.deepEqual(shard.filter(file => slow.includes(file)).sort(), slow.filter((_, n) => n % 3 === at).sort(), 'the slow files are dealt in turn')
+
+  // A file that fails ends its shard, and only that one, as failed.
+  writeFileSync(join(dir, files[0]!), 'process.exit(1)\n')
+  assert.deepEqual(divided.map(command => start(command).status !== 0), shards.map(shard => shard.includes(files[0]!)))
+})
+
+test('the tests of a checkout keep what they compiled in its own `node_modules`, wherever the script is started and whatever cache the environment names', t => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-compiled a-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const tests = join(dir, 'packages', 'a', 'tests')
+  mkdirSync(tests, { recursive: true })
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { test: scripts.test } }))
+  writeFileSync(join(tests, 'one.test.ts'), "import { getCompileCacheDir } from 'node:module'\nconsole.log(`cache <${getCompileCacheDir()}>`)\n")
+  const { NODE_TEST_CONTEXT: _, NODE_DISABLE_COMPILE_CACHE: _off, ...env } = process.env
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--run', 'test'], { cwd: tests, env: { ...env, NODE_COMPILE_CACHE: join(dir, 'shared') }, encoding: 'utf8', timeout: 120_000 })
+  assert.equal(status, 0, stdout + stderr)
+  const cache = /cache <(.*)>/.exec(stdout)?.[1] ?? ''
+  assert.ok(cache.startsWith(join(dir, 'node_modules') + sep), `the cache is ${cache}`)
 })
 
 /**
