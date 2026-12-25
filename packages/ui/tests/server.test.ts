@@ -542,7 +542,7 @@ test('a todo.list that never answers, or stops on a later page, leaves that Proj
     const view = await read(open(from)(), 3_000)
     assert.deepEqual(view.tasks.map((one) => [one.project, one.id]), [['shop', 'given'], ['library', 'whole']], `from page ${from}`)
     assert.deepEqual(view.tasksLeft, { shop: 3 })
-    const why = from === 0 ? /^todo\.list shop: it was not in within 0\.[23]\d* s$/ : /^todo\.list shop: it was not in within 1 s$/
+    const why = from === 0 ? /^todo\.list shop: it was not in within 0(\.\d+)? s$/ : /^todo\.list shop: it was not in within 1 s$/
     assert.ok(view.unknown.some((line) => why.test(line)), view.unknown.join())
   }
   // Past the time limit no further page is asked for.

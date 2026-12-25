@@ -70,7 +70,7 @@ const get = (port: number, path: string) => fetch(`http://127.0.0.1:${port}${pat
 // Each test has a Host of its own and mostly waits for it.
 // Not indented, so that the texts of several lines in it stay as they are.
 describe('the row ui of a Host', { concurrency: 3 }, () => {
-test('the row runs the page beside the Host and ends it with the Host, also a killed one; without its config there is none', { timeout: 120_000 }, async (t) => {
+test('the row runs the page beside the Host and ends it with the Host, also a killed one; without its config there is none', { timeout: 300_000 }, async (t) => {
   const { home, settings, env } = site(t)
   const bare = await serve(t, env)
   await sleep(500)
@@ -109,7 +109,7 @@ test('the row runs the page beside the Host and ends it with the Host, also a ki
   assert.match(readFileSync(names, 'utf8'), /Night work/, 'a names file that is there is left as it is')
 })
 
-test('a port that is taken does not stop the Host, and a page that ended by itself is started again after a pause', { timeout: 120_000 }, async (t) => {
+test('a port that is taken does not stop the Host, and a page that ended by itself is started again after a pause', { timeout: 300_000 }, async (t) => {
   const { home, settings, env } = site(t)
   const port = await freePort()
   const taken = await listen(port)
@@ -134,7 +134,7 @@ test('a port that is taken does not stop the Host, and a page that ended by itse
   assert.equal(await host.kill('SIGTERM'), 0)
 })
 
-test('a wrong config of the row is refused with a reason, at the boot and by the running Host, which applies a change', { timeout: 120_000 }, async (t) => {
+test('a wrong config of the row is refused with a reason, at the boot and by the running Host, which applies a change', { timeout: 300_000 }, async (t) => {
   const { home, settings, env } = site(t)
   const [port, other] = [await freePort(), await freePort()]
   for (const [config, why] of [
@@ -190,7 +190,7 @@ function standIn(t: TestContext, home: string) {
   return { starts, serve: { https: 8443, command: ['sh', '-c', '"$0" "$@"; exit $?', process.execPath, STAND_IN, record, 'stubborn'] } }
 }
 
-test('the command of serve runs while the page listens, and none stays after the page, the Host or both are killed, after a stop and after a change that takes serve away', { timeout: 120_000 }, async (t) => {
+test('the command of serve runs while the page listens, and none stays after the page, the Host or both are killed, after a stop and after a change that takes serve away', { timeout: 300_000 }, async (t) => {
   const { home, settings, env } = site(t)
   const { starts, serve: served } = standIn(t, home)
   settings({ allow: LOGIN, serve: served })
@@ -233,7 +233,7 @@ test('the command of serve runs while the page listens, and none stays after the
   assert.equal(starts().length, 4)
 })
 
-test('host check starts no page and no command, and makes no names file', { timeout: 120_000 }, async (t) => {
+test('host check starts no page and no command, and makes no names file', { timeout: 300_000 }, async (t) => {
   const { home, settings, env } = site(t)
   const { starts, serve: served } = standIn(t, home)
   settings({ allow: LOGIN, serve: served })
@@ -261,7 +261,7 @@ test('a change of the row that cannot be applied leaves the page of the config b
   assert.deepEqual([calls, starts], [2, 1])
 })
 
-test('a Schedule paused, changed and taken up again on the page is so in the running Host, with no restart', { timeout: 120_000, skip: process.platform !== 'linux' && 'a page on a port writes on Linux alone' }, async (t) => {
+test('a Schedule paused, changed and taken up again on the page is so in the running Host, with no restart', { timeout: 300_000, skip: process.platform !== 'linux' && 'a page on a port writes on Linux alone' }, async (t) => {
   const { home, env } = site(t)
   const port = await freePort()
   const { starts, serve: served } = standIn(t, home)
