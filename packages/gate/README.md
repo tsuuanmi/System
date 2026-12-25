@@ -12,8 +12,9 @@ pull request that this command answers `merge` for, and the
 request the operator approved. The command of `ui` runs this one first, merges only on
 `merge` or `ask`, never on `not-yet`, and asks more than this answer.
 
-The row [`evolution`](../evolution/README.md) of the Host uses the same reader of a change and
-of a review's last line, exported as `@system/gate/changes` and `@system/gate/rule`.
+The row [`evolution`](../evolution/README.md) of the Host uses the same reader of a change
+(`@system/gate/changes`), rule (`@system/gate/rule`) and reader of a review's last line
+(`@system/api/evidence`).
 
 The rule a Coordinator follows is
 [in the `orchestration` skill](../../.agents/skills/orchestration/SKILL.md#6-merge). The

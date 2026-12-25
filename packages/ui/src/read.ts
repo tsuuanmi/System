@@ -137,6 +137,26 @@ async function back(answer: ReturnType<typeof asker>, first: Answer<'work.list'>
   return { works: { result: { works, ...(next === undefined ? {} : { next }) } }, ...(short === undefined ? {} : { short }) }
 }
 
+/** The whole text of an answer of research, or, where it has none, why. */
+export function readAnswer(session: Session, work: string, ms = READ_MS): Promise<{ text?: string; reason?: string | undefined; failed?: string; missing?: true }> {
+  const answer = asker(session)
+  const reading = async () => {
+    const shown = await answer('research.show', { work })
+    if ('failed' in shown) return shown
+    const { result: artifact, reason } = shown.result
+    if (artifact === undefined) return { reason }
+    let text = ''
+    for (let offset: number | undefined = 0; offset !== undefined;) {
+      const part: Answer<'artifact.read'> = await answer('artifact.read', { artifact, offset })
+      if ('failed' in part) return part
+      text += part.result.text
+      offset = part.result.next
+    }
+    return { text, reason }
+  }
+  return within(session, ms, reading())
+}
+
 /** Every item of the list of a Project: the pages of `todo.list` joined. A page that fails fails the whole. */
 async function whole(answer: ReturnType<typeof asker>, project: string, over: () => boolean): Promise<Answer<'todo.list'>> {
   const items: NonNullable<Extract<Answer<'todo.list'>, { result: unknown }>['result']['items']> = []

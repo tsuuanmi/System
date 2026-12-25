@@ -357,20 +357,26 @@ test('what an answer cannot hold is cut and says so, or fails the Attempt with t
   assert.equal(other.leaks(), '', 'the token is in a file after a run')
 })
 
-test('a token across a cut leaves no part of itself in the result or a file', LINUX, async (t) => {
+test('a token across a cut leaves no part of itself in the result or a file, and an output that was not cut keeps its end', LINUX, async (t) => {
   const other = elsewhere(t)
   const repo = makeRepo(t)
   const request = await makeRequest(repo, told({ mode: 'noop' }))
   const T = '$CLAUDE_CODE_OAUTH_TOKEN'
-  const run = (name: string, text: string) => {
+  const run = (name: string, text: string, more: object = {}) => {
     const command = other.script(name, `[ "$1" = --version ] && exec echo stand-in\n${text}`)
-    const question = { ...other.question(request, [request.base.commit]), config: { ...other.config, command } }
+    const question = { ...other.question(request, [request.base.commit]), config: { ...other.config, command, ...more } }
     assert.deepEqual(other.ask(question), { state: 'started' })
     return question.attempt
   }
   const reasons = [
-    // The reason has the last 300 characters of stderr, and the log ends where the CLI does.
-    [run('tail', `cat > /dev/null; printf 'log %.20s' "${T}"; printf '%s%0280d' "${T}" 0 >&2; exit 3`), /exited with status 3: \[token\]0{280}$/],
+    // The reason has the last 300 characters of stderr, and the log ends where the CLI was killed.
+    [run('tail', `cat > /dev/null; printf 'log %.20s' "${T}"; printf '%s%0280d' "${T}" 0 >&2; kill -9 $$`), /exited with status 137: \[token\]0{280}$/],
+    // The shell of the namespace has a word for each signal, which would hide the start before it.
+    [run('killed', `cat > /dev/null; printf 'err %.20s' "${T}" >&2; kill -ALRM $$`), /exited with status 142: err$/],
+    // Or where the time limit ended it.
+    [run('limit', `cat > /dev/null; printf 'log %.20s' "${T}"; exec sleep 600`, { timeoutMinutes: 0.1 }), /^attempt timed out after 6 s$/],
+    // It ended by itself, and its last characters are the first of the token.
+    [run('whole', `cat > /dev/null; printf 'no such tok' >&2; exit 3`), /exited with status 3: no such tok$/],
     // Of stderr 64 KiB are kept.
     [run('kept', `cat > /dev/null; printf '%s%65526s' "${T}" '' >&2; exit 3`), /exited with status 3$/],
     // A reason has 500 characters.
@@ -448,6 +454,7 @@ test('a request that cannot be carried out is refused with its reason before any
   // The error of the parser would quote it.
   assert.equal(other.call(`{"token": ${other.token}`).refused, 'the request is no JSON')
   assert.deepEqual(other.call(JSON.stringify({ request: 'status', id: 'another', attempt: 'none' })), { refused: ANOTHER_MACHINE })
+  assert.match(other.hello({ later: true }).refused, /not valid/)
   assert.ok(!existsSync(other.kept), 'a refused request leaves nothing in a home that had no other call')
   const repo = makeRepo(t)
   const request = await makeRequest(repo)

@@ -25,6 +25,8 @@ export const workerStepSchema = z
     repository: z.literal('read').optional(),
     /** What the Workflow tells the Worker of this step: how it is done, whatever the Task. */
     instructions: z.string().min(1).max(8192).optional(),
+    /** The skills of System whose text the Worker is given too, but for one that the repository has itself. */
+    skills: z.array(z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not the name of a skill')).min(1).optional(),
     /** A pool member pinned by `research` up to version 7: only a Worker of this provider takes the step. */
     provider: z.string().min(1).optional(),
   })
@@ -481,7 +483,7 @@ export type Move =
   /** An Attempt of this step is running in this Host. */
   | { kind: 'wait'; step: string }
   /** `tried` are the Workers this step does not ask again: see `triedOf`. */
-  | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; kept?: string; attempt: string; tried: string[] }
+  | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; instructions?: string; skills?: string[]; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; kept?: string; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
   /** Put the result of this step on the pull request; `again` when tries of it failed, the last one then. */
@@ -625,6 +627,7 @@ function movesOf(state: WorkState): Move[] {
         capabilities: [definition.capability, ...(asked === undefined ? [] : [`tier.${asked}`])],
         ...(definition.provider === undefined ? {} : { provider: definition.provider }),
         ...(definition.instructions === undefined ? {} : { instructions: definition.instructions }),
+        ...(definition.skills === undefined ? {} : { skills: definition.skills }),
         ...(definition.produces !== 'text' ? {} : {
           produces: 'text' as const,
           ...(definition.repository === undefined ? {} : { repository: definition.repository }),

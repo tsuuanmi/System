@@ -1,1 +1,0 @@
-{"decides":"Whether the answer is kept.","evidence":"A file that names it.","goal":"Say what the answer is.\nFAKE {\"mode\":\"text\",\"text\":\"The answer is a number.\",\"quotaTokens\":[\"stand-in-out-of-quota\"]}","title":"Ask two Accounts what the answer is."}

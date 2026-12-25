@@ -20,8 +20,11 @@ const GONE_MS = 30_000
  * `rules` are the caller's own, after those of `signals`: the last rule that matches wins.
  */
 export type Profile = 'signals' | 'none' | { rules: string }
-/** A text is an option of bubblewrap. `profile` means nothing on Linux, whose namespace holds the signals. */
-export type NamespaceOption = string | { profile: Profile }
+/**
+ * A text is an option of bubblewrap. `profile` means nothing on Linux, whose namespace holds the signals. With `quiet`, on Linux
+ * only, the shell of the namespace adds no word such as `Killed` to the stderr of a command that a signal ended.
+ */
+export type NamespaceOption = string | { profile: Profile; quiet?: true }
 
 /** What differs between Linux, below, and macOS, in `macos.ts`. */
 export interface Platform {
@@ -42,9 +45,11 @@ export interface Platform {
  * it. The kernel also keeps every signal but KILL from it, so a TERM to the whole group ends the command and not this shell.
  */
 const FIRST = '"$@"; exit $?'
+/** The shell has another stderr than the command. Of the subshell the command takes the place. */
+const QUIET = 'exec 3>&2 2>/dev/null; (exec "$@" 2>&3 3>&-); exit $?'
 
 const linux: Platform = {
-  argv: (argv, options) => ['bwrap', '--dev-bind', '/', '/', '--unshare-pid', '--as-pid-1', '--proc', '/proc', ...options.filter(option => typeof option === 'string'), '--', '/bin/sh', '-c', FIRST, 'system-command', ...argv],
+  argv: (argv, options) => ['bwrap', '--dev-bind', '/', '/', '--unshare-pid', '--as-pid-1', '--proc', '/proc', ...options.filter(option => typeof option === 'string'), '--', '/bin/sh', '-c', options.some(option => typeof option === 'object' && option.quiet) ? QUIET : FIRST, 'system-command', ...argv],
   trial: '/bin/true',
   failure: 'no process namespace can be made: a trial run of bubblewrap failed',
   remedy: 'Attempts and Checks run in one of their own, so the Host does not start: install bubblewrap and allow unprivileged user namespaces (docs/operations/setup.md)',
