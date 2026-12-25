@@ -78,7 +78,7 @@ approved workspace. The Host records the version of the schema itself.
   pinned, on a login that wrote none of it.
 - **One comment of the Host says what the reviews found.** It names each review and each
   repair of the pull request and says whether the newest head is clean. The Host makes it
-  anew from its records and changes no comment but its own. The whole texts stay in the Host.
+  anew from its records and changes no comment but its own.
 - **A research round is one pull request, opened by a Coordinator, that many research
   Works report to.** A `research` Task may name its `round`, the number of that pull
   request. When such a Work succeeds, the Host posts its stored result there as one
@@ -93,7 +93,8 @@ approved workspace. The Host records the version of the schema itself.
 
 ### Review and merge
 
-- **Review lives on the pull request and nowhere else.** Any session reviews with
+- **The text of a `review` Work lives in the Host, and what a session reviews itself is
+  written on the pull request.** A session reviews with
   a comment review: every session acts under the operator's GitHub account, and
   GitHub lets no account approve its own pull request. A comment an agent writes
   begins with a line that names its role and its model, so a comment without that

@@ -1314,14 +1314,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }))
     return withoutLogins(parts.flat())
   }
-  const redaction = async (id: string): Promise<(text: string) => string> => {
+  /** With `anySpaces`, for a text whose spaces are drawn together afterwards, a line of the Memory is found also with other spaces between its words. */
+  const redaction = async (id: string, anySpaces = false): Promise<(text: string) => string> => {
     const work = state(id)
     if (!work) throw new ApiError('not_found', `this Host holds no Work ${id}`)
     const { view, admitted } = work
     const memory = admitted.memory === undefined ? undefined : await artifacts.readText(admitted.memory)
     if (admitted.memory !== undefined && !memory) throw new Error(`the Memory ${admitted.memory} of Work ${id} is missing from the Artifact store`)
     const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async ({ prompt }) => prompt ? (await artifacts.readText(prompt))?.text ?? '' : ''))
-    return text => repositoryPaths(withoutMemory(text, memory?.text), prompts)
+    return text => repositoryPaths(withoutMemory(text, memory?.text, anySpaces), prompts)
   }
   /** The whole text of a succeeded review with its paths and lines of the Memory replaced, and the Attempt that wrote it. */
   const reviewText = async ({ view }: WorkState) => {
@@ -1578,7 +1579,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (entry.head === head && entry.found!.important.length) {
         try {
           guard(text, 'the review')
-          entry.clean = await redaction(view.id)
+          entry.clean = await redaction(view.id, true)
         } catch {
           // Its findings are counted as left out.
         }
@@ -1644,9 +1645,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const { repository, number } = reviewed
         try {
           const guard = await publicationGuard([...workers, ...retired])
-          // The whole text, though the comment shows little of it: the operator hears of a login value in it.
-          guard((await reviewText(work)).text, 'the review')
-          return { ...await comment(work, { repository, number }, guard), repository, number }
+          // The whole text, though the comment shows little of it: the operator hears of a login value in it. The comment counts this review all the same.
+          const refused = await reviewText(work).then(({ text }) => guard(text, 'the review')).then(() => undefined, message)
+          const written = await comment(work, { repository, number }, guard).catch((error: unknown) => {
+            throw refused === undefined ? error : new Error(`${refused}; the comment was not written: ${message(error)}`)
+          })
+          return { ...written, repository, number, ...(refused === undefined ? {} : { outcome: 'failed', reason: refused }) }
         } catch (error) {
           return { outcome: 'failed', reason: message(error), repository, number, url: reviewed.url }
         }
@@ -1674,6 +1678,18 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return Promise.reject(new ApiError('refused', 'no finished candidate that passed its Check is available to publish'))
     }
     if (!admitted.destination) return Promise.reject(new ApiError('refused', admitted.replay === undefined ? 'the workspace names no pull request destination' : 'a replay is never published'))
+    if (admitted.repair && landed(work)) {
+      // Its commit was pushed. Who took it off the branch since meant to: only the comment is brought up to date.
+      const { repository, number } = admitted.repair
+      return attemptPublication(id, async () => {
+        const known = { repository, number, ...(view.publication?.url === undefined ? {} : { url: view.publication.url }) }
+        try {
+          return { ...known, ...await comment(work, { repository, number }, await publicationGuard([...workers, ...retired])), outcome: 'found' }
+        } catch (error) {
+          return { ...known, outcome: 'failed', reason: message(error) }
+        }
+      })
+    }
     return attemptPublication(id, async () => {
       const target = admitted.repair?.repository ?? view.publication?.repository ?? await destinationRepository(admitted.repository!, admitted.destination!)
       const task = await artifacts.readText(view.task)
@@ -1695,7 +1711,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const service: WorkService = {
     inspect,
     publish,
-    redaction,
+    redaction: id => redaction(id),
     registerWorker(worker) {
       if ((staged ?? workers).some((known) => known.ref === worker.ref)) throw new Error(`a Worker named ${worker.ref} is already registered`)
       if (staged) staged = [...staged, worker]

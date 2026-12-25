@@ -156,6 +156,9 @@ async function rendering(repository: string, body: string): Promise<{ mention: b
   return { mention: /<[^>]*\bclass="[^"]*\b(?:user|team)-mention\b/.test(html), addresses }
 }
 
+/** A text as a pattern that finds it. */
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 /** A run of backticks longer than any in the text, and at least `least` long. */
 const ticks = (text: string, least: number): string => '`'.repeat(Math.max(least, ...[...text.matchAll(/`+/g)].map(match => match[0].length + 1)))
 
@@ -259,9 +262,8 @@ async function chosen(repository: string, usual: string, safe: () => string): Pr
 async function roundPosting(repository: string, line: string, body: string, usual: string, safe: string): Promise<string> {
   const first = await rendering(repository, usual)
   if (!first.mention && !first.addresses.length) return usual
-  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const addresses = [...new Set(first.addresses)].filter(address => body.includes(address)).sort((a, b) => b.length - a.length)
-  const coded = `${line}\n\n${inertMentions(inertMentions(body), new RegExp(addresses.map(escape).join('|'), 'g'))}\n`
+  const coded = `${line}\n\n${inertMentions(inertMentions(body), new RegExp(addresses.map(escaped).join('|'), 'g'))}\n`
   if (addresses.length) {
     const second = await rendering(repository, coded)
     if (!second.mention && !second.addresses.length) return coded
@@ -294,8 +296,8 @@ export async function postRound(repository: string, number: number, line: string
   }
 }
 
-/** The last line of a review, in the form its Workflow asks for and the gate reads. In any other form its numbers are unknown. */
-const EVIDENCE = /^(`?)Merge evidence: important=(\d+); tests-weakened=(\d+); always-asked=(?:none|(?:credentials|permissions|check|dependency)(?:, (?:credentials|permissions|check|dependency))*)\1$/
+/** The last line of a review, in the form its Workflow asks for: the pattern by which the gate reads it. In any other form its numbers are unknown. */
+const EVIDENCE = /^(`?)Merge evidence: important=(\d+); tests-weakened=(\d+); always-asked=(none|(?:credentials|permissions|check|dependency)(?:, (?:credentials|permissions|check|dependency))*)\1$/
 /** The line above the short part of a review: from there to the last line it has one line for each finding, or `- none`. */
 const SHORT = 'Short findings:'
 
@@ -569,11 +571,11 @@ export function repositoryPaths(text: string, prompts: string[], repository?: st
   return [...shown, text.slice(from)].join(OUTSIDE)
 }
 
-/** Each line of the Memory a Work was given, as it stands verbatim in a Worker's text, becomes `[line of the Memory]`. A line counts when, trimmed and without a leading list marker, it has at least 20 characters. A paraphrase is not caught. */
-export function withoutMemory(text: string, memory?: string): string {
+/** Each line of the Memory a Work was given, as it stands verbatim in a Worker's text, becomes `[line of the Memory]`. A line counts when, trimmed and without a leading list marker, it has at least 20 characters. A paraphrase is not caught. With `anySpaces` it counts also with other spaces between its words. */
+export function withoutMemory(text: string, memory?: string, anySpaces = false): string {
   if (!memory) return text
   const lines = [...new Set(memory.split('\n').map(line => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').trim()).filter(line => line.length >= 20))].sort((a, b) => b.length - a.length)
-  for (const line of lines) text = text.replaceAll(line, '[line of the Memory]')
+  for (const line of lines) text = text.replaceAll(anySpaces ? new RegExp(line.split(/\s+/).map(escaped).join('\\s+'), 'g') : line, '[line of the Memory]')
   return text
 }
 

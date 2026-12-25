@@ -263,6 +263,8 @@ The passed repair is pushed plainly to the original branch. A branch that moved 
 is refused and asks for a new repair. When the pushed commit is
 in the branch already, as after a stop of the Host before its record, the try goes on, whatever was pushed since. Then the
 [one comment](#the-comment-on-reviews-and-repairs) on the pull request names the repair; its Task and its report stay in the Host.
+A repair whose push is recorded is not pushed again, also when somebody took its commit off the branch: another `work.publish`
+only brings that comment up to date, whatever the state of the pull request.
 
 **Who takes a repair.** The login that changed the pull request last: by the original Work or
 its latest repair whose commit is in the head this one starts from. So its session can go on, and a pull request has fewer
@@ -341,14 +343,15 @@ git can decode the encoding it declares, decoded. The encoding the user set for 
 push URL when publication starts; a tip the repository lacks is fetched without moving or removing a ref, and a commit the
 destination holds is not read again. The push sends no tag and no commit of a submodule. Removed lines alone do not refuse publication. It also checks
 the title, each requirement as submitted and both forms of the body before rendering, also those of a repair, whose body is posted nowhere; the
-whole text of a review before the comment is written for it; and both forms of the comment before every update. It guesses at no other secret.
+whole text of a review when it is published; and both forms of the comment before every update. It guesses at no other secret.
 A value is found only as its own characters in UTF-8, one after the other; a line break counts as a space. Any other form
 is not found: text in UTF-16 or UTF-32, a value in Base64, percent-encoded or with JSON or HTML escapes (unless `secrets()`
 returns that form too), one inside a compressed file such as a `.zip`, `.gz`, `.docx` or PDF, one split by other
 characters or over two files, and one that is encrypted or hashed.
 An unreadable list of what the destination holds, file list, diff or commit refuses publication, and so does an answer of git
 that lacks a commit of the range. A matching value refuses
-the whole publication: nothing is pushed, created or posted, and no value is masked.
+the whole publication: nothing is pushed, created or posted, and no value is masked. Only a value in the text of a review leaves
+[the comment](#the-comment-on-reviews-and-repairs) to be written, with the review's numbers and none of its findings.
 The existing `failed` outcome names the location and the Worker's `ref`, asks for the
 credential to be replaced, and includes none of its value. The Work keeps its status
 and candidate; another `work.publish` checks again and refuses while the value remains.
@@ -844,7 +847,8 @@ its reason names each Worker, a writer as `(wrote the change under review)`.
 
 **Its publication.** When the Work ended `succeeded`, the Host brings the comment below up to date. The whole text stays the
 `result` Artifact of the Work. A failed try leaves the Work as it ended with `publication.reason`, and `work.publish`
-tries again. A failed review is published nowhere. `work show` gives the pull request (`publication.number`, `url`), the
+tries again. A review that holds a [login value](#repairs-and-publication-safety), or whose text can no longer be read, ends `failed` with
+that reason, and the comment names it all the same, so that it says `Clean` of no head without counting this review. A failed review is published nowhere. `work show` gives the pull request (`publication.number`, `url`), the
 comment (`publication.comment`) and `reviews` (the reviewed Work, the head, the merge base). The Host never merges,
 approves or requests changes, and a review is no Verdict.
 
@@ -879,20 +883,21 @@ The Host does not notice a push by others: the state holds for the head it names
 **What may stand in it.** The paths of a finding are mapped as in a pull request body (a path under the
 Attempt's working directory becomes the path in the repository, and
 [any other absolute path](#paths-in-published-text) becomes `[path outside repository]`, as does a path under the home or the
-temporary directory wherever it stands); a line of the Memory quoted verbatim becomes
-`[line of the Memory]`, a paraphrase is not caught. `ctx.work.redaction` gives this mapping of a Work to another row. Each mention
+temporary directory wherever it stands); a line of the Memory becomes `[line of the Memory]`, also when it is quoted with other
+spaces or a tab between its words, a paraphrase is not caught. `ctx.work.redaction` gives this mapping of a Work to another row,
+where such a line counts only as it stands verbatim. Each mention
 of a user is put in a code span, so it notifies nobody, and a finding that could reach past its line, as with an HTML tag, stands in one whole.
 That rewriting is exact only for the usual case, so
 before writing the Host asks the git host to render the comment (`gh api markdown`,
 mode `gfm`, the repository as context, the text as JSON on standard input). If the
 rendering holds a `user-mention` or `team-mention` link, every finding is written in a code span, under one sentence that says why.
-If the render request fails, nothing is written and the outcome is `failed`. The [login values](#repairs-and-publication-safety) are looked for before every update.
+If the render request fails, nothing is written and the outcome is `failed`. The [login values](#repairs-and-publication-safety) are looked for before every update; where the comment itself holds one, nothing is written.
 
 **One, and the Host's own.** The Host reads the comments of the pull request first. It changes only one that begins with
 the fixed line and that the login of `gh` wrote (`viewerDidAuthor`); one of another login is left alone. It writes for one pull request
 at a time, so two reviews that end together, a lost answer of the git host and a stop before the record leave one comment that names every Work.
 A comment that says all already is neither rendered nor written again. One that somebody deleted is posted anew, also when it went between the read and the edit.
-`outcome` is `opened` when the comment was posted and `found` when it was there; for a repair it is always `found`, for its pull request.
+`outcome` is `opened` when the comment was posted and `found` when it was there; for a repair it is `found`, for its pull request, whenever the try did not fail.
 Other comments of the Host, such as one that begins with `Reviewer:` or `System Host: Work <id>`, are not touched.
 
 ## Routing
