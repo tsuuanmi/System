@@ -36,6 +36,10 @@ A Schedule's `round` is written into its Task as digits; this Schedule also refu
 a file that holds `round` beside its own. Without a Schedule round, the Task's own round passes through.
 A Question or state file that does not parse is refused by its path, the kind of the fault and, where the
 parser names a place, its line and column. The parser's own message quotes the file, and every client reads the reason.
+A state file that parses is refused in the same way when it has no usable `next`, or when a field this Schedule reads has
+a wrong type, an entry's missing field and a time that does not parse included; the reason names the path and, for another
+field than `next`, the field. Of a kept request only `project` is checked here; admission checks the rest when it is sent.
+A refused state file fires nothing for its own Schedule, holds back no other, and stays as it is.
 
 The running Host applies changes to the `schedule` row's config from
 `cordis.patch.yml`: changes of cadence or of `reports`, additions and removals need
@@ -93,7 +97,7 @@ last Firing refused while it asked another Question; clients read it as part of 
 and consecutive count) and `settledFiring` (the last Firing whose final outcome
 was counted). A missed Firing still pending holds its due time as `missedAt`, so an
 uncertain receipt cannot lose that evidence, and every first request holds its due time as `due`,
-unless that time is from before the Schedule was added again. Missing fields are read as no
+unless that time is from before the Schedule was added again. A field the file does not have is read as no
 history; unknown fields are retained when writing state.
 A pending request is written before submission under
 `schedule/<name>/<firing>`. A matching receipt advances the position; a refused
@@ -149,7 +153,7 @@ of the due times that made no Firing on time, so a period can be judged afterwar
   `until` it was replaced or the Schedule removed. An expression for which the calendar never gave a
   time, as a mistyped one, is taken out when it ends. Its `dropped` gap shows the time it stood, and no due
   times are counted for that time.
-- `dueFrom`: the first due time not settled yet.
+- `dueFrom`: the first due time not settled yet, and while the next time is not known the last one reached.
 - `recordedSince`: set when what came before it cannot be told.
 - `seal`: a digest of the fields that are not the record. It no longer fits when a release
   that keeps no record wrote the file last.
@@ -163,7 +167,7 @@ of the due times that made no Firing on time, so a period can be judged afterwar
 | `calendar` | Passed while the calendar could not be read. |
 | `delayed` | Passed while the Host served and an earlier turn was not finished, as during a long admission or behind an uncertain one, or while the state could not be written. |
 | `idle` | Passed while the Host served and no turn of the Schedule ran for a minute or more: the machine slept, the Host's process stood still or the clock was set forward. |
-| `dropped` | Were due under a cadence that was changed, or in a Schedule that was removed, before they were asked. |
+| `dropped` | Were due under a cadence that was changed, or in a Schedule that was removed, before they were asked. A due time with a Work, or with a request that may have made one, is not among them, also while the next time is not known. |
 
 A span is recorded when the calendar next gives a time a minute or more after the last
 settled due time. A span with several reasons is one gap for each, in order; a part of

@@ -1,6 +1,7 @@
 /** The schedule row with controlled time, real Question files and durable state. */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { call, socketPath } from '@system/api/socket'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -742,6 +743,53 @@ test('a new Schedule, a changed cadence and a removed Schedule give no false cou
     assert.deepEqual(entry!.gaps.map(gap => [gap.kind, gap.since, gap.until]), [['dropped', utc('05'), '2026-12-21T05:01:00.000Z']])
   })
 
+  // The due time 03 fired, and the calendar fails: the next time is not known when the cadence ends.
+  for (const fired of ['admitted', 'retried', 'without a receipt']) for (const change of ['removed', 'cadence changed']) await t.test(`${fired}, then ${change} before the next time is known`, async t => {
+    const h = harness(t)
+    periodic(h)
+    const row = createSchedules({ schedules: [threeHourly] }, h.io)
+    await row.tick()
+    h.at('03', '03')
+    h.calendar(async () => { throw new Error('cannot run') })
+    if (fired === 'without a receipt') h.answer(() => { throw new ApiError('internal', 'lost receipt') })
+    await row.tick()
+    if (fired === 'retried') {
+      h.works.get('w-1')!.status = 'failed'
+      h.advance(1_000)
+      await row.tick()
+      assert.equal(h.submitted.at(-1)!.key, 'schedule/nightly/0/retry')
+    }
+    h.at('05', '05')
+    periodic(h)
+    const after = createSchedules({ schedules: change === 'removed' ? [] : [{ ...declaration, at: '360' }] }, h.io)
+    after.start()
+    await after.stop()
+    const [entry] = await after.history(day)
+    assert.deepEqual(entry!.gaps.filter(gap => gap.kind === 'dropped').map(gap => [gap.since, gap.until]), [['2026-12-21T03:00:00.001Z', utc('05')]])
+    assert.deepEqual([entry!.unknown, entry!.unreported], [undefined, 0])
+  })
+
+  await t.test('a retry admitted past a due time that is not handled yet leaves that time dropped', async t => {
+    const h = harness(t)
+    periodic(h)
+    const row = createSchedules({ schedules: [threeHourly] }, h.io)
+    await row.tick()
+    h.at('03', '03')
+    await row.tick()
+    h.works.get('w-1')!.status = 'failed'
+    h.at('06', '06')
+    let stopped: Promise<void> | undefined
+    h.answer(() => { stopped = row.stop() })
+    await row.tick()
+    await stopped
+    assert.equal(h.submitted.at(-1)!.key, 'schedule/nightly/0/retry')
+    h.at('07', '07')
+    const after = createSchedules({ schedules: [] }, h.io)
+    after.start()
+    await after.stop()
+    assert.deepEqual((await after.history(day))[0]!.gaps.map(gap => [gap.kind, gap.since, gap.until]), [['dropped', utc('06'), utc('07')]])
+  })
+
   for (const change of ['removed', 'cadence changed']) await t.test(change, async t => {
     const h = harness(t)
     periodic(h)
@@ -791,10 +839,11 @@ test('the due times are unknown with the reason, never 0, where the state, its s
 
   // A file without the fields of the record is read without an error.
   const { next, at, nextAt, lastQuestion, last } = JSON.parse(readFileSync(h.state, 'utf8'))
-  writeFileSync(h.state, JSON.stringify({ next, at, nextAt, lastQuestion, last, settledFiring: 0 }))
+  writeFileSync(h.state, JSON.stringify({ next, at, nextAt, lastQuestion, last, settledFiring: 0, later: { field: null } }))
   row = createSchedules({ schedules: [threeHourly] }, h.io)
   await row.tick()
   assert.equal(row.status()[0]!.reason, undefined)
+  assert.deepEqual(JSON.parse(readFileSync(h.state, 'utf8')).later, { field: null }, 'an unknown field is no fault and is kept')
   await unknown(row, /recorded only since 2026-12-21T05/)
   h.at('06', '06')
   row = createSchedules({ schedules: [threeHourly] }, h.io)
@@ -819,8 +868,12 @@ test('the due times are unknown with the reason, never 0, where the state, its s
 
   rmSync(h.state)
   await unknown(createSchedules({ schedules: [threeHourly] }, h.io), /recorded only since/)
-  // The state file holds the text of a Question, so its parser's message is not repeated either.
-  for (const [contents, fault] of [['{"next": ann@example.com}', 'SyntaxError'], ['{"next": "ann@example.com', 'SyntaxError at line 1, column 26'], ['{}', 'state is not one this Schedule wrote']] as const) {
+  // The state file holds the text of a Question, so neither its parser's message nor a value is repeated.
+  const shape = 'state is not one this Schedule wrote'
+  // The seal of this one fits its `{"next":0}`, so it is read as a record this release wrote.
+  const sealed = JSON.stringify({ next: 0, cadences: {}, dueFrom: '2025-12-29T15:36:17.000Z', seal: createHash('sha256').update('{"next":0}').digest('hex') })
+  for (const [contents, fault] of [['{"next": ann@example.com}', 'SyntaxError'], ['{"next": "ann@example.com', 'SyntaxError at line 1, column 26'], ['{}', shape], ['null', shape],
+    ['{"next":1,"last":null}', `${shape}: last has a wrong shape`], [sealed, `${shape}: cadences has a wrong shape`]] as const) {
     writeFileSync(h.state, contents)
     for (const schedules of [[threeHourly], []]) {
       h.at('14', '14')
@@ -833,7 +886,51 @@ test('the due times are unknown with the reason, never 0, where the state, its s
       assert.equal(readFileSync(h.state, 'utf8'), contents)
       const [entry] = await row.history(day)
       assert.deepEqual([entry!.unknown, entry!.due, entry!.unreported], [`${h.state}: ${fault}`, undefined, undefined])
+      if (schedules.length) assert.equal(row.status()[0]!.reason, `${h.state}: ${fault}`)
     }
+  }
+
+  // Each field that is read has its shape, down to the fields of its entries.
+  const request = { project: 'P', workflow: 'research', task: {} }
+  const pending = { firing: 0, file: 'a.yml', request, retry: false }
+  const admitted = { ...pending, work: 'w-1' }
+  const cadence = { at: '180', since: utc('00') }
+  const gap = { kind: 'dropped', since: utc('00'), until: utc('00') }
+  const trouble = { kind: 'failing', since: utc('00'), message: 'failed' }
+  const wrong: Record<string, unknown[]> = {
+    at: [1], nextAt: [1, 'soon'], dueFrom: ['soon', null], recordedSince: [false, 'soon'], seal: [1], lastQuestion: [[]], reason: [{}], refusedFiles: [1], settledFiring: ['0', -1],
+    reasons: [[], { firing: 1 }, { calendar: 1 }],
+    skipped: [null, { count: 1 }, { since: utc('00'), count: '1' }],
+    cadences: [[null], [{ ...cadence, at: 1 }], [{ ...cadence, since: 'soon' }], [{ ...cadence, until: 1 }]],
+    gaps: [{}, [null], ...[{ kind: 1 }, { since: 'soon' }, { until: undefined }, { count: '1' }, { work: 1 }, { detail: 1 }].map(patch => [{ ...gap, ...patch }])],
+    trouble: [{}, ...[{ kind: 1 }, { since: 'soon' }, { message: undefined }, { count: '1' }, { work: 1 }].map(patch => [{ ...trouble, ...patch }])],
+    pending: [1, ...[{ firing: '0' }, { file: 1 }, { request: null }, { request: { project: 1 } }, { retry: 'no' }, { due: 'soon' }, { missedAt: 'soon' }].map(patch => ({ ...pending, ...patch }))],
+    last: [{ ...pending }, { ...admitted, retry: undefined }, { ...admitted, retryAsked: 'no' }],
+  }
+  for (const [field, values] of Object.entries(wrong)) for (const value of values) {
+    const contents = JSON.stringify({ next: 0, [field]: value })
+    writeFileSync(h.state, contents)
+    assert.equal(createSchedules({ schedules: [threeHourly] }, h.io).status()[0]!.reason, `${h.state}: ${shape}: ${field} has a wrong shape`, contents)
+  }
+
+  // Beside a file of a wrong shape another Schedule still fires at its due time.
+  const beside = harness(t)
+  periodic(beside)
+  mkdirSync(join(beside.home, 'projects', 'P', 'schedules', 'other'), { recursive: true })
+  writeFileSync(join(beside.home, 'projects', 'P', 'schedules', 'other', 'a.yml'), 'title: a\n')
+  mkdirSync(join(beside.home, 'schedules'))
+  for (const contents of ['{"next":1,"last":null}', sealed]) {
+    writeFileSync(beside.state, contents)
+    rmSync(join(beside.home, 'schedules', 'other.json'), { force: true })
+    beside.at('00', '00')
+    const two = createSchedules({ schedules: [threeHourly, { ...threeHourly, name: 'other' }] }, beside.io)
+    await two.tick()
+    beside.at('03', '03')
+    const before = beside.submitted.length
+    await two.tick()
+    assert.deepEqual(beside.submitted.slice(before).map(params => params.key), ['schedule/other/0'], contents)
+    assert.equal(two.status()[0]!.reason!.startsWith(`${beside.state}: ${shape}`), true)
+    assert.equal(readFileSync(beside.state, 'utf8'), contents)
   }
   rmSync(join(h.home, 'schedules'), { recursive: true })
   writeFileSync(join(h.home, 'schedules'), '')
