@@ -178,14 +178,27 @@ where the page says the passage:
 - It does not begin or end within a word or a number, as the page reads before anything is removed. `5% of patients` is not
   found in `45% of patients` or `4.5% of patients`, `effective` not in `ineffective`. A letter beside a digit is an edge
   (`10` in `10mg`, a word before its footnote number), and so is any place between letters of a script that
-  writes no space between words, such as Chinese, Japanese or Thai.
+  writes no space between words, such as Chinese, Japanese or Thai, and the place after an escape in the body as served
+  (`\n`, `\u003e`, or `\x3e` and `%3E` when they stand for a mark or a space). A year before a full stop, a footnote number and
+  a capitalised word ends there: `in 2020` is found in `in 2020.12 Then`.
 - Digits that the passage writes side by side are not parted on the page by a table cell, a block, a line break, a tab, a
   pipe or more than one space: `Deaths 35` is not found in the cells `Deaths`, `3` and `5`, `Deaths 3 5` is.
 
 A block or table cell of HTML ends a word, and so does every other element but emphasis (`b`, `strong`, `i`, `em`, `u`, `mark`,
-`font`, `wbr`), which ends one only between a small letter and a capitalised word. At most 100,000 places of a passage
-are looked at, fewer for one of more than 1,000 characters: 40 passages that a page of 8 MiB holds only within other numbers
-took 4 to 7 s in the Host's process on a loaded machine.
+`font`, `wbr`). A passage that begins with a letter can begin where an emphasis element begins, and one that ends with a letter can end
+where it ends. What follows the element begins a word only in these cases, so `effective` is not found in `<b>in</b>effective`:
+
+- A small letter stands before a capitalised word: `<b>Methods</b>We`.
+- The element is a run-in heading: it stands first in its block or after `.`, `!`, `?`, `:` or `;`, and holds several words or one capitalised
+  word of at least four letters, as in `<b>Background</b>we` or `<b>Table 1</b>45%`. A single small letter after it, but `a`, belongs to its
+  last word (`<b>Statin</b>s`). A word written like such a heading and its text, `<b>Anti</b>bodies`, is read as two.
+- The page makes the element a block, in its `style` attribute or in a `style` element, by a selector of names, classes and
+  IDs only; the first 50 are read. A style sheet at another address is not.
+
+At most 20,000 places of a passage are looked at in the page text and as many in the body, fewer for a passage of more than
+1,000 characters. When there are more and none of those looked at counts, the passage is neither found nor absent: it has no line of its own, and
+its address has a `not opened` line with reason `search limit`. The search for 40 passages that a page of 8 MiB holds only within
+other words or numbers held the Host's process for 3 to 5 s at a time on a loaded machine, the normalising of the page included.
 
 A quotation empty after
 this removal is not found on an opened page that can prove a passage absent. Case, dashes and all other characters
@@ -194,15 +207,16 @@ or any without a source, not opened or beyond limits and none absent, there is `
 HTTP errors, timeout, size, complexity, content-type, address or redirect refusals are not opened, with a short
 reason; they do not fail the Attempt. HTML browser-check pages are also not opened, with reason
 `browser check`: at most 300 characters of page text that begins with “Checking your browser before
-accessing” or with “Request unsuccessful.” followed by “Incapsula incident ID:”, or empty page text
+accessing” or with “Request unsuccessful.” followed by “Incapsula incident ID:”, that is only “Just a moment...”, or whose
+body holds `_cf_chl_opt`, the settings of a Cloudflare challenge; or empty page text
 with a body of at most 1000 characters that has a script element outside HTML comments
 with an attribute named exactly `src` whose value starts with
 `/_Incapsula_Resource?`. Text signs are case-insensitive.
 The check does not try to pass, wait out or retry these pages.
 
 A page can also open and still prove no passage absent. Then a quotation with a passage that is not on it counts as not opened, as with a PDF,
-while a passage that is on it is found. The reasons are `HTTP 202`; `no page text`, for a page that only holds a script, for example;
-`needs JavaScript`, for HTML of at most 300 characters of page text that asks for JavaScript to be enabled; and
+while a passage that is on it is found. The reasons are `HTTP 202`; `no page text`, for a page that only holds a script, for example, or a script and a title without a `body` tag;
+`needs JavaScript`, for HTML of at most 300 characters of page text that asks for JavaScript, or JS, to be enabled; and
 `redirected to the home page <address>`, when a redirect led from another path to the path `/`, on any host. After any other redirect
 the `not found` line names the final address. Both are written without the query, which can hold a token. Entailment is not judged.
 
@@ -210,7 +224,7 @@ The output Artifact appends this block, using the earlier step's ID and SHA-256 
 
 ```text
 ---
-Citation check (citations, version 5) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
+Citation check (citations, version 6) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
 <n> quotations: <a> found, <b> not found, <c> not opened, <d> without a source.
 - found: [<step id>:<n>] "<first words, at most 80 characters>"
 - not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>[ (redirected to <final address>)][; nearest on the page: "<words of the page, at most 200 characters>"[ (the quotation goes on, and its further words differ from the page)]]

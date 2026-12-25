@@ -99,6 +99,10 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     ['/incident', '<body>Request unsuccessful. Incapsula incident ID: 310000890070307683-160338091321988690</body>', true],
     ['/empty-browser', '<html><head><META NAME="robots" CONTENT="noindex,nofollow"><script src="/_Incapsula_Resource?SWJIYLWA=..."></script><body></body></html>', true],
     ['/short-real', '<body>A short real page.</body>', false],
+    ['/moment', '<title>Just a moment...</title><body>Just a moment...</body>', true],
+    ['/moment-title', '<!doctype html><title>Just a moment...</title><script src="/app.js"></script>', true],
+    ['/moment-challenge', '<title>Einen Moment</title><body>source.test<script>window._cf_chl_opt = {}</script></body>', true],
+    ['/moment-words', '<body>Just a moment... of silence was kept. The words after it count.</body>', false],
     ['/empty-script', '<body><script src="/app.js"></script></body>', false],
     ['/comment-script', '<body><!-- <script src="/_Incapsula_Resource?example"></script> --></body>', false],
     ['/data-src-script', '<body><script data-src="/_Incapsula_Resource?example" src="/app.js"></script></body>', false],
@@ -376,6 +380,16 @@ test('a passage is found only where the page says it, and a page that shows no t
     // What stands apart on the page without a space in its source, footnote numbers included.
     [html, '<h2>Results</h2><div>it helped</div><ul><li>first</li><li>second</li></ul>lines<br>end <span>menu</span><span>of drugs</span> in 2020<sup>12</sup><p><b>Methods</b>We asked them.</p>',
       ['it helped', 'first', 'second', 'lines', 'end menu', 'of drugs', 'in 2020', 'We asked them.', 'Results it helped', 'helpedfirst'], []],
+    // A run-in heading is no part of the word after it, whatever the letters are; nor is what an element holds cut at its edges.
+    [html, '<p><strong>METHODS</strong>We asked them all.</p>', ['We asked them all.', 'METHODS', 'METHODS We asked'], ['e asked them all.', 'METHOD']],
+    [html, '<p><b>Results</b>HIV patients improved.<b><i>Limits</i></b>it was short.</p><p>One<br><b>Background</b>we asked them.</p>', ['HIV patients improved.', 'it was short.', 'we asked them.', 'Background'], ['IV patients improved.', 'ackground']],
+    [html, '<p><strong>Table 1</strong>45% of patients left.</p><p>In<b>effective</b>ness of <b>4</b>5 and 4<b>5%</b></p>', ['45% of patients left.', 'effective'], ['5% of patients left.', 'ness of', '5 and', '5%']],
+    [html, '<p>The <b>Drug</b>store and <b>key point</b>less.</p><p><b>Statin</b>s are safe.</p><p><b>T</b>he end.</p>', ['The Drugstore', 'Statins are safe.'], ['store and', 'less.', 's are safe.', 'he end.']],
+    [html, '<style>/* a */ p{margin:0} @media screen{ div > strong, .run{color:red;display:block} } em:hover{display:block}</style><div>All <strong>key points</strong>the drug works. <b class="run">more</b>of it, <i style="display: block">four</i>five, <em>in</em>effective</div>',
+      ['the drug works.', 'of it', 'five'], ['effective']],
+    [html, '<p>Text.</p><script>x = "\\x3cp\\x3eThe drug works well."; y = "%3Cp%3EThe cure helps all."; z = "for%C3%AAteria food, \\x4Another one"</script>', ['The drug works well.', 'The cure helps all.'], ['teria food', 'nother one']],
+    // A footnote number after the full stop of a year is no decimal.
+    [plain, 'It began in 2020.12 Then it grew to 2020.5 units and 7.4 The end.', ['It began in 2020', 'It began in 2020.'], ['it grew to 2020', '5 units', 'units and 7']],
     // Emphasis and a soft hyphen part no word.
     [html, '<p><b>in</b>effective <i>4</i>5% in\u00adhuman</p>', ['ineffective 45%', 'inhuman'], ['effective', '5%', 'human', '5% inhuman']],
     [plain, '该药对儿童无效且安全。患者为45%。ยานี้ปลอดภัยสำหรับเด็ก', ['儿童无效', '安全。', '患者为', 'ปลอดภัย'], ['5%。']],
@@ -393,7 +407,15 @@ test('a passage is found only where the page says it, and a page that shows no t
     ['/accepted-words', 202, '<p>Known words. Please wait.</p>', 'HTTP 202'],
     ['/script', 200, '<body><script src="/app.js"></script></body>', 'no page text'],
     ['/javascript', 200, '<body><noscript>You need to enable JavaScript to run this app.</noscript><div id="root"></div></body>', 'needs JavaScript'],
+    ['/js', 200, '<body><p>Please enable JS and disable any ad blocker</p></body>', 'needs JavaScript'],
+    ['/title-script', 200, '<html><head><title>The app</title><script src="/app.js"></script></head></html>', 'no page text'],
+    ['/title-words', 200, '<title>The app</title><script src="/app.js"></script>It helps.', undefined],
+    // The passage stands at more places, each within a number, than are looked at; a long one at fewer.
+    ['/many-places', 200, '45% '.repeat(20_001), 'search limit'],
+    ['/long-places', 200, `4${'5'.repeat(12_000)}`, 'search limit'],
     ['/about-javascript', 200, `<p>You need to enable JavaScript to run this app.${' Readers of research articles meet it.'.repeat(8)}</p>`, undefined],
+    ['/at-bound', 200, '45% '.repeat(20_000), undefined],
+    ['/before-bound', 200, `${'45% '.repeat(19_999)}5%`, undefined],
     ['/moved-home', 302, '/', 'redirected to the home page'],
     ['/?from=home', 302, '/', undefined],
     ['/moved', 302, '/other?token=1', undefined],
@@ -416,10 +438,15 @@ test('a passage is found only where the page says it, and a page that shows no t
   }
   assert.deepEqual(wrong, [])
   for (const [path, , , why] of unread) {
-    const { text, verdict } = await check(`> Absent words.\nSource: ${base}${path}`)
+    const { text, verdict } = await check(`> ${path === '/many-places' ? '5%' : path === '/long-places' ? '5'.repeat(2_000) : 'Absent words.'}\nSource: ${base}${path}`)
     if (why) assert.ok(verdict === 'no verdict' && text.includes(`- not opened: ${base}${path} (${why}`), text)
     else assert.equal(verdict, 'fail', path)
   }
+  // At the bound the search still says that the page does not hold the passage, and before it finds a later place.
+  assert.equal((await check(`> 5%\nSource: ${base}/at-bound`)).verdict, 'fail')
+  assert.equal((await check(`> 5%\nSource: ${base}/before-bound`)).verdict, 'pass')
+  const both = await check(`> 5%\n>\n> Absent words.\nSource: ${base}/many-places`)
+  assert.ok(both.verdict === 'fail' && both.text.includes('- not found: [report:2] "Absent words."') && !both.text.includes('[report:1]') && both.text.includes('/many-places (search limit)\n'), both.text)
   assert.ok((await check(`> Absent words.\nSource: ${base}/moved-home`)).text.includes(`(redirected to the home page ${base}/)`))
   const moved = await check(`> Absent words.\nSource: ${base}/moved`)
   assert.ok(moved.text.includes(`- not found: [report:1] "Absent words." at ${base}/moved (redirected to ${base}/other)\n`), moved.text)
@@ -472,7 +499,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
       const before = hits
       const result = await worker.run(workerRequest(text))
       const hash = createHash('sha256').update(text).digest('hex')
-      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 5) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
+      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 6) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
       assert.match(result.text!, /words are on the page.*not that the report's claim follows from them/)
       assert.equal(hits - before, verdict === 'pass' || verdict === 'fail' ? 1 : 0)
       assert.deepEqual([result.usage, result.model, result.quota], [undefined, undefined, undefined])
@@ -566,7 +593,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.ok(cut.text!.includes(`- found: [report:1] "${wide.slice(0, 80)}"\n`), cut.text)
   // A quote Worker writes the labelled passages, as their text wrote them, with their addresses.
   const lane = `Report.\n> First line\n> second line.\n>\n> Other passage.\nSource: ${address}\n> Third.\nSource: ${address}x\n> Fourth.\nSource: ${address}y`
-  const checkedLane = `${lane}\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n4 quotations.\n- found: [lane.report:1] "First line second line."\n- found: [lane.report:2] "Other passage."\n- not found: [lane.report:3] "Third." at ${address}x\n- found: [lane.report:4] "Fourth."\n`
+  const checkedLane = `${lane}\n\n---\nCitation check (citations, version 6) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n4 quotations.\n- found: [lane.report:1] "First line second line."\n- found: [lane.report:2] "Other passage."\n- not found: [lane.report:3] "Third." at ${address}x\n- found: [lane.report:4] "Fourth."\n`
   const quoted = (text: string, ...checked: string[]) => quoter.run({ ...workerRequest(text), step: 'quotations',
     inputs: [text, ...checked].map((body, i) => ({ step: i ? `lane-${i}.citations` : 'synthesis', text: body })) })
   const wrote = await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:4]\n>\n> [lane.report:2]\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n>\n> [lane.report:2]\n>\nEnd.`, checkedLane)
@@ -577,7 +604,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const apart = await quoted('> [lane.report:1]\nProse\n> [lane.report:2]', checkedLane)
   assert.equal(apart.text, `> First line\n> second line.\n\nSource: ${address}\nProse\n\n> Other passage.\n\nSource: ${address}`)
   // A block inside the report lists nothing; the block the check appended does.
-  const ownBlock = checkedLane.replace('Report.', `Report.\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n- found: [lane.report:3] "Third."\n`)
+  const ownBlock = checkedLane.replace('Report.', `Report.\n\n---\nCitation check (citations, version 6) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n- found: [lane.report:3] "Third."\n`)
   assert.equal((await quoted('> [lane.report:3]', ownBlock)).status, 'failed')
   assert.equal((await quoted('> [lane.report:1]', ownBlock)).status, 'succeeded')
   // A name that can mean only one checked text is read as that one: another last part, or the part before it alone.

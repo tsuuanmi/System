@@ -139,29 +139,110 @@ const blockTags = ('address article aside blockquote body br button caption cent
   'form h1 h2 h3 h4 h5 h6 header hgroup hr legend li main menu nav ol optgroup option p pre section select summary table tbody td textarea ' +
   'tfoot th thead title tr ul').split(' ')
 const emphasisTags = 'b em font i mark strong u wbr'.split(' ')
+/** Where a mark stands an element begins, or ends, within a run of letters: a passage can begin at the one and end at the other. */
+const opens = '\u2061'
+const closes = '\u2062'
+/** A word can begin and end here. */
+const edge = '\u200b'
+const marks = /[\u200b\u2061\u2062]/g
+
+/** What of an element of the parser is read here. */
+interface Node { type: string; name?: string; data?: string; attribs?: Record<string, string>; prev?: Node | null; next?: Node | null; parent?: Node | null; children?: Node[] }
+const displaysBlock = /(?:^|;)\s*display\s*:\s*(?:block|flex|grid|table|list-item|flow-root)\b/i
+
+/** Selectors of the page's own `style` elements that make an emphasis element a block: names, classes and IDs only, the first 50. */
+function blockEmphasis(body: string): string[] {
+  const found = new Set<string>()
+  const start = /<style[\s>]/gi
+  const end = /<\/style/gi
+  while (start.exec(body)) {
+    end.lastIndex = start.lastIndex
+    const closing = end.exec(body)
+    if (!closing) break
+    for (const rule of body.slice(body.indexOf('>', start.lastIndex - 1) + 1, closing.index).replace(/\/\*[^]*?(?:\*\/|$)/g, '').split('}')) {
+      const at = rule.lastIndexOf('{')
+      if (at < 0 || !displaysBlock.test(rule.slice(at + 1))) continue
+      for (const written of rule.slice(Math.max(rule.lastIndexOf('{', at - 1), rule.lastIndexOf(';', at)) + 1, at).split(',')) {
+        const selector = written.trim().replace(/\s+/g, ' ').replace(/ ?> ?/g, '>')
+        const last = /^(?:[a-z][\w-]*)?(?:[.#][a-z][\w-]*)*$/i
+        const parts = selector.split(/[ >]/)
+        if (parts.every(part => part && last.test(part)) && /^(?:[.#]|(?:b|em|font|i|mark|strong|u)(?:$|[.#]))/i.test(parts.at(-1)!)) found.add(selector)
+        if (found.size === 50) return [...found]
+      }
+    }
+    start.lastIndex = closing.index
+  }
+  return [...found]
+}
+
+/**
+ * Whether an emphasis element is a heading that runs into its text, so that a word begins after it: it stands first in its
+ * block or after a sentence, and holds several words or one capitalised word of four letters or more. A single small letter
+ * after it, but `a`, is the end of its last word.
+ */
+function runsIn(elem: Node): boolean {
+  let first = elem
+  for (let steps = 0; ; steps++) {
+    if (steps === 20) return false
+    const { prev, parent } = first
+    if (!prev) {
+      if (!parent?.name || blockTags.includes(parent.name) || parent.name === 'html') break
+      first = parent
+    } else if (prev.type === 'text') {
+      const text = prev.data!.trimEnd()
+      if (/[.!?:;]$/.test(text.slice(-1))) break
+      if (text) return false
+      first = prev
+    } else if (blockTags.includes(prev.name ?? '')) break
+    else if (['comment', 'script', 'style'].includes(prev.type)) first = prev
+    else return false
+  }
+  let last = elem
+  for (let steps = 0; !last.next && emphasisTags.includes(last.parent?.name ?? '') && steps < 20; steps++) last = last.parent!
+  if (last.next?.type === 'text' && /^(?!a(?!\p{L}))\p{Ll}(?![\p{L}\p{M}])/u.test(last.next.data!.slice(0, 8))) return false
+  let words = ''
+  const nodes: Node[] = [elem]
+  for (let steps = 0; nodes.length && words.length < 200 && steps < 50; steps++) {
+    const node = nodes.pop()!
+    if (node.type === 'text') words += node.data!.slice(0, 200)
+    else for (const child of (node.children ?? []).slice(0, 50).reverse()) nodes.push(child)
+  }
+  return /\S\s+\S|^\s*\p{Lu}[\p{L}\p{M}]{3}/u.test(words)
+}
+
 const between = (selector: string, mark: string) => ({ selector, format: 'inlineSurround', options: { prefix: mark, suffix: mark } })
 /**
  * The words of an HTML page. A line break stands where a block or a table cell ends. A zero-width space stands where
- * another element ends with no space there: a word can end at it. At emphasis one does only before a capitalised word.
+ * another element ends with no space there: a word can end at it. Emphasis has a mark where it begins and one where it ends,
+ * and a zero-width space after a run-in heading and between a small letter and a capitalised word.
  * The parser gets a vertical tab for a line break: its own line breaks take too much memory.
  */
 export function pageText(body: string): string {
+  const blocks = blockEmphasis(body)
   return convert(body, {
     wordwrap: false,
     // Without the zero-width space, which is the mark here.
     whitespaceCharacters: ' \t\r\n\f',
-    selectors: [between('*', '\u200b'), ...blockTags.map(selector => ({ selector, format: 'apart' })), ...emphasisTags.map(tag => between(tag, '\u2060')),
-      ...['a', 'img'].map(tag => between(tag, '\u200b')),
+    selectors: [between('*', edge), ...blockTags.map(selector => ({ selector, format: 'apart' })),
+      ...emphasisTags.filter(tag => !blocks.includes(tag)).map(selector => selector === 'wbr' ? between(selector, '\u2060') : { selector, format: 'emphasis' }),
+      ...blocks.map(selector => ({ selector, format: 'apart' })),
+      ...['a', 'img'].map(tag => between(tag, edge)),
       { selector: 'annotation', format: 'skip' }, { selector: 'annotation-xml', format: 'skip' }],
-    formatters: { apart: (elem, walk, builder) => {
+    formatters: { emphasis: (elem, walk, builder) => {
+      const block = displaysBlock.test(elem.attribs?.style ?? '')
+      builder.addLiteral(block ? '\v' : opens)
+      walk(elem.children, builder)
+      builder.addLiteral(block ? '\v' : runsIn(elem) ? edge : closes)
+    }, apart: (elem, walk, builder) => {
       builder.addLiteral('\v')
       walk(elem.children, builder)
       // The next block brings its own: a page can have millions of them.
       if (!blockTags.includes((elem as { next?: { name?: string } | null }).next?.name ?? '')) builder.addLiteral('\v')
     } },
     limits: { maxInputLength: pageSizeLimit },
-  }).replace(/(?<=\p{Ll})\u2060+(?=\p{Lu}(?!\p{Lu}))/gu, '\u200b').replace(/\u2060/g, '')
-    .replace(/\u200b+/g, '\u200b').replace(/(?<!\S)\u200b|\u200b(?!\S)/g, '')
+  }).replace(/(?<=\p{Ll})[\u2060-\u2062]+(?=\p{Lu}(?!\p{Lu}))/gu, edge).replace(/\u2060/g, '')
+    .replace(/[\u200b\u2061\u2062]+/g, run => run.includes(edge) ? edge : (run.startsWith(closes) ? closes : '') + (run.endsWith(opens) ? opens : ''))
+    .replace(/(?<!\S)[\u200b\u2061\u2062]{1,2}|[\u200b\u2061\u2062]{1,2}(?!\S)/g, '')
     .replace(/[^\S\v]+/g, ' ').replace(/ ?\v[ \v]*/g, '\n').trim()
 }
 /** The words of a text that is no HTML: more than one space, a tab or a line break can part two columns, and is a line break here. */
@@ -260,30 +341,50 @@ function formsOf({ passages, plainPassages }: Quotation, i: number): Normal[] {
 
 /** Scripts that write no space between words: there an edge within a run of letters is no edge within a word. */
 const unspaced = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Bopo}\p{scx=Yiii}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}\p{scx=Tibt}\p{scx=Lana}\p{scx=Talu}\p{scx=Java}\p{scx=Bali}]/u
-/** The letter before a passage can end an escape of JSON or a script, such as the one of a line break. */
-const escapeEnd = /\\(?:[bfnrt]|u[0-9a-fA-F]{4})$/
+/** The letter before a passage can end an escape of JSON, a script or an address, such as the one of a line break; `\x` and `%` count for a mark or a space. */
+const escapeEnd = /\\(?:[bfnrt]|u[0-9a-fA-F]{4})$|(?:\\x|%)(?:[0-2][0-9a-f]|3[a-f]|40|5[b-f]|60|7[b-f])$/i
 /** Emphasis in the body as served parts no word. */
 const emphasis = new RegExp(`(?:</?(?:${emphasisTags.join('|')})(?:\\s[^<>]*)?>)+$`, 'i')
 const emphasisAfter = new RegExp(`^(?:</?(?:${emphasisTags.join('|')})(?:\\s[^<>]*)?>)+`, 'i')
-/** What shows nothing and ends no word, unlike the zero-width space. */
-const invisible = /(?!\u200b)\p{Cf}/gu
+/** What shows nothing and ends no word, unlike the marks of a page text. */
+const invisible = /(?![\u200b\u2061\u2062])\p{Cf}/gu
+/** The marks of an emphasis element: they part no digits. */
+const emphasisMarks = /[\u2061\u2062]/g
+/** What follows a year whose sentence ends there: a full stop, footnote numbers and a capitalised word. */
+const footnote = /^\.\p{Nd}{1,3}(?:[,–-]\p{Nd}{1,3}){0,9}\s*\p{Lu}/u
+
+/** What stands around a place, without what parts no word there. A few characters are enough where no tag and nothing invisible is. */
+function textBefore(whole: string, at: number): string {
+  const near = whole.slice(Math.max(0, at - 12), at)
+  return /[>\p{Cf}]/u.test(near) ? whole.slice(Math.max(0, at - 200), at).replace(invisible, '').replace(emphasis, '').slice(-12) : near
+}
+function textAfter(whole: string, at: number): string {
+  const near = whole.slice(at, at + 50)
+  return /[<\p{Cf}]/u.test(near) ? whole.slice(at, at + 200).replace(invisible, '').replace(emphasisAfter, '').slice(0, 50) : near
+}
 
 /** Whether a passage that starts with `start` begins within a word or a number, after `before`. */
-function beginsWithin(before: string, start: string): boolean {
+function beginsWithin(marked: string, start: string): boolean {
+  if (marked.endsWith(opens) && /^\p{L}/u.test(start)) return false
+  const before = marked.replace(emphasisMarks, '')
   if (/^\p{Nd}/u.test(start)) return /\p{Nd}\.?$/u.test(before) && !escapeEnd.test(before) || /\p{Nd},$/u.test(before) && /^\p{Nd}{3}(?!\p{Nd})/u.test(start)
   return /^[\p{L}\p{M}]/u.test(start) && /[\p{L}\p{M}]$/u.test(before) && !unspaced.test([...start][0]! + [...before].at(-1)!) && !escapeEnd.test(before)
 }
 /** Whether a passage that ends with `end` stops within a word or a number, before `after`. */
-function endsWithin(end: string, after: string): boolean {
+function endsWithin(end: string, marked: string): boolean {
+  if (marked.startsWith(closes) && /[\p{L}\p{M}]$/u.test(end)) return false
+  const after = marked.replace(emphasisMarks, '')
+  if (/(?<!\p{Nd})(?:1\p{Nd}|20)\p{Nd}{2}$/u.test(end) && footnote.test(after)) return false
   if (/\p{Nd}$/u.test(end)) return /^(?:\.?\p{Nd}|,\p{Nd}{3}(?!\p{Nd}))/u.test(after)
   return /[\p{L}\p{M}]$/u.test(end) && /^[\p{L}\p{M}]/u.test(after) && !unspaced.test([...end].at(-1)! + [...after][0]!)
 }
 
 /**
  * Whether the text says the passage: with whole words and numbers at its edges, and with no digits side by side that a
- * line break or a pipe parts in the text. The bound: at most 100,000 places are looked at, fewer for a long passage.
+ * line break or a pipe parts in the text. The bound: at most 20,000 places are looked at, fewer for a passage of more than
+ * 1,000 characters. Undefined when the text has more of them and none of those looked at says it.
  */
-function says(text: Normal, passage: Normal): boolean {
+function says(text: Normal, passage: Normal): boolean | undefined {
   const { flat } = passage
   let from = text.flat.indexOf(flat)
   if (from < 0) return false
@@ -302,11 +403,11 @@ function says(text: Normal, passage: Normal): boolean {
     for (; parted[low]! < from + flat.length; low++) if (own[parted[low]! - from] === own[parted[low]! - from - 1]! + 1) return true
     return false
   }
-  for (let left = Math.min(100_000, 1 + 1e8 / flat.length); from >= 0 && left > 0; left--, from = text.flat.indexOf(flat, from + 1)) {
+  for (let left = Math.min(20_000, Math.ceil(2e7 / flat.length)); from >= 0; left--, from = text.flat.indexOf(flat, from + 1)) {
+    if (left === 0) return undefined
     const first = at[from]!
     const last = at[from + flat.length - 1]! + 1
-    if (!joinsParted() && !beginsWithin(text.whole.slice(Math.max(0, first - 200), first).replace(invisible, '').replace(emphasis, ''), start) &&
-      !endsWithin(end, text.whole.slice(last, last + 200).replace(invisible, '').replace(emphasisAfter, ''))) return true
+    if (!joinsParted() && !beginsWithin(textBefore(text.whole, first), start) && !endsWithin(end, textAfter(text.whole, last))) return true
   }
   return false
 }
@@ -406,7 +507,14 @@ function nearestPassages(text: string, passages: { plain: string; written: strin
 }
 
 /** What a page of at most 300 characters says when a script has to make its text. */
-const needsJavaScript = /\b(?:enable|activate|allow|turn on|requires?|needs?) JavaScript\b|\bJavaScript (?:is|must be|has to be|needs to be) (?:currently )?(?:disabled|enabled|not enabled|required|turned off|turned on)\b/i
+const needsJavaScript = /\b(?:enable|activate|allow|turn on|requires?|needs?) (?:JavaScript|JS)\b|\b(?:JavaScript|JS) (?:is|must be|has to be|needs to be) (?:currently )?(?:disabled|enabled|not enabled|required|turned off|turned on)\b/i
+
+/** Whether all that an HTML page shows is its title, which it does without a `body` tag, beside a script. */
+function onlyTitle(body: string, words: string): boolean {
+  if (!/<script[\s>]/i.test(body)) return false
+  const title = /<title(?:\s[^<>]*)?>[^<]*<\/title/i.exec(body.slice(0, 64 * 1024))?.[0]
+  return title !== undefined && pageText(`${title}>`).replace(/\s+/g, ' ') === words
+}
 
 export async function openPage(address: string, attempt: AbortSignal, resolve: ResolveAddress = publicAddress, attemptId?: string): Promise<Page> {
   const timeout = AbortSignal.timeout(pageTimeLimit)
@@ -463,15 +571,15 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
         const text = type === 'text/html' ? await boundedPageText(body, attempt) : plainText(body)
         attempt.throwIfAborted()
         if (text === undefined) return { reason: 'page too complex' }
-        const shown = text.replaceAll('\u200b', '')
+        const shown = text.replace(marks, '')
         // The length is tested first: a pattern never runs on a long string.
         const words = type === 'text/html' && shown.length <= 300 ? shown.replace(/\s+/g, ' ') : undefined
         if (words !== undefined && (
-          /^(?:Checking your browser before accessing|Request unsuccessful\.\s*Incapsula incident ID:)/i.test(words) ||
+          /^(?:Checking your browser before accessing|Request unsuccessful\.\s*Incapsula incident ID:|(?:Just a moment(?:\.\.\.|…)\s*)+$)/i.test(words) || body.includes('_cf_chl_opt') ||
           (!words && body.length <= 1000 && /<script\b[^>]*\ssrc\s*=\s*["']\/_Incapsula_Resource\?/i.test(body.replace(/<!--[\s\S]*?(?:-->|$)/g, '')))
         )) return { reason: 'browser check' }
         const partial = response.statusCode === 202 ? 'HTTP 202'
-          : !shown ? 'no page text'
+          : !shown || words !== undefined && onlyTitle(body, words) ? 'no page text'
             : words !== undefined && needsJavaScript.test(words) ? 'needs JavaScript'
               : redirects && url.pathname === '/' && pathname !== '/' ? `redirected to the home page ${place}` : undefined
         return { body, text, ...(partial === undefined ? {} : { partial }), ...moved }
@@ -489,22 +597,27 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
  */
 export async function checkCitations(input: { step: string; text: string }, signal: AbortSignal, resolve?: ResolveAddress, earlier: { text: string }[] = [], attemptId?: string) {
   const quotations = readQuotations(input.text)
-  // Of a page, the passages it does not hold, each with the nearest words there; its text is not kept.
+  // Of a page, the passages it does not hold, each with the nearest words there, or undefined when the search met its bound; its text is not kept.
   const pages = new Map<string, { reason: string } | ReturnType<typeof compare>>()
   let searches = 40
   const compare = (address: string, page: Exclude<Page, { reason: string }>) => {
     const text = normalize(page.text)
     const body = normalize(page.body)
-    const holds = (form: Normal) => says(text, form) || body.flat !== text.flat && severalWords(form.whole) && says(body, form)
-    const absent = new Map<Quotation, Map<number, string>>()
+    const absent = new Map<Quotation, Map<number, string | undefined>>()
     const searched: { quotation: Quotation; i: number }[] = []
     for (const quotation of quotations.slice(0, 40)) if (quotation.address === address) {
-      const missed = new Map<number, string>()
+      const missed = new Map<number, string | undefined>()
       absent.set(quotation, missed)
       quotation.passages.forEach((_, i) => {
-        if (formsOf(quotation, i).some(holds)) return
-        missed.set(i, '')
-        if (searches > 0 && page.partial === undefined) { searches--; searched.push({ quotation, i }) }
+        let bounded = false
+        const holds = (where: Normal, form: Normal) => {
+          const said = says(where, form)
+          bounded ||= said === undefined
+          return said
+        }
+        if (formsOf(quotation, i).some(form => holds(text, form) || body.flat !== text.flat && severalWords(form.whole) && holds(body, form))) return
+        missed.set(i, bounded ? undefined : '')
+        if (!bounded && searches > 0 && page.partial === undefined) { searches--; searched.push({ quotation, i }) }
       })
     }
     if (searched.length) nearestPassages(page.text.normalize('NFC'), searched.map(({ quotation, i }) => ({ plain: (quotation.plainPassages ?? quotation.passages)[i]!.normalize('NFC'), written: quotation.passages[i]!.normalize('NFC') })))
@@ -544,11 +657,13 @@ export async function checkCitations(input: { step: string; text: string }, sign
       details.push(`- not opened: ${address} (${page.reason})`)
     } else {
       const absences = page.absent.get(quotation)!
+      const unproven = page.partial ?? ([...absences.values()].includes(undefined) ? 'search limit' : undefined)
+      const proven = page.partial === undefined && [...absences.values()].some(nearest => nearest !== undefined)
       for (const [i, passage] of passages.entries()) {
         const label = `[${input.step}:${start + i}]`
         const nearest = absences.get(i)
-        if (nearest === undefined) details.push(`- found: ${label} "${excerpt(passage).slice(0, 80)}"`)
-        else if (page.partial !== undefined) miss(quotation, i)
+        if (!absences.has(i)) details.push(`- found: ${label} "${excerpt(passage).slice(0, 80)}"`)
+        else if (page.partial !== undefined || nearest === undefined) miss(quotation, i)
         else {
           miss(quotation, i)
           const absent = `${label} "${excerpt(passage)}" at ${address}${page.movedTo === undefined ? '' : ` (redirected to ${page.movedTo})`}`
@@ -556,17 +671,16 @@ export async function checkCitations(input: { step: string; text: string }, sign
           details.push(`- not found: ${absent}${nearest && `; nearest on the page: ${nearest}`}`)
         }
       }
-      if (absences.size && page.partial !== undefined) {
-        counts.notOpened++
-        details.push(`- not opened: ${address} (${page.partial})`)
-      } else if (absences.size) counts.notFound++
-      else counts.found++
+      if (absences.size && unproven !== undefined) details.push(`- not opened: ${address} (${unproven})`)
+      if (!absences.size) counts.found++
+      else if (proven) counts.notFound++
+      else counts.notOpened++
     }
   }
   const verdict = counts.notFound ? 'fail' : quotations.length && counts.found === quotations.length ? 'pass' : 'no verdict'
   const summary = `${quotations.length} quotations: ${counts.found} found, ${counts.notFound} not found, ${counts.notOpened} not opened, ${counts.withoutSource} without a source.`
   const hash = createHash('sha256').update(input.text).digest('hex')
-  const block = [`Citation check (citations, version 5) of step ${input.step}, sha256 ${hash}: ${verdict}`, summary, ...details,
+  const block = [`Citation check (citations, version 6) of step ${input.step}, sha256 ${hash}: ${verdict}`, summary, ...details,
     ...(missing && missing === known ? ['The passages not found or not opened here were found by an earlier citation check of this Work.'] : []),
     "This check shows the words are on the page, not that the report's claim follows from them."].join('\n')
   return { verdict, text: `${input.text}\n\n---\n${block}`, reason: first ? `${summary} First not found: ${first}` : undefined }
