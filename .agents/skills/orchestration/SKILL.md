@@ -161,8 +161,11 @@ the operator afterwards, with the link. The conditions are:
     does not begin with a call that skips or isolates, such as `test.skip(`: the review
     counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and one
     before version 8, which does not say it, does not count for such a line.
+  - What judges Research or Engineering, or a skill, as the
+    [gate lists](../../../packages/gate/README.md#listed-files-and-parts) them, needs one clean
+    review of the exact head, whatever the size. The operator is not asked for this reason.
   - At most 20 lines need no review, as a trial, when the change touches nothing of the
-    two points before and nothing always asked. All else here holds. Your own reading of the
+    three points before and nothing always asked. All else here holds. Your own reading of the
     diff is then the only one: look for what the gate does not see, a loosened test, a changed
     time limit, and a login, a permission or a part of this rule in a file it does not list.
     A finding of an earlier review is still closed as below. The trial is the first 20 such pull requests:

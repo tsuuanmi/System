@@ -141,7 +141,8 @@ function citationsOf(lines: string[], marked: string[], block: string): Shown['c
     const listed = /^- (found|not found): \[[^\s\]]+:(\d+)\]/.exec(line)
     if (listed) states.set(Number(listed[2]), listed[1] as 'found' | 'not found')
     const closed = /^- not opened: (\S+) \((.*)\)$/.exec(line)
-    if (closed) unopened.set(closed[1]!, closed[2]!)
+    // The first says what the check met at the address; a later one can say only that a limit was reached.
+    if (closed && !unopened.has(closed[1]!)) unopened.set(closed[1]!, closed[2]!)
   }
   const version = Number(/^\s*---\nCitation check \(citations, version (\d+)\)/.exec(block)?.[1] ?? 0)
   return passagesOf(version < 6 ? lines : marked).map(({ quote, source }, index): Shown['citations'][number] => {
@@ -345,7 +346,7 @@ const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 
 /** Whether the Workflow asks for an outcome and a count of points, in place of the label that says whether evidence was found. */
 const isCounted = (work: Work) => isResearch(work) && work.view.workflow.version >= 11
 /** Which reader takes a result. Raise a number when that form is read differently, so that what is kept of it is read again. */
-const readerOf = (work: Work) => (isCounted(work) ? 7 : 6)
+const readerOf = (work: Work) => (isCounted(work) ? 9 : 8)
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 

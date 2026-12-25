@@ -325,6 +325,7 @@ case "$*:$(cat)" in
   *:reach) ls '${homedir()}' '${directory}' 2>&1 | grep -v 'No such'; echo "$PDF_TEST_LOGIN"; tail -n +3 /proc/net/dev | grep -v lo: ; (: > /made) && echo wrote; ulimit -v ;;
   *:hanging) echo half; sleep ${hanging} ;;
   *:unlinked) exit 127 ;;
+  *:forbidden) exit 126 ;;
   *:scan) printf '\\f' ;;
   *:damaged) echo half; exit 1 ;;
   *:endless) while :; do echo 'More words, and more words, and more words, and more words.'; done ;;
@@ -334,7 +335,7 @@ esac
   assert.deepEqual(await open('words'), { body: '', text: 'Words over\ntwo\nlines.', partial: 'words not in the text of the PDF' })
   assert.deepEqual(await open('reach'), { body: '', text: '1048576', partial: 'words not in the text of the PDF' }, 'it sees no home, login or network, writes nothing, and its memory has a limit')
   for (const kind of ['scan', 'damaged', 'endless']) assert.deepEqual(await open(kind), { reason: 'unreadable PDF' }, kind)
-  assert.deepEqual(await open('unlinked'), { reason: 'no PDF reader' }, 'a program that cannot start')
+  for (const kind of ['unlinked', 'forbidden']) assert.deepEqual(await open(kind), { reason: 'no PDF reader' }, `a program that cannot start: ${kind}`)
   const hang = (signal: AbortSignal, seconds: number) => pdfText(Buffer.from('hanging'), { signal, seconds, characters: 100 })
   assert.deepEqual(await hang(new AbortController().signal, 1), { reason: 'unreadable PDF' }, 'a conversion that takes too long')
   // bubblewrap can outlive a stop that comes while it starts: what it then starts has the time limit still.
