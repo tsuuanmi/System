@@ -3419,7 +3419,14 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     succeeded(run, ['a/1', 'c/1', 'c/3'])
     assert.deepEqual(run.asked, ['a/1', 'b/1', 'c/1', 'c/3'])
   })
-  await t.test('two reports of one provider are enough, and the reason names it', async () => {
+  await t.test('one report is enough where one is asked for or left, and only then', async () => {
+    succeeded(await research(['a/1'], 1), ['a/1'])
+    succeeded(await research(['a/1', 'b/1'], 1), ['a/1'])
+    succeeded(await research(['a/1', { ref: 'b/1', answer: { status: 'failed', reason: 'no page opened' } }], 2), ['a/1'], /^the pool reports went on with 1 of 2 reports, 1 missing: reports-2$/)
+    await assert.rejects(research(['a/1']), refused(/^the pool reports needs 2 Accounts with research\.investigate; this Host has 1: a\/1; for one report, ask with reports: 1$/))
+    await assert.rejects(research([]), refused(/^the pool reports needs 2 Accounts with research\.investigate; this Host has 0$/))
+  })
+  await t.test('two reports of one provider: the reason names it', async () => {
     succeeded(await research(['a/1', 'a/2', { ref: 'b/1', answer: out('quota') }]), ['a/1', 'a/2'], /^all reports are by one provider: a$/)
     succeeded(await research(['a/1', 'a/2']), ['a/1', 'a/2'], /^all reports are by one provider: a$/)
     const dropped = await research(['a/1', 'a/2', 'b/1'], 3, async () => {
@@ -3451,6 +3458,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     const standby = { ref: 'z/1', capabilities: ['other'], standby: ['research.investigate'] }
     succeeded(await research([standby, 'a/1', 'b/1', 'b/2'], 3), ['a/1', 'b/1', 'b/2'])
     succeeded(await research([standby, 'a/1', 'b/1'], 3), ['a/1', 'b/1', 'z/1'])
+    succeeded(await research([standby, 'a/1']), ['a/1', 'z/1'])
     succeeded(await research([standby, 'a/1', 'a/2', 'a/3'], 3), ['a/1', 'a/2', 'a/3'], /^all reports are by one provider: a$/)
   })
   await t.test('with one provider writing, a lane waits for the busy regular Account of a second provider', async () => {
@@ -3527,7 +3535,7 @@ test('the number of reports is refused below the pool\'s minimum, when it is not
   for (const ref of ['a/1', 'b/1']) t.after(registerWorker(ref, ['research.investigate', 'research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']))
   const count = work.counts().total
   const task = { title: 'Question', goal: 'Sources', decides: 'A course', evidence: 'Pages' }
-  for (const reports of [1, 0, -2, 2.5, '3', 101] as number[]) await assert.rejects(work.submit({ workflow: 'research', task, reports }), refused(/^reports: expected a whole number from 2 to 100/))
+  for (const reports of [0, -2, 2.5, '3', 101] as number[]) await assert.rejects(work.submit({ workflow: 'research', task, reports }), refused(/^reports: expected a whole number from 1 to 100/))
   await assert.rejects(work.submit({ workflow: 'brainstorm', task: { title: 'Idea', goal: 'One' }, reports: 3 }), refused(/^reports: the Workflow brainstorm has no pool/))
   assert.equal(work.counts().total, count)
   const [three, two] = [await work.submit({ workflow: 'research', task, reports: 3 }), await work.submit({ workflow: 'research', task, reports: 2 })]
@@ -3597,7 +3605,7 @@ test('research asks by default one report for each provider at once, each from a
   const receipt = await work.submit({ workflow: 'research', task: question })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
-  assert.equal(done.workflow.version, 12)
+  assert.equal(done.workflow.version, 13)
   assert.equal(most, 3, 'the three reports run at once')
   const lanes = ['reports-1', 'reports-2', 'reports-3']
   assert.deepEqual(new Set(dispatched.slice(0, 3).map(([step]) => step)), new Set(lanes.map(lane => `${lane}.report`)))
@@ -3608,7 +3616,7 @@ test('research asks by default one report for each provider at once, each from a
   assert.deepEqual(seen.worker.find(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', ...writers.map(ref => `${ref}.citations`)])
   assert.deepEqual(seen.worker.find(request => request.step === 'citations')!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'quotations', text: 'Text of quotations' }, ...lanes.map((lane, index) => ({ step: `${writers[index]}.citations`, text: `Text of ${lane}.citations` }))])
 
-  // A lane that fails, or has no Worker left, drops out of the pool: the pool goes on while two reports can still come.
+  // A lane that fails, or has no Worker left, drops out of the pool: the pool goes on while one report can still come.
   behave.worker = async (request, ref) => {
     if (ref === 'pages-b/1') return { status: 'failed', reason: 'no page opened' }
     if (ref === 'pages-c/1' || ref === 'pages-a/2') return { status: 'failed', reason: 'out of quota', unavailable: 'quota' }
@@ -3616,15 +3624,13 @@ test('research asks by default one report for each provider at once, each from a
     return { status: 'succeeded', text: `Text of ${request.step}` }
   }
   seen.worker.length = 0
-  const failed = await finished((await work.submit({ workflow: 'research', task: { ...question, title: 'Another question' } })).work)
-  assert.equal(failed.status, 'failed', 'one report is fewer than the pool needs')
-  // Which lane has no Worker left decides whether the citations step of the one that wrote its report still ran.
-  const whole = lanes.filter(lane => failed.steps.filter(step => step.id.startsWith(`${lane}.`)).every(step => step.state === 'succeeded')).length
-  assert.match(failed.reason!, new RegExp(`^step reports-\\d\\.report failed: .+; the pool reports needs 2 reports and has ${whole}$`))
-  assert.deepEqual(failed.steps.filter(step => step.id.endsWith('.report')).map(step => step.state).sort(), ['failed', 'failed', 'succeeded'], 'the Work ends once the reports still running have ended')
-  const left = failed.steps.find(step => step.id.endsWith('.report') && step.reason)!
+  const one = await finished((await work.submit({ workflow: 'research', task: { ...question, title: 'Another question' } })).work)
+  assert.equal(one.status, 'succeeded', one.reason)
+  assert.match(one.reason!, /^the pool reports went on with 1 of 3 reports, 2 missing: reports-\d, reports-\d$/)
+  assert.deepEqual(one.steps.filter(step => step.id.endsWith('.report')).map(step => step.state).sort(), ['failed', 'failed', 'succeeded'])
+  const left = one.steps.find(step => step.id.endsWith('.report') && step.reason)!
   assert.match(left.reason!, /no Worker is left for research\.investigate: pages-c\/1 \((?:out of quota|over the 80% ceiling(?: until [^)]+)?)\), pages-a\/1 \(asked by reports-\d\.report\), pages-a\/2 \([^)]+\), pages-b\/1 \(asked by reports-\d\.report\)/)
-  assert.equal(seen.worker.filter(request => request.step === 'synthesis').length, 0)
+  assert.deepEqual(seen.worker.filter(request => request.step === 'synthesis').map(request => request.inputs?.map(({ step }) => step)), [['pages-a/1.citations']])
 
   // attest checks a report written elsewhere: one Worker that opens pages ties its claims to passages, and the gate checks them.
   await assert.rejects(work.submit({ workflow: 'attest', task: { title: 'No report' } }), refused(/report: missing/))

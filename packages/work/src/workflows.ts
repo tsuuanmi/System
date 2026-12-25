@@ -9,7 +9,7 @@ import { taskDeclaration } from './task.ts'
 const fileWorkerStep = workerStepSchema.omit({ provider: true })
 /**
  * A pool: its steps once for each lane. A Work has as many lanes as it asks for, or one for each provider that offers the
- * capability of the first step when it is admitted, and at least `min`. A lane's steps are named `<pool>-<n>.<step>`, and
+ * capability of the first step when it is admitted, and at least `lanes`. A lane's steps are named `<pool>-<n>.<step>`, and
  * routing picks the Account of its first step when that starts; a later step that reads the pool reads the last step of
  * every lane left.
  * A lane whose step fails drops out, and the pool goes on while `min` reports, of any provider, can still come.
@@ -17,8 +17,10 @@ const fileWorkerStep = workerStepSchema.omit({ provider: true })
 const poolSchema = z.object({
   id: z.string().min(1),
   kind: z.literal('pool'),
-  /** The fewest Accounts a Work is admitted with and the fewest reports it needs; one by default. */
+  /** The fewest reports a Work may ask for and the fewest it needs to go on; one by default. */
   min: z.number().int().positive().optional(),
+  /** The fewest lanes of a Work that asks for no number, each of another Account; `min` where it is absent or lower. */
+  lanes: z.number().int().positive().optional(),
   steps: z.array(fileWorkerStep).min(1),
 }).strict()
 const fileSchema = z.object({
@@ -30,20 +32,24 @@ const fileSchema = z.object({
 /** A Workflow as its file declares it, before admission expands its pools. */
 export type WorkflowFile = z.infer<typeof fileSchema>
 
-/** The Workflow a Work pins: each pool expanded to `lanes` lanes, by default one for each provider among the Accounts `ableOf` names for its capability, and at least `min`. */
-export function expandPools(file: WorkflowFile, ableOf: (capability: string, min: number) => readonly { account: string; provider: string }[], lanes?: number): Workflow {
+/** The fewest lanes a pool gets when a Work asks for no number. */
+const fewest = (pool: z.infer<typeof poolSchema>): number => Math.max(pool.min ?? 1, pool.lanes ?? 1)
+
+/** The Workflow a Work pins: each pool expanded to `lanes` lanes, by default one for each provider among the Accounts `ableOf` names for its capability, and at least the pool's own `lanes`. */
+export function expandPools(file: WorkflowFile, ableOf: (capability: string, least: number) => readonly { account: string; provider: string }[], lanes?: number): Workflow {
   const members = new Map<string, string[]>()
   const pools: NonNullable<Workflow['pools']> = []
   const steps = file.steps.flatMap((step) => {
     if (step.kind !== 'pool') return [step.kind === 'worker' && step.reads !== undefined ? { ...step, reads: step.reads.flatMap((read) => members.get(read) ?? [read]) } : step]
     const capability = step.steps[0]!.capability
     const min = step.min ?? 1
-    const able = ableOf(capability, min)
+    const least = lanes === undefined ? fewest(step) : min
+    const able = ableOf(capability, least)
     const accounts = [...new Set(able.map((one) => one.account))].sort()
-    if (accounts.length < min) throw new Error(`the pool ${step.id} needs ${min} Accounts with ${capability}; this Host has ${accounts.length}${accounts.length ? `: ${accounts.join(', ')}` : ''}`)
+    if (accounts.length < least) throw new Error(`the pool ${step.id} needs ${least} Account${least === 1 ? '' : 's'} with ${capability}; this Host has ${accounts.length}${accounts.length ? `: ${accounts.join(', ')}` : ''}${min === 1 && accounts.length === 1 ? '; for one report, ask with reports: 1' : ''}`)
     const providers = new Set(able.map((one) => one.provider)).size
     const inner = new Set(step.steps.map((one) => one.id))
-    const names = Array.from({ length: lanes ?? Math.max(min, providers) }, (_, index) => `${step.id}-${index + 1}`)
+    const names = Array.from({ length: lanes ?? Math.max(least, providers) }, (_, index) => `${step.id}-${index + 1}`)
     members.set(step.id, names.map((lane) => `${lane}.${step.steps.at(-1)!.id}`))
     pools.push({ id: step.id, min, members: names.map((lane) => ({ lane, steps: step.steps.map((one) => `${lane}.${one.id}`) })) })
     return names.flatMap((lane) => step.steps.map((one) => ({
@@ -57,7 +63,7 @@ export function expandPools(file: WorkflowFile, ableOf: (capability: string, min
 
 /** The file expanded over stand-in Accounts, as many as its largest pool needs: the shape of its steps, whichever Accounts answer. */
 export function shapeOf(file: WorkflowFile): Workflow {
-  const most = Math.max(1, ...file.steps.map((step) => (step.kind === 'pool' ? step.min ?? 1 : 1)))
+  const most = Math.max(1, ...file.steps.map((step) => (step.kind === 'pool' ? fewest(step) : 1)))
   return expandPools(file, () => Array.from({ length: most }, (_, index) => ({ account: `account-${index + 1}`, provider: `provider-${index + 1}` })))
 }
 
