@@ -8,7 +8,7 @@ import { ApiError, type Params, type Result } from '@system/api'
 import { questionEntries } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import { workIdOf, type WorkService } from '@system/work'
-import { machineCalendar, parseTimes, type Calendar } from './calendar.ts'
+import { machineCalendar, machineZone, parseTimes, type Calendar } from './calendar.ts'
 import { validateSchedules, type Declaration } from './declaration.ts'
 
 export { parseTimes, validateSchedules }
@@ -38,6 +38,7 @@ type Trouble = NonNullable<Result<'host.status'>['schedules'][number]['trouble']
 type DueTimes = NonNullable<Result<'work.report'>['dueTimes']>[number]
 /** Why no Firing was made on time for the due times from `since` through `until`. */
 type Gap = Omit<DueTimes['gaps'][number], 'message'> & { detail?: string }
+interface Lookup { at: string; zone: string; nextAt: string }
 interface State {
   /** The expressions the Schedule ran under, each from the time it was adopted until it was replaced or the Schedule removed. */
   cadences?: { at: string; since: string; until?: string }[]
@@ -54,6 +55,8 @@ interface State {
   next: number
   at?: string
   nextAt?: string
+  /** When and in which zone `nextAt` was asked for. A release that does not know it moves only `nextAt`, so it holds only while both are equal. */
+  lookup?: Lookup
   lastQuestion?: string
   last?: Pending & { work: string; retryAsked?: boolean }
   pending?: Pending
@@ -85,6 +88,13 @@ const LIST_PAGES = 100
 /** How many refused files a reason names. */
 const REFUSED_SHOWN = 10
 const iso = (time: number) => new Date(time).toISOString()
+/** Milliseconds on a clock that only goes forward, for the waits. */
+const elapsed = () => performance.now()
+const later = (one: string, other: string) => Date.parse(one) > Date.parse(other) ? one : other
+function settle(turns: Turns): void {
+  delete turns.calendarError
+  turns.idle = []
+}
 
 /** A parser's own message quotes the file and every client reads a reason, so a fault is told by its kind and place only. */
 const fault = (kind: string, at?: { line: number; col: number }) => `${kind}${at ? ` at line ${at.line}, column ${at.col}` : ''}`
@@ -132,6 +142,7 @@ const STATE: Record<keyof State, Shape> = {
   trouble: optional(listOf(mapOf({ kind: text, since: time, message: text, count: optional(whole), work: optional(text) }))),
   skipped: optional(mapOf({ since: time, count: whole })),
   next: whole, at: optional(text), nextAt: optional(time), lastQuestion: optional(text),
+  lookup: optional(mapOf({ at: time, zone: text, nextAt: time })),
   last: optional(mapOf({ ...PENDING, work: text, retryAsked: optional(flag) })),
   pending: optional(mapOf(PENDING)),
   reason: optional(text), refusedFiles: optional(text),
@@ -250,7 +261,7 @@ function gapMessage({ kind, since, until, count, work, detail }: Gap): string {
     case 'calendar': return `${span} passed while the calendar could not be read: ${detail}`
     case 'delayed': return `${span} passed while an earlier turn of the Schedule was not finished or its state could not be written; one late Firing at most stands for them.`
     case 'idle': return `${span} passed while no turn of the Schedule ran: the machine slept, the Host stood still or the clock was set forward; one late Firing at most stands for them.`
-    case 'dropped': return `${span} fired nothing: the cadence was changed or the Schedule removed first.`
+    case 'dropped': return `${span} fired nothing: the cadence or the time zone was changed, or the Schedule removed, first.`
   }
 }
 
@@ -280,8 +291,18 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') unreadable = `${path}: ${message(error)}`
-      // A Schedule with a Work is not new: its state file is lost.
-      else if (io.work.show(workIdOf(`schedule/${plan.name}/0`))) state.recordedSince = iso(now)
+      else {
+        while (io.work.show(workIdOf(`schedule/${plan.name}/${state.next}`))) state.next++
+        // A Schedule with a Work is not new: its state file is lost.
+        if (state.next > 0) {
+          state.recordedSince = iso(now)
+          const firing = state.next - 1
+          const key = `schedule/${plan.name}/${firing}`
+          const retried = io.work.show(workIdOf(`${key}/retry`))
+          // It is waited for while it runs. Without a known request it is not asked again.
+          state.last = { firing, file: '', request: {} as Request, work: (retried ?? io.work.show(workIdOf(key))!).id, retry: retried !== undefined }
+        }
+      }
     }
     const open = state.cadences?.at(-1)
     const adopted = !open || open.until !== undefined || open.at !== plan.at
@@ -335,29 +356,54 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     found.at(-1)!.until = iso(now)
     return found
   }
-  /** Ask for the next time, or keep the reason why it is not known. */
-  async function calendar(entry: typeof entries[number]): Promise<void> {
+  /**
+   * Ask for the next time, or keep the reason why it is not known. After a change of zone, or a step of the clock back
+   * to `back`, `replaced` is the lookup before it, whose time stays stored until the calendar answers.
+   */
+  async function calendar(entry: typeof entries[number], replaced?: Lookup, back?: string): Promise<void> {
     const { state, plan, turns } = entry
+    const cadence = state.cadences!.at(-1)!
+    // Read before the calendar is asked, so that a change meanwhile is seen at the next turn.
+    const asked = { at: iso(io.now()), zone: machineZone() }
+    let nextAt: string
+    let skipped: string | undefined
     try {
-      state.nextAt = parseCalendar(await io.calendar(plan.at))
-      state.at = plan.at
+      if (replaced) {
+        // When the old zone's time has passed unasked, one of the new zone that passed too fires late in its place.
+        const late = back !== undefined || replaced.nextAt <= asked.at
+        const after = back ?? (late ? replaced.at : later(replaced.at, cadence.since))
+        nextAt = parseCalendar(await io.calendar(plan.at, { after, count: 1 }))
+        if (!late && nextAt <= asked.at) {
+          skipped = nextAt
+          nextAt = parseCalendar(await io.calendar(plan.at))
+        }
+      } else nextAt = parseCalendar(await io.calendar(plan.at))
     } catch (error) {
       turns.calendarError = { at: turns.calendarError?.at ?? io.now(), reason: message(error) }
-      entry.calendarAfter = io.now() + 60_000
+      entry.calendarAfter = elapsed() + MINUTE
       explain(state, { calendar: message(error) })
       return
     }
+    state.nextAt = nextAt
+    state.at = plan.at
+    state.lookup = { ...asked, nextAt }
     explain(state, { calendar: undefined })
-    // systemd gives the next time from now, so whatever was due since the last settled time is passed over.
     const now = io.now()
+    if (back !== undefined && Date.parse(cadence.since) > Date.parse(back)) cadence.since = back
+    if (skipped !== undefined) record(state, { kind: 'dropped', since: skipped, until: iso(now) }, now)
+    if (replaced && Date.parse(nextAt) <= now) {
+      // It fires late, and what passed is recorded after that, from the old zone's time when that was earlier.
+      const due = later(nextAt, cadence.since)
+      if (later(state.dueFrom!, due) !== due) state.dueFrom = due
+      return
+    }
+    // systemd gives the next time from now, so whatever was due since the last settled time is passed over.
     const since = state.dueFrom!
-    const cadence = state.cadences!.at(-1)!
     if (now - Date.parse(since) >= MINUTE) {
       for (const gap of passed(entry, Date.parse(since), now)) record(state, gap, now)
     } else if (since === cadence.since) cadence.since = iso(now)
-    state.dueFrom = state.nextAt
-    delete turns.calendarError
-    turns.idle = []
+    state.dueFrom = nextAt
+    settle(turns)
   }
   function outcome(entry: typeof entries[number]): void {
     const { plan, state } = entry
@@ -429,7 +475,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         if (pending.retry) outcome(entry)
         else refused(entry, pending.due, error)
       } else {
-        entry.admissionAfter = io.now() + 60_000
+        entry.admissionAfter = elapsed() + MINUTE
         const { due } = pending
         if (due !== undefined && !state.gaps?.some(gap => gap.kind === 'uncertain' && gap.since === due)) {
           record(state, { kind: 'uncertain', since: due, until: due, detail: message(error).slice(0, 300) }, io.now())
@@ -466,7 +512,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     try {
       // A request with an uncertain receipt keeps the original Task and idempotency key.
       if (state.pending) {
-        if (io.now() < entry.admissionAfter) return
+        if (elapsed() < entry.admissionAfter) return
         const { pending } = state
         const due = pending.due ?? (unanswered(state) ? state.nextAt : undefined)
         if (!pending.retry && due !== undefined && missed(due)) pending.missedAt = due
@@ -483,6 +529,25 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         if (stopped) return
         // A retry may have ended already, and the due Firing below replaces it.
         outcome(entry)
+      }
+      const { lookup } = state
+      if (lookup !== undefined && lookup.nextAt === state.nextAt) {
+        const now = io.now()
+        // The clock ran ahead when the time was asked for, or is behind now.
+        const back = Date.parse(lookup.at) - now >= MINUTE
+        if (back && Date.parse(state.dueFrom!) > now) state.dueFrom = iso(now)
+        if (back || lookup.zone !== machineZone()) {
+          if (elapsed() < entry.calendarAfter) return
+          await calendar(entry, lookup, back ? state.dueFrom : undefined)
+          save(entry)
+          // Without an answer the stored time does not fire.
+          if (stopped || state.lookup === lookup) return
+        } else if (state.reasons?.calendar !== undefined) {
+          // The stored time holds again without an answer, as when the zone was changed back or the clock is right again.
+          explain(state, { calendar: undefined })
+          state.dueFrom = later(state.dueFrom!, lookup.nextAt)
+          if (Date.parse(lookup.nextAt) > now) settle(turns)
+        }
       }
       if (state.nextAt !== undefined && Date.parse(state.nextAt) <= io.now()) {
         const at = state.nextAt
@@ -527,7 +592,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       save(entry)
     }
     // Also after a Question or admission failure.
-    if (state.nextAt === undefined && io.now() >= entry.calendarAfter) {
+    if (state.nextAt === undefined && elapsed() >= entry.calendarAfter) {
       await calendar(entry)
       save(entry)
     }

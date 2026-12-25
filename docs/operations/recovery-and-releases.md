@@ -17,7 +17,7 @@ safe to repeat just because no response arrived.
 |---|---|
 | Client disconnected | Reconnect and read the same Work: `system work show --work <id>`. |
 | Host unavailable or stalled | Distinguish endpoint failure from slow Work, record the release and environment, and inspect redacted diagnostics before restarting. A Host that crashed is [started again by systemd](setup.md#install-the-host) a minute later, each time. |
-| Attempt interrupted by a Host stop | Follow the same Work ID. An Attempt or Check that fails once the Host was told to stop is recorded cancelled, not failed, unless its Account was unavailable. The next Host that serves goes on with the Work; `host check`, or a start that ends not ready, changes nothing of it. That Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources. A lost or cancelled Attempt of a change step keeps the files it had written as `change` ([read it](work-and-clients.md#read-a-failed-workers-change)), and its worktree and directory are removed; a text step keeps nothing. The capture has 3 seconds when the Host stops, and 30 after a killed Host, with 30 more for the removal ([why](../../packages/runtime/README.md#settlement-after-a-restart)). When nothing could be kept, the Attempt's reason says why and the step goes on all the same. A lost or cancelled Attempt reopens its step once, using another Worker where one offers the step, which starts from the latest change an earlier Attempt of the step kept or else from the Work's base, the same Worker for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](work-and-clients.md#judge-a-running-system) of an Engineering Work, or repeating the Check on the same candidate. A second such interruption of that step fails it, and so does the first where no other Worker offers a step that is neither of these, or where the case does not let `faults` run again. A failed step ends the Work failed, unless it is of a pool that goes on without it. While the Work is running, do not submit the Task again; once it ended failed, read its reason, then submit the Task again with another key. |
+| Attempt interrupted by a Host stop | Follow the same Work ID. An Attempt or Check that fails once the Host was told to stop is recorded cancelled, not failed, unless its Account was unavailable or it had reached its time limit with a change. The next Host that serves goes on with the Work; `host check`, or a start that ends not ready, changes nothing of it. That Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources. A lost or cancelled Attempt of a change step keeps the files it had written as `change` ([read it](work-and-clients.md#read-a-failed-workers-change)), and its worktree and directory are removed; a text step keeps nothing. The capture has 3 seconds when the Host stops, and 30 after a killed Host, with 30 more for the removal ([why](../../packages/runtime/README.md#settlement-after-a-restart)). When nothing could be kept, the Attempt's reason says why and the step goes on all the same. A lost or cancelled Attempt reopens its step once, using another Worker where one offers the step, which starts from the latest change an earlier Attempt of the step kept or else from the Work's base, the same Worker for a [citation step](../../packages/verification/README.md#citation-workers) or a [program step](work-and-clients.md#judge-a-running-system) of an Engineering Work, or repeating the Check on the same candidate. A second such interruption of that step fails it, and so does the first where no other Worker offers a step that is neither of these, or where the case does not let `faults` run again. A failed step ends the Work failed, unless it is of a pool that goes on without it. While the Work is running, do not submit the Task again; once it ended failed, read its reason, then submit the Task again with another key. |
 | External effect outcome unknown | Reconcile with the receiving system and recorded effect identity before retrying. No duplicate publish, merge or notification. |
 | A Check gave no Verdict | Read the reason in `system work show --work <id>`. Do not count a skipped or unavailable Check as a pass. |
 
@@ -59,24 +59,27 @@ To restore one:
 
    ```sh
    (
-     backup=~/.system-backups/'<time>'
+     home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd) || { echo "no Host home there; nothing was moved" >&2; exit 1; }
+     backup=$home-backups/'<time>'
      [ -f "$backup/backup.json" ] && [ -f "$backup/state.sqlite" ] || { echo "no backup in $backup; nothing was moved" >&2; exit 1; }
-     old=~/.system-replaced/$(date -u +%Y-%m-%dT%H-%M-%SZ)
-     cd ~/.system && mkdir -p -m 700 ~/.system-replaced && mkdir -m 700 "$old" &&
+     old=$home-replaced/$(date -u +%Y-%m-%dT%H-%M-%SZ)
+     cd "$home" && mkdir -p -m 700 "$home-replaced" && mkdir -m 700 "$old" &&
      for f in state.sqlite state.sqlite-wal state.sqlite-shm attachments cordis.patch.yml projects reports.yml schedules; do
        if [ -e "$f" ] || [ -L "$f" ]; then
          mv "$f" "$old"/ || exit 1
        fi
      done &&
-     cp -a "$backup"/. ~/.system/ &&
-     rm ~/.system/backup.json
+     cp -a "$backup"/. "$home"/ &&
+     rm "$home/backup.json"
    )
    ```
 
    A backup without `reports.yml`, such as one an earlier release made, puts none
    back, so the block leaves the home without the one it set aside: to keep those
-   settings, copy `reports.yml` from the new directory in `~/.system-replaced/`
-   back into `~/.system/`.
+   settings, copy `reports.yml` from the new directory in `<Host home>-replaced/`
+   (`~/.system-replaced/` by default) back into the Host home. If the block is
+   interrupted, run it again before the Host is started: what it set aside is then
+   in two directories there.
 
 3. **Sign in again**, for every Account the settings list and whose login is not
    in the home any more: each Claude Code token (`claude setup-token`) and each
@@ -99,7 +102,8 @@ To restore one:
 5. **Start and look.** `systemctl --user start system-host`, then
    `system host status` is `ready` and `system work list` names the Works; until the
    Host listens, which can take a minute or longer, they answer `not connected`: ask
-   again. Then start the timer again.
+   again. Then start the timer again. A Schedule whose `reason` there names a key already
+   admitted for a different request [stands still until you act](../../packages/host/README.md#a-schedule-that-stands-still-after-a-restore).
 
 ## Move the Host to another machine
 
@@ -121,7 +125,9 @@ Schedules.
 3. **Set the Schedules aside:** in `~/.system/cordis.patch.yml`, comment out the
    `schedules` list of the `schedule` row and write `schedules: []`. The comment
    goes into the backup. The Host applies this live: go on once `schedules` in
-   `system host status` is empty and no `settings.reason` refuses the edit.
+   `system host status` is empty and no `settings.reason` refuses the edit. A
+   [run of a finding](setup.md#carry-findings-through-as-runs) submits by itself
+   too: see that none does.
 4. **Let the Works end:** wait for `works.running` 0 there, which counts
    publication tries in flight. `system work list` is not enough.
 5. **Stop the old Host and its backup timer**
@@ -328,6 +334,7 @@ checked by that release's own `recordSchema`, and named here.
 
 - every value of a field: of the reasons a Worker is unavailable only the spent quota is
   stored, and no research round or Check that timed out is;
+- the fields that the installed release does not write: `newerThanTheStore` in `store.test.ts` names each;
 - a Schedule's state;
 - a store of real size, or one that several releases wrote. That is what
   [a copy of the store](#open-a-copy-of-the-store) is opened for before a release;
@@ -357,8 +364,8 @@ Open a copy of the Host's own records, on a home where nothing can run:
    the same Work would run twice. It also publishes as soon as it serves, without any Worker,
    a succeeded Work that has something to publish and no recorded try. So take
    the copy only while `system host status` shows `works.running` 0, which counts
-   publication tries in flight, and let nothing be submitted, by you or a
-   Schedule, until the copy is made: each entry under `schedules` there shows no
+   publication tries in flight, and let nothing be submitted, by you, a
+   [run of a finding](setup.md#carry-findings-through-as-runs) or a Schedule, until the copy is made: each entry under `schedules` there shows no
    `reason` and a `nextAt` that is still ahead when the copy is done.
 3. From a worktree at the commit, `SYSTEM_HOME=<copy-home> pnpm host serve`. Then, from
    the same worktree in another shell (the installed `system` would ask the installed Host):

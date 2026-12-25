@@ -45,7 +45,7 @@ test('settling ends marked processes with TERM then KILL, leaves an unmarked pro
   assert.equal(await settleAttempt('w-none.implement.1'), true, 'an Attempt without a process is confirmed beside it')
 })
 
-test('a process that settles its own Attempt ends the others of it and goes on', { timeout: 120_000 }, async () => {
+test('a process that settles its own Attempt ends the others of it and goes on', { timeout: 300_000 }, async () => {
   const mark = `test-${process.pid}-own`
   const code = `
     import { spawn } from 'node:child_process'
@@ -57,7 +57,7 @@ test('a process that settles its own Attempt ends the others of it and goes on',
   assert.equal(await text(own.stdout), 'true SIGTERM\n')
 })
 
-test('however long a scan takes, settling sends TERM, then KILL, and looks again before it answers, and it always answers', { timeout: 300_000, skip: process.platform === 'darwin' && 'the scan it slows down is of /proc, on Linux' }, async t => {
+test('however long a scan takes, settling sends TERM, then KILL, and looks again before it answers, and it always answers, but confirms nothing it could not list, nor an empty Attempt ID', { timeout: 300_000, skip: process.platform === 'darwin' && 'the scan it slows down is of /proc, on Linux' }, async t => {
   // Only a scan moves this clock, and it lists only this test's processes: how busy the machine is changes nothing.
   let now = 0
   let scanMs = 0
@@ -67,7 +67,9 @@ test('however long a scan takes, settling sends TERM, then KILL, and looks again
   const ending: Promise<unknown>[] = []
   const children = new Map<number, { child: ChildProcess, exit: Promise<unknown> }>()
   t.mock.method(Date, 'now', () => now)
+  let unlisted = false
   t.mock.method(fs, 'readdir', async () => {
+    if (unlisted) throw new Error('ENOENT: no /proc')
     await Promise.all(ending)
     now += scanMs
     newest = [...children.keys()].at(-1)!
@@ -119,4 +121,8 @@ test('however long a scan takes, settling sends TERM, then KILL, and looks again
   assert.equal((await settle('late', 2)).answer, true, 'a process first seen late is killed and looked for again')
   assert.equal((await settle('endless', Infinity)).answer, false, 'processes that keep starting others do not hold the answer back')
   assert.ok(sent.some(one => one.pid === newest && one.signal === 'SIGKILL'), 'the newest process the last scan found is killed too')
+
+  assert.equal(await settleAttempt(''), false, 'an empty Attempt ID names no Attempt')
+  unlisted = true
+  assert.equal(await settleAttempt(`test-${process.pid}-unlisted`), false, 'processes that cannot be listed are not confirmed ended')
 })

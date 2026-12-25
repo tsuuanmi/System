@@ -6,8 +6,19 @@ import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
-import { rendersMention, SUMMARY } from '../src/publish.ts'
-import { scratch, home, repo, stranger, work, seen, behave, change, passing, taskObject, report, submit, finished, refused, github, setGithub, publication, crafted, gitHost, until, outline, folded } from './support/work-host.ts'
+import { destinationRepository, findingsOf, ghRun, postRound, postSummary, rendersMention, SUMMARY, summaryBody } from '../src/publish.ts'
+import { scratch, home, repo, stranger, work, seen, behave, change, passing, taskObject, report, registerWorker, submit, finished, refused, github, setGithub, publication, crafted, gitHost, until, outline, folded } from './support/work-host.ts'
+
+test('a remote names its GitHub repository by an HTTPS or an SSH address, and no other address does', async () => {
+  const at = join(scratch, 'addresses')
+  await git(scratch, ['init', '--quiet', at])
+  const named = async (url: string) => {
+    await git(at, ['config', 'remote.origin.url', url])
+    return destinationRepository(at, { remote: 'origin' })
+  }
+  for (const url of ['https://github.com/test/project.git', 'git@github.com:test/project.git', 'ssh://git@github.com/test/project']) assert.equal(await named(url), 'test/project', url)
+  await assert.rejects(named('git@example.com:test/project.git'), /remote origin has no supported GitHub repository URL/)
+})
 
 // Uses the same controller, storage, Worker and Check ports as the other Work tests.
 test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 900_000 }, async t => {
@@ -148,6 +159,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   for (const [unreadable, argument, reason, partial] of [
     ['an unreadable candidate diff', '-p', unread, false],
     ['an unreadable list of what the destination holds', 'ls-remote', /destination holds could not be read/, false],
+    ['a candidate diff over the bound', '-p', /larger than the 32 MiB.*publication refused/, 'large'],
     ['a partial candidate diff', '-p', unread, true],
     ['a partial list of file names', '--name-status', unread, true],
     ['a partial answer of the commits', '--batch', unread, true],
@@ -164,7 +176,8 @@ test('publishing renders the pinned Task and inert Worker statements, and record
       writeFileSync(answer, `import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
-if (!${partial}) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
+if (${partial === 'large'}) { process.stdout.write(Buffer.alloc(33 * 1024 * 1024)); await new Promise(done => setTimeout(done, 60_000)) }
+if (!${Boolean(partial)}) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
 const input = readFileSync(0, 'utf8')
 const result = spawnSync(${JSON.stringify(realGit)}, args, { input: args.includes('--batch') ? input.replace('${ref}\\n', '') : input + '^${ref}\\n', stdio: ['pipe', 'inherit', 'inherit'] })
 process.exit(result.status ?? 1)
@@ -264,7 +277,7 @@ exec '${realGit}' "$@"
   const rendered = () => github().calls.filter((c: any) => c.args[0] === 'api').length
   const sentence = 'The fields of the Task are shown as written, because rendered they would notify a user or a team.'
   const naming = { ...taskObject('Name a user.'), goal: 'Ask @alice to look, with ```` inside.', acceptance: [{ id: 'add-file', requirement: 'Tell @alice: a|b.' }] }
-  const noMention = (text: string) => assert.ok(!/user-mention/.test(spawnSync(process.execPath, [resolvePath(import.meta.dirname, 'fixtures/gh.mjs'), 'api', 'markdown', '--input', '-'], { encoding: 'utf8', input: JSON.stringify({ text }), env: process.env }).stdout), text)
+  const noMention = (text: string) => assert.ok(!/(user|team)-mention/.test(spawnSync(process.execPath, [resolvePath(import.meta.dirname, 'fixtures/gh.mjs'), 'api', 'markdown', '--input', '-'], { encoding: 'utf8', input: JSON.stringify({ text }), env: process.env }).stdout), text)
   setGithub(s => { s.users = ['alice']; s.mode = 'fail-render' })
   const prs = github().prs.length
   const unrendered = await publication((await submit({ task: naming })).work)
@@ -281,7 +294,13 @@ exec '${realGit}' "$@"
   const asked = rendered()
   await work.publish(unrendered.id)
   assert.equal(rendered(), asked, 'a pull request already open is not rendered again')
-  setGithub(s => { delete s.users })
+  setGithub(s => { delete s.users; s.teams = ['test/reviewers'] })
+  await publication((await submit({ task: { ...taskObject('Name a team.'), goal: 'Ask @test/reviewers to look.' } })).work)
+  const teamBody: string = github().prs.at(-1).body
+  assert.ok(teamBody.includes(sentence), teamBody)
+  noMention(teamBody)
+  // The steps below count the pull requests the stand-in holds.
+  setGithub(s => { s.prs.pop(); delete s.teams })
 
   const hook = join(remote, 'hooks/pre-receive')
   writeFileSync(hook, '#!/bin/sh\necho unexpected-push >&2\nexit 1\n', { mode: 0o755 })
@@ -300,7 +319,9 @@ exec '${realGit}' "$@"
     }
     assert.equal((await work.inspect(view.id))!.publication?.state, expected)
     if (state !== 'OPEN') {
-      assert.match((await work.publish(view.id)).publication!.attempts.at(-1)!.reason!, /closed|merged/)
+      const { outcome, reason } = (await work.publish(view.id)).publication!.attempts.at(-1)!
+      if (state === 'MERGED') assert.equal(outcome, 'found', reason)
+      else assert.match(reason!, /is closed; it will not be replaced/)
       assert.equal(github().prs.length, 2)
     }
   }
@@ -482,4 +503,128 @@ exec '${realGit}' "$@"
   }
   assert.equal(uncaught, 0, 'no EPIPE reaches the process')
   setGithub(s => { delete s.mode })
+})
+
+test('a publication records what became of its push and its pull request', { timeout: 300_000 }, async t => {
+  const remote = await gitHost(t)
+  t.after(() => setGithub(s => { delete s.mode; delete s.staleHead }))
+  // Each subtest begins with the stand-ins as they were.
+  const published = async (task: object) => {
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report })
+    return publication((await work.submit({ workflow: 'development', repository: repo, task } as any)).work)
+  }
+  const repairOf = (id: string) => published({ ...taskObject(`Repair ${id}.`), repairs: id })
+  const hook = (name: string, text: string) => {
+    const file = join(remote, 'hooks', name)
+    writeFileSync(file, text, { mode: 0o755 })
+    return () => rmSync(file)
+  }
+
+  for (const [state, held, said] of [
+    ['MERGED', false, /is merged, and the pushed commit [0-9a-f]{40} is not in it/], ['MERGED', true, undefined],
+    ['CLOSED', true, /is closed, not merged; the commit [0-9a-f]{40} was pushed to its branch/],
+  ] as const) await t.test(`a pull request ${state.toLowerCase()} during the push ${held ? 'with' : 'without'} the repair`, async () => {
+    const original = await published(taskObject(`${state} ${held}.`))
+    const script = join(scratch, 'merge.mjs')
+    writeFileSync(script, `import { updateState } from ${JSON.stringify(resolvePath(import.meta.dirname, 'fixtures/ghstate.ts'))}
+updateState(${JSON.stringify(join(home, 'github.json'))}, s => { s.prs.find(p => p.number === ${original.publication!.number}).state = '${state}'; ${held ? '' : `s.staleHead = '${original.candidate!.commit}'`} })
+`)
+    const unhook = hook('post-receive', `#!/bin/sh\nexec '${process.execPath}' '${script}'\n`)
+    const repaired = await repairOf(original.id).finally(unhook)
+    setGithub(s => { delete s.staleHead })
+    const [first] = repaired.publication!.attempts
+    assert.deepEqual([first!.outcome, first!.commit], [said ? 'failed' : 'found', repaired.candidate!.commit], first!.reason)
+    if (said) assert.match(first!.reason!, said)
+  })
+
+  await t.test('a push of a repair that a rule of the remote refuses', async () => {
+    const original = await published(taskObject('Ruled.'))
+    const unhook = hook('pre-receive', '#!/bin/sh\necho a rule refuses this >&2\nexit 1\n')
+    const [first] = (await repairOf(original.id).finally(unhook)).publication!.attempts
+    assert.equal(first!.outcome, 'failed')
+    assert.match(first!.reason!, /a rule refuses this[^]*pre-receive hook declined/)
+  })
+
+  // The branch is gone, and only the git host has what others added to it.
+  for (const held of [true, false]) await t.test(`a first publication asked for again after a merge ${held ? 'with' : 'without'} its commit`, async () => {
+    setGithub(s => { s.mode = 'fail-create' })
+    const failed = await published(taskObject(`Asked again ${held}.`))
+    setGithub(s => { delete s.mode })
+    assert.equal(failed.publication!.attempts[0]!.commit, failed.candidate!.commit)
+    const from = held ? failed.candidate! : failed.base!
+    const tip = (await git(remote, ['commit-tree', from.tree, '-p', from.commit, '-m', 'added there'])).trim()
+    await git(remote, ['update-ref', '-d', `refs/heads/system/${failed.id}`])
+    const number = github().prs.length + 1
+    setGithub(s => { s.prs.push({ number, url: `https://github.com/test/project/pull/${number}`, title: 'T', body: '', state: 'MERGED', isDraft: false, baseRefName: 'dev', headRefName: `system/${failed.id}`, headRefOid: tip, comments: [] }) })
+    const last = (await work.publish(failed.id)).publication!.attempts.at(-1)!
+    assert.deepEqual([last.outcome, last.number], [held ? 'found' : 'failed', number], last.reason)
+    if (!held) assert.match(last.reason!, /is merged; it will not be replaced/)
+  })
+
+  await t.test('a body too long for the git host is cut, and is read whole for a login value', async () => {
+    const goal = Array.from({ length: 7_000 }, (_, at) => `Line ${at} of the goal.`).join('\n')
+    const credential = 'made-up-long-login-value-1234567890'
+    const remove = work.registerWorker({ ref: 'long/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [credential], run: async () => ({ status: 'failed' }) })
+    const leaking = await published({ ...taskObject(goal), title: 'Leaks.', constraints: [credential] })
+    remove()
+    assert.match(leaking.publication!.attempts[0]!.reason!, /the Task or Worker's statement holds a credential of Worker long\/login/)
+    const long = await published({ ...taskObject(goal), title: 'Long.' })
+    assert.equal(long.publication!.attempts[0]!.outcome, 'opened', long.publication!.attempts[0]!.reason)
+    const { body } = github().prs.find((pr: any) => pr.headRefName === `system/${long.id}`)
+    assert.ok(body.startsWith(`System Host: Work ${long.id}\n\nThis text is longer than a pull request holds: what follows is its beginning, and the whole is in the record: \`system work show --work ${long.id}\`.\n\n## What changes\n`), body.slice(0, 400))
+    assert.match(body, /\nLine \d+ of the goal\.$/)
+  })
+
+  // The mentions alone make the first too long; the second only once its addresses are in code spans too.
+  for (const text of ['@a\n'.repeat(19_000), '@a https://github.com/o/p/issues/1\n'.repeat(1_700)]) await t.test('a round whose code spans make it too long is shown as written', async () => {
+    const { number } = github().prs.find((pr: any) => pr.state === 'OPEN')
+    const posted = await postRound('test/project', number, `System Host: a long round of ${text.length}`, text, () => {})
+    assert.equal(posted.outcome, 'opened', posted.reason)
+  })
+
+  await t.test('a finding that refers to an issue is shown as written', async () => {
+    const { number } = github().prs.find((pr: any) => pr.state === 'OPEN')
+    const [head, finding] = ['a'.repeat(40), 'a.ts:1: as in other/project#12']
+    const entry = { work: 'w-1', head, found: findingsOf(`Short findings:\n- important: ${finding}`), clean: (text: string) => text }
+    await postSummary('test/project', number, async () => asWritten => summaryBody([entry], head, asWritten), () => {})
+    const { body } = github().prs.find((pr: any) => pr.number === number).comments.at(-1)
+    assert.ok(body.includes(`\n- \`w-1\`: \`${finding}\`\n`) && body.includes('refer to an issue'), body)
+  })
+})
+
+test('a gh that ran out of time is told with the time, and that its work may have been done', async t => {
+  await gitHost(t)
+  t.after(() => setGithub(s => { delete s.mode }))
+  setGithub(s => { s.mode = 'hang' })
+  await assert.rejects(ghRun(['pr', 'comment', '1', '--repo', 'test/project']), /^Error: gh did not answer in 20 s; what it was asked to do may have been done$/)
+})
+
+test('a criterion that the Worker leaves to the Check is decided by the Check, and is shown as that and never as met', { timeout: 300_000 }, async t => {
+  await gitHost(t)
+  const criteria = [report.criteria[0]!, { id: 'check-passes', status: 'check' as const, evidence: 'ran added.test.ts alone: 3 pass' }]
+  const task = (goal: string) => ({ ...taskObject(goal), acceptance: [...taskObject(goal).acceptance, { id: 'check-passes', requirement: 'The Check passes.' }] })
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria } })
+  const { work: left } = await submit({ task: task('Leave one to the Check.') })
+  const ended = await finished(left)
+  assert.equal(ended.status, 'succeeded', ended.reason)
+  const passed = await publication(left)
+  assert.equal(passed.publication!.attempts[0]!.outcome, 'opened', passed.publication!.reason)
+  assert.deepEqual(passed.steps[0]!.attempts[0]!.report!.criteria, criteria, 'work show has the status and the evidence of the Worker')
+  const body: string = github().prs.find((pr: any) => pr.number === passed.publication!.number).body
+  const shown = 'check (answered by the Check, not by the Worker; Verdict of the Check: pass)'
+  assert.ok(body.includes(`| \`add-file\` | met | Add the file. |\n| \`check-passes\` | ${shown} | The Check passes. |`), body)
+  assert.ok(body.includes(`\`check-passes\` — ${shown}\n\n\`\`\`\nran added.test.ts alone: 3 pass\n`), body)
+
+  t.after(registerWorker('reviewer/1', ['review.finding']))
+  behave.worker = async () => ({ status: 'succeeded', text: 'Read.' })
+  const review = await finished((await work.submit({ workflow: 'review', task: { title: 'Review it', reviews: passed.id } } as any)).work)
+  const { evidence } = seen.worker.findLast(request => request.work === review.id)!
+  assert.ok(evidence!.includes(`  - check-passes: ${shown}: ran added.test.ts alone: 3 pass`), evidence)
+
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria } })
+  behave.check = async request => ({ ...passing(request), exitCode: 1 })
+  const opened = github().prs.length
+  const failed = await finished((await submit({ task: task('Leave one to a Check that fails.') })).work)
+  assert.deepEqual([failed.status, failed.check?.verdict, failed.integration.state, failed.publication?.attempts], ['failed', 'fail', 'blocked', []])
+  assert.equal(github().prs.length, opened)
 })

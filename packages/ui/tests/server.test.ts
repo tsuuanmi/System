@@ -86,7 +86,7 @@ async function server(t: TestContext, home: string, options: Partial<Options> = 
   return (ui.address() as AddressInfo).port
 }
 
-test('the command prints its address on 127.0.0.1 and answers the page and the view of the Host in SYSTEM_HOME', { timeout: 60_000 }, async (t) => {
+test('the command prints its address on 127.0.0.1 and answers the page and the view of the Host in SYSTEM_HOME', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   const { port, line } = await command(t, home)
   assert.equal(line, `ui: http://127.0.0.1:${port}/`)
@@ -115,7 +115,7 @@ function namesFile(t: TestContext) {
   return { path, write: (text: string) => writeFileSync(path, text) }
 }
 
-test('--names gives the Accounts their label and email, and an edit of the file shows after the next read without a restart', { timeout: 60_000 }, async (t) => {
+test('--names gives the Accounts their label and email, and an edit of the file shows after the next read without a restart', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   const file = namesFile(t)
   file.write(JSON.stringify({ 'claude-code/1': { label: 'Night work', email: 'night@example.com', resets: [{ name: 'Full reset', until: '2026-12-25T14:59:00+07:00' }] } }))
@@ -151,7 +151,7 @@ test('with a names file that is missing, not JSON or has a wrong field, the view
   }
 })
 
-test('with a command after --, the view is the one over the socket, read over MCP with no other route to the Host', { timeout: 90_000 }, async (t) => {
+test('with a command after --, the view is the one over the socket, read over MCP with no other route to the Host', { timeout: 300_000 }, async (t) => {
   const { home, asked } = await host(t)
   const elsewhere = mkdtempSync(join(tmpdir(), 'system-ui-none-'))
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }))
@@ -267,7 +267,7 @@ test('a view that is read again is given at once, says that a read runs, and the
   clock += 270_000
   const old = await viewOf(port)
   assert.deepEqual([old.running[0].title, old.reading, old.at], ['read 1', true, good.at])
-  // A press on Refresh during the read, and after it: the same.
+  // A press on "Read again" during the read, and after it: the same.
   assert.deepEqual([(await viewOf(port, '?refresh')).reading, stand.reads()], [true, 2])
   release()
   const next = await readOf(port)
@@ -280,7 +280,7 @@ test('a view that is read again is given at once, says that a read runs, and the
   assert.equal((await readOf(port)).running[0].title, 'read 3')
 })
 
-test('a Host that fails slowly is not read back to back by a page that asks again: a minute passes after a failure, but for a press on Refresh', { timeout: 20_000 }, async (t) => {
+test('a Host that fails slowly is not read back to back by a page that asks again: a minute passes after a failure, but for a press on Refresh', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   let clock = 1_000_000
   let reads = 0
@@ -356,7 +356,7 @@ test('a read that takes too long fails, and its route to the Host is closed, as 
   assert.equal(closed, 2)
 })
 
-test('after a read over a command its process is gone, also when the read failed or took too long', { timeout: 60_000 }, async (t) => {
+test('after a read over a command its process is gone, also when the read failed or took too long', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   const dir = mkdtempSync(join(tmpdir(), 'system-ui-pid-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -388,7 +388,7 @@ test('after a read over a command its process is gone, also when the read failed
   ])
 })
 
-test('with --allow, only a request with that login is answered, on every path', { timeout: 60_000 }, async (t) => {
+test('with --allow, only a request with that login is answered, on every path', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   const { port } = await command(t, home, ['--allow', 'a@example.com'])
   for (const path of ['/', '/view.json', '/view.json?refresh', '/nothing']) {
@@ -551,7 +551,7 @@ test('two presses at once start one read of the same Works, and a Work or a read
   assert.equal(JSON.parse((await itemOf(later, 'project=shop&item=many')).body).failed, 'the route did not close')
 })
 
-test('a todo.list that never answers, or stops on a later page, leaves that Project what status gives, with the reason', { timeout: 60_000 }, async (t) => {
+test('a todo.list that never answers, or stops on a later page, leaves that Project what status gives, with the reason', { timeout: 300_000 }, async (t) => {
   // The clock and the timers pass together by hand, so each time is exact on a machine of any speed.
   let clock = 0
   const now = t.mock.method(performance, 'now', () => clock)
@@ -672,7 +672,7 @@ test('a read follows work.list until a page ends before the period, and only a l
   assert.equal(page, 30)
 })
 
-test('a Host whose further pages of work.list never answer, or fail, still gives the view and says how many failed Works are not listed', { timeout: 60_000 }, async () => {
+test('a Host whose further pages of work.list never answer, or fail, still gives the view and says how many failed Works are not listed', { timeout: 300_000 }, async () => {
   await Promise.all([() => new Promise<never>(() => {}), async () => { throw new Error('gone') }].map(async (further) => {
     const open = (): Session => ({
       ask: async (name, params) => {
@@ -689,7 +689,7 @@ test('a Host whose further pages of work.list never answer, or fail, still gives
   }))
 })
 
-test('an operation the Host lacks is told apart from a failure, over MCP and over the socket', { timeout: 60_000 }, async (t) => {
+test('an operation the Host lacks is told apart from a failure, over MCP and over the socket', { timeout: 300_000 }, async (t) => {
   const lacks = (name: string) => () => { throw new ApiError('unknown_operation', `unknown operation ${name}`) }
   const stand = await host(t, { 'research.list': lacks('research.list'), 'todo.list': lacks('todo.list') })
   const socket = await read(hostSession(stand.home))

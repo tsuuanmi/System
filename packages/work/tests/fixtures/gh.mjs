@@ -32,13 +32,14 @@ if (args[0] === 'api' && args[1] === 'markdown') {
   writeState(file, state)
   if (state.mode === 'fail-render') fail('rendering failed')
   const users = state.users ?? []
+  const teams = state.teams ?? []
   const lines = String(input.text).split('\n')
   let open
   const html = lines.map(line => {
     const fence = /^\s*(`{3,}|~{3,})/.exec(line)
     if (open) { if (fence && fence[1][0] === open[0] && fence[1].length >= open.length && /^\s*(`+|~+)\s*$/.test(line)) open = undefined; return '' }
     if (fence) { open = fence[1]; return '' }
-    return line.split(/(`+)([^`]|[^`].*?[^`])\1(?!`)/).map((part, i) => i % 3 === 0 ? part.replace(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull|discussions)\/\d+\S*|(?<![\w@/])[\w.-]+\/[\w.-]+#\d+/g, found => `<a class="issue-link js-issue-link" href="${(found.startsWith('https:') ? found : found.replace('#', '/issues/').replace(/^/, 'https://github.com/')).replaceAll('&', '&amp;')}">${found}</a>`).replace(/(?<![\w@/])(?:@|&#64;)([A-Za-z0-9][\w-]*)/g, (found, name) => users.includes(name) ? `<a class="user-mention notranslate" href="https://github.com/${name}">@${name}</a>` : found) : '').join('')
+    return line.split(/(`+)([^`]|[^`].*?[^`])\1(?!`)/).map((part, i) => i % 3 === 0 ? part.replace(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull|discussions)\/\d+\S*|(?<![\w@/])[\w.-]+\/[\w.-]+#\d+/g, found => `<a class="issue-link js-issue-link" href="${(found.startsWith('https:') ? found : found.replace('#', '/issues/').replace(/^/, 'https://github.com/')).replaceAll('&', '&amp;')}">${found}</a>`).replace(/(?<![\w@/])(?:@|&#64;)([A-Za-z0-9][\w-]*)/g, (found, name) => users.includes(name) ? `<a class="user-mention notranslate" href="https://github.com/${name}">@${name}</a>` : found).replace(/(?<![\w@/])@([\w-]+)\/([\w-]+)/g, (found, org, team) => teams.includes(`${org}/${team}`) ? `<a class="team-mention js-team-mention notranslate" href="https://github.com/orgs/${org}/teams/${team}">${found}</a>` : found) : '').join('')
   }).join('\n')
   process.stdout.write(`<p>${html}</p>\n`)
   process.exit(0)
@@ -79,6 +80,12 @@ const shown = pr => {
   return select({ statusCheckRollup: [], ...pr, ...(pr.comments ? { comments: pr.comments.map(comment => ({ viewerDidAuthor: true, ...comment })) } : {}), files: changed?.slice(0, 100), changedFiles: changed?.length, headRefOid: state.staleHead ?? (current?.status === 0 ? current.stdout.trim() : pr.headRefOid), closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
 }
 const command = args[1]
+// The git host takes a body of at most 65536 characters.
+const bodyOf = () => {
+  const body = readFileSync(flag('--body-file'), 'utf8')
+  if (body.length > 65_536) fail('GraphQL: Body is too long (maximum is 65536 characters)')
+  return body
+}
 const entry = { args }
 if (statuses) entry.statuses = statuses
 state.calls.push(entry)
@@ -107,7 +114,7 @@ if (graphql) {
   const commit = head(branch)
   if (commit.status !== 0 || head(base).status !== 0 || commit.stdout === head(base).stdout) fail(`pull request create failed: GraphQL: Head sha can't be blank, Base sha can't be blank, No commits between ${base} and ${branch}, Head ref must be a branch (createPullRequest)`)
   const number = state.prs.length + 1
-  const pr = { number, url: `https://github.com/test/project/pull/${number}`, title: flag('--title'), body: readFileSync(flag('--body-file'), 'utf8'), state: 'OPEN', isDraft: args.includes('--draft'), baseRefName: base, headRefName: branch, headRefOid: commit.stdout.trim(), comments: [] }
+  const pr = { number, url: `https://github.com/test/project/pull/${number}`, title: flag('--title'), body: bodyOf(), state: 'OPEN', isDraft: args.includes('--draft'), baseRefName: base, headRefName: branch, headRefOid: commit.stdout.trim(), comments: [] }
   state.prs.push(pr)
   // Someone closes it at once.
   if (state.closeNew) pr.state = 'CLOSED'
@@ -123,7 +130,7 @@ if (graphql) {
   if (!pr) fail('no pull request found')
   // Each comment of the git host has a number of its own, also after one was deleted.
   state.comments = (state.comments ?? 0) + 1
-  pr.comments.push({ body: readFileSync(flag('--body-file'), 'utf8'), url: `${pr.url}#issuecomment-${state.comments}` })
+  pr.comments.push({ body: bodyOf(), url: `${pr.url}#issuecomment-${state.comments}` })
   save()
   if (state.mode === 'lost-comment') fail('the answer was lost')
   process.stdout.write(`${pr.comments.at(-1).url}\n`)

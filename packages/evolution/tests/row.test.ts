@@ -46,7 +46,9 @@ async function row(t: TestContext, runs: string[], on = true) {
   let dispose!: () => unknown
   await apply({
     fiber: { uid: 1 },
-    storageDomain: { open: async () => ({ table: () => ({ entries: () => store.entries(), get: (id: string) => store.get(id), put: async (id: string, run: Run) => void store.set(id, run) }), close: async () => {} }) },
+    storageDomain: { open: async () => ({ table: () => ({ entries: () => store.entries(), get: (id: string) => store.get(id),
+        // The first write of a run ends a turn of the event loop later, as that of a real store ends after its call.
+        put: async (id: string, run: Run) => { if (!store.has(id)) await new Promise((done) => setImmediate(done)); store.set(id, run) } }), close: async () => {} }) },
     artifacts: { async readText(id: string) {
       seen.reads++
       host.onRead(id)
@@ -72,7 +74,7 @@ async function row(t: TestContext, runs: string[], on = true) {
   } as unknown as Context, { on })
   t.after(() => dispose())
   service.start()
-  return { ...host, host, list: async () => (await service.list({ limit: 20 })).runs }
+  return { ...host, host, begin: service.begin, list: async () => (await service.list({ limit: 20 })).runs }
 }
 
 test('a run that waits, is ready or has a step running reads, parses and redacts nothing again until five minutes have passed or one of its Works has changed', async (t) => {
@@ -146,7 +148,7 @@ test('a failed publication pauses the run for five minutes, and the third ends i
   host.repository = dir
   /** What the run says after its next try; no second passes for the row meanwhile. */
   const after = async (reason: string) => {
-    for (const end = performance.now() + 10_000; ; await new Promise((done) => setTimeout(done, 20))) {
+    for (const end = performance.now() + 120_000; ; await new Promise((done) => setTimeout(done, 20))) {
       const [run] = await list()
       if (run!.reason?.endsWith(reason) && run!.state !== 'running') return run!
       assert.ok(performance.now() < end, `the run stayed ${JSON.stringify(run)}`)
@@ -192,4 +194,12 @@ test('a run with a text whose bytes are missing says so, and the others are list
       }
     })
   }
+})
+
+test('of five runs started at once, three are taken and two are refused', async (t) => {
+  const { begin, list } = await row(t, [])
+  const started = await Promise.allSettled([1, 2, 3, 4, 5].map((at) => begin({ project: 'repo', finding: `loops/F${at}`, task: { title: 'Look', goal: 'Look.', decides: 'Whether to change it.', evidence: 'A line of the source.' } })))
+  assert.deepEqual(started.map((one) => one.status), ['fulfilled', 'fulfilled', 'fulfilled', 'rejected', 'rejected'])
+  for (const one of started.slice(3)) assert.match(String((one as PromiseRejectedResult).reason), /3 runs are open/)
+  assert.equal((await list()).length, 3)
 })

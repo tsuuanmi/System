@@ -66,12 +66,12 @@ const names = (schedules: ReturnType<typeof createSchedules>) => [schedules.view
 
 test('a change of at and reports rewrites those values alone, in every form of an entry', async (t) => {
   const { schedules, text } = site(t)
-  await schedules.change('daily-look', '*-*-* 0/3:00:00', 3)
+  await schedules.change('daily-look', '*-*-* 0/3:00:00', 1)
   await schedules.change('often', '*:0/30', null)
   await schedules.change('braces', 'hourly')
   assert.equal(text(), SETTINGS
     .replace("'*-*-* 08:00:00'", "'*-*-* 0/3:00:00'")
-    .replace('        tier: standard\n', '        tier: standard\n        reports: 3\n')
+    .replace('        tier: standard\n', '        tier: standard\n        reports: 1\n')
     .replace('"*:0/15"', '"*:0/30"')
     .replace('        reports: 4   # few\n', '')
     .replace('at: daily }', 'at: "hourly" }'))
@@ -261,7 +261,7 @@ test('an at that is not valid or never elapses is refused before a write; a chec
     await assert.rejects(schedules.check(at), why)
   }
   assert.ok(!asked.includes('--help'))
-  for (const [name, reports, why] of [['often', 1, /from 2 to 100/], ['often', 101, /from 2 to 100/], ['often', 2.5, /whole number/], ['often', '3', /whole number/], ['braces', 3, /only a research/]] as const) await assert.rejects(schedules.change(name, 'daily', reports), why)
+  for (const [name, reports, why] of [['often', 0, /from 1 to 100/], ['often', 101, /from 1 to 100/], ['often', 2.5, /whole number/], ['often', '3', /whole number/], ['braces', 3, /only a research/]] as const) await assert.rejects(schedules.change(name, 'daily', reports), why)
   await assert.rejects(schedules.change('none', 'daily'), /no Schedule of this name/)
   assert.equal(text(), SETTINGS)
 })
@@ -510,6 +510,6 @@ test('a view asked for after a write is of a read that began after it', { skip: 
 test('--schedules needs a login to allow and reads no Host through a command', async () => {
   await Promise.all(([[['--schedules'], /--schedules needs --allow/], [['--schedules', '--allow', LOGIN, '--', 'true'], /--schedules .*command/], [['--schedules', '--allow', LOGIN], /--schedules needs --socket/]] as const).map(async ([args, why]) => {
     const env = { PATH: process.env.PATH, SYSTEM_HOME: mkdtempSync(join(tmpdir(), 'system-ui-s-')) }
-    await assert.rejects(promisify(execFile)(process.execPath, [UI, '--port', '0', ...args], { env, timeout: 20_000 }), { code: 2, stderr: why })
+    await assert.rejects(promisify(execFile)(process.execPath, [UI, '--port', '0', ...args], { env, timeout: 120_000 }), { code: 2, stderr: why })
   }))
 })

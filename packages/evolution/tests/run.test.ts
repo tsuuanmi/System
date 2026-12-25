@@ -126,11 +126,16 @@ test('a change is stopped by a decision record and by the limits themselves', ()
   assert.equal(forbidden(['c.ts']), undefined)
 })
 
-test('a run stops at what the merge rule asks about and at what it wants two reviews for', async () => {
+test('a run stops at what the merge rule asks about and at what it wants reviewed whatever its size', async () => {
   const code = 'packages/work/src/index.ts'
-  const files = ['.claude/settings.json', '.github/workflows/check.yml', 'CLAUDE.md', 'packages/git/src/index.ts', 'packages/host/cordis.yml', 'packages/runtime/src/codex.ts', 'packages/work/workflows/development.yml']
+  const files = ['.claude/settings.json', '.github/workflows/check.yml', 'CLAUDE.md', 'packages/git/src/index.ts', 'packages/host/cordis.yml', 'packages/work/src/accounts.ts', 'scripts/analysis-check.py', 'scripts/docs.py', 'packages/work/workflows/development.yml']
   for (const path of files) assert.match((await asksOf([{ path, added: 1, deleted: 1 }])).join('; '), new RegExp(`^the change touches .*: ${path}$`))
   assert.match((await asksOf([{ path: code, added: 1, deleted: 1, before: 'const runCheck = 1\n', after: 'const runCheck = 2\n' }])).join('; '), /\(runCheck\)$/)
+  const tests = async (before: string, after: string) => (await asksOf([{ path: 'packages/a/tests/a.test.ts', added: 1, deleted: 1, before, after }])).join('; ')
+  assert.match(await tests("test('a', b)\ntest('b', b)\n", "test('a', b)\n"), /^fewer tests are in /)
+  const guard = "const mac = platform === 'darwin'\n"
+  const words = [[`${guard}test('a', { skip: mac }, b)`, `${guard}test('b', { skip: mac }, b)`], ['', "const data = 'test.skip()'"], ['', 'answer.todo.items = []']] as const
+  for (const [before, after] of words) assert.match(await tests(before, after), /^a new line names a skip/, after)
 })
 
 test('a text the merge rule cannot read in time ends the reading, and holds nothing else up meanwhile', async () => {
@@ -138,7 +143,7 @@ test('a text the merge rule cannot read in time ends the reading, and holds noth
   assert.deepEqual(await asksOf([{ path, added: 1, deleted: 1, before: "test('a', b)", after: "test('a', b)" }]), [])
   let turns = 0
   const timer = setInterval(() => turns++, 10)
-  const answer = await asksOf([{ path, added: 1, deleted: 0, before: '', after: '  skip,\n'.repeat(100_000) }], 1_000)
+  const answer = await asksOf([{ path, added: 1, deleted: 0, before: '', after: '/*\n'.repeat(200_000) }], 1_000)
   clearInterval(timer)
   assert.deepEqual(answer, ['the change could not be read in 1 s'])
   assert.ok(turns > 20, `${turns} turns`)

@@ -15,7 +15,7 @@ ID, not a transcript or the previous operator's credentials.
 ## Can System take it?
 
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
-  as a cloud session, cannot call it. If the tools are missing, try `system host status`. If a call says
+  as a cloud session, cannot call it, except one with [a key for another machine](setup.md#submit-from-another-device). If the tools are missing, try `system host status`. If a call says
   `not connected`, tell the operator and stop; a Host that was just started can say so for a minute or longer, so
   ask again first.
 - **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` without a
@@ -36,7 +36,7 @@ ID, not a transcript or the previous operator's credentials.
 ## Write a Task
 
 A Task is met when its Worker reports every acceptance criterion `met` with
-evidence. The fields of a Task are in
+evidence, or `check` for one that the Check then answers with a pass. The fields of a Task are in
 [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#the-task); these
 rules make one that can be met. A development Task may also give `branch`, for
 example `branch: feat/workflow-uses-workflow`, to name its purpose in branch and
@@ -50,6 +50,12 @@ that comes from the operator's own words goes through the skill
 [`intent`](../../packages/mcp/skills/intent/SKILL.md) first: what to look up, what little to ask, and how to compare
 the Task with what they said.
 
+- **A line for the operator.** When the operator will see or can do something new, or something they met is
+  repaired, the last line of `goal` is `Changelog: <sentence>`: one plain sentence of at most 80 characters that says what
+  they get, with no name of a file or package and no concept that [GLOSSARY.md](../../GLOSSARY.md) has to explain. Every other
+  change has no such line. Good: `Changelog: You can hide email addresses on the dashboard.` Bad:
+  `Changelog: view.ts masks the login of each Account.` The line reaches the pull request with the goal, and
+  [a command of `ui`](../../packages/ui/README.md#tell-what-each-release-brought) puts it under its release.
 - **One whole Task.** Split work only for a reason, such as parts that are independent.
 - **Scope.** `goal` says what must be true and why; `constraints` say what must stay as it is and what is out
   of scope.
@@ -61,7 +67,10 @@ the Task with what they said.
   long the whole Check takes, a run against the real git host or a real agent CLI. The Coordinator proves a
   merge and a deployment after the merge; a review checks the others. A Worker that cannot show a criterion
   reports it `blocked`, and the Work
-  fails although the work may be done.
+  fails although the work may be done. Only for what the Check itself runs (the pass of the Check, or a test that
+  fails without the change too, or only because of the Worker's sandbox) it reports
+  [`check`](../../packages/work/README.md#the-task-and-criterion-report): the Work goes on, and the Check
+  answers the criterion, not the Worker.
 - **A criterion about behaviour names its entry point, the action and the
   observed result.** The entry point is what a user calls: a command, an MCP tool
   or a Host operation, not an internal function. The criterion says what is done
@@ -148,7 +157,8 @@ Its `case` is the ID of `cases/<id>.yml`, or the path of the file, `<directories
 Call `work_submit` with the `key` `<item id>/<n>`, the item of
 [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) and the next number not yet used for it
 (`status/1`), so that the item moves by itself, and keep the Work ID in `HANDOFF.md`. A repair or a review of a Work
-of the item needs no such key. Any other Work without a `repository` names the item's own `project` when the Host
+of the item needs no such key, except from [another machine](setup.md#submit-from-another-device), whose every
+Work needs one. Any other Work without a `repository` names the item's own `project` when the Host
 serves it and its Memory may go to outside websites; else leave `project` out and add the Work ID to the item's
 [`works`](coordinator-notes.md#the-list-of-the-work). A full Host is no reason to do
 the work by hand, a web search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
@@ -229,8 +239,9 @@ What must stay on the machine is read on the machine, and the question is asked 
 
 To ask with a `research` or `investigate` Work, in order:
 
-1. Look for an earlier result: the notes, the project's documents, `research_list` with words of the question in
-   `text`, then `research_show`. A Host without them: `work_list`.
+1. Look for an earlier result: the notes, the project's documents, `research_list` with a word of the question in
+   `text`, which finds several words only where they stand together exactly so, then `research_show`. An `investigate`
+   result is only in `work_list`, as is every result on a Host without these two.
 2. Ask one question a Work: with several, the check does not reach the later ones once its limits are used up.
 3. Say in the Task what the answer decides, what counts as evidence, and "at most 15 quotations, those that carry
    the decision", or about that many.
@@ -266,10 +277,12 @@ pages: today the website Workers. Submit with `system work submit --workflow res
 
 - **How many reports.** By default one from each provider whose regular Accounts offer `research.investigate`, and at least
   two: to add a source or take one away, change that capability, not the Workflow. To choose the number, add
-  `--reports <number>`, from 2, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
+  `--reports <number>`, from 1, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
+  One is enough when a wrong answer is cheap to notice and undo; ask for more when it is not, or when sources are likely to disagree.
   [Who writes each](../../packages/work/README.md#lanes) is the Host's choice.
-- **Too few.** At least two reports by different Accounts are needed: with fewer Accounts the Host refuses the Work, and with
-  fewer reports the Work fails. Otherwise its `reason` says how many are missing, and names the provider when all are by one.
+- **Too few.** Without a number, a Host with only one able Account refuses the Work and names `reports: 1`. A Work goes on with
+  one report when the others failed, and fails when none is left. Its `reason` says how many are missing, and names the provider
+  when two or more are all by one.
 - **The synthesis.** To keep one Account writing it and have another step in when it cannot, name `research.synthesis`
   under `standby` on the second website Account ([settings](../../packages/website/README.md#the-rows)).
 - System grants no extra tools to an Account ([Runtime tools](../../packages/runtime/README.md)).
@@ -436,15 +449,17 @@ recorded as above is asked again.
 
 ## Read a failed Worker's change
 
-An Attempt of a change step that did not succeed can leave a kept commit: one that ended `blocked` or with a criterion not
-met, whose capture was [not whole](../../packages/runtime/README.md#what-a-capture-takes), or that was cut off by an
+An Attempt of a change step that did not succeed can leave a kept commit: one that ended `blocked` or with a criterion `unmet`
+or `blocked`, whose report had a wrong, missing or repeated criterion ID, whose capture was [not whole](../../packages/runtime/README.md#what-a-capture-takes), or that was cut off by an
 unavailable Worker, the time limit or a stop of the Host. Which ones keep nothing is in the
 [Runtime's README](../../packages/runtime/README.md#the-attempt). The kept commit is never the Work's
 candidate: no Check, branch or pull request follows from it. After an unavailable Worker or a stop of the Host another Worker
-goes on from it (`startedFrom` in `work show`), so the Work can still succeed. Use the steps below when the Work has failed.
+goes on from it (`startedFrom` in `work show`), so the Work can still succeed. After the time limit (`timedOut` on the Attempt)
+any able Worker does, the same one included, [once for the step](../../packages/work/README.md#an-attempt-that-reached-the-time-limit);
+a second Attempt that reaches the limit ends the Work, and its reason says so. Use the steps below when the Work has failed.
 
 1. Run `system work show --work <work id>`. Read the Attempt,
-   its reason, report (absent when it was cut off) and optional `change.commit`. A capture failure is included
+   its reason, report (absent when it was cut off or its criterion IDs were wrong) and optional `change.commit`. A capture failure is included
    in the reason alongside the step failure.
 2. In the approved repository, run `git show <commit>` to read that exact change.
    When the capture was not whole, the `Left-Out` line of its message names what is missing, the first three paths at most.
@@ -472,11 +487,11 @@ acceptance.
    text, open the sources that carry the decision: the citation check of `research` and `attest` looks for the
    quoted words on the page and does not judge whether they support the claim; nothing checks the quotations
    of `investigate`.
-2. **Ask for a [`review`](#ask-for-a-review) Work** when the Work has an open pull request. An Account that did not
+2. **Ask for a [`review`](#ask-for-a-review) Work** when the Work has an open pull request, unless
+   [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks for none. An Account that did not
    write the change reads it, breaks code to try its tests, and is named in the pull request's one comment on its reviews. Read its [whole text](#ask-for-a-review), of which the comment shows only the important findings. Try a new test yourself only when no
    review did. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
-   with the base before the merge. A later push needs a new review, unless it is only a merge of the base that git
-   made without a conflict and nobody edited. Once as many reviews, by as many Accounts, as the merge needs have
+   with the base before the merge. Whether a later push needs a new review is in that step too. Once as many reviews, by as many Accounts, as the merge needs have
    read the change
    whole, the `context` of the next names the last head they all covered and the earlier findings: it reads what
    changed since, not the whole again. A fault that the reviewer lists as older than the change and not made
@@ -577,11 +592,12 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 `review` is a Workflow that changes no repository. A Worker whose login is
 [no writer of the change](../../packages/work/README.md#review) reads a pull request the Host recorded, at its head, against
 the Task, and the Host brings the one comment on the pull request's reviews and repairs up to date. A Coordinator submits it after
-a pull request is opened, and again after a repair or a human commit; the Host
-starts none.
+a pull request is opened, and again after a repair or a human commit, as far as
+[step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks for one; the Host
+starts none, except in the [runs of the `evolution` row](setup.md#carry-findings-through-as-runs).
 
-1. **Let an Account take it.** Give the capability `review.finding` to an Account
-   other than the one that writes ([setup](setup.md#ask-for-a-brainstorm)).
+1. **Let an Account take it.** Give the capability `review.finding` to at least two
+   Accounts, or to one that never writes ([setup](setup.md#ask-for-a-brainstorm)).
 2. **Submit.** Write `review.yml` with `title`, `reviews: <work id>` and optionally
    `context` (what to look at; after a repair, where
    [step 5 of the skill](../../.agents/skills/orchestration/SKILL.md#5-prove-the-result)
@@ -602,9 +618,8 @@ A review informs whoever merges: whether each criterion's evidence holds, whethe
 [keeps the written architecture](../../packages/work/README.md#review), ranked findings and, apart from them, the faults it
 judges older than the change and not made worse by it. What else it reports is in its
 [instructions](../../packages/work/workflows/review.yml). It never runs the whole Check, whose recorded Verdict is in its Evidence. It is no Verdict, merges nothing and blocks
-nothing; the Coordinator still decides. It is about the head it read: a later push needs a new review, unless
-[step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) counts the
-earlier one. A review whose `context` names the last reviewed head reads what changed since
+nothing; the Coordinator still decides. It is about the head it read: whether it still counts after a later push, and whether that push
+needs a review, is in the same step 6. A review whose `context` names the last reviewed head reads what changed since
 then, the code that this touches and whether each earlier finding is closed. It leaves out
 only what a merge of the base brought in without a conflict, and it reads the whole
 change when more than half of it is new since then. Without that head it reads the whole. With
