@@ -1,11 +1,17 @@
-/** Holds the imports of every package to the table of layers in `packages/README.md`, which is the one home of the rule. */
+/**
+ * What reads the whole repository: the imports of every package held to the table of layers in `packages/README.md`,
+ * which is the one home of the rule, and the choice of `scripts/tests.ts`, the test files that a change can reach.
+ */
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { test } from 'node:test'
 import { SyntaxKind } from 'typescript/ast'
 import { isExportDeclaration, isImportDeclaration, isImportTypeNode, isStringLiteralLikeNode } from 'typescript/ast/is'
 import { API } from 'typescript/sync'
+import { ALSO, EVERYTHING, reached } from '../../../scripts/tests.ts'
 
 const packages = resolve(import.meta.dirname, '..', '..')
 
@@ -57,4 +63,87 @@ test('a package imports at run time only what the table of layers allows it', (t
     }
   }
   assert.deepEqual(refused, [], 'an import outside the table of layers in packages/README.md')
+})
+
+test('the choice of the tests of a change still reaches what no import shows, and its tables name files that are there', () => {
+  const root = resolve(packages, '..')
+  for (const [file, also] of Object.entries(ALSO)) {
+    assert.notEqual(also.length, 0, `ALSO of ${file} names nothing`)
+    for (const named of [file, ...also]) assert.ok(existsSync(join(root, named)), `ALSO names ${named}, which is not there`)
+  }
+  for (const named of EVERYTHING) assert.ok(existsSync(join(root, named)), `EVERYTHING names ${named}, which is not there`)
+
+  const reaches = (from: string, file: string) => reached(`packages/${from}.test.ts`).has(file)
+  assert.ok(reaches('runtime/tests/contract', 'packages/evolution/src/index.ts'), 'through the rows of a Host')
+  assert.ok(reaches('host/tests/work', 'docs/operations/setup.md'), 'a document that the test reads')
+  assert.ok(reaches('work/tests/work', 'packages/work/workflows/development.yml'))
+  assert.ok(!reaches('work/tests/work', 'packages/ui/src/page.html'), 'a choice of everything is no choice')
+})
+
+test('the command of the choice counts deleted files and files not committed among what differs from origin/dev', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'system-choice-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const write = (file: string, text: string) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true })
+    writeFileSync(join(root, file), text)
+  }
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: root })
+  write('package.json', '{"type":"module"}')
+  write('packages/a/package.json', '{}')
+  for (const name of ['committed', 'uncommitted']) {
+    write(`packages/a/src/${name}.ts`, '')
+    write(`packages/a/tests/${name}.test.ts`, `import '../src/${name}.ts'\n`)
+  }
+  write('packages/a/tests/other.test.ts', '')
+  // Each file under `entry.test.ts` is reached in one way only.
+  write('packages/b/package.json', '{"exports":{"./plain":"./src/plain.ts","./wild/*":"./src/wild/*.ts"}}')
+  write('packages/a/src/entry.ts', `import './deep.ts'
+import '@system/b/plain'
+import '@system/b/wild/one'
+join(import.meta.dirname, '..', 'bin', 'started.ts')
+`)
+  write('packages/a/tests/entry.test.ts', `import '../src/entry.ts'
+resolve(import.meta.dirname, '..', 'data', 'resolved.txt')
+join(dirname(fileURLToPath(import.meta.url)), '..', 'data', 'joined.txt')
+f('', '../data/after-empty.txt')
+f('.', '../data/after-one.txt')
+`)
+  const only = ['a/src/deep.ts', 'b/src/plain.ts', 'b/src/wild/one.ts', 'a/bin/started.ts', 'a/data/resolved.txt', 'a/data/joined.txt', 'a/data/after-empty.txt', 'a/data/after-one.txt']
+  for (const file of only.slice(1)) write(`packages/${file}`, '')
+  write('packages/a/src/deep.ts', '')
+  // A directory that `ALSO` names.
+  write('packages/work/package.json', '{}')
+  write('packages/work/src/workflows.ts', '')
+  write('packages/work/workflows/gone.yml', '')
+  write('packages/work/tests/flows.test.ts', `import '../src/workflows.ts'\n`)
+  mkdirSync(join(root, 'scripts'))
+  copyFileSync(resolve(packages, '..', 'scripts', 'tests.ts'), join(root, 'scripts', 'tests.ts'))
+  git('init', '--quiet')
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'base')
+  git('update-ref', 'refs/remotes/origin/dev', 'HEAD')
+  git('rm', '--quiet', 'packages/a/src/committed.ts', 'packages/work/workflows/gone.yml')
+  git('commit', '--quiet', '-m', 'deleted')
+  rmSync(join(root, 'packages/a/src/uncommitted.ts'))
+  write('packages/a/tests/new.test.ts', '')
+
+  const run = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [join(root, 'scripts', 'tests.ts'), ...args], { cwd, encoding: 'utf8' })
+  const chosen = (cwd: string, ...args: string[]) => {
+    const { status, stdout, stderr } = run(cwd, ...args)
+    assert.equal(status, 0, stderr)
+    return stdout.split('\n').filter(Boolean).map((test) => test.replace(/^packages\/|\.test\.ts$/g, '').replace('/tests/', '/'))
+  }
+  // The whole paths, one to a line: what `node --test` is given.
+  assert.equal(run(root).stdout, `packages/a/tests/committed.test.ts
+packages/a/tests/new.test.ts
+packages/a/tests/uncommitted.test.ts
+packages/work/tests/flows.test.ts
+`)
+  assert.deepEqual(chosen(join(root, 'packages/a/src'), 'committed.ts'), ['a/committed'], 'a named file, from where it is named')
+  for (const file of only) assert.deepEqual(chosen(root, `packages/${file}`), ['a/entry'], file)
+  assert.equal(chosen(root, 'package.json').length, 6, 'a file that can change every test')
+  const unknown = run(root, 'packages/a/src/deep.ts', 'packages/a/src/nowhere.ts')
+  assert.notEqual(unknown.status, 0)
+  assert.equal(unknown.stdout, '')
+  assert.match(unknown.stderr, /nowhere\.ts/)
 })
