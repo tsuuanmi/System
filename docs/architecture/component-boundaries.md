@@ -154,13 +154,17 @@ always have a macOS runner: they run once a day and before a release, and hold n
 1. The `verifiers` row is enabled.
 2. The sandbox is on for the commands of the Claude Code and Codex Workers, which change
    repositories, and for the Check: `sandbox: true` on the `claude-code`, `codex` and
-   `checks` rows, and `allowLocalSockets: true` on the `codex` row, without which a Codex
-   command [can read the Host home](../../packages/runtime/README.md#known-limits). The
+   `checks` rows. On Linux the `codex` row
+   [needs `allowLocalSockets: true` with it](../../packages/runtime/README.md#the-codex-row). The
    condition does not depend on the DSH `sandbox` row.
 3. That sandbox is verified in the target environment by real runs: a real Claude Code Worker
    and a real Codex Worker each carried a `development` Work from Task to a passing Check with
-   it on, and these, tried from a command of each Worker and from the Check, fail:
+   it on, and these, tried from a command of each Worker and, but for the press, from the Check, fail:
    - reading the Host home, where the Accounts' login files are by default;
+   - reading any of [the logins that are hidden](../../packages/runtime/README.md#the-logins-that-are-hidden),
+     those of SSH and the GitHub command line among them;
+   - sending a press to the [dashboard](../../packages/ui/README.md), from the Workers' commands only: a Check
+     reaches the machine's network unless its row has [`network: false`](../../packages/verification/README.md#checks-config);
    - leaving a file on the machine outside the checkout, the temporary directories and the
      directories opened for it (a Claude Code Worker has the repository's git directory
      opened, [but for what is denied again](../../packages/runtime/README.md#confinement));

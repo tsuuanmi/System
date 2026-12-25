@@ -71,7 +71,7 @@ const PARTS: [string, string, string[]][] = [
   [LOGINS, 'packages/work/src/publish.ts', ['publicationGuard']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
   // With the refusal to push, what the sandbox of a Worker hides and lets it write.
-  [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL', 'seatbelt', 'hostHomes', 'SOCKET_DIRECTORIES', 'within', 'resolved', 'resolveWritable', 'listeningDirectories']],
+  [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL', 'seatbelt', 'hostHomes', 'SOCKET_DIRECTORIES', 'within', 'placesOf', 'resolved', 'resolveWritable', 'listeningDirectories', 'rowFields']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '4. Move `main`, update the Host']],

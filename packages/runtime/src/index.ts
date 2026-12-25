@@ -5,10 +5,10 @@
  */
 import { spawn as start } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, isAbsolute, join, resolve as resolvePath, sep } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, inTurn, leftOutOf, pin, resolve, worktreeGitDirectory } from '@system/git'
 import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/work'
@@ -77,22 +77,10 @@ export interface TurnContext {
 }
 
 /** What the adapter found. A `failure` is the one-line reason the turn failed; without one the turn is taken as done. */
-export interface TurnOutcome {
-  report?: WorkerReport
+export interface TurnOutcome extends Omit<WorkerResult, 'status' | 'reason' | 'change'> {
   /** The CLI ended normally with a valid final result, including a blocked result. */
   completed?: boolean
   failure?: string
-  /** With a failure: the Worker itself could not work (out of quota, signed out), so another Worker may take the step. */
-  unavailable?: WorkerResult['unavailable']
-  summary?: string
-  text?: string
-  log?: string
-  prompt?: string
-  usage?: WorkerResult['usage']
-  /** The model passed to the CLI; absent when the CLI chose its own. */
-  model?: string
-  /** The Quota reading the CLI printed during the turn. */
-  quota?: WorkerResult['quota']
 }
 
 export interface AttemptOptions {
@@ -382,11 +370,9 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     return unprepared(error)
   }
   const { dir, worktree, env: attemptEnv } = place
-  const stopper = new AbortController()
-  const forward = () => stopper.abort()
-  request.signal.addEventListener('abort', forward, { once: true })
+  const limiter = new AbortController()
+  const stop = AbortSignal.any([request.signal, limiter.signal])
   let timer: NodeJS.Timeout | undefined
-  let timedOut = false
   let outcome: TurnOutcome = {}
   const cancelled = (): WorkerResult => ({ ...carry(outcome), status: 'cancelled', reason: CANCELLED })
   const cancelledTurn = async (): Promise<WorkerResult> => {
@@ -422,17 +408,14 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       return unprepared(error)
     }
     let failure: string | undefined
-    if (!stopper.signal.aborted) {
+    if (!stop.aborted) {
       let limit: TimeLimit | undefined
       if (o.timeoutMs !== undefined) {
         limit = { length: describe(o.timeoutMs), stopsAt: Date.now() + o.timeoutMs }
-        timer = setTimeout(() => {
-          timedOut = true
-          forward()
-        }, o.timeoutMs)
+        timer = setTimeout(() => limiter.abort(), o.timeoutMs)
       }
       try {
-        outcome = await o.turn({ request, worktree, dir, signal: stopper.signal, limit })
+        outcome = await o.turn({ request, worktree, dir, signal: stop, limit })
         failure = outcome.failure
       } catch (error) {
         failure = `the Worker could not be run: ${message(error)}`
@@ -441,6 +424,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       clearTimeout(timer)
     }
     if (request.signal.aborted) return await cancelledTurn()
+    const timedOut = limiter.signal.aborted
     if (timedOut) failure = `attempt timed out after ${describe(o.timeoutMs!)}`
     else if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker is blocked'
     // The time limit says nothing about the Worker's availability, whatever the turn said as it was stopped.
@@ -464,23 +448,12 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
   } finally {
     clearTimeout(timer)
-    request.signal.removeEventListener('abort', forward)
     await clear(place, request.attempt, request.base)
   }
 }
 
-/** The parts of an outcome every result keeps; a figure the Runtime did not report is left out. */
-function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
-  return {
-    ...(outcome.report === undefined ? {} : { report: outcome.report }),
-    ...(outcome.summary === undefined ? {} : { summary: outcome.summary }),
-    ...(outcome.log === undefined ? {} : { log: outcome.log }),
-    ...(outcome.prompt === undefined ? {} : { prompt: outcome.prompt }),
-    ...(outcome.usage === undefined ? {} : { usage: outcome.usage }),
-    ...(outcome.model === undefined ? {} : { model: outcome.model }),
-    ...(outcome.quota === undefined ? {} : { quota: outcome.quota }),
-  }
-}
+/** The parts of an outcome every result keeps. */
+const carry = ({ completed: _completed, failure: _failure, unavailable: _unavailable, text: _text, ...kept }: TurnOutcome): Omit<WorkerResult, 'status'> => kept
 
 /** The machine a row's Workers run on, as a test may name another. Absent: this one. */
 export interface Machine {
@@ -494,11 +467,64 @@ export const seatbelt = (config: { sandbox: boolean }, { platform = process.plat
 /** Why `allowLocalSockets` is refused there. */
 export const NO_LOCAL_SOCKETS = "on macOS a sandboxed command has no network of its own, so its sockets would be the machine's: leave it false"
 
-/** Refuse an Account's own quota ceiling outside 1 to 100. The schema would name the Account only by its place in the list. */
-export function checkCeilings(row: string, accounts: readonly { ref: string; quotaCeilingPercent?: number | undefined }[]): void {
+export const absolute = z.string().refine(isAbsolute, 'must be an absolute path')
+
+/** The settings of an Account that are no part of its login, alike in both rows. */
+export const accountFields = {
+  /** The model of each tier this Account offers. A step that asks for a tier goes only to an Account that maps it. */
+  models: z.object({ economy: z.string().min(1).optional(), standard: z.string().min(1).optional(), frontier: z.string().min(1).optional() }).strict().default({}),
+  /** Concurrent Attempts for this Account; absent, the row's default. */
+  maxConcurrentAttempts: z.number().int().min(1).optional(),
+  /** The steps this Account may take. */
+  capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
+  /** The steps it takes only when no regular Worker is left for them. */
+  standby: z.array(z.string().min(1)).min(1).optional(),
+  /** The percent used, 1 to 100, from which it takes no step; absent, that of the `work` row. */
+  quotaCeilingPercent: z.number().optional(),
+}
+
+/** The settings alike in both rows. Each row places them among its own: a refusal names the wrong fields in the order of the schema. */
+export const rowFields = {
+  /** The backstop for one Attempt, not a budget. Node reduces an out-of-range timer to 1 ms, so the range is checked. */
+  timeoutMinutes: z.number().positive().max(Math.floor((2 ** 31 - 1) / 60_000)).default(60),
+  /** Where Attempt directories go: outside the Host home, so the Host home can be denied. */
+  root: absolute.default(join(tmpdir(), 'system-attempts')),
+  /** Paths the Worker's commands may write besides the worktree, for example a package manager's store. */
+  allowWrite: z.array(absolute).default([]),
+  /** The `HOME` of the Worker's commands, which they may write. The operator makes the directory. Absent: the operator's home, read-only. */
+  commandHome: absolute.optional(),
+  /** Default concurrent Attempts for each configured Account. */
+  maxConcurrentAttempts: z.number().int().min(1).default(1),
+}
+
+/** Refuse what the schema cannot, or would say with only the Account's place in the list: one listed twice, a quota ceiling outside 1 to 100, a step in both lists. */
+export function checkAccounts(row: string, accounts: readonly { ref: string; capabilities: string[]; standby?: string[] | undefined; quotaCeilingPercent?: number | undefined }[]): void {
+  const refs = accounts.map(({ ref }) => ref)
+  const twice = refs.find((ref, index) => refs.indexOf(ref) !== index)
+  if (twice !== undefined) throw new Error(`the config of the ${row} row lists the Account ${twice} twice`)
   const wrong = accounts.find(({ quotaCeilingPercent: percent }) => percent !== undefined && (percent < 1 || percent > 100))
   if (wrong) throw new Error(`the config of the ${row} row: the Account ${wrong.ref} has the quotaCeilingPercent ${wrong.quotaCeilingPercent}, which is not from 1 to 100`)
+  for (const { ref, capabilities, standby } of accounts) {
+    const both = standby?.find((capability) => capabilities.includes(capability))
+    if (both !== undefined) throw new Error(`the config of the ${row} row: the Account ${ref} names ${both} in both capabilities and standby`)
+  }
 }
+
+/** The JSON values on the lines of a CLI's output that `may` hold one it looks for; a line that is no JSON is skipped. */
+export function* jsonLines(stdout: string, may: (line: string) => boolean): Generator<any> {
+  for (const line of stdout.split('\n')) {
+    if (!may(line)) continue
+    let value: unknown
+    try {
+      value = JSON.parse(line)
+    } catch {
+      continue
+    }
+    yield value
+  }
+}
+
+export const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
 
 /** The Host home, which the launcher sets for every row. */
 const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
@@ -507,8 +533,11 @@ const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 export const accountDirectory = (given: string) => (isAbsolute(given) ? given : join(hostHome(), 'accounts', given))
 
 const known = new Set<string>()
-/** Every login a command on macOS is denied: the directories of each Account that a row of this process has listed, of both CLIs, and the files of the operator's own. */
-export const loginPaths = (): string[] => [...known, join(homedir(), '.claude', '.credentials.json'), join(homedir(), '.codex', 'auth.json')]
+/**
+ * Every login a sandboxed command is denied, by both rows and on every platform: the directories of each Account that a row of
+ * this process has listed, of both CLIs, and the operator's own of the two CLIs, of SSH and of the GitHub command line.
+ */
+export const loginPaths = (): string[] => [...known, ...['.claude/.credentials.json', '.codex/auth.json', '.ssh', '.config/gh'].map((path) => join(homedir(), path))]
 
 /** Makes the login directory of an Account and returns its real path. */
 export function openLogin(given: string): string {
@@ -549,12 +578,38 @@ export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), jo
 /** Whether `path` is `directory` or lies in it, as written. */
 export const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
 
-/** The path without symlinks and in the case the disk has; as written where nothing can be resolved, such as a directory that does not exist. */
+/** Every place that `path` passes through, each symlink on the way included, a missing part as written; the last is where it leads. */
+export function placesOf(path: string): string[] {
+  const places: string[] = []
+  const left = path.split(sep)
+  let at: string = sep
+  // As many symlinks as Linux follows, so a loop ends.
+  for (let links = 0; left.length > 0;) {
+    const next = resolvePath(at, left.shift()!)
+    places.push(next)
+    let target: string | undefined
+    try {
+      if (links < 40) target = readlinkSync(next)
+    } catch {
+      // No symlink, or not there.
+    }
+    if (target === undefined) at = next
+    else {
+      links++
+      at = dirname(next)
+      if (isAbsolute(target)) at = sep
+      left.unshift(...target.split(sep))
+    }
+  }
+  return places
+}
+
+/** The path without symlinks and in the case the disk has. Where nothing is there, the place it leads to: no sandboxed command starts with a denied symlink, and one that leads to nothing is one. */
 export function resolved(path: string): string {
   try {
     return realpathSync.native(path)
   } catch {
-    return path
+    return placesOf(path).at(-1)!
   }
 }
 
@@ -591,7 +646,7 @@ export function listeningDirectories(hidden: readonly string[], writable: readon
       continue
     }
     if (covered.some((directory) => within(path, directory))) continue
-    if (within(resolved(homedir()), dirname(path))) throw new Error(`the socket ${path} cannot be hidden from a sandboxed command without hiding the home: move it, or turn allowLocalSockets off`)
+    if (within(resolved(homedir()), dirname(path))) throw new Error(`the socket ${path} cannot be hidden from a sandboxed command without hiding the home: stop the program that holds it, or have that program keep its sockets in a directory of their own`)
     found.add(dirname(path))
   }
   return [...found].filter((directory) => existsSync(directory))
@@ -646,10 +701,6 @@ export interface SpawnSpec {
   signal: AbortSignal
   /** Mounts of the child's namespace, as options of bubblewrap (`gitMounts`): Linux only. */
   mounts?: string[]
-  /** How long the child's process group has between TERM and KILL. */
-  graceMs?: number
-  /** How long after the child exits its process group has to empty; what is left is terminated. */
-  drainMs?: number
   /** The profile of the command's job on macOS: `none` for a CLI that holds its commands in a sandbox of its own. */
   profile?: Profile
   /** What puts `argv` in its namespace. Absent, that of this machine. */
@@ -677,12 +728,12 @@ export function spawn(subprocess: SubprocessRuntime, spec: SpawnSpec): Spawned {
     cwd: spec.cwd,
     env,
     signal: spec.signal,
-    graceMs: spec.graceMs ?? 5_000,
+    graceMs: 5_000,
     stdio: { stdin: { data: spec.stdin }, stdout: { maxBytes: MAX_STDOUT_BYTES }, stderr: { maxBytes: MAX_STDERR_BYTES } },
   })
   return {
     done: handle.done.then(async (outcome) => {
-      const drained = await handle.waitForExit(AbortSignal.timeout(spec.drainMs ?? DRAIN_MS)).catch(() => false)
+      const drained = await handle.waitForExit(AbortSignal.timeout(DRAIN_MS)).catch(() => false)
       if (!drained) handle.terminate()
       return { exitCode: outcome.exitCode, signal: outcome.signal }
     }),

@@ -9,7 +9,8 @@
  * `modelUsages` gives the mode `noop` one result for each, with that `modelUsage`.
  * `session` is what the mode `hang` leaves in the file of its own session, in the Account's config directory, once it is stopped.
  * `message` and `apiStatus` are the text and the HTTP status of the mode `apierror`; `reason` is that of the final result of `text`, `noop` and `blocked`.
- * `refuseResume` makes it refuse to go on in a session.
+ * `refuseResume` makes it refuse to go on in a session. `last` is what one more `result` event after those of the mode says, and
+ * `exit` the status it ends with after them.
  * It prints stream-json events like the real CLI, ending with a `result` event.
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -112,7 +113,6 @@ switch (mode) {
   case 'blocked':
     writeFileSync('half.txt', 'half done\n')
     result({ structured_output: { status: 'blocked', reason: plan.reason ?? 'the schema is missing' } })
-    if (plan.exit) process.exit(plan.exit)
     break
   case 'nostructured':
     result({ result: 'I forgot the schema' })
@@ -161,3 +161,5 @@ switch (mode) {
   default:
     throw new Error(`unknown mode ${plan.mode}`)
 }
+if (plan.last) result(plan.last)
+if (plan.exit) process.exit(plan.exit)

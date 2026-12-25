@@ -492,9 +492,9 @@ With the sandbox on:
 | | A Worker's command | The Check |
 | --- | --- | --- |
 | Writes | The worktree, its temporary directory, `allowWrite`, `commandHome` and, for Claude Code, the objects and the files of Git LFS in the repository's git directory, wherever it is; else not your home or `/etc` | Its checkout, its own empty home and temporary directories, and `writable` |
-| Reads | Not the Host home, the Account's login or [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread), nor, with `allowLocalSockets`, `/tmp`. **Codex without `allowLocalSockets` is denied no read (and refuses a `denyRead`): the Host home and the logins stay readable**, so the example sets it for this too. **Most of the disk stays readable** | Not your home, the Host home or any directory in `/` but the system's, except what [is opened again](../../packages/verification/README.md#what-the-containment-enforces) |
+| Reads | Not the Host home, [the logins](../../packages/runtime/README.md#the-logins-that-are-hidden) or [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread), nor, with `allowLocalSockets`, `/tmp`. **Most of the disk stays readable** | Not your home, the Host home or any directory in `/` but the system's, except what [is opened again](../../packages/verification/README.md#what-the-containment-enforces) |
 | Network | Claude Code: only `allowedDomains`. Codex: none, so a package that is not in the store cannot be installed | Open, unless `network` is `false` |
-| Sockets of the machine, such as Docker's | Hidden; from Codex only with `allowLocalSockets`, and without it a connection is refused | Hidden, unless `readable` or `writable` opens one |
+| Sockets of the machine, such as Docker's | Hidden | Hidden, unless `readable` or `writable` opens one |
 
 What stays reachable is in the known limits of the
 [Workers](../../packages/runtime/README.md#known-limits) and of the
@@ -528,8 +528,8 @@ and named. Every Claude Code Account needs [a login of its own kind](#a-claude-c
 first; a Codex Account stays as it is. A Claude Code row without Accounts is `signed-out` there unless your own login is in
 `~/.claude/.credentials.json`.
 
-- **Hidden from a Worker's command**: the Host home, the login directory of every Account
-  of both rows, your own `~/.claude/.credentials.json` and `~/.codex/auth.json`, and `denyRead`, and from Codex `/tmp` too.
+- **Hidden from a Worker's command**: the Host home, [the logins](../../packages/runtime/README.md#the-logins-that-are-hidden)
+  and `denyRead`, and from Codex `/tmp` too.
 - **Not hidden**: every process of the machine and its environment, most of the disk, and
   perhaps the Keychain. A Check or a row with the sandbox off runs without this
   confinement, and a token in the environment of such a CLI can be read. So turn it on in
@@ -1322,10 +1322,9 @@ or in place of it. The steps there hold here, with these differences:
      Most of the disk stays readable without that.
    - **Codex:** name the same paths in
      [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread) of the
-     `codex` row. It hides them from commands only with `sandbox: true` and
-     `allowLocalSockets: true`, and with the sandbox on it refuses some entries: read
-     there which. If you cannot set the row so, disable it (`disabled: true`, at the
-     next restart) for as long as the key is live.
+     `codex` row. It hides them from commands only with `sandbox: true`, and then it
+     refuses some entries: read there which. If you cannot set the row so, disable it
+     (`disabled: true`, at the next restart) for as long as the key is live.
 
 2. **Make a key** for this use alone: `~/.ssh/system_submit`.
 
