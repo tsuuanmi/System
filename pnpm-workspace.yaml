@@ -4,7 +4,6 @@ packages:
 # postinstall only restores node-pty's helper bit, and System starts no PTY.
 allowBuilds:
   '@deepseek-ai/dsh-subprocess-local': false
-  undici: false
   koffi: false
   node-pty: false
 # The one place a version of the stack is chosen; a package.json says `catalog:`.
