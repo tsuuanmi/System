@@ -72,7 +72,7 @@ whose results go to files ([reports](../../packages/reports/README.md)). At each
 last admitted Question, starting again after the last. New or changed files need
 no restart. A Schedule's `round` is written into each Task: its Question files
 must not hold `round` themselves. To try a Question by hand, use
-`system work submit --workflow research --project System --task <file>`.
+`system work submit --workflow research --project <project> --task <file>` (no `--project` if the Host does not serve it).
 For a hand trial that should post on a Round, submit a separate Task file with
 that `round` in it.
 
