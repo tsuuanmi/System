@@ -138,7 +138,7 @@ it only when a Coordinator [asks for a change](#change-the-list).
 | `id` | A lower-case slug, unique in the file. Works are linked by it, so keep it. |
 | `title` | What the work is, on one line. |
 | `when` | A slug of your choice, such as `now` or `before-12-30`. The order in the file is the priority. |
-| `works` | Optional: a list of Work IDs that were not submitted with the item's key. |
+| `works` | Optional: a list of Work IDs that no Project and key bring to the item. |
 | `pulls` | Optional: a list of numbers of pull requests that no Work of the item made, in the repository the Project publishes to. |
 | `waiting` | Optional: the question or the cause it waits for. Remove it when that is settled. |
 | `doing` | Optional: work by hand that the Host cannot see, and since when. Remove it when that ends. |
