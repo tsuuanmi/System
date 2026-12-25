@@ -65,18 +65,20 @@ carry many Topics. The command does not need the Schedule to exist.
   [at rest](../../.agents/skills/research/schedules.md): none is ever asked, and a result the repository does not
   hold yet is carried as that of any other, also when its Work ended after the move. A missing
   `retired/` is nothing to say. One that cannot be listed, or a file in it that cannot be read, is
-  named and holds back nothing else.
-- **At rest, with a title or a name of another.** All entries are looked at, whatever their order:
+  named and holds back nothing else. The files of all entries are read once, as a run begins: a
+  Question moved after that is at rest from the next run on.
+- **At rest, and another file.** An active file of the Project with the same title has the results,
+  and nothing is said of the resting one. Otherwise a resting one gives way, whatever the order of
+  the entries. Its result is not written, and is named with its Work and the cause in each run, while
 
-  | Another file has | What the run does |
-  | --- | --- |
-  | The same title, and is active in the same Project | The active one has the title and its results. Nothing is said of the resting one |
-  | The same title, and rests too in the same Project | It cannot tell whose the result is: neither gets it |
-  | Another title and the same place for its answers, as an active file of the same name | The other file is not held back, and the resting one's result is not written over its part |
+  - another resting file of the Project has the same title: neither gets the result;
+  - another file, active or at rest, gives the same place for its answers, as one of the same name can;
+  - an entry of the settings, its directory or an active file cannot be read, which could have either.
 
-  In the last two, a result that the resting file's Topic does not hold is named with its Work and
-  both files, in each run until one of the files is renamed, given another title or taken away. A
-  result carried before is no doubt. An active file that cannot be read holds its place and no title.
+  Renaming, retitling or removing one of the files ends the first two. A result that the entry's
+  `directory` in the repository already holds, for this Question or the other of its title, is not
+  named, nor is one that a newer result of the same day replaces. A file at rest that links reach by
+  two paths is one file, of the first entry that has it.
 
 ## What it writes
 
@@ -207,7 +209,8 @@ still going.
 **Limit.** Each run opens every `research` Work of the Projects in its settings, and the
 Host asks GitHub about each of those that has a pull request, such as a round. It also lists
 the pull requests of each repository, 100 a call. With many of either, run the timer less
-often. It follows every page of `work.list`. A Host whose `work.list` names no Workflow is
+often. A Topic whose Questions all rest costs the same calls of GitHub as any other while the Host
+holds a result of it. The command follows every page of `work.list`. A Host whose `work.list` names no Workflow is
 refused, because what was asked is then not known.
 
 **Known limit: credentials.** The command does not look for credentials in what it carries. A

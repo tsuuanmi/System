@@ -1,6 +1,7 @@
 /** Asks each Question never asked, and carries the results of research Topics into private repositories. A client of the Host. */
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { parse } from 'yaml'
@@ -31,9 +32,11 @@ const entrySchema = z.object({
 type Entry = z.infer<typeof entrySchema>
 
 type Task = Record<string, unknown>
-/** `doubt` says why a result could belong to another file, or go where another's does: it is not written. */
+/** `doubt` says why its results are not written. */
 interface Question { topic: string; question: string; title: string; file: string; doubt?: string }
 interface Asked { id: string; project: string; at: string; task: Task; result?: string }
+/** A file in the directory of an entry, or in its `retired/`, where `file` begins with that. */
+type Listed = QuestionEntry & ReturnType<typeof namesOf> & { entry: Entry; rests: boolean; real: string; title: unknown; places: string[] }
 /** What the Host holds of the Projects. `unsure` has the Works whose Task could not be read, so what they asked is not known. */
 interface Past { works: Asked[]; unsure: Map<string, Pick<Asked, 'project' | 'at'>> }
 /** A result of a Question, and the one before it on the same day. */
@@ -65,8 +68,6 @@ function namesOf(file: string, schedule: string): Pick<Question, 'topic' | 'ques
 const placesOf = (entry: Entry, { topic, question }: Pick<Question, 'topic' | 'question'>): string[] =>
   // GitHub takes the name of a repository in either case.
   [entry.page, entry.reports].map(name => `${entry.repository.toLowerCase()}/${entry.directory}/${topic}/${name} ${question}`)
-
-const directoryOf = ({ project, schedule }: Entry): string => join(home, 'projects', project, 'schedules', schedule)
 
 /** The day of a time, in the time zone of the machine. */
 function dayOf(at: string): string {
@@ -115,24 +116,21 @@ export async function run(): Promise<number> {
   const holders = new Map<string, string>()
 
   /** The other directory of Questions whose answer goes where this one would. The first one asked about holds the place, also when it is held back itself. */
-  const holderOf = (entry: Entry, own: string, one: Pick<Question, 'topic' | 'question'>): string | undefined => {
-    const places = placesOf(entry, one)
+  const holderOf = (own: string, places: string[]): string | undefined => {
     for (const one of places) if (!holders.has(one)) holders.set(one, own)
     return places.map(one => holders.get(one)).find(holder => holder !== own)
   }
 
   /** The Questions of a Schedule's directory. One that no Work ever asked is submitted now, unless that is not known. */
-  const questions = async (entry: Entry, { works, unsure }: Past): Promise<Question[]> => {
+  const questions = async (entry: Entry, files: Listed[], { works, unsure }: Past): Promise<Question[]> => {
     const own = `${entry.project}/${entry.schedule}`
     const found: Question[] = []
-    const files: (QuestionEntry & ReturnType<typeof namesOf>)[] = []
-    for await (const one of questionEntries(directoryOf(entry), parse)) files.push({ ...one, ...namesOf(one.file, entry.schedule) })
     // Those with a Topic in their name go first, so that a copy under another name takes no title from them.
-    for (const one of files.sort((a, b) => Number(b.paired) - Number(a.paired))) {
+    for (const one of files.toSorted((a, b) => Number(b.paired) - Number(a.paired))) {
       const { file, topic, question, paired } = one
       try {
         // Before its text is looked at: a file that is broken for a while does not lose its place.
-        const holder = holderOf(entry, own, one)
+        const holder = holderOf(own, one.places)
         if (one.refusal !== undefined) throw new Error(one.refusal)
         const { text, task } = one
         const title = task.title as string
@@ -157,46 +155,23 @@ export async function run(): Promise<number> {
     return found
   }
 
-  /** The Questions at rest in a Schedule's directory: their results are carried, and none is ever asked. One whose title an active file has is left to that one. */
-  const resting = async (entry: Entry): Promise<Question[]> => {
-    const own = `${entry.project}/${entry.schedule}`
-    const files: (QuestionEntry & { refusal?: undefined } & ReturnType<typeof namesOf>)[] = []
-    try {
-      for await (const one of questionEntries(join(directoryOf(entry), 'retired'), parse)) {
-        if (one.refusal !== undefined) fail(`${own} retired/${one.file}`, one.refusal)
-        else files.push({ ...one, ...namesOf(one.file, entry.schedule) })
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') fail(`${own} retired`, error)
-    }
-    if (!files.length) return []
-    /** The files of every entry, later ones too, so that no order decides between a resting one and another. */
-    const all: { path: string; name: string; rests: boolean; project: string; title: unknown; places: string[] }[] = []
-    for (const { entry: other } of entries) {
-      if (!other) continue
-      for (const rests of [false, true]) {
-        try {
-          for await (const one of questionEntries(join(directoryOf(other), rests ? 'retired' : ''), parse)) {
-            // An active file keeps its place while it is broken.
-            if (rests && one.refusal !== undefined) continue
-            all.push({ path: one.path, name: `${other.project}/${other.schedule} ${rests ? 'retired/' : ''}${one.file}`, rests, project: other.project, title: one.refusal === undefined ? one.task.title : undefined, places: placesOf(other, namesOf(one.file, other.schedule)) })
-          }
-        } catch {
-          // Its own entry names the directory.
-        }
-      }
-    }
-    return files.flatMap(({ path, file, topic, question, task }) => {
-      const title = task.title as string
-      const others = all.filter(one => one.path !== path)
-      const twins = others.filter(one => one.project === entry.project && one.title === title)
-      if (twins.some(one => !one.rests)) return []
-      const places = placesOf(entry, { topic, question })
-      const holder = others.find(one => one.places.some(place => places.includes(place)))
-      const doubt = twins[0] ? `${twins[0].name} rests with the same title, so it could belong to either` : holder && `it would overwrite the answers of ${holder.name}`
-      return [{ topic, question, title, file: `retired/${file}`, ...(doubt === undefined ? {} : { doubt }) }]
-    })
-  }
+  /** The files of every entry as the run found them, but the broken ones at rest, and what of the others could not be read. */
+  const all: Listed[] = []
+  let gap: string | undefined
+
+  /** The Questions at rest in a Schedule's directory. Their results are carried when no other file could have the title or the place, and none is ever asked. */
+  const resting = (entry: Entry): Question[] => all.filter(one => one.entry === entry && one.rests).flatMap(({ path, real, file, topic, question, title, places }) => {
+    const own = all.filter(one => one.entry.project === entry.project)
+    // An active file has the title for itself, and of one file under two paths the first is meant.
+    if (own.some(one => !one.rests && one.title === title) || own.find(one => one.real === real)!.path !== path) return []
+    const twin = own.find(one => one.title === title && one.real !== real)
+    const holder = all.find(one => (one.entry.project !== entry.project || one.real !== real) && one.places.some(place => places.includes(place)))
+    const nameOf = (one: Listed) => `${one.entry.project}/${one.entry.schedule} ${one.file}`
+    const doubt = gap !== undefined ? `${gap} cannot be read, and could have its title or its place` : twin ? `${nameOf(twin)} rests with the same title, so it could belong to either` : holder && `it would overwrite the answers of ${nameOf(holder)}`
+    return [{ topic, question, title: title as string, file, ...(doubt === undefined ? {} : { doubt }) }]
+  })
+  /** For each result and directory of a repository: what to say of one in doubt, or nothing when it is held there. */
+  const doubts = new Map<string, string | undefined>()
 
   /** Bring what the repository lacks of one Topic's answers onto the Topic's branch, and see that a pull request is open for it. */
   const carry = async (entry: Entry, repository: Repository, pulls: PullRequest[], topic: string, answers: Answer[]): Promise<void> => {
@@ -228,11 +203,11 @@ export async function run(): Promise<number> {
     const worksAt = (commit: string) => async (path: string) => (await held(commit, path)).works
 
     const texts = new Map<string, Promise<string | undefined>>()
-    /** The result of an answer. One that cannot be read, or is in doubt, is named and left out of this run. */
-    const textOf = ({ work, file, result, doubt }: Answer): Promise<string | undefined> => {
-      if (!texts.has(work)) texts.set(work, (doubt === undefined ? artifact(result) : Promise.reject(new Error(doubt))).catch(error => {
+    /** The result of an answer. One that cannot be read is named and left out of this run. */
+    const textOf = ({ work, file, result }: Answer): Promise<string | undefined> => {
+      if (!texts.has(work)) texts.set(work, artifact(result).catch(error => {
         if (hostLost(error)) throw error
-        fail(`${entry.repository}, Topic ${topic}, Question ${file}, Work ${work}: its result ${doubt === undefined ? 'cannot be read and ' : ''}is left out`, error)
+        fail(`${entry.repository}, Topic ${topic}, Question ${file}, Work ${work}: its result cannot be read and is left out`, error)
         return undefined
       }))
       return texts.get(work)!
@@ -245,8 +220,12 @@ export async function run(): Promise<number> {
         const lacks = new Set(await missing(some))
         held.push(...some.filter(answer => !lacks.has(answer)))
         some = []
+        const keyOf = ({ work }: Answer) => `${entry.repository}/${entry.directory} ${work}`
+        for (const answer of held) doubts.set(keyOf(answer), undefined)
         for (const answer of lacks) {
-          if (await textOf(answer) !== undefined) due.push(answer)
+          if (answer.doubt !== undefined) {
+            if (!doubts.has(keyOf(answer))) doubts.set(keyOf(answer), `${entry.repository}, Topic ${topic}, Question ${answer.file}, Work ${answer.work}: its result is left out: ${answer.doubt}`)
+          } else if (await textOf(answer) !== undefined) due.push(answer)
           else if (answer.older) some.push(answer.older)
         }
       }
@@ -328,7 +307,7 @@ export async function run(): Promise<number> {
     if (due.length || !open) stdout(`wrote ${topic}: ${url}`)
   }
 
-  const entries: { what: string; value: unknown; entry: Entry | undefined }[] = []
+  const entries: { what: string; value: unknown; entry: Entry | undefined; lost?: unknown }[] = []
   let past: Past
   try {
     const path = join(home, 'reports.yml')
@@ -345,9 +324,29 @@ export async function run(): Promise<number> {
     fail('reports', error)
     return status
   }
+  for (const one of entries) {
+    const { what, entry } = one
+    if (!entry) gap ??= what
+    else for (const rests of [false, true]) {
+      const own = `${entry.project}/${entry.schedule}${rests ? ' retired' : ''}`
+      try {
+        for await (const found of questionEntries(join(home, 'projects', entry.project, 'schedules', entry.schedule, rests ? 'retired' : ''), parse)) {
+          const names = namesOf(found.file, entry.schedule)
+          if (found.refusal !== undefined) {
+            if (rests) { fail(`${own}/${found.file}`, found.refusal); continue }
+            gap ??= `${own} ${found.file}`
+          }
+          all.push({ ...found, ...names, file: `${rests ? 'retired/' : ''}${found.file}`, entry, rests, real: await realpath(found.path).catch(() => found.path), title: found.refusal === undefined ? found.task.title : undefined, places: placesOf(entry, names) })
+        }
+      } catch (error) {
+        if (!rests) { gap ??= own; one.lost = error }
+        else if ((error as NodeJS.ErrnoException).code !== 'ENOENT') fail(own, error)
+      }
+    }
+  }
   /** The entries refused so far, those whose directory could not be listed, and those held back by one of these, which `what` names. */
   const unread: { what: string; value: unknown }[] = []
-  for (const { what, value, entry } of entries) {
+  for (const { what, value, entry, lost } of entries) {
     const first = entry ? unread.find(one => samePlace(one.value, entry)) : { what }
     if (first) unread.push({ what: first.what, value })
     if (!entry) continue
@@ -358,19 +357,17 @@ export async function run(): Promise<number> {
     }
     try {
       const topics = new Map<string, Map<string, Answer>>()
-      const known = await questions(entry, past).catch(error => {
-        unread.push({ what: own, value })
-        throw error
-      })
-      known.push(...await resting(entry))
+      if (lost !== undefined) { unread.push({ what: own, value }); throw lost }
+      const known = [...await questions(entry, all.filter(one => one.entry === entry && !one.rests), past), ...resting(entry)]
       for (const { id, project, at, task, result } of past.works.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
-        const question = known.find(one => one.title === task.title)
-        if (project !== entry.project || !question || result === undefined) continue
+        if (project !== entry.project || result === undefined) continue
         const day = dayOf(at)
-        const days = topics.get(question.topic) ?? new Map<string, Answer>()
-        // One in doubt can have the name of another Question, and stands in for none of its answers.
-        const key = `${day} ${question.question}${question.doubt === undefined ? '' : ` ${id}`}`
-        topics.set(question.topic, days.set(key, { ...question, day, at, work: id, result, older: days.get(key) }))
+        // More than one only when they are in doubt: any of their Topics may hold the result.
+        for (const question of known.filter(one => one.title === task.title)) {
+          const days = topics.get(question.topic) ?? new Map<string, Answer>()
+          const key = `${day} ${question.file}`
+          topics.set(question.topic, days.set(key, { ...question, day, at, work: id, result, older: days.get(key) }))
+        }
       }
       if (!topics.size) continue
       const repository = new Repository(entry.repository)
@@ -391,5 +388,6 @@ export async function run(): Promise<number> {
       fail(own, error)
     }
   }
+  for (const doubt of doubts.values()) if (doubt !== undefined) { status = 1; stderr(doubt) }
   return status
 }
