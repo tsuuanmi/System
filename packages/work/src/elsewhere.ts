@@ -17,7 +17,7 @@ import { delimiter, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { git } from '@system/git'
 import { z } from 'zod'
-import { ATTEMPT_ENV } from './processes.ts'
+import { ATTEMPT_ENV, settleAttempt } from './processes.ts'
 
 /** A name that is one plain path segment: no separator, no `..`, no leading dot or dash. `~` is left for the program's own names. */
 export const plain = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/, 'not a plain name')
@@ -108,7 +108,8 @@ export function keptAttempts<Asked extends object>({ root, program, mark }: { ro
     /**
      * Leaves a runner behind in a session of its own, unless the Attempt has one, and returns once one lives without this
      * connection, or lived. A second start may find that the first got no further than the directory: two runners settle by
-     * `claim` who runs the Attempt. `secret` goes to the runner on its stdin and nowhere else.
+     * `claim` who runs the Attempt. When none begins in time, none is left that could begin later. `secret` goes to the runner
+     * on its stdin and nowhere else.
      */
     async begin(attempt: string, secret?: string): Promise<void> {
       const begun = join(directory(attempt), 'runner')
@@ -125,7 +126,7 @@ export function keptAttempts<Asked extends object>({ root, program, mark }: { ro
         child.stdin?.end(secret)
       }
       for (const end = performance.now() + BEGIN_MS; !existsSync(begun); await delay(25)) {
-        if (performance.now() > end) throw new Error('no runner began')
+        if (performance.now() > end) throw new Error(`no runner began${(await settleAttempt(mark(attempt))) ? '' : ', and one may still begin'}`)
       }
     },
     /** Whether this process is the one that runs the Attempt. */
@@ -213,6 +214,8 @@ export async function serve(run: (attempt: string) => Promise<void>, answer: (re
   if (command === 'run' && attempt) return run(attempt)
   let text = ''
   for await (const chunk of process.stdin.setEncoding('utf8')) text += chunk
+  // A caller that has gone away reads no answer.
+  process.stdout.on('error', () => {})
   const answered = async () => {
     let request: unknown
     try {

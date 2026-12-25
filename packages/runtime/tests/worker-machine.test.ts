@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
@@ -23,8 +24,15 @@ const nextAttempt = () => `w-${RUN}.implement.${++attempts}`
 /** Another machine with a home and a temporary directory of its own, and an Account on it. */
 function elsewhere(t: TestContext, over: Record<string, unknown> = {}) {
   const dir = scratch(t, 'system-workers-', '/var/tmp')
-  const [home, temporary, out] = ['home', 'tmp', 'out'].map((name) => join(dir, name)) as [string, string, string]
-  for (const path of [home, temporary, out]) mkdirSync(path)
+  const [home, temporary, out, bin] = ['home', 'tmp', 'out', 'bin'].map((name) => join(dir, name)) as [string, string, string, string]
+  for (const path of [home, temporary, out, bin]) mkdirSync(path)
+  /** A program for this machine, a shell script. */
+  const script = (name: string, text: string, into = bin) => {
+    writeFileSync(join(into, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 })
+    return join(into, name)
+  }
+  // The stand-in for the CLI makes no sandbox, so a machine without `socat` runs these tests too.
+  script('socat', 'exit 0')
   const token = `token-${randomBytes(16).toString('hex')}`
   const config = { command: fakeClaude, root: join(dir, 'root'), accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN' }], ...over }
   const started: string[] = []
@@ -32,7 +40,7 @@ function elsewhere(t: TestContext, over: Record<string, unknown> = {}) {
     // A test that failed half way leaves nothing running either.
     for (const attempt of started) for (const pid of marked(attempt)) try { process.kill(pid, 'SIGKILL') } catch { /* The end of one ends others. */ }
   })
-  const env = { PATH: process.env.PATH, HOME: home, TMPDIR: temporary }
+  const env = { PATH: [bin, process.env.PATH].join(delimiter), HOME: home, TMPDIR: temporary }
   /** The program as ssh starts it, with what it answers and everything it printed. */
   const call = (input: string, more: Record<string, string> = {}) => {
     const { status, stdout, stderr } = spawnSync(process.execPath, [program], { input, env: { ...env, ...more }, encoding: 'utf8', timeout: 120_000, maxBuffer: 1e9 })
@@ -46,7 +54,7 @@ function elsewhere(t: TestContext, over: Record<string, unknown> = {}) {
     return answer
   }
   return {
-    dir, home, temporary, out, token, config, env, call, ask,
+    dir, home, temporary, out, token, config, env, script, call, ask,
     kept: join(home, '.system-workers'),
     hello: (more: Record<string, unknown> = {}, environment?: Record<string, string>) => ask({ request: 'hello', protocol: PROTOCOL, repository: 'repo', config, ...more }, environment),
     /** What `start` asks for `request`, with a bundle of `commits` from its repository. */
@@ -63,8 +71,8 @@ function elsewhere(t: TestContext, over: Record<string, unknown> = {}) {
       await until(() => ['done', 'gone'].includes(ask({ request: 'status', attempt }).state), 'the end of the Attempt')
       return ask({ request: 'fetch', attempt }) as { result: any; bundle?: string }
     },
-    /** The files of this machine that hold the token, temporary and removed later or not. */
-    leaks: () => spawnSync('grep', ['-rlaF', '-e', token, dir], { encoding: 'utf8' }).stdout,
+    /** The files of this machine that hold the token, or one of `pieces`, temporary and removed later or not. */
+    leaks: (pieces = [token]) => spawnSync('grep', ['-rlaF', ...pieces.flatMap((piece) => ['-e', piece]), dir], { encoding: 'utf8' }).stdout,
   }
 }
 /** Fetches the change of an answer into the repository it came from, and gives its files. */
@@ -93,7 +101,7 @@ test('a step run through the program gives the result of the row itself, in its 
   assert.equal(there.result.status, 'succeeded', there.result.reason)
   const { settings } = JSON.parse(readFileSync(seen, 'utf8'))
   assert.equal(settings.sandbox.enabled, true)
-  assert.ok(settings.sandbox.filesystem.denyRead.includes(join(other.kept, 'attempts')), 'a command cannot read what is kept of other Attempts')
+  for (const name of ['attempts', 'tmp', 'accounts']) assert.ok(settings.sandbox.filesystem.denyRead.includes(join(other.kept, name)), `a command can read ${name}`)
 
   const [worker] = claudeCodeWorkers({ ...other.config, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir: join(other.out, 'account') }] }, { subprocess, credentials: { resolve: async () => ({ value: other.token }) } })
   const { change, ...here } = await worker!.run(request)
@@ -132,6 +140,13 @@ test('an Attempt outlives the caller of its start, and one whose runner was kill
   assert.equal(other.state(question.attempt), 'running')
   writeFileSync(release, '')
   assert.equal(take(repo, other.out, await other.done(question.attempt))['late.txt'], 'late\n')
+  // One that has gone before the answer.
+  const deaf = spawn(process.execPath, [program], { env: other.env, stdio: ['pipe', 'pipe', 'pipe'] })
+  deaf.stdout.destroy()
+  let said = ''
+  deaf.stderr.on('data', (chunk) => { said += chunk })
+  deaf.stdin.end(JSON.stringify({ request: 'status', attempt: question.attempt }))
+  assert.deepEqual([...(await once(deaf, 'close')), said], [0, null, ''])
 
   const pids = join(other.out, 'pids')
   const lost = other.question({ ...request, ...told({ mode: 'hang', pids }) })
@@ -151,18 +166,24 @@ test('an Attempt outlives the caller of its start, and one whose runner was kill
   assert.equal(take(repo, other.out, left)['half.txt'], 'interrupted edit\n')
 })
 
-test('two starts at once, a start after one whose answer was lost and a start after a stop run the CLI once at most', LINUX, async (t) => {
+test('two starts at once, a start after one whose answer was lost or that was refused and a start after a stop run the CLI once at most, and a status proves no end while a start is under way', LINUX, async (t) => {
   const other = elsewhere(t)
   const repo = makeRepo(t)
   const ran = join(other.out, 'ran')
   const plan = { mode: 'noop', says: ['sh', '-c', `echo ran >> ${ran}`] }
   const runs = () => (existsSync(ran) ? readFileSync(ran, 'utf8').trim().split('\n').length : 0)
   const request = await makeRequest(repo, told(plan))
-  const send = (question: object) => {
-    const child = spawn(process.execPath, [program], { env: other.env, stdio: ['pipe', 'pipe', 'inherit'] })
+  const send = (question: object, more: Record<string, string> = {}) => {
+    const child = spawn(process.execPath, [program], { env: { ...other.env, ...more }, stdio: ['pipe', 'pipe', 'inherit'] })
     child.stdin.end(JSON.stringify(question))
     return { child, answer: (async () => { let text = ''; for await (const chunk of child.stdout) text += chunk; return text })() }
   }
+  // A runner that needs longer to begin than its start waits. It takes 20 s, so the rest goes on beside it.
+  const slowly = join(other.out, 'slowly.mjs')
+  writeFileSync(slowly, "if (process.argv[2] === 'run') await new Promise((done) => setTimeout(done, 60_000))\n")
+  const late = other.question(await makeRequest(repo, told({ mode: 'noop' })), [request.base.commit])
+  const refusal = send(late, { NODE_OPTIONS: `--import=${slowly}` }).answer.then((text) => ({ text, left: marked(late.attempt) }))
+
   const pair = other.question(request, [request.base.commit])
   for (const text of await Promise.all([send(pair), send(pair)].map(({ answer }) => answer))) assert.deepEqual(JSON.parse(text), { state: 'started' })
   await other.done(pair.attempt)
@@ -182,9 +203,19 @@ test('two starts at once, a start after one whose answer was lost and a start af
   await until(() => marked(cut.attempt).length === 0, 'the end of every runner')
   assert.equal(runs(), 2)
 
-  const overtaken = other.question(request)
-  for (const { attempt, ...rest } of [pair, overtaken]) {
-    assert.deepEqual(other.ask({ request: 'stop', attempt }), { state: 'stopped' })
+  const [asked, release] = ['asked', 'release'].map((name) => join(other.out, name)) as [string, string]
+  const slow = { ...other.question(request), config: { ...other.config, command: other.script('slow', `[ "$1" = --version ] && { : > ${asked}; until [ -e ${release} ]; do sleep 0.05; done; }\nexec ${fakeClaude} "$@"`) } }
+  const third = send(slow)
+  await until(() => existsSync(asked), 'the look at the CLI')
+  assert.match(other.ask({ request: 'status', attempt: slow.attempt }).refused ?? 'answered', /^another call for Attempt \S+ is still under way$/)
+  writeFileSync(release, '')
+  assert.deepEqual(JSON.parse(await third.answer), { state: 'started' })
+  assert.equal((await other.done(slow.attempt)).result.status, 'succeeded')
+  assert.equal(runs(), 3)
+
+  const [overtaken, removed] = [other.question(request), other.question(request)]
+  for (const [{ attempt, ...rest }, by, state] of [[pair, 'stop', 'stopped'], [overtaken, 'stop', 'stopped'], [removed, 'remove', 'removed']] as const) {
+    assert.deepEqual(other.ask({ request: by, attempt }), { state })
     assert.match(other.ask({ attempt, ...rest }).refused, /was stopped/)
   }
   assert.equal(other.state(overtaken.attempt), 'unknown')
@@ -192,7 +223,18 @@ test('two starts at once, a start after one whose answer was lost and a start af
   // The runner of a start that was cut off comes after the stop.
   rmSync(join(other.kept, 'attempts', pair.attempt, 'runner'))
   spawnSync(process.execPath, [program, 'run', pair.attempt], { env: { ...other.env, SYSTEM_ATTEMPT: pair.attempt }, input: JSON.stringify(other.token), timeout: 120_000 })
-  assert.equal(runs(), 2)
+  assert.equal(runs(), 3)
+
+  assert.deepEqual(await refusal, { text: '{"refused":"no runner began"}\n', left: [] })
+  assert.match(other.ask({ request: 'status', attempt: late.attempt }).refused, /no runner of Attempt \S+ has begun/)
+  assert.deepEqual(other.ask(late), { state: 'started' })
+  assert.equal((await other.done(late.attempt)).result.status, 'succeeded')
+
+  // The two calls of one Host need not have the same TMPDIR.
+  const { root: _, ...rootless } = other.config
+  const moved = { ...other.question(await makeRequest(repo, told({ mode: 'noop' }))), config: rootless }
+  for (const TMPDIR of [other.temporary, other.out]) assert.deepEqual(other.ask(moved, { TMPDIR }), { state: 'started' })
+  await other.done(moved.attempt)
 })
 
 test('a stop in the middle leaves no process and keeps the files written so far, and a removal leaves the session of the CLI alone', LINUX, async (t) => {
@@ -270,6 +312,54 @@ test('what an answer cannot hold is cut and says so, or fails the Attempt with t
   assert.equal(other.leaks(), '', 'the token is in a file after a run')
 })
 
+test('a token across a cut leaves no part of itself in the result or a file', LINUX, async (t) => {
+  const other = elsewhere(t)
+  const repo = makeRepo(t)
+  const request = await makeRequest(repo, told({ mode: 'noop' }))
+  const T = '$CLAUDE_CODE_OAUTH_TOKEN'
+  const run = (name: string, text: string) => {
+    const command = other.script(name, `[ "$1" = --version ] && exec echo stand-in\n${text}`)
+    const question = { ...other.question(request, [request.base.commit]), config: { ...other.config, command } }
+    assert.deepEqual(other.ask(question), { state: 'started' })
+    return question.attempt
+  }
+  const reasons = [
+    // The reason has the last 300 characters of stderr, and the log ends where the CLI does.
+    [run('tail', `cat > /dev/null; printf 'log %.20s' "${T}"; printf '%s%0280d' "${T}" 0 >&2; exit 3`), /exited with status 3: \[token\]0{280}$/],
+    // Of stderr 64 KiB are kept.
+    [run('kept', `cat > /dev/null; printf '%s%65526s' "${T}" '' >&2; exit 3`), /exited with status 3$/],
+    // A reason has 500 characters.
+    [run('long', `cat > /dev/null; printf '{"type":"result","is_error":true,"result":"%0480d%s, it said"}\\n' 0 "${T}"; exit 1`), /0{480}\[token\], it said$/],
+    // A name in a reason has 200.
+    [run('name', `git init --quiet "$(printf '%0190d%s' 0 "${T}")"; exec ${fakeClaude} "$@"`), /left out: 0{190}…$/],
+  ] as const
+  const pieces = Array.from({ length: other.token.length - 7 }, (_, at) => other.token.slice(at, at + 8))
+  for (const [attempt, reason] of reasons) {
+    const { result } = await other.done(attempt)
+    assert.deepEqual(pieces.filter((piece) => JSON.stringify(result).includes(piece)), [], result.reason)
+    assert.match(result.reason, reason)
+  }
+  await until(() => reasons.every(([attempt]) => marked(attempt).length === 0), 'the end of every runner')
+  assert.equal(other.leaks(pieces), '')
+})
+
+test('a change whose bundle could not be made is refused by that fetch and given by a later one', LINUX, async (t) => {
+  const other = elsewhere(t)
+  const repo = makeRepo(t)
+  const request = await makeRequest(repo, told({ mode: 'edit' }))
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  const bin = join(other.out, 'bin')
+  mkdirSync(bin)
+  // Killed as it writes, it leaves its lock.
+  other.script('git', `after=\nfor arg; do case "$after$arg" in create*/*) : > "\${arg}.lock"; kill -9 $$;; esac; [ "$arg" = create ] && after=create; done\nexec ${real} "$@"`, bin)
+  const broken = { PATH: [bin, other.env.PATH].join(delimiter) }
+  const question = other.question(request, [request.base.commit])
+  assert.deepEqual(other.ask(question, broken), { state: 'started' })
+  await until(() => other.state(question.attempt) === 'done', 'the end of the Attempt')
+  assert.match(other.ask({ request: 'fetch', attempt: question.attempt }, broken).refused ?? 'answered', /^the change [0-9a-f]{40} cannot be sent now: /)
+  assert.equal(take(repo, other.out, other.ask({ request: 'fetch', attempt: question.attempt }))['new.txt'], 'a new file\n')
+})
+
 test('a request that cannot be carried out is refused with its reason before anything starts', LINUX, async (t) => {
   const other = elsewhere(t)
   const repo = makeRepo(t)
@@ -281,6 +371,8 @@ test('a request that cannot be carried out is refused with its reason before any
       assert.match(other.ask(asked).refused, /attempt: not a plain name/, `${asked.request} ${attempt}`)
     }
   }
+  // No ref can have these names, so the change would be lost.
+  for (const attempt of ['a..b', 'a.lock', 'a.']) assert.match(other.ask({ ...question, attempt }).refused, /attempt: not a plain name/, attempt)
   // The error of the parser would quote it.
   assert.equal(other.call(`{"token": ${other.token}`).refused, 'the request is no JSON')
   assert.ok(!existsSync(other.kept), 'a refused request changes nothing')
@@ -301,12 +393,17 @@ test('a request that cannot be carried out is refused with its reason before any
   // A machine whose kernel lets bubblewrap make a namespace, and not one with a network of its own.
   const bin = join(other.out, 'bin')
   mkdirSync(bin)
-  const real = spawnSync('sh', ['-c', 'command -v bwrap'], { encoding: 'utf8' }).stdout.trim()
-  writeFileSync(join(bin, 'bwrap'), `#!/bin/sh\ncase "$*" in *--unshare-net*) echo 'no network namespace' >&2; exit 1;; esac\nexec ${real} "$@"\n`, { mode: 0o755 })
+  const real = (name: string) => spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim()
+  other.script('bwrap', `case "$*" in *--unshare-net*) echo 'no network namespace' >&2; exit 1;; esac\nexec ${real('bwrap')} "$@"`, bin)
   symlinkSync(process.execPath, join(bin, 'node'))
-  const without = { PATH: [bin, process.env.PATH].join(delimiter) }
+  const without = { PATH: [bin, other.env.PATH].join(delimiter) }
   cannot({ ...other.config, sandbox: true }, /the sandbox that the config asks for cannot be made: .*no network namespace/, without)
   assert.equal(other.hello({}, without).unable, undefined, 'the config asks for no sandbox')
+  // A machine with what every Attempt needs and no socat.
+  const few = join(other.out, 'few')
+  mkdirSync(few)
+  for (const name of ['git', 'bwrap', 'flock', 'sh', 'cat']) other.script(name, `exec ${real(name)} "$@"`, few)
+  cannot({ ...other.config, sandbox: true }, /the sandbox that the config asks for cannot be made: socat: .*ENOENT/, { PATH: few })
 
   assert.equal(other.state(question.attempt), 'unknown')
   assert.deepEqual(existsSync(join(other.kept, 'attempts')) ? readdirSync(join(other.kept, 'attempts')) : [], [])
