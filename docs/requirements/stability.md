@@ -22,15 +22,14 @@ An Engineering result holds only for the system it names, not for another deploy
 
 | Level | What it claims |
 | --- | --- |
-| Release candidate | One pinned commit that passed gates 1 to 3 and 48 hours of real use without a blocker. |
+| Release candidate | One pinned commit that passed gates 1 to 3 and 48 hours of real use without an open blocker. |
 | Stable | The last pinned commit of the candidate after 7 consecutive days of real use without an open blocker, accepted at gate 4. |
 
 A fix makes a new commit: repeat the gates it touches. Whether the window starts
 again depends on the fault: the operator decides it on a written assessment (what
 the fault did, what the fix touches), which the scope record holds with the reason,
-and until then the window does not count as passed. A blocker in the 48 hours of a
-release candidate starts them again, since that level claims none. The claim is for
-the last pinned commit, and the scope record names the fixes of the window.
+and until then the window does not count as passed. The claim is for the last pinned
+commit, and the scope record names the fixes of the window.
 A new feature makes a new candidate, which passes every gate again. The 7 days
 are a choice for one operator on one machine, not a figure taken from another
 project. A wider environment needs its own window.
