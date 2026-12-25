@@ -67,8 +67,8 @@ test('flags reach the Host with the types its parameters have, a value of - come
   writeFileSync(file, 'title: A Task\ngoal: a long task\n')
   const fromFile = await system(home, ['work', 'submit', '--repository', '/r', '--task', file])
   assert.equal(fromFile.status, 0, fromFile.stderr)
-  // None of these is cut: a comment on a line of its own, a block text, and a quoted text with a comment after it.
-  writeFileSync(file, '# The Task\ntitle: "PR #252" # quoted\ngoal: |  # a block\n  PR #252 is wrong\ncontext:\n  # above the text\n  See issue#7\n  and C#\nconstraints: # two\n  - one\n  # between\n  - \'two #2\'\n  - !todo three\nknown:\n  # none yet\n# the end\n')
+  // None of these is cut: a comment on a line of its own, a block text, and a quoted text with a comment after or above it.
+  writeFileSync(file, '# The Task\ntitle: "PR #252" # quoted\ngoal: |  # a block\n  PR #252 is wrong\ncontext:\n  # above the text\n  See issue#7\n  and C#\nconstraints: # two\n  - one\n  # between\n  - \'two #2\'\n  - !todo three\n  - # quoted below\n    "four: #4"\nknown:\n  # none yet: #5\n# the end\n')
   const whole = await system(home, ['work', 'submit', '--task', file])
   assert.equal(whole.status, 0, whole.stderr)
   assert.match(whole.stderr, /Unresolved tag: !todo/, 'a tag that is dropped is said')
@@ -79,7 +79,7 @@ test('flags reach the Host with the types its parameters have, a value of - come
   assert.deepEqual(seen, [
     { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
     { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
-    { task: { title: 'PR #252', goal: 'PR #252 is wrong\n', context: 'See issue#7 and C#', constraints: ['one', 'two #2', 'three'], known: null }, workflow: 'development' },
+    { task: { title: 'PR #252', goal: 'PR #252 is wrong\n', context: 'See issue#7 and C#', constraints: ['one', 'two #2', 'three', 'four: #4'], known: null }, workflow: 'development' },
     { artifact: 'x', offset: 10, maxBytes: 20 },
     // Only the final newline goes.
     { artifact: 'x\n', offset: 0, maxBytes: 65536 },
@@ -135,6 +135,9 @@ test('what the command line cannot send exits 2, names what is valid, and never 
   // Quoted, these would become a text, so the advice is to move the comment.
   const moved: typeof cuts = [
     ['title: t\ngoal: #252 is wrong\n', 'goal', 2],
+    // The value is the wrapped rest: the first line would be dropped.
+    ['title: t\ngoal: #252 is wrong\n  and has to be repaired\n', 'goal', 2],
+    ['constraints:\n  - "one"\n  # two\n  - !!str #252 stays\n\n    # as it is\n    open #3\n', 'constraints[1]', 4],
     ['title: t\nknown: !!str # none yet\n', 'known', 2],
     ['title: t\nknown: 5 # five\n', 'known', 2],
     ['title: t\nknown: true # yes\n', 'known', 2],
