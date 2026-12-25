@@ -763,7 +763,7 @@ shows that part, and the address bar is not part of the page.
   of the page is; in those of a Schedule a Work ID reads "a Work" and a "Firing" a run, and its dialog gives each Work
   they name by its ID, with its title while it runs.
 - "Most common reasons" holds only reasons that came at least twice, each with "a commit", "a Work",
-  "a time", "N" for a number or "some Workers" where its Works differ, cut at a word after 300 characters, with the
+  "an Artifact", "a time", "N" for a number or "some Workers" where its Works differ, cut at a word after 300 characters, with the
   whole reason in a fold.
 - A line of Health that begins with an operation that failed names it in the page's words.
 - The reason of a failure that the answers do not hold reads "The reason was not read."
