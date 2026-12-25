@@ -929,12 +929,12 @@ test('an engineering command that a kill or a stop of the Host cut off runs agai
   const task = (id: string) => ({ title: 'Judge the Host', case: id, since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z', context: `FAKE ${JSON.stringify({ mode: 'text', text: 'Explained.' })}` })
   const file = (step: string) => join(dir, `${step}.cwd`)
   // Each hangs in its command the first time only.
-  for (const [id, step] of [...steps.map(step => [step, step]), ['stopped', 'measure']] as const) writeFileSync(join(repo, 'cases', `${id}.yml`), JSON.stringify({
+  for (const [id, step] of [...steps.map(step => [step, step]), ['stopped', 'measure'], ['stopped-faults', 'faults']] as const) writeFileSync(join(repo, 'cases', `${id}.yml`), JSON.stringify({
     id, system: 'The Host of this test', limits: [{ id: 'start', statement: 'it starts', unit: 's', max: 10 }], measure: 'echo {}', faults: 'echo {}',
-    [step!]: `if [ ! -e ${file(id!)} ]; then pwd > ${file(id!)}.part; mv ${file(id!)}.part ${file(id!)}; sleep 100; fi; echo {}`,
+    [step!]: `echo run >> ${file(id!)}.runs; if [ ! -e ${file(id!)} ]; then pwd > ${file(id!)}.part; mv ${file(id!)}.part ${file(id!)}; sleep 100; fi; echo {}`,
   }))
   git(repo, 'add', '--all')
-  git(repo, 'commit', '--quiet', '-m', 'three cases')
+  git(repo, 'commit', '--quiet', '-m', 'four cases')
   const first = await serve(t, home)
   const works: string[] = []
   // Each step has one Worker, so the Work that hangs in `faults` passes `measure` first.
@@ -963,11 +963,16 @@ test('an engineering command that a kill or a stop of the Host cut off runs agai
   const registered = git(repo, 'worktree', 'list')
   assert.equal(registered.split('\n').length, 1, `no worktree is left:\n${registered}\nthe second Host wrote to stderr:\n${second.said()}`)
 
+  const stoppedFaults = await hanging('stopped-faults')
   const stopped = await hanging('stopped')
   second.kill('SIGTERM')
   assert.equal(await exited(second), 0)
   await serve(t, home)
   assert.deepEqual(await ended(stopped), { status: 'succeeded', reason: undefined, attempts: [['cancelled', 'succeeded'], ...whole] })
+  const refused = await ended(stoppedFaults)
+  assert.deepEqual([refused.status, refused.attempts], ['failed', [['succeeded'], ['cancelled', 'failed'], [], []]])
+  assert.match(refused.reason!, /^step faults failed: cases\/stopped-faults\.yml: faults is not run again: a stop of the Host cut this step off/)
+  assert.equal(readFileSync(`${file('stopped-faults')}.runs`, 'utf8'), 'run\n', 'the command ran once')
 })
 
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 300_000 }, async (t) => {
