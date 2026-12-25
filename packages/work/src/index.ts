@@ -1171,7 +1171,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** A publication writes its outcome through the lane, sharing its single writer with execution outcomes. */
   const inLane = (write: () => Promise<unknown>): Promise<void> => new Promise((done, fail) => {
     outcomes.push(async () => {
-      try { await write(); done() } catch (error) { fail(error) }
+      try {
+        await write()
+        done()
+      } catch (error) {
+        // It stays queued, and the publication goes on until it is written.
+        if (error instanceof WriteFailed) throw error
+        fail(error)
+      }
     })
     kick()
   })
@@ -1412,7 +1419,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       }
       approved = workspace(repository)
       if (!approved) {
-        throw new ApiError('refused', `the repository ${repository} is not a workspace of this Host; the operator approves one by listing it, with its Check, under workspaces in the work row of the Profile`)
+        throw new ApiError('refused', `the repository ${repository} is not a workspace of this Host; the operator approves one by listing it, with its Check, under workspaces in the work row of cordis.patch.yml in the Host home, and the edit takes effect at the next restart of the Host`)
       }
       destination = !prose && params.replay === undefined ? approved.pullRequest : undefined
       if (typeof params.task.repairs === 'string') {

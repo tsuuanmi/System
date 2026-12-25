@@ -54,7 +54,8 @@ A workspace is a **Project**. Its `name` is letters, digits, `.`, `_` and `-`, n
 starting with a dot; without one it is the last segment of `path`. Two workspaces
 with one name are refused when the row starts, with both paths in the message.
 
-A repository that is not listed is refused. Development Work stays in workspaces
+A repository that is not listed is refused, and the refusal names this file, the row and the
+restart that an edit waits for. Development Work stays in workspaces
 approved as holding no sensitive data
 ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)).
 
@@ -466,11 +467,11 @@ names the machine (`machine`), or why the Check came back (`returned`) and the A
 controller's lane, serializing writes to shared refs. Only that lane appends
 events: it reads the record, chooses, records dispatch, and awaits Worker, Check
 and publishing execution outside the lane. Their outcomes return to the lane.
-A write to the ledger that fails ends no Work and loses no outcome of an Attempt: the lane makes it
-again one second later, until it succeeds, and stderr names the Work once. An outcome that does not fit
-the ledger is not written again; it ends its Attempt failed.
-The outcome of a publication is written once: when that write fails, `work.publish` fails, the record does not say
-that this try was made, and calling it again is safe.
+A write to the ledger that fails ends no Work and loses no outcome of an Attempt or a publication: the lane
+makes it again one second later, or sooner when it has other work, until it succeeds, and stderr names the Work once.
+Until its outcome is written a publication is in flight, and `work.publish` waits for it. An outcome that does not fit
+the ledger is not written again: that of an Attempt ends the Attempt failed, and that of a publication fails
+`work.publish` and leaves no record of the try.
 An admission creates its record itself, so it does not wait for the lane, which
 may be asking a Worker for its quota. Admissions read repositories and the git
 host side by side and record one at a time, so one key makes one Work.

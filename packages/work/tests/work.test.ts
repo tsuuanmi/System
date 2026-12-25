@@ -336,7 +336,7 @@ test('the same request finds its Work instead of admitting another, and one key 
 
 test('admission refuses what the Host could not carry out, and records nothing for it', async () => {
   const total = work.counts().total
-  await assert.rejects(submit({ repository: unapproved }), refused(/is not a workspace of this Host/))
+  await assert.rejects(submit({ repository: unapproved }), refused(/is not a workspace of this Host.*work row of cordis\.patch\.yml in the Host home.*restart/))
   await assert.rejects(submit({ repository: scratch }), refused(/is not a git repository/))
   await assert.rejects(submit({ repository: 'relative/path' }), refused(/not an absolute path/))
   await assert.rejects(submit({ ref: 'no-such-branch' }), refused(/the ref no-such-branch names no commit/))
@@ -483,6 +483,19 @@ test('a ledger write that fails for a moment costs a retry: no outcome is lost, 
   const blocked = await finished((await submit()).work)
   assert.equal(blocked.status, 'failed')
   assert.match(blocked.reason!, /^the Host could not carry out the integrate move: git update-ref .*exists; cannot create/)
+
+  // The outcome of a publication stays queued too: the lane's next pass writes it, and nothing is published again.
+  t.after(async () => { setGithub(s => { s.prs = []; s.calls = [] }); await ctx.fiber.dispose(); await start() })
+  await gitHost(t)
+  const failures = { published: 1 }
+  failWrites(t, failures)
+  behave.check = async request => passing(request)
+  const { id } = await finished((await submit()).work)
+  await until(() => failures.published === 0)
+  wakeLane()
+  await until(() => !work.facts().works.find(({ view }) => view.id === id)!.publishing)
+  assert.deepEqual(work.show(id)!.publication?.attempts.map(({ outcome }) => outcome), ['opened'])
+  assert.equal(github().prs.length, 1)
 })
 
 test('an outcome that does not fit the ledger ends its Attempt failed and is not written again', { timeout: 300_000 }, async t => {
