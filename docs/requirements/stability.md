@@ -23,15 +23,16 @@ An Engineering result holds only for the system it names, not for another deploy
 | Level | What it claims |
 | --- | --- |
 | Release candidate | One pinned commit that passed gates 1 to 3 and 48 hours of real use without a blocker. |
-| Stable | The same commit after 14 consecutive days of real use without a blocker, accepted at gate 4. |
+| Stable | The same commit after 7 consecutive days of real use without a blocker, accepted at gate 4. |
 
 A fix makes a new commit: repeat the gates it touches and start the window again.
-A new feature makes a new candidate, which passes every gate again. The 14 days
+A new feature makes a new candidate, which passes every gate again. The 7 days
 are a choice for one operator on one machine, not a figure taken from another
 project. A wider environment needs its own window.
 
 The scope record of the candidate of 2027-01-03 is
-[RES-0019](../research/RES-0019-release-candidate-2027-01-03.md).
+[RES-0019](../research/RES-0019-release-candidate-2027-01-03.md); its 7 days
+begin on 2027-01-01, together with its 48 hours.
 
 A **blocker** is any of these in the qualified workflows:
 

@@ -33,7 +33,7 @@ what is here is only what is particular to this candidate. The scope is the oper
 | Allowed Workflows | `development` and `research` [serve these use cases](../requirements/purpose.md#target-outcomes). Whether others, such as `review`, `investigate` or `attest`, belong to the claim: not recorded. |
 | Supported environment | One operator and one Host on Linux; [a Host on macOS is not supported yet](../operations/recovery-and-releases.md#what-has-been-tried). The versions of the distribution, kernel, Node, git, bubblewrap and systemd: not recorded. |
 | Sandbox | On, for the commands of the Claude Code and Codex Workers and for the Check ([what holds](../requirements/stability.md#the-sandbox)). |
-| Observation window | 48 hours, from 1 to 3 January 2027. The hour it starts: not recorded. A repair in that time makes a new commit, starts the 48 hours again and moves the date; this record keeps its name. |
+| Observation window | 48 hours, from 1 to 3 January 2027. The hour it starts: not recorded. A repair in that time makes a new commit, starts the 48 hours again and moves the date; this record keeps its name. The same commit goes on to 7 days, from 1 to 8 January 2027, for the stable level, which this record does not claim. |
 | Sample size | 10 real tasks, [listed before the window starts](#the-ten-tasks). |
 | Risks | [Below](#known-risks). That the operator agreed to them: not recorded. |
 | Pass criteria | Gates 1 to 3, the whole window without a blocker, and each of the 10 tasks judged by the evidence its use case asks for. How many of the 10 must be accepted: not recorded. |
