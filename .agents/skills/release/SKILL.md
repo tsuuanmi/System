@@ -75,6 +75,7 @@ unless it could not run. A local `pnpm check` adds nothing to a green run.
    `git push origin <commit>:refs/heads/main`. A push that is refused is a finding,
    not something to force.
 2. Read `system host status`: the release that serves now is the one to go back to.
+   Note its commit in `HANDOFF.md`.
 3. Submit nothing from here on, and stop the timer that submits, where there is one:
    `systemctl --user stop system-reports.timer system-reports.service`. No Schedule
    may be due before step 8 is done (`nextAt` in `system host status`). When one is, or
@@ -106,6 +107,9 @@ Done when each line holds:
   and the Schedules it had before.
 - A Work admitted after the update ended `succeeded`, a scheduled one or one you
   submit.
+- The dashboard, where there is one, opens at its address on a device it is used from; ask
+  the operator when you have none. Its port on the Host's machine does not show that
+  ([why](../../../packages/ui/README.md#the-path-of-the-row)).
 - `HANDOFF.md` names the release, the one to go back to and what stays unproven
   ([project notes](../../../docs/operations/coordinator-notes.md)).
 - The store the Check opens is
@@ -118,8 +122,12 @@ Done when each line holds:
 ## 6. Go back
 
 When the new release does not come up, `system update` has already gone back: go on with
-steps 6 to 9 of the update and report the reason it printed. Only when the older release
-cannot read the store now, so that no Host answers in step 6, begin at step 4 below.
+steps 6 to 9 of the update and report the reason it printed, once you have ruled out
+[a start that was only slow](../../../docs/operations/setup.md#when-something-fails). An update
+that was interrupted after the switch has not gone back:
+[do it by hand](../../../docs/operations/setup.md#update-and-go-back), then the same steps.
+Only when the older release cannot read the store now, so that no Host answers in step 6,
+begin at step 4 below.
 When the new release runs and misbehaves, go back by hand, and say so:
 
 1. Do step 3 of the update, with every Schedule set aside, and wait for `works.running` 0.
@@ -133,7 +141,8 @@ When the new release runs and misbehaves, go back by hand, and say so:
    1 to 5, not 6, of [Go back with a backup](../../../docs/operations/setup.md#go-back-with-a-backup),
    with the one noted in step 4 of the update. After any other failure restore nothing; report the reason.
 5. Only now steps 6 to 9 of the update, in step 9 the Schedules before the timer: a restore
-   after them would lose what was submitted.
+   after them would lose what was submitted. Before you submit a repair, read what an older
+   release [does not give it](../../../docs/operations/setup.md#what-closes-the-way-back).
 
 ## 7. Reopen Remote Control
 
