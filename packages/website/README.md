@@ -277,7 +277,8 @@ four rows that use `fetch` returns true, because they start no process; that of 
 
 Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
 Accounts are explicit, each has at most `maxConcurrentAttempts` active requests,
-one by default, and within an Attempt an uncertain send is never repeated. Non-website errors include the error class, message and cause code
+one by default, except as [a turn on another machine](#turns-on-another-machine) can outlast its Attempt,
+and within an Attempt an uncertain send is never repeated. Non-website errors include the error class, message and cause code
 when present, with credential redaction. The requests of the four rows that use `fetch` share one Undici
 [dispatcher](src/transport.ts), which accepts up to 128 KiB of response headers without a Node flag and
 ends no request for silence: a website that says nothing, before its answer or within it, is waited for until the
@@ -370,6 +371,13 @@ seconds after its start when by then it has read no whole request of a turn or a
 never closed.
 An answer over 64 MiB, the text and the whole received stream together, fails the Attempt as `overloaded` with a reason that says it was too
 long. The Host stores no text over 256 KiB, wherever the turn ran.
+
+An Account with a `machine` can have more turns under way than `maxConcurrentAttempts`. When an Attempt is cancelled or
+loses its connection, `settle` ends only the `ssh` on the Host's machine and the Account's capacity is free at once, so its
+next turn can run beside the old one: for at most 15 seconds after a closed connection, and, when the network was cut without
+a word, up to the row's `timeoutMinutes` and 15 seconds more. That costs one more turn of the login for that time, and the
+quota of a turn whose answer is lost.
+[ADR-0004](../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability) records this exception.
 
 ## Protocol and qualification
 
