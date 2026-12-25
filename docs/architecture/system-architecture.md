@@ -154,7 +154,8 @@ Work does not prove its entire Intent.
   calling models again or rerunning completed steps. Retry reads, idempotent operations or
   receipt-bound commands; disconnect does not cancel Work.
 - **Preserve interrupted state.** Retain observed partial output as
-  unaccepted evidence. Do not replace an Attempt until it is settled and
+  unaccepted evidence. Do not replace an Attempt until it is settled (but see
+  [website turns on another machine](../decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability)) and
   the retry is still within recorded bounds. Preserve unreadable state and
   block conflicting Work rather than treating the store as empty.
 - **Reconcile uncertain effects.** A Work write is not a transaction with

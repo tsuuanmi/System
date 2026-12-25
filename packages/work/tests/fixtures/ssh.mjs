@@ -3,8 +3,9 @@
  * A stand-in for the `ssh` command, put on PATH as `ssh`. It refuses what the runner must not leave out, and runs the
  * command line in another home on this machine, with nothing of the caller's environment. It knows the destinations
  * `checks@<host>` with a file `<host>.json` beside the link, which says which home, and what goes wrong: `faults` maps a
- * request to a fault for every call, or to a list, one for each call in turn. `within` is a command that runs the command
- * line, as `bwrap` for a machine with processes of its own. A line for each call, with its options, the names of its environment, the config it asks with and the header of its bundle, goes to `<host>.log`.
+ * request to a fault for every call, or to a list, one for each call in turn. `env` is what the shell of that machine sets,
+ * and `within` a command that runs the command line, as `bwrap` for a machine with processes of its own. A line for each
+ * call, with its options, its command line, its environment, the config it asks with and the header of its bundle, goes to `<host>.log`.
  */
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -40,7 +41,7 @@ let input = ''
 for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk
 const { request, attempt, bundle, config } = JSON.parse(input)
 const turn = calls().filter((call) => call.request === request).length
-appendFileSync(log, `${JSON.stringify({ request, attempt, options: process.argv.slice(2, -2), sent: Object.keys(process.env), config, ...(bundle && { bundle: Buffer.from(bundle, 'base64').toString('latin1').split('\n\n')[0] }) })}\n`)
+appendFileSync(log, `${JSON.stringify({ request, attempt, options: process.argv.slice(2, -2), command, sent: Object.keys(process.env), env: process.env, config, ...(bundle && { bundle: Buffer.from(bundle, 'base64').toString('latin1').split('\n\n')[0] }) })}\n`)
 const planned = plan.faults?.[request]
 const fault = Array.isArray(planned) ? planned[turn] : planned
 
@@ -62,7 +63,9 @@ if (fault?.long) {
 }
 const path = process.env.PATH.split(':').filter((entry) => entry !== here).join(':')
 const [file, ...words] = [...(plan.within ?? []), '/bin/sh', '-c', command]
-const child = spawn(file, words, { env: { PATH: path, HOME: plan.home }, stdio: ['pipe', 'pipe', 'inherit'], detached: true })
+const child = spawn(file, words, { env: { PATH: path, HOME: plan.home, ...plan.env }, stdio: 'pipe', detached: true })
+// Passed on, not shared: when this process is killed, what the command still holds is no output of ssh.
+child.stderr.pipe(process.stderr)
 child.stdin.on('error', () => {}).end(input)
 let stdout = ''
 child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk))
@@ -73,10 +76,10 @@ try {
 } catch {
   // Nothing was left.
 }
-if (!child.stdout.readableEnded) await once(child.stdout, 'end')
+for (const output of [child.stdout, child.stderr]) if (!output.readableEnded) await once(output, 'end')
 if (fault === 'lost') fail('connection reset')
 const patched = fault?.patch ? JSON.stringify(merge(JSON.parse(stdout), fault.patch)) : stdout
-process.stdout.write(patched)
+process.stdout.write(fault?.pad ? patched.padEnd(fault.pad) : patched)
 process.exitCode = status ?? 255
 
 function merge(value, patch) {

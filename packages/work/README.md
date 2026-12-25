@@ -557,7 +557,7 @@ why nothing could be kept and follows the reason of the Attempt. The controller 
 Both Runtimes [limit the time](../runtime/README.md#settlement-after-a-restart) of the capture and of the removal, 30 seconds each, then answer without a change;
 the capture at the end of a turn [is given up after 10 minutes](../runtime/README.md#the-attempt), and the removal after it has no limit. An answer that comes
 while the Host stops is not recorded; the next Host asks again and gets the same change. A Host with one Slot therefore waits until an orphaned Worker Attempt
-is confirmed stopped.
+is confirmed stopped, of [a website turn on another machine](../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability) only what is on the Host's machine.
 
 Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by its children. Quota reads
 carry no Attempt mark. To settle an Attempt, `settleAttempt` (`src/processes.ts`) scans this user's
@@ -1159,7 +1159,9 @@ how many there were. When two reports or more are left, all by one provider, the
 `@system/work/ssh` (`src/ssh.ts`) calls a program of System on a machine that the operator names on a row. Each request is
 one `ssh` call with one JSON object on stdin and one on stdout. The caller gives the program, its protocol number, the
 schema of each answer, the longest answer and the time of each call, so each caller has a protocol of its own;
-[Checks on other machines](../verification/README.md#checks-on-other-machines) are one, and [Attempts](../runtime/README.md#an-attempt-on-another-machine) another.
+[Checks on other machines](../verification/README.md#checks-on-other-machines),
+[Attempts of Claude Code](../runtime/README.md#an-attempt-on-another-machine) and
+[website turns](../website/README.md#turns-on-another-machine) are the three.
 
 - **The entry of a machine.** `sshMachineSchema` has `name`, `ssh`, `checkout` and `node`, and a row extends it with its own fields.
 - **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with

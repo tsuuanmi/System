@@ -3,9 +3,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { Tier } from '@system/api'
 import type { Worker, WorkerResult } from '@system/work'
+import { settleAttempt } from '@system/work/processes'
+import type { SshMachine } from '@system/work/ssh'
 import { asksReport, isNoReport, oneLine } from './answer.ts'
 import { websitePrompt } from './prompt.ts'
 import { WebsiteError, noAnswer } from './errors.ts'
+import { ASK_TIMEOUT_MS, machineField, onMachine } from './remote.ts'
 import { accountSecrets, cookieSecrets, redact as redactSecrets } from './secrets.ts'
 import { z } from 'zod'
 
@@ -57,16 +60,15 @@ export interface RowSpec<Shape extends z.ZodRawShape> {
   /** Account fields beyond those every row has. */
   account?: Shape
   turn(turn: Turn<z.infer<z.ZodObject<Shape>>>, kept: Kept): Promise<void>
-  /** `settle` of a row whose turn starts processes; a row without starts none, so none is ever left. */
+  /** `settle` of a row whose turn starts processes. A row without starts none, so its turns can run on another machine. */
   settle?: Worker['settle']
   /** Reads which email the credential is signed in as, without a turn; absent when the website does not say. */
   email?(login: Pick<Turn<z.infer<z.ZodObject<Shape>>>, 'http' | 'credential' | 'account' | 'signal'>): Promise<string | undefined>
 }
 
-const ASK_TIMEOUT_MS = 20_000
 /** What `fetch` refuses in the value of a header, with an error that may show the character. */
 const NOT_IN_A_HEADER = /[^\t\x20-\x7e\x80-\xff]/
-interface Account { ref: string; email?: string; capabilities: string[]; standby?: string[]; maxConcurrentAttempts?: number; models: Partial<Record<Tier, string>>; [field: string]: unknown }
+interface Account { ref: string; email?: string; capabilities: string[]; standby?: string[]; maxConcurrentAttempts?: number; models: Partial<Record<Tier, string>>; machine?: SshMachine; [field: string]: unknown }
 interface Config { maxConcurrentAttempts: number; accounts: Account[]; timeoutMinutes: number }
 
 export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
@@ -80,6 +82,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
     standby: z.array(z.string().min(1)).min(1).optional(),
     maxConcurrentAttempts: z.number().int().min(1).optional(),
     models: z.object({ economy: spec.mode.optional(), standard: spec.mode.optional(), frontier: spec.mode.optional() }).strict().default({ standard: spec.defaultMode }),
+    ...(spec.settle ? {} : machineField),
     ...spec.account,
   }).strict()
   const schema = z.object({
@@ -104,6 +107,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
       const login = account[spec.credential] as string
       const models = account.models
       let running = 0
+      const provider = account.machine ? onMachine(account.machine, spec.name, Object.keys(spec.account ?? {})) : spec
       const read = async () => (await deps.credentials.resolve(credentialRef(login)))?.value?.trim()
       return {
         ref: account.ref,
@@ -113,10 +117,11 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
         capabilities: [...account.capabilities, ...Object.keys(models).map(tier => `tier.${tier}`)],
         account: {
           ...(account.email === undefined ? {} : { email: account.email }),
-          ...(spec.email === undefined ? {} : { ask: (signal: AbortSignal) => ask(account, deps.fetch ?? fetch, read, signal) }),
+          ...(spec.email === undefined ? {} : { ask: (signal: AbortSignal) => ask(account, provider.email!, deps.fetch ?? fetch, read, signal) }),
         },
         ...(account.standby === undefined ? {} : { standby: account.standby }),
-        settle: spec.settle ?? (async () => true),
+        // The `ssh` of a turn on another machine carries the mark of the Attempt.
+        settle: spec.settle ?? (account.machine ? attempt => settleAttempt(attempt) : async () => true),
         secrets: () => accountSecrets(read),
         async run(request): Promise<WorkerResult> {
           if (request.produces !== 'text' || request.base !== undefined)
@@ -141,7 +146,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
             credential = value
             text = redact(text)
             const reporting = asksReport(request)
-            await spec.turn({ attempt: request.attempt, http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksReport: reporting, signal, cancel: request.signal, endsAt }, kept)
+            await provider.turn({ attempt: request.attempt, http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksReport: reporting, signal, cancel: request.signal, endsAt }, kept)
             if (!kept.text.trim()) throw noAnswer('the website completed the turn without text')
             if (reporting && isNoReport(kept.text)) throw noAnswer(`the website gave no report, only: "${oneLine(kept.text)}"; the request was not repeated`)
             return { ...record(), status: 'succeeded', text: redact(kept.text) }
@@ -167,12 +172,12 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
     })
   }
 
-  async function ask(account: Account, http: typeof fetch, read: () => Promise<string | undefined>, signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean }> {
+  async function ask(account: Account, email: NonNullable<RowSpec<Shape>['email']>, http: typeof fetch, read: () => Promise<string | undefined>, signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean }> {
     try {
       const credential = await read()
       if (!credential || NOT_IN_A_HEADER.test(credential)) return { signedOut: true }
-      const email = await spec.email!({ http, credential, account: account as never, signal: AbortSignal.any([signal, AbortSignal.timeout(ASK_TIMEOUT_MS)]) })
-      return email ? { email } : {}
+      const found = await email({ http, credential, account: account as never, signal: AbortSignal.any([signal, AbortSignal.timeout(ASK_TIMEOUT_MS)]) })
+      return found ? { email: found } : {}
     } catch (error) {
       return error instanceof WebsiteError && error.unavailable === 'signed-out' ? { signedOut: true } : {}
     }
@@ -182,6 +187,8 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
   const rowWorkers = (ctx: Context, config: unknown) => workers(config, { credentials: ctx.credentials })
 
   return {
+    /** What the program on another machine runs. */
+    spec,
     schema,
     workers,
     rowWorkers,
