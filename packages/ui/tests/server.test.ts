@@ -73,7 +73,7 @@ async function command(t: TestContext, home: string, args: string[] = []): Promi
   child.stderr.on('data', (chunk) => (errors += chunk))
   const line = await new Promise<string>((resolve, reject) => {
     createInterface({ input: child.stdout }).once('line', resolve)
-    child.once('exit', (code) => reject(new Error(`ui ended with ${code}: ${errors}`)))
+    child.once('close', (code) => reject(new Error(`ui ended with ${code}: ${errors}`)))
   })
   return { port: Number(/:(\d+)\/$/.exec(line)?.[1]), line }
 }
@@ -180,6 +180,36 @@ test('an operation the Host refuses leaves its part empty and is named in unknow
   assert.deepEqual(view.results, [])
   assert.deepEqual(view.unknown, ['research.list: not on this Host'])
   assert.equal(view.running.length, 1)
+})
+
+test('an operation after status that never answers leaves its part empty and is named, within the time of the read', { timeout: 60_000 }, async () => {
+  const two = [RUNNING, ID(2)].map((id) => ({ id, workflow: 'development', admittedAt: '2026-01-15T08:00:00.000Z' }))
+  const parts = (view: Awaited<ReturnType<typeof read>>) => ({ release: view.host.release, accounts: view.accounts.length, results: view.results.length, admitted: view.failures.rows.map((row) => row.at), steps: view.running.map((work) => work.step) })
+  // A `status` that took most of the read leaves the others most of what is left.
+  const readWith = (hangs?: string, slow = 0, ms = 1_500) => read({
+    ask: async (name, params) => {
+      if (slow) await sleep(name === 'status' ? slow : 100)
+      if (name === hangs && (name !== 'work.show' || (params as { work: string }).work === ID(2))) return new Promise<never>(() => {})
+      return perform(standIn({ status: () => status((answer) => { answer.running = { items: two, omitted: 0 } }) }), name, params as never)
+    },
+    close: async () => {},
+  }, ms)
+  const whole = await readWith()
+  assert.deepEqual(whole.unknown, [])
+  const all = parts(whole)
+  const late = (name: string) => [`${name}: it did not answer within the time of a read`]
+  await Promise.all(([
+    ['host.status', {}, 'host.status'],
+    ['worker.list', { accounts: 0 }, 'worker.list'],
+    ['research.list', { results: 0 }, 'research.list'],
+    ['work.list', { admitted: [undefined] }, 'work.list'],
+    ['work.show', { steps: [all.steps[0], undefined] }, `work.show ${ID(2)}`],
+    ['research.list', { results: 0 }, 'research.list', 3_600, 4_000],
+  ] as [string, object, string, number?, number?][]).map(async ([hangs, empty, named, slow, ms]) => {
+    const view = await readWith(hangs, slow, ms)
+    // The lists of the Projects have a time of their own, which a slow `status` can take whole.
+    assert.deepEqual([parts(view), view.unknown.filter((line) => !line.startsWith('todo.list'))], [{ ...all, ...empty }, late(named)], hangs)
+  }))
 })
 
 test('after a good read, a Host that stops answering leaves the last good view with error; without one, only error', async (t) => {
@@ -507,15 +537,25 @@ test('two presses at once start one read of the same Works, and a Work or a read
   assert.deepEqual([asked.length, closed], [10, 1])
   assert.deepEqual(one, two)
   assert.deepEqual([one.works[1].id, one.works[1].failed, one.works[0].id], [ID(99), 'gone', ID(100)])
-  const never = (): Session => ({ ask: () => new Promise(() => {}), close: async () => {} })
+  // One Work that never answers, and pages that never give a title, leave the others as they are.
+  const some = (): Session => ({ ...open(), ask: (name, params) => (name === 'work.list' || (params as { work: string }).work === ID(98) ? new Promise(() => {}) : open().ask(name, params)) })
   let route = open
-  const later = await server(t, '', { open: () => route(), readMs: 50 })
+  const later = await server(t, '', { open: () => route(), readMs: 1_000 })
   await viewOf(later)
-  route = never
-  assert.match(JSON.parse((await itemOf(later, 'project=shop&item=many')).body).failed, /took over/)
+  route = some
+  const { failed, works } = JSON.parse((await itemOf(later, 'project=shop&item=many')).body)
+  assert.equal(failed, undefined)
+  assert.deepEqual(works.map((one: any) => one.failed), ['', 'gone', 'it did not answer within the time of a read', ...Array(7).fill('')].map((why) => why || undefined))
+  // A route that does not close in time fails the whole.
+  route = () => ({ ask: async () => { throw new Error('gone') }, close: async () => { throw new Error('the route did not close') } })
+  assert.equal(JSON.parse((await itemOf(later, 'project=shop&item=many')).body).failed, 'the route did not close')
 })
 
-test('a todo.list that never answers, or stops on a later page, leaves that Project what status gives, with the reason', { timeout: 60_000 }, async () => {
+test('a todo.list that never answers, or stops on a later page, leaves that Project what status gives, with the reason', { timeout: 60_000 }, async (t) => {
+  // The clock and the timers pass together by hand, so each time is exact on a machine of any speed.
+  let clock = 0
+  const now = t.mock.method(performance, 'now', () => clock)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   let closed = false
   const silent = new Promise<never>(() => {})
   /** A Host whose list of "shop" stops at the page `from`; "library" answers at once. */
@@ -539,12 +579,17 @@ test('a todo.list that never answers, or stops on a later page, leaves that Proj
   }
   for (const from of [0, 2]) {
     closed = false
-    const view = await read(open(from)(), 3_000)
+    let done = false
+    const reading = read(open(from)(), 3_000).finally(() => (done = true))
+    for (; !done; clock += 20, t.mock.timers.tick(20)) await new Promise(setImmediate)
+    const view = await reading
     assert.deepEqual(view.tasks.map((one) => [one.project, one.id]), [['shop', 'given'], ['library', 'whole']], `from page ${from}`)
     assert.deepEqual(view.tasksLeft, { shop: 3 })
-    const why = from === 0 ? /^todo\.list shop: it was not in within 0\.[23]\d* s$/ : /^todo\.list shop: it was not in within 1 s$/
+    const why = from === 0 ? /^todo\.list shop: it was not in within 0\.3 s$/ : /^todo\.list shop: it was not in within 1 s$/
     assert.ok(view.unknown.some((line) => why.test(line)), view.unknown.join())
   }
+  now.mock.restore()
+  t.mock.timers.reset()
   // Past the time limit no further page is asked for.
   let asked = 0
   const slow = open(9)()

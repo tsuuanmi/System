@@ -5,8 +5,8 @@
  * The two sides are updated apart, so `PROTOCOL` is raised in the change that alters a request or an answer, what one
  * means, or how the program runs a Check. The Host then takes no Check from a machine until its checkout is moved.
  */
-import { isAbsolute } from 'node:path'
 import { plain, sha } from '@system/work/elsewhere'
+import { absolute } from '@system/work/ssh'
 import { z } from 'zod'
 
 export const PROTOCOL = 3
@@ -15,7 +15,6 @@ export const BUNDLE_REF = 'refs/system/check'
 /** The end of each output stream that a Check keeps, in bytes, so never more characters. */
 const TAIL = 16 * 1024
 
-export const absolute = z.string().refine(isAbsolute, 'must be an absolute path')
 /** The containment the Check needs, absent when it needs none. `readable` names paths of the other machine: no path of the Host's travels. */
 const sandbox = z.object({ network: z.boolean(), readable: z.array(absolute) }).strict().optional()
 
@@ -73,7 +72,9 @@ export const answers = {
   }),
   stop: z.object({ state: z.literal('stopped') }),
 }
-/** What the program answers instead when it will not or cannot do what was asked, and `fetch` when the Check could not be run. */
-export const refusal = z.object({ refused: z.string() })
-/** How a refused stop begins when files of the Attempt cannot be deleted; the directory they stay in and the error follow. */
+/**
+ * The program answers `{ refused }` instead when it will not or cannot do what was asked, and to `fetch` when the Check could
+ * not be run. This is how a refused stop begins when files of the Attempt cannot be deleted; the directory
+ * they stay in and the error follow.
+ */
 export const LEFT = 'files cannot be deleted there and stay in '

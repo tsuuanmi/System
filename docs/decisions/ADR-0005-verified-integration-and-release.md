@@ -19,7 +19,7 @@ Apply the approved gates to the exact candidate against its integration tip. Ser
 
 Reuse a pass only when subject, criteria and environment still match.
 
-The Check of a repository is the operator's setting outside the checkout, pinned at admission, so a Worker cannot change the rule its Work is judged by. Not built: a versioned policy for each repository, with the operator's approval of each change.
+The Check of a repository is the operator's setting outside the checkout, pinned at admission, so a Worker cannot change which command judges its Work. What that command runs comes from the candidate, tests and scripts included: a change of those is for the reviews and the [merge rule](../../packages/gate/README.md#listed-files-and-parts) to catch. Not built: a versioned policy for each repository, with the operator's approval of each change.
 
 Treat release as a distinct decision on a fixed commit, including release range, unresolved risks and rollback point. Bind approval to that commit, verify post-install behavior and do not leave a failed release active.
 

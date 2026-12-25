@@ -4,8 +4,9 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { codexWorkers, type CodexConfig } from '../src/codex.ts'
+import { apply, codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
+import { loginPaths } from '../src/index.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { abandoned, bootTree, changeSchema, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, operatorLogins, quietHostHomes, scratch, TEXT_SCHEMA, WORK } from './support/index.ts'
 
@@ -376,8 +377,10 @@ test('a program that lies in a path the sandbox hides is refused when the row st
   const path = process.env.PATH
   t.after(() => (process.env.PATH = path))
   const place = () => scratch(t, undefined, '/var/tmp')
-  const [bin, home, configDir, entry] = [place(), place(), place(), place()]
-  process.env.PATH = `${bin}:${path}`
+  const [bin, home, configDir, entry, decoy] = [place(), place(), place(), place(), place()]
+  // A directory of the program's name comes first on the PATH: it is not what starts.
+  mkdirSync(join(decoy, 'codex'))
+  process.env.PATH = `${decoy}:${bin}:${path}`
   claudeCodeWorkers({ accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir }] }, { subprocess, credentials: { resolve: async () => undefined } })
   const start = (config: CodexConfig = {}) => codexWorkers({ sandbox: true, allowLocalSockets: true, denyRead: [entry], accounts: [{ ref: 'codex/1', home }], ...config }, { subprocess })
   for (const hidden of [entry, home, configDir, hostHome!, '/tmp']) {
@@ -390,6 +393,67 @@ test('a program that lies in a path the sandbox hides is refused when the row st
     assert.throws(start, (error: Error) => error.message.includes(`${program}, which lies in ${realpathSync(hidden)}, `) && /install it elsewhere/.test(error.message), hidden)
     assert.equal(start({ sandbox: false }).length, 1, 'with the sandbox off nothing is hidden')
   }
+})
+
+test('a refused config of either row makes no directory and hides nothing more, and the one accepted before is accepted again', SANDBOXED, async (t) => {
+  const repo = makeRepo(t)
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  quietHostHomes(t)
+  const own = scratch(t, undefined, '/var/tmp')
+  const at = (name: string) => join(own, name)
+  for (const directory of ['login', 'packages']) mkdirSync(at(directory))
+  writeFileSync(join(at('login'), 'auth.json'), '{"stand-in":true}')
+  writeFileSync(at('file'), '')
+  const command = join(at('packages'), 'codex')
+  copyFileSync(fakeCodex, command)
+  const out = join(scratch(t), 'seen.json')
+  const start = (...homes: string[]) => codexWorkers({ command, root: scratch(t), sandbox: true, allowLocalSockets: true, accounts: [at('login'), ...homes].map((home, index) => ({ ref: `codex/${index + 1}`, home })) }, { subprocess })
+  const startClaude = (...dirs: string[]) => claudeCodeWorkers({ accounts: dirs.map((configDir, index) => ({ ref: `claude-code/${index + 1}`, tokenRef: 'TOKEN', configDir })) }, { subprocess, credentials: { resolve: async () => undefined } })
+  const [worker] = start()
+  /** What the profile of the Worker that serves says of the paths of this test; other programs come and go. */
+  const profile = async () => {
+    const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
+    assert.equal(result.status, 'succeeded', result.reason)
+    return Object.entries(access(JSON.parse(readFileSync(out, 'utf8')).argv)).filter(([path]) => path.startsWith(own))
+  }
+  const [logins, entries] = [loginPaths(), readdirSync(own)]
+  assert.deepEqual(await profile(), [[at('login'), 'deny']])
+  const inFile = join(at('file'), 'login')
+  for (const [name, refused, why] of [
+    ['codex, its program hidden', () => start(at('new/login'), at('packages')), /lies in .*packages, a path that its sandbox hides/],
+    ['codex, a login that cannot be made', () => start(at('new/login'), inFile), /ENOTDIR/],
+    ['claude-code, a login of which only the parents can be made', () => startClaude(at(`new/parent/${'x'.repeat(300)}`)), /ENAMETOOLONG/],
+    ['claude-code, a login that cannot be made', () => startClaude(at('new/login'), inFile), /ENOTDIR/],
+  ] as const) {
+    assert.throws(refused, why, name)
+    assert.deepEqual([loginPaths(), readdirSync(own)], [logins, entries], name)
+    assert.deepEqual(await profile(), [[at('login'), 'deny']], name)
+    assert.equal(start().length, 1, name)
+  }
+})
+
+test('a login of the claude-code row that would hide the program of a codex row that serves is refused, and the reason names both', SANDBOXED, async (t) => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  quietHostHomes(t)
+  const [home, packages] = [scratch(t, undefined, '/var/tmp'), scratch(t, undefined, '/var/tmp')]
+  const command = join(packages, 'codex')
+  copyFileSync(fakeCodex, command)
+  const add = () => claudeCodeWorkers({ accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir: packages }] }, { subprocess, credentials: { resolve: async () => undefined } })
+  /** Mounts the row as the Host does, and gives what takes it down. */
+  const serve = (config: CodexConfig) => {
+    const ends: (() => void)[] = []
+    apply({ subprocess, work: { registerWorker: () => () => {} }, effect: (run: () => () => void) => ends.push(run()) } as never, { command, allowLocalSockets: true, accounts: [{ ref: 'codex/1', home }], ...config })
+    return () => ends.forEach((end) => end())
+  }
+  const end = serve({ sandbox: true })
+  const logins = loginPaths()
+  assert.throws(add, (error: Error) => error.message.includes(`${packages} `) && error.message.includes(`${command}, the command of the codex row`))
+  assert.deepEqual(loginPaths(), logins)
+  assert.equal(codexWorkers({ command: fakeCodex, sandbox: true, allowLocalSockets: true, accounts: [{ ref: 'codex/1', home: packages }] }, { subprocess }).length, 1, 'the row itself may move its program and keep a login there')
+  end()
+  const endOpen = serve({ sandbox: false })
+  assert.equal(add().length, 1, 'a row that is gone, or whose sandbox is off, has nothing to lose')
+  endOpen()
 })
 
 test('a denyRead that the sandbox cannot hide fails the Attempt before the CLI starts, and names the entry and what to change', SANDBOXED, async (t) => {
