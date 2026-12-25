@@ -24,20 +24,18 @@ An agent that calls a Host uses these tools first. The
 [command line](../cli/README.md) offers the same operations and is for when the
 server is not connected, and for a shell.
 
-Register it from the repository checkout, with Claude Code:
+[Connect a Coordinator](../../docs/operations/setup.md#connect-a-coordinator) registers it with
+each client, for an installed Host. From a checkout, `node` and the path of the entry stand in
+place of `~/.local/bin/system mcp`, as here with Claude Code:
 
 ```sh
 claude mcp add system -- node /absolute/path/to/System/packages/mcp/bin/mcp.ts
 ```
 
-For a Host home that is not `~/.system`, add `--env SYSTEM_HOME=/path/to/home`: after the
-name `system` in Claude Code, before it in Antigravity CLI and Codex CLI. For an installed
-Host, for the command of those two, and for how each client reaches these skills and asks
-before a command, see
-[Connect a Coordinator](../../docs/operations/setup.md#connect-a-coordinator); from a checkout,
-`node` and the path above stand in place of `~/.local/bin/system mcp`. One Claude Code session
-gets the server from `claude --mcp-config <file>`, a JSON file with `command`, `args` and `env`
-under `mcpServers.system`.
+For a Host home that is not `~/.system`, add `--env SYSTEM_HOME=/path/to/home`: after the name
+`system` in Claude Code, before it in Antigravity CLI and Codex CLI. For one Claude Code session,
+`claude --mcp-config <file>` takes a JSON file with `command`, `args` and `env` under
+`mcpServers.system`.
 
 Node 24 must be the `node` on the `PATH` of the client, because the entry is TypeScript that Node runs directly.
 
