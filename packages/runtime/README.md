@@ -401,7 +401,30 @@ Four real repairs that went on in such a session of 54,000 to 115,000 tokens wit
 0.20 to 0.44 USD, against 0.25 to 0.58 from the Task. Reading such a session again after the hour cost 0.22 to 0.40 USD by
 itself; a repair goes on in it all the same.
 
-The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task, for a repair with the whole record.
+#### A Codex session
+
+The Codex Worker does the same with `codex exec ... fork <id>`, which starts a session that holds the earlier one and
+leaves its file as it was; `resume` would write in that file. What differs:
+
+- The CLI chooses the ID of a session and prints it in its first event, `thread.started`. The Worker writes it to
+  `sessions/system/<hash of the Attempt's ID>` in the Account's `home` once the CLI has ended, so a later Host opens that one file, not
+  every kept session. An Attempt whose Host was killed while the CLI ran, or whose output was so long that its start was not kept, has no such file.
+- The figures of a fork count from the start of the earlier session, whose own are in the last `token_count` line of its
+  file. A repair goes on also where that line cannot be read: its token figures are then absent. They are absent too when more than one
+  turn completed in a fork, because each may count the earlier session.
+- The Attempt starts from the Task and the whole record when this `home` has no ID for the earlier Attempt, and when the CLI
+  says `thread/fork failed` on stderr and printed nothing on stdout. It prints an event as soon as a session starts, so a turn that
+  asked a model is never run twice, also when its output was cut or its text holds those words. The first line of the log says that the
+  session was not gone on in, and why.
+- Every Attempt first removes the files under `sessions` in its Account's `home` that did not change for 30 days
+  (`SESSION_DAYS`). It follows no link, and leaves everything outside `sessions`, empty directories and what it cannot
+  remove. So a `home` that a person also works in loses that person's old sessions, and a `sessions` that is a link is not cleaned.
+
+With the sandbox on, commands cannot read a kept session (with it off they can): it lies in the login's directory, which is
+[hidden as a whole](#the-logins-that-are-hidden). `codex.test.ts` finds that directory denied in the profile, and
+`real-cli.test.ts` tries in vain to read `auth.json` in it from the CLI's sandbox.
+
+Not known: how much of the earlier session a fork reads from the provider's cache, so what a repair saves. No real Account was tried.
 
 ### What an Attempt used
 
@@ -423,7 +446,7 @@ leaves what it used in its session file, in the last `cost-state` line. The Work
 that line, and takes off what an earlier session had used. The Attempt
 records only `durationMs` when there is no such file or line, when the line adds nothing to the earlier
 session, or when the file was there before the run. A Codex Attempt that is stopped before
-a `turn.completed` records only `durationMs`, because its CLI keeps no session.
+a `turn.completed` records only `durationMs`: the Worker does not read its session file for it.
 
 ## Confinement
 
@@ -987,7 +1010,7 @@ An unknown or wrong field is refused with its name. Of an Account, `capabilities
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `ref` | required | `codex/<number>`; listed twice is refused. |
-| `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`; a relative path is taken from `accounts` there. Created with mode 0700 when missing. It must be writable and stay the same directory: the CLI refreshes `auth.json` and keeps other state beside it. |
+| `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`; a relative path is taken from `accounts` there. Created with mode 0700 when missing. It must be writable and stay the same directory: the CLI refreshes `auth.json` and keeps other state beside it, [its sessions](#a-codex-session) too. |
 | `models` | `{}` | `economy`, `standard`, `frontier`; a tier mapped is a `tier.<name>` capability. Without a tier the Worker runs `standard`, else no `-m`. |
 | `maxConcurrentAttempts` | the row's value (`1` when unset) | As for Claude Code, with `CODEX_HOME` as the shared directory. A value above 1 is not yet tried: the login renews its refresh token there. This is a known limit, not a restriction enforced by the row. |
 
@@ -995,14 +1018,14 @@ Sign in once, per Account: `CODEX_HOME=<home> codex login --device-auth`. A home
 no `auth.json` fails the Attempt as `signed-out` before the CLI is started. System
 reads what is in `auth.json` only for `secrets()`, above.
 
-One run: `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config
---disable apps --disable plugins [-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> -`,
+One run: `codex exec --json --skip-git-repo-check --ignore-user-config
+--disable apps --disable plugins [-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> [fork <id>] -`,
 with the prompt on stdin and `workerEnv()` plus `CODEX_HOME`, `SYSTEM_ATTEMPT` and, with the sandbox on, `TMPDIR` as the environment; `<sandbox>` is `-s danger-full-access`
 or, with the sandbox on, the `-c` overrides of a permission profile. The
 schema and the result file are in the Attempt directory, so they are not captured. The
 result is the content of the `-o` file once a turn completed; `blocked` fails the
 Attempt. [Usage](#what-an-attempt-used) is `input_tokens`, `cached_input_tokens` (the cache reads) and `output_tokens` summed over every
-`turn.completed` (a turn without input or output makes the total unknown); no cost is reported. A
+`turn.completed` (a turn without input or output makes the total unknown), in [a fork](#a-codex-session) without what was used before; no cost is reported. A
 `turn.failed` always fails the Attempt, and an `error` line only when no
 `turn.completed` follows it.
 
@@ -1026,14 +1049,21 @@ name.
 
 ### Seen with the real CLI
 
-`codex-cli 0.171.0`, 2026-12-19 to 2026-12-24:
+`codex-cli 0.171.0`, 2026-12-19 to 2026-12-25:
 
 - With `CODEX_HOME` under `/tmp` the CLI warns on stderr; that is not a failure.
 - No answer with a free limit reset in it has been seen: how a filled one is read is known only from the schema that
   `codex app-server generate-json-schema` of that version writes.
-- The CLI keeps state of its own beside `auth.json`, also with `--ephemeral`: SQLite
-  files, a model cache and a few directories. Nothing of it
-  is read by System, and nothing but `auth.json` is needed to move an Account.
+- The CLI keeps state of its own beside `auth.json`: SQLite
+  files, a model cache and a few directories. Of it System
+  reads only [the sessions](#a-codex-session), and nothing but `auth.json` is needed to move an Account.
+- Against a stand-in model server: a session is `sessions/<yyyy>/<mm>/<dd>/rollout-<time>-<id>.jsonl`. A fork in another
+  directory is told of it, keeps the output schema and the permission profile, and leaves the earlier file byte for byte as it was. Its
+  `turn.completed` said 300 tokens where the earlier session had used 100 and the turn 200. For an ID without a file the CLI
+  asks no model, says `thread/fork failed: no rollout found for thread id <id>` on stderr and exits with 1. It does the same for
+  a session whose file was cut after 300 bytes, with `thread/fork failed: failed to read thread: ... rollout at <path> is empty`, a line
+  that holds the path three times. Two forks of one session at once both exit with 0, each with a session of its own, and the
+  directory `sessions/system` among the CLI's own is no obstacle.
 - With the sandbox off a Worker was offered the repository's skills, those built into the command line, one personal skill
   ([known limit](#known-limits)), the web tool and image generation, but no app connector of the login, no skill of a plugin and no tool that
   installs plugins. Its instruction file is `AGENTS.md`. Not tried: the same with the sandbox on, or a Worker of another model.
