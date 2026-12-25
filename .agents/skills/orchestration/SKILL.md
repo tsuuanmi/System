@@ -98,8 +98,8 @@ A Worker's report and a passing Check are not acceptance.
    that wrote the change where that is possible, because every Account that wrote a
    part is lost as a reviewer.
 5. Submit as many new `review` Works of the new head as [step 6](#6-merge) still asks for:
-   each goes to an Account that has not read that head when one is free, else to one that has
-   ([routing](../../../packages/work/README.md#routing)), which the gate counts once.
+   each goes to a free regular Account that has not read that head, else to one that has, which the gate
+   counts once; a stand-by takes it only when no regular one can ([routing](../../../packages/work/README.md#routing)).
    Only when as many Accounts as it asks for have each read an earlier head whole, and
    at most 200 lines outside tests and documents came after it, without the merges of
    `dev` that git makes alone, their `context` names the last head that all of them

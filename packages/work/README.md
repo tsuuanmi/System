@@ -872,7 +872,7 @@ A Worker step asks for its capability, and for `tier.<name>` as well when the Wo
 was submitted with a `tier`. A repair goes to [the login that wrote the change](#repairs-and-publication-safety) while that one can take it,
 and the last place of a login can be [kept for one](#repairs-and-publication-safety). Any other step goes to one of the
 registered Workers that offer all it asks for, are idle and may take it. For a `review`, a login that runs or gave another review of the same
-pull request at the same head comes after the others: an Attempt that ended without a result does not count, and that login still takes the review when no other can.
+pull request at the same head comes after the others of its kind, regular or stand-by. An Attempt that ended without a result does not count.
 Then the first of these that tells them apart decides:
 
 1. One never asked for this step comes before one already asked.
