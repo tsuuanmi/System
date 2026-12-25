@@ -18,7 +18,9 @@ Built on the Claude Code CLI and the Codex CLI, which are the agents; the rest i
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex or a failed connection of Claude Code from any other failure. |
-| `tests/` | `contract.test.ts` runs both Workers under the cases every Worker passes, and `claude-code.test.ts` and `codex.test.ts` what is each one's own, on real git and the real subprocess service against `fixtures/`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. |
+| `bin/worker-machine.ts` | The program that runs a Claude Code Attempt [on another machine](#an-attempt-on-another-machine). |
+| `src/machine-protocol.ts` | Its requests and answers, and the bounds of an answer. |
+| `tests/` | `contract.test.ts` runs both Workers under the cases every Worker passes, and `claude-code.test.ts` and `codex.test.ts` what is each one's own, on real git and the real subprocess service against `fixtures/`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. `worker-machine.test.ts` calls the program for another machine as a child process, in a home of its own. |
 
 ## The root
 
@@ -1008,6 +1010,59 @@ Not verified: whether `codex exec` runs a program that the repository's own `.co
 outside its sandbox; the wording of a real usage-limit or sign-in message (tested on stand-in
 messages); and whether what the CLI keeps in an Account's directory changes a later
 Attempt on the same Account.
+
+## An Attempt on another machine
+
+`bin/worker-machine.ts` runs one Attempt of the row `claude-code` at a time for whoever calls it on a second Linux machine, from a
+checkout of System there, with the same `run`, `settle` and sandbox as on the Host's machine.
+
+**No Host uses it yet.** No row names a machine for Workers, so every Attempt of a Work runs on the Host's machine. The program is
+the sibling of the one for [Checks on other machines](../verification/README.md#checks-on-other-machines), and what the two do alike is
+[`@system/work/elsewhere`](../work/src/elsewhere.ts).
+
+Each call is one JSON object on stdin and one on stdout, as [`src/machine-protocol.ts`](src/machine-protocol.ts) has them. Each may be
+sent twice. What cannot be done is answered as `{"refused": "<why>"}`.
+
+| Request | What it does |
+| --- | --- |
+| `hello` | Gives the protocol, the platform, the versions of git, Node and the CLI, `unable` with the reason when no Attempt can run there with this config, and the newest 64 commits that a Host sent or an Attempt made there. A `hello` of another protocol is refused. First it removes what was abandoned. |
+| `start` | Takes the Attempt ID, a digest that names the repository, the config of the row with one Account, its token, the `WorkerRequest` and a git bundle with a ref at each commit the machine lacks. It answers once a runner lives, which outlives the connection. Sent again it starts nothing, and after a `stop` or `remove` of that ID it is refused. |
+| `status` | `running`, `done`, `gone` (it ended without a result) or `unknown` (nothing of it is there). When that cannot be read, or no runner has begun, it is refused: neither proves an end. |
+| `stop` | Ends the Attempt [as a cancel does](#the-attempt), so a change cut off keeps its files, and answers once no process has its mark. When the runner was gone, it [settles](#settlement-after-a-restart) what is left. The result, `cancelled` unless there was one, stays for `fetch`. |
+| `fetch` | The `WorkerResult`, whose change names no repository, and the commit of the change as a bundle on the base. |
+| `remove` | Ends the Attempt and removes everything of it: its files, its worktree and the refs of its change. The CLI's session file stays, since a later repair [goes on in it](#going-on-in-a-session). |
+
+- **Before anything starts**, a `start` is refused with the reason when the bundle lacks a commit it names, the row refuses the config, the
+  CLI does not answer `--version`, bubblewrap makes no process namespace or, with `sandbox` on, there is no `socat` or bubblewrap
+  makes no network namespace inside the first. `flock` is needed too.
+- **The token** goes from the call to the runner through a pipe, and to the CLI [in its environment](#accounts), as on the Host's machine. It is in no
+  file and no command line. Where the CLI printed it, the result has `[token]`. One of fewer than 20 characters is refused.
+- **What an answer holds.** The last 8 MiB of the log and of the prompt, under a line that says what was cut. A result with more than 8 MiB
+  besides these fails the Attempt, and so does a change whose bundle is over 32 MiB; the reason says which, and a cancelled Attempt
+  stays cancelled. Such a change stays there, under `refs/system/attempts/<Attempt ID>`, until the `remove`.
+- **What it keeps there**, in `~/.system-workers` with mode 0700:
+  - `attempts/<Attempt ID>`: the request without the token, the result and the bundle of the change, until the `remove`. One that nobody
+    removed goes at a `hello` 7 days after its limit.
+  - `tmp/<Attempt ID>`: temporary files of the runner.
+  - `stopped/<Attempt ID>`: an empty file for each stop, for a day at least and as long as the Attempt is kept.
+  - `locks/<Attempt ID>`: an empty file, for 7 days at least. One call at a time starts, stops or removes an Attempt; another waits up to 60 s.
+  - `repositories/<digest>.git`: bare repositories with the commits that were sent and the changes. They grow with each commit sent, and
+    can be deleted while no Attempt is kept.
+  - `accounts/<ref>`: the CLI's config directory of an Account whose `configDir` is no absolute path.
+
+  The worktree is under the `root` of the config, by default `system-attempts` in the temporary directory there. The Worker's Read and
+  Edit tools, and its commands with `sandbox` on, are refused `attempts`, `tmp` and `accounts`, and can read `repositories`.
+
+Limits:
+
+- The mark of a process there is the Attempt ID itself, so a stop there on the Host's own machine would also end what the Host marked
+  with that ID.
+- Two Attempts there that add and remove worktrees of one repository at the same moment have no [turn](../git/README.md#calls-that-read-every-registration)
+  between them, because each has a process of its own: one can then fail with `could not prepare the worktree`.
+- With `sandbox` off, a command of the Worker can read and write what the user there can, `~/.system-workers` included.
+
+The tests use the stand-in for the CLI on this machine. Not verified: a run with the real CLI, a run on a second machine and over SSH, and `sandbox` on with
+the real CLI there.
 
 ## Tests
 
