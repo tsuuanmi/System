@@ -252,11 +252,11 @@ const FILES: Record<string, string[]> = {
   [UNRUN]: ['scripts/analysis-check.py', 'scripts/reopen-remote-control.sh'],
   [CHECK]: ['packages/git/src/index.ts', 'packages/verification/bin/check-machine.ts', 'packages/verification/package.json', 'packages/verification/src/checks.ts', 'packages/verification/src/contain.ts', 'packages/verification/src/protocol.ts', 'packages/verification/src/remote.ts', 'packages/verification/src/scratch.ts', 'packages/work/bin/macos-namespace.ts', 'packages/work/src/macos.ts', 'packages/work/src/processes.ts', 'packages/work/src/ssh.ts', 'packages/work/src/workflows.ts', 'packages/work/workflows/development.yml'],
   [LOGINS]: [
-    'packages/host/src/backup.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts',
+    'packages/host/src/backup.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts',
     ...['chatgpt/http', 'chatgpt/index', 'deepseek/index', 'gemini/http', 'gemini/index', 'kimi/index', 'muse/index'].map(name => `packages/website/src/providers/${name}.ts`),
-    'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/work/src/accounts.ts',
+    'packages/website/src/row.ts', 'packages/website/src/secrets.ts', 'packages/work/src/accounts.ts', 'packages/work/src/publish.ts',
   ],
-  [PERMISSIONS]: ['.claude/settings.json', 'packages/host/cordis.yml', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts'],
+  [PERMISSIONS]: ['.claude/settings.json', 'packages/host/cordis.yml', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts'],
   [RULE]: ['CLAUDE.md', 'packages/gate/README.md', 'packages/gate/bin/gate.ts', 'packages/gate/package.json', 'packages/gate/src/index.ts', 'packages/gate/src/rule.ts', 'packages/reports/src/github.ts', 'packages/ui/bin/approve.ts', 'packages/ui/bin/guard.ts', 'packages/ui/src/approve-button.ts', 'packages/ui/src/approve.ts', 'packages/ui/src/peer.ts', 'packages/work/workflows/review.yml'],
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
 }
@@ -269,12 +269,9 @@ const PARTS: [string, string, string[]][] = [
   [CHECK, 'packages/work/package.json', ['exports']],
   [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf']],
   [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'nextMove']],
-  [LOGINS, 'packages/runtime/src/index.ts', ['hostHome', 'accountDirectory', 'known', 'loginPaths', 'openLogin', 'loginValues', 'spawn', 'KEEP', 'workerEnv']],
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
-  [LOGINS, 'packages/work/src/publish.ts', ['remoteGit', 'inertMentions', 'fenced', 'wrapped', 'span', 'chosen', 'roundPosting', 'postRound', 'findingsOf', 'shownFinding', 'summaryBody', 'postSummary', 'machinePaths', 'PATHS', 'repositoryPaths', 'withoutMemory', 'publicationBody', 'publicationGuard', 'heldCommits', 'asPushed', 'begin', 'addedLines', 'addedNames', 'ownOf', 'inspectCandidate', 'publishCandidate', 'roundComment']],
-  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'fitFindings', 'entriesOf', 'comment', 'publish', 'service']],
+  [LOGINS, 'packages/work/src/index.ts', ['workers', 'staged', 'retired', 'complete', 'registered', 'redaction', 'reviewText', 'recordOf', 'fitFindings', 'entriesOf', 'comment', 'publish', 'service']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
-  [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL', 'openRoot', 'gitMounts', 'lfsDirectory', 'spawn', 'seatbelt', 'hostHomes', 'SOCKET_DIRECTORIES', 'within', 'placesOf', 'resolved', 'resolveWritable', 'listeningDirectories', 'rowFields']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
@@ -346,7 +343,6 @@ describe('what the change itself asks', () => {
       ['packages/work/src/index.ts', ['boundedLog', 'running', 'bind', 'titleOf']],
       ['packages/work/src/record.ts', ['textName', 'oneProvider']],
       ['packages/verification/src/citations.ts', ['checkCitations']],
-      ['packages/runtime/src/index.ts', ['clip', 'runAttempt']],
       ['packages/ui/src/server.ts', ['policyOf']],
       ['packages/ui/src/row.ts', ['serveConfig']],
       ['packages/work/package.json', ['dependencies']],
@@ -379,7 +375,7 @@ describe('what the change itself asks', () => {
   })
 
   test('code behind or between comments counts with the declaration before it, and a whole comment does not', () => {
-    const [path, name] = ['packages/runtime/src/index.ts', 'SOCKET_DIRECTORIES']
+    const [path, name] = ['packages/website/src/providers/gemini/protocol.ts', 'ORIGIN']
     const text = source(path)
     /** The source with these lines after the declaration. */
     const followed = (more: string) => text.replace(new RegExp(`^export const ${name} = .*\n`, 'm'), found => `${found}${more}`)
@@ -392,7 +388,7 @@ describe('what the change itself asks', () => {
       // A line of the comment looks like the next declaration.
       `/*\ntype of the paths\n*/ ${name}.splice(0, 1)\n`,
     ]
-    for (const more of code) assert.deepEqual(touched(rereadsOf({ [path]: text }, { [path]: followed(more) })), { [PERMISSIONS]: [`${path} (${name})`] }, more)
+    for (const more of code) assert.deepEqual(touched(rereadsOf({ [path]: text }, { [path]: followed(more) })), { [LOGINS]: [`${path} (${name})`] }, more)
 
     const comments = ['', '// One line.\n', '\n/* One line. */  \n', '/**\n * Several lines,\n * and `code`.\n */\n', '/*\ntype of the paths\n/* and more\n*/\n\n// One line.\n']
     for (const was of comments) for (const is of comments) assert.deepEqual(rereadsOf({ [path]: followed(was) }, { [path]: followed(is) }), [], `${was} to ${is}`)
@@ -416,7 +412,7 @@ describe('what the change itself asks', () => {
   })
 
   test('a new line that begins with a call that skips or isolates is asked, whatever stands around it', () => {
-    for (const call of ["test.skip('d', () => {})", "  it.only('d', () => {})", "t.todo('later')", '  context.skip()', "describe.skip('d', () => {})"]) assert.deepEqual(both(whole, `${whole}${call}\n`), [asked, []], call)
+    for (const call of ["test.skip('d', () => {})", "  it.only('d', () => {})", "t.todo('later')", '  context.skip()', "describe.skip('d', () => {})", "suite.only('d', () => {})", "test.only('d', () => {})"]) assert.deepEqual(both(whole, `${whole}${call}\n`), [asked, []], call)
     const skips = "test.skip('d', () => {})\n"
     assert.deepEqual(both(skips, skips), [[], []])
     assert.deepEqual(both(skips, `${skips}${skips}`), [asked, []], 'a second one like the first')
@@ -717,14 +713,14 @@ describe('the command', () => {
   })
 
   test('a small change of permissions or of the code that runs the Check, read from git or named by a review, needs clean reviews of the head by two Accounts', { timeout: LIMIT }, async t => {
-    const runtime = 'packages/runtime/src/index.ts'
+    const record = 'docs/decisions/ADR-0009-development-phase.md'
     const here = await site(t, {
-      base: { [runtime]: source(runtime) },
-      change: { [runtime]: source(runtime).replace(/^export const SOCKET_DIRECTORIES = .*\n/m, '$&/* Keep only per-user socket paths. */ SOCKET_DIRECTORIES.splice(0, 1)\n'), 'packages/git/src/new.ts': 'new\n' },
+      base: { [record]: source(record) },
+      change: { [record]: edited(source(record), 'Decision'), 'packages/git/src/new.ts': 'new\n' },
       reviews: [],
     })
     here.local('config', 'color.ui', 'always')
-    const what = 'the code that runs or contains the Check: packages/git/src/new\\.ts; the change touches permissions: packages/runtime/src/index\\.ts \\(SOCKET_DIRECTORIES\\)'
+    const what = 'permissions: docs/decisions/ADR-0009-development-phase\\.md \\(Decision\\); the change touches the code that runs or contains the Check: packages/git/src/new\\.ts'
     const lacks = (there: string) => new RegExp(`missing: reviews of this head by two Accounts are needed, and there is ${there}: the change touches ${what}$`)
     await answers(here, 'not-yet', /missing: no review Work/, lacks('none'))
     // Neither a second review by one Account nor one of an earlier head is the second.
@@ -733,7 +729,7 @@ describe('the command', () => {
     here.review({ worker: 'codex/2', head: 'a'.repeat(40) })
     await answers(here, 'not-yet', lacks('codex/1'))
     here.review({ worker: 'codex/2' })
-    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000004; 2 lines/, new RegExp(`met: two Accounts read this head, and the operator is told after the merge: the change touches ${what}$`))
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000004; 1 lines/, new RegExp(`met: two Accounts read this head, and the operator is told after the merge: the change touches ${what}$`))
 
     for (const kind of ['permissions', 'check']) {
       const named = await site(t, { reviews: [{ worker: 'codex/1', text: line(0, 0, kind) }] })
@@ -744,7 +740,7 @@ describe('the command', () => {
   })
 
   const settings = 'packages/host/src/settings.ts'
-  const runtime = 'packages/runtime/src/index.ts'
+  const works = 'packages/work/src/index.ts'
   const four = [/met: /, /met: /, /met: /, /met: read /] as const
   /** The commit of an Attempt of the Work `id`, on `parent`, as the head of the pull request. */
   const repaired = (here: Site, id: string, files: Files, parent = here.head): string => {
@@ -764,7 +760,7 @@ describe('the command', () => {
     const sites: [Setup, string, boolean][] = [
       [{ base: { [settings]: 'old\n' }, change: { [settings]: 'new\n' } }, 'packages/host/src/settings\\.ts', false],
       [{ base: { [settings]: 'old\n' }, change: { [settings]: lines(300) } }, 'packages/host/src/settings\\.ts', true],
-      [{ base: { [runtime]: source(runtime) }, change: { [runtime]: edited(source(runtime), 'KEEP') } }, 'packages/runtime/src/index\\.ts \\(KEEP\\)', false],
+      [{ base: { [works]: source(works) }, change: { [works]: edited(source(works), 'recordOf') } }, 'packages/work/src/index\\.ts \\(recordOf\\)', false],
     ]
     for (const [setup, what, large] of sites) {
       const here = await site(t, { ...setup, reviews: [] })
@@ -811,11 +807,11 @@ describe('the command', () => {
     await answers(others, 'ask', /ask: .*CI or what `pnpm check` runs: scripts\/docs\.py; scripts\/new\.sh$/)
   })
 
-  test('a small change of only what the sandbox opens in the git directory, or of what applies the login guard, needs two reviews', { timeout: LIMIT }, async t => {
-    const [publishing, works] = ['packages/work/src/publish.ts', 'packages/work/src/index.ts']
-    for (const [kind, path, name] of [[PERMISSIONS, runtime, 'gitMounts'], [PERMISSIONS, runtime, 'lfsDirectory'], [LOGINS, publishing, 'publishCandidate'], [LOGINS, works, 'fitFindings']] as const) {
+  test('a change of one line of a file that is listed whole needs two reviews, whichever declaration it is in', { timeout: LIMIT }, async t => {
+    const [runtime, publishing] = ['packages/runtime/src/index.ts', 'packages/work/src/publish.ts']
+    for (const [path, name, ...kinds] of [[runtime, 'loginNames', LOGINS, PERMISSIONS], [publishing, 'asWritten', LOGINS]] as const) {
       const here = await site(t, { base: { [path]: source(path) }, change: { [path]: edited(source(path), name) } })
-      await answers(here, 'not-yet', new RegExp(`missing: reviews of this head by two Accounts .* codex/1: the change touches ${kind}: ${path} \\(${name}\\)$`))
+      await answers(here, 'not-yet', new RegExp(`missing: reviews of this head by two Accounts .* codex/1: ${kinds.map(kind => `the change touches ${kind}: ${path}`).join('; ')}$`))
     }
   })
 

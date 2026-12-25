@@ -747,7 +747,7 @@ The numbers count its important findings, without the faults older than the chan
 change deleted, skipped, loosened (a changed time limit included) or isolated; one that only moved is none of them. The kinds are those of `credentials`, `permissions`,
 `merge-rule`, `check`, `ci` and `dependency` that the change touches, separated by a comma and a space, or `none`;
 [what each leads to](../gate/README.md#what-it-reads) is the gate's. A Work keeps the Workflow it was admitted with,
-so an earlier one can lack the short part or the line, and one before version 8 was not told when to name `credentials`.
+so an earlier one can lack the short part or the line, and one before version 8 was not told when to name `credentials`, nor which lines that name a skip to count.
 
 **Admission.** `reviews` must name a Work of this Host whose pull request the Host
 recorded (for a repair, the pull request of the Work it repairs) and that is open on

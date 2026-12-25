@@ -189,8 +189,8 @@ not compared, and code behind or between comments counts with the declaration be
 | CI, or what `pnpm check` runs | Asked | `.github/`, `scripts/` but the two of the next row, the root `package.json`, `tsconfig.json`, `.nvmrc` | `.agents/project.md`: Commands |
 | A script that neither CI nor `pnpm check` runs, but a test that runs it as the thing it tests | Two reviews | `scripts/analysis-check.py`, `scripts/reopen-remote-control.sh` | |
 | The code that runs or contains the Check | Two reviews | `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts`, `src/contain.ts`, `src/protocol.ts`, `src/remote.ts`, `src/scratch.ts` and `bin/check-machine.ts`, `packages/work/src/processes.ts`, `ssh.ts`, `macos.ts` and `workflows.ts`, `packages/work/bin/macos-namespace.ts`, `packages/work/workflows/development.yml` | `packages/git/package.json` and `packages/work/package.json`: `exports`. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`, and `runWorker` and `baseOf`, which give a reviewer the evidence and the commit it reads. `packages/work/src/record.ts`: `checkSchema`, `dropped`, `nextMoves`, `nextMove` |
-| Logins or credentials | Two reviews | `packages/runtime/src/claude-code.ts` and `codex.ts`; in `packages/website/src/`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts`; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/runtime/src/index.ts`: `hostHome`, `accountDirectory`, `known`, `loginPaths`, `openLogin`, `loginValues`, `spawn`, `KEEP`, `workerEnv`. `packages/website/src/providers/gemini/protocol.ts`: `ORIGIN`, `endpoints`. `packages/work/src/publish.ts`, which keeps a login value out of what is published: the guard, `publicationGuard`; what it reads of the commits, `remoteGit`, `heldCommits`, `asPushed`, `begin`, `addedLines`, `addedNames`, `ownOf`, `inspectCandidate`; what makes or changes a published text, `publicationBody`, `summaryBody`, `roundComment`, `findingsOf`, `shownFinding`, `repositoryPaths`, `machinePaths`, `PATHS`, `withoutMemory`, `inertMentions`, `fenced`, `wrapped`, `span`, `chosen`, `roundPosting`; and what publishes after the guard, `publishCandidate`, `postRound`, `postSummary`. `packages/work/src/index.ts`, which makes that guard of the Workers and passes it on: `workers`, `staged`, `retired`, `complete`, `registered`, `service`, `redaction`, `fitFindings`, `entriesOf`, `comment`, `publish` |
-| Permissions | Two reviews | `.claude/`, `packages/host/cordis.yml`, and `packages/runtime/src/claude-code.ts` and `codex.ts`, which hold the settings of a sandbox beside those of a login | `docs/decisions/ADR-0009-development-phase.md`: Decision. `packages/runtime/src/index.ts`: `GIT_SSH_REFUSAL`, `openRoot`, which refuses a place for the settings of a Worker that others may write, `spawn`, which starts a Worker in its mounts, and what the sandbox hides or lets a Worker write, `gitMounts`, `lfsDirectory`, `seatbelt`, `hostHomes`, `SOCKET_DIRECTORIES`, `within`, `placesOf`, `resolved`, `resolveWritable`, `listeningDirectories`, `rowFields` |
+| Logins or credentials | Two reviews | `packages/runtime/src/claude-code.ts`, `codex.ts` and `index.ts`; in `packages/website/src/`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts` and `publish.ts`, which keeps a login value out of what is published; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/website/src/providers/gemini/protocol.ts`: `ORIGIN`, `endpoints`. `packages/work/src/index.ts`, which makes the guard of `publish.ts` of the Workers, passes it on and cleans the texts it gives: `workers`, `staged`, `retired`, `complete`, `registered`, `service`, `redaction`, `reviewText`, `recordOf`, `fitFindings`, `entriesOf`, `comment`, `publish` |
+| Permissions | Two reviews | `.claude/`, `packages/host/cordis.yml`, and `packages/runtime/src/claude-code.ts`, `codex.ts` and `index.ts`, which hold the settings of a sandbox beside those of a login | `docs/decisions/ADR-0009-development-phase.md`: Decision |
 | The merge rule, what keeps a reviewer independent and who may press the merge button of the dashboard | Asked | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml`, and the [command of `ui`](../ui/README.md#merge-what-the-operator-approved), `packages/ui/src/approve.ts` and `bin/approve.ts`, with `src/approve-button.ts`, `src/peer.ts` and `bin/guard.ts` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1 to 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `chainOf`, `reportsOn`, `admitReview`, `writerFor`, `landed`, `withoutLogins`, and `admit`, which records the logins barred from a review. `packages/work/src/record.ts`, which declares those logins and reads them back from the store: `admitted`, `laterEvent`, `recordSchema`, `known`, `storedRecordSchema`, `fold`. `packages/ui/src/server.ts`: `HERE`, `TAILNET`, `allowed`, `same`, `createUi`, `guard`. `packages/ui/src/row.ts`: `APPROVE`, `GUARD`, `approveConfig`, `rowConfig` |
 | How packages are installed | Asked | `.npmrc` and `.pnpmfile.cjs`, `.mjs` or `.js`, in any directory | |
 
@@ -198,18 +198,11 @@ not compared, and code behind or between comments counts with the declaration be
 code runs beside another rule of the Check. `tests/workflow.test.ts` goes red when a workflow, a
 `package.json`, another script or a source names a script of that row.
 
-Of `packages/runtime/src` and `packages/work/src` these are near a login or a permission and not
-listed: `runAttempt` and what it captures and removes, which take the place and the mounts from
-the listed ones; `accountFields` and `checkAccounts`, which say which steps an Account takes;
-`prompt.ts`, which asks a Worker and holds it to nothing; `loginDigest` in `packages/work/src/index.ts`,
-which only compares; and `configSchema` there, because the operator's settings name the approved
-workspaces. The reviewer's line covers them.
-
-The rest of `publish.ts` cannot undo its guard, also in a small change that no review reads. `gh`, `ghRun`,
-`withBody`, `rendering` and `rendersMention` send only what a listed declaration hands them. What reads the
-git host, such as `readPullRequest` and `newestHead`, gives no text of a Worker. `ticks`, `headed`,
-`contained` and `escaped` look at marks, and the limits cut a text before the guard reads it. In
-`index.ts`, `attemptPublication` runs what it is given and records how it ended.
+Near a login or a permission and not listed: `packages/runtime/src/prompt.ts`, which asks a Worker and
+holds it to nothing; and in `packages/work/src/index.ts`, `loginDigest`, which only compares,
+`attemptPublication`, which runs what it is given and records how it ended, and `configSchema`, because
+the operator's settings name the approved workspaces. The reviewer's line covers them, and for a change of
+at most 20 lines without a review the Coordinator's own reading.
 
 ## What it cannot tell
 
@@ -234,14 +227,15 @@ git host, such as `readPullRequest` and `newestHead`, gives no text of a Worker.
   step 6 can ask about whatever it touches.
 - Logins, permissions, the merge rule, CI or the Check in a file or part that the table does not
   name, such as a rule written into a new section: it relies on the reviewer's line for those, and
-  for a small change without a review on the Coordinator's own reading.
+  for a change of at most 20 lines without a review on the Coordinator's own reading.
 - A test that was loosened with as many tests and assertions as before, a changed time limit, a removed row of a
   table that makes tests, a test that returns early, or one isolated so that it hides the
   machine. It relies on the reviewer's line, or that reading, for those too.
 - Of a [skip](#skipped-and-isolated-tests): a condition that changes on a later line than the one that
-  declares it, by a later assignment, in another file or behind a second name; an option behind an
-  inline comment; a default value, as in `skip = true`; and the declaration of a guard that only a
-  `todo:` or an `only:` names. The reviewer's line or that reading covers these too.
+  declares it, by a later assignment, in another file or behind a second name; a guard declared by
+  destructuring, as an `async function` or as a second name of one `const`, or that only a `todo:` or an
+  `only:` names; an option behind an inline comment; a default value, as in `skip = true`; and options
+  that a test takes from elsewhere. The reviewer's line or that reading covers these too.
 - Whether a review is right. It takes the numbers of the fixed line and reads no other text.
   That the reviewer is another Account than the writer is the Host's rule.
 - The login behind a Worker, a known limit. It counts Accounts by the name of the Worker's

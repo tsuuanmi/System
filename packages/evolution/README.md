@@ -20,7 +20,7 @@ chooses no finding, merges nothing and closes no pull request: whoever starts a 
 | --- | --- |
 | `src/run.ts` | The limits, the Tasks of the steps and one pure function, `next`: what to do next for a run, from its Works. |
 | `src/index.ts` | The row: the store, starting, listing, and one turn a second for each open run. |
-| `src/judge.ts` | Asks the [merge rule](../gate/README.md) what of a change the operator is asked about or two Accounts review, in a thread of its own with 30 seconds. |
+| `src/judge.ts` | Asks the [merge rule](../gate/README.md) what of a change the operator is asked about, two Accounts review or one review reads for its tests, in a thread of its own with 30 seconds. |
 
 ## A run
 
