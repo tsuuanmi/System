@@ -238,7 +238,10 @@ test('a press on a question opens it whole, with what is recommended, its Projec
   // The answer that is recommended stands out; its reasons stand beside it while they are one sentence.
   const advised = async (recommend: string) => sheets(await page(asking({ project: 'shop', text: `- 2026-01-15 07:00 UTC: Raise it? Recommend: ${recommend}` })))[0]!
   assert.match(await advised('yes, both reviews found nothing.'), /<b>I recommend: yes<\/b>, both reviews found nothing\.<\/p>(?!.*<details)/)
-  assert.match(await advised('yes, both reviews found nothing. It is small.'), /<b>I recommend: yes<\/b><\/p><details data-note="[^"]*"><summary>Why<\/summary><div class="note gap say">yes, both reviews found nothing\. It is small\.<\/div>/)
+  assert.match(await advised('yes, both reviews found nothing. It is small.'), /<b>I recommend: yes<\/b>, both reviews found nothing\.<\/p><details data-note="[^"]*"><summary>Why<\/summary><div class="note gap say">yes, both reviews found nothing\. It is small\.<\/div>/)
+  // A condition is never only under "Why": the first sentence is whole, also where a dot in it ends none.
+  assert.match(await advised('merge 41, but only after the backup. It takes an hour.'), /<b>I recommend: merge 41<\/b>, but only after the backup\.<\/p><details/)
+  assert.match(await advised('merge no. 41, e.g. at noon, as Dr. Who said, but only after the backup. It takes an hour.'), /but only after the backup\.<\/p><details/)
   assert.match(await advised('merge it by hand'), /<b>I recommend: merge it by hand<\/b><\/p>/)
 })
 
@@ -1293,6 +1296,16 @@ test('the address names the open task: it opens again after a reload, and going 
   // Close after a link went back to the entry before it, and added none.
   at.history.back()
   assert.equal(at.location.hash, '')
+  // An address without a page is that of Home, and the dialog opens over it as it is.
+  at.go('#home')
+  at.byId('view').innerHTML = 'as it was'
+  at.go('#?task=shop/a%20b')
+  assert.deepEqual([at.dialog().open, at.byId('view').innerHTML], [true, 'as it was'])
+  const bare = await page(view, { hash: '#?task=shop/a%20b' })
+  assert.match(bare.byId('view').innerHTML, /<section id="quota"/)
+  assert.equal(bare.dialog().open, true)
+  bare.dialog().close()
+  assert.equal(bare.location.hash, '#home')
   const gone = await page(view, { hash: '#tasks?task=shop/none' })
   assert.match(text(gone.dialog().innerHTML), /This task is not in the list\./)
 })
@@ -2952,6 +2965,8 @@ test('the style for a phone and a finger holds its rules, which no browser of th
   ]) assert.ok(style.includes(rule), rule)
   // Outside those queries the folded filters are the plain row, and the bar is not there.
   assert.ok(style.includes('\n.filters{display:contents}.fold,#tabs{display:none}'))
+  // On a wide window what waits and the quota stand beside each other.
+  assert.ok(style.includes('\n@media(min-width:1180px){.home{grid-template-columns:1fr 1fr}'))
 })
 
 test('Research has a button to ask a question for each Project, whose form sends what was typed and keeps it when refused', async () => {
@@ -3259,7 +3274,7 @@ test('Tasks holds in a fold the published changes that no task there names, once
     return text(/<details data-note="changes">([\s\S]*?)<\/details>/.exec(html)?.[1] ?? '')
   }
   const { project: _, ...bare } = change(7) as any
-  const works = [change(1), change(2), change(3), change(4, { pullRequest: 'https://github.com/example/shop/pull/3' }), change(5, { workflow: 'review' }), change(6, { status: 'failed' }), bare]
+  const works = [change(1), change(2), change(3, { title: 'Change `3`' }), change(4, { pullRequest: 'https://github.com/example/shop/pull/3' }), change(5, { workflow: 'review' }), change(6, { status: 'failed' }), bare]
   assert.equal(await fold(works), '2 published changes beside the tasks Change 3 Published, shop, ended 08:00 PR 3 Change 7 Published, no project, ended 08:00 PR 7')
   assert.match(await fold([change(3), change(4, { project: 'garden' })], { p: 'garden' }), /^1 published change .*Change 4 .*Some may/)
   assert.match(await fold([change(1)], { omitted: 2 }), /^Published changes beside the tasks More Works ended than the Host lists\.$/)
@@ -3525,12 +3540,12 @@ test('Home with three questions, a sign-in and six Accounts has at most 110 word
  * The dialogs of these questions of the notes, over the open pull requests 41, 365 and 366 of the first repository, of
  * which `cut` says more are open. `pulls` are those of the tasks of the Project, as `todo.list` gives them.
  */
-const asks = async (questions: string[], { approve = true, repositories = ['example/shop'], cut = {} as object, pulls = undefined as object[] | undefined, items = questions.map((one) => `2026-01-15 07:00 UTC: ${one}`) } = {}) => {
+const asks = async (questions: string[], { approve = true, repositories = ['example/shop'], cut = {} as object, pulls = undefined as object[] | undefined, omitted = 0, mark = '- ', items = questions.map((one) => `2026-01-15 07:00 UTC: ${one}`) } = {}) => {
   const lists: Answers['lists'] = pulls && [['shop', { result: { project: 'shop', doneEarlier: 0, items: [{ id: 'a', title: 'a', when: 'now', state: 'to do', because: 'nothing is linked', works: [], pulls: pulls as never }] } }]]
   const shown = made((answer) => {
     quiet(answer)
     answer.pullRequests.items = repositories.map((repository, n) => ({ repository, open: { omitted: 0, items: n ? [] : [41, 365, 366].map((number) => pullOf(number)), ...(n ? {} : cut) } }))
-    answer.operator.asked.items = [{ project: 'shop', changedAt: AT, text: items.map((one) => `- ${one}`).join('\n') }]
+    answer.operator.asked.items = [{ project: 'shop', changedAt: AT, text: items.map((one) => `${mark}${one}`).join('\n'), omitted }]
   }, { ...noAccounts, ...(lists ? { lists } : {}) })
   const at = await page(approve ? { ...shown, approve: { repository: 'example/shop', token: 'made-up' } } : shown)
   const rows = sheets(at).join('')
@@ -3548,6 +3563,24 @@ test('a question that asks to merge one pull request is the row "Merge PR 41?" w
   // What asks more than that, or of another one, keeps its words.
   for (const words of ['Merge PR 41, restart the Host?', 'Merge example/other#7?', 'Merge PR 41 despite the failed review?', 'May PR 41 be merged tonight?', 'Merge PR 41 and release it?', 'Merge PRs 41 and 365?', 'Merge PR 41 or close it?', 'Merge PR 41 before PR 365?', 'Close PR 41?', 'Merge PR 4.1?', 'Merge PR 999?']) assert.deepEqual(await lines(words), [words])
   assert.deepEqual(await lines('See https://github.com/example/shop/pull/41?'), ['See PR 41?'])
+  // Of two repositories with that number, only the one that the question names, by its name or its address, is meant.
+  const noted = async (item: string, more: object = {}) => waiting((await asks([], { items: [item], ...more })).at())[0]!.lines
+  const two = { repositories: ['example/shop', 'example/garden'] }
+  for (const words of ['Merge example/other#41?', 'May example/other#41 be merged?', 'Merge example/garden#41?']) assert.deepEqual(await noted(`2026-01-15 07:00 UTC: ${words}\n\n  It follows example/shop#41.`, two), [words])
+  assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge https://github.com/example/garden/pull/41?\n\n  It follows example/shop#41.', two), ['Merge PR 41?'], 'not with the title of the other')
+  assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge Example/Shop#41?\n\n  It follows example/other#41.'), ['Merge PR 41?', 'Pull 41'])
+  assert.deepEqual(await noted('Merge PR 41? It is example/other#41.'), ['Merge PR 41? It is example/other#41.'])
+  // What goes on with its recommendation or its reasons asks no more; a second question, a request, or what cannot be
+  // told is shown.
+  for (const after of ['Recommend: yes.', 'Recommend: yes, then restart the Host. Both reviews found nothing.', 'It is small. Recommend: yes.', 'Both reviews found nothing. The Check passed.', '\n\n  - It is small.\n  - No finding is open.']) {
+    for (const time of ['', '2026-01-15 07:00 UTC: ']) assert.deepEqual(await noted(`${time}Merge PR 41? ${after}`), ['Merge PR 41?', 'Pull 41'], time + after)
+  }
+  for (const after of ['And restart the Host?', 'Restart the Host after it.', 'It is small. Restart the Host after it.', 'It is small; restart the Host after it.', 'The Host must restart after it.', 'Recommend: yes. And restart the Host?', 'Recommend: yes. Restart the Host after it.', 'Recommend: merge 41. Restart the Host after it.', 'It is small, so restart the Host?']) {
+    for (const time of ['', '2026-01-15 07:00 UTC: ']) assert.deepEqual(await noted(`${time}Merge PR 41? ${after}`), [`Merge PR 41? ${after}`], time + after)
+  }
+  assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge PR 41? Recommend: yes.\n\n  - Restart the Host after it.'), ['Merge PR 41? Recommend: yes. - Restart the Host after it.'])
+  assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge #41? Recommend: yes. It is sm', { omitted: 40 }), ['Merge #41? Recommend: yes. It is sm…'])
+  assert.deepEqual(await noted('Merge PR 41?\n1. The small one.\n2. The whole one.', { mark: '' }), ['Merge PR 41? 1. The small one. 2. The whole one.'])
   const [cut] = await lines('May the nightly export run on the second machine too, so that both shops have their files before eight in the morning?')
   assert.equal(cut, 'May the nightly export run on the second machine too, so that both shops have their…')
   assert.deepEqual(await lines(`${'x'.repeat(90)}?`), [`${'x'.repeat(85)}…`])
@@ -3561,8 +3594,8 @@ test('a question that asks to merge one pull request is the row "Merge PR 41?" w
   const icons = waiting((await asks(['Merge PR 41?', 'Close PR 41?', 'Raise it?', 'Close PRs 41 and 365?', 'Close example/other#7?'])).at()).map(({ icon }) => icon)
   assert.deepEqual(icons.map((icon) => icons.indexOf(icon)), [0, 0, 2, 2, 2])
   // What its note names beside that does not count.
-  const [noted, only] = waiting((await asks([], { items: ['2026-01-15 07:00 UTC: Close PR 41?\n\n  PR 365 follows.', '2026-01-15 06:00 UTC: Raise it?\n\n  See PR 41.'] })).at())
-  assert.deepEqual([noted!.icon, only!.icon], [icons[0], icons[2]])
+  const [first, only] = waiting((await asks([], { items: ['2026-01-15 07:00 UTC: Close PR 41?\n\n  PR 365 follows.', '2026-01-15 06:00 UTC: Raise it?\n\n  See PR 41.'] })).at())
+  assert.deepEqual([first!.icon, only!.icon], [icons[0], icons[2]])
 })
 
 test('an address of a pull request of a repository of the Host reads "PR 41" in the dialog and is a link; any other is a link that reads as it is', async () => {

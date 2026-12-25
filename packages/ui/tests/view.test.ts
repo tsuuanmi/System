@@ -117,6 +117,15 @@ test('the page gets the Host, the ended Works, the asked, the results and the op
     scheduled: 34,
     latest: [{ id: FAILED, title: 'The import skips empty lines', project: 'shop', at: '2026-01-15T06:00:00.000Z', status: 'failed', reason: 'the Check "check" failed on 1a2b3c4' }],
   })
+  // Off that count go the three that another answer says published no change: 21, 22 and the result. As many as `latest`
+  // left out may be among these, and are not of a Schedule.
+  const told = (id: number, more: object = {}) => ({ id: `w-00000000000000${String(id).padStart(2, '0')}`, workflow: 'review', status: 'succeeded', admittedAt: AT, ...more })
+  const works = [told(21), told(22), told(6), told(23, { workflow: 'development' }), told(24, { workflow: undefined }), told(25, { status: 'failed' }), told(26, { admittedAt: '2026-01-14T08:00:00.000Z' })]
+  const dated = researchList()
+  dated.results[0]!.endedAt = AT
+  for (const [omitted, scheduled] of [[0, 31], [1, 32], [9, 34]]) {
+    assert.equal(made({ works: { result: { works } as any }, research: { result: dated } }, (answer) => { answer.ended.latest.omitted = omitted }).ended.scheduled, scheduled)
+  }
   assert.deepEqual(all.results, [{ id: 'w-0000000000000005', title: 'How do shops round tax?', project: 'shop', at: '2026-01-15T05:00:00.000Z', status: 'succeeded', evidence: 'found', conclusion: 'Once, on the total.' }])
   const research = researchList()
   const { evidence: _evidence, ...asked } = research.results[0]!
