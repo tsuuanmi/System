@@ -26,6 +26,7 @@ test('measurement without an answering Host gives reasons, never zero; the case 
   ])
   assert.equal(specification.measure, 'corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/measure.ts')
   assert.equal(specification.faults, 'corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/faults.ts')
+  assert.equal(specification.faultsRepeatable, true, 'the exercise runs on scratch Hosts of its own')
 })
 
 /** A directory in the first of `places` whose file system records the time a file is made, or records none. */
