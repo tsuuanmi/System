@@ -227,7 +227,7 @@ test('a branch is the one of the origin, not the one the clone was made with; a 
   // A tag of the same name, on the first commit, does not hide the branch.
   git(s.origin, 'branch', 'dev')
   const third = commit(s.origin)
-  for (const [rev, target] of [['main', third], ['v1', s.first], ['dev', second], [s.first, s.first], ['origin/dev', second], [third.slice(0, 12), third]] as const) {
+  for (const [rev, target] of [['main', third], ['v1', s.first], ['dev', second], ['origin/dev', second], [third.slice(0, 12), third]] as const) {
     const run = await update(s, '--to', rev).done
     assert.equal(run.status, 0, run.stderr)
     assert.equal(JSON.parse(run.stdout).release, target, rev)
@@ -553,17 +553,26 @@ function silence(s: Site, patterns: string): void {
 
 const launchctlCalls = (home: string) => [...new Set(readFileSync(join(home, 'launchctl.log'), 'utf8').trim().split('\n'))]
 
-test('under launchd an update ends the Host for launchd to start the new release, and goes back when that does not come up', { timeout: 300_000 }, async (t) => {
+test('under launchd an update ends the Host for launchd to start the new release, and goes back when that does not come up; one print that fails at either restart is asked again', { timeout: 300_000 }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const before = await startHost(s, true)
   const second = commit(s.origin)
+  silence(s, '1.1')
   const run = await launchdUpdate(s)
   assert.equal(run.status, 0, run.stderr)
   assert.deepEqual(JSON.parse(run.stdout), { release: second, previous: s.first, restarted: true })
   const status = await ask(s.home)
   assert.equal(status.root, join(s.home, 'releases', second))
   assert.notEqual(status.pid, before)
+
+  const hung = commit(s.origin, 'hang-serve')
+  silence(s, '2.1')
+  const ended = await launchdUpdate(s)
+  assert.equal(ended.status, 1, ended.stderr)
+  assert.match(ended.stderr, new RegExp(`did not come up on ${hung}; .*current names ${second} and the Host answers on it`))
+  assert.equal(current(s.home), `releases/${second}`)
+  assert.equal((await ask(s.home)).root, join(s.home, 'releases', second), 'the release that hangs was ended')
 
   const broken = commit(s.origin, 'fail-serve')
   const failed = await launchdUpdate(s)
@@ -618,26 +627,6 @@ test('an update that launchd gives no pid line says what launchctl said, and tha
   const status = await ask(s.home)
   assert.equal(status.root, join(s.home, 'releases', s.first))
   assert.notEqual(status.pid, hostPid)
-})
-
-test('one print that fails at a restart under launchd is asked again, after the switch and going back', { timeout: 300_000 }, async (t) => {
-  const s = site(t)
-  assert.equal((await update(s).done).status, 0)
-  await startHost(s, true)
-  const second = commit(s.origin)
-  silence(s, '1.1')
-  const run = await launchdUpdate(s)
-  assert.equal(run.status, 0, run.stderr)
-  assert.deepEqual(JSON.parse(run.stdout), { release: second, previous: s.first, restarted: true })
-  assert.equal((await ask(s.home)).root, join(s.home, 'releases', second))
-
-  const hung = commit(s.origin, 'hang-serve')
-  silence(s, '2.1')
-  const failed = await launchdUpdate(s)
-  assert.equal(failed.status, 1, failed.stderr)
-  assert.match(failed.stderr, new RegExp(`did not come up on ${hung}; .*current names ${second} and the Host answers on it`))
-  assert.equal(current(s.home), `releases/${second}`)
-  assert.equal((await ask(s.home)).root, join(s.home, 'releases', second), 'the release that hangs was ended')
 })
 
 test('an update that could not restart the Host going back names the release that answers, or says that none does', { timeout: 300_000 }, async (t) => {

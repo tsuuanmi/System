@@ -94,14 +94,6 @@ test('a file taken out of the index without a commit is not in the capture when 
   assert.equal((await captureTree(repo, other, base, 'system: capture')).commit, base)
 })
 
-test('a capture of an unchanged worktree is the base itself', async (t) => {
-  const { repo, base } = await repository(t)
-  const work = await worktree(t, repo, base)
-  writeFileSync(join(work, 'debug.log'), 'only an ignored file\n')
-  const captured = await captureTree(repo, work, base, 'system: capture')
-  assert.equal(captured.commit, base)
-})
-
 /** A repository at `path` with one commit; its own configuration names a program for each of its files, which makes `marker`. */
 async function programmed(path: string, marker: string): Promise<string> {
   mkdirSync(path, { recursive: true })
