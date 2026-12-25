@@ -120,11 +120,14 @@ const noOwnEtc = (() => {
 test('a change of the machine\'s time zone moves the next time of a running process', { skip: noOwnEtc }, () => {
   const script = `
     import { symlinkSync, unlinkSync } from 'node:fs'
-    import { localCalendar } from ${JSON.stringify(new URL('../src/calendar.ts', import.meta.url).href)}
+    import { localCalendar, machineZone } from ${JSON.stringify(new URL('../src/calendar.ts', import.meta.url).href)}
     const next = () => localCalendar(() => Date.parse('2026-06-01T00:00:00Z'))('*-*-* 09:00:00')
     const before = await next()
+    const zone = machineZone()
+    if (zone !== machineZone()) throw new Error('the zone did not change')
     unlinkSync('/etc/localtime')
     symlinkSync('/usr/share/zoneinfo/Asia/Ho_Chi_Minh', '/etc/localtime')
+    if (zone === machineZone()) throw new Error('the change of zone is not seen')
     process.stdout.write(before + await next())`
   const env = { ...process.env }
   delete env.TZ

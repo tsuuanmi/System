@@ -1,5 +1,7 @@
 /** When an `at` expression elapses: asked of systemd, or computed where there is none. */
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { promisify } from 'node:util'
 
 /** What systemd says of `at`, in its words: its next time, or with `list` the first `count` times after `after`. */
@@ -54,6 +56,15 @@ function readZoneAgain(): void {
   process.env.TZ = 'UTC'
   if (set === undefined) delete process.env.TZ
   else process.env.TZ = set
+}
+
+/**
+ * What tells the machine's time zone from another: `TZ` where it is set, else the rules in `/etc/localtime`. Node's own
+ * name of the zone is the one it read first.
+ */
+export function machineZone(): string {
+  if (process.env.TZ !== undefined) return process.env.TZ
+  try { return createHash('sha256').update(readFileSync('/etc/localtime')).digest('hex') } catch { return 'UTC' }
 }
 
 /** systemd is Linux's. macOS has none, so the row computes there. */

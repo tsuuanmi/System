@@ -76,11 +76,13 @@ must not hold `round` themselves. To try a Question by hand, use
 For a hand trial that should post on a Round, submit a separate Task file with
 that `round` in it.
 
-**What a Firing does.** `at` is read in the machine's time zone. A new Schedule waits for its first
+**What a Firing does.** `at` is read in the machine's time zone, also after
+[the zone or the clock was changed](../../packages/schedule/README.md#when-the-clock-or-the-zone-changes). A new Schedule waits for its first
 time. Each Firing asks the next Question, and one whose Work failed is asked once more at once. While the last
 Work runs, a due Firing is skipped, and times missed while the Host was down fire once together. A changed `at`
 fires nothing for the earlier expression. Keep the state file `<Host home>/schedules/<name>.json`, also of a
-removed Schedule; to start over, use a new name. The exact rules are in
+removed Schedule; [without it](../../packages/schedule/README.md#when-the-state-file-is-lost) the Schedule begins with its first Question under
+a new number. To start over, use a new name. The exact rules are in
 [Time and state](../../packages/schedule/README.md#time-and-state).
 
 **Read status.** `system host status` gives `schedules`: each name, `nextAt` when
