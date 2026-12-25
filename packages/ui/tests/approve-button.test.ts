@@ -58,9 +58,9 @@ function standIn() {
 const { setTimeout: real } = globalThis
 const wait = () => new Promise((resolve) => real(resolve, 20))
 
-/** Wait up to two minutes for `what`; `missed` says what was waited for and what is there in its place. */
-async function until<T>(what: () => T | undefined | false | Promise<T | undefined | false>, missed: () => string = () => 'it did not come'): Promise<T> {
-  for (const end = performance.now() + 120_000; performance.now() < end; await wait()) {
+/** Wait up to two minutes, or `ms`, for `what`; `missed` says what was waited for and what is there in its place. */
+async function until<T>(what: () => T | undefined | false | Promise<T | undefined | false>, missed: () => string = () => 'it did not come', ms = 120_000): Promise<T> {
+  for (const end = performance.now() + ms; performance.now() < end; await wait()) {
     const found = await what()
     if (found) return found
   }
@@ -556,7 +556,8 @@ test('what the command leaves in its group is ended, one that left holds up no a
     rmSync(join(stand.dir, 'says.json.pids'), { force: true })
     stand.says({ read: { ...readAnswer('merge'), leaves } })
     approve.read(41)
-    assert.equal((await until(() => approve.state(41).read)).answer, 'merge', leaves)
+    // The 20 s are the promise: what holds the output lives for ten minutes.
+    assert.equal((await until(() => approve.state(41).read, () => 'the answer was held up', 20_000)).answer, 'merge', leaves)
     const pids = stand.pids()
     if (leaves === 'group') await gone(pids)
     else process.kill(pids[0]!, 'SIGKILL')
