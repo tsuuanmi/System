@@ -3094,21 +3094,89 @@ test('the fold of the ready pull requests holds each of them, and stays open whe
   assert.match(at.byId('view').innerHTML, /<details data-note="ready" open>/)
 })
 
-/** Home with these questions of the notes, over the open pull requests 41, 365 and 366 of one repository. */
-const asks = async (questions: string[], { approve = true, repositories = ['example/shop'] } = {}) => {
+/**
+ * Home with these questions of the notes, over the open pull requests 41, 365 and 366 of the first repository, of which
+ * `cut` says more are open. `pulls` are those of the tasks of the Project, as `todo.list` gives them.
+ */
+const asks = async (questions: string[], { approve = true, repositories = ['example/shop'], cut = {} as object, pulls = undefined as object[] | undefined } = {}) => {
+  const lists: Answers['lists'] = pulls && [['shop', { result: { project: 'shop', doneEarlier: 0, items: [{ id: 'a', title: 'a', when: 'now', state: 'to do', because: 'nothing is linked', works: [], pulls: pulls as never }] } }]]
   const shown = made((answer) => {
     quiet(answer)
-    answer.pullRequests.items = repositories.map((repository, n) => ({ repository, open: { omitted: 0, items: n ? [] : [41, 365, 366].map((number) => pullOf(number)) } }))
+    answer.pullRequests.items = repositories.map((repository, n) => ({ repository, open: { omitted: 0, items: n ? [] : [41, 365, 366].map((number) => pullOf(number)), ...(n ? {} : cut) } }))
     answer.operator.asked.items = [{ project: 'shop', changedAt: AT, text: questions.map((one) => `- 2026-01-15 07:00 UTC: ${one}`).join('\n') }]
-  }, noAccounts)
+  }, { ...noAccounts, ...(lists ? { lists } : {}) })
   const home = (await page(approve ? { ...shown, approve: { repository: 'example/shop', token: 'made-up' } } : shown))()
   const [rows, folded = ''] = part(home, 'you').split('<details')
   return {
-    home, rows: rows!,
+    shown, home, rows: rows!,
     buttons: [...rows!.matchAll(/data-review="(\d+)"/g)].map(([, number]) => Number(number)),
     ready: [...folded.matchAll(/>PR (\d+)<\/a>/g)].map(([, number]) => Number(number)),
   }
 }
+
+test('a question that names a pull request that a cut list does not hold, by its link or as owner/name#41, has a row with "Review"', async () => {
+  const cut = { omitted: 4 }
+  for (const words of [
+    'Merge https://github.com/example/shop/pull/370?',
+    'Merge example/shop#370?',
+    'Merge Example/Shop#370 (https://github.com/example/shop/pull/370)?',
+  ]) {
+    const one = await asks([words], { cut })
+    assert.deepEqual([one.buttons, one.ready], [[370], [41, 365, 366]], words)
+    assert.match(text(one.rows), /example\/shop PR 370, the Host does not list it Review$/i, words)
+  }
+  // Also where `status` only says that there are more, could not read the list, or left the repository out.
+  assert.deepEqual((await asks(['Merge example/shop#370?'], { cut: { atLeast: true } })).buttons, [370])
+  for (const change of [(answer: any) => { answer.pullRequests.items = [{ repository: 'example/shop', unknown: 'gh is not signed in' }] }, (answer: any) => { answer.pullRequests = { items: [], omitted: 1 } }]) {
+    const shown = made((answer) => { quiet(answer); change(answer); answer.operator.asked.items = [{ project: 'shop', changedAt: AT, text: 'Merge example/shop#370?' }] }, noAccounts)
+    assert.match((await page({ ...shown, approve: { repository: 'example/shop', token: 'made-up' } }))(), /data-review="370"/)
+  }
+  // With the sole repository, a number alone too.
+  assert.deepEqual((await asks(['Merge pull request 370?'], { cut })).buttons, [370])
+  // The button opens the dialog of that number.
+  const { at, sent } = await approving([is({ reading: true })], (await asks(['Merge example/shop#370?'], { cut })).shown)
+  assert.match(at.press({ review: '370' }), /Review pull request #370/)
+  await at.settle()
+  assert.deepEqual(sent, ['approve?number=370'])
+  // No row where the page may not approve, none of another repository, and none for a number that is cut.
+  for (const [words, approve] of [['Merge example/shop#370?', false], ['Merge example/other#370?', true], ['Merge https://github.com/example/other/pull/370?', true], ['Merge example/shop#37…', true]] as const) {
+    const one = await asks([words], { cut, approve })
+    assert.doesNotMatch(one.rows, /does not list|data-review/, words)
+  }
+})
+
+test('with several repositories, a number alone gives no row, whatever the tasks of the Project have pull requests in', async () => {
+  const repositories = ['example/shop', 'example/library']
+  for (const pulls of [undefined, [{ repository: 'example/shop', number: 12, state: 'merged' }]]) {
+    for (const words of ['Merge PR 365 of the library?', 'Merge PR 365?', 'Merge pull request 365?', 'Merge #365?', 'Merge PR 370?', 'Merge pull request 370?', 'Merge #370?']) {
+      const one = await asks([words], { repositories, cut: { omitted: 4 }, pulls })
+      assert.deepEqual([one.buttons, one.ready], [[], [41, 365, 366]], words)
+      assert.doesNotMatch(one.rows, /does not list|PR \d+<\/a>/, words)
+    }
+  }
+})
+
+test('with a cut list, a number gives a row of an unlisted pull request only where it is spoken as of one and not said to be of another repository', async () => {
+  const cut = { omitted: 4 }
+  for (const words of ['Take option #1 or option #2?', 'Close issue #12?', 'Merge #370?', 'Merge PR 370 of example/other?', 'Merge pull request #370 in example/other.', 'Merge PRs 370 and 371 of `example/other`?', 'Merge example/other PR 370?', 'Merge example/other#370, that is PR 370?', 'Merge PR 370 (https://github.com/example/other/pull/370)?']) {
+    const one = await asks([words], { cut })
+    assert.deepEqual(one.buttons, [], words)
+    assert.doesNotMatch(one.rows, /does not list/, words)
+  }
+  for (const words of ['Merge PR 370?', 'Merge PR 370 of Example/Shop?', 'Close issue #12 and merge PR 370?', 'Merge PR 370, as example/other#12 needs it?']) {
+    assert.deepEqual((await asks([words], { cut })).buttons, [370], words)
+  }
+})
+
+test('an owner/name or an address with other capital letters names the listed pull request', async () => {
+  for (const words of ['Merge Example/Shop#365?', 'Merge https://github.com/Example/Shop/pull/365?']) {
+    for (const repositories of [['example/shop'], ['example/shop', 'example/library']]) {
+      const one = await asks([words], { repositories })
+      assert.deepEqual([one.buttons, one.ready], [[365], [41, 366]], words)
+      assert.match(text(one.rows), /example\/shop PR 365 Pull 365 Review$/, words)
+    }
+  }
+})
 
 test('a question that names a pull request by its link or as owner/name#41 has it in its row, and the fold lists it no more', async () => {
   for (const words of [
@@ -3154,10 +3222,60 @@ test('a question that may be about another repository shows which pull request "
 })
 
 test('a question that names a pull request the page does not know gets none', async () => {
-  for (const words of ['Merge pull request 999?', 'Merge PR 36…', 'Raise the limit to 365?']) {
+  for (const words of ['Merge pull request 999?', 'Merge PR 36…', 'Raise the limit to 365?', 'Merge example/shop#999?', 'Merge https://github.com/example/shop/pull/999?']) {
     const one = await asks([words])
     assert.deepEqual([one.buttons, one.ready], [[], [41, 365, 366]], words)
+    assert.doesNotMatch(one.rows, /does not list/, words)
   }
+})
+
+test('on Health, where more pull requests of the repository are not shown, a number opens the dialog of that pull request', async () => {
+  const cut = (change: (answer: any) => void = (answer) => { answer.pullRequests.items[0].open.omitted = 3 }) => made(change)
+  const { at, sent } = await approving([is({ reading: true })], cut())
+  const health = at('#health')
+  assert.match(health, /<label for="num">Review a pull request of Example\/Shop by its number<\/label>/)
+  assert.match(health, /<input id="num" inputmode="numeric" autocomplete="off" value="">/)
+  assert.match(health, /<button id="bynum" data-bynum="1">Review<\/button>/)
+  const type = (value: string) => {
+    at.byId('num').value = value
+    at.emit('input', { id: 'num', value })
+  }
+  for (const value of ['', 'x', '0', '-4', '4.5', '1e3', '#41', '1234567890', '41 42']) {
+    type(value)
+    at.press({ bynum: '1' })
+    assert.equal(at.dialog().open, false, value)
+    assert.equal(at.byId('numwhy').textContent, 'Type a number of 1 to 9 digits.', value)
+  }
+  // What is typed, and what was said of it, stay when the page reads again.
+  at.press({ now: '1' })
+  await at.settle()
+  assert.match(at.byId('view').innerHTML, /<input id="num" [^>]*value="41 42">.*<p id="numwhy" class="bad" role="alert">Type a number of 1 to 9 digits\.<\/p>/s)
+  // The caret stays where it was, also in the field that was drawn again.
+  const caret: number[][] = []
+  at.found.set('#num', { focus: () => {}, setSelectionRange: (...range: number[]) => void caret.push(range) })
+  at.focus({ id: 'num', selectionStart: 2, closest: () => null })
+  at.press({ now: '1' })
+  await at.settle()
+  assert.deepEqual(caret, [[2, 2]])
+  at.focus({ closest: () => null })
+  type('370')
+  assert.equal(at.byId('numwhy').textContent, '')
+  assert.deepEqual(sent, [])
+  at.emit('keydown', { id: 'num' }, { key: 'Enter' })
+  await at.settle()
+  assert.match(at.dialog().innerHTML, /Review pull request #370/)
+  assert.deepEqual(sent, ['approve?number=370'])
+  // The repository may be among those that `status` left out whole.
+  const left = await approving([], cut((answer) => { answer.pullRequests = { items: [], omitted: 2 } }))
+  assert.match(left.at('#health'), /<input id="num"/)
+  // None where the list of the repository is whole and only other repositories are left out.
+  const others = await approving([], cut((answer) => { answer.pullRequests.omitted = 2 }))
+  assert.doesNotMatch(others.at('#health'), /id="num"/)
+  // None where the list of the repository is whole, also when another is cut, and none where the page may not approve.
+  const other = await approving([], cut((answer) => { answer.pullRequests.items.push({ repository: 'example/other', open: { items: [], omitted: 3 } }) }))
+  assert.doesNotMatch(other.at('#health'), /id="num"/)
+  assert.doesNotMatch((await page(cut()))('#health'), /id="num"/)
+  assert.doesNotMatch((await approving([], cut())).at(''), /id="num"/)
 })
 
 const account = (ref: string, state: string, windows?: object, more: object = {}) => ({ ref, runtime: ref.split('/')[0]!, capabilities: [], state, ...(windows ? { quota: { observedAt: AT, windows } } : {}), ...more })

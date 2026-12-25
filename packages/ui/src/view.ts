@@ -37,6 +37,10 @@ const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: 
 /** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
 const SPOKEN = /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
 
+/** An `owner/name` just before spoken words ("owner/name PR 41"), or just after ("PR 41 of owner/name"). */
+const NAMED_BEFORE = /(?<![\w./#-])([\w.-]+\/[\w.-]+)[`*]*(?:'s)?\s+$/
+const NAMED_AFTER = /^\s+(?:of|in|on|from|at)\s+(?:the\s+)?(?:repository\s+)?[`*]*([\w.-]+\/[\w.-]+)/i
+
 /** The runtimes whose Workers are programs of the Host, not Accounts. */
 const PROGRAMS = ['citations', 'engineering']
 
@@ -110,19 +114,49 @@ export function view(answers: Answers) {
     })
   }
 
+  /** The repositories, in small letters, of which `status` lists every open pull request. */
+  const whole = new Set(status.pullRequests.items.flatMap((one) => (one.open && !one.open.omitted && !one.open.atLeast ? [one.repository.toLowerCase()] : [])))
+
   /**
-   * The open pull requests an asked text names: by number as above, as "pull request 41" or "PR 41", or by address. One
-   * named by its address or as `owner/name#41` is `named`: a number alone may be that of another repository.
+   * The pull requests an asked text names: by number as above, as "pull request 41" or "PR 41", or by address. One
+   * named by its address or as `owner/name#41` is `named`: a number alone may be that of another repository. One that
+   * `status` does not list, of a repository whose list is not whole, is `unlisted`: named in one of those two ways, or,
+   * with one repository, by a spoken number that the text does not say to be of another one. The page shows an unlisted
+   * one only for the repository it may approve in.
    */
   const linkedIn = (text: string) => {
-    const spoken = [...text.matchAll(SPOKEN)].flatMap(([, many, list]) => list!.match(/\d+/g)!.slice(0, many ? undefined : 1)).map((number) => `#${number}`)
-    const refs = pullsIn(`${text}\n${spoken.join(' ')}`)
-    return pulls.flatMap(({ repository, number, url }) => {
+    const spoken = [...text.matchAll(SPOKEN)].map((match) => ({ match, numbers: match[2]!.match(/\d+/g)!.slice(0, match[1] ? undefined : 1).map(Number) }))
+    const refs = pullsIn(`${text}\n${spoken.flatMap(({ numbers }) => numbers.map((number) => `#${number}`)).join(' ')}`)
+    const keyOf = (repository: string, number: number) => `${repository.toLowerCase()}#${number}`
+    /** Those that the text names with their repository. */
+    const full = new Map([...text.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g), ...text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?![\d…])/g)]
+      .map(([, repository, number]) => [keyOf(repository!, Number(number)), { repository: repository!, number: Number(number) }]))
+    const found: { repository: string; number: number; named?: true; unlisted?: true }[] = pulls.flatMap(({ repository, number, url }) => {
       const by = refs.filter((ref) => ref.url === url)
       // Not an address that only starts another, such as that of 41 in that of 410.
-      const named = by.some(({ ref }) => !ref.startsWith('#')) || text.split(url).slice(1).some((after) => !/^[\d…]/.test(after))
-      return named || by.length ? [{ repository, number, ...(named ? { named } : {}) }] : []
+      const named = full.has(keyOf(repository, number)) || text.split(url).slice(1).some((after) => !/^[\d…]/.test(after))
+      return named || by.length ? [{ repository, number, ...(named ? { named: true as const } : {}) }] : []
     })
+    const seen = new Set(found.map(({ repository, number }) => keyOf(repository, number)))
+    const add = (repository: string, number: number) => {
+      if (seen.has(keyOf(repository, number)) || whole.has(repository.toLowerCase())) return
+      seen.add(keyOf(repository, number))
+      found.push({ repository, number, unlisted: true })
+    }
+    for (const { repository, number } of full.values()) add(repository, number)
+    if (sole) {
+      const only = status.pullRequests.items[0]!.repository
+      const other = (name: string | undefined) => name !== undefined && name.replace(/\.+$/, '').toLowerCase() !== only.toLowerCase()
+      /** The numbers said to be of another repository: with it, or with its name before or after the spoken words. */
+      const foreign = new Set([...full.values()].flatMap(({ repository, number }) => (other(repository) ? [number] : [])))
+      for (const { match, numbers } of spoken) {
+        const before = NAMED_BEFORE.exec(text.slice(0, match.index))?.[1]
+        const after = NAMED_AFTER.exec(text.slice(match.index + match[0].length))?.[1]
+        if (other(before) || other(after)) for (const number of numbers) foreign.add(number)
+      }
+      for (const number of spoken.flatMap(({ numbers }) => numbers)) if (!foreign.has(number)) add(only, number)
+    }
+    return found
   }
 
   const running = status.running.items.map(({ id, title, project, admittedAt, waiting }) => {
@@ -313,6 +347,10 @@ export function view(answers: Answers) {
       count: status.pullRequests.items.reduce((sum, one) => sum + (one.open?.omitted ?? 0), 0),
       atLeast: status.pullRequests.omitted > 0 || status.pullRequests.items.some((one) => one.open?.atLeast),
       repositories: status.pullRequests.omitted,
+      /** The repositories of which `status` lists some open pull requests and not all. */
+      cut: status.pullRequests.items.flatMap((one) => (one.open && (one.open.omitted || one.open.atLeast) ? [one.repository] : [])),
+      /** The repositories that `status` lists, also one whose pull requests are not known. */
+      listed: status.pullRequests.items.map((one) => one.repository),
     },
     listsLeft: status.todo.omitted,
     /** Where these are set, an empty list does not say that there is none. */
