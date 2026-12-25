@@ -1539,7 +1539,8 @@ test('a calendar command waiting for one Schedule does not delay another Schedul
   turns.push(row.tick())
   try {
     // The Question is read from disk before it is asked.
-    for (const end = Date.now() + 120_000; !h.submitted.length && Date.now() < end;) await delay(1)
+    // The 20 s are the promise: a Firing that waits for the turn of the other Schedule comes later.
+    for (const end = Date.now() + 20_000; !h.submitted.length && Date.now() < end;) await delay(1)
     assert.equal(h.submitted.length, 1, 'healthy Schedule fires while the other calendar is still waiting')
     assert.equal(h.submitted[0]!.key, 'schedule/healthy/0')
     // The Host ends here, before the next time is known, and the next one reads what is on disk. A running Work would skip the Firing.
