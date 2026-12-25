@@ -247,7 +247,8 @@ Keep a question small enough for the check to open all it quotes: it reads a
 limited number of quotations and addresses of each text
 ([limits](../../packages/verification/README.md#citation-workers)), and with many
 questions in one Task the later ones can go unchecked. One question and a cap on
-the quotations keep a report within them:
+the quotations keep a report within them. In a comparison, the points of `evidence`
+multiply by the things compared, so narrow the candidates first:
 
 ```yaml
 title: Which of two retry methods suits a client of a rate-limited service
