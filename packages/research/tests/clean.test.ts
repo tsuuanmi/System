@@ -224,9 +224,9 @@ test('a new finding without an ID is refused from a result that is marked, so th
   const named = { ...finding, seen: [one] }
   const [first, second] = await Promise.allSettled([record({ findings: [named], handled: [one] }), record({ findings: [named], handled: [one] })])
   assert.deepEqual([first.status, second.status], ['fulfilled', 'rejected'])
-  const refused = { code: 'refused', message: /^a new finding of soil comes from w-0000000000000001, .*already marked as handled.*research\.findings.*with an id/ }
-  // Whether the result stands in the finding, in the call or in both, and beside one that is not marked; nothing of the call is written.
-  for (const entries of [{ findings: [named], handled: [one] }, { findings: [named] }, { findings: [finding], handled: [one, two] }, { findings: [{ ...finding, seen: [other] }], handled: [one] }]) await assert.rejects(record(entries), refused)
+  const refused = { code: 'refused', message: /^a new finding of soil comes from w-0000000000000001, .*already marked as handled.*research\.findings: .* there, send its id with .*seen.* not, .*with an id of its own/ }
+  // Whether the result stands in the finding, in the call or in both, and beside one that is not marked, in the call or in the finding; nothing of the call is written.
+  for (const entries of [{ findings: [named], handled: [one] }, { findings: [named] }, { findings: [finding], handled: [one, two] }, { findings: [{ ...finding, seen: [two, one] }], handled: [two] }, { findings: [{ ...finding, seen: [other] }], handled: [one] }]) await assert.rejects(record(entries), refused)
   const ids = () => research.findings({ project: 'garden', limit: 50 }).findings.map(({ id }) => id)
   assert.deepEqual([ids(), tables.handled.get(two)], [['soil/F1'], undefined])
   // A finding of the result that is not marked, a repeat without a new finding, and an ID that the call gives itself, are written.

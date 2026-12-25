@@ -57,9 +57,10 @@ or a program of its own does, and writes what came of it with `research.record`.
   `research.findings`, `research.insights` and `research.record`, which then writes nothing.
 - **Recorded once.** A new finding without an ID is refused when a result it comes from is already marked as handled,
   whatever the mark: another session may have kept it. It comes from the Works in its `seen`, and also from all in
-  the call's `handled` when `seen` names none of those. The refusal names the result, and nothing of the call is
-  written. To keep one that is new all the same, send it with an ID not used yet, or take the mark
-  away first with `research.change`. Entries with an ID, insights, and a call without a new finding are written as ever.
+  the call's `handled` when `seen` names none of those. One marked result among them is enough, also beside a new
+  one. The refusal names the result, and nothing of the call is written. When the finding is kept already, send its
+  ID with the whole `seen`, the new result added. To keep one that is new all the same, send it with an ID not
+  used yet, or take the mark away first with `research.change`. Entries with an ID, insights, and a call without a new finding are written as ever.
 - **Writing.** An entry with a known ID changes only the fields it gives, and `null`
   takes an optional one away. One with a new ID must be whole, which is how a list kept
   elsewhere is brought in. Every entry of a call is checked before the first is written,

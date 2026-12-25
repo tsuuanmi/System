@@ -80,7 +80,7 @@ export function planned(findings: Table<Finding>, insights: Table<Insight>, { pr
       const { handled = [] } = entries
       // One that names none of the results sorted here can be from any of them.
       const from = [...entry.seen, ...(entry.seen.some((work) => handled.includes(work)) ? [] : handled)].find(marked)
-      if (from !== undefined) throw new ApiError('refused', `a new finding of ${String(topic)} comes from ${from}, a result that is already marked as handled, so it may be kept already: look with research.findings, and send one that is new with an id of its own (<topic>/F<number>, not used yet)`)
+      if (from !== undefined) throw new ApiError('refused', `a new finding of ${String(topic)} comes from ${from}, a result that is already marked as handled, so it may be kept already: look with research.findings: when it is there, send its id with the whole seen, any new result added; when it is not, send it with an id of its own (<topic>/F<number>, not used yet)`)
     }
     newFindings.set(id, entry)
     use(topicOf(id), id)

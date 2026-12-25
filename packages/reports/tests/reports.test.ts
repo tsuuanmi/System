@@ -290,7 +290,7 @@ test('the results of a Topic are commits on one branch with one pull request, an
   const older = s.work(question('How much water?'), '2026-12-10T16:00:00.000Z', 'An older answer.')
   const newer = s.work(question('How much water?'), '2026-12-10T17:00:00.000Z', lines(''))
   assert.equal(newer, 'w-0000000000000002')
-  s.work(question('How much water?'), '2026-12-10T15:00:00.000Z', 'A failure.', { status: 'failed' })
+  const failed = s.work(question('How much water?'), '2026-12-12T01:00:00.000Z', 'A failure.', { status: 'failed' })
   s.work(question('How much water?'), '2026-12-12T02:00:00.000Z', 'A replay.', { replay: 'again' })
   s.work(question('How much water?'), '2026-12-12T03:00:00.000Z', 'Another Project.', { project: 'kitchen' })
   s.work(question('Which soil?'), '2026-12-12T01:00:00.000Z')
@@ -301,7 +301,8 @@ test('the results of a Topic are commits on one branch with one pull request, an
     s.work(question(title), '2026-12-09T01:00:00.000Z', text)
   }
   const first = await s.run()
-  assert.deepEqual([first.status, first.stderr], [0, ''])
+  const failure = `garden/weekly beans--water.yml: Work ${failed} failed and no later one was asked; this command does not ask again\n`
+  assert.deepEqual([first.status, first.stderr], [1, failure])
   for (const [, text, close] of fences) assert.ok(s.read('research/peas', 'peas/known.md').includes(`\n${text}\n${close}<!-- /system:result `), s.read('research/peas', 'peas/known.md'))
   assert.deepEqual(pulls(s).map(pr => [pr.head, pr.base, pr.state]).sort(), [['research/beans', 'main', 'open'], ['research/peas', 'main', 'open']])
   const { title, body } = pulls(s).find(pr => pr.head === 'research/beans')!
@@ -317,7 +318,7 @@ test('the results of a Topic are commits on one branch with one pull request, an
   }
 
   const nothing = await s.run()
-  assert.deepEqual([nothing.status, nothing.writes], [0, []])
+  assert.deepEqual([nothing.stderr, nothing.writes], [failure, []])
 
   // Another Question on the same day, and a later day of the first.
   const loam = s.work(question('Which soil?'), '2026-12-10T18:00:00.000Z', 'Loam.')
@@ -365,12 +366,15 @@ test('the results of a Topic are commits on one branch with one pull request, an
 })
 
 test('a finished result whose title no file has any more, and a Question whose newest Work failed, are named until something settles them', async t => {
-  const s = await site(t, [SETTINGS, { ...SETTINGS, directory: 'notes/copy' }])
+  const entries = [SETTINGS, { ...SETTINGS, directory: 'notes/copy' }, { ...SETTINGS, schedule: 'monthly', directory: 'notes/monthly' }]
+  const s = await site(t, entries)
   s.push('main', { 'README.md': 'Mine.\n' })
+  s.ask('beans--net.yml', question('Which net?'), 'garden/monthly')
   for (const [file, title] of [['beans--water.yml', 'How much water?'], ['beans--soil.yml', 'Which soil?'], ['plain.yml', 'Which bed?'], ['beans--held.yml', 'How deep?']] as const) s.ask(file, question(title))
   await s.run()
-  const [held, soil, water, bed] = ['How deep?', 'Which soil?', 'How much water?', 'Which bed?'].map(title => [...s.works.keys()][s.submitted.findIndex(one => one.task.title === title)]!) as [string, string, string, string]
+  const [held, soil, water, bed, net] = ['How deep?', 'Which soil?', 'How much water?', 'Which bed?', 'Which net?'].map(title => [...s.keys].find(([, key]) => key === s.submitted.find(one => one.task.title === title)!.key)![0]) as [string, string, string, string, string]
   s.finish(held, 'Two deep.')
+  s.finish(net, 'A wide one.')
   assert.equal((await s.run()).status, 0)
   // The title is corrected or the file removed while the Work runs. What the repository holds already is not named, nor what a person or another Schedule asked.
   s.ask('beans--water.yml', question('How much rain?'))
@@ -380,13 +384,15 @@ test('a finished result whose title no file has any more, and a Question whose n
   s.keys.set(s.work(question('With a strange key?'), '2026-12-02T00:00:00.000Z', 'Yes.'), 'reports/garden/../out--x/1')
   s.work(question('By hand?'), '2026-12-02T00:00:00.000Z', 'Yes.')
   for (const work of [water, soil, bed]) s.finish(work, 'Lost?')
+  // An older one of the same day and title gives way to the newest, also once that one is marked.
+  s.keys.set(s.work(question('How much water?'), '2026-11-30T23:00:00.000Z', 'Older.'), 'reports/garden/beans--older.yml/1')
   const named = async (...expected: string[]) => {
     const run = await s.run()
     const lines = run.stderr.trim().split('\n').filter(Boolean)
     assert.deepEqual([run.status, lines.length], [expected.length ? 1 : 0, expected.length], run.stderr)
     for (const one of expected) assert.ok(lines.some(line => line.includes(one)), `${one} is not in ${run.stderr}`)
   }
-  await named(`Topic beans, Question "How much water?", Work ${water}: its result is left out: `, `Question "Which soil?", Work ${soil}: `, `Topic weekly, Question "Which bed?", Work ${bed}: `)
+  await named(`Topic beans, Question "How much water?", Work ${water}: its result is left out: no file of the entries of garden has this title`, `Question "Which soil?", Work ${soil}: `, `Topic weekly, Question "Which bed?", Work ${bed}: `)
   // Without the row that tells the Topics the run goes on and says so.
   s.lost.add('research')
   await named('garden: the row research is not mounted; ')
@@ -403,7 +409,22 @@ test('a finished result whose title no file has any more, and a Question whose n
   await named(`garden/weekly beans--water.yml: Work ${rain.id} failed`)
   s.work(question('How much rain?'), '2026-12-03T00:00:00.000Z')
   await named()
-  assert.equal(new Set(s.submitted.map(one => one.key)).size, 5)
+  assert.equal(new Set(s.submitted.map(one => one.key)).size, 6)
+
+  // While something of the Project cannot be read, which could have the title, nothing is said of a result, written or not.
+  s.keys.set(s.work(question('Which net?'), '2026-12-04T00:00:00.000Z', 'A fine one.'), 'reports/garden/beans--net.yml/2')
+  const settle = (value: unknown) => writeFileSync(join(s.home, 'reports.yml'), JSON.stringify(value))
+  const directory = join(s.home, 'projects', 'garden', 'schedules', 'monthly')
+  renameSync(directory, `${directory}-away`)
+  await named('garden/monthly: ENOENT')
+  renameSync(`${directory}-away`, directory)
+  settle([...entries.slice(0, 2), { ...entries[2], page: '../known.md' }])
+  await named('reports.yml, entry 3: page: not a file name')
+  settle([...entries.slice(0, 2), null])
+  await named('reports.yml, entry 3: ')
+  settle(entries)
+  s.ask('beans--net.yml', '- a list\n', 'garden/monthly')
+  await named('garden/monthly beans--net.yml: is not a YAML map')
 })
 
 test('while the Task of a Work cannot be read nothing is asked for its Project, and the results are carried', async t => {

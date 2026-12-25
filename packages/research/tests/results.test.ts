@@ -350,10 +350,11 @@ test('a result that succeeded without a proposal that can be read says so in res
   texts.set('empty', 'Yes.\n\n## Findings\n\n- Left out: a statement, as no citation check lists its passage as found ([r:9]).')
   texts.set('lead', 'Yes.\n\n## Findings\n\n**Two changes follow:**\n\n> Words on the page.\n\nSource: https://example.org/other')
   texts.set('item', 'Yes.\n\n## Findings\n\n- Change this line:\n  > Words on the page.')
-  const all = [work('none', 5, { result: 'short' }), work('empty', 4, { result: 'empty' }), work('lead', 3, { result: 'lead' }), work('item', 2, { result: 'item' }), work('some', 1), work('failed', 0, { status: 'failed' })]
+  texts.set('titled', 'Yes.\n\n## Findings\n\n### Change this line\n\nIt says:\n\n> Words on the page.')
+  const all = [work('none', 6, { result: 'short' }), work('empty', 5, { result: 'empty' }), work('lead', 4, { result: 'lead' }), work('item', 3, { result: 'item' }), work('titled', 2, { result: 'titled' }), work('some', 1), work('failed', 0, { status: 'failed' })]
   const own = keeping()
   const { results } = operations['research.list'].result.parse(await listResearch(all, artifacts, own, operations['research.list'].params.parse({})))
-  const notes = ['the final text has no section Findings', 'the section Findings of the final text gives no proposal', 'the section Findings of the final text gives only a line that leads into something else', undefined, undefined, undefined]
+  const notes = ['the final text has no section Findings', 'the section Findings of the final text gives no proposal', 'the section Findings of the final text gives only a line that leads into something else', undefined, undefined, undefined, undefined]
   assert.deepEqual(results.map(({ note }) => note), notes)
   assert.equal(results[2]!.findings, 1, 'the line itself stays, for a reader to see')
   assert.deepEqual(await Promise.all(all.map(async ({ view }) => operations['research.show'].result.parse(await showResearch(all, artifacts, own, view.id)).note)), notes)
