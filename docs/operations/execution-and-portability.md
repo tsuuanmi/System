@@ -152,7 +152,7 @@ applies only to overruns and failing Questions.
 Trouble clears, so it does not tell how a past period went. The state file also
 records each due time that was missed or skipped and why, for at least 31 days unless there are more than
 1,000 entries. `system work report --since <time> --until <time>` shows those of a
-period under [`dueTimes`](work-and-clients.md#read-the-report): the `gaps`, and
+period under [`dueTimes`](../../packages/api/README.md#the-schedules-of-the-report): the `gaps`, and
 `unreported`, the due times that have neither a Work nor a record. An `unreported` above 0
 means that the Host lost a due time without saying so: inspect `unreportedAt` against the
 service logs. The [kinds and limits](../../packages/schedule/README.md#the-record-of-due-times)

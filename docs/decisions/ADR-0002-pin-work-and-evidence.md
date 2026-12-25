@@ -2,7 +2,7 @@
 id: ADR-0002
 type: decision
 status: accepted
-date: 2026-12-24
+date: 2026-12-25
 summary: "Resume by exact Work and Artifact identity, not by session or model judgment."
 related: [architecture/system-architecture]
 ---
@@ -21,7 +21,7 @@ A Workflow is a YAML file of worker, check and pool steps, checked against the s
 
 A pool step is expanded at admission into lanes, whose steps and count the Work pins. `min` counts reports, not providers: a lane that fails drops out, and the pool goes on while `min` reports can still come, from any providers. Different providers are preferred, not required, and regular Accounts come before stand-bys. The routing rules are in [Lanes](../../packages/work/README.md#lanes).
 
-Use typed immutable Artifact references with producer, inputs and data classification. An Artifact ID is not read or export permission; derived data remains subject to its inputs' restrictions. Reconstruct execution from recorded observations, without repeating model calls or completed effects.
+Use typed immutable Artifact references with producer, inputs and data classification. Not built: the inputs and the classification; the [record of an Artifact](../../packages/artifacts/README.md) names its kind, the Work that produced it and, where one did, the Attempt. An Artifact ID is not read or export permission; derived data remains subject to its inputs' restrictions. Reconstruct execution from recorded observations, without repeating model calls or completed effects.
 
 Record the Verdict for the exact subject, criteria and applicable verifier environment. Missing evidence, stale input or an authorized exception is not a pass. Models may propose checks or diagnose failure; shadow-test model checks before proposing required status.
 
@@ -37,3 +37,4 @@ Research and software share the evidence contract, not a universal verifier. A q
 - 2026-12-22: `min` counts reports, not providers, on the operator's word: separate sessions of one provider are independent enough. A result with reports of one provider only says so.
 - 2026-12-22: lanes wait for another provider only below `min` providers, and regular Accounts always precede stand-bys, so a busy unused provider cannot hold up an able lane.
 - 2026-12-24: the operator accepted this record.
+- 2026-12-25: the inputs and the data classification of an Artifact are marked not built, because its record holds neither.

@@ -110,7 +110,7 @@ function site(t: TestContext) {
   heard = () => said
   const disposals: (() => Promise<void>)[] = []
   const record = join(home, 'starts')
-  const starts = (): Start[] => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Start) : [])
+  const starts = (): Start[] => (existsSync(record) ? readFileSync(record, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as Start) : [])
   const pages = () => [...said.matchAll(/^ui: the page runs at http:\/\/127\.0\.0\.1:(\d+)\/, process (\d+)$/gm)].map(([, port, pid]) => ({ port: Number(port), pid: Number(pid) }))
   t.after(async () => {
     await Promise.all(disposals.map((dispose) => dispose()))
@@ -460,7 +460,7 @@ function says(home: string, merge: object = {}) {
     read: { out: `${JSON.stringify({ ok: true, number: 41, title: 'A receipt', head: HEAD, url, answer: 'merge', reasons: [] })}\n` },
     merge: { out: `${JSON.stringify({ ok: true, number: 41, head: HEAD, url, merged: true })}\n`, ...merge },
   }))
-  const lines = (suffix: string) => (existsSync(`${checkout}${suffix}`) ? readFileSync(`${checkout}${suffix}`, 'utf8').split('\n').filter(Boolean) : [])
+  const lines = (suffix: string) => (existsSync(`${checkout}${suffix}`) ? readFileSync(`${checkout}${suffix}`, 'utf8').split('\n').slice(0, -1) : [])
   return { checkout, approve: { repository: 'example/shop', checkout }, asked: () => lines('.log').map((line) => JSON.parse(line) as object), envs: () => lines('.env').map((line) => JSON.parse(line) as Record<string, string>), pids: () => lines('.pids').map(Number) }
 }
 

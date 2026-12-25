@@ -736,7 +736,7 @@ for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'de
 
 test('nothing is written to a repository that is not known to be private, nor read outside the directory of a Topic', async t => {
   const entry = (name: string) => ({ ...SETTINGS, repository: `example/${name}` })
-  const s = await site(t, [null, entry('public'), entry('internal'), entry('silent'), entry('absent'), { ...SETTINGS, directory: 'notes/../..' }, SETTINGS, { ...SETTINGS, base: 'next' }, { ...SETTINGS, page: '../known.md' }, { ...SETTINGS, schedule: '..', reports: '..' }])
+  const s = await site(t, [null, entry('public'), entry('internal'), entry('silent'), entry('absent'), { ...SETTINGS, directory: 'notes/../..' }, SETTINGS, { ...SETTINGS, base: 'next' }, { ...SETTINGS, page: '../known.md' }, { ...SETTINGS, schedule: '..', reports: '..' }, { ...SETTINGS, page: SETTINGS.reports }, { ...SETTINGS, branch: 'research' }])
   s.push('main', { 'README.md': 'Mine.\n' })
   s.change(state => {
     const one = state.repositories[REPOSITORY]
@@ -755,7 +755,7 @@ test('nothing is written to a repository that is not known to be private, nor re
   assert.ok(run.writes.length > 0)
   for (const call of run.writes) assert.ok(call.path.startsWith(`repos/${REPOSITORY}/`), call.path)
   for (const [index, call] of run.calls.entries()) if (call.method !== 'GET') assert.equal(run.calls[index - 1]!.path, `repos/${REPOSITORY}`)
-  for (const word of ['example/public', 'example/internal', 'example/silent', 'directory: ', 'page: ', 'schedule: ', 'reports: not', 'targets main, not next']) assert.ok(run.stderr.includes(word), `${word} is not in ${run.stderr}`)
+  for (const word of ['example/public', 'example/internal', 'example/silent', 'directory: ', 'page: ', 'schedule: ', 'reports: not', 'page and reports are one name', 'Unrecognized key: "branch"', 'targets main, not next']) assert.ok(run.stderr.includes(word), `${word} is not in ${run.stderr}`)
   const paths = run.calls.flatMap(call => [...(/\/contents\/([^?]*)/.exec(call.path)?.slice(1) ?? []), ...(call.input?.tree?.map?.((one: { path: string }) => one.path) ?? [])])
   assert.ok(paths.length > 0)
   for (const path of paths) assert.match(path, /^notes\/topics\/(beans|weekly)\/(known\.md|reports\/2026-12-10\.md)$/)

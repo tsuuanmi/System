@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomInt } from 'node:crypto'
 import dns from 'node:dns/promises'
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
@@ -10,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
 import type { Worker as Thread } from 'node:worker_threads'
 import { Context } from '@deepseek-ai/cordis'
+import { boot } from '@deepseek-ai/dsh-app-boot'
 import type { Worker, WorkerRequest } from '@system/work'
 import { workflows } from '../../work/src/workflows.ts'
 import * as verifiers from '../src/index.ts'
@@ -306,12 +307,14 @@ test('the words of a PDF can be found, and absent ones never fail the check', { 
   process.env.PATH = directory
   assert.deepEqual(await open('words'), { reason: 'no PDF reader' }, 'a machine without the program')
   process.env.PATH = `${directory}:${path}`
+  // Its sleep has a length of this run alone, by which it is found.
+  const hanging = `61.${randomInt(1e6, 1e7)}`
   // A stand-in for the program: the body of the page says what it does.
   writeFileSync(join(directory, 'pdftotext'), `#!/bin/sh
 case "$*:$(cat)" in
   '-enc UTF-8 - -:'*words) printf 'Words over\\ntwo   lines.\\f' ;;
   *:reach) ls '${homedir()}' '${directory}' 2>&1 | grep -v 'No such'; echo "$PDF_TEST_LOGIN"; tail -n +3 /proc/net/dev | grep -v lo: ; (: > /made) && echo wrote; ulimit -v ;;
-  *:hanging) echo half; sleep 61.25 ;;
+  *:hanging) echo half; sleep ${hanging} ;;
   *:unlinked) exit 127 ;;
   *:scan) printf '\\f' ;;
   *:damaged) echo half; exit 1 ;;
@@ -329,15 +332,23 @@ esac
   const started = Date.now()
   await Promise.all([10, 30, 60, 90, 120, 200].map(after => hang(AbortSignal.timeout(after), 5)))
   assert.ok(Date.now() - started < 4000, 'a stop is not waited out')
-  const running = () => readdirSync('/proc').filter(pid => { try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8') === 'sleep\x0061.25\0' } catch { return false } })
+  const running = () => readdirSync('/proc').filter(pid => { try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8') === `sleep\0${hanging}\0` } catch { return false } })
   for (let i = 0; i < 200 && running().length; i++) await sleep(100)
   assert.deepEqual(running(), [])
+  // A Host killed while bubblewrap starts leaves the program until its time limit: the next Host ends it before it answers.
+  const gate = citationWorkers(resolve)[1]!
+  const left = gate.run({ ...workerRequest(`> Words.\nSource: http://page.test:${port}/hanging`), attempt: 'left.citations.1' })
+  for (let i = 0; i < 200 && !running().length; i++) await sleep(20)
+  assert.equal(running().length, 1)
+  assert.equal(await gate.settle!('left.citations.1', { work: 'left', step: 'citations' }), true)
+  assert.deepEqual(running(), [], 'no process of a settled Attempt is alive')
+  await left
   // A bubblewrap that cannot make its namespaces is no fault of the PDF.
   writeFileSync(join(directory, 'bwrap'), '#!/bin/sh\necho "bwrap: No permissions to create new namespace" >&2; exit 1\n', { mode: 0o755 })
   assert.deepEqual(await open('words'), { reason: 'no PDF reader' })
   rmSync(join(directory, 'bwrap'))
   const source = `http://page.test:${port}/words`
-  const result = await citationWorkers(resolve)[1]!.run(workerRequest(`> Words over two lines.\n>\n> Words of a table.\nSource: ${source}`))
+  const result = await gate.run(workerRequest(`> Words over two lines.\n>\n> Words of a table.\nSource: ${source}`))
   assert.equal(result.status, 'succeeded')
   assert.ok(result.text!.includes(`1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source.
 - found: [report:1] "Words over two lines."
@@ -632,6 +643,47 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const stopped = workerRequest(quote('Case matters.'))
   const abort = new AbortController(); abort.abort(); stopped.signal = abort.signal
   assert.equal((await gate.run(stopped)).status, 'cancelled')
+})
+
+test('a Work whose citation step ran when the Host was killed ends at the next start, with the reason in its record', { timeout: 120_000 }, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'citations-'))
+  const before = process.env.DSH_HOME
+  let asked!: () => void
+  const running = new Promise<void>(done => { asked = done })
+  // The page never answers, so the step is running for as long as its Host lives.
+  const server = createServer(() => asked())
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  let host: Context | undefined
+  t.after(async () => {
+    await host?.fiber.dispose()
+    if (before === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = before
+    server.closeAllConnections()
+    server.close()
+    rmSync(directory, { recursive: true, force: true })
+  })
+  const text = `> Words.\nSource: http://page.test:${(server.address() as AddressInfo).port}/`
+  const start = async (home: string) => {
+    process.env.DSH_HOME = join(directory, home)
+    host = await boot('citations-test', join(import.meta.dirname, '../../work/tests/cordis.yml'), [])
+    const work = host.get('work')!
+    work.registerWorker({ ref: 'reader/1', runtime: 'fake', capabilities: ['research.investigate'], run: async () => ({ status: 'succeeded', text }) })
+    for (const worker of citationWorkers(async () => '127.0.0.1')) work.registerWorker(worker)
+    work.rowsMounted()
+    return work
+  }
+  const { work: id } = await (await start('first')).submit({ workflow: 'attest', task: { title: 'Prices', report: 'Prices fell.' } })
+  await running
+  // What a kill leaves: the home as it is while the step runs.
+  cpSync(join(directory, 'first'), join(directory, 'killed'), { recursive: true })
+  await host!.fiber.dispose()
+  const work = await start('killed')
+  assert.equal(work.show(id)!.steps[1]!.attempts[0]!.status, 'running', 'the record is of a running step')
+  for (let waited = 0; work.show(id)!.status === 'running' && waited < 10_000; waited += 20) await sleep(20)
+  const ended = work.show(id)!
+  assert.equal(ended.status, 'failed')
+  assert.deepEqual(ended.steps[1]!.attempts.map(attempt => attempt.status), ['lost'])
+  assert.equal(ended.reason, 'step citations failed: no Worker is left for citations.gate: citations/gate (stopped with the Host)')
 })
 
 test('the verifiers row registers the citation and engineering Workers and removes them when disposed', async () => {

@@ -1,45 +1,21 @@
 /** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home. */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { ApiError, operationNames, operations, perform, type Handlers } from '@system/api'
+import { operationNames, operations, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { connect, ENTRY } from './support/client.ts'
 
 const SHA = 'a'.repeat(40)
 const base = { repository: '/repo', commit: SHA, tree: SHA }
 
-const handlers: Handlers = {
-  status: () => { throw new ApiError('refused', 'not asked here') },
-  'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
-  'todo.list': () => { throw new ApiError('refused', 'not asked here') },
-  'todo.add': () => { throw new ApiError('refused', 'not asked here') },
-  'todo.change': () => { throw new ApiError('refused', 'not asked here') },
+const handlers = {
   'work.submit': () => ({ work: 'work:1', status: 'running', base, key: 'k', duplicate: false }),
-  'work.show': ({ work }) => {
-    throw new ApiError('not_found', `no Work ${work}`)
-  },
-  'work.wait': ({ work }) => ({ id: work, status: 'running' }),
-  'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
-    'work.list': () => ({ works: [] }),
-    'research.list': () => ({ results: [] }),
-    'research.show': () => { throw new ApiError('refused', 'not asked here') },
-    'research.change': () => { throw new ApiError('refused', 'not asked here') },
-    'research.cleanable': () => { throw new ApiError('refused', 'not asked here') },
-    'research.clean': () => { throw new ApiError('refused', 'not asked here') },
-    'research.findings': () => { throw new ApiError('refused', 'not asked here') },
-    'research.insights': () => { throw new ApiError('refused', 'not asked here') },
-    'research.record': () => { throw new ApiError('refused', 'not asked here') },
-    'evolution.start': () => { throw new ApiError('refused', 'not asked here') },
-    'evolution.list': () => ({ on: false, runs: [] }),
-    'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
-  'worker.list': () => ({ workers: [] }),
-  'account.list': () => ({ accounts: [] }),
-  'artifact.read': () => ({ id: 'a', kind: 'text', bytes: 0, offset: 0, text: '', more: false }),
-}
+  'work.list': () => ({ works: [] }),
+} as Partial<Handlers> as Handlers
 
 /** A Host of a temporary home; `reached` takes the name of each operation that gets to it. */
 async function withHost(t: TestContext, reached: unknown[] = []): Promise<string> {
@@ -159,11 +135,14 @@ test('with --submit, tools/list holds the read-only operations, work.submit and 
   assert.ok(instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${instructions.length}`)
 })
 
-test('an argument the entry does not know ends it with a usage error instead of serving', () => {
-  for (const args of [['--readonly'], ['--read-only', 'extra'], ['--'], ['--submit'], ['--submit='], ['--submit', 'My Laptop'], ['--submit', 'x'.repeat(41)], ['--submit', 'laptop', '--read-only']]) {
-    const run = spawnSync(process.execPath, [ENTRY, ...args], { input: '', encoding: 'utf8', timeout: 60_000 })
+test('an argument the entry does not know ends it with a usage error instead of serving', async () => {
+  await Promise.all([['--readonly'], ['--read-only', 'extra'], ['--'], ['--submit'], ['--submit='], ['--submit', 'My Laptop'], ['--submit', 'x'.repeat(41)], ['--submit', 'laptop', '--read-only']].map(async (args) => {
+    const run = await new Promise<{ status: unknown; stdout: string; stderr: string }>((resolve) => {
+      const child = execFile(process.execPath, [ENTRY, ...args], { encoding: 'utf8', timeout: 60_000 }, (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr }))
+      child.stdin!.end()
+    })
     assert.equal(run.status, 2, `${args.join(' ')}: ${run.stderr}`)
     assert.match(run.stderr, /usage: system mcp \[--read-only \| --submit <machine>\]/, args.join(' '))
     assert.equal(run.stdout, '')
-  }
+  }))
 })

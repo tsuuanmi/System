@@ -1,5 +1,6 @@
 /** Shared by the tests: a real git repository, a request to run, and a real Cordis tree with the subprocess service. */
 import { execFileSync, spawn } from 'node:child_process'
+import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
 import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -14,6 +15,12 @@ import type { WorkerRequest } from '@system/work'
 import { macos } from '../../../work/src/macos.ts'
 import { macosHere } from '../../../work/tests/support/macos.ts'
 import { runAttempt, type Machine } from '../../src/index.ts'
+
+/**
+ * What the ID of each Attempt here starts with, of this run alone: the end of an Attempt ends every process of the user that
+ * carries its ID, so with a fixed one two runs of the tests on one machine would end each other's.
+ */
+export const WORK = `w-${randomInt(1e7, 1e8)}`
 
 export const here = resolve(import.meta.dirname, '..')
 export const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs')
@@ -151,7 +158,7 @@ export const TEXT_SCHEMA = answer({ text: { type: 'string' } })
 export async function makeRequest(repo: string, over: Partial<Omit<WorkerRequest, 'base' | 'check'>> = {}): Promise<WorkerRequest & Required<Pick<WorkerRequest, 'base' | 'check'>>> {
   return {
     work: 'w-1',
-    attempt: 'w-1/a-1',
+    attempt: `${WORK}/a-1`,
     step: 'implement',
     instructions: 'Change the README.',
     base: await snapshot(repo),

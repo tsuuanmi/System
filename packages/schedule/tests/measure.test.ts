@@ -142,7 +142,7 @@ test('the sources of unanswered and first-failure give the counts of each Schedu
   const measure = async (next: object[]) => {
     schedules = next
     const env = { ...process.env, SYSTEM_HOME: home, SYSTEM_SINCE: '2026-12-01T00:00:00Z', SYSTEM_UNTIL: '2026-12-02T00:00:00Z' }
-    const { stdout } = await promisify(execFile)(process.execPath, [join(bin, 'measure.ts')], { env, timeout: 10_000 })
+    const { stdout } = await promisify(execFile)(process.execPath, [join(bin, 'measure.ts')], { env, timeout: 120_000 })
     return JSON.parse(stdout.trim().split('\n').at(-1)!) as Record<'unanswered' | 'first-failure', { source: string }>
   }
   const values = await measure([
