@@ -727,8 +727,9 @@ The file holds what the Worker is asked, such as which written rules of the arch
 The text ends with one line, which the [`gate`](../gate/README.md) reads and the Host does not:
 `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
 The numbers count its important findings, without the faults older than the change, which it lists apart, and the tests the
-change deleted, skipped, loosened or isolated. The kinds are those of `credentials`, `permissions`, `check` and
-`dependency` that the change touches, separated by a comma and a space, or `none`.
+change deleted, skipped, loosened or isolated. The kinds are those of `credentials`, `permissions`,
+`merge-rule`, `check`, `ci` and `dependency` that the change touches, separated by a comma and a space, or `none`;
+[what each leads to](../gate/README.md#what-it-reads) is the gate's.
 
 **Admission.** `reviews` must name a Work of this Host whose pull request the Host
 recorded (for a repair, the pull request of the Work it repairs) and that is open on

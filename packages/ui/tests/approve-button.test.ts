@@ -8,7 +8,6 @@ import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { approvals, readSetup, type State } from '../src/approve-button.ts'
 import { listenOn } from '../src/listen.ts'
@@ -48,12 +47,17 @@ function standIn(t: TestContext) {
   }
 }
 
-async function until<T>(what: () => T | undefined | false | Promise<T | undefined | false>): Promise<T> {
-  for (const end = Date.now() + 20_000; Date.now() < end; await sleep(20)) {
+/** The timer of the real clock, for a wait while a test mocks `setTimeout`. */
+const { setTimeout: real } = globalThis
+const wait = () => new Promise((resolve) => real(resolve, 20))
+
+/** Wait up to 20 seconds for `what`; `missed` says what was waited for and what is there in its place. */
+async function until<T>(what: () => T | undefined | false | Promise<T | undefined | false>, missed: () => string = () => 'it did not come'): Promise<T> {
+  for (const end = performance.now() + 20_000; performance.now() < end; await wait()) {
     const found = await what()
     if (found) return found
   }
-  throw new Error('it did not come')
+  throw new Error(missed())
 }
 const alive = (pid: number) => {
   try {
@@ -63,7 +67,7 @@ const alive = (pid: number) => {
     return false
   }
 }
-const gone = (pids: number[]) => until(() => pids.every((pid) => !alive(pid)))
+const gone = (pids: number[], missed?: () => string) => until(() => pids.every((pid) => !alive(pid)), missed)
 
 const over = (path: string, url: string, headers: OutgoingHttpHeaders, method = 'GET', body?: string) =>
   new Promise<{ status: number; body: any }>((resolve, reject) => {
@@ -78,12 +82,12 @@ async function client(path: string) {
   const token: string = (await over(path, '/view.json', READER)).body.approve.token
   const press = (body: object, headers: OutgoingHttpHeaders = WRITER) => over(path, '/approve', headers, 'POST', JSON.stringify({ token, ...body }))
   const state = async (number = 41): Promise<State> => (await over(path, `/approve?number=${number}`, READER)).body
-  const ended = async (part: 'read' | 'merge', number = 41) => {
-    for (;;) {
-      const now = await state(number)
-      if (part === 'read' ? now.read : now.merge && now.merge.merged !== undefined) return now
-      await sleep(20)
-    }
+  const ended = (part: 'read' | 'merge', number = 41) => {
+    let seen: State | undefined
+    return until(async () => {
+      seen = await state(number)
+      return (part === 'read' ? seen.read : seen.merge && seen.merge.merged !== undefined) && seen
+    }, () => `waited 20 s for the ${part} of #${number} to end; the page's state is ${JSON.stringify(seen)}`)
   }
   const read = async (number = 41) => {
     await press({ do: 'read', number })
@@ -497,25 +501,35 @@ test('each answer of the command, and each way to have none, is kept as what is 
 
 test('at its time limit, 11 minutes for a read and 35 for a merge, the command and its process group are ended', { timeout: 60_000 }, async (t) => {
   const stand = standIn(t)
-  const approve = approvals(stand.setup)
-  t.after(() => approve.stop())
-  const { setTimeout: real } = globalThis
-  const wait = () => new Promise((resolve) => real(resolve, 20))
-  const soon = async (what: () => unknown) => { while (!what()) await wait() }
+  /** The process group of each command that was started, and whether it runs. */
+  const commands = new Map<number, boolean>()
+  const approve = approvals(stand.setup, { watch: (group, running) => void commands.set(group, running) })
+  // Also after a wait that failed, when a timer that would have ended a command was a mocked one and is gone.
+  t.after(() => {
+    for (const group of commands.keys()) try { process.kill(-group, 'SIGKILL') } catch {}
+    return approve.stop()
+  })
+  const missed = (what: string) => () => `waited 20 s for ${what}; in its place: the page's state is ${JSON.stringify(approve.state(41))}; `
+    + `the commands started, by process group: ${[...commands].map(([group, running]) => `${group} ${running ? 'running' : 'ended'}`).join(', ') || 'none'}; `
+    + `the process IDs the stand-in wrote: ${stand.pids().map((pid) => `${pid} ${alive(pid) ? 'alive' : 'ended'}`).join(', ') || 'none'}`
   const limit = async (minutes: number, start: () => void, done: () => unknown) => {
     rmSync(join(stand.dir, 'says.json.pids'), { force: true })
+    let pids: number[]
     t.mock.timers.enable({ apis: ['setTimeout'] })
-    start()
-    await soon(() => stand.pids().length === 2)
-    const pids = stand.pids()
-    t.mock.timers.tick(minutes * 60_000 - 1)
-    for (let n = 0; n < 5; n++) await wait()
-    assert.ok(pids.every(alive), 'not before the limit')
-    t.mock.timers.tick(1)
-    // The command ends on SIGTERM; what it started does not, and gets SIGKILL with it.
-    await soon(() => (t.mock.timers.tick(3000), done()))
-    t.mock.timers.reset()
-    await gone(pids)
+    try {
+      start()
+      await until(() => stand.pids().length === 2, missed(`the command of the ${minutes} min limit and its child to write their process IDs`))
+      pids = stand.pids()
+      t.mock.timers.tick(minutes * 60_000 - 1)
+      for (let n = 0; n < 5; n++) await wait()
+      assert.ok(pids.every(alive), 'not before the limit')
+      t.mock.timers.tick(1)
+      // The command ends on SIGTERM; what it started does not, and gets SIGKILL with it.
+      await until(() => (t.mock.timers.tick(3000), done()), missed(`the page to say the end of the command at its ${minutes} min limit`))
+    } finally {
+      t.mock.timers.reset()
+    }
+    await gone(pids, missed(`the processes of the ${minutes} min limit to end`))
   }
   stand.says({ read: { hang: true } })
   await limit(11, () => approve.read(41), () => approve.state(41).read)
@@ -523,7 +537,7 @@ test('at its time limit, 11 minutes for a read and 35 for a merge, the command a
 
   stand.says({ read: readAnswer('merge'), merge: { hang: true, deaf: true } })
   approve.read(41)
-  await until(() => approve.state(41).read)
+  await until(() => approve.state(41).read, missed('the read before the merge to end'))
   await limit(35, () => approve.merge(41, HEAD, shownAs('merge')), () => approve.state(41).merge?.merged)
   assert.deepEqual([approve.state(41).merge!.merged, approve.state(41).merge!.reason], ['unknown', 'the command did not answer within 35 min'])
 })

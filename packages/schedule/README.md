@@ -54,7 +54,7 @@ If reconciliation fails, the Host restores the active config and restarts its
 Schedules, including when the same service remains mounted.
 
 See [Schedule as a Coordinator](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)
-for a settings example, a hand trial and recovery for each reason.
+for a settings example, a hand trial and what to do for each trouble and reason.
 
 ## Time and state
 
@@ -133,17 +133,19 @@ was down is handled at startup. A failed retry causes no further submission; the
 next Firing asks the next Question. A refused retry admission is not tried again;
 an uncertain retry receipt keeps its pending request and idempotency key.
 
+### Trouble
+
 Trouble is local to a Schedule. `host.status.schedules` gives each `name`,
 `nextAt` when known, `last` (`work`, `status`, `retry`) when admitted, and `reason`
 when present. Its optional `trouble` list is absent when empty. Each item has
 `kind`, `since` (UTC), `message` (one line), `work` when applicable and `count`
 for overruns and failing Questions. These observations survive a restart:
 
-| Kind | When it appears and ends | What to do |
-| --- | --- | --- |
-| `overrun` | Two or more consecutive due times skipped while the last Work runs. `since` is the first skipped due time; `count` counts skips and `work` names that Work. One skip is not trouble. The next admitted Firing clears it. | Inspect the running Work; reduce its scope or give the Schedule more time between Firings. |
-| `missed` | A Firing whose due time passed before the Host started serving, made more than one minute late. A Firing delayed while the Host serves, as behind an uncertain admission, is not missed, also when an edit of the settings makes the row anew meanwhile. A request pending since before the start counts from when it is sent again, even if its Work was admitted before the Host ended. `since` is the due time and `work` is the admitted Work. Missed times are never counted. The next Firing made on time clears it when admitted; a retry does not clear it. | Check Host availability and service logs; keep it serving at due times. |
-| `failing` | A Question's Work and its one retry failed, or the retry was refused. `since` is when the streak was first observed; `count` counts consecutive Questions ending so, and `work` names the latest failed Work. A running retry adds no failure; a successful retry is never counted, nor is a failure in a Project the Schedule no longer names. Any Question's Work succeeding, including a retry, clears it. | Inspect the named Work and any admission reason; correct the Question or its Project, Workflow or Worker setup. |
+| Kind | When it appears and ends |
+| --- | --- |
+| `overrun` | Two or more consecutive due times skipped while the last Work runs. `since` is the first skipped due time; `count` counts skips and `work` names that Work. One skip is not trouble. The next admitted Firing clears it. |
+| `missed` | A Firing whose due time passed before the Host started serving, made more than one minute late. A Firing delayed while the Host serves, as behind an uncertain admission, is not missed, also when an edit of the settings makes the row anew meanwhile. A request pending since before the start counts from when it is sent again, even if its Work was admitted before the Host ended. `since` is the due time and `work` is the admitted Work. Missed times are never counted. The next Firing made on time clears it when admitted; a retry does not clear it. |
+| `failing` | A Question's Work and its one retry failed, or the retry was refused. `since` is when the streak was first observed; `count` counts consecutive Questions ending so, and `work` names the latest failed Work. A running retry adds no failure; a successful retry is never counted, nor is a failure in a Project the Schedule no longer names. Any Question's Work succeeding, including a retry, clears it. |
 
 ### The record of due times
 

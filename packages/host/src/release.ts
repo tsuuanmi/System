@@ -24,7 +24,7 @@ const TRIAL = 'system-trial-'
 const TRIAL_NAME = /^system-trial-[A-Za-z0-9]{6}$/
 /** The signals that end an update. */
 const ENDS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
-const VERIFY_LIMIT_MS = 60_000
+const VERIFY_LIMIT_MS = 300_000
 /** A Host of the home that leaves this many asks in a row unanswered is silent: the update fails instead of going on without it. */
 const SILENT_ASKS = 3
 /** What is read of the standard output of the trial's `host check`: a readiness report is far smaller. */
@@ -101,31 +101,23 @@ type Sleep = (ms: number) => Promise<unknown>
 const sleep: Sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 const say = (text: string) => process.stderr.write(`host update: ${text}\n`)
 
-/** Run a command; its standard output goes to our standard error and the end of its standard error is returned. */
-function exec(command: string, args: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv; show: boolean }): Promise<{ code: number | null; stderr: string }> {
+/**
+ * Run a command and return the start of its standard output (at most about REPORT_LIMIT characters) and the end of its
+ * standard error. With `show` both go to our standard error, and no standard output is returned. `started` is given its process.
+ */
+function capture(command: string, args: string[], { show = false, ...options }: { cwd?: string; env?: NodeJS.ProcessEnv; show?: boolean } = {}, started?: (child: ChildProcess) => void): Promise<{ code: number | null; stdout: string; stderr: string; missing: boolean }> {
   return new Promise((done) => {
-    const child = spawn(command, args, { cwd: options.cwd, env: options.env, stdio: ['ignore', options.show ? 2 : 'ignore', 'pipe'] })
-    let stderr = ''
-    child.stderr?.on('data', (chunk: Buffer) => {
-      if (options.show) process.stderr.write(chunk)
-      stderr = (stderr + chunk.toString()).slice(-2000)
-    })
-    child.on('error', (error) => done({ code: null, stderr: error.message }))
-    child.on('close', (code) => done({ code, stderr }))
-  })
-}
-
-/** Run a command and return the start of its standard output (at most about REPORT_LIMIT characters). `started` is given its process. */
-function capture(command: string, args: string[], env?: NodeJS.ProcessEnv, started?: (child: ChildProcess) => void): Promise<{ code: number | null; stdout: string; stderr: string; missing: boolean }> {
-  return new Promise((done) => {
-    const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(command, args, { ...options, stdio: ['ignore', show ? 2 : 'pipe', 'pipe'] })
     started?.(child)
     let stdout = ''
     let stderr = ''
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       if (stdout.length < REPORT_LIMIT) stdout += chunk.toString()
     })
-    child.stderr.on('data', (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-2000)))
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (show) process.stderr.write(chunk)
+      stderr = (stderr + chunk.toString()).slice(-2000)
+    })
     child.on('error', (error: NodeJS.ErrnoException) => done({ code: null, stdout: '', stderr: error.message, missing: error.code === 'ENOENT' }))
     child.on('close', (code) => done({ code, stdout, stderr, missing: false }))
   })
@@ -251,7 +243,7 @@ async function trial(home: string, release: string): Promise<void> {
       chmodSync(join(dir, name), mode)
     }
     const { DSH_HOME: _inherited, ...inherited } = process.env
-    const run = await capture(process.execPath, [join(release, 'packages', 'host', 'bin', 'host.ts'), 'check'], { ...inherited, SYSTEM_HOME: dir }, (started) => (child = started))
+    const run = await capture(process.execPath, [join(release, 'packages', 'host', 'bin', 'host.ts'), 'check'], { env: { ...inherited, SYSTEM_HOME: dir } }, (started) => (child = started))
     if (run.code !== 0) {
       const rows = unmounted(run.stdout)
       throw new UpdateFailed(`the release does not boot (exit ${run.code}): ${run.stderr.trim()}${rows.length > 0 ? `${run.stderr.trim() ? '; ' : ''}rows not mounted: ${rows.join(', ')}` : ''}`)
@@ -349,7 +341,7 @@ export interface UpdateReport {
 export async function update({ home, root, to, platform = process.platform, sleep: wait = sleep }: UpdateInput): Promise<UpdateReport> {
   const service = serviceFor(platform, {
     capture,
-    run: (command, args) => exec(command, args, { show: true }),
+    run: (command, args) => capture(command, args, { show: true }),
     signal: (pid, name) => void process.kill(pid, name),
     sleep: wait,
   })
@@ -396,17 +388,19 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
     await addWorktree(source, release, commit)
   }
   say(`installing ${commit}`)
-  const install = await exec('corepack', ['pnpm', 'install', '--frozen-lockfile', '--prod'], { cwd: release, show: true })
+  const install = await capture('corepack', ['pnpm', 'install', '--frozen-lockfile', '--prod'], { cwd: release, show: true })
   if (install.code !== 0) throw new UpdateFailed(`the install in ${release} failed (exit ${install.code}): ${install.stderr.trim()}`)
   await trial(home, release)
 
   const realRelease = realpathSync(release)
   let status = await askHost(home, 3000)
-  // The release the Host runs is the one known to work; with no Host in a release, it is what `current` named.
+  // The release the Host runs is the one to go back to; with no Host in a release, it is what `current` named.
   const ran = status?.root !== undefined && inRelease(home, status.root) ? basename(status.root) : undefined
   const before = named === null ? null : basename(named)
   // `previous` is never the target: when the Host runs the target, it is what `current` named if that is another release.
   const previous = ran !== undefined && ran !== commit ? ran : before !== commit ? before : null
+  // Only a Host that is ready shows that a release works, `previous` or the target.
+  const served = ran !== undefined && status?.ready === true
   let restarted = false
   const notUnit = (host: Status) => say(`the Host of this home (${host.pid === undefined ? 'pid unknown' : `pid ${host.pid}`}) is not ${service.name}, so the update restarts nothing; it is restarted by whoever started it`)
   if (status && status.root !== undefined && !inRelease(home, status.root)) {
@@ -451,7 +445,11 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
   }
 
   const keep = new Set([commit, previous])
-  for (const name of readdirSync(join(home, 'releases'))) if (!keep.has(name)) await removeWorktree(source, join(home, 'releases', name))
+  // Without a release that served and a known release before, one of the others may be the way back: all stay.
+  if (served && previous !== null) for (const name of readdirSync(join(home, 'releases'))) if (!keep.has(name)) await removeWorktree(source, join(home, 'releases', name))
+  // A Host that was restarted has just been seen up. An error is no answer.
+  const last = restarted ? undefined : await askAgain(home, 3000).catch(() => undefined)
+  if (!restarted && (last === undefined || last === 'silent')) say(`no Host answers in ${home}: none runs, or it is still starting or does not come up on the release it runs`)
   return { release: commit, previous, restarted }
 }
 

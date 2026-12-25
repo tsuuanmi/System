@@ -185,6 +185,8 @@ const NAME_CHARS = 9
  */
 const temporaryDirectory = (root: string, attempt: string) => join(root, createHash('sha256').update(attempt).digest('hex').slice(0, NAME_CHARS))
 
+const removeTemporary = (path: string, attempt: string) => removeDirectory(path, attempt, 'claude-code', 'temporary directory')
+
 /** The CLI's session of an Attempt, named by a hash of the Attempt's ID, so that a later Attempt finds it without a record of it. */
 function sessionOf(attempt: string): string {
   const hex = createHash('sha256').update(`system.session/v1 ${attempt}`).digest('hex')
@@ -457,7 +459,8 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
     runtime: 'claude-code',
     concurrency: account ? account.maxConcurrentAttempts ?? config.maxConcurrentAttempts : 1,
     login: !account ? 'claude-code/operator' : account.tokenRef === undefined ? account.configDir : `claude-code/credential/${account.tokenRef}`,
-    settle: (attempt, ended) => settleIn(config.root, attempt, ended),
+    // Whatever `sandbox` says now: the Host that died may have run the Attempt with it on.
+    settle: (attempt, ended) => settleIn(config.root, attempt, ended, () => removeTemporary(temporaryDirectory(config.root, attempt), attempt)),
     async secrets() {
       if (!account) return []
       // The names of scopes and tiers are the same for every login.
@@ -648,7 +651,7 @@ async function turnOf(
   } catch (error) {
     throw new Error(`could not ${handle ? 'run' : 'start'} ${config.command}: ${error instanceof Error ? error.message : String(error)}`)
   } finally {
-    if (temporary !== undefined) await removeDirectory(temporary, request.attempt, 'claude-code', 'temporary directory')
+    if (temporary !== undefined) await removeTemporary(temporary, request.attempt)
   }
   const log = handle.stdout()
   const durationMs = Date.now() - started

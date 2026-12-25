@@ -67,6 +67,25 @@ const temporaryOf = (root: string, attempt: string) => join(root, createHash('sh
 
 /** Whether a command line of the machine holds `text`; a process of an Attempt knows itself by another ID. */
 const runs = (text: string) => spawnSync('pgrep', ['-f', '--', text]).status === 0
+/** The process IDs that a filter wrote into `file`. */
+const written = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').split(/\s+/).filter(Boolean).map(Number) : [])
+/** Those of them that are alive; a process that ended and was not yet reaped is not. */
+const alive = (file: string) => written(file).filter((pid) => /^[^Z]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()))
+/** Lets the Host signal none of the processes written into `file`. The call it returns gives that back and ends them. */
+function unsignallable(t: TestContext, file: string): () => void {
+  const kill = process.kill.bind(process)
+  const mocked = t.mock.method(process, 'kill', (pid: number, signal?: string | number) => {
+    if (written(file).includes(pid)) throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' })
+    return kill(pid, signal)
+  })
+  const release = () => {
+    mocked.mock.restore()
+    for (const pid of alive(file)) kill(pid, 'SIGKILL')
+    rmSync(file, { force: true })
+  }
+  t.after(release)
+  return release
+}
 /** Starts a process of the Attempt that the Host may not signal, until the call it returns. */
 async function unsignalled(t: TestContext, attempt: string): Promise<() => void> {
   const child = startProcess('cat', { env: { ...process.env, SYSTEM_ATTEMPT: attempt }, stdio: ['pipe', 'ignore', 'ignore'] })
@@ -1167,18 +1186,52 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
   assert.deepEqual([untouched.status, untouched.change, untouched.reason], ['cancelled', undefined, 'cancelled; the Worker was stopped'])
 
   // Git asks this filter for the content of every file it captures.
-  git(repo, 'config', 'filter.slow.clean', 'sleep 20; cat')
+  const pids = join(scratch(t), 'pids')
+  git(repo, 'config', 'filter.slow.clean', `sleep 20 & echo $$ $! >> '${pids}'; wait; cat`)
   writeFileSync(join(repo, '.git', 'info', 'attributes'), '*.txt filter=slow\n')
   const slow = await cancel(`${WORK}.implement.2`)
   assert.deepEqual([slow.status, slow.change, slow.reason], ['cancelled', undefined, 'cancelled; the Worker was stopped; nothing was kept: it took longer than 3 s'])
+  assert.deepEqual([written(pids).length, alive(pids)], [2, []], 'nothing that the filter started is left')
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+
+  // A filter that fails leaves what it started too, at the end of a turn as after a cancel.
+  git(repo, 'config', 'filter.slow.clean', `sleep 20 >/dev/null 2>&1 & echo $! >> '${pids}'; exit 1`)
+  git(repo, 'config', 'filter.slow.required', 'true')
+  git(repo, 'config', 'filter.slow.smudge', 'cat')
+  /** A turn whose file the filter refuses, cancelled or not. */
+  const refused = async (attempt: string, cancels: boolean) => {
+    rmSync(pids, { force: true })
+    const controller = new AbortController()
+    return runAttempt({ root, request: await makeRequest(repo, { attempt, signal: controller.signal }), turn: async ({ worktree }) => {
+      writeFileSync(join(worktree, 'half.txt'), 'interrupted edit\n')
+      if (cancels) controller.abort()
+      return { completed: true }
+    } })
+  }
+  const failed = await refused(`${WORK}.implement.5`, false)
+  assert.match(failed.reason!, /^could not capture the change: (?!.*may still run)/s)
+  assert.deepEqual([written(pids).length, alive(pids)], [1, []])
+  for (const cancels of [false, true]) {
+    const release = unsignallable(t, pids)
+    const stuck = await refused(`${WORK}.implement.6`, cancels)
+    assert.match(stuck.reason!, cancels ? /^cancelled; the Worker was stopped; nothing was kept: a process of the Attempt may still run$/ : /^could not capture the change: .*; a process of the Attempt may still run$/s)
+    release()
+  }
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
 })
 
 test('settling an Attempt of a killed Host keeps its change and removes what it left, and nothing it finds keeps the Attempt', BOUND, async (t) => {
   const { repo, root, worker } = await setup(t)
+  /** What a sandboxed Attempt has beside its directory, with a directory that a command closed. */
+  const temporary = (attempt: string) => {
+    mkdirSync(join(temporaryOf(root, attempt), 'kept'), { recursive: true })
+    writeFileSync(join(temporaryOf(root, attempt), 'kept', 'file'), '')
+    chmodSync(join(temporaryOf(root, attempt), 'kept'), 0o500)
+  }
   const settle = async (attempt: string, damage: (left: { dir: string; worktree: string }) => void = () => {}, over: { produces?: 'text' } = {}) => {
     const request = await makeRequest(repo, { attempt, ...over })
     damage(await abandoned(root, request, { 'half.txt': 'interrupted edit\n' }))
+    temporary(attempt)
     const left = await worker.settle!(attempt, request)
     assert.ok(typeof left === 'object', `what ${attempt} left is told`)
     return { request, ...left }
@@ -1189,8 +1242,13 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   const marked = join(scratch(t), 'marked')
   const path = process.env.PATH
   onPath(t, 'git', (real) => `case " $* " in *" worktree remove "*) echo git >> '${marked}';; esac\nexec '${real}' "$@"`)
-  onPath(t, 'rm', (real) => `for last; do :; done; test -e "$last/turn"; echo "rm $?" >> '${marked}'\nexec '${real}' "$@"`)
+  onPath(t, 'rm', (real) => `for last; do :; done; test -d "$last/work" && { test -e "$last/turn"; echo "rm $?" >> '${marked}'; }\nexec '${real}' "$@"`)
+  // The temporary directory of another Attempt, which no settlement of these touches.
+  const others = temporaryOf(root, `${WORK}.implement.99`)
+  mkdirSync(others)
   const lost = await settle(`${WORK}.implement.1`)
+  assert.deepEqual(readdirSync(root), [basename(others)])
+  rmSync(others, { recursive: true })
   process.env.PATH = path
   assert.equal(readFileSync(marked, 'utf8'), 'rm 1\ngit\n', 'the mark goes before the first file does, and the registration last')
   assert.equal(git(repo, 'show', `${lost.change?.commit}:half.txt`), 'interrupted edit\n')
@@ -1201,8 +1259,9 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
 
   const held = await makeRequest(repo, { attempt: `${WORK}.implement.14` })
   const { worktree: inUse } = await abandoned(root, held, { 'half.txt': 'interrupted edit\n' })
+  temporary(held.attempt)
   const release = await unsignalled(t, held.attempt)
-  assert.deepEqual([await worker.settle!(held.attempt, held), existsSync(join(inUse, 'half.txt'))], [false, true], 'while a process may remain nothing is confirmed, and its files stay')
+  assert.deepEqual([await worker.settle!(held.attempt, held), existsSync(join(inUse, 'half.txt')), existsSync(temporaryOf(root, held.attempt))], [false, true, true], 'while a process may remain nothing is confirmed, and its files stay')
   release()
   assert.ok(await worker.settle!(held.attempt, held))
   clean('it is settled once the process can be ended')
@@ -1262,12 +1321,22 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   // The limit is 30 seconds; here it comes after one.
   const { setTimeout: set } = globalThis
   const limits = t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => set(act, ms === 30_000 ? 1_000 : ms, ...rest)) as typeof setTimeout)
-  git(repo, 'config', 'filter.slow.clean', 'sleep 20; cat')
+  const pids = join(scratch(t), 'pids')
+  git(repo, 'config', 'filter.slow.clean', `sleep 20 & echo $$ $! >> '${pids}'; wait; cat`)
   writeFileSync(join(repo, '.git', 'info', 'attributes'), 'half.txt filter=slow\n')
   const slow = await settle(`${WORK}.implement.5`)
   assert.deepEqual([slow.change, slow.reason], [undefined, 'nothing was kept: it took longer than 30 s'])
-  limits.mock.restore()
+  assert.deepEqual([written(pids).length, alive(pids)], [2, []], 'nothing that the filter started is left')
   clean('a worktree whose capture took too long is removed')
+  rmSync(pids)
+  const stuckFilter = await makeRequest(repo, { attempt: `${WORK}.implement.15` })
+  const { worktree: unsettled } = await abandoned(root, stuckFilter, { 'half.txt': 'interrupted edit\n' })
+  const freed = unsignallable(t, pids)
+  assert.deepEqual([await worker.settle!(stuckFilter.attempt, stuckFilter), existsSync(join(unsettled, 'half.txt'))], [false, true], 'what a capture left and cannot be ended keeps the Attempt and its files')
+  freed()
+  assert.ok(await worker.settle!(stuckFilter.attempt, stuckFilter))
+  limits.mock.restore()
+  clean('it is settled once that process is gone')
 
   // Another repository under the name of the Attempt is not the Attempt's.
   for (const [attempt, mode] of [[`${WORK}.implement.6`, 0o700], [`${WORK}.implement.13`, 0o600]] as const) {
@@ -1276,7 +1345,9 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
     git(foreign, 'init', '-q')
     writeFileSync(join(foreign, 'precious.txt'), 'not ours\n')
     chmodSync(join(root, attempt), mode)
+    temporary(attempt)
     const other = await worker.settle!(attempt, await makeRequest(repo, { attempt }))
+    assert.equal(existsSync(temporaryOf(root, attempt)), false, 'its temporary directory is its own, whatever its directory holds')
     assert.ok(existsSync(join(foreign, 'precious.txt')), `it is left alone, with mode ${mode.toString(8)}`)
     assert.deepEqual(other, { reason: `nothing was kept: ${foreign} is not a worktree of ${repo}` })
   }

@@ -1609,14 +1609,35 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
 
   await serve(t, home)
   const before = tree(home).filter((entry) => !entry.startsWith('state.sqlite'))
-  const child = spawn(process.execPath, [launcher, 'backup'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+  // Loaded into the backup's process: once it has copied the store, it stands until the Work is admitted. The first
+  // `chmodSync` of the copy of the store follows that copy.
+  const held = join(dir, 'held')
+  const admitted = join(dir, 'admitted')
+  const hold = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const chmod = fs.chmodSync
+fs.chmodSync = (path, ...rest) => {
+  chmod(path, ...rest)
+  if (!String(path).endsWith('state.sqlite') || fs.existsSync(${JSON.stringify(held)})) return
+  fs.writeFileSync(${JSON.stringify(held)}, '')
+  const sleeper = new Int32Array(new SharedArrayBuffer(4))
+  for (const end = Date.now() + 60_000; !fs.existsSync(${JSON.stringify(admitted)}); Atomics.wait(sleeper, 0, 0, 20)) {
+    if (Date.now() > end) throw new Error('the test did not say that the Work was admitted')
+  }
+}
+syncBuiltinESMExports()`
+  const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(hold)}`, launcher, 'backup'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+  t.after(() => void child.kill('SIGKILL'))
   let stdout = ''
   let stderr = ''
   child.stdout.on('data', (chunk) => (stdout += chunk))
   child.stderr.on('data', (chunk) => (stderr += chunk))
   const ended = new Promise<number | null>((done) => child.once('close', done))
+  for (const end = Date.now() + 60_000; !existsSync(held) && child.exitCode === null && Date.now() < end;) await new Promise((wake) => setTimeout(wake, 20))
+  assert.ok(existsSync(held), `the backup was not held after its copy of the store: ${stderr}`)
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum second.', adds) })
   assert.equal(child.exitCode, null, 'the Work was admitted while the backup ran')
+  writeFileSync(admitted, '')
   assert.equal(await ended, 0, stderr)
   const report = JSON.parse(stdout) as { path: string; works: number; artifacts: number; bytes: number; notIncluded: string; leftOut: string[] }
   assert.equal(join(report.path, '..'), `${home}-backups`, 'the default destination is beside the home')
