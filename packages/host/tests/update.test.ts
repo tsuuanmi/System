@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createServer, type AddressInfo } from 'node:net'
+import { createServer, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -259,7 +259,7 @@ test('a branch is the one of the origin, not the one the clone was made with; a 
   }
 })
 
-test('with the origin gone an update goes on to a full commit that source/ holds and says so; to any other rev it changes nothing and gives the words of git', { timeout: 300_000 }, async (t) => {
+test('with the origin gone an update goes on to a full commit that source/ holds whole and says so; to any other rev it switches to no release and gives the words of git', { timeout: 300_000 }, async (t) => {
   const s = site(t)
   const second = commit(s.origin)
   assert.equal((await update(s).done).status, 0)
@@ -267,7 +267,7 @@ test('with the origin gone an update goes on to a full commit that source/ holds
   for (const rev of ['main', s.first.slice(0, 12), 'f'.repeat(40)]) {
     const run = await update(s, '--to', rev).done
     assert.equal(run.status, 1, run.stderr)
-    assert.match(run.stderr, /^host update: git fetch in [^]*does not appear to be a git repository[^]*; nothing was changed/m, rev)
+    assert.match(run.stderr, /^host update: git fetch in [^]*does not appear to be a git repository[^]*; no release was switched to$/m, rev)
     assert.doesNotMatch(run.stderr, /^ +at /m, 'no stack')
     assert.equal(current(s.home), `releases/${second}`)
     assert.deepEqual(readdirSync(join(s.home, 'releases')), [second])
@@ -277,25 +277,44 @@ test('with the origin gone an update goes on to a full commit that source/ holds
   assert.equal(JSON.parse(back.stdout).release, s.first)
   assert.match(back.stderr, new RegExp(`^host update: git fetch in [^]*does not appear to be a git repository[^]*; going on without it: .*source holds ${s.first}`, 'm'))
   assert.equal(current(s.home), `releases/${s.first}`)
+
+  const tree = git(join(s.home, 'source'), 'rev-parse', `${second}^{tree}`)
+  rmSync(join(s.home, 'source', '.git', 'objects', tree.slice(0, 2), tree.slice(2)))
+  const broken = await update(s, '--to', second).done
+  assert.equal(broken.status, 1, broken.stderr)
+  assert.match(broken.stderr, /^host update: git (worktree|reset) in [^]*; no release was switched to$/m)
+  assert.doesNotMatch(broken.stderr, /^ +at /m, 'no stack')
+  assert.equal(current(s.home), `releases/${s.first}`)
 })
 
-test('a remote that accepts and stays silent ends the fetch and the clone at their limits, each named before it starts, and a clone that was ended leaves no source/', { timeout: 300_000 }, async (t) => {
+test('a remote that accepts and stays silent ends the fetch and the clone at their limits, each named before it starts, a clone that was ended leaves no source/, and nothing that git started goes on', { timeout: 300_000 }, async (t) => {
   const s = site(t)
-  const silent = createServer(() => {})
+  // What asks the remote is a child of git, and holds its connection for as long as it runs.
+  const connected = new Set<Socket>()
+  let connections = 0
+  const silent = createServer((socket) => {
+    connections++
+    connected.add(socket)
+    socket.on('error', () => {}).on('close', () => connected.delete(socket)).resume()
+  })
   await new Promise<void>((listening) => silent.listen(0, '127.0.0.1', listening))
   t.after(() => silent.close())
   const { port } = silent.address() as AddressInfo
   const root = join(s.home, 'source')
-  git(root, 'remote', 'set-url', 'origin', `git://127.0.0.1:${port}/system`)
+  git(root, 'remote', 'set-url', 'origin', `http://127.0.0.1:${port}/system`)
   // Each has the short limit in turn: one that took the other's would not end in the time of the test.
-  const fetched = await launchdUpdate(s, { limits: { fetchMs: 1000, cloneMs: 600_000 } })
+  const fetched = await launchdUpdate(s, { limits: { fetchMs: 3000, cloneMs: 600_000 } })
   assert.equal(fetched.status, 1, fetched.stderr)
-  assert.match(fetched.stderr, /^host update: fetching [^\n]* 1 s[^]*git fetch in .* failed: it took longer than 1 s; nothing was changed/)
+  assert.match(fetched.stderr, /^host update: fetching [^\n]* 3 s[^]*git fetch in .* failed: it took longer than 3 s; no release was switched to$/m)
+  assert.equal(connections, 1)
+  await until('the end of what the fetch started', () => connected.size === 0, 5000)
   const fresh = join(s.home, '..', 'fresh')
   mkdirSync(fresh, { mode: 0o700 })
-  const cloned = await launchdUpdate({ ...s, home: fresh }, { root, limits: { fetchMs: 600_000, cloneMs: 1000 } })
+  const cloned = await launchdUpdate({ ...s, home: fresh }, { root, limits: { fetchMs: 600_000, cloneMs: 3000 } })
   assert.equal(cloned.status, 1, cloned.stderr)
-  assert.match(cloned.stderr, /^host update: cloning [^\n]* 1 s[^]*git clone in .* failed: it took longer than 1 s; nothing was changed/)
+  assert.match(cloned.stderr, /^host update: cloning [^\n]* 3 s[^]*git clone in .* failed: it took longer than 3 s; nothing was changed$/m)
+  assert.equal(connections, 2)
+  await until('the end of what the clone started', () => connected.size === 0, 5000)
   assert.deepEqual(readdirSync(fresh).filter((name) => !name.endsWith('.lock')), [])
 })
 

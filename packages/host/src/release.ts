@@ -5,6 +5,7 @@
  * does not come up on it. It changes code only: the store, the attachments and the Accounts are never touched.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
@@ -12,6 +13,7 @@ import { pathToFileURL } from 'node:url'
 import { ApiError } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
 import { addWorktree, git, GitError, removeWorktree, resolve } from '@system/git'
+import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 import { acquireLock, LockHeld } from './lock.ts'
 import { serviceFor, type Known, type Service } from './service.ts'
 
@@ -358,21 +360,35 @@ export async function update({ home, root, to, platform = process.platform, slee
   }
 }
 
-/** The words of a git call to the remote that failed; any other error is thrown on. */
+/** The words of a git call that failed; any other error is thrown on. */
 function gitSaid(error: unknown): string {
   if (error instanceof GitError) return error.message
   throw error
 }
 
+/**
+ * Ask the remote with git. When that fails, what git started for it is ended too: git killed at its limit leaves the
+ * program that holds the connection. It is found as that of an Attempt is, by a mark in its environment.
+ */
+async function askRemote(dir: string, args: string[], timeoutMs: number): Promise<void> {
+  const mark = `host-update-${randomUUID()}`
+  const ssh: Record<string, string> = process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}
+  try {
+    await git(dir, args, { ...ssh, [ATTEMPT_ENV]: mark }, { timeoutMs })
+  } catch (error) {
+    if (!(await settleAttempt(mark))) say('could not confirm that everything git started has ended')
+    throw error
+  }
+}
+
 async function run(service: Service, wait: Sleep, home: string, root: string, to: string | undefined, limits: typeof LIMITS): Promise<UpdateReport> {
   const source = join(home, 'source')
-  const ssh: Record<string, string> = process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}
   if (!existsSync(source)) {
     const origin = await git(root, ['remote', 'get-url', 'origin']).then((out) => out.trim(), () => undefined)
     if (!origin) throw new UpdateFailed(`the running code in ${root} is in no repository with an origin, so there is nothing to clone ${source} from`)
     say(`cloning the origin of the repository in ${root}, for at most ${limits.cloneMs / 1000} s`)
     try {
-      await git(home, ['clone', '--quiet', origin, source], ssh, { timeoutMs: limits.cloneMs })
+      await askRemote(home, ['clone', '--quiet', origin, source], limits.cloneMs)
     } catch (error) {
       const said = gitSaid(error)
       // Without an exit status git was killed, and left what it had made; the next update would take that for the clone.
@@ -381,10 +397,10 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
     }
   }
   say(`fetching from the origin of ${source}, for at most ${limits.fetchMs / 1000} s`)
-  const unfetched = await git(source, ['fetch', '--quiet', '--prune', 'origin'], ssh, { timeoutMs: limits.fetchMs }).then(() => undefined, gitSaid)
+  const unfetched = await askRemote(source, ['fetch', '--quiet', '--prune', 'origin'], limits.fetchMs).then(() => undefined, gitSaid)
   if (unfetched !== undefined) {
     // Only a full commit is the same without the origin: a branch may have moved there. The way back needs no more.
-    if (to === undefined || (await resolve(source, to).catch(() => undefined)) !== to) throw new UpdateFailed(`${unfetched}; nothing was changed`)
+    if (to === undefined || (await resolve(source, to).catch(() => undefined)) !== to) throw new UpdateFailed(`${unfetched}; no release was switched to`)
     say(`${unfetched}; going on without it: ${source} holds ${to}`)
   }
 
@@ -408,7 +424,12 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
     // A registration left for the path, whose directory is gone, would make the add refuse.
     await removeWorktree(source, release)
     mkdirSync(join(home, 'releases'), { recursive: true })
-    await addWorktree(source, release, commit)
+    try {
+      await addWorktree(source, release, commit)
+    } catch (error) {
+      // `source/` may hold the commit and not all its files.
+      throw new UpdateFailed(`${gitSaid(error)}; no release was switched to`)
+    }
   }
   say(`installing ${commit}`)
   const install = await capture('corepack', ['pnpm', 'install', '--frozen-lockfile', '--prod'], { cwd: release, show: true })

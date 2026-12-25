@@ -1,7 +1,8 @@
 /**
  * `host backup`: a copy of what a Host knows, taken while it serves and opened before it counts. The Schedule state is
- * copied first, so that it names no Work the store lacks; then the store, with SQLite's online backup; then the other
- * files, so every file a record names is in the copy, but those of Artifacts whose bytes a cleaning removed. The copy is made under a
+ * copied first, so that it names no Work the store lacks; then the Questions and the settings, so that a Firing sent again
+ * asks what the store has under its key; then the store, with SQLite's online backup; then the attachments, so every file a
+ * record names is in the copy, but those of Artifacts whose bytes a cleaning removed. The copy is made under a
  * temporary name and renamed once its records and attachments were read back. Logins are never copied, no symlink below
  * a copied entry is followed, and nothing is written to the Host home.
  */
@@ -25,10 +26,11 @@ export const NOT_INCLUDED =
 
 /** The Schedule state. */
 const SCHEDULES = 'schedules'
+const ATTACHMENTS = 'attachments'
 /** What is copied from the Host home beside the store. */
-const ENTRIES = ['attachments', 'cordis.patch.yml', 'projects', 'reports.yml', SCHEDULES]
+const ENTRIES = [ATTACHMENTS, 'cordis.patch.yml', 'projects', 'reports.yml', SCHEDULES]
 /** Where the attachment store stages a file before it publishes it: no record names one. */
-const STAGING = join('attachments', 'v1', 'tmp')
+const STAGING = join(ATTACHMENTS, 'v1', 'tmp')
 const STORE = 'state.sqlite'
 /** A complete backup is a directory named by its UTC time that holds this file, written by this command. */
 const MANIFEST = 'backup.json'
@@ -220,7 +222,7 @@ function copy(state: Copy, path: string, real: string): void {
     const file = stat.nlink > 1n ? `${identity(stat)}:${stat.ctimeNs}` : undefined
     const twin = file === undefined ? undefined : state.copied.get(file)
     if (twin !== undefined) return linkSync(twin, target)
-    const earlier = state.previous !== undefined && within('attachments', path) ? join(state.previous, path) : undefined
+    const earlier = state.previous !== undefined && within(ATTACHMENTS, path) ? join(state.previous, path) : undefined
     // Shared with the previous backup only, and only once both hold the same bytes. Never with the live home.
     if (earlier !== undefined && existsSync(earlier) && lstatSync(earlier).isFile() && digest(earlier) === digest(real)) {
       linkSync(earlier, target)
@@ -255,7 +257,7 @@ function check(directory: string): { works: number; artifacts: number } {
     const damaged = artifacts.flatMap(({ id, content, bytes }) => {
       if (removed.has(id)) return []
       const hex = content.slice('sha256:'.length)
-      const file = join(directory, 'attachments', 'v1', 'files', hex.slice(0, 2), hex, 'artifact')
+      const file = join(directory, ATTACHMENTS, 'v1', 'files', hex.slice(0, 2), hex, 'artifact')
       if (!existsSync(file)) return [`Artifact ${id}: its attachment is missing`]
       return statSync(file).size === bytes && digest(file) === hex ? [] : [`Artifact ${id}: its attachment does not have the recorded size and SHA-256`]
     })
@@ -349,7 +351,7 @@ export async function backupHome({ home, root, to = `${home}-backups`, keep, say
           findLogins(login, logins)
         }
       }
-      // Before anything is copied, for a login that is moved or replaced meanwhile, and after it, for one saved meanwhile.
+      // Before anything is copied, for a login that is moved or replaced meanwhile, and again after each part, for one saved meanwhile.
       look()
       const state: Copy = {
         home: source, into: partial, previous: previous === undefined ? undefined : join(destination, previous),
@@ -368,11 +370,15 @@ export async function backupHome({ home, root, to = `${home}-backups`, keep, say
       // The Schedule state before the store: a Firing in between is sent again after a restore, under the same key, and
       // answered with its Work. The other way round the state would count a Question as asked whose Work is in no store.
       copyEntries((entry) => entry === SCHEDULES)
-      // The store before the other files: an attachment is written before the record that names it.
+      look()
+      // What the request of that Firing is built from again, so before the store too: an edit that the store does not know
+      // of would make it a different request, which is refused under the known key at every due time.
+      copyEntries((entry) => entry !== SCHEDULES && entry !== ATTACHMENTS)
+      // The store before the attachments: one is written before the record that names it.
       await copyStore(realpathSync(join(source, STORE)), join(partial, STORE))
       chmodSync(join(partial, STORE), 0o600)
       look()
-      copyEntries((entry) => entry !== SCHEDULES)
+      copyEntries((entry) => entry === ATTACHMENTS)
       const counted = check(partial)
       flush(join(partial, STORE))
       report = { path, ...counted, bytes: state.bytes + statSync(join(partial, STORE)).size, notIncluded: NOT_INCLUDED, leftOut: state.leftOut.sort() }
