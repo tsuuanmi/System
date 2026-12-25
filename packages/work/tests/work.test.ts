@@ -2788,6 +2788,11 @@ test('repositoryPaths maps a path of the machine wherever it stands and leaves a
     }
   }
   assert.equal(repositoryPaths(`${join(scratch, 'repo')}/a.ts and ${join(scratch, 'w')}/b.ts`, ['Your working directory is ' + join(scratch, 'w') + '.\n'], join(scratch, 'repo')), 'a.ts and b.ts')
+  // The repository's own path ends where its last name does: a directory beside it is outside.
+  for (const root of [join(scratch, 'repo'), '/srv/repo']) for (const [text, shown] of [
+    [`${root}-feat/a.ts`, out], [`${root}.git/a`, out], [`${root}_2`, out], [`(${root}~old)`, `(${out})`],
+    [`in ${root}.`, 'in ..'], [`**${root}**, ${root}:`, '**.**, .:'], [`_${root}_`, '_._'], [`${root}/a.ts`, 'a.ts'],
+  ]) assert.equal(repositoryPaths(text!, [], root), shown, text)
   assert.equal(repositoryPaths('https://example.org/a/b', []), 'https://example.org/a/b')
   assert.equal(repositoryPaths(`https://example.org${tmpdir()}/b`, []), `https://example.org${tmpdir()}/b`)
   // A path that is under neither directory of the machine.
@@ -2953,6 +2958,10 @@ test('a research round is asked for with a Project that names a destination, and
   const tail = cut.text.slice(cut.text.indexOf('```'))
   assert.ok(tail.split('\n').at(-1)!.startsWith('line ') && /^line \d+ of the result$/.test(tail.split('\n').at(-1)!))
 
+  // A line of the Memory is taken out before the paths in it are replaced.
+  const remembered = `Read ${homedir()}/notes before the start.`
+  assert.ok(roundComment({ admitted, view: done } as any, 'T', { id: 'artifact-r', text: `It says: ${remembered}` }, `- ${remembered}\n`).text.endsWith('It says: [line of the Memory]'))
+
   // A credential is not posted; a closed pull request is `failed` until it is open again; a failed Work posts nothing.
   // The usual form splits the second value with a code span at its mention: only the form shown as written holds it whole.
   const split = 'made-up-cookie-@alice-value-1234567890'
@@ -3050,6 +3059,12 @@ test('a publication leaves an empty part out, names the step of each of several 
   })
   await t.test('without a goal and a statement', () => {
     assert.deepEqual(outline(publicationBody(state('brainstorm', ...observed('idea-a', {})), { title: 'Nothing said' }, [])), ['## Details', ...record])
+  })
+  await t.test('the command of a Check has its paths replaced', () => {
+    const checked = state('development')
+    checked.admitted.repository = '/srv/repo'
+    checked.view.check = { name: 'check', verdict: 'pass', subject: 'c', run: 'sh /srv/repo/check.sh /srv/other/x', durationMs: 5, exitCode: 0, timedOut: false } as any
+    assert.ok(publicationBody(checked, { title: 'T', goal: 'G' }, []).includes('\nCommand: `sh check.sh [path outside repository]`\n'))
   })
   await t.test('a criterion no report names, and a requirement that would leave its cell', () => {
     const body = publicationBody(state('development'), { title: 'T', goal: 'G', acceptance: [{ id: 'plain', requirement: '# Keep `a|b`\nand **c**.' }, { id: 'raw', requirement: 'Close </details> |\n```\nnow' }] }, [])

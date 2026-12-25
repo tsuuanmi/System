@@ -199,7 +199,8 @@ calls share one try. Before pushing or creating, the Host lists all states of th
 recorded at integration (the original Work's branch for a repair). It reuses one
 open pull request to the recorded base,
 reports closed or merged ones without replacing them, and stops on multiple matches
-or another base. This cannot prevent another actor opening a pull request for the
+or another base. A first publication whose pull request was merged with the Work's commit in its
+head is recorded as `found`, also when an earlier try failed after its push. This cannot prevent another actor opening a pull request for the
 same branch concurrently. It never forces, merges, deletes a remote branch, or
 edits or closes a pull request.
 
@@ -208,6 +209,7 @@ pull request number and URL. `work show` reads current state from GitHub; on fai
 it says unknown and why. No live state is stored. `git` and `gh` use the Host's
 environment and operator login, with an explicit GitHub repository derived from
 the named remote's URL. Missing or signed-out `gh` fails a try, not Host startup.
+A `gh` that has not answered in 20 seconds fails it too; the reason says so, and that what it was asked to do may have been done.
 
 ### Branch names
 
@@ -247,7 +249,9 @@ repository, another repair (naming its original Work instead), or no open pull
 request. It fetches and pins the remote head, including commits made by others.
 The passed repair is pushed plainly to the original branch. A branch that moved while the repair ran
 is refused and asks for a new repair. When the pushed commit is
-in the branch already, as after a stop of the Host before its record, the try goes on, whatever was pushed since. Then the
+in the branch already, as after a stop of the Host before its record, the try goes on, whatever was pushed since. A push that a rule of
+the remote refuses is no moved branch: the reason is git's own text. After the push the Host reads the pull request again: when it is no longer open and was not merged with
+the pushed commit in its head, the try is `failed`, with that commit, and says so. Else the
 [one comment](#the-comment-on-reviews-and-repairs) on the pull request names the repair; its Task and its report stay in the Host.
 A repair whose push is recorded is not pushed again, also when somebody took its commit off the branch: another `work.publish`
 only brings that comment up to date, whatever the state of the pull request.
@@ -335,6 +339,7 @@ A value is found only as its own characters in UTF-8, one after the other; a lin
 is not found: text in UTF-16 or UTF-32, a value in Base64, percent-encoded or with JSON or HTML escapes (unless `secrets()`
 returns that form too), one inside a compressed file such as a `.zip`, `.gz`, `.docx` or PDF, one split by other
 characters or over two files, and one that is encrypted or hashed.
+The Host reads at most 64 MiB of each answer of git about these commits: a change with a longer one is refused, and the reason says so.
 An unreadable list of what the destination holds, file list, diff or commit refuses publication, and so does an answer of git
 that lacks a commit of the range. A matching value refuses
 the whole publication: nothing is pushed, created or posted, and no value is masked. Only a value in the text of a review leaves
@@ -377,13 +382,16 @@ a repair's title among them, are posted as written. Memory is excluded: a line o
 trimmed, without a leading list marker) that a Worker's report quotes verbatim is posted
 as `[line of the Memory]`; a paraphrase is not caught. The record of the Work holds the Work ID,
 Workflow/version, tier, base commit, each Attempt's Worker and usage (tokens,
-minutes and cost when supplied), and the Check's name, Verdict, commit, command, seconds, exit status and output hashes.
+minutes and cost when supplied), and the Check's name, Verdict, commit, command (its paths mapped like a statement's), seconds, exit status and output hashes.
+
+A body longer than 60,000 characters (the git host takes 65,536) is cut at a line end, and a note under its first line says so
+and names the Work. The login values are looked for in the whole body, before the cut.
 
 **The rendering check.** Before the Host opens a pull request or writes the [comment on its reviews and repairs](#the-comment-on-reviews-and-repairs) it asks the git host
 how the text renders (`gh api markdown`, mode `gfm`, the repository as context, the text as JSON on standard
 input), only when it is about to post: a pull request already there, or a comment that says all already, asks nothing. If the rendering holds a
 `user-mention` or `team-mention` link, folded parts included, the same text is posted with its markup shown and not rendered, under one sentence
-saying so because rendered it would notify a user or a team. Of a body every field of the Task is then in a
+saying why. The comment is posted so also when the rendering links an issue, a pull request or a discussion. Of a body every field of the Task is then in a
 fenced block and every requirement in a code span; of the comment every finding is in a code span. If the render request fails, nothing is posted (a change's branch may already be pushed), the outcome
 is `failed` with the reason, and `work.publish` tries again.
 
@@ -407,7 +415,9 @@ shown in `work show`, and publishes nothing.
 
 ### Paths in published text
 
-In a Worker's statement, a review and the title of a pull request, an absolute path that is not in the repository
+In a Worker's statement, a review, the command of a Check and the title of a pull request, the path of the repository or of an Attempt's directory is
+mapped only where its last name ends: a directory beside it, such as `<repository>-feat`, is outside. A line of the Memory is taken out before any path is replaced.
+An absolute path that is not in the repository
 becomes `[path outside repository]` when its first slash stands at the start of a line or after:
 
 - a space, a quote, a backtick, `(`, `[`, `{`, `=`, `:`, `,`, `;`, `|`, `&`, an opening typographic quote or a dash (`–`, `—`);
@@ -706,7 +716,7 @@ step's output and of the result, how to open them, and the result as stored.
 
 A path under the home or the temporary directory becomes `[path outside repository]`, and a verbatim line of the
 Memory `[line of the Memory]`; other words that begin with a slash stay. The comment refers to no issue, pull request or discussion: each address the git host's rendering links as one is written in a code span, and a text that still links one (a short form such as `owner/name#12`) is posted as written in a fence. Mentions are made inert, the credential guard
-runs first, and a result too long for a comment follows a note placed before it that names the result Artifact, and is cut at a line end. A pull request that is not open gives `failed` ("the round's pull request is not open"); `work.show` shows the
+runs first, and a result too long for a comment follows a note placed before it that names the result Artifact, and is cut at a line end. One that code spans make longer than the 65,536 characters the git host takes is posted as written in a fence. A pull request that is not open gives `failed` ("the round's pull request is not open"); `work.show` shows the
 outcome and `work.publish` tries a failed one again. A failed Work posts nothing, and the Work is in none of the
 pull-request figures of `work.report`.
 
@@ -1114,5 +1124,5 @@ real Worker adapter and the real Check runner is
 
 The one GitHub CLI stand-in is [`tests/fixtures/gh.mjs`](tests/fixtures/gh.mjs), used by in-process Work
 and real Host publishing tests with a temporary bare remote; its state is in `tests/fixtures/ghstate.ts`. It checks explicit repository
-selection and refuses duplicate open pull requests, missing branches and signed-out
+selection and refuses a body of more than 65,536 characters, duplicate open pull requests, missing branches and signed-out
 logins as the supplied GitHub CLI contract does. Tests never reach GitHub.

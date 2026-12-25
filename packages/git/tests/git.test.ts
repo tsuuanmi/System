@@ -408,6 +408,13 @@ test('pin keeps a commit reachable under refs/system, and a branch is created on
   assert.equal((await git(repo, ['rev-parse', 'refs/heads/system/w1'])).trim(), commit)
 })
 
+test('a call whose output passes maxBytes fails and says so, also where it has a time limit', async (t) => {
+  const { repo } = await repository(t)
+  const read = (maxBytes: number) => git(repo, ['cat-file', 'blob', 'HEAD:tracked.txt'], {}, { maxBytes, timeoutMs: 60_000 })
+  assert.equal(await read(4), 'one\n')
+  await assert.rejects(read(3), (error) => error instanceof GitError && error.tooLarge && /git cat-file .*it wrote more than 3 bytes$/.test(error.message))
+})
+
 test('an empty directory argument is refused instead of running in the caller\'s checkout', async () => {
   await assert.rejects(git('', ['status']), /empty working directory/)
 })

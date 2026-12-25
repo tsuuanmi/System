@@ -21,7 +21,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 
 const gh = (args: string[]): Promise<string> => ghRun(['pr', ...args])
 
-/** With `limitMs`, a `gh` that has not answered by then is killed and the error says so. */
+/** A `gh` that has not answered after `limitMs`, else 20 seconds, is killed and the error says so. Only a call that reads names a limit: any other may have done its work. */
 export async function ghRun(args: string[], input?: string, limitMs?: number): Promise<string> {
   try {
     const call = run('gh', args, { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: limitMs ?? 20_000, killSignal: limitMs === undefined ? 'SIGTERM' : 'SIGKILL', maxBuffer: 4 * 1024 * 1024 })
@@ -30,8 +30,9 @@ export async function ghRun(args: string[], input?: string, limitMs?: number): P
     if (input !== undefined) call.child.stdin?.end(input)
     return (await call).stdout.trim()
   } catch (error) {
-    const failure = error as Error & { code?: string | number; stdout?: string; stderr?: string; signal?: string }
+    const failure = error as Error & { code?: string | number; stdout?: string; stderr?: string; signal?: string; killed?: boolean }
     if (limitMs !== undefined && failure.signal === 'SIGKILL') throw new Error(`gh did not answer in ${limitMs / 1000} s`)
+    if (failure.killed && typeof failure.code !== 'string') throw new Error('gh did not answer in 20 s; what it was asked to do may have been done')
     throw Object.assign(new Error(failure.code === 'ENOENT' ? 'gh is not installed' : (failure.stderr || failure.message).trim()), { stdout: failure.stdout })
   }
 }
@@ -249,22 +250,22 @@ function contained(text: string): boolean {
   return !fence && !(tagged && unsure)
 }
 
-const shownAsWritten = 'This text is shown as written, because rendered it would notify a user or a team.'
-const roundShownAsWritten = 'This text is shown as written, because rendered it would notify someone or refer to an issue or a pull request.'
+const shownAsWritten = 'This text is shown as written, because rendered it would notify someone or refer to an issue or a pull request.'
 const fieldsShownAsWritten = 'The fields of the Task are shown as written, because rendered they would notify a user or a team.'
 
-/** The one rule for what the Host posts: ask the git host how the usual text renders, and post the usual text unless it would notify, then the form that cannot. */
+/** The one rule for the body of a pull request: ask the git host how the usual text renders, and post the usual text unless it would notify, then the form that cannot. A comment may not refer to an issue either. */
 async function chosen(repository: string, usual: string, safe: () => string): Promise<string> {
   return await rendersMention(repository, usual) ? safe() : usual
 }
 
-/** A round's comment refers to no issue, pull request or discussion and notifies nobody: the usual text if its rendering does neither, else each address it links written in a code span, else the text as written. */
+/** A round's comment refers to no issue, pull request or discussion and notifies nobody: the usual text if its rendering does neither, else each address it links written in a code span, else the text as written, also where the code spans make another form longer than the git host takes. */
 async function roundPosting(repository: string, line: string, body: string, usual: string, safe: string): Promise<string> {
+  if (usual.length > HOST_LIMIT) return safe
   const first = await rendering(repository, usual)
   if (!first.mention && !first.addresses.length) return usual
   const addresses = [...new Set(first.addresses)].filter(address => body.includes(address)).sort((a, b) => b.length - a.length)
   const coded = `${line}\n\n${inertMentions(inertMentions(body), new RegExp(addresses.map(escaped).join('|'), 'g'))}\n`
-  if (addresses.length) {
+  if (addresses.length && coded.length <= HOST_LIMIT) {
     const second = await rendering(repository, coded)
     if (!second.mention && !second.addresses.length) return coded
   }
@@ -282,7 +283,7 @@ export async function postRound(repository: string, number: number, line: string
     if (pr.state !== 'OPEN') throw new Error(`the round's pull request is not open: it is ${pr.state.toLowerCase()}`)
     const body = text.trim()
     const usual = `${line}\n\n${inertMentions(body)}\n`
-    const safe = `${line}\n\n${roundShownAsWritten}\n\n${fenced(body)}\n`
+    const safe = `${line}\n\n${shownAsWritten}\n\n${fenced(body)}\n`
     guard(usual, 'the research result')
     guard(safe, 'the research result')
     const posting = await roundPosting(repository, line, body, usual, safe)
@@ -428,7 +429,8 @@ export async function postSummary(repository: string, number: number, compose: (
   }
   const earlier = own(pr)
   if (earlier && [usual, safe].some(one => one.trim() === earlier.body.trim())) return { outcome: 'found', url: pr.url, comment: earlier.url, ...refused }
-  const posting = await chosen(repository, usual, () => safe)
+  const shown = await rendering(repository, usual)
+  const posting = shown.mention || shown.addresses.length ? safe : usual
   if (earlier) {
     try {
       await ghRun(['api', '--method', 'PATCH', `repos/${repository}/issues/comments/${/\d+$/.exec(earlier.url)?.[0]}`, '--input', '-'], JSON.stringify({ body: posting }))
@@ -569,10 +571,13 @@ const PATHS = new RegExp([
   ].map(({ source }) => source).join('|')})\\/(?![/*])[^\\s"'\`<>)\\],}|]*[^\\s"'\`<>)\\],}|*_~.:;!?]`),
 ].map(({ source }) => source).join('|'), 'gm')
 
+/** Right after a directory's name: what follows in the same word has no letter or digit, so it is punctuation and not more of the name. */
+const NAME_ENDS = /(?![^\s"'`<>()[\]{},;:|*!?&=/\\–—“”‘’«»„…]*[\p{L}\p{N}])/u.source
+
 /** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path (`PATHS`) becomes `[path outside repository]`. */
 export function repositoryPaths(text: string, prompts: string[], repository?: string): string {
   const roots = [repository, ...prompts.map(prompt => /^Your working directory is (\/.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
-  for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
+  for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replace(new RegExp(escaped(root) + NAME_ENDS, 'gu'), '.')
   text = machinePaths(text)
   const shown: string[] = []
   let from = 0
@@ -646,7 +651,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
     ...(check ? [
       `Check: ${check.name}, ${check.verdict}`,
       `Commit: \`${check.subject}\``,
-      `Command: \`${check.run}\``,
+      `Command: \`${repositoryPaths(check.run, prompts, admitted.repository)}\``,
       `Duration: ${check.durationMs / 1000} s`,
       `Exit status: ${check.exitCode}; timed out: ${check.timedOut}`,
       ...(check.stdout ? [`Stdout: \`${check.stdout}\``] : []),
@@ -705,6 +710,9 @@ async function heldCommits(repository: string, url: string): Promise<string[]> {
   }
   return tips.filter((_, index) => found[index] === 'commit').map(([oid]) => oid)
 }
+
+/** The most the look before a push reads of one answer of git. Of twice as much in very short lines, taking the lines apart needs all the memory Node has. */
+const LOOK_MIB = 64
 
 /** A replacement ref changes what git shows, not what a push sends. */
 const asPushed = { GIT_NO_REPLACE_OBJECTS: '1' }
@@ -786,7 +794,9 @@ async function inspectCandidate(work: WorkState, guard: (text: string, location:
   }
   for (const input of ranges) {
     const unreadable = new Error('the candidate diff or commit messages could not be read; publication refused')
-    const read = (args: string[], sent = input) => git(repository, args, asPushed, { input: sent }).catch(() => { throw unreadable })
+    const read = (args: string[], sent = input) => git(repository, args, asPushed, { input: sent, maxBytes: LOOK_MIB * 1024 * 1024 }).catch((error: unknown) => {
+      throw error instanceof GitError && error.tooLarge ? new Error(`the change is larger than the ${LOOK_MIB} MiB the Host looks through before a push; publication refused`) : unreadable
+    })
     // The encoding is named: a setting of the user's may ask for one in which nothing below is found.
     const log = (args: string[]) => read(['log', '--no-show-signature', '--no-color', '--encoding=UTF-8', ...args, '--stdin'])
     const diffs = ['--format=%x01%H %P', '--root', '--diff-merges=separate', '--no-renames']
@@ -810,6 +820,13 @@ async function inspectCandidate(work: WorkState, guard: (text: string, location:
   }
 }
 
+/** Whether the pull request was merged with this commit in it: its head, which others may have added to, is fetched by its ID, because the branch may be gone. */
+async function mergedWith(repository: string, remote: string, pr: PullRequest, commit: string): Promise<boolean> {
+  if (pr.state !== 'MERGED') return false
+  await remoteGit(repository, ['fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', '--', remote, pr.headRefOid])
+  return git(repository, ['merge-base', '--is-ancestor', commit, pr.headRefOid]).then(() => true, () => false)
+}
+
 /** Push the candidate, then open its draft pull request. That of a repair goes to the pull request it repairs, where `comment` names it. */
 export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void, comment: () => Promise<{ comment: string }>): Promise<Omit<Outcome, 'at'>> {
   const { view, admitted } = work
@@ -821,9 +838,10 @@ export async function publishCandidate(work: WorkState, repository: string, body
     pr = await findPullRequest(repository, branch, destination.base)
     await inspectCandidate(work, guard)
     guard(title, 'the title')
+    // The whole, though a long one is cut before it is posted: a cut could leave a part of a login value.
     guard(body(false), "the Task or Worker's statement")
     guard(body(true), "the Task or Worker's statement")
-    if (pr && pr.state !== 'OPEN') throw new Error(notReplaced(pr))
+    if (pr && pr.state !== 'OPEN' && (admitted.repair || !await mergedWith(admitted.repository!, destination.remote, pr, view.candidate!.commit))) throw new Error(notReplaced(pr))
     if (!admitted.repair && pr) return { outcome: 'found', number: pr.number, url: pr.url }
     if (admitted.repair) {
       if (!pr || pr.number !== admitted.repair.number) throw new Error('the repair has no matching open pull request')
@@ -833,15 +851,22 @@ export async function publishCandidate(work: WorkState, repository: string, body
     try {
       await remoteGit(admitted.repository!, ['push', '--no-follow-tags', '--no-recurse-submodules', '--', destination.remote, `${view.candidate!.commit}:refs/heads/${branch}`])
     } catch (error) {
-      if (!admitted.repair || !(error instanceof GitError) || !/rejected|non-fast-forward|fetch first/.test(error.stderr)) throw error
+      if (!admitted.repair || !(error instanceof GitError) || !/\[rejected\]|non-fast-forward|fetch first/.test(error.stderr)) throw error
       // An earlier try may have pushed it, and others may have added to it since.
       const tip = await fetchBranch(admitted.repository!, destination.remote, branch)
       const held = await git(admitted.repository!, ['merge-base', '--is-ancestor', view.candidate!.commit, tip]).then(() => true, () => false)
       if (!held) throw new Error(branchMoved)
     }
     pushed = view.candidate!.commit
-    if (admitted.repair) return { outcome: 'found', commit: pushed, number: pr!.number, url: pr!.url, comment: (await comment()).comment }
-    const posting = await chosen(repository, body(false), () => body(true))
+    if (admitted.repair) {
+      const now = await readPullRequest(repository, pr!.number)
+      if (now.state !== 'OPEN' && !await mergedWith(admitted.repository!, destination.remote, now, pushed)) throw new Error(`pull request ${now.url} is ${now.state.toLowerCase()}, and the pushed commit ${pushed} is not in it; a new Work is needed`)
+      return { outcome: 'found', commit: pushed, number: pr!.number, url: pr!.url, comment: (await comment()).comment }
+    }
+    const opening = `System Host: Work ${view.id}`
+    const note = `This text is longer than a pull request holds: what follows is its beginning, and the whole is in the record: \`system work show --work ${view.id}\`.`
+    const cut = (fieldsFenced: boolean) => shortened(opening, body(fieldsFenced).slice(opening.length + 2), note)
+    const posting = await chosen(repository, cut(false), () => cut(true))
     await withBody(posting, file => gh(['create', '--repo', repository, '--head', branch, '--base', destination.base, '--draft', '--title', title, '--body-file', file]))
     // Read back the identity. If this answer is lost, the next try finds the same PR before creating anything.
     pr = await findPullRequest(repository, branch, destination.base)
@@ -852,13 +877,22 @@ export async function publishCandidate(work: WorkState, repository: string, body
   }
 }
 
-/** The longest comment the Host posts, in characters: the git host takes 65536, and the fenced form and the inert mentions add a little. */
-const commentLimit = 60_000
+/** The longest body or comment the git host takes, in characters. */
+const HOST_LIMIT = 65_536
+/** The longest one the Host makes: a fence and the inert mentions of a comment add to it. */
+const POST_LIMIT = 60_000
 
-/** The comment of a research Work on its round's pull request: the first line that finds it again, then a note when all reports are by one provider, the Artifact IDs that lead back to the store, then the result as stored, with the machine's paths and the lines of the Memory replaced. */
+/** A text under its head. One that is too long to post is cut at the end of a line, with the note before it. */
+function shortened(head: string, text: string, note: string): string {
+  if (head.length + 2 + text.length <= POST_LIMIT) return `${head}\n\n${text}`
+  const kept = text.slice(0, Math.max(POST_LIMIT - head.length - note.length - 4, 0))
+  return `${head}\n\n${note}\n\n${kept.slice(0, Math.max(kept.lastIndexOf('\n'), 0))}`
+}
+
+/** The comment of a research Work on its round's pull request: the first line that finds it again, then a note when all reports are by one provider, the Artifact IDs that lead back to the store, then the result as stored, with the lines of the Memory and then the machine's paths replaced: a line that holds a path is found only as it was written. */
 export function roundComment(state: WorkState, title: string, result: { id: string; text: string }, memory?: string): { line: string; text: string } {
   const { view } = state
-  const clean = (text: string) => withoutMemory(machinePaths(text), memory)
+  const clean = (text: string) => machinePaths(withoutMemory(text, memory))
   const line = `System Host: research Work ${view.id} (research version ${view.workflow.version})`
   const outputs = view.steps.flatMap(step => {
     const attempt = step.attempts.findLast(one => one.status === 'succeeded' && one.output !== undefined)
@@ -870,11 +904,6 @@ export function roundComment(state: WorkState, title: string, result: { id: stri
     ['', `- Task: \`${view.task}\``, ...outputs, `- Result: \`${result.id}\``].join('\n').trimStart(),
     `Open them on the Host that ran the Work: \`system work show --work ${view.id}\` and \`system artifact read --artifact <Artifact ID>\`.`,
   ].join('\n\n')
-  const text = clean(result.text).trim()
-  const whole = `${head}\n\n${text}`
-  if (line.length + 2 + whole.length <= commentLimit) return { line, text: whole }
   const note = `The result is longer than a comment holds: what follows is its beginning, and the whole is in the result Artifact ${result.id}.`
-  const room = commentLimit - line.length - head.length - note.length - 8
-  const kept = text.slice(0, Math.max(room, 0))
-  return { line, text: `${head}\n\n${note}\n\n${kept.slice(0, Math.max(kept.lastIndexOf('\n'), 0))}` }
+  return { line, text: shortened(`${line}\n\n${head}`, clean(result.text).trim(), note).slice(line.length + 2) }
 }
