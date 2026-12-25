@@ -57,8 +57,27 @@ const withoutMarks = (text: string) => text.replace(/^\0/gm, '')
 const FENCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*(?:(`{3,})[^`]*|(~{3,})[^]*)$/
 const FENCE_END = /^\s*(`{3,}|~{3,})\s*$/
 
-/** The lines with those inside a code fence marked, its last one too. A fence that nothing closes is none: it would hide all below it. */
-function withCodeMarked(lines: string[]): string[] {
+const OPENS_QUOTATION = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*>/
+/** Whether the citation check takes the lines of a fence from `start` up to `end` for text: the same rule as `holdsSourced` of packages/verification/src/citations.ts. */
+function holdsSourced(lines: string[], start: number, end: number): boolean {
+  let quoted = false
+  let blank = false
+  for (let i = start; i < end; i++) {
+    const line = lines[i]!
+    if (!line.trim()) { if (blank) quoted = false; blank = true; continue }
+    if (quoted && /^\s*Source:[^]*https?:\/\/[^\s<>[\]"]/.test(line)) return true
+    if (OPENS_QUOTATION.test(line)) quoted = true
+    else if (blank) quoted = false
+    blank = false
+  }
+  return false
+}
+
+/**
+ * The lines with those inside a code fence marked, its last one too. A fence that nothing closes is none: it would hide all below it.
+ * As the citation check reads them (`checked`), a fence that holds a quotation with its address is not marked, and one around the whole text goes.
+ */
+function withCodeMarked(lines: string[], checked = false): string[] {
   // Each line that can close a fence, with the longest mark of each kind from there on: nothing is searched for in vain.
   const ends: { at: number; mark: string; longest: Record<string, number> }[] = []
   let longest: Record<string, number> = { '`': 0, '~': 0 }
@@ -70,6 +89,8 @@ function withCodeMarked(lines: string[]): string[] {
   }
   ends.reverse()
   const marked = [...lines]
+  const first = lines.findIndex((line) => line.trim())
+  const last = lines.findLastIndex((line) => line.trim())
   let next = 0
   for (let i = 0; i < lines.length; i++) {
     const [, ticks, tildes] = FENCE.exec(lines[i]!) ?? []
@@ -78,7 +99,10 @@ function withCodeMarked(lines: string[]): string[] {
     while (next < ends.length && ends[next]!.at <= i) next++
     if (next === ends.length || ends[next]!.longest[mark[0]!]! < mark.length) continue
     while (!ends[next]!.mark.startsWith(mark)) next++
-    while (i < ends[next]!.at) { i++; marked[i] = CODE + lines[i] }
+    const end = ends[next]!.at
+    if (checked && i === first && end === last) return withCodeMarked(lines.slice(i + 1, end), checked)
+    if (checked && holdsSourced(lines, i + 1, end)) i = end
+    else while (i < end) { i++; marked[i] = CODE + lines[i] }
   }
   return marked
 }
@@ -133,8 +157,8 @@ function passagesOf(lines: string[]): { quote: string; source?: string }[] {
   return all
 }
 
-/** `marked` are the lines with those inside a code fence marked: the check numbers no quotation there from version 6 on. */
-function citationsOf(lines: string[], marked: string[], block: string): Shown['citations'] {
+/** From version 6 on the check numbers no quotation in what it takes for code. */
+function citationsOf(lines: string[], block: string): Shown['citations'] {
   const states = new Map<number, 'found' | 'not found'>()
   const unopened = new Map<string, string>()
   for (const line of block.split('\n')) {
@@ -145,7 +169,7 @@ function citationsOf(lines: string[], marked: string[], block: string): Shown['c
     if (closed && !unopened.has(closed[1]!)) unopened.set(closed[1]!, closed[2]!)
   }
   const version = Number(/^\s*---\nCitation check \(citations, version (\d+)\)/.exec(block)?.[1] ?? 0)
-  return passagesOf(version < 6 ? lines : marked).map(({ quote, source }, index): Shown['citations'][number] => {
+  return passagesOf(version < 6 ? lines : withCodeMarked(lines, true)).map(({ quote, source }, index): Shown['citations'][number] => {
     const reason = source === undefined ? undefined : unopened.get(source)
     const state = states.get(index + 1) ?? (reason === undefined ? 'unchecked' : 'not opened')
     return { quote, ...(source === undefined ? {} : { source }), state, ...(state === 'not opened' ? { reason: reason! } : {}) }
@@ -301,7 +325,7 @@ export function readResult(text: string, counted: boolean): Pick<Shown, 'outcome
     ...label,
     findings,
     ...(note === undefined ? {} : { note }),
-    citations: citationsOf(body.split('\n'), lines, at < 0 ? '' : text.slice(at)),
+    citations: citationsOf(body.split('\n'), at < 0 ? '' : text.slice(at)),
   }
 }
 
