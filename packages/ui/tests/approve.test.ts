@@ -22,9 +22,11 @@ const LIMIT = 2 * 60_000
 const LINUX = { concurrency: true, skip: process.platform !== 'linux' && 'merging needs Linux' }
 const URL = 'https://github.com/example/system/pull/7'
 const HEAD = 'a'.repeat(40)
+const LINE = 2 * 1024 * 1024
 const OTHER = 'b'.repeat(40)
 const READ = { do: 'read', number: 7 }
-const MERGE = { do: 'merge', number: 7, head: HEAD }
+/** What the operator was shown is what the stand-in gate answers unless a test says otherwise. */
+const MERGE = { do: 'merge', number: 7, head: HEAD, answer: 'ask', reasons: ['ask: the operator decides'] }
 const passed = (id = 1, suite = 1) => ({ id, name: 'check', status: 'completed', conclusion: 'success', check_suite: { id: suite } })
 
 interface State {
@@ -43,6 +45,9 @@ interface State {
   onReady?: Partial<State['pull']>
   onChecks?: Partial<State['pull']>
   onMerge?: Partial<State['pull']>
+  onComment?: Partial<State['pull']>
+  /** What changes of the pull request as the call that `fail` names fails. */
+  onFail?: Partial<State['pull']>
   /** `gh pr merge` succeeds and merges nothing, as into a merge queue. */
   queued?: boolean
   /** How many reads of the merged pull request fail before one answers. */
@@ -72,7 +77,7 @@ function site(t: TestContext, change: (state: State) => void = () => {}) {
   }
   change(state)
   writeFileSync(file, JSON.stringify(state))
-  const lines = (name: string) => (existsSync(name) ? readFileSync(name, 'utf8').trim().split('\n') : [])
+  const lines = (name: string) => (existsSync(name) ? readFileSync(name, 'utf8').split('\n').slice(0, -1) : [])
   t.after(() => {
     for (const pid of lines(`${file}.pids`)) try { process.kill(Number(pid), 'SIGKILL') } catch {}
     rmSync(dir, { recursive: true, force: true })
@@ -169,23 +174,23 @@ describe('read', { concurrency: true }, () => {
 })
 
 describe('merge', LINUX, () => {
-  test('`ask` and `merge` are merged: ready, squash with the head as condition, and one comment', async t => {
+  test('`ask` and `merge` are merged: ready, one comment, then squash with the head as condition', async t => {
     for (const answer of ['ask', 'merge']) {
       const here = site(t, state => { state.gate.answer = answer })
       const got = await here.run()
-      assert.deepEqual([got.status, got.reply], [0, { ok: true, number: 7, head: HEAD, url: URL, merged: true, commented: true }], got.out + got.err)
-      assert.deepEqual(here.writes(), ['ready', 'merge', 'comment'])
+      assert.deepEqual([got.status, got.reply], [0, { ok: true, number: 7, head: HEAD, url: URL, merged: true }], got.out + got.err)
+      assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
       assert.equal(here.state().pull.state, 'MERGED')
       const [body, ...more] = here.state().comments
       assert.deepEqual(more, [])
-      assert.match(body!, /^\*\*Dashboard \(approve command\)\*\*\n\nApproved on the dashboard at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC for head `a{40}`\.\n$/)
+      assert.match(body!, /^\*\*Dashboard \(approve command\)\*\*\n\nThe operator approved on the dashboard, at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC, the merge of head `a{40}`\. The approval holds for that head alone\. This comment does not say that the pull request was merged\.\n$/)
     }
   })
 
   test('a pull request that is ready already is not marked again', async t => {
     const here = site(t, state => { state.pull.isDraft = false })
     assert.equal((await here.run()).reply.merged, true)
-    assert.deepEqual(here.writes(), ['merge', 'comment'])
+    assert.deepEqual(here.writes(), ['comment', 'merge'])
   })
 
   test('a head that is no longer the one named merges nothing', async t => {
@@ -209,8 +214,61 @@ describe('merge', LINUX, () => {
     assert.deepEqual([got.status, got.reply.merged], [1, false], got.out)
     assert.match(got.reply.reason, /Head branch was modified/)
     assert.match(got.reply.reason, new RegExp(`the head is now ${OTHER}`))
-    assert.deepEqual(here.writes(), ['ready', 'merge'])
+    assert.match(got.reply.reason, new RegExp(`the approval was written for the earlier head ${HEAD}`))
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
     assert.equal(here.state().pull.state, 'OPEN')
+  })
+
+  test('the approval is on the pull request when the command is killed while the merge call runs', async t => {
+    const here = site(t, state => { state.hang = 'merge' })
+    const { child, done } = here.start(MERGE)
+    // It answers nothing.
+    const cut = assert.rejects(done, /not one line/)
+    while (here.pids().length < 2) await new Promise(resolve => setTimeout(resolve, 20))
+    child.kill('SIGKILL')
+    await cut
+    assert.equal(here.state().pull.state, 'OPEN')
+    assert.equal(here.state().comments.length, 1)
+    assert.match(here.state().comments[0]!, new RegExp(`the merge of head \`${HEAD}\``))
+    // A second press writes a second comment.
+    here.set(state => { delete state.hang })
+    assert.equal((await here.run()).reply.merged, true)
+    assert.equal(here.state().comments.length, 2)
+  })
+
+  test('a head that moves after the comment merges nothing, and the reply says which head was approved', async t => {
+    const here = site(t, state => { state.onComment = { headRefOid: OTHER } })
+    const got = await here.run()
+    assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, false], got.out)
+    assert.equal(got.reply.reason, `the head is ${OTHER}, not ${HEAD}; the approval was written for the earlier head ${HEAD}`)
+    assert.deepEqual(here.writes(), ['ready', 'comment'])
+  })
+
+  test('what else stops a merge stops it also when it turns up after the comment', async t => {
+    const cases: [NonNullable<State['onComment']>, number, boolean, RegExp][] = [
+      [{ state: 'CLOSED' }, 1, false, /^the pull request is closed$/],
+      [{ baseRefName: 'main' }, 1, false, /^the pull request goes into main, not dev$/],
+      [{ state: 'MERGED' }, 0, true, /^it was merged already; only `gh pr ready` and the comment were sent$/],
+      [{ state: 'MERGED', headRefOid: OTHER }, 1, true, new RegExp(`at the head ${OTHER}, not ${HEAD}; .*the approval was written for the earlier head ${HEAD}$`)],
+    ]
+    for (const [change, status, merged, reason] of cases) {
+      const here = site(t, state => { state.onComment = change })
+      const got = await here.run()
+      assert.deepEqual([got.status, got.reply.merged], [status, merged], got.out)
+      assert.match(got.reply.reason, reason)
+      assert.deepEqual(here.writes(), ['ready', 'comment'])
+    }
+  })
+
+  test('what turns up while the runs of `check` are read leaves no comment', async t => {
+    const cases: [NonNullable<State['onChecks']>, RegExp][] = [
+      [{ headRefOid: OTHER }, new RegExp(`^the head is ${OTHER}, not ${HEAD}$`)],
+      [{ state: 'CLOSED' }, /^the pull request is closed$/],
+    ]
+    for (const [change, reason] of cases) {
+      const here = site(t, state => { state.pull.isDraft = false; state.onChecks = change })
+      await refused(here, reason)
+    }
   })
 
   test('a base or head that changes between the late read and the merge merges nothing', async t => {
@@ -269,7 +327,7 @@ describe('merge', LINUX, () => {
       const here = site(t, change)
       const got = await here.run()
       assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, merged], got.out)
-      assert.deepEqual(here.writes(), ['ready', 'merge'])
+      assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
       assert.equal(here.state().pull.state, 'OPEN')
     }))
   })
@@ -277,29 +335,52 @@ describe('merge', LINUX, () => {
   test('a merge into another base than `dev` is told so', async t => {
     const here = site(t, state => { state.onMerge = { baseRefName: 'main' } })
     const got = await here.run()
-    assert.deepEqual([got.status, got.reply.ok, got.reply.merged, got.reply.commented], [1, false, true, true], got.out)
+    assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, true], got.out)
     assert.match(got.reply.reason, /it was merged into main, not dev/)
-    assert.deepEqual(here.writes(), ['ready', 'merge', 'comment'])
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
   })
 
-  test('merged at another head as the merge call arrives is not told as this merge, and not commented', async t => {
+  test('merged at another head as the merge call arrives is not told as this merge', async t => {
     const here = site(t, state => { state.onMerge = { state: 'MERGED', headRefOid: OTHER } })
     const got = await here.run()
     assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, true], got.out)
-    assert.match(got.reply.reason, new RegExp(`the head is now ${OTHER}`))
-    assert.deepEqual(here.writes(), ['ready', 'merge'])
+    assert.match(got.reply.reason, new RegExp(`the head is now ${OTHER}; the approval was written for the earlier head ${HEAD}`))
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
   })
 
   test('a merge call ended by a signal, with the pull request still open, is unknown', async t => {
     const here = site(t, state => { state.dies = 'merge' })
     const got = await here.run()
     assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, 'unknown'], got.out)
-    assert.deepEqual(here.writes(), ['ready', 'merge'])
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
   })
 
   test('`not-yet` merges nothing and tells why', async t => {
     const got = await refused(site(t, state => { state.gate = { answer: 'not-yet', reasons: ['missing: a review'] } }), /the gate answers not-yet/)
     assert.deepEqual([got.reply.answer, got.reply.reasons], ['not-yet', ['missing: a review']])
+  })
+
+  test('`ask` at the press, where `merge` was shown, merges nothing and names the new reasons', async t => {
+    const here = site(t, state => { state.gate = { answer: 'ask', reasons: ['ask: a test was removed', 'ask: a dependency changes'] } })
+    const got = await refused(here, /^the gate now answers ask with what was not shown: ask: a test was removed; ask: a dependency changes$/, { ...MERGE, answer: 'merge', reasons: ['met: all of it'] })
+    assert.deepEqual([got.reply.answer, got.reply.reasons, got.reply.unshown], ['ask', ['ask: a test was removed', 'ask: a dependency changes'], true])
+    // Also where the reasons read the same: it was not shown as one to decide.
+    await refused(site(t), /^the gate now answers ask, where merge was shown$/, { ...MERGE, answer: 'merge' })
+  })
+
+  test('a reason that was not shown merges nothing; the same in another order, or fewer, merge, and so does `merge`', async t => {
+    const shown = { ...MERGE, reasons: ['ask: one', 'ask: two'] }
+    const more = site(t, state => { state.gate.reasons = ['ask: two', 'ask: three', 'ask: one'] })
+    const got = await refused(more, /^the gate now answers ask with what was not shown: ask: three$/, shown)
+    assert.deepEqual([got.reply.reasons, got.reply.unshown], [['ask: two', 'ask: three', 'ask: one'], true])
+    // Under `merge` the gate gives what holds, which names the newest dev and changes as it moves: nothing to decide.
+    const cases: [string, string[]][] = [['ask', ['ask: two', 'ask: one']], ['ask', ['ask: two']], ['merge', ['met: something new']]]
+    for (const [answer, reasons] of cases) {
+      const here = site(t, state => { state.gate = { answer, reasons } })
+      assert.equal((await here.run(shown)).reply.merged, true, `${answer} ${reasons}`)
+    }
+    // The reasons that were shown make the line of a merge longer than 1 KiB.
+    assert.equal((await site(t).run({ ...MERGE, reasons: [...MERGE.reasons, 'x'.repeat(2000)] })).reply.merged, true)
   })
 
   test('a gate that fails merges nothing', async t => {
@@ -391,15 +472,15 @@ describe('merge', LINUX, () => {
     const here = site(t, state => { state.gate.delay = 2000 })
     const got = await Promise.all([here.run(), here.run()])
     assert.deepEqual(got.map(one => [one.status, one.reply.merged]), [[0, true], [0, true]], got.map(one => one.out).join(''))
-    assert.deepEqual(got.map(one => one.reply.commented).sort(), [true, undefined])
-    assert.deepEqual(here.writes(), ['ready', 'merge', 'comment'])
+    assert.equal(here.state().comments.length, 1)
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
     assert.equal(here.gates().length, 1)
   })
 
   test('a lost reply of `ready` is read from GitHub, and it goes on', async t => {
     const here = site(t, state => { state.lost = 'ready' })
     assert.equal((await here.run()).reply.merged, true)
-    assert.deepEqual(here.writes(), ['ready', 'merge', 'comment'])
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
   })
 
   test('a `ready` that fails merges nothing', async t => {
@@ -413,24 +494,24 @@ describe('merge', LINUX, () => {
   test('a lost reply of the merge is read from GitHub: merged once, commented once', async t => {
     const here = site(t, state => { state.lost = 'merge' })
     const got = await here.run()
-    assert.deepEqual([got.status, got.reply.merged, got.reply.commented], [0, true, true], got.out)
-    assert.deepEqual(here.writes(), ['ready', 'merge', 'comment'])
+    assert.deepEqual([got.status, got.reply.merged], [0, true], got.out)
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
   })
 
   test('a merge whose state cannot be read afterwards is told as unknown, and nothing more is sent', async t => {
     const here = site(t, state => { state.lost = 'merge'; state.fail = 'view-after-merge' })
     const got = await here.run()
     assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, 'unknown'], got.out)
-    assert.match(got.reply.reason, /the answer was lost.*cannot be read.*no comment records the approval: .*could not reach github\.com.*; look at https:\/\/github\.com\/example\/system\/pull\/7$/)
-    assert.deepEqual(here.writes(), ['ready', 'merge'])
+    assert.match(got.reply.reason, /the answer was lost.*cannot be read: .*could not reach github\.com.*; the approval is written on the pull request; look at https:\/\/github\.com\/example\/system\/pull\/7$/)
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
   })
 
-  test('a merge that `gh` confirmed and that cannot be read back is unknown after three reads, and not commented', async t => {
+  test('a merge that `gh` confirmed and that cannot be read back is unknown after three reads', async t => {
     const here = site(t, state => { state.fail = 'view-after-merge' })
     const got = await here.run()
-    assert.deepEqual([got.status, got.reply.ok, got.reply.merged, got.reply.url, got.reply.commented], [1, false, 'unknown', URL, undefined], got.out)
-    assert.match(got.reply.reason, /the merge was sent and could not be read back.*no comment records the approval: .*could not reach github\.com.*; look at https:\/\/github\.com\/example\/system\/pull\/7$/)
-    assert.deepEqual(here.writes(), ['ready', 'merge'])
+    assert.deepEqual([got.status, got.reply.ok, got.reply.merged, got.reply.url], [1, false, 'unknown', URL], got.out)
+    assert.match(got.reply.reason, /the merge was sent and could not be read back: .*could not reach github\.com.*; the approval is written on the pull request; look at https:\/\/github\.com\/example\/system\/pull\/7$/)
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
     const [first = 0, second = 0, third = 0, ...more] = here.unread()
     assert.deepEqual(more, [])
     // A pause between two reads, so that a fault of a moment is over.
@@ -441,47 +522,94 @@ describe('merge', LINUX, () => {
     test(`one failed read after a merge ${call}, followed by a good one, gives the answer of the good one`, async t => {
       const here = site(t, state => { state.unread = 1; if (lost) state.lost = lost })
       const got = await here.run()
-      assert.deepEqual([got.status, got.reply], [0, { ok: true, number: 7, head: HEAD, url: URL, merged: true, commented: true }], got.out)
+      assert.deepEqual([got.status, got.reply], [0, { ok: true, number: 7, head: HEAD, url: URL, merged: true }], got.out)
       assert.equal(here.unread().length, 1)
-      assert.deepEqual(here.writes(), ['ready', 'merge', 'comment'])
+      assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
     })
   }
 
-  test('a merge that `gh` confirmed and GitHub does not show is not told as merged, and not commented', async t => {
+  test('a merge that `gh` confirmed and GitHub does not show is not told as merged', async t => {
     const here = site(t, state => { state.queued = true })
     const got = await here.run()
     assert.deepEqual([got.status, got.reply.merged], [1, 'unknown'], got.out)
     assert.match(got.reply.reason, /gh pr merge ended without a failure; GitHub, read after it, does not say/)
-    assert.deepEqual(here.writes(), ['ready', 'merge'])
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
   })
 
-  test('a lost reply of the comment is read from GitHub: it is there, and is not sent twice', async t => {
+  test('a lost reply of the comment is read from GitHub: it is there, is not sent twice, and the merge goes on', async t => {
     const here = site(t, state => { state.lost = 'comment' })
     const got = await here.run()
-    assert.deepEqual([got.reply.merged, got.reply.commented], [true, true], got.out)
+    assert.equal(got.reply.merged, true, got.out)
     assert.equal(here.state().comments.length, 1)
+    assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
   })
 
-  test('a comment that failed is told as merged, with that said', async t => {
+  test('a comment that cannot be written stops the merge, with that said and why', async t => {
     const here = site(t, state => { state.fail = 'comment' })
     const got = await here.run()
-    assert.deepEqual([got.status, got.reply.ok, got.reply.merged, got.reply.commented], [0, true, true, false], got.out)
-    assert.match(got.reply.reason, /merged, but the comment that records the approval failed: .*could not comment/)
-    assert.deepEqual(here.writes(), ['ready', 'merge', 'comment'])
+    assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, false], got.out)
+    assert.match(got.reply.reason, /^the comment that records the approval was not seen to be written, so no merge was sent: gh pr comment failed: could not comment$/)
+    assert.deepEqual(here.writes(), ['ready', 'comment'])
+    assert.equal(here.state().pull.state, 'OPEN')
+  })
+
+  test('an older comment of the command is not taken for this one: a second press does not merge on the first', async t => {
+    const older = `**Dashboard (approve command)**\n\nThe operator approved on the dashboard, at 2026-01-01 00:00:00 UTC, the merge of head \`${HEAD}\`. The approval holds for that head alone. This comment does not say that the pull request was merged.\n`
+    const here = site(t, state => { state.comments = [older]; state.fail = 'comment' })
+    const got = await here.run()
+    assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, false], got.out)
+    assert.match(got.reply.reason, /so no merge was sent: gh pr comment failed/)
+    assert.deepEqual(here.writes(), ['ready', 'comment'])
+    assert.ok(here.calls().some(args => args.at(-1)!.includes('/issues/7/comments?')), 'the comments were read')
+  })
+
+  test('merged by someone else while the comment fails: the answer says that it failed, and why', async t => {
+    const cases: [(state: State) => void, RegExp][] = [
+      [() => {}, /^it was merged already; only `gh pr ready` and the comment were sent\. .*; the comment that records the approval was not seen to be written, so no merge was sent: gh pr comment failed: could not comment$/],
+      [state => { state.lost = 'comment'; state.fail = 'comments' }, /^it was merged already; .*; whether the comment that records the approval was written is not known, so no merge was sent: gh pr comment failed: the answer was lost; .*could not comments$/],
+    ]
+    for (const [change, reason] of cases) {
+      const here = site(t, state => {
+        state.fail = 'comment'
+        state.onFail = { state: 'MERGED' }
+        change(state)
+        // The reply of the comment is lost after someone else merged.
+        if (state.lost) { delete state.onFail; state.onComment = { state: 'MERGED' } }
+      })
+      const got = await here.run()
+      assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [0, true, true], got.out)
+      assert.match(got.reply.reason, reason)
+      assert.deepEqual(here.writes(), ['ready', 'comment'])
+    }
+  })
+
+  test('a comment of which it is not known whether it was written stops the merge, with that said and why', async t => {
+    const here = site(t, state => { state.lost = 'comment'; state.fail = 'comments' })
+    const got = await here.run()
+    assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [1, false, false], got.out)
+    assert.match(got.reply.reason, /^whether the comment that records the approval was written is not known, so no merge was sent: gh pr comment failed: the answer was lost; .*could not comments$/)
+    assert.deepEqual(here.writes(), ['ready', 'comment'])
+    assert.equal(here.state().pull.state, 'OPEN')
   })
 })
 
 /**
  * Run the command with no file descriptor to spare at the moment it starts the program whose arguments hold `program`: a
- * preload takes them all for that one start. With `missing`, that program is not there instead.
+ * preload takes them all for that one start. With `missing`, that program is not there instead. `meanwhile` is what
+ * someone else did to the pull request by that moment.
  */
-function starved(here: Site, program: string, missing = false): Promise<Run> {
+function starved(here: Site, program: string, missing = false, meanwhile?: Partial<State['pull']>): Promise<Run> {
   const preload = join(here.dir, 'starves.mjs')
   writeFileSync(preload, `import { ChildProcess } from 'node:child_process'
-import { closeSync, openSync } from 'node:fs'
+import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 const spawn = ChildProcess.prototype.spawn
 ChildProcess.prototype.spawn = function (options) {
   if (!options.args.join(' ').includes(${JSON.stringify(program)})) return spawn.call(this, options)
+  if (${meanwhile !== undefined}) {
+    const state = JSON.parse(readFileSync(${JSON.stringify(here.file)}, 'utf8'))
+    Object.assign(state.pull, ${JSON.stringify(meanwhile ?? {})})
+    writeFileSync(${JSON.stringify(here.file)}, JSON.stringify(state))
+  }
   // A program that is not there: the child has its pipes, and says so later.
   if (${missing}) return spawn.call(this, { ...options, file: '/nonexistent' })
   const held = []
@@ -508,8 +636,8 @@ describe('a program that cannot be started for want of file descriptors', LINUX,
     ['the read of `check`', 'check-runs', none, 1, false, /^the read of `check` on dev could not start: .*EMFILE$/, []],
     ['gh pr ready', 'pr ready', none, 1, false, /^gh pr ready could not start: spawn gh EMFILE$/, []],
     ['gh pr ready, merged by someone else', 'pr ready', merged, 0, true, /merged already; nothing was sent/, []],
-    ['gh pr merge', 'pr merge', none, 1, false, /^gh pr merge could not start: spawn gh EMFILE$/, ['ready']],
-    ['gh pr comment', 'pr comment', none, 0, true, /^merged, but the comment .* failed: gh pr comment could not start: .*EMFILE$/, ['ready', 'merge']],
+    ['gh pr merge', 'pr merge', none, 1, false, /^gh pr merge could not start: spawn gh EMFILE$/, ['ready', 'comment']],
+    ['gh pr comment', 'pr comment', none, 1, false, /^the comment that records the approval could not be written, so no merge was sent: gh pr comment could not start: .*EMFILE$/, ['ready']],
   ]
   for (const [name, program, change, status, state, reason, writes] of cases) {
     test(`${name} is told as not started`, async t => {
@@ -526,6 +654,21 @@ describe('a program that cannot be started for want of file descriptors', LINUX,
     const got = await starved(here, 'pr merge', true)
     assert.deepEqual([got.status, got.reply.merged], [1, false], got.out + got.err)
     assert.match(got.reply.reason, /^gh pr merge could not start: .*ENOENT$/)
+  })
+
+  test('a head that moved since the comment is told when the merge call could not start', async t => {
+    const here = site(t)
+    const got = await starved(here, 'pr merge', true, { headRefOid: OTHER })
+    assert.deepEqual([got.status, got.reply.merged], [1, false], got.out + got.err)
+    assert.match(got.reply.reason, new RegExp(`^gh pr merge could not start: .*ENOENT; the head is now ${OTHER}; the approval was written for the earlier head ${HEAD}$`))
+  })
+
+  test('a comment that did not start is not told as sent, when someone else merged meanwhile', async t => {
+    const here = site(t)
+    const got = await starved(here, 'pr comment', true, { state: 'MERGED' })
+    assert.deepEqual([got.status, got.reply.ok, got.reply.merged], [0, true, true], got.out + got.err)
+    assert.match(got.reply.reason, /^it was merged already; only `gh pr ready` was sent\. .*; the comment that records the approval could not be written, so no merge was sent: gh pr comment could not start: .*ENOENT$/)
+    assert.deepEqual(here.writes(), ['ready'])
   })
 })
 
@@ -617,15 +760,17 @@ describe('closed to anything else', { concurrency: true }, () => {
     ['no `do`', '{"number":7}', /`do` is `read` or `merge`/],
     ...['"7"', '0', '-1', '1.5', '1e400', '9007199254740993', 'null', '"--admin"', '[7]'].map((number): [string, string, RegExp] => [`the number ${number}`, `{"do":"read","number":${number}}`, /`number` is/]),
     ...[undefined, 'A'.repeat(40), 'a'.repeat(39), 'a'.repeat(41), '--admin', `${HEAD}\n--admin`, `$(touch x)`, [HEAD]].map((head): [string, string, RegExp] => [`the head ${JSON.stringify(head)}`, merge({ head }), /`head` is/]),
+    ...[undefined, 'not-yet', 'yes', ['ask']].map((answer): [string, string, RegExp] => [`the shown answer ${JSON.stringify(answer)}`, merge({ answer }), /`answer` is/]),
+    ...[undefined, null, 'ask: the operator decides', [1], {}].map((reasons): [string, string, RegExp] => [`the shown reasons ${JSON.stringify(reasons)}`, merge({ reasons }), /`reasons` is/]),
     ['text that is not JSON', 'merge 7', /not JSON/],
     ['a list', '[]', /not an object/],
     ['`null`', 'null', /not an object/],
     ['no line', '', /not JSON/],
     ['a second line', `${merge({})}\n${merge({})}\n`, /a second line/],
     ['an empty second line', `${merge({})}\n\n`, /a second line/],
-    ['a line of 1025 bytes', `${merge({}).padEnd(1025)}\n`, /over 1 KiB/],
-    ['1025 bytes with no end of line', merge({}).padEnd(1025), /over 1 KiB/],
-    ['a very long input', 'x'.repeat(20_000_000), /over 1 KiB/],
+    ['a line one byte too long', `${merge({}).padEnd(LINE + 1)}\n`, /over 2 MiB/],
+    ['a byte too many with no end of line', merge({}).padEnd(LINE + 1), /over 2 MiB/],
+    ['a very long input', 'x'.repeat(20_000_000), /over 2 MiB/],
   ]
   for (const [name, input, reason] of cases) {
     test(`${name} is refused before anything is asked`, async t => {
@@ -637,16 +782,16 @@ describe('closed to anything else', { concurrency: true }, () => {
     })
   }
 
-  test('a line over 1 KiB is refused without waiting for its end', async t => {
+  test('a line over 2 MiB is refused without waiting for its end', async t => {
     const here = site(t)
     const child = spawn(process.execPath, [ENTRY, '--gate', GATE, here.checkout], { env: { PATH: join(here.dir, 'bin') }, timeout: 20_000 })
     let out = ''
     child.stdout.on('data', chunk => { out += chunk })
     child.stdin.on('error', () => {})
-    child.stdin.write('x'.repeat(2000))
+    child.stdin.write('x'.repeat(LINE + 2))
     const status = await new Promise(resolve => child.on('close', resolve))
     assert.equal(status, 1, out)
-    assert.match(JSON.parse(out).reason, /over 1 KiB/)
+    assert.match(JSON.parse(out).reason, /over 2 MiB/)
   })
 
   test('a line of 1024 bytes is taken', async t => {
@@ -712,11 +857,13 @@ describe('what never answers', LINUX, () => {
     })
   }
 
-  test('`gh pr comment` ends the command, and the merge is told', async t => {
+  test('`gh pr comment` that never answers is ended, and no merge is sent', async t => {
     const here = site(t, state => { state.hang = 'comment' })
     const got = await here.run(MERGE, { limit })
-    assert.deepEqual([got.status, got.reply.merged, got.reply.commented], [0, true, false], got.out)
-    assert.match(got.reply.reason, /gh pr comment did not answer within 8 s/)
+    assert.deepEqual([got.status, got.reply.merged], [1, false], got.out)
+    // It may still arrive.
+    assert.match(got.reply.reason, /^the comment that records the approval was not seen to be written, so no merge was sent: gh pr comment did not answer within 8 s$/)
+    assert.deepEqual(here.writes(), ['ready', 'comment'])
     await allEnded(here, 2)
   })
 
@@ -747,7 +894,7 @@ describe('what never answers', LINUX, () => {
   const signals: [NodeJS.Signals, string, (state: State) => void, RegExp, boolean | 'unknown'][] = [
     ['SIGTERM', 'the gate', state => { state.gate.hang = true }, /stopped by SIGTERM during the gate/, 'unknown'],
     ['SIGINT', 'the merge', state => { state.hang = 'merge' }, /stopped by SIGINT during gh pr merge/, 'unknown'],
-    ['SIGHUP', 'the comment', state => { state.hang = 'comment' }, /stopped by SIGHUP during gh pr comment/, true],
+    ['SIGHUP', 'the comment', state => { state.hang = 'comment' }, /stopped by SIGHUP during gh pr comment/, 'unknown'],
   ]
   for (const [signal, name, change, reason, merged] of signals) {
     test(`${signal} during ${name} ends the command and what it started, and says where it stopped`, async t => {

@@ -10,6 +10,8 @@
  * `--approve` needs `--socket` and `--allow`: by hand, the address of a port can stay when the page has ended, and another
  * user of the machine then serve a page of the same origin. `SYSTEM_UI_APPROVE` is read only with a channel, and with a
  * port it needs Linux; the row gives it only with `serve`.
+ * With `SYSTEM_UI_PATH`, which the row gives with `serve` and which is read only with a channel, the port answers only
+ * what is asked under that path.
  * `--schedules` needs `--socket` and `--allow` in the same way; on a port it is taken only with a channel.
  */
 import type { AddressInfo } from 'node:net'
@@ -77,7 +79,9 @@ if (process.send) process.on('disconnect', async () => {
   await approving?.stop()
   process.exit(0)
 })
-const server = createUi({ open: command ? () => commandSession(command) : () => hostSession(hostHome()), ...(allow === undefined ? {} : { allow }), ...(names === undefined ? {} : { names }), ...(approving ? { approve: approving } : {}), ...(editing ? { schedules: editing } : {}) })
+// The row's, and only for a port: a request without it did not come through the address the row serves.
+const path = socket === undefined && process.send ? process.env.SYSTEM_UI_PATH : undefined
+const server = createUi({ ...(path === undefined ? {} : { path }), open: command ? () => commandSession(command) : () => hostSession(hostHome()), ...(allow === undefined ? {} : { allow }), ...(names === undefined ? {} : { names }), ...(approving ? { approve: approving } : {}), ...(editing ? { schedules: editing } : {}) })
 if (approving) {
   // The command leads a group of its own, so a signal to this process does not reach it.
   const signals = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const

@@ -225,8 +225,11 @@ export function createQuestions(schedules: Schedules) {
     }
   }
 
-  /** How many Questions the Host asks before `file`: it asks the first name after the one it asked last, and again from the first. */
-  async function standing(name: string, within: string, directory: string, file: string, round: boolean): Promise<number> {
+  /**
+   * How many other Questions the directory holds, and how many of them the Host asks before `file`: it asks the first name
+   * after the one it asked last, and again from the first.
+   */
+  async function standing(name: string, within: string, directory: string, file: string, round: boolean): Promise<{ before: number; there: number }> {
     let last: unknown
     try {
       last = (JSON.parse(read(join(home, 'schedules', `${name}.json`), 'the state of the Schedule')?.bytes.toString() ?? '{}') as { lastQuestion?: unknown }).lastQuestion
@@ -235,13 +238,15 @@ export function createQuestions(schedules: Schedules) {
     }
     const after = typeof last === 'string' ? last : ''
     let before = 0
+    let there = 0
     for (const other of ymls(directory)) {
-      const stands = file > after ? other > after && other < file : other > after || other < file
-      if (other === file || !stands) continue
+      if (other === file) continue
       const one = await question(within, join(directory, other), round)
-      if ('title' in one || one.unread) before++
+      if (!('title' in one) && !one.unread) continue
+      there++
+      if (file > after ? other > after && other < file : other > after || other < file) before++
     }
-    return before
+    return { before, there }
   }
 
   async function list(name: unknown): Promise<Listing> {
@@ -303,10 +308,11 @@ export function createQuestions(schedules: Schedules) {
 
     /**
      * Add a Question to the Schedule `schedule`, or with `added` to a new one; `projects` are those the page lists
-     * beside the ones of the settings. Answers the next time of the Schedule and how many Questions stand before the new.
+     * beside the ones of the settings. Answers the next time of the Schedule and how many Questions stand before the new,
+     * and for a new Schedule whose directory already held some, how many those are.
      * A brief that the directory already holds is not added again, so that a press whose answer was lost can be repeated.
      */
-    async ask({ project, schedule, added, ...fields }: Record<string, unknown>, projects: string[]): Promise<{ name: string; at?: string; before: number }> {
+    async ask({ project, schedule, added, ...fields }: Record<string, unknown>, projects: string[]): Promise<{ name: string; at?: string; before: number; there?: number }> {
       const task = brief(fields)
       const text = written(task)
       let entry: Record<string, unknown>
@@ -360,8 +366,8 @@ export function createQuestions(schedules: Schedules) {
         throw error
       }
       if (added === undefined) times = await schedules.check(entry.at).catch(() => [])
-      const before = await standing(entry.name as string, within, directory!, file, entry.round !== undefined)
-      return { name: entry.name as string, ...(times[0] === undefined ? {} : { at: times[0] }), before }
+      const { before, there } = await standing(entry.name as string, within, directory!, file, entry.round !== undefined)
+      return { name: entry.name as string, ...(times[0] === undefined ? {} : { at: times[0] }), before, ...(added !== undefined && there ? { there } : {}) }
     },
   }
 }

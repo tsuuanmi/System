@@ -72,9 +72,10 @@ the Task with what they said.
   publication failed; `system work show --work <id>` then reports one pull request
   number." The operator decided to judge this rule after ten pull requests whose
   Tasks follow it: six or more merged without a repair is a sign that it helps.
-- **Three more cases each get a criterion that says what the reader sees:** the action fails or is
+- **Four more cases each get a criterion that says what the reader sees:** the action fails or is
   cancelled halfway; the input is not of the form; there is more than the answer can hold, also as many
-  small items. The Worker shows each by a run. Leave out a case that cannot happen, and say why in the Task.
+  small items; something else changes the same thing at the same time, arrives out of order, or was left
+  by an earlier run. The Worker shows each by a run. Leave out a case that cannot happen, and say why in the Task.
 - **A Task does not contradict what the Host tells every Worker.** The prompt
   says where the Worker works and what it runs before it reports
   ([runtime](../../packages/runtime/README.md)). Where a Task says otherwise, the
@@ -424,7 +425,7 @@ dashboard is recorded by the command instead, without the operator's words.
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
 | A merge, also of a batch approved at once | A signed comment on each pull request the answer covers: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit of that pull request |
-| A merge [approved on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes after the merge. It starts `**Dashboard (approve command)**`, says "approved on the dashboard" with the time in UTC, and holds no login, name or words of the operator | The head commit of that pull request |
+| A merge [approved on the dashboard](../../packages/ui/README.md#approve-a-merge-on-the-page) | A comment that the [command](../../packages/ui/README.md#merge-what-the-operator-approved) writes before it sends the merge. It starts `**Dashboard (approve command)**`, says that the operator "approved on the dashboard" the merge of that head with the time in UTC, not that it was merged, and holds no login, name or words of the operator | The head commit of that pull request |
 | A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged. This line does not replace the comment on each pull request |
 | A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
 | Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
@@ -433,8 +434,11 @@ The files are a [project's notes](coordinator-notes.md), and each project has
 its own. A pull request may be public: quote in the comment only
 what answers the question and may be published. Rely only on a comment posted from
 the account the Coordinator posts with; the command posts with the account of `gh` on
-the Host's machine. When the command says that it merged and the comment failed, the
-merge stands without its record.
+the Host's machine. The command writes its comment first and sends no merge without it, so
+no merge of the command is without its record. A comment of the command on a pull request
+that was not merged by it records an approval, not a merge: it holds for the head it names
+alone, and [what it means](../../packages/ui/README.md#merge-what-the-operator-approved) is
+with the command.
 
 A recorded answer holds for the next Coordinator for exactly its subject and no
 wider: a merge answer for that pull request at that head, a release answer for that
@@ -573,8 +577,9 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
    and `waiting` names that Account; at the same tier it goes on in that session when the Worker still holds it.
    Another Worker takes it when that Account is out of quota, signed out, gone from the settings, resting for longer than
    a step waits, or does not offer the tier, and also when that Account may not be asked again for this step: its Attempt was
-   stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved after
-   admission, a plain push is refused; submit a new repair. Nothing is forced.
+   stopped with the Host, or the service was overloaded a second time. That Worker gets the earlier Tasks, the reports and the reviews. If the branch moved or the
+   pull request was closed or merged while the repair waited, the Work [ends as `failed` before a Worker starts](../../packages/work/README.md#repairs-and-publication-safety),
+   and `reason` says which. If the branch moves later, the plain push is refused. Submit a new repair while the pull request is open. Nothing is forced.
 5. When the check named `check` has passed and no conversation is open, and either
    the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the
    merge or the operator said yes to it, the Coordinator marks the pull request
@@ -657,9 +662,9 @@ only the writer's Account offering the capability, the Work fails and says so.
 a period. A Work is in the period by its admission time: at or after `since`, before `until`; without bounds,
 every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of that day in UTC) or a date and a time
 that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
-asked for one list of the pull requests of each repository the period recorded one in, its 1000 newest. A pull request
-the list does not hold, and every one of a repository whose list cannot be read (`gh` missing or signed out, the git
-host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given; [a long list is cut](../../packages/api/README.md#the-unknown-pull-requests-of-the-report). The report
+asked for the pull requests the period recorded by their numbers, however old they are, at most 100 of one repository in
+one call. A pull request the git host does not name, and every one of a call that fails (`gh` missing or signed out, the
+git host out of reach, no answer in 10 seconds), is under `pullRequests.unknown` with the reason, and the rest of the report is given; [a long list is cut](../../packages/api/README.md#the-unknown-pull-requests-of-the-report). The report
 itself is not stored; `weeks` is computed from the [quota readings](../../packages/work/README.md#quota-readings) the
 Host keeps.
 
@@ -668,6 +673,13 @@ not its own commit reached the pull request: a repair that failed is still a rep
 `repairWorks`, in `mergedWithoutRepair` and in the cost.
 
 - `works`: how many, by Workflow and by status.
+- `workflows`: one entry for each Workflow with Works in the period, by its ID, to read what `research` takes beside
+  `development`. `workflow` is the ID, all its versions together, and `works` how many Works. `attempts`, `durationMs`,
+  `inputTokens`, `outputTokens`, `costUsd`, `attemptsWithoutUsage` and `attemptsWithoutCost` sum the Worker Attempts of
+  those Works, failed ones and repairs included, with the meaning they have in `acceptedOutcomes`. Replays, Checks and
+  the steps the Host does itself are left out, as in `projects`. Website Accounts report no tokens, so between a
+  Workflow that they carry and one that they do not, only Attempts and Worker time compare: token figures of 0 are
+  figures not reported.
 - `pullRequests`: recorded, and open, merged and closed now; `mergedWithoutRepair`; `repairWorks` and
   `repairsPerPullRequest`; `unknown`.
 - `acceptedOutcomes`: the groups whose pull request is merged, and the input tokens, output tokens, cost and
@@ -764,9 +776,11 @@ not its own commit reached the pull request: a repair that failed is still a rep
   older than the [90 days they are kept](../../packages/work/README.md#quota-readings).
 
 
-A `review` Work and a research Work that posted to a round are counted in `works` and in no group, and their cost is not a group's. What the report cannot know:
+A `review` Work and a research Work that posted to a round are counted in `works` and in no group, and their cost is not a group's: it is in `workflows`. What the report cannot know:
 a Work without a pull request (a prose Work, or a workspace without a destination) is counted as a Work and
-in no accepted-outcome group, because the Host does not know whether its result was used; and Operator acts are not in it,
+in no accepted-outcome group, because the report does not say whether its result was used. For a `research` result that
+was marked as handled the Host knows what became of it: the mark is in `research.list`
+([marks](../../packages/research/README.md#what-is-here)). Operator acts are not in it,
 because no record holds them yet: a Coordinator counts them at each release. A group is in the period by the Work that opened its pull
 request and holds every repair that names that Work, whenever it was admitted; `works` counts each Work by its own
 admission, so a repair in the period whose first Work is before it is in `works` and in no group.

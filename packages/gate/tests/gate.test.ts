@@ -73,7 +73,7 @@ const merging = (head: string, base: string) => `HEAD is now at 1a2b3c4 Merge ${
 /** The part of the log that `actions/checkout` writes for a pull request, with a group of its own, and the last line it writes there. */
 const checkout = (last: string) => logged('##[group]Run actions/checkout@v7', '##[endgroup]', '##[group]Checking out the ref', "Note: switching to 'refs/remotes/pull/7/merge'.", last, '##[endgroup]')
 /** The part of a later step, whose command the runner colours. */
-const step = (...lines: string[]) => logged('##[group]Run pnpm check', '\u001b[36;1mpnpm check\u001b[0m', '##[endgroup]', ...lines)
+const step = (...lines: string[]) => logged('##[group]Run test "$TESTS $REST" = \'success success\'', '\u001b[36;1mtest "$TESTS $REST" = \'success success\'\u001b[0m', '##[endgroup]', ...lines)
 /** The log of a job that tested the merge of `head` into `base`. */
 const checkedOut = (head: string, base: string) => checkout(merging(head, base)) + step()
 
@@ -127,6 +127,8 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     logs: {} as Record<string, string>,
     /** Whether `gh` knows the flag that lets a log with escape sequences through. */
     allows: true,
+    /** What `gh` says is the tip of `dev`, when it is not that of the remote. */
+    dev: undefined as string | undefined,
   }
   const save = () => writeFileSync(state, JSON.stringify(github))
   save()
@@ -180,11 +182,20 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     rmSync(dir, { recursive: true, force: true })
   })
 
+  const run = (args: string[] = ['7'], env: Record<string, string> = {}): Promise<{ status: number | null; answer: string; out: string; err: string }> => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [ENTRY, ...args], { cwd: checkout, env: { ...process.env, HOME: dir, SYSTEM_HOME: home, GH_STATE: state, PATH: `${bin}${delimiter}${process.env.PATH}`, ...env }, timeout: LIMIT })
+    let out = ''
+    let err = ''
+    child.stdout.on('data', chunk => { out += chunk })
+    child.stderr.on('data', chunk => { err += chunk })
+    child.on('error', reject)
+    child.on('close', status => resolve({ status, answer: out.split('\n')[0]!, out, err }))
+  })
+  let states = 0
+
   return {
     dir, base, head, remote, checkout, github, save, review, works, shown, reading, commit, local, close: () => served.close(),
     calls: () => (existsSync(`${state}.calls`) ? readFileSync(`${state}.calls`, 'utf8').trim().split('\n') : []),
-    /** The head of the pull request moves to `sha`. */
-    at: (sha: string) => { github.pull.head.sha = sha; git(remote, ['update-ref', 'refs/heads/topic', sha]); save() },
     /** A commit on `dev`. */
     advance: (files: Files): string => {
       const next = commit([tipOf(remote, 'dev')!], files)
@@ -193,15 +204,13 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     },
     /** The tree git's own merge of two commits gives. */
     merged: (one: string, other: string): string => git(remote, ['merge-tree', '--write-tree', one, other]).trim(),
-    run: (args: string[] = ['7'], env: Record<string, string> = {}): Promise<{ status: number | null; answer: string; out: string; err: string }> => new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, [ENTRY, ...args], { cwd: checkout, env: { ...process.env, HOME: dir, SYSTEM_HOME: home, GH_STATE: state, PATH: `${bin}${delimiter}${process.env.PATH}`, ...env }, timeout: LIMIT })
-      let out = ''
-      let err = ''
-      child.stdout.on('data', chunk => { out += chunk })
-      child.stderr.on('data', chunk => { err += chunk })
-      child.on('error', reject)
-      child.on('close', status => resolve({ status, answer: out.split('\n')[0]!, out, err }))
-    }),
+    run,
+    /** Runs of the command on a state of `gh` of its own, as `github` is now with `more`, so that runs can go side by side. */
+    apart: (more: Partial<typeof github>) => {
+      const own = join(dir, `gh-${++states}.json`)
+      writeFileSync(own, JSON.stringify({ ...github, ...more }))
+      return { run: () => run(['7'], { GH_STATE: own }) }
+    },
   }
 }
 type Site = Awaited<ReturnType<typeof site>>
@@ -210,7 +219,7 @@ type Site = Awaited<ReturnType<typeof site>>
 const CONTROL = /[^\n\P{C}]/u
 const STATUS: Record<string, number> = { merge: 0, 'not-yet': 3, ask: 4 }
 /** The command gives this answer, for these reasons in this order and no other. */
-async function answers(here: Site, answer: 'merge' | 'not-yet' | 'ask', ...reasons: RegExp[]): Promise<void> {
+async function answers(here: Pick<Site, 'run'>, answer: 'merge' | 'not-yet' | 'ask', ...reasons: RegExp[]): Promise<void> {
   const got = await here.run()
   assert.deepEqual([got.answer, got.status], [answer, STATUS[answer]], got.out + got.err)
   assert.doesNotMatch(got.out, CONTROL)
@@ -378,7 +387,9 @@ describe('what the change itself asks', () => {
     test(name, () => gives(asksOf({ 'packages/api/tests/b.test.ts': whole }, { 'packages/api/tests/b.test.ts': text }), [reason]))
   }
 
-  const dependencies: [string, Record<string, string>, ...RegExp[]][] = [
+  const dependencies: [string, Record<string, string | undefined>, ...RegExp[]][] = [
+    ['a lock file that is removed', { 'pnpm-lock.yaml': undefined }, /^pnpm-lock\.yaml is added or removed$/],
+    ['a workspace file that is removed', { 'pnpm-workspace.yaml': undefined }, /^pnpm-workspace\.yaml is added or removed$/],
     ['a script of a package, which an install may run', { 'packages/api/package.json': '{ "scripts": { "postinstall": "x" } }\n' }, /install script/],
     ['a dependency added to the catalog', { 'pnpm-workspace.yaml': catalog('  left-pad: 1.0.0\n') }, /catalog.*left-pad/],
     ['a version raised in the catalog', { 'pnpm-workspace.yaml': catalog().replace('~4.6.6', '~4.7.0') }, /catalog.*zod/],
@@ -504,29 +515,28 @@ describe('the command', () => {
   test('when which dev `check` tested cannot be told, the answer is `not-yet` and says so', { timeout: LIMIT }, async t => {
     const here = await site(t)
     here.advance({ 'other.md': 'x\n' })
-    const untold = async (log: string | undefined, why: RegExp) => {
-      if (log === undefined) delete here.github.logs['2']
-      else here.github.logs['2'] = log
-      here.save()
-      await answers(here, 'not-yet', new RegExp(`missing: the head does not hold the newest dev [0-9a-f]{40}, and which dev the run of \\\`check\\\` tested cannot be told: .*${why.source}`))
-    }
-    // No log, as when GitHub has removed it.
-    await untold(undefined, /HTTP 404/)
-    // What a later step prints is not the checkout's, whether the checkout names no merge commit, did not run or names another head.
-    const later = step(merging(here.head, here.base))
-    await untold(checkout('HEAD is now at 1a2b3c4 a commit') + later, /names no merge commit/)
-    await untold(later, /names no merge commit/)
-    await untold(checkedOut('a'.repeat(40), here.base) + later, /of another head, a{40}/)
-    // The line in the middle of another, with its time.
-    await untold(checkout(`Note: ${logged(merging(here.head, here.base)).trimEnd()}`), /names no merge commit/)
+    // The commit is made before the runs: `git` run here would keep the stand-in Host from answering them.
     const side = here.commit([here.base], { 'side.md': 'side\n' })
     git(here.remote, ['update-ref', 'refs/heads/side', side])
     here.local('fetch', '--quiet', 'origin')
-    await untold(checkedOut(here.head, side), new RegExp(`${side}, which is not a commit of dev`))
-    await untold(checkedOut(here.head, 'b'.repeat(40)), /b{40}, which is not a commit of dev/)
+    const untold = async (log: string | undefined, why: RegExp, allows = true) => {
+      await answers(here.apart({ logs: log === undefined ? {} : { '2': log }, allows }), 'not-yet', new RegExp(`missing: the head does not hold the newest dev [0-9a-f]{40}, and which dev the run of \\\`check\\\` tested cannot be told: .*${why.source}`))
+    }
+    const later = step(merging(here.head, here.base))
+    await Promise.all([
+    // No log, as when GitHub has removed it.
+    untold(undefined, /HTTP 404/),
+    // What a later step prints is not the checkout's, whether the checkout names no merge commit, did not run or names another head.
+    untold(checkout('HEAD is now at 1a2b3c4 a commit') + later, /names no merge commit/),
+    untold(later, /names no merge commit/),
+    untold(checkedOut('a'.repeat(40), here.base) + later, /of another head, a{40}/),
+    // The line in the middle of another, with its time.
+    untold(checkout(`Note: ${logged(merging(here.head, here.base)).trimEnd()}`), /names no merge commit/),
+    untold(checkedOut(here.head, side), new RegExp(`${side}, which is not a commit of dev`)),
+    untold(checkedOut(here.head, 'b'.repeat(40)), /b{40}, which is not a commit of dev/),
     // An older `gh`: only the read of the log fails.
-    here.github.allows = false
-    await untold(checkedOut(here.head, here.base), /unknown flag: --allow-escape-sequences/)
+    untold(checkedOut(here.head, here.base), /unknown flag: --allow-escape-sequences/, false),
+    ])
   })
 
   test('of several runs of one check only the newest counts, wherever it is in the list', { timeout: LIMIT }, async t => {
@@ -634,25 +644,29 @@ describe('the command', () => {
     const first = here.commit([here.head, one], {}, here.merged(here.head, one))
     const two = here.advance({ 'two.md': 'two\n' })
     const second = here.commit([first, two], {}, here.merged(first, two))
-    here.at(second)
-    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: .*w-0000000000000001/)
-
     const unread = /missing: .*w-0000000000000001 read/
     // A merge changed by hand.
     const byHand = here.commit([first, two], {}, treeOn(here.remote, here.merged(first, two), { 'packages/api/src/a.ts': 'export const a = 3\n' }))
-    here.at(byHand)
-    await answers(here, 'not-yet', unread)
     // An ordinary commit on top of a clean merge.
-    here.at(here.commit([second], { 'more.md': 'more\n' }))
-    await answers(here, 'not-yet', unread)
+    const ordinary = here.commit([second], { 'more.md': 'more\n' })
     // A clean merge of a branch that is not dev.
     const side = here.commit([two], { 'side.md': 'side\n' })
-    here.at(here.commit([second, side], {}, here.merged(second, side)))
-    await answers(here, 'not-yet', unread)
-    // A merge of dev that needed a conflict solved.
-    const dev = here.advance({ 'packages/api/src/a.ts': 'export const a = 9\n' })
-    here.at(here.commit([second, dev], {}, treeOn(here.remote, second, {})))
-    await answers(here, 'not-yet', unread)
+    const aside = here.commit([second, side], {}, here.merged(second, side))
+    // A merge of dev that needed a conflict solved. The other cases keep the `dev` that is before it.
+    const dev = here.commit([two], { 'packages/api/src/a.ts': 'export const a = 9\n' })
+    git(here.remote, ['update-ref', 'refs/heads/dev-next', dev])
+    const solved = here.commit([second, dev], {}, treeOn(here.remote, second, {}))
+    /** Runs with the pull request at `sha`. A ref holds it, so that it can be fetched. */
+    const at = (sha: string, more: { dev?: string } = {}) => {
+      git(here.remote, ['update-ref', `refs/heads/at-${sha}`, sha])
+      return here.apart({ pull: { ...here.github.pull, head: { sha } }, ...more })
+    }
+    const merge = at(second)
+    const others = [at(byHand), at(ordinary), at(aside), at(solved, { dev })]
+    await Promise.all([
+      answers(merge, 'merge', /met: /, /met: /, /met: /, /met: .*w-0000000000000001/),
+      ...others.map(other => answers(other, 'not-yet', unread)),
+    ])
   })
 
   test('a change read from git is `ask`: a listed file moved elsewhere, a part, code behind a comment, a skipped test and a binary file, whatever colour git writes', { timeout: LIMIT }, async t => {

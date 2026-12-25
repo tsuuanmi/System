@@ -148,6 +148,8 @@ test('a Schedule waits, fires in filename order, skips running Work, wraps, rere
     assert.equal(replanned.at, changed.at)
     assert.deepEqual([replanned.next, replanned.lastQuestion, replanned.last], [saved.next, saved.lastQuestion, saved.last], 'a new plan keeps the position and last Work')
   }
+  h.works.clear()
+  assert.deepEqual(row.status()[0]!.last, { work: 'w-4', status: 'failed', retry: false }, 'a Work the Host no longer holds is not running')
 })
 
 test('a refused entry is named with its reason while the other Questions are asked, until a Firing finds it repaired', async t => {
@@ -206,6 +208,11 @@ test('two consecutive skipped due times report overrun until admission, includin
   h.at('12', '15')
   await row.tick()
   assert.equal(row.status()[0]!.trouble, undefined)
+  for (const [now, following] of [['15', '18'], ['18', '21'], ['21', '23']] as const) {
+    h.at(now, following)
+    await row.tick()
+  }
+  assert.deepEqual(row.status()[0]!.trouble, [{ kind: 'overrun', since: utc('15'), count: 3, work: 'w-2', message: '3 consecutive Firings skipped while Work w-2 runs.' }], 'a third skip leaves one trouble')
 })
 
 test('a stored due time reports missed once, survives restart and clears at an on-time Firing', async t => {
@@ -443,6 +450,15 @@ test('an uncertain admission resumes its saved request and key after restart; a 
   assert.match(row.status()[0]!.reason!, /retry refused/)
   assert.deepEqual(row.status()[0]!.trouble, failing)
 
+  const other = harness(t)
+  const { submit } = other.io.work
+  other.io.work.submit = async params => ({ ...await submit(params), key: 'schedule/nightly/9' })
+  row = createSchedules({ schedules: [declaration] }, other.io)
+  await row.tick()
+  other.at('03', '06')
+  await row.tick()
+  assert.match(row.status()[0]!.reason!, /receipt is for schedule\/nightly\/9, expected schedule\/nightly\/0/)
+  assert.ok(JSON.parse(readFileSync(other.state, 'utf8')).pending, 'a receipt for another key is not taken')
 })
 
 
@@ -1260,7 +1276,7 @@ registerHooks({ resolve(specifier, context, next) {
   assert.equal(recovered.ready, true)
 
   const eventsPath = join(home, 'settings-events.jsonl')
-  const events = (): { event: string; key?: string; work?: string }[] => readFileSync(eventsPath, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  const events = (): { event: string; key?: string; work?: string }[] => readFileSync(eventsPath, 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line))
   // When the put-back fails too, what the row runs is not known: the config of before is reconciled when the file has it again.
   const reconciles = () => events().filter(event => event.event === 'reconcile').length
   const failed = reconciles()

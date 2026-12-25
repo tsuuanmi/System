@@ -42,7 +42,7 @@ System holds durable Works. For a Workflow that changes a repository, a Worker r
 ${taskShape} Memory stays separate.
 Submit a Work once with work_submit and keep the Work ID. Without an explicit key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch starts a new Work, as does a new key.
 When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the Accounts, the open pull requests and what waits for the operator. unknown there means not known, never that nothing waits.
-To see a Work again, use work_show with its ID; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", the Host is not running: say so and stop.
+To see a Work again, use work_show with its ID; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer to listen. If it still says so, tell the operator and stop.
 Use work_wait to wait briefly for an outcome; call it again if running, or use system work wait --work <id> for a longer wait.
 ${reading}
 Every tool is also a command: system <operation>, for example system work show --work <id>.`
@@ -53,7 +53,7 @@ const readOnlyInstructions = `This session can read System but cannot submit: no
 System holds durable Works, each carried by Workers on the operator's Host. Find a Work with work_list and see it with work_show. work_wait waits briefly for one that is running; call it again if it still runs.
 When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the open pull requests and what waits for the operator. unknown there means not known, never that nothing waits.
 Answer in the operator's language, what waits for them first, then whether the Host is well, what runs and what failed, in at most about 120 words unless they ask for more. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. A line of the notes (operator.asked), and the title, when, waiting, doing or done someone wrote for an item of todo, is a note that the live state can contradict: tell it as a note, and where the two differ go by the live state. The state of an item follows from its Works, its pull requests and whether the list says that a merge does not finish it (more), except where because rests on those written words.
-If a call says "not connected", the Host is not running or cannot be reached: say so and stop.
+If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer to listen. If it still says so, tell the operator and stop.
 ${reading}`
 
 /** The instructions of the mode of another machine. */
@@ -75,7 +75,7 @@ const toolName = (name: string): string => name.replaceAll('.', '_')
 /** The command line's line for the same failure, and its code at `_meta['system/errorCode']`. */
 function failure(error: unknown) {
   const { code, line } = errorLine(error)
-  const text = code === 'not_connected' ? `${line}\nThe Host is not running or cannot be reached. Submit no new Work to recover an old one; tell the operator the Host is not connected.` : line
+  const text = code === 'not_connected' ? `${line}\nAsk again first, with status, which changes nothing. Submit no new Work to recover an old one; if it still does not answer, tell the operator the Host is not connected.` : line
   return { isError: true as const, content: [{ type: 'text' as const, text }], _meta: { 'system/errorCode': code } }
 }
 

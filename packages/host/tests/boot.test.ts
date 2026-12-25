@@ -100,6 +100,7 @@ test('the Host home is ~/.system, never the DSH home of the environment', (t) =>
   const run = host(['check'], { HOME: userHome, DSH_HOME: dshHome })
   assert.equal(run.status, 0, run.stderr)
   assert.ok(existsSync(join(userHome, '.system', 'state.sqlite')), 'the store is in ~/.system')
+  assert.equal(run.stderr, '', 'the home is made closed, not closed afterwards')
   assert.deepEqual(readdirSync(dshHome), [], 'nothing is written to the DSH home that was in the environment')
 })
 

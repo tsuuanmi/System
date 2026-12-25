@@ -175,7 +175,7 @@ test('parameters that do not fit the contract never reach the handler', async (t
   await call(path, 'host.status', {})
 })
 
-test('a request line over 1 MiB is refused as invalid_params however it is cut, and neither it nor what follows it runs', async (t) => {
+test('a request line over 1 MiB is refused as invalid_params however it is cut, and neither it nor what follows it runs; the client refuses a reply over 1 MiB', async (t) => {
   const seen: unknown[] = []
   const path = await host(t, handlers(seen))
   const params = (goal: string) => ({ repository: '/repo', task: { title: 'Long', goal } })
@@ -200,6 +200,10 @@ test('a request line over 1 MiB is refused as invalid_params however it is cut, 
   assert.deepEqual(seen, [])
   await request(path, 'work.submit', params(over(0)))
   assert.equal(seen.length, 1, 'a line of 1 MiB runs')
+
+  // Far over, so that the client has more than 1 MiB before the newline comes.
+  const large = await host(t, { ...handlers(), 'artifact.read': () => ({ id: 'a', kind: 'text', bytes: 2 * MiB, offset: 0, text: 'x'.repeat(2 * MiB), more: false }) })
+  await assert.rejects(request(large, 'artifact.read', { artifact: 'a' }), (error: unknown) => code('internal')(error) && /reply line is longer than 1 MiB/.test((error as Error).message))
 })
 
 test('an unexpected error while a request is answered is written to stderr, closes only that connection and leaves the Host serving', async (t) => {
@@ -250,21 +254,23 @@ test('a result that does not fit the contract is an internal error, not a reply'
   await assert.rejects(call(path, 'host.status', {}), code('internal'))
 })
 
-test('no Host on the socket is "not connected", and a Host that never answers is "not answering"', async (t) => {
+test('no Host on the socket is "not connected", which says that one may still be starting, and a Host that never answers is "not answering"', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
-  await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => code('not_connected')(error) && /not connected/.test((error as Error).message))
+  await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => code('not_connected')(error) && /^not connected: no Host is listening on \S+host\.sock; a Host that just started can take a minute or longer.* ask again.*"When something fails"/.test((error as Error).message))
 
   const mute = createServer(() => {})
   await new Promise<void>((resolve) => mute.listen(socketPath(home), resolve))
   t.after(() => mute.close())
-  await assert.rejects(call(socketPath(home), 'host.status', {}, { timeoutMs: 100 }), code('not_answering'))
+  await assert.rejects(call(socketPath(home), 'host.status', {}, { timeoutMs: 100 }), (error: unknown) => code('not_answering')(error) && /within 0\.1 s/.test((error as Error).message))
 })
 
 test('a submission answered too late says how to get its Work ID without starting a second Work', async (t) => {
   const table = handlers()
-  table['work.submit'] = () => new Promise(() => {})
-  table['work.list'] = () => new Promise(() => {})
+  // Released at the end, so the Host does not wait out its grace when it closes.
+  const held = Promise.withResolvers<never>()
+  table['work.submit'] = () => held.promise
+  table['work.list'] = () => held.promise
   const path = await host(t, table)
   const late = async (name: string, params: unknown) => {
     const error = await request(path, name, params, 50).then(() => assert.fail('the Host answered'), (error: unknown) => error as ApiError)
@@ -291,6 +297,7 @@ test('a submission answered too late says how to get its Work ID without startin
     { task: { ...task, reviews: 'w-x' }, workflow: 'review' },
   ]) assert.match(await late('work.submit', params), look, JSON.stringify(params))
   assert.equal(await late('work.list', {}), 'the Host did not answer work.list within 0.05 s; it may still have carried it out')
+  held.reject(new Error('the test is over'))
 })
 
 test('serve replaces the socket file of a dead Host, answers several requests on one connection, and stops on close', async (t) => {

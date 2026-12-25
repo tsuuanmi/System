@@ -1,19 +1,25 @@
 /** The macOS implementation of the process namespace: with the real programs on macOS, with stand-ins elsewhere (support/macos.ts). */
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { bootSession, domain, emptyCoalition, look, macos as macosPlatform, recorded, recordPath, run, type Job } from '../src/macos.ts'
-import { probeNamespace, settleAttempt } from '../src/processes.ts'
+import { bootSession, domain, emptyCoalition, look, macos as macosPlatform, recorded, recordPath as recordOf, run, type Job } from '../src/macos.ts'
+import { probeNamespace, settleAttempt as settleMarked } from '../src/processes.ts'
 import { macosHere } from './support/macos.ts'
 
 const BOUND = { timeout: 300_000 }
 type Here = ReturnType<typeof macosHere>
+
+const RUN = randomInt(1e6, 1e7)
+/** An Attempt ID as the tests write it, made one of this run alone: a settlement ends every process of the user with its mark. */
+const own = (attempt: string) => attempt && `${RUN}-${attempt}`
+const recordPath = (records: string, attempt: string, label: string) => recordOf(records, own(attempt), label)
+const settleAttempt = (attempt: string, platform: Here['platform']) => settleMarked(own(attempt), platform)
 
 const alive = (pid: number) => {
   try { process.kill(pid, 0) } catch { return false }
@@ -30,7 +36,7 @@ async function until<T>(t: TestContext, find: () => T | undefined | false | Prom
 /** Start a command as a caller does: in a group of its own, with exactly this environment. */
 function start(t: TestContext, here: Here, attempt: string, argv: string[], env: Record<string, string> = {}) {
   const [file, ...args] = here.platform.argv(argv, [])
-  const child = spawn(file!, args, { cwd: here.root, env: { PATH: process.env.PATH!, SYSTEM_ATTEMPT: attempt, ...env }, detached: true })
+  const child = spawn(file!, args, { cwd: here.root, env: { PATH: process.env.PATH!, SYSTEM_ATTEMPT: own(attempt), ...env }, detached: true })
   const ended = once(child, 'close').then(([code, signal]) => ({ code, signal }))
   let stderr = ''
   child.stderr!.on('data', chunk => { stderr += chunk })
@@ -42,12 +48,23 @@ function start(t: TestContext, here: Here, attempt: string, argv: string[], env:
   return { child, ended, stderr: () => stderr }
 }
 const group = (child: ChildProcess, signal: NodeJS.Signals) => process.kill(-child.pid!, signal)
+/** Wait for every part that runs at once, so that none still runs when the test ends, then fail as the first that failed. */
+async function together(parts: Promise<unknown>[]): Promise<void> {
+  for (const part of await Promise.allSettled(parts)) if (part.status === 'rejected') throw part.reason
+}
 
 /** A command that leaves a child which forked twice, in a session of its own and with no environment, and writes its ID to `file`. */
 const strayed = (file: string) => `perl -MPOSIX -e 'exit if fork; POSIX::setsid(); exit if fork; open my $f, ">", "$ARGV[0].new"; print $f $$; close $f; rename "$ARGV[0].new", $ARGV[0]; %ENV = (); exec "/bin/sleep", "300"' '${file}' > /dev/null 2>&1; while [ ! -e '${file}' ]; do sleep 0.02; done`
 const numberIn = (file: string) => existsSync(file) && Number(readFileSync(file, 'utf8'))
 
-const jobs = (here: Here, attempt: string): Job[] => recorded(here.records, attempt).map(({ job }) => job)
+/** Where a second link keeps the log of a job past its directory: beside that, because the temporary directory of the test can be on another file system. */
+function keptLog(t: TestContext, directory: string): string {
+  const kept = mkdtempSync(join(dirname(directory), 'system-macos-log-'))
+  t.after(() => rmSync(kept, { recursive: true, force: true }))
+  return join(kept, 'log')
+}
+
+const jobs = (here: Here, attempt: string): Job[] => recorded(here.records, own(attempt)).map(({ job }) => job)
 /** The process of the job that runs the command, the inside part. */
 async function inside(here: Here, { label }: Job): Promise<number> {
   const line = (await run(here.tools.ps, ['-axww', '-o', 'pid=', '-o', 'command='])).stdout.split('\n').find(one => one.includes(' inside ') && one.includes(label))
@@ -176,6 +193,8 @@ test('TERM and the settlement give the command its grace, one whose caller is go
     const pid = await until(t, () => numberIn(file))
     return { ...started, pid, cleaned: () => existsSync(cleaned), job: jobs(here, attempt)[0]! }
   }
+  // The groups run at once; what is in one runs in turn.
+  await together([async () => {
   const aborted = await running('abort')
   group(aborted.child, 'SIGTERM')
   assert.deepEqual([await aborted.ended, aborted.cleaned(), alive(aborted.pid)], [{ code: 5, signal: null }, true, false], aborted.stderr())
@@ -190,6 +209,7 @@ test('TERM and the settlement give the command its grace, one whose caller is go
   alone.child.kill('SIGTERM')
   await alone.ended
   assert.deepEqual([alone.cleaned(), alive(alone.pid)], [false, false], 'a caller that signals one process gets no grace')
+  }, async () => {
   /** Another process as the caller. After `before`, a shell script, comes the outside part; $0 is the caller's ID. */
   const calling = (before: string, after: string) => (command: readonly string[]) => [process.execPath, '--input-type=module', '-e', `
     import { spawn } from 'node:child_process'
@@ -205,19 +225,20 @@ test('TERM and the settlement give the command its grace, one whose caller is go
   const orphan = start(t, { ...here, platform: { ...here.platform, argv: calling('while kill -0 "$0" 2> /dev/null; do sleep 0.02; done; ', 'process.exit()') } }, 'orphan', ['/bin/sh', '-c', `: > '${ran}'`])
   await orphan.ended
   assert.deepEqual([existsSync(ran), orphan.stderr(), jobs(here, 'orphan')], [false, 'ended by SIGKILL before the command ran\n', []], 'a caller that is gone before the outside part can look')
-
+  }, async () => {
   const outside = await running('outside')
   group(outside.child, 'SIGKILL')
   await nothingLeft(here, 'outside', outside.job)
   assert.equal(alive(outside.pid), false)
-
+  }, async () => {
   const lost = await running('inside')
   process.kill(await inside(here, lost.job), 'SIGKILL')
   assert.deepEqual(await lost.ended, { code: 137, signal: null })
   assert.deepEqual([await left(here, 'inside', lost.job), alive(lost.pid)], [[], false], lost.stderr())
+  }].map(part => part()))
 
   // Before the command, a TERM to the group does not end the programs of the outside part, so the signal is what is told.
-  for (const moment of ['session', 'bootstrap'] as const) {
+  await together((['session', 'bootstrap'] as const).map(async moment => {
     const { here, hold, release, reached } = watched(macosHere(t))
     const ran = join(here.root, 'ran')
     hold(moment)
@@ -227,12 +248,13 @@ test('TERM and the settlement give the command its grace, one whose caller is go
     release(moment)
     assert.deepEqual([await ended, stderr()], [{ code: 143, signal: null }, 'ended by SIGTERM before the command ran\n'], moment)
     assert.deepEqual([existsSync(ran), jobs(here, moment)], [false, []])
-  }
+  }))
 })
 
 test('a KILL of the outside part before the command, during it, at its final answer and while it removes the job leaves nothing behind, without an Attempt too', BOUND, async t => {
-  for (const attempt of ['', 'w-1.implement.1']) {
-    for (const moment of ['bootstrap', 'look', 'command', 'empty', 'bootout'] as const) {
+  // Ten rows at once, each with a home and an Attempt of its own.
+  await together([false, true].flatMap(named => (['bootstrap', 'look', 'command', 'empty', 'bootout'] as const).map(async moment => {
+      const attempt = named ? `w-1.implement.${moment}` : ''
       const { here, hold, release, reached, main, job } = watched(macosHere(t))
       const file = join(here.root, 'pid')
       if (moment !== 'command') hold(moment)
@@ -252,8 +274,7 @@ test('a KILL of the outside part before the command, during it, at its final ans
       assert.deepEqual(existsSync(here.records) ? readdirSync(here.records) : [], [])
       const pid = numberIn(file)
       assert.equal(pid && alive(pid), false)
-    }
-  }
+  })))
   // Before launchd is asked at all, the directory is known only to the process that made it.
   const { here, hold, release, reached } = watched(macosHere(t))
   hold('session')
@@ -278,7 +299,7 @@ test('a login reaches no file when the outside part is killed while it hands ove
   const { child, ended } = start(t, here, attempt, ['true'], env)
   await reached(t, 'look')
   const { directory } = job()
-  const log = join(here.root, 'log')
+  const log = keptLog(t, directory)
   linkSync(join(directory, 'log'), log)
   // The outside part goes on only while the inside part, which has said its coalition, is stopped and reads nothing.
   child.kill('SIGSTOP')
@@ -323,7 +344,7 @@ test('the inside part ends the command, its job and itself when its socket is re
     const tools = { ...here.tools, perl: join(here.root, 'perl'), launchctl: join(here.root, 'launchctl') }
     const argv = [process.execPath, join(import.meta.dirname, '../bin/macos-namespace.ts'), 'inside', JSON.stringify({ tools, profile: 'signals', label, directory, record })]
     const plist = join(directory, 'job.plist')
-    const log = join(here.root, 'log')
+    const log = keptLog(t, directory)
     writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>${label}</string><key>ProgramArguments</key><array>${argv.map(one => `<string>${one}</string>`).join('')}</array><key>LimitLoadToSessionType</key><string>Background</string><key>RunAtLoad</key><true/><key>StandardErrorPath</key><string>${join(directory, 'log')}</string></dict></plist>`, { mode: 0o600 })
     assert.equal((await run(tools.launchctl, ['bootstrap', domain(), plist])).code, 0)
     const [control] = await Promise.all(sockets)
@@ -484,8 +505,8 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.equal(alive(other.pid), false)
 
   // What is in no coalition of the Attempt is found by its mark, and one that only names the mark is not it.
-  const marked = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { SYSTEM_ATTEMPT: 'w-2.implement.1' } })
-  const naming = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'SYSTEM_ATTEMPT=w-2.implement.1'], { env: {} })
+  const marked = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { SYSTEM_ATTEMPT: own('w-2.implement.1') } })
+  const naming = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', `SYSTEM_ATTEMPT=${own('w-2.implement.1')}`], { env: {} })
   const ends = [once(marked, 'exit'), once(naming, 'exit')]
   t.after(async () => { marked.kill('SIGKILL'); naming.kill('SIGKILL'); await Promise.all(ends) })
   assert.equal(await settle('w-2.implement.1'), true)

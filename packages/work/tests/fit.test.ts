@@ -26,7 +26,15 @@ before(async () => {
 })
 after(() => rmSync(scratch, { recursive: true, force: true }))
 
-async function change(base: GitTree): Promise<GitTree> {
+/** One commit for each base: every Work that asks for a change of it gets the same one. */
+const changes = new Map<string, Promise<GitTree>>()
+function change(base: GitTree): Promise<GitTree> {
+  let made = changes.get(base.commit)
+  if (!made) changes.set(base.commit, made = commitOn(base))
+  return made
+}
+
+async function commitOn(base: GitTree): Promise<GitTree> {
   const tree = join(realpathSync(mkdtempSync(join(scratch, 'attempt-'))), 'work')
   await addWorktree(base.repository, tree, base.commit)
   try {
