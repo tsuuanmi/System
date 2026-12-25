@@ -199,9 +199,10 @@ by its own admission, so a repair in the period whose first Work is before it is
 | `replays` | One entry for each label, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works`, `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and the `cost` of every Worker Attempt of those Works. A replay is in none of the other figures. |
 | `weeks` | [What each Account lost of each week](#the-weeks-of-the-report) at its reset. |
 
-**Cost.** A figure a Runtime did not report is not guessed: `attemptsWithoutUsage` says how many Attempts reported nothing,
-and `attemptsWithoutCost` how many reported usage and no `costUsd`. A `costUsd` of 0 beside an `attemptsWithoutCost` above 0
-is a cost not reported, not a free run. `acceptedOutcomes`, `workflows`, `replays` and the providers of `projects` have these fields.
+**Cost.** A figure a Runtime did not report is not guessed: `attemptsWithoutUsage` says how many Attempts reported
+neither `inputTokens` nor `outputTokens`, and `attemptsWithoutCost` how many reported some figure and no `costUsd`. An Attempt that
+reported only its duration, such as one stopped before its CLI told its tokens, is in both, and its duration is in the sum.
+A `costUsd` of 0 beside an `attemptsWithoutCost` above 0 is a cost not reported, not a free run. `acceptedOutcomes`, `workflows`, `replays` and the providers of `projects` have these fields.
 
 **Times** have `count`, `medianMs` and `longestMs`, and those of Schedules and Projects also `p95Ms`. The median averages the
 middle pair of an even sample; p95 is the nearest rank, the sorted value at position `ceil(0.95 * count)` starting at one. An
