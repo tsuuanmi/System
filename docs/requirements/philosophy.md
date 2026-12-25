@@ -44,7 +44,7 @@ Agent count is not a goal. A split that has no such reason adds cost and coordin
 
 A Worker writes a change in minutes. Reading that change and proving it takes longer, so review is what limits how much work System can carry. The number of Works in flight follows what can be reviewed properly, and effort goes first to what makes a review surer and cheaper:
 
-- A pull request is reviewed by a Worker on another Account than the one that wrote the change. Its findings are ranked and posted on the pull request. The review itself blocks nothing; the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) says which findings hold a merge and which small changes need no review.
+- A pull request is reviewed by a Worker on another Account than the one that wrote the change. Its findings are ranked, and a comment on the pull request counts them and shows the important ones. The review itself blocks nothing; the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) says which findings hold a merge and which small changes need no review.
 - A Worker's report and a passing Check are not acceptance. A change at a boundary with the outside is accepted on a real run ([evidence map](../../.agents/project.md#evidence-map)).
 
 ## Add on evidence

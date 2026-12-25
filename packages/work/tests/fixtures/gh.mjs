@@ -50,6 +50,23 @@ if (filesOf) {
   process.stdout.write(state.prs.find(pr => pr.number === Number(filesOf)).files.slice(0, 3000).map(({ path }) => `${JSON.stringify(path)}\n`).join(''))
   process.exit(0)
 }
+// An edit of a comment, as the REST API takes it: a comment that is gone is not found, and one of another login is refused.
+const edited = args[0] === 'api' && flag('--method') === 'PATCH' && /^repos\/test\/project\/issues\/comments\/(\d+)$/.exec(args[3])?.[1]
+if (edited) {
+  const { body } = JSON.parse(readFileSync(0, 'utf8'))
+  state.calls.push({ args, input: { text: body } })
+  // Someone deletes it right before the edit.
+  if (state.mode === 'delete-before-edit') for (const pr of state.prs) pr.comments = pr.comments?.filter(comment => !comment.url.endsWith(`-${edited}`))
+  const comment = state.prs.flatMap(pr => pr.comments ?? []).find(({ url }) => url.endsWith(`#issuecomment-${edited}`))
+  if (comment && comment.viewerDidAuthor !== false) comment.body = body
+  writeState(file, state)
+  if (state.mode === 'unreachable') fail('could not reach github.com')
+  if (!comment) fail('gh: Not Found (HTTP 404)')
+  if (comment.viewerDidAuthor === false) fail('gh: Must have admin rights to Repository. (HTTP 403)')
+  if (state.mode === 'lost-comment') fail('the answer was lost')
+  process.stdout.write(JSON.stringify(comment))
+  process.exit(0)
+}
 if (!['test/project', ...(state.repositories ?? [])].includes(repository)) fail('an explicit --repo test/project is required')
 const head = branch => spawnSync('git', ['--git-dir', state.remote, 'rev-parse', '--verify', `refs/heads/${branch}`], { encoding: 'utf8' })
 const select = value => Object.fromEntries(flag('--json').split(',').map(key => [key, value[key]]))
@@ -59,7 +76,7 @@ const shown = pr => {
   const current = flag('--json').includes('headRefOid') ? head(pr.headRefName) : undefined
   const changed = flag('--json').includes('files') && pr.files === undefined ? spawnSync('git', ['--git-dir', state.remote, 'diff', '--name-only', `${pr.baseRefName}...${pr.headRefName}`], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(path => ({ path })) : pr.files
   // As the real one: at most 100 files of each, and how many there are.
-  return select({ statusCheckRollup: [], ...pr, files: changed?.slice(0, 100), changedFiles: changed?.length, headRefOid: current?.status === 0 ? current.stdout.trim() : pr.headRefOid, closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
+  return select({ statusCheckRollup: [], ...pr, ...(pr.comments ? { comments: pr.comments.map(comment => ({ viewerDidAuthor: true, ...comment })) } : {}), files: changed?.slice(0, 100), changedFiles: changed?.length, headRefOid: state.staleHead ?? (current?.status === 0 ? current.stdout.trim() : pr.headRefOid), closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
 }
 const command = args[1]
 const entry = { args }
@@ -104,7 +121,9 @@ if (graphql) {
 } else if (command === 'comment') {
   const pr = state.prs.find(pr => pr.number === Number(args[2]))
   if (!pr) fail('no pull request found')
-  pr.comments.push({ body: readFileSync(flag('--body-file'), 'utf8'), url: `${pr.url}#issuecomment-${pr.comments.length + 1}` })
+  // Each comment of the git host has a number of its own, also after one was deleted.
+  state.comments = (state.comments ?? 0) + 1
+  pr.comments.push({ body: readFileSync(flag('--body-file'), 'utf8'), url: `${pr.url}#issuecomment-${state.comments}` })
   save()
   if (state.mode === 'lost-comment') fail('the answer was lost')
   process.stdout.write(`${pr.comments.at(-1).url}\n`)
