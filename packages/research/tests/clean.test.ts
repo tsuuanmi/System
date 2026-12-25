@@ -181,23 +181,23 @@ test('fields that another reader kept are read again, each form by its own reade
   const { research, tables } = await row(t, works, [], {})
   const mark = { at: ENDED, to: 'dropped' }
   await tables.handled.put('w-1', mark)
-  for (const reader of [1, 3, 4]) {
+  for (const reader of [1, 3, 4, 6]) {
     await tables.results.put('w-1', { reader, fields: { conclusion: 'As once read.' } })
     const { conclusion, handled } = await research.show('w-1')
     assert.deepEqual([conclusion, handled], ['Yes.', mark])
   }
-  assert.equal((tables.results.get('w-1') as { reader: number }).reader, 6)
-  await tables.results.put('w-2', { reader: 6, fields: { conclusion: 'As once read.' } })
+  assert.equal((tables.results.get('w-1') as { reader: number }).reader, 8)
+  await tables.results.put('w-2', { reader: 8, fields: { conclusion: 'As once read.' } })
   assert.equal((await research.show('w-2')).conclusion, 'As once read.')
   // An earlier release that went on with a Work of version 11 read it in the form it knew.
   const counted = work('w-3')
   counted.view.workflow.version = 11
   const { research: later, tables: kept } = await row(t, [counted], [], {})
-  for (const reader of [1, 2, 4, 5]) {
+  for (const reader of [1, 2, 4, 5, 7]) {
     await kept.results.put('w-3', { reader, fields: { conclusion: 'As once read.' } })
     assert.equal((await later.show('w-3')).conclusion, 'Yes.')
   }
-  assert.equal((kept.results.get('w-3') as { reader: number }).reader, 7, 'and does not take these fields for its own')
+  assert.equal((kept.results.get('w-3') as { reader: number }).reader, 9, 'and does not take these fields for its own')
 })
 
 const finding = { topic: 'soil', finding: 'No age.', state: 'new', reason: '', passage: '', change: '', done: '', admits: '', seen: [], changed: '2026-12-01' }

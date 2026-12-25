@@ -497,6 +497,29 @@ makes it again one second later, or sooner when it has other work, until it succ
 Until its outcome is written a publication is in flight, and `work.publish` waits for it. An outcome that does not fit
 the ledger is not written again: that of an Attempt ends the Attempt failed, and that of a publication fails
 `work.publish` and leaves no record of the try.
+A move that fails in git or on the disk is made again when the failure is one that passes: the repository cannot be read, or
+no ref can be written beside the branch of the Work, as when the repository is away, a directory of its refs may not be
+written or the disk is full. The controller asks git both after the failure, without making a ref. When both work, it
+makes the move once more at once, whatever pause or turns the other Works have, because the fault may be gone, and only
+a failure of that try ends the Work.
+While a failure passes, the Work stays running and holds no Slot, Account or Check place, and `waiting` says
+`the <kind> move to be made again: <error>`. The pause is per repository: one second after the first such failure, twice
+as long after each further one, up to 30 seconds. In a pause no move that needs that repository is tried, except the one
+more try above. After it, the Works take turns, one try in each pause, until a move succeeds; the lane wakes itself for
+it. When the last Work that waits for the repository makes its move or ends, its pause is forgotten, and the next first
+failure pauses one second again. A pause can outlast the Works that waited, when the last of them stopped waiting for
+another reason, such as no free Slot. Works of other repositories go on with their moves.
+The first try of a move waits for the pause and its turn as every other does, because only a try shows that an error
+lasts. So a Work whose error lasts ends at once when no other Work waits for the repository and no pause of it is left,
+and otherwise after its turn: at most one pause, and one more for each Work whose turn is before its own.
+The 60 minutes are of one move: they run from the first time it failed, or was passed over for a pause, and the Work ends
+failed with the last error when the move still fails at a try after them. The next move of the Work has its own. They
+begin anew when the move is not tried for another reason, such as no free Slot or Account, and when the Host restarts.
+Some errors that last wait the 60 minutes, because they look like ones that pass: a repository deleted for good, or a
+base commit it no longer has. Some that pass end the Work, because the repository takes a ref beside the branch: a lock
+on the Work's own branch, or a reflog directory that cannot be written. So do a branch whose name has another branch in
+its way, and any failure of a Work without a base commit. This covers the moves before an Attempt is dispatched and the
+branch of the Candidate, not what fails after a dispatch.
 The text of a [text step](#workflows) that cannot be stored as an Artifact is kept in memory, not in the ledger, and
 stored again one second later until it is: the Attempt stays running, the Worker is neither blamed nor run again, and
 stderr names the Attempt and the error once. A stop of the Host waits for it, as long as the Host's stop limit allows. A
@@ -816,8 +839,10 @@ and named, and the Tasks, reports and Check Verdicts together have the bound of 
 report a criterion it cannot read there, because its Task is cut or left out, as one that cannot be told.
 
 **Independence.** The step goes only to a Worker whose login is no writer of the
-reviewed Work or of its repairs. A login is a writer when it made an Attempt of a Worker
-step there, unless each such Attempt is recorded to have left nothing: it ended, and the
+reviewed Work, of its repairs, or of any other Work of this Host that an `Attempt:` line names in the message of a
+commit between the merge base and the head, such as an earlier Work whose commit the reviewed one started from. A
+commit that names no Work this Host holds bars nobody, and neither does one that is only in the base. A login is a writer when it made an Attempt of a Worker
+step of such a Work, unless each such Attempt is recorded to have left nothing: it ended, and the
 change in its record is the Work's base. A report or a partial answer alone is not
 writing. An Attempt that is running, cancelled or `lost`, that kept a change, or
 whose record names no change (also one whose change could not be captured) makes its
@@ -1057,9 +1082,17 @@ wrote the change also when others can take it now, and counts the 60 minutes by 
 time, also while every Slot is taken. A timer
 wakes the controller then. A Worker that can take the step sooner, a stand-by included, gets it at the controller's next pass.
 
-A step outside a pool that a busy Account holds up waits for that Account without this bound, and `waiting` names the Account. The
-timer also wakes the controller at the first known return of another Worker the step may go to, so whichever is free
-first takes it.
+A step that a busy Account holds up, the step of a [lane](#lanes) included, waits for that Account without this bound, and `waiting` names the Account.
+
+While a step waits for a busy Account or a return, or has no Worker left while another step of its Work runs, the timer wakes the
+controller at the first of these times, so whichever Worker is free first takes the step:
+
+- the known return of an idle Worker the step may go to;
+- the time an idle one that is `over` or `resting` is to be asked its quota again, by the ages under [Routing](#routing):
+  an `over` one at the latest 30 minutes after it was last asked, though its window resets later. With room in the answer it gets the step.
+
+A step that no answer could help asks nobody: while every Slot is taken, or while a repair waits for the busy login that wrote the change.
+A time that has passed sets no timer.
 
 A step is ready from the time everything it needs was there. Its own Attempts that ended `unavailable` or were stopped do not
 move that time, nor does a restart: the record says it. So the time those Attempts ran counts, a rest after the wait
@@ -1086,7 +1119,7 @@ Worker on the operator's own login and the website Workers cannot. After the sta
   `quota` or `overloaded` Attempt of that Worker, this was its second try: the Worker is not asked again, and the Work
   can fail before the time it waited for.
 
-A step of a pool does not wait for a return and asks no Worker again: its [lane](#lanes) drops out, and the other reports go on.
+A step of a pool never asks a Worker again whose Attempt of it was unavailable. When no busy Account holds it up and no other step of the Work runs, it does not wait for a return: its [lane](#lanes) drops out, and the pool goes on with the other reports.
 
 ### Lanes
 
