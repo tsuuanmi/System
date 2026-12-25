@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { Session } from 'node:inspector/promises'
 import type { AddressInfo } from 'node:net'
@@ -329,6 +329,73 @@ test('a Work whose own branch is already there fails with the branch and its com
   const made = await finished((await submit()).work)
   assert.equal(made.status, 'succeeded', made.reason)
   assert.deepEqual(made.integration, { state: 'done', branch: `system/${made.id}` })
+})
+
+test('Works whose repository is away for a moment at a start wait for it, say why and hold no Slot', { timeout: 300_000 }, async t => {
+  const away = `${stranger}-away`
+  t.after(async () => { if (existsSync(away)) renameSync(away, stranger) })
+  // Admitted and not yet started, as the Works that wait for a Slot are when a Host stops.
+  work.holdMoves()
+  const ids: string[] = []
+  for (let count = 0; count < 3; count++) ids.push((await submit({ repository: stranger })).work)
+  await ctx.fiber.dispose()
+  renameSync(stranger, away)
+  await start()
+  await until(() => ids.every(id => work.show(id)!.status !== 'running' || /worker move/.test(work.show(id)!.waiting ?? '')))
+  for (const id of ids) assert.match(work.show(id)!.waiting ?? work.show(id)!.reason!, /^the worker move to be made again: git rev-parse in .*cannot change to/)
+  const other = await finished((await submit()).work)
+  assert.equal(other.status, 'succeeded', 'a Work of another repository takes the only Slot and Account')
+  renameSync(away, stranger)
+  for (const id of ids) {
+    const view = await finished(id)
+    assert.equal(view.status, 'succeeded', view.reason)
+  }
+  assert.deepEqual(ids.map(id => work.show(id)!.steps[0]!.attempts.length), [1, 1, 1])
+})
+
+test('a Work whose branch cannot be written waits for up to 60 minutes and then makes it, and a branch in the way of its name ends it at once', { timeout: 300_000 }, async t => {
+  const refs = join(stranger, '.git/refs/heads/system')
+  mkdirSync(refs, { recursive: true })
+  t.after(() => chmodSync(refs, 0o755))
+  behave.check = async request => {
+    if (request.subject.repository === stranger) chmodSync(refs, 0o500)
+    return passing(request)
+  }
+  const waits = async () => {
+    const { work: id } = await submit({ repository: stranger })
+    await until(() => work.show(id)!.status !== 'running' || /integrate move/.test(work.show(id)!.waiting ?? ''))
+    assert.match(work.show(id)!.waiting ?? work.show(id)!.reason!, /^the integrate move to be made again: git update-ref in .*Permission denied/s)
+    return id
+  }
+
+  const id = await waits()
+  assert.equal((await finished((await submit()).work)).status, 'succeeded', 'the Check place is free for another repository')
+  chmodSync(refs, 0o755)
+  const made = await finished(id)
+  assert.equal(made.status, 'succeeded', made.reason)
+  assert.equal(await resolve(stranger, `refs/heads/system/${id}`), made.candidate!.commit)
+  assert.deepEqual([seen.worker.filter(one => one.work === id).length, seen.check.filter(one => one.work === id).length], [1, 1])
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const late = await waits()
+  t.mock.timers.tick(59 * 60_000)
+  wakeLane()
+  await new Promise(done => setTimeout(done, 1_500))
+  assert.equal(work.show(late)!.status, 'running', 'within the limit')
+  t.mock.timers.tick(2 * 60_000)
+  wakeLane()
+  const ended = await finished(late)
+  assert.equal(ended.status, 'failed')
+  assert.match(ended.reason!, /^the Host could not carry out the integrate move: git update-ref in .*Permission denied/s)
+  t.mock.timers.reset()
+  chmodSync(refs, 0o755)
+
+  // Another branch where a directory of the name would be: git refuses every branch beside it too.
+  t.after(() => git(stranger, ['update-ref', '-d', 'refs/heads/docs']))
+  behave.check = async request => (await git(stranger, ['branch', 'docs', request.subject.parent!]), passing(request))
+  const blocked = await finished((await submit({ repository: stranger, task: { ...taskObject('A branch is in the way.'), branch: 'docs/way' } })).work)
+  assert.equal(blocked.status, 'failed')
+  assert.match(blocked.reason!, /^the Host could not carry out the integrate move: git update-ref .*exists; cannot create/s)
 })
 
 test('a ledger write that fails for a moment costs a retry: no outcome is lost, no Work ends for it, and stderr says it once', { timeout: 300_000 }, async t => {

@@ -316,6 +316,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     })
   }
   let settleRequested = true
+  /** The Works with a move that failed for a reason that passes: since when, in milliseconds since the epoch, and what `waiting` says. */
+  const stalled = new Map<string, { since: number; why: string }>()
 
   /** What each stored record folds to. The storage replaces a record and never changes it, so its state stands as long as it does; nobody changes a state. */
   const folded = new WeakMap<WorkRecord, WorkState>()
@@ -357,6 +359,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     unwritten.delete(id)
     active = undefined
+    if (event.type === 'terminal') stalled.delete(id)
     if (event.type === 'published' && state(id)?.admitted.repair) repairsPublished++
     if (event.type === 'terminal') for (const wake of waiters.get(id) ?? []) wake()
   }
@@ -888,6 +891,29 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     await append(id, { type: 'integrated', at: now(), branch, commit: candidate.commit })
   }
 
+  /**
+   * Whether what failed a move of this Work passes: its repository cannot be read, or no ref can be written beside its
+   * branch. Where both work, the error is of the move itself.
+   */
+  const passes = async (work: WorkState): Promise<boolean> => {
+    const { base } = work.admitted
+    const branch = base && await ownBranch(work).catch(() => undefined)
+    if (!base || branch === undefined) return false
+    const names = branch.split('/')
+    try {
+      // A branch named like a directory of this one stays in its way, and in the way of every ref beside it.
+      for (let end = 1; end < names.length; end++) {
+        if (await resolve(base.repository, `refs/heads/${names.slice(0, end).join('/')}`) !== undefined) return false
+      }
+      // Takes the lock of a ref and lets it go: no ref is made.
+      const beside = ['refs/heads', ...names.slice(0, -1), `probe-${work.view.id}`].join('/')
+      await git(base.repository, ['update-ref', '--stdin'], {}, { input: `start\ncreate ${beside} ${base.commit}\nprepare\nabort\n` })
+      return false
+    } catch {
+      return true
+    }
+  }
+
   const login = (worker: Worker) => worker.login ?? worker.ref
   const listAttempts = () => running().flatMap(work => work.view.steps.flatMap(step => {
     const attempt = step.attempts.at(-1)
@@ -1104,6 +1130,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             // Looking took time: a Host that stops starts nothing, and Workers may have been replaced meanwhile.
             if (holding || staged) continue
             if (workers !== before) return true
+            stalled.delete(id)
             if (unstartable !== undefined) {
               await append(id, { type: 'terminal', at: now(), status: 'failed', reason: unstartable })
               return true
@@ -1155,6 +1182,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }
         if (move.kind === 'integrate') {
           await integrate(work, move.candidate)
+          stalled.delete(id)
           return true
         }
       } catch (error) {
@@ -1162,6 +1190,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (holding) continue
         // The store failed, not the move: a later pass makes the move again.
         if (error instanceof WriteFailed) throw error
+        const since = stalled.get(id)?.since ?? Date.now()
+        if (Date.now() - since < RETURN_MS && await passes(work)) {
+          stalled.set(id, { since, why: `the ${move.kind} move to be made again: ${message(error)}` })
+          retryLater()
+          continue
+        }
+        // The Host may have been told to stop while the repository was asked.
+        if (holding) continue
         await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `the Host could not carry out the ${move.kind} move: ${message(error)}` })
         return true
       }
@@ -1231,7 +1267,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const at = Date.now()
     const back = move.kind === 'worker' && !staged && unread(work, at) === undefined ? awaited(work, move, at) : undefined
     if (back) return `the Worker ${back.ref} for step ${back.step}, until ${new Date(back.at).toISOString()}${back.wrote ? ', and wrote the change' : ''}`
-    return blocked(work, move, at) ?? 'the Host to carry out its next move'
+    return blocked(work, move, at) ?? stalled.get(work.view.id)?.why ?? 'the Host to carry out its next move'
   }
 
   const workspace = (repository: string) => {
