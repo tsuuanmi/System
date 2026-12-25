@@ -42,8 +42,9 @@ request to the workspace's explicit destination
 ([ADR-0010](ADR-0010-task-and-pull-request.md)). It needs no Approval: the Task holds
 nothing private by rule, the Memory is excluded, GitHub refuses secrets it recognises,
 and a Coordinator reviews and merges. The Host never merges. A publishing failure
-leaves the Work's terminal result unchanged and is retried only by an explicit
-command. Approval as [ADR-0008](ADR-0008-mcp-tasks-events-and-operator-approval.md)
+leaves the Work's terminal result unchanged and is retried by an explicit command
+or, for a Work of an `evolution` run, [by the Host](../../packages/evolution/README.md#a-run).
+Approval as [ADR-0008](ADR-0008-mcp-tasks-events-and-operator-approval.md)
 describes it returns before other external Effects or sensitive Work are admitted.
 
 A passing Check is evidence for its exact candidate and scope. If it is stored
