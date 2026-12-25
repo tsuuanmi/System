@@ -111,9 +111,10 @@ export type Lookup = (pull: Pull) => PullRequestState | { unknown: string }
 /**
  * `doneAt` is when a done item was finished; `merged` are its merged pull requests, without a `commit` where it is not
  * known. `byHand` names the field of the list whose words the state rests on, when it rests on such words. `waits` is
- * the last part of `because` where that says what the item waits for.
+ * the last part of `because` where that says what the item waits for. `held` is on an unknown item that its last Work or
+ * `doing` says is not finished.
  */
-export interface Stated { state: State; because: string; byHand?: 'waiting' | 'doing' | 'done'; waits?: string; doneAt?: string; merged?: { repository: string; commit?: string }[] }
+export interface Stated { state: State; because: string; byHand?: 'waiting' | 'doing' | 'done'; waits?: string; held?: true; doneAt?: string; merged?: { repository: string; commit?: string }[] }
 
 /** At most three names, and how many more there are. */
 const some = (names: string[]) => `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`
@@ -144,11 +145,12 @@ export function stateOf(item: Item, { works, pulls }: Linked, repository: string
   const told = [...(stopped ? [stopped.because] : []), ...(missing.length === 0 ? [] : [`the Host holds no Work ${some(missing)}`])]
   const because = (...parts: string[]) => [...told, ...parts].join('; ')
 
+  const held = item.done === undefined && (stopped || item.doing !== undefined) ? { held: true as const } : {}
   const goesOn = [...say(running, 'runs', 'run'), ...say(of('open'), 'is open', 'are open')]
   if (goesOn.length === 0 && (item.done !== undefined || (!item.more && pulls.length > 0 && known.every(({ state }) => state === 'merged')))) {
     if (unknown.length > 0) {
       const waits = item.waiting === undefined ? undefined : `else waiting: ${item.waiting}`
-      return { state: 'unknown', because: because(unknown[0]!, ...(waits === undefined ? [] : [waits])), ...(waits === undefined ? {} : { waits }) }
+      return { state: 'unknown', because: because(unknown[0]!, ...(waits === undefined ? [] : [waits])), ...(waits === undefined ? {} : { waits }), ...held }
     }
     const lastMerge = known.map(({ mergedAt }) => mergedAt ?? '').sort().at(-1) ?? ''
     // A date sorts before every time of its day.
@@ -174,7 +176,7 @@ export function stateOf(item: Item, { works, pulls }: Linked, repository: string
   const nothingFurther = unknown.length > 0 ? [unknown[0]!] : stopped ? [] : ['nothing further is linked']
   if (noPull) return { state: 'in progress', because: because(`${last!.view.id} succeeded without a pull request`, ...nothingFurther) }
   if (item.more && mergedOnes.length > 0) return { state: 'in progress', because: because(...mergedOnes, ...nothingFurther) }
-  if (unknown.length > 0) return { state: 'unknown', because: because(unknown[0]!) }
+  if (unknown.length > 0) return { state: 'unknown', because: because(unknown[0]!), ...held }
 
   return { state: 'to do', because: because(...mergedOnes, ...say(of('closed'), 'is closed', 'are closed')) || 'nothing is linked' }
 }

@@ -345,8 +345,8 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
     if (!('items' in one)) return 'none' in one ? { project, none: true } : { project, unknown: line(one.unknown) }
     const stated = one.items.map(({ item, linked }) => ({ item, stated: stateOf(item, linked, repository, host.lookup) }))
     const current = stated.filter(({ stated }) => !isEarlier(stated, now))
-    // Without the git host each item merged long ago is unknown, and must not push out what is known to be open, nor what the list says waits.
-    const rank = ({ stated: { state, waits } }: (typeof stated)[number]) => (waits !== undefined ? 0 : { waiting: 0, 'in progress': 0, 'to do': 1, unknown: 2, done: 3 }[state])
+    // Without the git host each item merged long ago is unknown, and must not push out what is known to be open, nor what waits, failed last or is worked on by hand.
+    const rank = ({ stated: { state, waits, held } }: (typeof stated)[number]) => (waits !== undefined || held ? 0 : { waiting: 0, 'in progress': 0, 'to do': 1, unknown: 2, done: 3 }[state])
     const doneAt = (one: (typeof stated)[number]) => Date.parse(one.stated.doneAt ?? '') || 0
     const sorted = current.toSorted((a, b) => rank(a) - rank(b) || doneAt(b) - doneAt(a))
     const rowsOf = (...ranks: number[]) => sorted.filter((one) => ranks.includes(rank(one))).map(({ item, stated }): Row => rowOf(item, stated, contains))

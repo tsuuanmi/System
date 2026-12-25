@@ -354,13 +354,15 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
     record(34, failed, { ago: 30 * HOUR, admitted: { ...change, key: 'mine/2' } }), record(35, { status: 'succeeded' }, { ago: 30 * HOUR }),
     record(36, failed, { ago: 30 * HOUR, admitted: { ...change, project: 'bad' } }),
   )
-  // Two changes of no item: a later repair made good what failed or was not published in the first, and the last repair of the second failed.
+  // Three changes of no item: the last repair made good what failed or was not published in the first, failed in the second, where an earlier one went well, and still runs in the third.
   const repairOf = (n: number) => ({ ...change, key: `r${n}`, repair: { ...target, work: record(n).view.id, branch: 'b' } })
   works.push(
     record(40, { status: 'succeeded' }, { ago: 60 * HOUR, admitted: { ...change, key: 'k40' }, later: [{ ...unpublished, at: at(60 * HOUR) }] }),
     record(41, failed, { ago: 50 * HOUR, admitted: repairOf(40) }), record(42, { status: 'succeeded' }, { ago: 40 * HOUR, admitted: repairOf(40) }),
     record(43, { status: 'succeeded' }, { ago: 60 * HOUR, admitted: { ...change, key: 'k43' } }),
     record(44, { status: 'succeeded' }, { ago: 50 * HOUR, admitted: repairOf(43) }), record(45, failed, { ago: 40 * HOUR, admitted: repairOf(43) }),
+    record(49, failed, { ago: 55 * HOUR, admitted: repairOf(43) }),
+    record(46, { status: 'succeeded' }, { ago: 60 * HOUR, admitted: { ...change, key: 'k46' } }), record(47, failed, { ago: 35 * HOUR, admitted: repairOf(46) }), record(48, undefined, { admitted: repairOf(46) }),
   )
   const id = (n: number) => `w-${String(n).padStart(16, '0')}`
   const { sources, github } = board(t, works, [{ number: 7, state: 'OPEN' }, { number: 8, state: 'OPEN' }, { number: 9, state: 'OPEN' }], ['other', 'bad'])
@@ -381,7 +383,7 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
   assert.deepEqual([found.get('again')!.pulls, found.get('idle')!.works, found.get('idle')!.pulls], [[open(9)], [], []])
 
   // The Work of a Schedule was submitted by no Coordinator, and what the list of `bad` names is not known.
-  assert.deepEqual(answer.todo.unlisted, { works: { items: [id(20), id(8), id(7), id(33), id(30), id(45)], omitted: 0 }, pullRequests: { items: ['test/project#8'], omitted: 0 } })
+  assert.deepEqual(answer.todo.unlisted, { works: { items: [id(48), id(20), id(8), id(7), id(33), id(30), id(47), id(45), id(49)], omitted: 0 }, pullRequests: { items: ['test/project#8'], omitted: 0 } })
 
   updateState(github, (state) => { state.mode = 'unreachable' })
   assert.equal((await answerOf(sources)).todo.unlisted.unknown, 'the open pull requests of test/project were not read', 'none named is not none open')
@@ -527,7 +529,8 @@ test('100 items merged long ago hide no open item when the git host does not ans
 })
 
 test('without the git host, what waits and what is to do in every Project is shown before the items that may be merged', async (t) => {
-  const { sources, github } = board(t, [], [], ['other'])
+  const failed = (n: number, key: string) => record(n, { status: 'failed', reason: 'x' }, { admitted: { ...change, key } })
+  const { sources, github } = board(t, [failed(1, 'fails/1'), failed(2, 'fails-more/1'), failed(3, 'closed/1')], [], ['other'])
   updateState(github, (state) => { state.mode = 'unreachable' })
   const many = (count: number, id: string, more = '') => Array.from({ length: count }, (_, n) => `  - { id: ${id}-${n}, title: T, when: soon${more} }\n`).join('')
   const asks = '  - { id: asks, title: T, when: soon, pulls: [1], waiting: Which separator? }\n'
@@ -536,6 +539,11 @@ test('without the git host, what waits and what is to do in every Project is sho
 
   todo(sources.home, 'repo', `items:\n${many(70, 'open')}${asks}`)
   assert.deepEqual(await shown(), [['asks unknown', ...ids(59, 'open', 'to do')]], 'what waits is not left out for what is to do')
+
+  // What the list says is done is not held open by its last Work.
+  const held = [['closed', ', done: 2026-01-01'], ['fails', ''], ['fails-more', ', more: true'], ['by-hand', ', doing: Since noon']].map(([id, more]) => `  - { id: ${id}, title: T, when: soon, pulls: [1]${more} }\n`).join('')
+  todo(sources.home, 'repo', `items:\n${many(70, 'open')}${held}`)
+  assert.deepEqual(await shown(), [['fails unknown', 'fails-more unknown', 'by-hand unknown', ...ids(57, 'open', 'to do')]], 'nor is an item whose last Work failed or that is worked on by hand')
 
   todo(sources.home, 'repo', `items:\n${many(100, 'old', ', pulls: [2]')}${asks}`)
   todo(sources.home, 'other', `items:\n${many(40, 'open')}`)

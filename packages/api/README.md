@@ -349,10 +349,11 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   [states and what belongs to an item](../../docs/operations/coordinator-notes.md#the-list-of-the-work)
   are in the notes' own guide.
 - The items `waiting` or `in progress` stand first, with the `unknown` ones that have
-  `waiting` set, then those `to do`, then the other
+  `waiting` set or, without `done`, have `doing` set or a last Work that failed or was
+  [not published](#not-published), then those `to do`, then the other
   `unknown` ones, each in the order of the file, then the `done` ones, the last done
   first. So without the git host, items merged long ago, which are then `unknown`, stand
-  after those that wait or are known to be open.
+  after those that wait or are known not to be finished.
 - The lists take one item each in turn, so they share equally and what one does not
   need goes to the others. They do so first for the items that wait, are in progress or
   are to do, then for the other `unknown` ones, then for the done ones: none of a later
