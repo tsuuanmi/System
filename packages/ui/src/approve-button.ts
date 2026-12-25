@@ -2,7 +2,8 @@
  * The dashboard's side of an approval: it starts the operator's command, which reaches `bin/approve.ts`, writes one JSON
  * line to it and reads one back. A read or a merge is not held by a request of the browser: it goes on here, and what is
  * known of it is kept in memory. A merge is passed on only for a head that a read of this start showed as one to approve,
- * with the answer and reasons of the gate that the pressed page showed.
+ * with the answer and reasons of the gate that the pressed page showed. One merge runs at a time: a press waits for those
+ * before it, and one that the command says has only to wait for `dev` is sent again, until 30 minutes after the press.
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -36,7 +37,9 @@ export interface Read {
 export interface Merge {
   head: string
   url: string
-  /** Absent while it runs. */
+  /** What it waits for before the command is started, again or at all: the merge of that number, or the check of `dev`. */
+  waits?: number | 'dev'
+  /** Absent while it waits or runs. */
   merged?: boolean | 'unknown'
   ok?: boolean
   reason?: string
@@ -52,6 +55,34 @@ export interface Merge {
   old?: true
 }
 
+/** One press of Merge, and what of it is over. */
+interface Press {
+  number: number
+  head: string
+  url: string
+  answer: 'merge' | 'ask'
+  reasons: string[]
+  at: number
+  /** It waits for nothing but its turn; else for the check of `dev`. */
+  due: boolean
+  /** How often the command has answered. */
+  asks: number
+  /** Its 30 minutes are over. */
+  over?: true
+  hold?: NodeJS.Timeout
+  again?: NodeJS.Timeout
+  /** Of the last answer that said to wait. */
+  reason?: string | undefined
+  recorded?: true | undefined
+  end?: Omit<Merge, 'head' | 'url'> & { ended: string }
+}
+
+/** What every page that may approve is told, with ISO times: a press by when it was made and ended, a closed one by its read. */
+export interface Told {
+  presses: { number: number; head: string; url: string; at: string; state: 'waits' | 'runs' | 'merged' | 'not-merged' | 'not-known'; waits?: number | 'dev'; reason?: string; ended?: string }[]
+  closed: { number: number; url: string; at: string; merged: boolean; into: string; commit?: string }[]
+}
+
 export interface State {
   number: number
   reading?: true
@@ -61,8 +92,10 @@ export interface State {
 
 const READ_MS = 11 * 60_000
 const MERGE_MS = 35 * 60_000
-/** How long a read's answer can be acted on, and the end of a merge is shown as of now. */
+/** How long a read's answer can be acted on, a press holds, and the end of a merge is shown as of now. */
 const GOOD_MS = 30 * 60_000
+/** Between two asks of a merge that waits for `dev`; the first comes after half of it. */
+const AGAIN_MS = 60_000
 /** Between SIGTERM, on which `bin/approve.ts` ends what it started in other groups, and SIGKILL. */
 const GRACE_MS = 2000
 /** The most the command may print. */
@@ -201,25 +234,32 @@ function readIn(ran: Ran, number: number, repository: string): Read {
   return { title, head, url, answer, reasons, shown: shownOf(answer, reasons) }
 }
 
-function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | 'url'> {
+/** `later`: nothing is wrong and nothing was merged, only the check of the newest `dev` has not ended. */
+function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | 'url'> & { later?: true } {
   const found = answerOf(ran)
   // A command that never started has merged nothing.
   if (typeof found === 'string') return { ok: false, merged: ran.unstarted === undefined ? 'unknown' : false, reason: found }
-  const { ok, merged, reason, answer, reasons, unshown, recorded } = found
+  const { ok, merged, reason, answer, reasons, unshown, recorded, later } = found
   if ((found.number !== undefined && found.number !== number) || (found.head !== undefined && found.head !== head)) return { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' }
   if (merged !== true && merged !== false && merged !== 'unknown') return { ok: false, merged: 'unknown', reason: text(reason) ? reason : 'the command\'s answer does not say what happened' }
-  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(recorded === true ? { recorded } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask') && texts(reasons) ? { unshown } : {}) }
+  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(recorded === true ? { recorded } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask') && texts(reasons) ? { unshown } : later === true && merged === false ? { later } : {}) }
 }
 
 export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, mergeMs = MERGE_MS, watch = (() => {}) as Watch } = {}) {
   const { repository } = setup
-  /** The last read of each number, what of it may be merged, and the last merge of each. */
+  /** The last read of each number, what of it may be merged, and the press that its dialog shows. */
   const reads = new Map<number, { read?: Read; at?: number }>()
   const grants = new Map<number, { head: string; url: string; answer: 'merge' | 'ask'; reasons: string[]; shown: string; at: number }>()
-  const merges = new Map<number, Merge>()
-  let merging: number | undefined
+  const merges = new Map<number, Press>()
+  /** Every press in its order, until it is no longer told of. */
+  let presses: Press[] = []
+  /** What a read here found merged or closed. */
+  const shut = new Map<number, { url: string; closed: NonNullable<Read['closed']>; at: number }>()
+  /** The press whose merge runs. */
+  let merging: Press | undefined
   const running = new Set<ReturnType<typeof run>>()
   let stopping: Promise<unknown> | undefined
+  let ended = () => {}
 
   const start = (line: object, ms: number) => {
     const one = run(setup, JSON.stringify(line), ms, watch)
@@ -232,61 +272,130 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     if (answer === 'merge' || answer === 'ask') grants.set(number, { head: head!, url: url!, answer, reasons: reasons!, shown: shown!, at: now() })
   }
 
+  const recent = (at: number) => now() - at <= GOOD_MS
+  const waits = (press: Press): Pick<Merge, 'waits' | 'reason'> =>
+    press === merging ? {} : { ...(press.due ? { waits: merging!.number } : { waits: 'dev' as const }), ...(press.reason === undefined ? {} : { reason: press.reason }) }
+  const mergeOf = (press: Press): Merge => {
+    const { head, url, end } = press
+    return { head, url, ...(end ?? waits(press)), ...(end && !recent(Date.parse(end.ended)) ? { old: true } : {}) }
+  }
+
   const state = (number: number): State => {
     const { read, at } = reads.get(number) ?? {}
-    const merge = merges.get(number)
+    const press = merges.get(number)
     const reading = reads.has(number) && !read
-    const old = merge?.ended !== undefined && now() - Date.parse(merge.ended) > GOOD_MS
-    return { number, ...(reading ? { reading } : {}), ...(read && now() - at! <= GOOD_MS ? { read } : {}), ...(merge ? { merge: old ? { ...merge, old } : merge } : {}) }
+    return { number, ...(reading ? { reading } : {}), ...(read && recent(at!) ? { read } : {}), ...(press ? { merge: mergeOf(press) } : {}) }
+  }
+
+  const finish = (press: Press, end: Omit<Merge, 'head' | 'url'>) => {
+    clearTimeout(press.hold)
+    clearTimeout(press.again)
+    press.end = { ...end, ended: new Date(now()).toISOString() }
+  }
+  /** The end of an approval that was not carried out: nothing is sent for it any more. */
+  const drop = (press: Press, why: string) =>
+    finish(press, { ok: false, merged: false, reason: `${why}, and ${press.asks ? 'the command had merged nothing' : 'nothing was sent'}${press.reason === undefined ? '' : `: ${press.reason}`}`, ...(press.recorded ? { recorded: true } : {}) })
+  const expire = (press: Press) => drop(press, '30 minutes after the press the approval is over')
+
+  /** Start the merge of the first press that waits for nothing but its turn. */
+  const next = (): void => {
+    if (merging || stopping) return
+    const press = presses.find((one) => !one.end && one.due)
+    if (!press) return
+    // A machine that slept has not run the timer yet.
+    if (press.over || now() - press.at >= GOOD_MS) {
+      expire(press)
+      return next()
+    }
+    merging = press
+    const { number, head, answer, reasons } = press
+    void start({ do: 'merge', number, head, answer, reasons }, mergeMs).then((ran) => {
+      const { later, ...end } = mergeIn(ran, number, head)
+      merging = undefined
+      press.asks++
+      if (later && !stopping) {
+        press.due = false
+        press.reason = end.reason
+        press.recorded = end.recorded
+        if (press.over || now() - press.at >= GOOD_MS) expire(press)
+        else press.again = setTimeout(() => { press.due = true; next() }, press.asks === 1 ? AGAIN_MS / 2 : AGAIN_MS).unref()
+      } else {
+        finish(press, end)
+        if (end.unshown) {
+          const read: Read = { ...reads.get(number)!.read!, answer: end.answer as 'merge' | 'ask', reasons: end.reasons!, shown: shownOf(end.answer!, end.reasons!) }
+          reads.set(number, { read, at: now() })
+          grant(number, read)
+        }
+        if (!stopping) ended()
+      }
+      next()
+    })
   }
 
   return {
     repository,
     state,
+    /** Every press that waits, runs or ended in the last 30 minutes, and what the reads of that time found closed. */
+    told(): Told {
+      presses = presses.filter(({ end }) => !end || recent(Date.parse(end.ended)))
+      return {
+        presses: presses.map((press) => {
+          const { number, head, url, at, end } = press
+          const { waits: on, reason } = end ? { reason: end.reason } as Merge : waits(press)
+          const state = end ? (end.merged === 'unknown' ? 'not-known' : end.merged ? 'merged' : 'not-merged') : on === undefined ? 'runs' : 'waits'
+          return { number, head, url, at: new Date(at).toISOString(), state, ...(on === undefined ? {} : { waits: on }), ...(reason === undefined ? {} : { reason }), ...(end ? { ended: end.ended } : {}) }
+        }),
+        closed: [...shut].filter(([, { at }]) => recent(at)).map(([number, { url, closed, at }]) => ({ number, url, at: new Date(at).toISOString(), ...closed })),
+      }
+    },
+    /** Call `listener` when a merge has ended, however it did. */
+    onEnd(listener: () => void) {
+      ended = listener
+    },
     read(number: number): State {
       const under = reads.has(number) && !reads.get(number)!.read
-      if (stopping || under || merging === number) return state(number)
+      const press = merges.get(number)
+      if (stopping || under || (press && !press.end)) return state(number)
       const entry: { read?: Read; at?: number } = {}
       reads.set(number, entry)
       grants.delete(number)
       merges.delete(number)
       void start({ do: 'read', number }, readMs).then((ran) => {
         const read = readIn(ran, number, repository)
-        Object.assign(entry, { read, at: now() })
+        const at = now()
+        Object.assign(entry, { read, at })
+        if (read.closed) shut.set(number, { url: read.url!, closed: read.closed, at })
+        else if (!read.failed) shut.delete(number)
         grant(number, read)
       })
       return state(number)
     },
-    /** The state with the merge that runs or ran, or why none was started. */
+    /** The state with the merge that waits, runs or ran, or why the press was not taken. */
     merge(number: number, head: string, shown: string): State | string {
       // A second press, of this page or another, is answered with the first.
       const before = merges.get(number)
       if (before?.head === head && !grants.has(number)) return state(number)
-      if (merging !== undefined) return `another merge is under way, of pull request #${merging}`
       if (stopping) return 'the dashboard is stopping'
       const granted = grants.get(number)
-      if (granted?.head !== head || now() - granted.at > GOOD_MS) return 'no read of the last 30 minutes showed this head as one to approve: read it again'
+      if (granted?.head !== head || !recent(granted.at)) return 'no read of the last 30 minutes showed this head as one to approve: read it again'
       // Another page, or a later read, can have shown something else than the pressed page did.
       if (granted.shown !== shown) return 'another read of this pull request gave another answer: look at what is shown now'
       grants.delete(number)
-      merging = number
-      const merge: Merge = { head, url: granted.url }
-      merges.set(number, merge)
-      void start({ do: 'merge', number, head, answer: granted.answer, reasons: granted.reasons }, mergeMs).then((ran) => {
-        const end = mergeIn(ran, number, head)
-        merges.set(number, { ...merge, ...end, ended: new Date(now()).toISOString() })
-        if (end.unshown) {
-          const read: Read = { ...reads.get(number)!.read!, answer: end.answer as 'merge' | 'ask', reasons: end.reasons!, shown: shownOf(end.answer!, end.reasons!) }
-          reads.set(number, { read, at: now() })
-          grant(number, read)
-        }
-        merging = undefined
-      })
+      const { url, answer, reasons } = granted
+      const press: Press = { number, head, url, answer, reasons, at: now(), due: true, asks: 0 }
+      press.hold = setTimeout(() => { press.over = true; if (press !== merging) expire(press) }, GOOD_MS).unref()
+      merges.set(number, press)
+      presses.push(press)
+      next()
       return state(number)
     },
-    /** End what runs. */
+    /** End what runs, and send nothing that waits. */
     stop(): Promise<unknown> {
-      return (stopping ??= Promise.all([...running].map((one) => (one.stop('the dashboard was stopped'), one.ran))))
+      if (!stopping) {
+        stopping = Promise.all([...running].map((one) => (one.stop('the dashboard was stopped'), one.ran)))
+        for (const press of presses) if (!press.end && press !== merging) drop(press, 'the dashboard was stopped')
+      }
+      return stopping
     },
   }
 }

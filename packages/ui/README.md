@@ -578,13 +578,24 @@ A read takes seconds to minutes and a merge can take over ten, so neither waits 
 request of the browser: the server starts it, keeps its state in memory, and the open
 dialog asks for it every 3 seconds while it goes on. Closing the page or losing the
 connection stops nothing, and "Review" again shows where it is while the pull request is in
-the list. One merge runs at a time, and two presses for it, also from two devices, start one.
+the list. Two presses for the same head, also from two devices, are one approval.
+
+One merge runs at a time. A press while another runs is taken, and carried out after it, in the
+order of the presses. When the command answers `merged: false` with `later: true`, nothing is
+wrong and only the check of the newest `dev` has not ended: the server keeps the approval and
+asks the command again with the same head, answer and reasons, half a minute after that answer and
+then a minute after each further one, until it answers anything else. Meanwhile other presses go on. An
+approval holds for 30 minutes after its press, waiting included: then nothing more is sent, and
+the end says "Not merged" and why. A merge that runs at that moment goes on, and its answer counts.
+While a press waits, a new read of that pull request is not started. A stop of the
+dashboard sends none of those that wait. The dialog shows a press that waits as one that merges.
+
 The server passes a merge on only for a number and head that a read since its start
 answered with `merge` or `ask` within the last 30 minutes, and only from a page that showed
 that answer with those reasons: a page that shows an older read, such as one that another
 device has read again since, is refused and then shows the newer one. The server sends the
-command the answer and reasons it read, never text of the page, and never sends a merge
-again by itself. A merge that was stopped for what was not shown counts as a read of the
+command the answer and reasons it read, never text of the page, and sends a merge again by
+itself only after `later`. A merge that was stopped for what was not shown counts as a read of the
 new answer and reasons. A read may take 11 minutes and a merge 35; the command is then ended with its
 process group (SIGTERM, and 2 seconds later SIGKILL), as when the server gets SIGTERM,
 SIGINT or SIGHUP, or ends on an error of its listening socket. A command that cannot be
@@ -608,8 +619,16 @@ had an unanswered press of one, that the outcome is not known. An end of a merge
 until the server stops or the pull request is read again. Opening the dialog on an end that
 is over 30 minutes old starts a new read. After a server that was started again with
 the button, the state is gone: a dialog
-that was watching a merge says that the outcome is not known. After a merge ends, the page
-reads System again when the dialog shows it.
+that was watching a merge says that the outcome is not known. When a merge ends, the server
+[reads System again](#what-it-reads) by itself, and the page asks for that when the dialog shows the end.
+
+`/view.json` tells a page that may approve, in `approve`, what the server knows of all of them;
+the page does not show it:
+
+| Field | What it holds |
+| --- | --- |
+| `presses` | Each press that waits or runs, or ended in the last 30 minutes, in the order of the presses: `number`, `head`, `url`, `at` (the press), `state`, `reason` where there is one, and `ended` once it has. `state` is `waits`, `runs`, `merged`, `not-merged` or `not-known`; with `waits`, the field `waits` is the number of the pull request whose merge runs, or `dev` |
+| `closed` | Each pull request that a read of the dialog found merged or closed in the last 30 minutes: `number`, `url`, `at` (the read), `merged`, `into` and, when merged, `commit` |
 
 ### What can still reach it
 
@@ -1073,10 +1092,13 @@ which fails after 60 seconds. A Work that does not answer in nine tenths of that
 could not be read, beside the others, and a title that is not found by then is left out.
 
 The server keeps the last good view in memory. It reads again when that view is 4.5
-minutes old, or from a time after now, as with a clock set back, and is asked for, or when
+minutes old, or from a time after now, as with a clock set back, and is asked for, when a
+page is opened or reloaded, which asks with `?open`, or when
 the page's Refresh asks, but not sooner than 15 seconds after the last read began, and,
 while there is a good view, not sooner than a minute after a read that failed ended, but
-for a press on Refresh. After a change of a Schedule the next ask reads at once. `/view.json` answers with the last good view at once, also while a
+for a press on Refresh. After a change of a Schedule the next ask reads at once. When
+[a merge](#what-the-dialog-does) ends, the server reads at once without being asked, or, where a
+read runs, once more after it. `/view.json` answers with the last good view at once, also while a
 read runs, and then has `"reading": true`; after a failed read it also has `error`, why
 the last read that ended failed. Only while there is no good view yet does a request wait
 for the read. A read that takes over 60 seconds fails, and a read that is over asks
