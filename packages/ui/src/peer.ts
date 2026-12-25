@@ -14,9 +14,11 @@ const end = (port: number) => `${HERE}:${port.toString(16).toUpperCase().padStar
 
 /**
  * The most reads one connection waits for. The kernel gives the file a piece at a time, and connections that come and go
- * meanwhile move the others: one read can miss a line that is there or give it twice.
+ * meanwhile move the others: one read can miss a line that is there or give it twice, and reads that follow each other at
+ * once can miss the same line again. So a connection waits before each further read: 1 ms, then twice as long each time,
+ * about a second in all.
  */
-const LOOKS = 3
+const LOOKS = 11
 
 interface Waiting { key: string; looks: number; answer(own: boolean): void }
 
@@ -24,7 +26,8 @@ interface Waiting { key: string; looks: number; answer(own: boolean): void }
  * Whether a connection was made by the user `uid`. Everything that cannot be told is a no: an address that is not
  * 127.0.0.1, a file that cannot be read, no line or more than one in each of `LOOKS` reads, a line of another user, and a
  * line with no socket behind it (inode 0), which the kernel gives to root whoever made it. One read of the file is under way at a time, and
- * answers every connection that was waiting when it began, so many connections cost no more reads than one.
+ * answers every connection that was waiting when it began, so many connections cost no more reads than one. A connection
+ * that waits for its next read holds up no other.
  */
 export function ownConnections(table: string, uid: number, open = (path: string) => createReadStream(path, { encoding: 'latin1' })): (socket: Socket) => Promise<boolean> {
   let waiting: Waiting[] = []
@@ -52,9 +55,14 @@ export function ownConnections(table: string, uid: number, open = (path: string)
     }
     for (const one of batch) {
       const { lines, own } = found.get(one.key) ?? { lines: 1, own: false }
-      if (lines !== 1 && ++one.looks < LOOKS) waiting.push(one)
-      else one.answer(lines === 1 && own)
+      if (lines === 1 || ++one.looks === LOOKS) one.answer(lines === 1 && own)
+      else setTimeout(queue, 2 ** (one.looks - 1), one)
     }
+  }
+
+  function queue(one: Waiting): void {
+    waiting.push(one)
+    if (!reading) void drain()
   }
 
   async function drain(): Promise<void> {
@@ -67,8 +75,7 @@ export function ownConnections(table: string, uid: number, open = (path: string)
     const { remoteAddress, remotePort, localAddress, localPort } = socket
     if (remoteAddress !== '127.0.0.1' || localAddress !== '127.0.0.1' || remotePort === undefined || localPort === undefined) return Promise.resolve(false)
     return new Promise((answer) => {
-      waiting.push({ key: `${end(remotePort)} ${end(localPort)}`, looks: 0, answer })
-      if (!reading) void drain()
+      queue({ key: `${end(remotePort)} ${end(localPort)}`, looks: 0, answer })
     })
   }
 }

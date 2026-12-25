@@ -5,7 +5,8 @@ service's admission. It depends on `work` and provides `ctx.schedule`; the Profi
 default is `schedules: []`. The Host starts it after the other rows have mounted
 and stops it before stopping Work. The package exports `validateSchedules(config)`,
 the validation that mounting the row uses: the Host calls it on an edit before it
-stops the row, and on a row that waits for a restart. An empty config
+stops the row, and on a row that waits for a restart, and the
+[dashboard](../ui/README.md#ask-and-rest-questions-on-the-page) takes it from `schedule/declaration`. An empty config
 (`config: null`) is a row without Schedules. The row adds no client operation, Work event,
 Workflow, planner, queue or ledger
 ([ADR-0003](../../docs/decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection)).

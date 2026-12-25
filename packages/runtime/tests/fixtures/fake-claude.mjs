@@ -7,12 +7,13 @@
  * `pids` is a file written once the CLI hangs; its name is on the command line of the process the CLI started. `run` is a
  * command run before the mode, whose exit status goes to the file `ran`.
  * `modelUsages` gives the mode `noop` one result for each, with that `modelUsage`.
+ * `session` is what the mode `hang` leaves in the file of its own session, in the Account's config directory, once it is stopped.
  * `message` and `apiStatus` are the text and the HTTP status of the mode `apierror`; `reason` is that of the final result of `text`, `noop` and `blocked`.
  * `refuseResume` makes it refuse to go on in a session.
  * It prints stream-json events like the real CLI, ending with a `result` event.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const argv = process.argv.slice(2)
 const schemaIndex = argv.indexOf('--json-schema')
@@ -144,6 +145,15 @@ switch (mode) {
     // A process of the CLI's own, so the test can see it die too.
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', plan.pids], { stdio: 'ignore' })
     await new Promise((started) => child.once('spawn', started))
+    if (plan.session) {
+      process.once('SIGTERM', () => {
+        const id = argv[argv.indexOf('--session-id') + 1]
+        const directory = `${process.env.CLAUDE_CONFIG_DIR}/projects/-tmp-of-this-attempt`
+        mkdirSync(directory, { recursive: true })
+        writeFileSync(`${directory}/${id}.jsonl`, plan.session)
+        process.exit(143)
+      })
+    }
     writeFileSync(plan.pids, '')
     setInterval(() => {}, 1000)
     break

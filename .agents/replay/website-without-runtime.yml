@@ -1,0 +1,37 @@
+acceptance:
+- id: no-runtime
+  requirement: Nothing in `packages/website` imports `@system/runtime`, its `package.json` does not name it, and the layer
+    test passes with the exception gone from the table. Putting the old import back turns the layer test red; taken out again
+    and reported.
+- id: same-prompts
+  requirement: The prompts of a change step, a text step with Memory, inputs and evidence, and a website step are the same
+    bytes before and after. Show how you compared them.
+- id: unused-gone
+  requirement: The entry `./ports` of `work` and the `Tier` of `row.ts` are gone, and the typecheck passes.
+- id: documented
+  requirement: '`packages/README.md` and the READMEs of the three packages name the new place; `docs.py check` and `docs.py
+    sync --check` pass.'
+branch: chore/website-without-runtime
+constraints:
+- No text of any prompt changes, not by one character, for any step of any Worker.
+- '`textStepContent` moves to a file of its own in `packages/work/src` with its own entry in `exports`, which imports nothing
+  at run time. `packages/runtime/src/prompt.ts` keeps the CLI''s own prompt.'
+- '`Tier` comes from `@system/work` or `@system/api` as a type. Declare in a `package.json` what the package imports, types
+  included, and nothing else. The lockfile changes only for that.'
+- The table of layers gets stricter, `website` loses `runtime/prompt` and gains nothing it did not have. Do not change `packages/host/tests/layers.test.ts`.
+- At most 8 processors at low priority (`nice -n 19 taskset -c 0-7`), no load made on purpose, nothing left running. Run the
+  typecheck, the tests you changed by name and the documentation checks, and nothing else. The Host runs the whole Check.
+  Finish within 40 minutes.
+context: '`packages/website/src/prompt.ts` imports `textStepContent` from `@system/runtime/prompt`; it is the only thing `website`
+  takes from `runtime`, and the table of layers in `packages/README.md` has an exception for it. `textStepContent` reads only
+  a `WorkerRequest`, which `work` owns. `packages/runtime/src/prompt.ts` uses it too.
+
+  Also: `packages/work/package.json` exports `./ports`, which nothing imports; `packages/website/src/row.ts` declares its
+  own `Tier`, which `packages/api` already has.
+
+  '
+goal: 'A package that implements the Worker port depends on the package that states the port, and not on another implementation.
+  The text that every Worker''s prompt shares belongs beside the request it is made from, in `work`.
+
+  '
+title: The website package no longer depends on the runtime package

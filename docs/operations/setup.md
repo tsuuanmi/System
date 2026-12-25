@@ -1491,8 +1491,9 @@ runs as your own user without root, see to these before you add the setting:
   folder that was deleted comes back with mode 0755, so look again after that.
 - It offers no SOCKS5 or HTTP proxy: through one, other users act on your tailnet as this machine.
 - In userspace networking, a device of your tailnet reaches each port of this machine's 127.0.0.1
-  directly, with a login of its choosing, the page's port among them. Your tailnet's access rules
-  narrow which devices can.
+  directly, with a login of its choosing, the page's port among them. With `serve`, the page there
+  answers only under [a path](../../packages/ui/README.md#the-path-of-the-row) that the device has to
+  have learnt. Your tailnet's access rules narrow which devices can connect.
 
 **Turn it on.** First, on the Host's machine, run `tailscale serve status`, with the `--socket`
 you use if any, and turn off each entry that points at the page, such as one to
@@ -1520,6 +1521,12 @@ the program and its options, each as one text:
 A serving Host applies it without a restart. Where `tailscaled` runs as your own user, this needs
 no administrator and opens no port of the machine to its network. Never use `tailscale funnel`.
 
+The page's port then answers only what came through this address: the row names
+[a random path](../../packages/ui/README.md#the-path-of-the-row) in the target of `tailscale serve`,
+and a request without it gets 403, also one from this machine with your login. Your browser's address
+has no path in it. Who can still learn the path, such as whoever can list this machine's processes,
+is said there.
+
 **Approve merges there.** The page can also
 [merge a pull request](../../packages/ui/README.md#approve-a-merge-on-the-page) you approve, with no
 SSH key. It needs `serve`, as above, so that the address goes when the page goes; turn off each
@@ -1540,8 +1547,9 @@ tab and installed app of that address and then clear its data and cached files: 
 [could merge](../../packages/ui/README.md#what-can-still-reach-it).
 
 Read [who else can then press it](../../packages/ui/README.md#what-can-still-reach-it) first: every
-process of your user that reaches the port, among them a Check that keeps the machine's network,
-and, with `tailscaled` in userspace networking, a device of your tailnet. An update or a restart of
+process of your user that reaches the port and learns the path, among them a Check that keeps the
+machine's network, and, with `tailscaled` in userspace networking, a device of your tailnet that has
+learnt it. An update or a restart of
 the Host, or a change of the row, [cuts a merge off](../../packages/ui/README.md#the-row-of-the-host):
 look at the pull request on GitHub afterwards.
 
@@ -1562,6 +1570,8 @@ add `schedules: true` beside `allow` and `serve`: it needs `serve`, as `approve`
 goes when the page goes ([why](../../packages/ui/README.md#what-can-still-reach-it)); a proxy of your
 own that serves or served this address asks for the same steps as for `approve`. Whoever the page answers can then edit them. A paused or
 deleted entry is kept in `~/.system/ui/schedules-aside.yml`; a backup does not copy it.
+The same setting lets them [ask a research question](../../packages/ui/README.md#ask-and-rest-questions-on-the-page),
+in a Schedule or with a new one, and rest and wake Questions. What they ask goes to outside websites.
 
 **Turn it off.** With a proxy of your own (below), turn its address off first. Remove the row's lines from `cordis.patch.yml`; a serving Host then ends the page,
 and the address with it. When they were the only ones, delete the file or leave `[]` in it: an

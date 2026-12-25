@@ -1,24 +1,24 @@
 /**
  * The dashboard's edits of the Schedules: the entries of `schedules` in the config of the row `schedule` in
- * `<home>/cordis.patch.yml`. Only the entry asked for is changed, in the text of the file, so that every other byte
+ * `<home>/cordis.patch.yml`. Only the entry asked for is changed or added, in the text of the file, so that every other byte
  * stays. A paused or deleted entry is kept, as it was written, in `ui/schedules-aside.yml`. Every file is read at each
  * call and no copy is kept; a write reads and writes without giving way to another, so two calls never cross.
  */
 import { randomBytes, randomUUID } from 'node:crypto'
 import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { isUtf8 } from 'node:buffer'
 import { machineCalendar, parseTimes } from '@system/schedule/calendar'
-import { isMap, isScalar, isSeq, parseDocument, type CST, type Pair, type Scalar, type YAMLMap, type YAMLSeq } from 'yaml'
+import { isMap, isScalar, isSeq, parseDocument, stringify, type CST, type Pair, type Scalar, type YAMLMap, type YAMLSeq } from 'yaml'
 
 /** A reason that the page says. It never repeats a line of a file: a line can hold an email. */
 export class Refused extends Error {}
-const refused = (why: string) => new Refused(why)
-const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? 'unknown error'
+export const refused = (why: string) => new Refused(why)
+export const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? 'unknown error'
 
 /** The most a file may hold: parsing a larger one would hold the page. */
-const MOST_FILE = 1024 * 1024
+export const MOST_FILE = 1024 * 1024
 const MOST_AT = 200
 /** The limits of `reports` of a research, as the Host has them: it refuses settings outside them. */
 const MIN_REPORTS = 2
@@ -44,11 +44,11 @@ interface Aside {
   indent: number
   block: string
 }
-/** `step` is called before a file is put in its place, with which one; for tests. */
-interface Io { calendar?: ReturnType<typeof machineCalendar>; now?: () => number; step?: (file: 'aside' | 'settings') => void }
+/** `step` is called before a file is put in its place, with which one, and halfway through a move; for tests. */
+interface Io { calendar?: ReturnType<typeof machineCalendar>; now?: () => number; step?: (file: 'aside' | 'settings' | 'question' | 'moved') => void }
 
 /** What a file holds, or nothing when there is none. */
-function read(path: string, what: string): Read | undefined {
+export function read(path: string, what: string): Read | undefined {
   let fd: number | undefined
   try {
     const real = realpathSync(path)
@@ -108,8 +108,8 @@ function write(path: string, what: string, text: string, before: Read | undefine
 }
 
 /** The document of a text; a fault is told by its kind and place only, since the parser's own words quote the file. */
-function parsed(text: string, what: string) {
-  const document = parseDocument(text, { keepSourceTokens: true, logLevel: 'error' })
+export function parsed(text: string, what: string, uniqueKeys = true) {
+  const document = parseDocument(text, { keepSourceTokens: true, logLevel: 'error', uniqueKeys })
   const [fault] = document.errors
   if (fault) throw refused(`${what} is not YAML that can be read: ${fault.code}${fault.linePos ? ` at line ${fault.linePos[0].line}, column ${fault.linePos[0].col}` : ''}`)
   try {
@@ -291,7 +291,7 @@ function setField(text: string, settings: Settings, n: number, key: 'at' | 'repo
   return splice(text, end, end, `${' '.repeat(column)}${key}: ${value}${eolOf(text)}`)
 }
 
-const shown = (value: unknown) => (typeof value === 'string' && value.length > MOST_SHOWN ? `${value.slice(0, MOST_SHOWN)}…` : typeof value === 'string' ? value : undefined)
+export const shown = (value: unknown) => (typeof value === 'string' && value.length > MOST_SHOWN ? `${value.slice(0, MOST_SHOWN)}…` : typeof value === 'string' ? value : undefined)
 const fieldsOf = (entry: Record<string, unknown>) => ({ name: shown(entry.name)!, project: shown(entry.project), workflow: shown(entry.workflow), at: shown(entry.at), reports: typeof entry.reports === 'number' && Number.isFinite(entry.reports) ? entry.reports : undefined })
 const entryOf = (kept: Pick<Aside, 'block'>) => (parsed(kept.block, 'an entry kept aside').value as Record<string, unknown>[])[0]!
 
@@ -313,6 +313,32 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
     mkdirSync(dirname(asideFile), { recursive: true, mode: 0o700 })
     // JSON is YAML, and keeps every byte of a text.
     write(asideFile, 'ui/schedules-aside.yml', `${JSON.stringify({ aside: kept }, null, 2)}\n`, before, 0o600, () => step('aside'))
+  }
+
+  /**
+   * What the state file of a Schedule that is kept aside tells of what the Host does as it is taken up or put back.
+   * `due`: the time it stored as the next, which fires at once when it has passed, and is kept only under the same `at`
+   * and while no pending request was made for it.
+   * `pending`: a request still to be sent, which goes at once. `retry`: the last Work may have failed, and is then asked
+   * again at once. Nothing where the Host would refuse the file, or it cannot be read.
+   */
+  function resumedOf({ name, project, at }: Record<string, unknown>): { due?: string; pending?: true; retry?: true } {
+    if (typeof name !== 'string' || !/^[a-z0-9-]+$/.test(name)) return {}
+    try {
+      interface Request { request?: { project?: unknown }; firing?: unknown; retry?: unknown; retryAsked?: unknown; due?: unknown }
+      const state = JSON.parse(read(join(home, 'schedules', `${name}.json`), 'the state of the Schedule')?.bytes.toString() ?? 'null') as { next?: unknown; at?: unknown; nextAt?: unknown; pending?: Request; last?: Request; settledFiring?: unknown } | null
+      if (!Number.isSafeInteger(state?.next) || (state!.next as number) < 0) return {}
+      const { nextAt, pending, last, settledFiring } = state!
+      // The Host drops the stored time with the answer to the request that was made for it.
+      const spent = pending !== undefined && !pending.retry && pending.due === nextAt
+      const due = !spent && state!.at === at && typeof nextAt === 'string' && !Number.isNaN(Date.parse(nextAt)) ? nextAt : undefined
+      // The Host drops a request for another Project, and asks nothing again in one.
+      const sends = pending !== undefined && pending.request?.project === project
+      const retry = !pending && last !== undefined && !last.retry && !last.retryAsked && last.request?.project === project && settledFiring !== last.firing
+      return { ...(due === undefined ? {} : { due }), ...(sends ? { pending: true } : {}), ...(retry ? { retry: true } : {}) }
+    } catch {
+      return {}
+    }
   }
 
   /** The settings as they are now. */
@@ -371,7 +397,36 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
   }
 
   return {
+    home,
+    step,
     check,
+
+    /** The entry of this name, as the settings have it now. */
+    entry(name: unknown): Record<string, unknown> {
+      const { settings } = open()
+      return settings.entries[place(settings, name)]!
+    },
+
+    /** The write, still to be made, of the settings with this entry at the end of the list; none where they hold this very entry. */
+    adding(entry: { name: string; project: string; workflow: string; at: string }): (() => void) | undefined {
+      const opened = open()
+      const { text, settings } = opened
+      const there = settings.entries.find((one) => one?.name === entry.name)
+      if (there) {
+        if (isDeepStrictEqual(there, entry)) return undefined
+        throw refused('name: the settings have a Schedule of this name')
+      }
+      if (readAside().kept.some((kept) => kept.name === entry.name)) throw refused('name: a paused or deleted Schedule has this name: put it back, or take another')
+      // The Host admits no Work of a Project that is no workspace, and none at all where the settings name no workspace.
+      const workspaces = (settings.value as { id?: unknown; config?: { workspaces?: unknown } }[]).find((row) => row?.id === 'work')?.config?.workspaces
+      if (!Array.isArray(workspaces) || !workspaces.some((one: { name?: unknown; path?: unknown }) => (one?.name ?? basename(String(one?.path))) === entry.project)) throw refused(`project: ${entry.project} is not a workspace of this Host`)
+      const key = (settings.pair.key as Scalar).range![0]
+      const indent = blocksOf(text, settings)[0]?.indent ?? key - lineStart(text, key) + 2
+      const block = stringify([entry], { lineWidth: 0 }).replace(/^(?=.)/gm, ' '.repeat(indent)).replaceAll('\n', eolOf(text))
+      // After no entry of a name, so at the end.
+      const added = put(text, settings, { id: '', name: entry.name, as: 'paused', since: '', after: '', lead: '', trail: '', above: '', below: '', indent, block })
+      return saving(opened, added.text, [...settings.entries, entry])
+    },
 
     /** The entries of the settings and those kept aside; `failed` says why one of the two is not known. */
     view() {
@@ -392,7 +447,10 @@ export function createSchedules(home: string, { calendar = machineCalendar(proce
         return isSeq(top) && top.items.some(isRow) ? { text, settings: settingsIn(text) } : undefined
       })
       const inSettings = held(opened?.settings.entries ?? [])
-      const aside = tried(() => readAside().kept.filter((kept) => !inSettings(kept)).flatMap((kept) => tried(() => [{ ...fieldsOf(entryOf(kept)), id: kept.id, as: kept.as, since: kept.since }]) ?? [])) ?? []
+      const aside = tried(() => readAside().kept.filter((kept) => !inSettings(kept)).flatMap((kept) => tried(() => {
+        const entry = entryOf(kept)
+        return [{ ...fieldsOf(entry), id: kept.id, as: kept.as, since: kept.since, ...resumedOf(entry) }]
+      }) ?? [])) ?? []
       const entries = (opened?.settings.entries ?? []).filter((entry) => typeof entry?.name === 'string').map(fieldsOf)
       return { entries, aside, ...(failed === undefined ? {} : { failed }) }
     },
