@@ -715,7 +715,8 @@ shows that part, and the address bar is not part of the page.
   first that begins a list or follows a line ending a sentence. A line goes with the text
   above while the question or a `Recommend:` of the item is still to come. A line that begins
   with a small letter begins no detail unless it begins a list. A numbered line begins a list
-  where the line above ends a sentence or with ":", or where it is 1 and a 2 follows.
+  where the line above ends a sentence or with ":", or where it is 1 and a 2 follows. The detail of
+  a question that is one sentence of at most 160 characters, and not cut, stands unfolded.
 - An item in another form shows its first sentence, at most 160 characters, and folds the
   rest under "Show the note"; an opened fold stays open over a read. It says how long ago
   it was asked when it begins with a date and time as above, else when its notes changed.
@@ -755,9 +756,8 @@ shows that part, and the address bar is not part of the page.
   are. One whose state is not known reads "Could not be checked:" and why.
 - A running Work shows its step in the words of the dialog of a task, and how long ago the Work,
   not the step, began. A Project page does not name itself again on its running Works and answers.
-- Home says how many results were not published in the period and how many Schedules that are
-  not kept aside report a reason, a trouble or a failed last question, each with a line that leads there. Research shows
-  them under the Schedule. In both, and in the reason of a Work, an ISO time is said as every time
+- Health says how many Schedules that are not kept aside report a reason, a trouble or a failed last question, and leads
+  to Research, which shows them under the Schedule. There, and in the reason of a Work, an ISO time is said as every time
   of the page is; in those of a Schedule a Work ID reads "a Work" and a "Firing" a run, and its dialog gives each Work
   they name by its ID, with its title while it runs.
 - "Most common reasons" holds only reasons that came at least twice, each with "a commit", "a Work",
@@ -804,11 +804,19 @@ shows that part, and the address bar is not part of the page.
 - A press on a row opens a [dialog](#the-dialog-of-a-task) with its Works, read then, the pressed one
   unfolded. A pull request that a Work published to is a link.
 - A row cuts a reason after 300 characters and its dialog after 600.
-- Home's line of failed Works leads to Health and says how many of them have not succeeded
-  since, without the settled ones ("all settled since" when none is left and some were settled
-  by a repair or a done task), never more than the count of `status`: "at least" so many where some are not listed,
-  it is not known of some or `status` leaves running Works out, and nothing where that leaves
-  it open.
+- Health begins with one sentence on how System is, which [Home](#home) has too: "System is well.", "3 things need a
+  look." or "It is not known whether System is well." Under it each of those things is one line, a kind each, with its own number and a
+  link to where it stands: what the Host reports of itself, stalled tasks, failed Works that have not succeeded since,
+  results that were not published, and Schedules that report a problem. A Host that is not ready is said first, and the
+  others are then "more things". The counts of the period come after that.
+- What was not read may hide such a thing, so the sentence then says "At least", or that it is not known, and "Not read:"
+  with the first part and how many more; Health names each. Such a part is an operation that failed or that the Host
+  lacks, a list that was cut, a task whose state could not be checked, the settings of the Schedules, and all that
+  changed since the view when the last read failed.
+- The line of failed Works leaves out the settled ones, and there is none when all are settled. It never says more than the count of
+  `status`: "At least" so many where some are not listed, it is not known of some or `status` leaves running Works out.
+  Where that leaves open whether there is any, what came after them counts as not read. The line of results that were
+  not published leaves out the settled ones too.
 - What could not be read is said to be not known, not to be none: the schedules when
   `host.status` failed, the open pull requests of a repository, and the task lists, also
   beside the tasks that Tasks does show.
@@ -852,9 +860,9 @@ shows that part, and the address bar is not part of the page.
   that the notes hold more, and only where nothing does is there an item "…".
 - A text or an item that is empty, or says only `Nothing.` or `None.`, with or without
   `- `, counts as nothing asked, unless it was cut there.
-- A Project whose notes do not tell has nothing under "For you" or "Asked of you", and Health names it.
-  Without a `HANDOFF.md` or the heading it does not change the title of Home. Where the
-  notes could not be read for another reason, Home does not say that nothing waits, and it
+- A Project without a `HANDOFF.md` or the heading asks nothing: it has nothing under "For you" or "Asked of you", and no
+  page names that. Where the notes could not be read for another reason, Health says why, Home does not say that
+  nothing waits, and it
   and the Project's page say whose notes those are.
 - What `status` left out is counted: the notes of Projects on Home, where the page then does
   not say that nothing waits, open pull requests on Home and Health, and tasks and task lists on
@@ -864,9 +872,13 @@ shows that part, and the address bar is not part of the page.
 
 ### Home
 
+Under its heading Home says in one line [how System is](#what-it-shows), which leads to Health; a Host that is not ready
+has a line of its own before it, and each limit reset that expires within 48 hours one after it.
+
 Home has four sections: "For you", "Quota", "Running" and "Done today". The document holds them
 in this order, so that a screen reader and the Tab key follow it, and a phone, or a window
-narrower than 1100 px, shows them so. In a wider window the style puts "For you" and "Running"
+narrower than 1100 px, shows them so. There "Quota" stands before "For you", in the document too, when no question and no
+sign-in waits and none may be left out. In a wider window the style puts "For you" and "Running"
 on the left, "Quota" and "Done today" on the right; where "For you" is the shorter of its row,
 "Running" begins level with "Done today". From 1280 px the rows of "Quota" stand in two columns,
 so that it is half as high. A title here shows without the backticks of its Markdown.
@@ -878,6 +890,9 @@ order. A signed-out row leads to Accounts. The page says "At least N things" whe
 may be left out: notes of Projects that were left out or not read, a note that was cut, or
 sign-ins that `status` left out; and then not that nothing waits. Where the directory of the notes
 cannot be listed, the section says why. Pull requests are not counted.
+
+Above the rows, where a question or note is among them, one line says that the operator answers it in the chat with the
+Coordinator, and, where a row of one has "Review", that this opens its pull request here.
 
 Below the rows, the ready pull requests are one fold, "N pull requests passed their checks",
 closed until the operator opens it, with a row for each and the line on the open pull requests
@@ -909,19 +924,19 @@ which may be an option or an issue. A spoken number gives no such row where the 
 of another repository: it also stands in that one's address or as its `owner/name#41`, or that
 `owner/name` comes just before "PR 41", or just after it with "of", "in", "on", "from" or "at".
 
-Under the section, in small text, are the lines on stalled tasks, the Host, failed and
-unpublished Works, Schedules that report a problem and limit resets that expire.
-
 **Quota.** One row for each Claude Code or Codex Account of `worker.list` that has a window of
-quota, or is out of quota or signed out. It gives the name, then what its state says ("In
-reserve", "Out of quota", "Resting", "Sign-in needed", "Quota left", "Quota not known") or, of
+quota, or is out of quota or signed out; those that can work first, then those at their ceiling, out of quota, resting or
+signed out. It gives the name, then what its state says ("At
+its ceiling", "Out of quota", "Resting", each until when, "Signed out", "Quota left", "Quota not known") or, of
 one with quota that has running Works, how many run. Of one whose quota is not known and that shows
 a number, it says only "Read at" a time. Where `status` leaves running Works out, a count of those
-of an Account, here and on Accounts, says "at least". In the warning colour: out of quota, signed
-out, each window that reached the Account's ceiling, and "Read at" a time for a reading that was
+of an Account, here and on Accounts, says "at least". An Account with a window that reached its ceiling is at its ceiling
+also where its state does not say so yet. In the warning colour: at its ceiling, out of quota, signed
+out, and "Read at" a time for a reading that was
 more than an hour old at the read. For the 5-hour and the weekly
-window it shows the percent used, a meter and when the window resets: a time today, else a day.
-Another window of the Provider is shown only when it is fuller than the weekly one. A row opens
+window it shows the percent used, a meter and when the window resets: a time today, else the time and the day.
+Another window of the Provider is shown only when it is fuller than the weekly one. On a phone the two windows are
+columns beside the name, and "5-hour" and "Weekly" stand once above them; a screen reader has them in each row. A row opens
 the [dialog of the Account](#what-it-shows). Websites are not listed.
 
 **Running.** The three running Works of `status` that began last, and "N more", a fold with the
@@ -929,7 +944,8 @@ others. `status` lists the oldest 30 and leaves out the newest; below the fold t
 many.
 
 **Done today.** What ended well since midnight in the time zone of the browser, newest first:
-three rows, then "All of today", which opens the rest.
+three rows, then "N more", a fold with the rest. What the section says below of rows it leaves out, or may, stands in one
+more fold, "This list may be incomplete".
 
 | Row | Where it comes from |
 | --- | --- |

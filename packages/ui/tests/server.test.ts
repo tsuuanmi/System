@@ -178,7 +178,7 @@ test('an operation the Host refuses leaves its part empty and is named in unknow
   const { home } = await host(t, { 'research.list': () => { throw new ApiError('refused', 'not on this Host') } })
   const view = await viewOf(await server(t, home))
   assert.deepEqual(view.results, [])
-  assert.deepEqual(view.unknown, ['research.list: not on this Host', 'notes of library: the notes do not tell: there is no HANDOFF.md'])
+  assert.deepEqual(view.unknown, ['research.list: not on this Host'])
   assert.equal(view.running.length, 1)
 })
 

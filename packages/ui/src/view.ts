@@ -74,8 +74,9 @@ export function view(answers: Answers) {
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
   if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
-  // Notes that do not tell are named here and are nothing asked.
-  for (const one of status.operator.asked.items) if (one.unknown !== undefined) unknown.push(`notes of ${one.project}: ${one.unknown}`)
+  // A missing file or heading says that nothing is asked there; every other cause may hide a question.
+  const unreadNotes = status.operator.asked.items.filter((one) => one.unknown !== undefined && !/there is no HANDOFF\.md$|has no heading "/.test(one.unknown))
+  for (const one of unreadNotes) unknown.push(`notes of ${one.project}: ${one.unknown}`)
   if (status.operator.asked.unknown !== undefined) unknown.push(`notes: ${status.operator.asked.unknown}`)
   const pulls = status.pullRequests.items.flatMap((one) => (one.open?.items ?? []).map((pull) => ({ repository: one.repository, ...pull })))
 
@@ -281,8 +282,7 @@ export function view(answers: Answers) {
     askedLeft: asked.omitted,
     /** Why the Projects that have notes are not known. */
     askedUnknown: asked.unknown,
-    // A missing file or heading says that nothing is asked there; every other cause may hide a question.
-    askedUnread: asked.items.flatMap(({ project, unknown }) => (unknown === undefined || /there is no HANDOFF\.md$|has no heading "/.test(unknown) ? [] : [project])),
+    askedUnread: unreadNotes.map(({ project }) => project),
     signedOut: status.operator.signedOut.items,
     signedOutLeft: status.operator.signedOut.omitted,
     running,
@@ -457,7 +457,6 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
     return doneSettles(one) ? 'done' as const : undefined
   }
   const groups = new Map<string, { key: string; group: Failure[] }>()
-  let settled = 0
   let open = 0
   let unsure = 0
   for (const one of found.values()) {
@@ -466,10 +465,8 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
     if (row) row.group.push(one)
     else groups.set(`${one.status} ${key}`, { key, group: [one] })
     if (one.status !== 'failed' || afterStatus(one)) continue
-    const how = settledAs(key, one)
-    if (how !== undefined) {
-      if (how !== 'succeeded') settled++
-    } else if (succeededAfter(key, one) === undefined) unsure++
+    if (settledAs(key, one) !== undefined) continue
+    if (succeededAfter(key, one) === undefined) unsure++
     else open++
   }
   const time = (one: Failure) => one.at ?? one.endedAt ?? ''
@@ -490,7 +487,7 @@ function failuresOf(status: Result<'status'>, listed: Map<string, Listed>, answe
   }).sort((a, b) => Number(isSettled(a.later)) - Number(isSettled(b.later)) || b.sorted.localeCompare(a.sorted))
   // Without `work.list`, what came later is not known. Where `status` leaves running Works out, one of them may be among
   // those counted here: never more than its count, and one of those it counts may be missing here.
-  return { rows: rows.map(({ sorted: _, ...row }) => row), left, open: answered ? Math.min(open, failed) : undefined, unsure: unsure + status.running.omitted, settled }
+  return { rows: rows.map(({ sorted: _, ...row }) => row), left, open: answered ? Math.min(open, failed) : undefined, unsure: unsure + status.running.omitted }
 }
 
 /** The day of a time in the time zone of this process, which is the Host's: the days of a work list are of that zone. */
@@ -596,6 +593,8 @@ export interface Asked {
   changedAt?: string
   /** What the page folds out. */
   rest?: string
+  /** `rest`, beside a question, is one short sentence and not cut, so the page does not fold it. */
+  brief?: true
   /** `status` left out what comes after this item. */
   cut?: true
 }
@@ -734,7 +733,7 @@ function formOf(item: string, cut: true | undefined, changedAt: string | undefin
     return /\?(?: |$)/.test(line) ? { at, question: ended(line) } : { at, ...note() }
   }
   const [, question, recommend] = /^(.+?\?)(?: Recommend: (.+))?$/.exec(line) ?? []
-  return question === undefined ? { at, ...note() } : { at, question, recommend, rest: detail ? (cut ? ended(detail) : detail) : undefined }
+  return question === undefined ? { at, ...note() } : { at, question, recommend, rest: detail ? (cut ? ended(detail) : detail) : undefined, brief: (!cut && isBrief(detail)) || undefined }
 }
 
 /** The most characters of a note that stand unfolded. */
@@ -766,6 +765,9 @@ function noteOf(text: string, head: number): { note: string; rest?: string } {
   }
   return { note, rest: text.slice(end).trim() || undefined }
 }
+
+/** Whether a detail is one sentence of at most `SHORT` characters: no list and no second paragraph. */
+const isBrief = (detail: string) => detail !== '' && !/^[ \t]*(?:[-*]|\d{1,3}[.)])[ \t]|\n[ \t]*\n/m.test(detail) && noteOf(detail, detail.length).rest === undefined
 
 /** With the open pull requests that its texts name; without, when they name none. */
 function linked(asked: Asked, linkedIn: (text: string) => { repository: string; number: number }[]) {
