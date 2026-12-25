@@ -1101,7 +1101,7 @@ test('an Attempt goes on from the files cut-off ones left and is one commit on t
   })
   let found: boolean[] = []
   let mode = 0
-  const second = await cutOff('a-2', first, (worktree) => {
+  const second = await cutOff(`${WORK}.a-2`, first, (worktree) => {
     mode = statSync(dirname(worktree)).mode & 0o777
     found = ['src/a.txt', 'first.txt'].map((path) => existsSync(join(worktree, path)))
     writeFileSync(join(worktree, 'second.txt'), 'second part\n')
