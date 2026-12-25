@@ -8,7 +8,7 @@ import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { test, type TestContext } from 'node:test'
+import { after, test, type TestContext } from 'node:test'
 import { approvals, readSetup, type State } from '../src/approve-button.ts'
 import { listenOn } from '../src/listen.ts'
 import { createUi } from '../src/server.ts'
@@ -30,10 +30,17 @@ const line = (value: object) => `${JSON.stringify(value)}\n`
 const readAnswer = (answer: string, number = 41) => ({ out: line({ ok: true, number, title: 'A receipt', head: HEAD, url: `https://github.com/example/shop/pull/${number}`, answer, reasons: ['met: all'] }) })
 const MERGED = { out: line({ ok: true, number: 41, head: HEAD, url: URL_41, merged: true }) }
 
+/**
+ * The directories go after all tests. A test's clean-ups run in the order they were asked for: one that removed the directory
+ * first would meet a command that still writes there, and the clean-up that ends the command and the server would not run.
+ */
+const dirs: string[] = []
+after(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })))
+
 /** A temporary directory with the stand-in command: `says` sets what it answers, `asked` gives what it was sent. */
-function standIn(t: TestContext) {
+function standIn() {
   const dir = mkdtempSync(join(tmpdir(), 'system-ui-a-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  dirs.push(dir)
   const file = join(dir, 'says.json')
   const says = (parts: object) => writeFileSync(file, JSON.stringify(parts))
   says({ read: readAnswer('merge'), merge: MERGED })
@@ -98,7 +105,7 @@ async function client(path: string) {
 
 /** A server in this process, on a socket, with no Host behind it. */
 async function served(t: TestContext, options: Parameters<typeof approvals>[1] = {}) {
-  const stand = standIn(t)
+  const stand = standIn()
   const path = join(stand.dir, 'ui.sock')
   const approve = approvals(stand.setup, options)
   const server = createUi({ open: () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} }), allow: LOGIN, approve })
@@ -173,7 +180,7 @@ async function onPort(t: TestContext, stand: ReturnType<typeof standIn>, options
 }
 
 test('on a port of Linux with a login to allow, a read and then a merge go through /approve', { skip: process.platform !== 'linux' && 'the guard of a port is Linux\'s', timeout: 60_000 }, async (t) => {
-  const stand = standIn(t)
+  const stand = standIn()
   const page = await onPort(t, stand)
   const token = (await page.view()).approve!.token
   const { 'Tailscale-User-Login': _, ...nobody } = page.headers
@@ -192,7 +199,7 @@ test('on a port of Linux with a login to allow, a read and then a merge go throu
 })
 
 test('without --approve or a login to allow there is no token and every request of the button is refused; so on a port without the guard', { timeout: 60_000 }, async (t) => {
-  const stand = standIn(t)
+  const stand = standIn()
   const body = JSON.stringify({ do: 'read', number: 41 })
   const open = () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} })
   const path = join(stand.dir, 'ui.sock')
@@ -307,7 +314,7 @@ test('a merge sends what the server read for the pressed page; after a refusal f
 })
 
 test('an approval on an old view, while System is read again, rests on the read of the command alone', { timeout: 60_000 }, async (t) => {
-  const stand = standIn(t)
+  const stand = standIn()
   const path = join(stand.dir, 'ui.sock')
   let clock = 1_000_000
   let asked = 0
@@ -367,7 +374,7 @@ test('the end of a merge is kept with its time, and said to be old after 30 minu
 })
 
 test('a command that cannot be started for want of file descriptors is told as one that did not start', { timeout: 60_000 }, async (t) => {
-  const stand = standIn(t)
+  const stand = standIn()
   const script = `
     import { closeSync, openSync } from 'node:fs'
     import { approvals } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'approve-button.ts'))}
@@ -432,7 +439,7 @@ test('a read that is under way is not started twice', { timeout: 60_000 }, async
 test('each answer of the command, and each way to have none, is kept as what is known', { timeout: 60_000 }, async (t) => {
   // Each case has a stand-in of its own, so that they run side by side.
   const given = (parts: object) => {
-    const own = standIn(t)
+    const own = standIn()
     own.says(parts)
     return approvals(own.setup)
   }
@@ -483,7 +490,7 @@ test('each answer of the command, and each way to have none, is kept as what is 
   await Promise.all(cases)
 
   // A command that cannot start has merged nothing. It is there for the read, and gone for the merge.
-  const stand = standIn(t)
+  const stand = standIn()
   const program = join(stand.dir, 'program')
   symlinkSync(process.execPath, program)
   const going = approvals({ ...stand.setup, command: [program, ...stand.setup.command.slice(1)] })
@@ -500,7 +507,7 @@ test('each answer of the command, and each way to have none, is kept as what is 
 })
 
 test('at its time limit, 11 minutes for a read and 35 for a merge, the command and its process group are ended', { timeout: 60_000 }, async (t) => {
-  const stand = standIn(t)
+  const stand = standIn()
   /** The process group of each command that was started, and whether it runs. */
   const commands = new Map<number, boolean>()
   const approve = approvals(stand.setup, { watch: (group, running) => void commands.set(group, running) })
@@ -543,7 +550,7 @@ test('at its time limit, 11 minutes for a read and 35 for a merge, the command a
 })
 
 test('what the command leaves in its group is ended, one that left holds up no answer, and a stopped dashboard starts nothing', { timeout: 60_000 }, async (t) => {
-  const stand = standIn(t)
+  const stand = standIn()
   const approve = approvals(stand.setup)
   for (const leaves of ['group', 'escaped'] as const) {
     rmSync(join(stand.dir, 'says.json.pids'), { force: true })
@@ -569,14 +576,14 @@ async function ui(t: TestContext, args: string[], home: string, node: string[] =
   child.stderr!.on('data', (chunk) => (errors += chunk))
   const line = await new Promise<string>((resolve, reject) => {
     createInterface({ input: child.stdout! }).once('line', resolve)
-    child.once('exit', (code) => reject(new Error(`ui ended with ${code}: ${errors}`)))
+    child.once('close', (code) => reject(new Error(`ui ended with ${code}: ${errors}`)))
   })
   return { child, exited, line }
 }
 
 test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its process group, and then ends by that signal', { timeout: 60_000 }, async (t) => {
   await Promise.all((['SIGTERM', 'SIGINT', 'SIGHUP'] as const).map(async (signal) => {
-    const stand = standIn(t)
+    const stand = standIn()
     stand.says({ read: { hang: true } })
     const file = join(stand.dir, 'approve.json')
     writeFileSync(file, JSON.stringify(stand.setup))
@@ -592,7 +599,7 @@ test('a server that gets SIGTERM, SIGINT or SIGHUP ends the command and its proc
 })
 
 test('a server that ends on an error after it listens first ends the command and its process group', { timeout: 60_000 }, async (t) => {
-  const stand = standIn(t)
+  const stand = standIn()
   stand.says({ read: { hang: true } })
   // A run that fails leaves none of them behind.
   let started: number[] = []
@@ -618,7 +625,7 @@ test('a server that ends on an error after it listens first ends the command and
 })
 
 test('--approve needs --socket, --allow and a file that is right, and the row\'s command a login and a socket or a port of Linux, else the page does not start and says why', { timeout: 90_000 }, async (t) => {
-  const stand = standIn(t)
+  const stand = standIn()
   const file = join(stand.dir, 'approve.json')
   writeFileSync(file, JSON.stringify(stand.setup))
   const path = join(stand.dir, 'ui.sock')
