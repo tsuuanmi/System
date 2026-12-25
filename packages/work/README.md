@@ -472,6 +472,10 @@ makes it again one second later, or sooner when it has other work, until it succ
 Until its outcome is written a publication is in flight, and `work.publish` waits for it. An outcome that does not fit
 the ledger is not written again: that of an Attempt ends the Attempt failed, and that of a publication fails
 `work.publish` and leaves no record of the try.
+The text of a [text step](#workflows) that cannot be stored as an Artifact is kept in memory, not in the ledger, and
+stored again one second later until it is: the Attempt stays running, the Worker is neither blamed nor run again, and
+stderr names the Attempt and the error once. A stop of the Host waits for it, as long as the Host's stop limit allows. A
+log or a prompt that cannot be stored is not tried again: its Attempt is recorded without it.
 An admission creates its record itself, so it does not wait for the lane, which
 may be asking a Worker for its quota. Admissions read repositories and the git
 host side by side and record one at a time, so one key makes one Work.
@@ -1084,7 +1088,8 @@ schema of each answer, the longest answer and the time of each call, so each cal
   answer in time. `Refused`: the program answered that it will not or cannot, with its words in `refused`. Any other error: an answer
   that cannot be used, such as one of another protocol, or an `ssh` that did not start. No message holds output of `ssh`, which names addresses; that goes to stderr.
 - **The commit.** `bundle` makes a git bundle without what the other side says it has, and writes nothing to the repository.
-  One over 256 MiB, or over the limit that the caller gives, is a `TooLarge`.
+  One over 256 MiB, or over the size that the caller gives, is a `TooLarge`. One that takes longer than the caller's limit of time
+  is an error. That limit and an abort end git and what it started, and its temporary directory goes.
 
 ## Not here yet
 

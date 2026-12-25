@@ -421,7 +421,7 @@ evolution, quota readings and removed Artifacts, of which the store has none; se
 under the older release, since no Worker runs; and the update after going back.
 
 On a machine, `system update` carries out the switch of step 3 of [Release or rollback](#release-or-rollback)
-for the Host's own code ([Update and go back](setup.md#update-and-go-back)). It is not the
+for the Host's own code, and waits for the unfinished Works of a Host that the unit runs, going back too ([Update and go back](setup.md#update-and-go-back)). It is not the
 rehearsal of step 2 there: it switches code and proves nothing about records written by a newer release.
 
 For Coordinator handoff, see [Use System through a client](work-and-clients.md).

@@ -404,7 +404,7 @@ a `turn.completed` records only `durationMs`, because its CLI keeps no session.
 
 ## Confinement
 
-The CLI's own sandbox for the Bash tool is **off** in the Development phase
+The CLI's own sandbox for the Bash tool is **off** by default
 ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)): a command the
 Worker runs has the operator's own access to the disk and the network, which is
 what lets it install and run a repository's toolchain. `sandbox: true` on the row
@@ -950,7 +950,7 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | --- | --- | --- |
 | `command` | `codex` | The CLI. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go: [a directory of your own](#the-root). |
-| `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: a permission profile, which extends `:workspace` and denies the Host homes, [every login](#the-logins-that-are-hidden), `denyRead`, `/tmp` and, but [on macOS](#the-sandbox-on-macos), the [directories of the machine's sockets](#sockets-in-the-sandbox), naming only the outermost of them. **It needs `allowLocalSockets: true`, but on macOS**: without it the row is refused and the field named. |
+| `sandbox` | `false` | `false`: `-s danger-full-access`, so a command has the operator's own access. `true`: a permission profile, which extends `:workspace` and denies the Host homes, [every login](#the-logins-that-are-hidden), `denyRead`, `/tmp` and, but [on macOS](#the-sandbox-on-macos), the [directories of the machine's sockets](#sockets-in-the-sandbox), naming only the outermost of them. **It needs `allowLocalSockets: true`, but on macOS**: without it the row is refused and the field named. |
 | `denyRead` | `[]` | Absolute paths its commands may not read, besides the Host home and [every login](#the-logins-that-are-hidden). Needs the sandbox: [Paths of your own](#paths-of-your-own-denyread). |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
 | `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. It must then be `true`, but on macOS, where it [is refused](#the-sandbox-on-macos). |

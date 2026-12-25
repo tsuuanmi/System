@@ -54,7 +54,7 @@ async function hello({ repository, sandbox }: Extract<Request, { request: 'hello
 async function start({ request: _, attempt, bundle, ...asked }: Start) {
   const dir = kept.directory(attempt)
   if (!existsSync(dir)) kept.make(attempt, asked, bundle === undefined ? {} : { bundle: Buffer.from(bundle, 'base64') })
-  // Looked for after the directory has its name: a stop leaves its mark first, so either it removes the directory or it is seen here.
+  // Looked for after the directory has its name: a stop leaves its mark before it looks for the directory, so either it removes the directory or it is seen here.
   if (kept.isStopped(attempt)) {
     await stop(attempt)
     throw new Error(`Attempt ${attempt} was stopped`)
@@ -64,11 +64,36 @@ async function start({ request: _, attempt, bundle, ...asked }: Start) {
   return { state: 'started' }
 }
 
+/**
+ * Leaves the mark of the stop, then ends and removes the Attempt. A machine that can make no new file does the second all the
+ * same, which may make room for the mark. A start can have come before a late mark without seeing it, so then the Attempt is
+ * ended and removed again.
+ */
 async function stop(attempt: string) {
+  let marked = true
+  try {
+    kept.markStopped(attempt)
+  } catch {
+    // Tried again below, where the error counts.
+    marked = false
+  }
+  await remove(attempt)
+  if (!marked) {
+    try {
+      kept.markStopped(attempt)
+    } catch (error) {
+      throw new Error(`Attempt ${attempt} was ended and removed, but its stop could not be marked: ${message(error)}`)
+    }
+    await remove(attempt)
+  }
+  return { state: 'stopped' }
+}
+
+/** Ends the processes of the Attempt and removes everything of it but the mark of its stop. */
+async function remove(attempt: string): Promise<void> {
   const end = async () => {
     if (!(await settleAttempt(mark(attempt)))) throw new Error(`processes of Attempt ${attempt} remain`)
   }
-  kept.markStopped(attempt)
   await end()
   try {
     renameSync(kept.directory(attempt), join(ATTEMPTS, `${attempt}~${randomUUID()}`))
@@ -80,7 +105,7 @@ async function stop(attempt: string) {
   const scratch = join(temporary(attempt), `system-check-${mark(attempt)}`)
   const left = list(ATTEMPTS).filter((name) => name.startsWith(`${attempt}~`)).map((name) => join(ATTEMPTS, name))
   /** The runner has no stderr that anybody reads, so what cannot be deleted is told in the answer. */
-  const remove = (repository?: string) => removeScratch('check', mark(attempt), repository).catch((error: unknown) => {
+  const clear = (repository?: string) => removeScratch('check', mark(attempt), repository).catch((error: unknown) => {
     throw new Error(`${LEFT}${scratch}: ${message(error)}`)
   })
   // The scratch directory is looked for where the runner made it. Without that one no checkout was made.
@@ -90,10 +115,10 @@ async function stop(attempt: string) {
       const asked = askedIn(dir)
       const repository = asked && repositoryPath(asked.repository)
       if (!repository || !existsSync(repository)) {
-        await remove()
+        await clear()
         continue
       }
-      await remove(repository)
+      await clear(repository)
       // Another stop at the same time ends the git of this one. What it leaves is known only by the directories here.
       const own = `worktree ${join(scratch, 'work')}`
       if ((await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').includes(own)) throw new Error(`the checkout of Attempt ${attempt} is still registered`)
@@ -102,7 +127,6 @@ async function stop(attempt: string) {
   }
   // Last, because a removal that was cut short is found again by these.
   for (const dir of left) rmSync(dir, { recursive: true, force: true })
-  return { state: 'stopped' }
 }
 
 /** The runner of one Attempt: brings the commit into the repository kept here, runs the Check and leaves the outcome. */

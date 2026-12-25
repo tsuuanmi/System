@@ -42,6 +42,8 @@ const changeRef = (attempt: string) => `refs/system/attempts/${attempt}`
 const ABANDONED_MS = 7 * 86_400_000
 /** How long a runner that was asked to end may take: the time a Worker has to answer a cancel. */
 const END_MS = 30_000
+/** How long the bundle of a change may take. */
+const BUNDLE_MS = 10 * 60_000
 /** How long a call waits for another one of the same Attempt. */
 const LOCK_S = 60
 
@@ -270,7 +272,7 @@ async function fetched(attempt: string): Promise<Outcome> {
   const { repository, worker: { base } } = kept.askedIn(kept.directory(attempt))!
   if (!change || change.commit === base!.commit) return { result }
   try {
-    const made = await bundle(repositoryPath(repository), change.commit, [base!.commit], changeRef(attempt), { limit: CHANGE_BYTES, within: kept.directory(attempt) })
+    const made = await bundle(repositoryPath(repository), change.commit, [base!.commit], changeRef(attempt), { attempt, limitMs: BUNDLE_MS, limit: CHANGE_BYTES, within: kept.directory(attempt) })
     return { result, bundle: made!.toString('base64') }
   } catch (error) {
     if (error instanceof TooLarge) return { result: failed(rest, `the change ${change.commit} cannot be sent: it needs ${error.bytes} bytes, and the answer of another machine takes at most ${CHANGE_BYTES}`) }
