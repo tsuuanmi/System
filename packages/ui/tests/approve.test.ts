@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test, type TestContext } from 'node:test'
 import { readState, updateState } from '../../work/tests/fixtures/ghstate.ts'
+import { approvals } from '../src/approve-button.ts'
 import { SECONDS } from '../src/approve.ts'
 
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'approve.ts')
@@ -33,6 +34,8 @@ interface State {
   repository: string
   pull: { number: number; title: string; url: string; state: string; isDraft: boolean; baseRefName: string; headRefOid: string; mergeCommit?: { oid: string } | null }
   checks: { id: number; name: string; status: string; conclusion: string | null; check_suite: { id: number } }[]
+  /** How many reads of `checks` find them still going. */
+  pending?: number
   comments: string[]
   gate: { answer: string; reasons: string[]; head?: string; delay?: number; move?: string; merges?: boolean; closes?: boolean; fails?: string; hang?: boolean; leaves?: boolean; floods?: boolean; escapes?: boolean; number?: number; status?: number }
   hang?: string
@@ -473,10 +476,26 @@ describe('merge', LINUX, () => {
     await refused(site(t, state => { state.pull.baseRefName = 'main' }), /goes into main, not dev/)
   })
 
-  test('a red, running or absent `check` on `dev` merges nothing; the newest run counts', async t => {
-    await refused(site(t, state => { state.checks = [{ ...passed(), conclusion: 'failure' }] }), /`check` on dev ended failure/)
-    await refused(site(t, state => { state.checks = [{ ...passed(), status: 'in_progress', conclusion: null }] }), /`check` on dev is in_progress/)
-    await refused(site(t, state => { state.checks = [{ ...passed(), name: 'docs' }] }), /`check` has not run on the newest dev/)
+  test('a red, running or absent `check` on `dev` merges nothing, and `later` says that only its end is missing; the newest run counts', async t => {
+    const going = (id: number, status = 'in_progress') => ({ ...passed(id, id), status, conclusion: null })
+    const ended = (id: number, conclusion: string) => ({ ...passed(id, id), conclusion })
+    const cases: [State['checks'], RegExp, true | undefined, State['onChecks']?][] = [
+      [[going(1)], /^`check` on dev is in_progress$/, true],
+      [[going(1, 'queued'), passed(2, 2)], /^`check` on dev is queued$/, true],
+      [[{ ...passed(), name: 'docs' }], /^`check` has not run on the newest dev$/, true],
+      [[ended(1, 'failure')], /^`check` on dev ended failure$/, undefined],
+      [[ended(1, 'cancelled')], /^`check` on dev ended cancelled$/, undefined],
+      // Whatever the other suite does, this one stays red.
+      [[going(1), ended(2, 'failure')], /^`check` on dev ended failure$/, undefined],
+      [[going(1, 'made-up')], /^`check` on dev is made-up$/, undefined],
+      // Something else is in the way as well.
+      [[going(1)], /^`check` on dev is in_progress$/, undefined, { state: 'CLOSED' }],
+      [[going(1)], /^`check` on dev is in_progress$/, undefined, { headRefOid: OTHER }],
+    ]
+    await Promise.all(cases.map(async ([checks, reason, later, onChecks]) => {
+      const got = await refused(site(t, state => { state.checks = checks; if (onChecks) state.onChecks = onChecks }), reason)
+      assert.equal(got.reply.later, later, JSON.stringify([checks, onChecks]))
+    }))
     await refused(site(t, state => { state.checks = [passed(1), { ...passed(2), conclusion: 'failure' }] }), /ended failure/)
     const here = site(t, state => { state.checks = [{ ...passed(1), conclusion: 'failure' }, passed(2)] })
     assert.equal((await here.run()).reply.merged, true)
@@ -742,7 +761,37 @@ describe('a lock that is not free', LINUX, () => {
     assert.match(got.reply.reason, /stopped by SIGTERM during waiting for the lock/)
   })
 
-  test('the comment has the time at which the request was read, before the wait for the lock and the gate', async t => {
+  test('the comment has the time of the press that the request names', async t => {
+    const pressed = new Date(Date.now() - 39 * 60_000).toISOString()
+    const here = site(t)
+    const got = await here.run({ ...MERGE, pressed })
+    assert.equal(got.reply.merged, true, got.out + got.err)
+    assert.ok(here.state().comments[0]!.includes(`, at ${pressed.slice(0, 19).replace('T', ' ')} UTC,`), here.state().comments[0])
+    // A clock that runs up to a minute ahead: the comment names no time to come.
+    const ahead = site(t)
+    const taken = await ahead.run({ ...MERGE, pressed: new Date(Date.now() + 55_000).toISOString() })
+    assert.equal(taken.reply.merged, true, taken.out + taken.err)
+    const [, day, time] = /, at (\S+) (\S+) UTC,/.exec(ahead.state().comments[0]!)!
+    assert.ok(Date.parse(`${day}T${time}Z`) <= Date.now(), ahead.state().comments[0])
+    await refused(site(t), /`pressed` lies in the future/, { ...MERGE, pressed: new Date(Date.now() + 2 * 60_000).toISOString() })
+  })
+
+  test('a press that passes 40 minutes before the comment is written merges nothing; one that passes them after it is merged', async t => {
+    const pressed = new Date(Date.now() - 35 * 60_000).toISOString()
+    /** The clock of the command alone is 10 minutes on once `gh` was called with this. */
+    const on = (call: string) => ({ NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(`import { readFileSync } from 'node:fs'
+      const { now } = Date
+      const called = () => { try { return readFileSync(process.env.GH_STATE + '.calls', 'utf8').includes('${call}') } catch { return false } }
+      if (process.argv[1] === '${ENTRY}') Date.now = () => now() + (called() ? 600_000 : 0)`)}` })
+    const late = site(t, state => { state.pull.isDraft = false })
+    const got = await late.run({ ...MERGE, pressed }, { more: on('check-runs') })
+    assert.deepEqual([got.status, got.reply], [1, { ok: false, number: 7, head: HEAD, url: URL, merged: false, reason: 'the press is more than 40 minutes ago, so no comment was written and no merge was sent' }], got.out + got.err)
+    assert.deepEqual(late.writes(), [])
+    const sent = site(t)
+    assert.equal((await sent.run({ ...MERGE, pressed }, { more: on('"comment"') })).reply.merged, true)
+  })
+
+  test('without the time of a press the comment has that at which the request was read, before the wait for the lock and the gate', async t => {
     const here = site(t, state => { state.gate.delay = 1000 })
     const free = await holdLock(t, here)
     const second = (time: number) => Math.floor(time / 1000)
@@ -788,6 +837,36 @@ describe('a lock that is not free', LINUX, () => {
   })
 })
 
+test('one press on the dashboard waits for the check of `dev` and ends as merged, and its comment has the time of the press', { skip: LINUX.skip, timeout: LIMIT }, async t => {
+  const here = site(t, state => { state.pending = 2 })
+  const { setTimeout: real } = globalThis
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  // The server's clock, 20 minutes behind at the press.
+  let behind = 20 * 60_000
+  const command: [string, ...string[]] = [process.execPath, ENTRY, '--gate', GATE, here.checkout]
+  const approve = approvals({ repository: 'example/system', command, env: { HOME: here.dir, PATH: join(here.dir, 'bin'), GH_STATE: here.file } }, { now: () => Date.now() - behind })
+  t.after(() => approve.stop())
+  const until = async (what: () => unknown) => {
+    for (const end = performance.now() + LIMIT / 4; !what(); await new Promise(done => real(done, 20))) assert.ok(performance.now() < end, JSON.stringify(approve.state(7)))
+  }
+  approve.read(7)
+  await until(() => approve.state(7).read)
+  const { head, shown } = approve.state(7).read!
+  approve.merge(7, head!, shown!)
+  const { at } = approve.told().presses[0]!
+  behind = 0
+  for (const ms of [30_000, 60_000]) {
+    await until(() => approve.state(7).merge!.waits === 'dev' || approve.state(7).merge!.ended)
+    assert.equal(approve.state(7).merge!.reason, '`check` on dev is in_progress')
+    assert.deepEqual(here.writes(), [])
+    t.mock.timers.tick(ms)
+  }
+  await until(() => approve.state(7).merge!.ended)
+  assert.equal(approve.state(7).merge!.merged, true, JSON.stringify(approve.state(7)))
+  assert.deepEqual(here.writes(), ['ready', 'comment', 'merge'])
+  assert.ok(here.state().comments[0]!.includes(`, at ${at.slice(0, 19).replace('T', ' ')} UTC,`), `${at}: ${here.state().comments[0]}`)
+})
+
 test('the time limits are those the README says', () => {
   const readme = readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8').replace(/\s+/g, ' ')
   const [, short, gh, gate] = /(\d+) seconds for the request and for `git`, (\d+) for each call of `gh`, (\d+) minutes for the gate/.exec(readme)!.map(Number)
@@ -808,6 +887,10 @@ describe('closed to anything else', { concurrency: true }, () => {
     ...[undefined, 'A'.repeat(40), 'a'.repeat(39), 'a'.repeat(41), '--admin', `${HEAD}\n--admin`, `$(touch x)`, [HEAD]].map((head): [string, string, RegExp] => [`the head ${JSON.stringify(head)}`, merge({ head }), /`head` is/]),
     ...[undefined, 'not-yet', 'yes', ['ask']].map((answer): [string, string, RegExp] => [`the shown answer ${JSON.stringify(answer)}`, merge({ answer }), /`answer` is/]),
     ...[undefined, null, 'ask: the operator decides', [1], {}].map((reasons): [string, string, RegExp] => [`the shown reasons ${JSON.stringify(reasons)}`, merge({ reasons }), /`reasons` is/]),
+    ...[null, 1, '', 'now', '2026-01-15', '2026-02-30T10:00:00.000Z', [new Date().toISOString()]].map((pressed): [string, string, RegExp] => [`the time of the press ${JSON.stringify(pressed)}`, merge({ pressed }), /`pressed` is/]),
+    ['a press in the future', merge({ pressed: new Date(Date.now() + 60 * 60_000).toISOString() }), /`pressed` lies in the future/],
+    ['a press over 40 minutes old', merge({ pressed: new Date(Date.now() - 40 * 60_000 - 1).toISOString() }), /`pressed` is more than 40 minutes ago/],
+    ['the time of a press with `read`', JSON.stringify({ ...READ, pressed: new Date().toISOString() }), /a field it does not know/],
     ['text that is not JSON', 'merge 7', /not JSON/],
     ['a list', '[]', /not an object/],
     ['`null`', 'null', /not an object/],

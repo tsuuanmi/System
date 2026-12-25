@@ -55,7 +55,9 @@ if (step === 'view') {
 if (step === 'checks') {
   // What someone else did while the runs were read.
   updateState(file, now => { Object.assign(now.pull, now.onChecks) })
-  answer({ total_count: state.checks.length, check_runs: state.checks })
+  const check_runs = state.pending ? state.checks.map((one: object) => ({ ...one, status: 'in_progress', conclusion: null })) : state.checks
+  updateState(file, now => { if (now.pending) now.pending-- })
+  answer({ total_count: check_runs.length, check_runs })
 }
 if (step === 'comments') answer(state.comments.map((body: string) => ({ body })))
 if (step === 'ready') {
