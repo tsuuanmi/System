@@ -10,7 +10,7 @@ import { chmod, open, readdir, readFile, type FileHandle } from 'node:fs/promise
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve as resolvePath, sep } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, type Captured, captureTree, git, type GitTree, hasWorktree, IDENTITY, inTurn, leftOutOf, pin, resolve, worktreeGitDirectory } from '@system/git'
+import { addWorktree, type Captured, captureTree, FLUSHED, git, type GitTree, hasWorktree, IDENTITY, inTurn, leftOutOf, pin, resolve, worktreeGitDirectory } from '@system/git'
 import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/work'
 import { ATTEMPT_ENV, inNamespace, settleAttempt, type Profile } from '@system/work/processes'
 import { unmetCriteria } from '@system/work/task'
@@ -217,8 +217,8 @@ const commitMessage = ({ work, step }: EndedAttempt, attempt: string) => `system
 const attemptRef = (attempt: string) => `refs/system/attempts/${pathSafe(attempt)}`
 
 /** Keep the change of an Attempt under its ref, before the removal of its files starts: from then on they cannot give it again. */
-const keepChange = (attempt: string, { repository, commit }: GitTree, env: Record<string, string>, signal?: AbortSignal) =>
-  git(repository, ['update-ref', attemptRef(attempt), commit], env, { signal })
+const keepChange = (attempt: string, { repository, commit }: GitTree, env: Record<string, string>, signal?: AbortSignal, flush?: boolean) =>
+  git(repository, ['update-ref', attemptRef(attempt), commit], env, { signal, flush })
 
 /** Whether the last ref that keeps a captured commit names it: that of the Attempt, or for the base itself the one of `pin`. */
 const isKept = (attempt: string, { repository, commit, parent }: Captured) =>
@@ -249,7 +249,7 @@ async function setEarlierAside(attempt: string, repository: string, env: Record<
 /** Whether the worktree is marked whole. Only a file is the mark: a directory that a command put there would not go as the removal starts. */
 const markedWhole = ({ turn }: Place) => lstatSync(turn, { throwIfNoEntry: false })?.isFile() ?? false
 
-/** Capture and keep the files of a stopped Attempt; no change when none was captured, and a reason when the capture is not whole. No process of the Attempt may be left. */
+/** Capture and keep the files of a stopped Attempt; no change when none was captured, and a reason when the capture is not whole. No process of the Attempt may be left. No flush is asked for: it has little time. */
 async function captureStopped(attempt: string, ended: EndedAttempt, place: Place, signal: AbortSignal): Promise<Left> {
   const { dir, worktree, env } = place
   const { repository, commit: base } = ended.base!
@@ -257,9 +257,9 @@ async function captureStopped(attempt: string, ended: EndedAttempt, place: Place
   if (!markedWhole(place)) throw new Error('its worktree was not marked whole: its checkout or removal was under way, or an older release made it')
   // Through a link the files are those of a place somewhere else. The capture itself refuses a `.git` that is not the worktree's own.
   if (resolved(worktree) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
-  const { leftOut, ...change } = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal)
+  const { leftOut, ...change } = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal, false)
   if (change.commit === base) return notWhole(leftOut)
-  await keepChange(attempt, change, env, signal)
+  await keepChange(attempt, change, env, signal, false)
   return { change, ...notWhole(leftOut) }
 }
 
@@ -867,9 +867,9 @@ const GIT_SSH_REFUSAL = `sh -c 'echo "System gives a Worker no push access." >&2
 const KEEP = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ']
 
 /**
- * The environment of a Worker: nothing of the Host's own but `KEEP`, the commit identity of System, and a
- * `GIT_SSH_COMMAND` that refuses. A precaution against accident, not a guarantee: a Worker that
- * unsets the variable gets past it. `HOME` is the real home in this slice (README, "Known limits").
+ * The environment of a Worker: nothing of the Host's own but `KEEP`, the commit identity of System, the
+ * settings by which its git flushes what it stores, and a `GIT_SSH_COMMAND` that refuses. A precaution against accident, not
+ * a guarantee: a Worker that unsets the variables gets past it. `HOME` is the real home in this slice (README, "Known limits").
  */
 export function workerEnv(): Record<string, string> {
   const env: Record<string, string> = {}
@@ -877,5 +877,8 @@ export function workerEnv(): Record<string, string> {
     const value = process.env[key]
     if (value) env[key] = value
   }
+  const settings = Object.entries(FLUSHED)
+  env.GIT_CONFIG_COUNT = `${settings.length}`
+  for (const [at, [name, value]] of settings.entries()) Object.assign(env, { [`GIT_CONFIG_KEY_${at}`]: name, [`GIT_CONFIG_VALUE_${at}`]: value })
   return { ...env, GIT_SSH_COMMAND: GIT_SSH_REFUSAL, ...IDENTITY }
 }

@@ -175,6 +175,13 @@ export async function makeRequest(repo: string, over: Partial<Omit<WorkerRequest
 
 export const git = sh
 
+/** The command lines of the git processes in a trace2 event file (`GIT_TRACE2_EVENT`) that flushed anything to the disk. */
+export function flushing(trace: string): string[][] {
+  const events = fs.readFileSync(trace, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as { event: string; sid: string; category?: string; argv?: string[] })
+  const flushed = new Set(events.filter(({ category }) => category === 'fsync').map(({ sid }) => sid))
+  return events.flatMap(({ event, sid, argv }) => (event === 'start' && flushed.has(sid) ? [argv!] : []))
+}
+
 /** What a killed Host leaves of an Attempt: its directory with `files` written, no process, and nobody to clean up. */
 export async function abandoned(root: string, request: WorkerRequest, files: Record<string, string> = {}): Promise<{ dir: string; worktree: string }> {
   return new Promise((left, fail) => {
