@@ -19,6 +19,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import type { ChecksConfig } from './checks.ts'
 import { absolute, answers, BUNDLE_REF, LEFT, PROTOCOL, refusal, type Request } from './protocol.ts'
+import { endProcesses } from './scratch.ts'
 
 export const machineSchema = z
   .object({
@@ -46,6 +47,8 @@ export const CLOCKS = {
   /** The wait before asking again, doubled each time up to the most. */
   askMs: 1_000,
   askMostMs: 10_000,
+  /** Making the bundle, in all: a backstop for a git or storage that hangs, not a budget. */
+  bundleMs: 300_000,
   /** What a Check may take there past its own limit: the checkout, the stop of its command and the clean-up. */
   overheadMs: 300_000,
   /** How long an ended Attempt waits for the other machine to have removed it. Under the time a stopping Host has. */
@@ -140,26 +143,41 @@ function call<Name extends Request['request']>(machine: Machine, request: Extrac
   })
 }
 
-/** `commit` as a git bundle without what `has` reaches, or undefined when that is all of it. Nothing is written to the repository. */
-async function bundle(repository: string, commit: string, has: string[]): Promise<Buffer | undefined> {
-  const listed = await git(repository, ['cat-file', '--batch-check=%(objecttype) %(objectname)'], {}, { input: has.map((sha) => `${sha}\n`).join('') })
-  const known = listed.split('\n').flatMap((line) => (line.startsWith('commit ') ? [`^${line.slice('commit '.length)}`] : []))
-  if (!(await git(repository, ['rev-list', '--max-count=1', commit, ...known])).trim()) return undefined
-  const scratch = mkdtempSync(join(tmpdir(), 'system-bundle-'))
+/**
+ * `commit` as a git bundle without what `has` reaches, or undefined when that is all of it. Nothing is written to the repository.
+ * An abort of `signal`, which rejects with its reason, and `limitMs` for all of it end git and what it started.
+ */
+async function bundle(repository: string, commit: string, has: string[], attempt: string, signal: AbortSignal, limitMs: number): Promise<Buffer | undefined> {
+  const limit = AbortSignal.timeout(limitMs)
+  const options = { signal: AbortSignal.any([signal, limit]) }
+  const env = { [ATTEMPT_ENV]: attempt }
+  let scratch: string | undefined
   try {
+    const listed = await git(repository, ['cat-file', '--batch-check=%(objecttype) %(objectname)'], env, { ...options, input: has.map((sha) => `${sha}\n`).join('') })
+    const known = listed.split('\n').flatMap((line) => (line.startsWith('commit ') ? [`^${line.slice('commit '.length)}`] : []))
+    if (!(await git(repository, ['rev-list', '--max-count=1', commit, ...known], env, options)).trim()) return undefined
+    scratch = mkdtempSync(join(tmpdir(), 'system-bundle-'))
     // A bundle needs a ref. It is made in a repository of its own that borrows the objects.
     const borrowing = join(scratch, 'borrowing.git')
-    await git(scratch, ['init', '--quiet', '--bare', borrowing])
-    const objects = resolve(repository, (await git(repository, ['rev-parse', '--git-path', 'objects'])).replace(/\n$/, ''))
+    await git(scratch, ['init', '--quiet', '--bare', borrowing], env, options)
+    const objects = resolve(repository, (await git(repository, ['rev-parse', '--git-path', 'objects'], env, options)).replace(/\n$/, ''))
     writeFileSync(join(borrowing, 'objects', 'info', 'alternates'), `${objects}\n`)
-    await git(borrowing, ['update-ref', BUNDLE_REF, commit])
+    await git(borrowing, ['update-ref', BUNDLE_REF, commit], env, options)
     const file = join(scratch, 'bundle')
-    await git(borrowing, ['bundle', 'create', '--quiet', file, BUNDLE_REF, ...known])
+    await git(borrowing, ['bundle', 'create', '--quiet', file, BUNDLE_REF, ...known], env, options)
     const { size } = statSync(file)
     if (size > BUNDLE_BYTES) throw new Returned(`the commit needs ${Math.ceil(size / 1024 / 1024)} MiB sent, over the limit of ${BUNDLE_BYTES / 1024 / 1024}`)
     return readFileSync(file)
+  } catch (error) {
+    if (options.signal.aborted) {
+      // Git's own processes, such as the one that packs, outlive it and still write.
+      await endProcesses(attempt)
+      signal.throwIfAborted()
+      throw new Returned(`the commit was not bundled within ${limitMs / 1000} s`)
+    }
+    throw error
   } finally {
-    rmSync(scratch, { recursive: true, force: true })
+    if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true })
   }
 }
 
@@ -229,7 +247,7 @@ export function withMachines(local: Checker, { machines = [], env = {}, sandbox:
         const named = (version: string) => version.trim().replace(/^git version /, '').slice(0, 50) || 'none'
         if (release(there, parts) !== release(here, parts)) throw new Returned(`it has ${what} ${named(there)}, and this Host ${named(here)}`)
       }
-      const sending = await bundle(subject.repository, subject.commit, hello.has)
+      const sending = await bundle(subject.repository, subject.commit, hello.has, attempt, signal, clocks.bundleMs)
 
       /** The last answer. Nothing was asked while the bundle was made. */
       let heard = performance.now()

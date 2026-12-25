@@ -119,6 +119,21 @@ test("a Check runs on the exact commit, not on the repository's working tree or 
   await assertCleaned(repository, 'after a fail')
 })
 
+test("a Check has every file of the commit, also after its command resets the checkout, whatever the repository's own sparse checkout leaves out, and that stays as it is", { skip: onlyLinux }, async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'in/test.sh': 'exit 0\n', 'out/test.sh': 'exit 3\n' })
+  await git(repository, ['sparse-checkout', 'set', 'in'])
+  const own = async () => [readdirSync(repository).sort(), await git(repository, ['sparse-checkout', 'list']), await git(repository, ['config', '--list']), await git(repository, ['status', '--porcelain'])]
+  const before = await own()
+  assert.deepEqual(before.slice(0, 2), [['.git', 'in'], 'in\n'])
+  const every = 'for file in */test.sh; do echo $file; sh $file || exit; done'
+  for (const command of [every, `git reset --quiet --hard && ${every}`]) {
+    const result = await runner({ sandbox: false }).run(request(trees[0]!, check(command)))
+    assert.deepEqual([result.stdout, result.exitCode], ['in/test.sh\nout/test.sh\n', 3], command)
+  }
+  assert.deepEqual(await own(), before)
+  await assertCleaned(repository, 'after the Checks')
+})
+
 test('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   // Longer than a timer of Node lasts: the settings refuse it, and a stored Work may have it.

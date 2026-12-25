@@ -301,7 +301,8 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 ## What a run does
 
 1. Makes a scratch directory (`system-check-<attempt>` under the system temp directory, mode 0700), and a linked worktree of the
-   subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit. Replacement refs
+   subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit. Every file of the commit is there,
+   also where the repository's own checkout is sparse: that one stays as it is, and its patterns do not hold in the worktree. Replacement refs
    (`git replace`) of the repository are not followed, because `rev-parse` does not show them: neither here nor by git in
    the command, as long as that keeps the variable `GIT_NO_REPLACE_OBJECTS`. An abort, or a checkout that takes longer than
    30 minutes, ends git and every process it started that carries the Attempt's mark, such as a filter.
@@ -335,7 +336,7 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    the machine and the scratch directory there, once ([left behind](#left-behind)).
    After a Host was killed, the next one [removes them](#settlement-after-a-restart). With the sandbox off a run puts
    nothing of its own in the operator's `HOME`, however it ends. An abort of
-   `request.signal` stops the checkout or the command and rejects with the signal's reason. A checkout that fails or a containment that
+   `request.signal` stops the checkout, the command or the making of a [bundle](#a-check-there) and rejects with the signal's reason. A checkout that fails or a containment that
    cannot be established rejects too: that is no result.
 
 ### The limit on macOS
@@ -460,12 +461,14 @@ Each request is one `ssh` call with one JSON object on stdin and one on stdout.
 | `start` | Keeps the request and starts the Check, which outlives the connection. Sent again with the same Attempt ID it starts nothing, and after a `stop` of that ID it is refused. |
 | `status` | `running`, `done`, `gone` (it ended without a result) or `unknown`. |
 | `fetch` | The result, as often as it is asked. |
-| `stop` | Ends the Check and removes everything of the Attempt. May be repeated. |
+| `stop` | Marks the Attempt as stopped, ends the Check and removes everything else of the Attempt. May be repeated. Where the mark cannot be written, as on a full disk, it does the rest, tries the mark again, and is refused when that fails too. |
 
 - **What travels.** The commit as a git bundle without what the repository kept there has, a digest that names that
   repository, the Attempt ID, the Check's name, command and limit, the row's `env`, and with the sandbox on the row's `network` and the entry's `readable`; back come the exit and the last 16 KiB of each stream. No
   login, home or variable of the Host goes along, and `ssh` itself gets only `PATH`, `HOME`, `SSH_AUTH_SOCK` and the
   Attempt's mark, so a `SendEnv` finds nothing to send. A bundle over 256 MiB is not sent, and the Check runs on the Host's machine.
+  Making the bundle may take 5 minutes, then the Check does not go to that machine. That limit and an abort end git and what it started, and the temporary
+  directory of the bundle goes.
 - **What is checked there.** An Attempt ID that is not a plain name is refused before it is used in a path, and so is a
   bundle that holds another commit than the one asked for. The Check runs through the same `checkRunner`.
 - **What is kept there**, in `~/.system-checks`: `attempts/<Attempt ID>` and the checkout in `tmp` until the stop; an empty
@@ -512,6 +515,9 @@ Files that cannot be deleted there, such as those of another user, change no res
 writes that on its stderr once for the Check, `checks: <machine>: Attempt <ID>: files cannot be deleted there and stay in <scratch directory>: <error>`,
 though it asks for the stop again. The place there stays taken [as after every stop that is not confirmed](#when-it-comes-back).
 Delete them there: the next stop, or a `hello` after the time above, removes the rest.
+
+A stop that is refused because its mark cannot be written has ended and removed the Attempt all the same. The Host asks again until the mark is
+there, so that a start still under way is refused, and the place stays taken until then in the same way.
 
 After a restart the Host asks each machine once to stop the Checks of the earlier Host, and then counts all its places
 as free. Where a machine did not answer, a Check of the earlier Host may still run beside the new ones, so for up to its

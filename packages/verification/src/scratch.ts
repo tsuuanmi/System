@@ -53,12 +53,13 @@ export async function endProcesses(attempt: string): Promise<boolean> {
 }
 
 /**
- * Check `commit` out at `worktree`, in the scratch directory of the Attempt. An abort and `limitMs` end git, and here also
- * what it started, such as a filter; an abort rejects with the reason of `signal`.
+ * Check `commit` out at `worktree`, in the scratch directory of the Attempt, whole also where the repository's own checkout is
+ * sparse. An abort and `limitMs` end git, and here also what it started, such as a filter; an abort rejects with the reason
+ * of `signal`.
  */
 export async function checkOut(repository: string, worktree: string, commit: string, attempt: string, signal: AbortSignal, limitMs = CHECKOUT_MS): Promise<void> {
   try {
-    await addWorktree(repository, worktree, commit, gitEnv(attempt), { signal, timeoutMs: limitMs })
+    await addWorktree(repository, worktree, commit, gitEnv(attempt), { signal, timeoutMs: limitMs, whole: true })
   } catch (error) {
     await endProcesses(attempt)
     signal.throwIfAborted()
