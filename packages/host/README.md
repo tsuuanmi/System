@@ -285,13 +285,14 @@ token stored while the Host serves is used by the next Attempt of an Account tha
 takes steps.
 
 `settings.reason` also tells what the file says and a start passes over without a word.
-Each such fault names the row, the key and the line, and no value. It stops neither a start nor the rest of the edit:
+The rows are judged as all patches of the file leave them, so what a later patch mends is no fault.
+Each fault names the row, the key and the line, and no value. It stops neither a start nor the rest of the edit:
 
 | Fault | What the Host does with it |
 | --- | --- |
 | An option of the wrong kind, such as a `disabled` that is neither a boolean nor a `!!js` expression: YAML reads `no` as a text. | The next start leaves the row out. |
-| A key of a patch or an inserted row that the Loader does not define, such as `accounts` beside `config` or `disable`; beside `insert`, any key but `id`. | It has no effect. |
-| A second patch of the file that gives a row a `config`. | Only the last one counts. |
+| A key of a row that the Loader does not define, such as `accounts` beside `config` or `disable`; beside `insert`, any key but `id`. | It has no effect. |
+| A patch that gives a row a `config` where an earlier one of the file gave it one. A patch that DSH skips, such as one with another `name` than the row's, gives none. | Only the last one counts. |
 | A Schedule whose `project` is no workspace, neither of the file nor of the running `work` row. | Each of its Firings is refused when it is due. |
 
 A file that is missing changes nothing at first, and `settings.reason` says so: what it said last
