@@ -24,8 +24,8 @@ ID, not a transcript or the previous operator's credentials.
   register one, follow [Add a Project](setup.md#add-a-project): you prepare the row and try it; the operator approves
   it and the restart. To take one off: [Remove a Project](setup.md#remove-a-project). In
   a sandbox or not (`status`, `host.sandbox`), an approved repository holds no sensitive data
-  ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does, do
-  not ask for its approval: do this repository's work without System.
+  ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does,
+  [no Work reads or changes it](../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say): work without System.
 - **The Check passes before the first Task.** For a repository's first `development` Task, first run the block
   of [Add a Project](setup.md#add-a-project), step
   "Prove the Check", and repair what it reports: a red Check found on a Worker's result reads as the Worker's
@@ -148,7 +148,9 @@ Its `case` is the ID of `cases/<id>.yml`, or the path of the file, `<directories
 Call `work_submit` with the `key` `<item id>/<n>`, the item of
 [`TODO.yml`](coordinator-notes.md#the-list-of-the-work) and the next number not yet used for it
 (`status/1`), so that the item moves by itself, and keep the Work ID in `HANDOFF.md`. A repair or a review of a Work
-of the item needs no such key; a Work without a `repository` needs the `project` too. A full Host is no reason to do
+of the item needs no such key. Any other Work without a `repository` names the item's own `project` when the Host
+serves it and its Memory may go to outside websites; else leave `project` out and add the Work ID to the item's
+[`works`](coordinator-notes.md#the-list-of-the-work). A full Host is no reason to do
 the work by hand, a web search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
@@ -245,7 +247,8 @@ Keep a question small enough for the check to open all it quotes: it reads a
 limited number of quotations and addresses of each text
 ([limits](../../packages/verification/README.md#citation-workers)), and with many
 questions in one Task the later ones can go unchecked. One question and a cap on
-the quotations keep a report within them:
+the quotations keep a report within them. In a comparison, the points of `evidence`
+multiply by the things compared, so narrow the candidates first:
 
 ```yaml
 title: Which of two retry methods suits a client of a rate-limited service
