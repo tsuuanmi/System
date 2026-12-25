@@ -1532,7 +1532,11 @@ when the Host does not come up on the new release within five minutes. It keeps 
 the older ones; it removes none when no ready Host answered from a release before the switch, or when the release before is
 not known ([Removal](../../packages/host/README.md#the-install)). It switches code only and never
 reads or rewrites the store, so it does not make it safe to go back to a release that cannot read what
-a newer one wrote. Interrupting it while it waits is safe: running it again finishes it.
+a newer one wrote. Interrupting it while it waits for the Works is safe: running it again finishes it.
+One interrupted after the switch, as while it waits for the new Host, does not go back, and neither does the next run:
+`current` stays on the new release. When that Host does not come up, run `system update --to <commit>` with the release
+before, which is still under `~/.system/releases`; when that prints `"restarted": false`, also run
+`systemctl --user restart system-host`, because an update that finds no Host only switches.
 The [host package](../../packages/host/README.md#the-install) has each step, the layout of the install
 and the exit statuses; what to do when an update fails is [below](#when-something-fails).
 

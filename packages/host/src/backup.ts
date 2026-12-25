@@ -176,13 +176,13 @@ const taken = (state: Copy, path: string, real: string, stat: BigIntStats) =>
   !within(STAGING, path) && !state.excluded.some((excluded) => within(excluded, real)) &&
   (stat.isDirectory() || (stat.isFile() && !isLogin(state.logins, real, stat)))
 
-/** Make the link at `path` again, relative and to the same file of the copy, or leave it out. One that leads nowhere throws, and `copy` leaves it out. */
+/** Make the link at `path` again, relative and to the same file of the copy, or leave it out. */
 function relink(state: Copy, path: string): void {
-  const real = realpathSync(join(state.home, path))
-  const stat = statSync(real, { bigint: true })
-  const root = state.roots.find((root) =>
-    within(root.real, real) && taken(state, join(root.entry, relative(root.real, real)), real, stat))
-  if (root !== undefined) {
+  const real = reach(() => realpathSync(join(state.home, path)))
+  const stat = real === undefined ? undefined : reach(() => statSync(real, { bigint: true }))
+  const root = real === undefined ? undefined : state.roots.find((root) =>
+    within(root.real, real) && stat !== undefined && taken(state, join(root.entry, relative(root.real, real)), real, stat))
+  if (real !== undefined && stat !== undefined && root !== undefined) {
     const named = join(root.entry, relative(root.real, real))
     return symlinkSync(relative(dirname(path), named) || '.', join(state.into, path))
   }
@@ -197,7 +197,11 @@ function copy(state: Copy, path: string, real: string): void {
   if (path === STAGING) return
   try {
     const target = join(state.into, path)
-    const stat = lstatSync(real, { bigint: true })
+    const stat = reach(() => lstatSync(real, { bigint: true }))
+    if (stat === undefined) {
+      state.leftOut.push(path)
+      return
+    }
     if (stat.isSymbolicLink()) return relink(state, path)
     if (!taken(state, path, real, stat)) {
       if (stat.isDirectory() || stat.isFile()) state.leftOut.push(path)
