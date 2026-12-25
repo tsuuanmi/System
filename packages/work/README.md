@@ -29,6 +29,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
 | `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. The caller chooses the job's `sandbox-exec` profile, adds rules to it for a [contained Check](../verification/README.md#the-containment-on-macos), or takes none for a CLI [with a sandbox of its own](../runtime/README.md#the-sandbox-on-macos), where the limits are said, and that it was not yet run on a Mac with a real login. |
 | `src/ssh.ts` | The [calls to a program on another machine](#calls-to-another-machine) over `ssh`, exported as `@system/work/ssh`. |
+| `src/elsewhere.ts` | What the programs that carry a Check ([`verification`](../verification/README.md#checks-on-other-machines)) or an Attempt ([`runtime`](../runtime/README.md#an-attempt-on-another-machine)) on another machine do alike: the files of an Attempt there, the runner that runs once, the order in which a stop is marked and carried out, the removal of what was abandoned, and one request answered. Exported as `@system/work/elsewhere`. |
 | `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares, and `endMark`, the mark that ends a text of others in a prompt, exported as `@system/work/step-text`. At run time it imports `node:crypto` alone. |
 
 ## Config
@@ -1132,8 +1133,8 @@ schema of each answer, the longest answer and the time of each call, so each cal
   answer in time. `Refused`: the program answered that it will not or cannot, with its words in `refused`. Any other error: an answer
   that cannot be used, such as one of another protocol, or an `ssh` that did not start. No message holds output of `ssh`, which names addresses; that goes to stderr.
 - **The commit.** `bundle` makes a git bundle without what the other side says it has, and writes nothing to the repository.
-  One over 256 MiB is an error, and so is one that takes longer than the caller's limit. That limit and an abort end git
-  and what it started, and its temporary directory goes.
+  One over 256 MiB, or over the size that the caller gives, is a `TooLarge`. One that takes longer than the caller's limit of time
+  is an error. That limit and an abort end git and what it started, and its temporary directory goes.
 
 ## Not here yet
 

@@ -68,7 +68,7 @@ export const SCRIPTS = ['scripts/analysis-check.py', 'scripts/reopen-remote-cont
 const FILES: [string, { test(path: string): boolean }][] = [
   [UNRUN, { test: path => SCRIPTS.includes(path) }],
   [CI, { test: path => !SCRIPTS.includes(path) && /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|\.nvmrc$)/.test(path) }],
-  [CHECK, /^(?:packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:macos|processes|ssh|workflows)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/)/],
+  [CHECK, /^(?:packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:elsewhere|macos|processes|ssh|workflows)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/)/],
   // `publish.ts` keeps a login value out of what is published.
   [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex|index)\.ts|website\/src\/(?:row|secrets|providers\/[^/]+\/(?:http|index))\.ts|work\/src\/(?:accounts|publish)\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts)$/],
   // The three files of the runtime hold the settings of a sandbox beside those of a login.
