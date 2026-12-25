@@ -3239,7 +3239,7 @@ test('a running Work says its step in words and that the Work, not the step, beg
 test('the most common reasons read as words, only those that came twice, and a long one is cut at a word', async () => {
   const group = (reason: string, count: number) => ({ class: 'check-failed', reason, count, works: { items: [], omitted: 0 } })
   const health = async (...groups: object[]) => text(/<h2>Most common reasons<\/h2>([\s\S]*?)<\/section>/.exec((await page(made((answer) => { answer.ended.failures.items = groups })))('#health'))![1]!)
-  assert.equal(await health(group('the Check failed on commit <commit> of <work> at <time>, exit status <number>, Work <work>', 3), group('once only', 1)), 'the Check failed on a commit of a Work at a time, exit status N, a Work 3 times')
+  assert.equal(await health(group('the Check failed on commit <commit> of <work> at <time>, exit status <number>, Work <work>, its output: <artifact>', 3), group('once only', 1)), 'the Check failed on a commit of a Work at a time, exit status N, a Work, its output: an Artifact 3 times')
   assert.equal(await health(group(`${'word '.repeat(59)}abcdefgh tail`, 2)), `${'word '.repeat(59).trim()}… The whole reason ${'word '.repeat(59)}abcdefgh tail 2 times`)
   assert.equal(await health(group('x'.repeat(400), 2)), `${'x'.repeat(300)}… The whole reason ${'x'.repeat(400)} 2 times`)
   assert.equal(await health(group('x'.repeat(300), 2)), `${'x'.repeat(300)} 2 times`)

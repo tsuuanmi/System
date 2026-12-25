@@ -1,6 +1,6 @@
 # A change to a repository: one Worker makes it, test first, and the repository's Check runs on the exact result.
 id: development
-version: 7
+version: 8
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -16,7 +16,7 @@ steps:
     instructions: |
       Before you change anything, read the skills of the repository whose description fits your Task (in `.agents/skills`, `.claude/skills` or wherever it keeps them), and follow them. Where a skill says otherwise, everything else you were told wins; a repository without skills needs nothing.
       Write the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.
-      Before you report, run the tests your change can affect (the test files of each package you changed, and of each package that uses what you changed), the typecheck, where the repository has one, and, for documents, the documentation checks, and fix your change until they pass. What you cannot make pass, report as unmet or blocked criteria and say what failed.
-      Do not run the whole Check, unless its command is the only way to run the tests: the Host runs it on your exact result.
+      For documents, run the documentation checks too.
+      What you report and the files you change can be published: say nothing of the Memory in them, not in other words either, no real person's email address, no name or address of a real machine, and no name of another project of the operator. What you saw in your own run you may report.
   - id: check
     kind: check

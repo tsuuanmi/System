@@ -507,6 +507,7 @@ const isSettled = (later: string | undefined) => later !== undefined && later !=
 const inWords = (reason: string) => reason
   .replace(/(?:\bcommit )?<commit>/g, 'a commit')
   .replace(/(?:\bWork )?<work>/g, 'a Work')
+  .replaceAll('<artifact>', 'an Artifact')
   .replaceAll('<time>', 'a time')
   .replaceAll('<number>', 'N')
   .replaceAll('<Workers>', 'some Workers')

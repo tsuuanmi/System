@@ -22,8 +22,11 @@ const recordPath = (records: string, attempt: string, label: string) => recordOf
 const settleAttempt = (attempt: string, platform: Here['platform']) => settleMarked(own(attempt), platform)
 
 const alive = (pid: number) => {
-  try { process.kill(pid, 0) } catch { return false }
-  return process.platform !== 'linux' || !/^State:\s*Z/m.test(readFileSync(`/proc/${pid}/status`, 'utf8'))
+  // It can end between the signal and the read, too.
+  try {
+    process.kill(pid, 0)
+    return process.platform !== 'linux' || !/^State:\s*Z/m.test(readFileSync(`/proc/${pid}/status`, 'utf8'))
+  } catch { return false }
 }
 async function until<T>(t: TestContext, find: () => T | undefined | false | Promise<T | undefined | false>): Promise<T> {
   for (;;) {
@@ -100,7 +103,8 @@ function watched(here: Here) {
     return at(name)
   }
   const sysctl = script('sysctl', `here session; exec '${here.tools.sysctl}' "$@"\n`)
-  const perl = script('perl', `[ ! -e fail ] || exit 1
+  const perl = script('perl', `[ ! -e fail-once ] || { rm fail-once; exit 1; }
+[ ! -e fail ] || { echo >> failed; exit 1; }
 [ $# = 3 ] || { here empty; exec '${here.tools.perl}' "$@"; }
 own=$('${here.tools.perl}' "$@") || exit
 [ -e coalition ] || { echo "$own" > own; echo "$PPID" > main; mv own coalition; }
@@ -402,7 +406,13 @@ test('the outside part removes the job only when it has handed on all the output
   assert.deepEqual([await ended, read], [{ code: 3, signal: null }, 'onetwo three'], stderr())
 })
 
-test('a look that fails after the command is told at once, though a process that is left holds the output, and the settlement ends that process later', BOUND, async t => {
+test('a look that fails once after the command costs nothing, and one that keeps failing is told after three, though a process that is left holds the output, and the settlement ends that process later', BOUND, async t => {
+  const other = watched(macosHere(t)).here
+  const strays = join(other.root, 'pid')
+  const passed = start(t, other, 'w-1', ['/bin/sh', '-c', `${strayed(strays)}; : > '${join(other.root, 'fail-once')}'; exit 3`])
+  assert.deepEqual([await passed.ended, passed.stderr()], [{ code: 3, signal: null }, ''])
+  assert.deepEqual([existsSync(join(other.root, 'fail-once')), alive(numberIn(strays) as number)], [false, false], 'a look failed, and a later one found what was left')
+
   const { here } = watched(macosHere(t))
   const attempt = 'w-1.implement.1'
   const file = join(here.root, 'pid')
@@ -414,6 +424,7 @@ test('a look that fails after the command is told at once, though a process that
   rmSync(fail, { force: true })
   assert.deepEqual(end, { code: 125, signal: null })
   assert.match(stderr(), /perl failed/)
+  assert.equal(readFileSync(join(here.root, 'failed'), 'utf8').length, 4, 'three looks of the inside part, then the one of the outside part')
   const pid = numberIn(file) as number
   assert.equal(alive(pid), true)
   const [job] = jobs(here, attempt)
@@ -502,8 +513,14 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.equal(await settle('w-old.implement.1'), true)
   assert.deepEqual([alive(other.pid), existsSync(path), existsSync(directory)], [true, false, false])
 
-  writeFileSync(path, '{')
-  assert.equal(await settle('w-old.implement.1'), false, 'a record that cannot be read')
+  // As a crash of the machine can leave one. The Host asks again every second, and the file is named once.
+  writeFileSync(path, '')
+  const said = t.mock.method(process.stderr, 'write', () => true)
+  const answers = [await settle('w-old.implement.1'), await settle('w-old.implement.1')]
+  const lines = said.mock.calls.map(({ arguments: [text] }) => String(text))
+  said.mock.restore()
+  assert.deepEqual(answers, [false, false], 'a record that cannot be read')
+  assert.deepEqual(lines, [`work: the job record ${path} cannot be read, so its Attempt is not settled and holds its Slot: Unexpected end of JSON input\n`])
   assert.equal(await settle('w-1.implement.11'), true)
   assert.equal(alive(other.pid), false)
 

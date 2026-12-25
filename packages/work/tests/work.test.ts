@@ -45,7 +45,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 7 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 8 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -907,7 +907,7 @@ test('stopping the Host records cancellation without finishing, also when what i
   await start()
   const exhausted = await finished(twice.work)
   assert.equal(exhausted.status, 'failed')
-  assert.equal(exhausted.reason, 'step implement failed: the Host is stopping')
+  assert.equal(exhausted.reason, 'step implement failed: the Host is stopping; the Host was stopping')
   assert.equal(exhausted.steps[0]!.attempts.length, 2)
 
   // A stop waits for an admission in progress: here one held at its first write.
@@ -970,7 +970,7 @@ test('stopping the Host records cancellation without finishing, also when what i
     { name: 'the command of the Check is killed', step: 1, begin: () => {
       behave.check = (request) => new Promise((done) => {
         const command = spawn('sleep', ['600'])
-        command.once('exit', (exitCode, signal) => done(passing(request, { exitCode, signal })))
+        command.once('exit', (exitCode, signal) => done(passing(request, { exitCode, signal, stderr: 'cut\n', returnedStdout: 'there\n', returnedStderr: 'cut there\n' })))
         writeFileSync(pid, String(command.pid))
       })
     }, end: terminate, left: ['cancelled', undefined], attempts: [1, 2] },
@@ -987,6 +987,10 @@ test('stopping the Host records cancellation without finishing, also when what i
     const attempt = () => work.show(id)!.steps[step]!.attempts[0]!
     await until(() => attempt().status !== 'running')
     assert.deepEqual([work.show(id)!.status, work.show(id)!.check?.verdict, attempt().status, attempt().unavailable], ['running', left[0] === 'succeeded' ? 'pass' : undefined, ...left], `${name}: ${attempt().reason}`)
+    if (step === 1 && end === terminate) {
+      const [, ...ids] = /^the Check ended with SIGTERM while the Host was stopping; its output: (\S+) \(stdout\), (\S+) \(stderr\), (\S+) \(stdout on the other machine\), (\S+) \(stderr on the other machine\)$/.exec(attempt().reason!) ?? []
+      assert.deepEqual(await Promise.all(ids.map(read)), ['ok\n', 'cut\n', 'there\n', 'cut there\n'], attempt().reason)
+    }
     await ctx.fiber.dispose()
     process.env.PATH = path
     Object.assign(behave, { worker: succeeds, check: passes })
@@ -3390,7 +3394,7 @@ test('research asks by default one report for each provider at once, each from a
   const receipt = await work.submit({ workflow: 'research', task: question })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
-  assert.equal(done.workflow.version, 11)
+  assert.equal(done.workflow.version, 12)
   assert.equal(most, 3, 'the three reports run at once')
   const lanes = ['reports-1', 'reports-2', 'reports-3']
   assert.deepEqual(new Set(dispatched.slice(0, 3).map(([step]) => step)), new Set(lanes.map(lane => `${lane}.report`)))
@@ -3460,6 +3464,37 @@ test('a research keeps its report when a page no longer holds a passage at the l
   const attested = await finished((await work.submit({ workflow: 'attest', task: { title: 'Prices', report: 'Sales rose.' } })).work)
   assert.equal(attested.status, 'failed')
   assert.match(attested.reason!, /First not found: \[attest:2\] "Sales rose in June\."/)
+})
+
+test('a quotations step that fails for its own reason during a stop runs again, and its failure then gives the synthesis its second try', async t => {
+  t.after(async () => { await ctx.fiber.dispose(); await start() })
+  const open = async () => {
+    await ctx.fiber.dispose()
+    await start(3)
+    for (const ref of ['a/1', 'b/1']) registerWorker(ref, ['research.investigate', 'research.synthesis'])
+    for (const mode of ['note', 'quote']) registerWorker(`citations/${mode}`, [`citations.${mode}`])
+  }
+  await open()
+  const failure: WorkerResult = { status: 'failed', reason: 'every statement was left out' }
+  const { promise: held, resolve: release } = Promise.withResolvers<void>()
+  behave.worker = async request => {
+    if (request.step === 'quotations' && !request.attempt.endsWith('.3')) {
+      await held
+      return failure
+    }
+    return { status: 'succeeded', text: `Text of ${request.step}` }
+  }
+  const { work: id } = await work.submit({ workflow: 'research', task: { title: 'Prices at a stop', goal: 'Prices', decides: 'A course', evidence: 'Pages' } })
+  const step = (name: string) => work.show(id)!.steps.find(one => one.id === name)!
+  await until(() => step('quotations').state === 'running')
+  work.holdMoves()
+  release()
+  await until(() => step('quotations').state !== 'running')
+  assert.equal(step('quotations').attempts[0]!.reason, `${failure.reason}; the Host was stopping`)
+  await open()
+  const done = await finished(id)
+  assert.deepEqual([done.status, ...['synthesis', 'quotations'].map(name => step(name).attempts.map(attempt => attempt.status))],
+    ['succeeded', ['succeeded', 'succeeded'], ['cancelled', 'failed', 'succeeded']], done.reason)
 })
 
 test('investigate requires an approved repository and decision evidence, while other text Workflows refuse repository inputs', async t => {

@@ -322,7 +322,9 @@ Anything else is refused and nothing is written. So is a label that breaks a rul
 any save while the file is refused.
 
 The file is read again at each save, so an edit made by hand since the last read stays. It
-is replaced in one step and has mode 0600 afterwards. Every other field stays, though the
+is replaced in one step and has mode 0600 afterwards. Right before that step it is compared with
+what the save read: when it was edited, made or removed meanwhile, the save is refused, the dialog
+says so, and the file stays as it is. Every other field stays, though the
 file is laid out anew, indented by two spaces. A file that is not there is made. Where the
 path is a link, the file it names is replaced and the link stays. A save that is stopped
 halfway can leave a `<file>.<hex>.tmp` beside the file, with the emails in it.
@@ -765,7 +767,7 @@ shows that part, and the address bar is not part of the page.
   of the page is; in those of a Schedule a Work ID reads "a Work" and a "Firing" a run, and its dialog gives each Work
   they name by its ID, with its title while it runs.
 - "Most common reasons" holds only reasons that came at least twice, each with "a commit", "a Work",
-  "a time", "N" for a number or "some Workers" where its Works differ, cut at a word after 300 characters, with the
+  "an Artifact", "a time", "N" for a number or "some Workers" where its Works differ, cut at a word after 300 characters, with the
   whole reason in a fold.
 - A line of Health that begins with an operation that failed names it in the page's words.
 - The reason of a failure that the answers do not hold reads "The reason was not read."
@@ -1071,7 +1073,8 @@ A query of another form, or a task that the last view does not list, is 404. A r
 Works is read through `GET /failed.json?work=<id>`, with `from=<n>`, in the same way: the ID is
 one of a Work that the last view lists as failed or unpublished, and any other is 404; where System
 was never read the answer says why. Requests for the same Works while they are read share that read,
-which fails after 60 seconds.
+which fails after 60 seconds. A Work that does not answer in nine tenths of that is given as one that
+could not be read, beside the others, and a title that is not found by then is left out.
 
 The server keeps the last good view in memory. It reads again when that view is 4.5
 minutes old, or from a time after now, as with a clock set back, and is asked for, or when
@@ -1097,11 +1100,19 @@ An approval does not rest on the view: it rests on [the command's own read](#wha
 A process of the command that does not end when its input is closed gets SIGTERM, then
 SIGKILL, and the read ends only when it is gone.
 
-When `status` cannot be read, System was not read. Another operation that fails leaves its
+When `status` cannot be read, System was not read. Another operation that fails, or does not
+answer in nine tenths of the time that `status` left of the read, leaves its
 part empty and is named on the Health view. One that the Host does not have is no failure:
 Health says once, in plain words, what needs a newer release of the Host, and so does the page
 where that part would be. It is told by the code `unknown_operation`, over MCP by the whole
 answer "Tool research_list not found" of a server without that tool.
+
+An exception in a request is answered with 500 and "The page could not answer.", or ends the answer
+where it had begun, and the page goes on, with a read or a merge that runs. The page writes one line
+to its standard error, `ui: <name of the error> in <route>`, such as `ui: TypeError in /view.json`,
+and nothing else of the error or the request; a route the page does not have is "another route".
+The row keeps what its page writes there, and says the end of it in the Host's log only when the page
+ends by itself.
 
 ## Limits
 
@@ -1146,7 +1157,7 @@ of a port, `tests/row.test.ts` the row's page, the command of `serve`, with a st
 Host on a real socket in a temporary `SYSTEM_HOME`, over the socket and over
 `system mcp --read-only`, and shows that the process of a command is gone after its read.
 `tests/approve-button.test.ts` holds what the server starts for an approval, with a
-stand-in for the command, over a socket and a port. `tests/schedules.test.ts` holds what an edit of
+stand-in for the command, over a socket and a port, and that a merge outlives an exception in a request. `tests/schedules.test.ts` holds what an edit of
 the Schedules leaves in the two files and what a write needs; `host/tests/ui.test.ts` shows it in a
 real Host. No test uses a browser: of the style for a phone and a finger, `tests/page.test.ts` holds
 only that the rules are there, and how they look is checked by hand in WebKit at 402 x 714 and
@@ -1226,8 +1237,10 @@ So no merge of this command is without its record. A merge that fails or is refu
 pull request ready, not a draft again.
 
 **A comment without a merge** says that the operator approved the merge of the head it names,
-and when. It does not say that the pull request was merged, and it holds for that head alone:
-whether it was merged is what GitHub shows. It is left when a step after it refused or failed,
+and when: the time, in UTC, at which the command read its request, before it waited for the lock
+and ran the gate. A review that ended after that time was not there at the press. The comment
+does not say that the pull request was merged, and it holds for that head alone: whether it was
+merged is what GitHub shows. It is left when a step after it refused or failed,
 or the command was ended there. When the head has moved since and the command reads the pull
 request, also one that was closed or retargeted, the reason says that the approval was written
 for the earlier head, where the command saw the comment written. The answer then has
