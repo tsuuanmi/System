@@ -92,10 +92,10 @@ async function visit(t: TestContext, row: string, turn: (res: ServerResponse) =>
   }
 }
 /**
- * A request to the website without what differs between any two sends: random IDs, the time of sending, and the header of
- * Gemini that holds a random ID.
+ * A request to the website without what differs between any two sends: random IDs, the time of sending, the header of
+ * Gemini that holds a random ID, and the length of the body, which has a digit less when that time ends in 0.
  */
-const sent = ({ headers: { 'x-goog-ext-525001261-bin': _, ...headers }, body }: { headers: IncomingHttpHeaders; body: string }) => ({
+const sent = ({ headers: { 'x-goog-ext-525001261-bin': _, 'content-length': __, ...headers }, body }: { headers: IncomingHttpHeaders; body: string }) => ({
   headers, body: body.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, 'an ID').replace(/"create_time":[0-9.]+/g, '"create_time":0'),
 })
 /** A result without what differs between any two runs. */
@@ -108,7 +108,6 @@ describe('each row', { concurrency: 4 }, () => {
       const step = request({ instructions: 'Nêu một ý tưởng — 「名前」 🙂, "quoted".' })
       const here = await site.here().run(step)
       assert.equal(here.status, 'succeeded', here.reason)
-      // The length header changes with what is left out of the body, so it is compared too.
       const turns = site.turns().map(sent)
       const requests = site.asked.splice(0).map(({ path }) => path)
       assert.deepEqual(same(await site.there().run(step)), same(here))
