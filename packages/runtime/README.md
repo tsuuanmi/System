@@ -615,8 +615,10 @@ session or an emptied environment.
   Linux it sees only the processes of its own namespace.
 - When the command ends, the inside part kills what is left in the coalition and looks
   again until only itself is there. Then the exit status goes out, with the same numbers
-  as on Linux. The outside part removes the job and the directory. When a look at the
-  coalition fails, the run ends at once with 125, without the rest of the output, which a
+  as on Linux. The outside part removes the job and the directory. A look at the
+  coalition that fails (`ps` or `perl` fails, or takes over 30 s) is repeated after a second.
+  The third that fails, after at most 92 s of failed looks, gives the command up: the outside
+  part looks once more, and the run ends with 125, without the rest of the output, which a
   process that is left may hold open.
 - TERM, INT and HUP to the outside part reach the command's process group, which has its
   grace. When either part is killed, the other ends the command and removes the job.
@@ -634,7 +636,9 @@ session or an emptied environment.
   [settlement](#settlement-after-a-restart) ends the coalitions recorded for the
   Attempt and what still has its mark, removes the jobs, and answers false when `ps`,
   `perl`, `sysctl` or `launchctl` fails. A record from before a restart of the machine
-  is dropped, because the number of its coalition means nothing any more.
+  is dropped, because the number of its coalition means nothing any more. One that cannot
+  be read makes the answer false too, so the Attempt holds its Slot: the Host names the file
+  on its stderr, once for each file while it runs.
 
 Known limits there:
 
