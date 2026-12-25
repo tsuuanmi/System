@@ -6,8 +6,19 @@ import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
-import { rendersMention, SUMMARY } from '../src/publish.ts'
+import { destinationRepository, rendersMention, SUMMARY } from '../src/publish.ts'
 import { scratch, home, repo, stranger, work, seen, behave, change, passing, taskObject, report, submit, finished, refused, github, setGithub, publication, crafted, gitHost, until, outline, folded } from './support/work-host.ts'
+
+test('a remote names its GitHub repository by an HTTPS or an SSH address, and no other address does', async () => {
+  const at = join(scratch, 'addresses')
+  await git(scratch, ['init', '--quiet', at])
+  const named = async (url: string) => {
+    await git(at, ['config', 'remote.origin.url', url])
+    return destinationRepository(at, { remote: 'origin' })
+  }
+  for (const url of ['https://github.com/test/project.git', 'git@github.com:test/project.git', 'ssh://git@github.com/test/project']) assert.equal(await named(url), 'test/project', url)
+  await assert.rejects(named('git@example.com:test/project.git'), /remote origin has no supported GitHub repository URL/)
+})
 
 // Uses the same controller, storage, Worker and Check ports as the other Work tests.
 test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 900_000 }, async t => {
@@ -264,7 +275,7 @@ exec '${realGit}' "$@"
   const rendered = () => github().calls.filter((c: any) => c.args[0] === 'api').length
   const sentence = 'The fields of the Task are shown as written, because rendered they would notify a user or a team.'
   const naming = { ...taskObject('Name a user.'), goal: 'Ask @alice to look, with ```` inside.', acceptance: [{ id: 'add-file', requirement: 'Tell @alice: a|b.' }] }
-  const noMention = (text: string) => assert.ok(!/user-mention/.test(spawnSync(process.execPath, [resolvePath(import.meta.dirname, 'fixtures/gh.mjs'), 'api', 'markdown', '--input', '-'], { encoding: 'utf8', input: JSON.stringify({ text }), env: process.env }).stdout), text)
+  const noMention = (text: string) => assert.ok(!/(user|team)-mention/.test(spawnSync(process.execPath, [resolvePath(import.meta.dirname, 'fixtures/gh.mjs'), 'api', 'markdown', '--input', '-'], { encoding: 'utf8', input: JSON.stringify({ text }), env: process.env }).stdout), text)
   setGithub(s => { s.users = ['alice']; s.mode = 'fail-render' })
   const prs = github().prs.length
   const unrendered = await publication((await submit({ task: naming })).work)
@@ -281,7 +292,13 @@ exec '${realGit}' "$@"
   const asked = rendered()
   await work.publish(unrendered.id)
   assert.equal(rendered(), asked, 'a pull request already open is not rendered again')
-  setGithub(s => { delete s.users })
+  setGithub(s => { delete s.users; s.teams = ['test/reviewers'] })
+  await publication((await submit({ task: { ...taskObject('Name a team.'), goal: 'Ask @test/reviewers to look.' } })).work)
+  const teamBody: string = github().prs.at(-1).body
+  assert.ok(teamBody.includes(sentence), teamBody)
+  noMention(teamBody)
+  // The steps below count the pull requests the stand-in holds.
+  setGithub(s => { s.prs.pop(); delete s.teams })
 
   const hook = join(remote, 'hooks/pre-receive')
   writeFileSync(hook, '#!/bin/sh\necho unexpected-push >&2\nexit 1\n', { mode: 0o755 })
