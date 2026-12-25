@@ -1,7 +1,7 @@
 /** Holds `.github/workflows/check.yml` to what the gate takes from it: that `check` stands for the whole Check, on the commit its log names. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -64,10 +64,15 @@ test('CI runs each part of `pnpm check` and the boot of the Host once, and each 
   assert.equal(strategy['fail-fast'], false, 'a red shard ends no other')
   assert.equal(strategy.matrix.shard.length, 3)
 
+  // The slowest files are named, so that no shard has several of them by the order of their names.
+  const slow = /^slow='([^']+)'$/m.exec(run)?.[1]?.split(' ').map(name => `packages/${name}.test.ts`) ?? []
+  assert.ok(slow.length >= 3, 'each shard has a slow file')
+  for (const file of slow) assert.ok(existsSync(join(ROOT, file)), `${file} is named as slow and is not there`)
+
   // The commands themselves, over files that only say that they ran.
   const dir = mkdtempSync(join(tmpdir(), 'system-shards-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const files = ['a/tests/one', 'a/tests/two', 'b/tests/one', 'b/tests/two', 'c/tests/one', 'c/tests/two', 'd/tests/one'].map(name => `packages/${name}.test.ts`)
+  const files = ['a/tests/one', 'a/tests/two', 'b/tests/one', 'b/tests/two', 'c/tests/one', 'c/tests/two', 'd/tests/one'].map(name => `packages/${name}.test.ts`).concat(slow).sort()
   for (const file of files) {
     mkdirSync(join(dir, dirname(file)), { recursive: true })
     writeFileSync(join(dir, file), `console.log('ran ${file}')\n`)
@@ -80,5 +85,7 @@ test('CI runs each part of `pnpm check` and the boot of the Host once, and each 
     return [...stdout.matchAll(/ran (\S+)/g)].map(match => match[1]!)
   }
   assert.deepEqual(ran(scripts.test!).sort(), files)
-  assert.deepEqual(strategy.matrix.shard.flatMap(shard => ran(run.replaceAll('${{ matrix.shard }}', String(shard)))).sort(), files)
+  const shards = strategy.matrix.shard.map(shard => ran(run.replaceAll('${{ matrix.shard }}', String(shard))))
+  assert.deepEqual(shards.flat().sort(), files)
+  for (const [at, shard] of shards.entries()) assert.deepEqual(shard.filter(file => slow.includes(file)).sort(), slow.filter((_, n) => n % 3 === at).sort(), 'the slow files are dealt in turn')
 })
