@@ -557,7 +557,7 @@ why nothing could be kept and follows the reason of the Attempt. The controller 
 Both Runtimes [limit the time](../runtime/README.md#settlement-after-a-restart) of the capture and of the removal, 30 seconds each, then answer without a change;
 the capture at the end of a turn [is given up after 10 minutes](../runtime/README.md#the-attempt), and the removal after it has no limit. An answer that comes
 while the Host stops is not recorded; the next Host asks again and gets the same change. A Host with one Slot therefore waits until an orphaned Worker Attempt
-is confirmed stopped.
+is confirmed stopped, of [a website turn on another machine](../../docs/decisions/ADR-0004-authorization-and-isolation.md#placement-and-portability) only what is on the Host's machine.
 
 Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by its children. Quota reads
 carry no Attempt mark. To settle an Attempt, `settleAttempt` (`src/processes.ts`) scans this user's

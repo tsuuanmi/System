@@ -2,7 +2,7 @@
 id: ADR-0003
 type: decision
 status: accepted
-date: 2026-12-24
+date: 2026-12-25
 summary: "Keep Work recovery in the Host and selection of work in the Coordinator."
 related: [architecture/system-architecture, operations/recovery-and-releases]
 ---
@@ -19,7 +19,7 @@ Keep one authoritative Work ledger with serialized admission, transitions and du
 
 Use one client application contract (MCP and a thin CLI where useful). Selection belongs to a Coordinator; deterministic schedules choose only within authorized rules, deduplicate overlaps, and report no-op, failure or result explicitly. An approved discovery loop can propose tasks but has no implicit authority to start or publish them; the one exception is the [findings loop](#the-findings-loop).
 
-Recover through the same exact Work and its Artifacts. Keep an uncertain Worker slot occupied until the earlier Attempt is positively known to have stopped. Test a second restart as well as the first.
+Recover through the same exact Work and its Artifacts. Keep an uncertain Worker slot occupied until the earlier Attempt is positively known to have stopped, apart from [a website turn on another machine](ADR-0004-authorization-and-isolation.md#placement-and-portability). Test a second restart as well as the first.
 
 ### Bounded schedules and reflection
 
@@ -65,6 +65,7 @@ A Schedule's trouble leaves the Host serving and other Schedules firing. The [fi
 
 ## Changes
 
+- 2026-12-25: a website turn on another machine is excepted from keeping the slot until the earlier Attempt is known to have stopped, as [ADR-0004](ADR-0004-authorization-and-isolation.md#placement-and-portability) says.
 - 2026-12-24: the operator decided that the findings loop has no limit on the size of a change nor on the number of new changes a day, because its first run was stopped for a change that needed more lines than the limit gave; that a file which another open pull request changes makes a run wait instead of ending it; and that one failed Work is enough evidence when the check shows the gap in the code with its file and line. At most three open at once, two repairs and all that is never under the grant stay.
 - 2026-12-24: the operator decided that the Host carries a finding through its check, change, review and repairs as one run, which the loop's program or a Coordinator starts, because a program outside the Host waited up to three hours between two steps and nobody saw them as one thing; the grant, limits, exclusions and stops stay, and the Host still chooses no finding.
 - 2026-12-24: the operator accepted this record.
