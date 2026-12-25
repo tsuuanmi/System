@@ -1442,13 +1442,13 @@ test('the time limit fails the Attempt with a reason that says it timed out, kil
   }
   const state = (inputTokens: number, cacheReadInputTokens: number, outputTokens: number, costUSD: number) => `${JSON.stringify({ type: 'cost-state', modelUsage: { m: { inputTokens, cacheReadInputTokens, outputTokens, costUSD } } })}\n`
   const first = state(10, 90, 20, 0.25)
-  assert.deepEqual(await cut('w-1/a-1', `${state(1, 2, 3, 0.125)}${first}{"type":"mode"}\n`), { inputTokens: 100, cacheReadTokens: 90, outputTokens: 20, costUsd: 0.25 })
-  assert.deepEqual(await cut('w-1/a-1', state(500, 500, 500, 1)), {}, 'a session file that was there before the run is not of this run')
-  const continues = { attempt: 'w-1/a-1', commit: 'c0ffee' }
-  assert.deepEqual(await cut('w-2/a-1', `${first}${state(15, 290, 50, 1).trimEnd()}`, continues), { inputTokens: 205, cacheReadTokens: 200, outputTokens: 30, costUsd: 0.75 }, 'only what it added to the session it went on in')
-  assert.deepEqual(await cut('w-2/a-2', first, continues), {}, 'the line of the earlier session alone says nothing of this run')
-  assert.deepEqual(await cut('w-3/a-1', first.trimEnd().replace('cost-state', 'mode')), {}, 'without such a line only the duration')
-  assert.deepEqual(await cut('w-3/a-2'), {}, 'without a session file only the duration')
+  assert.deepEqual(await cut(`${WORK}1/a-1`, `${state(1, 2, 3, 0.125)}${first}{"type":"mode"}\n`), { inputTokens: 100, cacheReadTokens: 90, outputTokens: 20, costUsd: 0.25 })
+  assert.deepEqual(await cut(`${WORK}1/a-1`, state(500, 500, 500, 1)), {}, 'a session file that was there before the run is not of this run')
+  const continues = { attempt: `${WORK}1/a-1`, commit: 'c0ffee' }
+  assert.deepEqual(await cut(`${WORK}2/a-1`, `${first}${state(15, 290, 50, 1).trimEnd()}`, continues), { inputTokens: 205, cacheReadTokens: 200, outputTokens: 30, costUsd: 0.75 }, 'only what it added to the session it went on in')
+  assert.deepEqual(await cut(`${WORK}2/a-2`, first, continues), {}, 'the line of the earlier session alone says nothing of this run')
+  assert.deepEqual(await cut(`${WORK}3/a-1`, first.trimEnd().replace('cost-state', 'mode')), {}, 'without such a line only the duration')
+  assert.deepEqual(await cut(`${WORK}3/a-2`), {}, 'without a session file only the duration')
 })
 
 test('what outlives a command of an Attempt has the whole grace of its group to end before it is terminated', BOUND, async (t) => {
@@ -1526,7 +1526,7 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   const { started } = fastClock(t, 30)
   const shared = sharedDirectory(t)
   const run = (plan: Record<string, unknown>) => worker.run({
-    work: 'prose', attempt: 'prose.synthesis.1', step: 'synthesis', produces: 'text',
+    work: 'prose', attempt: `${WORK}.synthesis.1`, step: 'synthesis', produces: 'text',
     stepInstructions: 'Combine the proposals.', memory: 'Prefer small experiments.',
     instructions: instructions(plan, 'Choose a course.'),
     inputs: [{ step: 'idea-a', text: 'First proposal.' }, { step: 'idea-b', text: 'Second proposal.' }],
@@ -1536,7 +1536,7 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   assert.deepEqual([result.status, result.text, result.summary, result.change], ['succeeded', '# A course\nTry it.', 'a recommendation', undefined], result.reason)
   const observed = seen()
   assert.deepEqual([observed.entries, observed.git], [[], false])
-  assert.equal(observed.cwd, join(root, 'prose.synthesis.1', 'work'))
+  assert.equal(observed.cwd, join(root, `${WORK}.synthesis.1`, 'work'))
   const parts = ['Step: synthesis', 'Combine the proposals.', 'Prefer small experiments.', 'Choose a course.', 'Text of step idea-a:\nFirst proposal.', 'Text of step idea-b:\nSecond proposal.']
   let previous = -1
   for (const part of parts) {
