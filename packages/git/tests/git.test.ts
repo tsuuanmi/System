@@ -1,7 +1,8 @@
 /** Every test runs real git on a repository it creates in a temporary directory. */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -531,4 +532,167 @@ test('a removal does not wait for ever for one that hangs', { timeout: 300_000 }
   }
   assert.ok(removed, 'the removal went on')
   assert.equal(await hasWorktree(repo, work), false)
+})
+
+/** The git processes that a trace2 event file holds: the command of each and how often it flushed to the disk. */
+function traced(file: string): { command: string; flushes: number; writeouts: number }[] {
+  const processes = new Map<string, { command: string; flushes: number; writeouts: number }>()
+  for (const line of readFileSync(file, 'utf8').split('\n').filter(Boolean)) {
+    const event = JSON.parse(line) as { event: string; sid: string; name?: string; category?: string; count?: number }
+    const found = processes.get(event.sid) ?? { command: '', flushes: 0, writeouts: 0 }
+    processes.set(event.sid, found)
+    if (event.event === 'cmd_name') found.command = event.name!
+    else if (event.category === 'fsync' && event.name === 'hardware-flush') found.flushes += event.count!
+    else if (event.category === 'fsync' && event.name === 'writeout-only') found.writeouts += event.count!
+  }
+  return [...processes.values()]
+}
+
+test('the objects of a capture are flushed to the disk, in one batch for its files, and so are its pin and a new branch', async (t) => {
+  const { repo, base } = await repository(t)
+  const work = await worktree(t, repo, base)
+  for (const name of ['one.txt', 'two.txt']) writeFileSync(join(work, name), `${name}\n`)
+  const home = scratch(t)
+  const trace = join(home, 'trace')
+  const env = { GIT_TRACE2_EVENT: trace }
+  const ran = (command: string) => traced(trace).filter((found) => found.command === command)
+
+  const { commit } = await captureTree(repo, work, base, 'system: capture', env)
+  for (const command of ['add', 'write-tree', 'commit-tree']) assert.ok(ran(command).some(({ flushes }) => flushes > 0), `${command} flushes what it wrote`)
+  // One flush of the disk for all the files, not one for each.
+  assert.deepEqual(ran('add').map(({ flushes, writeouts }) => [flushes, writeouts]), [[1, 2]])
+
+  await pin(repo, commit, env)
+  assert.deepEqual(ran('update-ref').map(({ flushes }) => flushes > 0), [true], 'the ref of the artifact')
+
+  // `createBranch` takes no environment: git finds the trace in the configuration of the user.
+  const saved = process.env.HOME
+  t.after(() => { process.env.HOME = saved })
+  writeFileSync(join(home, '.gitconfig'), `[trace2]\n\teventTarget = ${trace}\n`)
+  writeFileSync(trace, '')
+  process.env.HOME = home
+  await createBranch(repo, 'feat/kept', commit)
+  assert.deepEqual(ran('update-ref').map(({ flushes }) => flushes > 0), [true], 'the branch')
+})
+
+/** The paths that are flushed from here on; `before` runs ahead of each flush. An open that waits, as that of a pipe can, is let go after 5 seconds and told in `waited`. */
+function watchFlushes(t: TestContext, before = () => {}): { flushed: string[]; waited: string[] } {
+  const flushed: string[] = []
+  const waited: string[] = []
+  const open = fs.promises.open
+  t.after(() => syncBuiltinESMExports())
+  t.mock.method(fs.promises, 'open', async (...args: Parameters<typeof open>) => {
+    const path = String(args[0])
+    const writer = setTimeout(() => {
+      waited.push(path)
+      closeSync(openSync(path, constants.O_WRONLY | constants.O_NONBLOCK))
+    }, 5_000)
+    const file = await open(...args).finally(() => clearTimeout(writer))
+    const sync = file.sync.bind(file)
+    file.sync = async () => {
+      before()
+      await sync()
+      flushed.push(path)
+    }
+    return file
+  })
+  syncBuiltinESMExports()
+  return { flushed, waited }
+}
+
+test('a capture flushes what the Worker stored with its own git, which git does not write again, loose or packed', async (t) => {
+  const { repo, base } = await repository(t)
+  const work = await worktree(t, repo, base)
+  // As a Worker runs it: without the settings of `git()`.
+  const own = (...args: string[]) => execFileSync('git', ['-C', work, '-c', 'user.name=Worker', '-c', 'user.email=worker@localhost', ...args], { encoding: 'utf8' }).trim()
+  mkdirSync(join(work, 'dir'))
+  writeFileSync(join(work, 'dir', 'committed.txt'), 'committed\n')
+  // More files than are flushed at once, and one whose name git could take for a revision.
+  for (let at = 0; at < 40; at++) writeFileSync(join(work, 'dir', `${at}.txt`), `${at}\n`)
+  writeFileSync(join(work, 'HEAD'), 'a file\n')
+  own('add', 'dir', 'HEAD')
+  own('commit', '--quiet', '-m', "the Worker's own commit")
+  writeFileSync(join(work, 'added.txt'), 'added\n')
+  own('add', 'added.txt')
+  const stored = ['HEAD:dir', 'HEAD:dir/committed.txt', ':added.txt', 'HEAD:HEAD'].map((name) => own('rev-parse', name))
+  stored.push(...own('ls-tree', '--object-only', 'HEAD:dir').split('\n'))
+
+  const { flushed } = watchFlushes(t)
+  const objects = join(repo, '.git', 'objects')
+  const loose = (id: string) => join(objects, id.slice(0, 2), id.slice(2))
+
+  const first = await captureTree(repo, work, base, 'system: capture')
+  assert.deepEqual([...stored, first.commit, first.tree].filter((id) => !flushed.includes(loose(id))), [], 'every object the capture adds to its base')
+  assert.ok(!flushed.includes(loose(own('rev-parse', 'HEAD'))), "the Worker's commit, which no record names")
+
+  // As `git gc` leaves them: in a pack, which the capture cannot tell apart from the others.
+  own('repack', '-a', '-d', '--quiet')
+  flushed.length = 0
+  await captureTree(repo, work, base, 'system: capture')
+  const packs = readdirSync(join(objects, 'pack')).filter((name) => /\.(pack|idx)$/.test(name)).map((name) => join(objects, 'pack', name))
+  assert.deepEqual(packs.filter((path) => !flushed.includes(path)), [], 'the packs')
+  assert.equal(packs.length, 2)
+})
+
+test('an object that cannot be flushed costs a capture nothing and keeps no other from the disk, and a stop still ends it', { timeout: 60_000 }, async (t) => {
+  const { repo, base } = await repository(t)
+  mkdirSync(join(repo, 'dir'))
+  writeFileSync(join(repo, 'dir', 'kept.txt'), 'kept\n')
+  await git(repo, ['add', 'dir'])
+  await git(repo, ['commit', '--quiet', '-m', 'a directory'])
+  const head = (await git(repo, ['rev-parse', 'HEAD'])).trim()
+  const work = await worktree(t, repo, head)
+  for (let at = 0; at < 40; at++) writeFileSync(join(work, `${at}.txt`), `${at}\n`)
+  const own = (...args: string[]) => execFileSync('git', ['-C', work, '-c', 'user.name=Worker', '-c', 'user.email=worker@localhost', ...args], { encoding: 'utf8' }).trim()
+  own('add', '--all')
+  const loose = (id: string) => join(repo, '.git', 'objects', id.slice(0, 2), id.slice(2))
+  // One may not be opened, and the open of a pipe waits for a writer.
+  const [closed, pipe, ...others] = Array.from({ length: 40 }, (_, at) => loose(own('rev-parse', `:${at}.txt`))) as [string, string, ...string[]]
+  chmodSync(closed, 0)
+  rmSync(pipe)
+  execFileSync('mkfifo', [pipe])
+  let stop: AbortController | undefined
+  const { flushed, waited } = watchFlushes(t, () => stop?.abort())
+
+  assert.notEqual((await captureTree(repo, work, head, 'system: capture')).commit, head)
+  assert.deepEqual([others.filter((path) => !flushed.includes(path)), waited], [[], []])
+
+  stop = new AbortController()
+  await assert.rejects(captureTree(repo, work, head, 'system: capture', {}, stop.signal), { name: 'AbortError' })
+
+  // Nor does a listing that git cannot finish: a pipe is in place of a tree of the base, which the capture itself does not
+  // open once the Worker committed another and put the files back.
+  stop = undefined
+  const tree = loose(own('rev-parse', 'HEAD:dir'))
+  writeFileSync(join(work, 'dir', 'kept.txt'), 'changed\n')
+  own('commit', '--quiet', '-am', 'changed')
+  writeFileSync(join(work, 'dir', 'kept.txt'), 'kept\n')
+  rmSync(tree)
+  execFileSync('mkfifo', [tree])
+  assert.notEqual((await captureTree(repo, work, head, 'system: capture')).commit, head)
+})
+
+test('a capture flushes what it adds in a partial clone whose Worker checked out a newer commit', async (t) => {
+  const { repo: origin, base } = await repository(t)
+  for (const text of ['middle', 'newer']) {
+    writeFileSync(join(origin, 'tracked.txt'), `${text}\n`)
+    await git(origin, ['commit', '--quiet', '-am', text])
+  }
+  await git(origin, ['config', 'uploadpack.allowFilter', 'true'])
+  const repo = join(scratch(t), 'clone')
+  // Plain git fetches what a checkout lacks.
+  const plain = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
+  plain(origin, 'clone', '--quiet', '--no-checkout', '--filter=tree:0', `file://${origin}`, repo)
+  plain(repo, 'checkout', '--quiet', base)
+  const work = await worktree(t, repo, base)
+  plain(work, 'checkout', '--quiet', 'origin/main')
+  writeFileSync(join(work, 'added.txt'), 'added\n')
+  plain(work, 'add', 'added.txt')
+  const added = plain(work, 'rev-parse', ':added.txt')
+  const { flushed } = watchFlushes(t)
+
+  await captureTree(repo, work, base, 'system: capture')
+  const objects = join(repo, '.git', 'objects')
+  const packs = readdirSync(join(objects, 'pack')).filter((name) => /\.(pack|idx)$/.test(name)).map((name) => join(objects, 'pack', name))
+  assert.deepEqual([join(objects, added.slice(0, 2), added.slice(2)), ...packs].filter((path) => !flushed.includes(path)), [])
 })

@@ -217,8 +217,8 @@ const commitMessage = ({ work, step }: EndedAttempt, attempt: string) => `system
 const attemptRef = (attempt: string) => `refs/system/attempts/${pathSafe(attempt)}`
 
 /** Keep the change of an Attempt under its ref, before the removal of its files starts: from then on they cannot give it again. */
-const keepChange = (attempt: string, { repository, commit }: GitTree, env: Record<string, string>, signal?: AbortSignal) =>
-  git(repository, ['update-ref', attemptRef(attempt), commit], env, { signal })
+const keepChange = (attempt: string, { repository, commit }: GitTree, env: Record<string, string>, signal?: AbortSignal, flush?: boolean) =>
+  git(repository, ['update-ref', attemptRef(attempt), commit], env, { signal, flush })
 
 /** Whether the last ref that keeps a captured commit names it: that of the Attempt, or for the base itself the one of `pin`. */
 const isKept = (attempt: string, { repository, commit, parent }: Captured) =>
@@ -249,7 +249,10 @@ async function setEarlierAside(attempt: string, repository: string, env: Record<
 /** Whether the worktree is marked whole. Only a file is the mark: a directory that a command put there would not go as the removal starts. */
 const markedWhole = ({ turn }: Place) => lstatSync(turn, { throwIfNoEntry: false })?.isFile() ?? false
 
-/** Capture and keep the files of a stopped Attempt; no change when none was captured, and a reason when the capture is not whole. No process of the Attempt may be left. */
+/**
+ * Capture and keep the files of a stopped Attempt; no change when none was captured, and a reason when the capture is not
+ * whole. No process of the Attempt may be left. Nothing is flushed to the disk: it has little time, and a lost capture is worse.
+ */
 async function captureStopped(attempt: string, ended: EndedAttempt, place: Place, signal: AbortSignal): Promise<Left> {
   const { dir, worktree, env } = place
   const { repository, commit: base } = ended.base!
@@ -257,9 +260,9 @@ async function captureStopped(attempt: string, ended: EndedAttempt, place: Place
   if (!markedWhole(place)) throw new Error('its worktree was not marked whole: its checkout or removal was under way, or an older release made it')
   // Through a link the files are those of a place somewhere else. The capture itself refuses a `.git` that is not the worktree's own.
   if (resolved(worktree) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
-  const { leftOut, ...change } = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal)
+  const { leftOut, ...change } = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal, false)
   if (change.commit === base) return notWhole(leftOut)
-  await keepChange(attempt, change, env, signal)
+  await keepChange(attempt, change, env, signal, false)
   return { change, ...notWhole(leftOut) }
 }
 

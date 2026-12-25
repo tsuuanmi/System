@@ -1580,6 +1580,45 @@ test('a worktree whose removal was cut short never replaces the change kept from
   assert.equal(existsSync(join(root, request.attempt)), false, 'its files are removed')
 })
 
+test('the change of a turn that ended by itself and its refs are flushed to the disk, and nothing of a stopped Attempt is', BOUND, async (t) => {
+  const repo = makeRepo(t)
+  const root = scratch(t)
+  // The environment of an Attempt is not the test's: git finds the trace in the configuration of the user.
+  const home = scratch(t)
+  const trace = join(home, 'trace')
+  writeFileSync(join(home, '.gitconfig'), `[trace2]\n\teventTarget = ${trace}\n`)
+  const saved = process.env.HOME
+  t.after(() => { process.env.HOME = saved })
+  process.env.HOME = home
+  const synced: string[] = []
+  standIn(t, 'open', async (open, path, ...args) => {
+    const file = await open(path, ...args)
+    const sync = file.sync.bind(file)
+    file.sync = () => (synced.push(String(path)), sync())
+    return file
+  })
+  /** The events of git since the turn of an Attempt that is cancelled then, or not, and what was flushed by the Host itself. */
+  const attempt = async (step: number, cancel: boolean) => {
+    const controller = new AbortController()
+    const { change } = await runAttempt({ root, request: await makeRequest(repo, { attempt: `${WORK}.implement.${step}`, signal: controller.signal }), turn: async ({ worktree }) => {
+      writeFileSync(join(worktree, `${step}.txt`), `${step}\n`)
+      writeFileSync(trace, '')
+      synced.length = 0
+      if (cancel) controller.abort()
+      return { completed: true }
+    } })
+    assert.ok(change)
+    const events = readFileSync(trace, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as { event: string; sid: string; category?: string; argv?: string[] })
+    const flushing = new Set(events.filter(({ category }) => category === 'fsync').map(({ sid }) => sid))
+    const keeps = events.filter(({ argv }) => argv?.includes(`refs/system/attempts/${WORK}.implement.${step}`) && argv.includes('update-ref'))
+    return { keeps: keeps.map(({ sid }) => flushing.has(sid)), git: flushing.size, system: synced.filter((path) => path.includes('/objects/')).length }
+  }
+
+  const done = await attempt(1, false)
+  assert.deepEqual([done.keeps, done.system > 0], [[true], true])
+  assert.deepEqual(await attempt(2, true), { keeps: [false], git: 0, system: 0 })
+})
+
 test('an Attempt whose capture is not whole fails, or says so when it is cancelled or settled, keeps the rest, and runs no program that a nested repository names', BOUND, async (t) => {
   const { repo, root, worker } = await setup(t)
   const marker = join(scratch(t), 'ran')

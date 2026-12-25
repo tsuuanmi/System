@@ -5,7 +5,7 @@
  */
 import { execFile } from 'node:child_process'
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { lstat, realpath } from 'node:fs/promises'
+import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import { promisify } from 'node:util'
@@ -22,6 +22,11 @@ const EVENTS = [
   'pre-rebase', 'post-rewrite', 'post-checkout', 'post-merge', 'pre-push', 'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update',
   'push-to-checkout', 'reference-transaction', 'pre-auto-gc', 'post-index-change',
 ]
+/**
+ * What a call writes of objects and refs is on the disk when it returns, unless `flush` is false (README, "What is flushed to
+ * the disk"). `batch` flushes the loose files of one `git add` together.
+ */
+const DURABLE = ['-c', 'core.fsync=committed', '-c', 'core.fsyncMethod=batch']
 /** Never run repository hooks or sign. */
 const SAFE = ['core.hooksPath=/dev/null', 'core.fsmonitor=false', ...SIGNING.map((name) => `${name}=false`), ...EVENTS.map((event) => `hook.${event}.enabled=false`)].flatMap((setting) => ['-c', setting])
 /** The commit identity of the product: every commit System makes is by System, whoever asked for it. */
@@ -61,6 +66,8 @@ export interface GitOptions {
   input?: string
   /** Aborted, the call is killed and fails. */
   signal?: AbortSignal
+  /** False, git is not told to flush what it writes: for a call that has little time. */
+  flush?: boolean
 }
 
 /** A failed git call; `exitCode` is the exit status (a number) or the system error code, `stdout` what it wrote before failing. Its message is for humans: read the fields. */
@@ -114,9 +121,9 @@ export async function git(dir: string, args: string[], env: Record<string, strin
 async function ran(dir: string, args: string[], env: Record<string, string>, options: GitOptions): Promise<{ stdout: string; stderr: string }> {
   // Git silently ignores -C '' and would operate on the caller's checkout instead.
   if (dir === '') throw new GitError(`git ${args[0]} failed: empty working directory`, undefined, '', '')
-  const { timeoutMs, input, signal } = options
+  const { timeoutMs, input, signal, flush = true } = options
   try {
-    const call = run('git', ['-C', dir, ...SAFE, ...args], {
+    const call = run('git', ['-C', dir, ...SAFE, ...(flush ? DURABLE : []), ...args], {
       env: environment(env),
       maxBuffer: Infinity,
       killSignal: 'SIGKILL',
@@ -376,6 +383,28 @@ export async function leftOutOf(repository: string, commit: string): Promise<str
   return line?.slice(LEFT_OUT.length)
 }
 
+/** How many files a capture flushes at a time. */
+const FLUSHES = 32
+/** How long a capture waits for git to list what it flushes: a pipe in place of a tree would hold git for ever. */
+const LISTING_MS = 10_000
+
+/** Flushes the objects `ids` names, whoever wrote them. Which pack holds one that is not loose is not asked: every pack is flushed. */
+async function flushObjects(objects: string, ids: string[], signal?: AbortSignal): Promise<void> {
+  let packed = false
+  const sync = async (paths: string[]) => {
+    for (let from = 0; from < paths.length; from += FLUSHES) {
+      signal?.throwIfAborted()
+      // What is at a path can be a pipe, and the open of one would wait for a writer.
+      await Promise.all(paths.slice(from, from + FLUSHES).map((path) => open(path, constants.O_RDONLY | constants.O_NONBLOCK)
+        .then((file) => file.sync().finally(() => file.close()))
+        .catch((error: NodeJS.ErrnoException) => { packed ||= error.code === 'ENOENT' })))
+    }
+  }
+  await sync(ids.map((id) => join(objects, id.slice(0, 2), id.slice(2))))
+  const packs = join(objects, 'pack')
+  if (packed) await sync((await readdir(packs)).filter((name) => /\.(pack|idx)$/.test(name)).map((name) => join(packs, name)))
+}
+
 /**
  * Capture everything in the worktree, tracked or not (ignored files excepted), as one commit on `base`; an unchanged
  * worktree is `base` itself. Commits the Worker made are flattened into it. What git cannot add is left out, as is a nested
@@ -391,8 +420,10 @@ export async function leftOutOf(repository: string, commit: string): Promise<str
  * No sparse checkout is in force here. A file that is in the worktree is captured wherever it is; of one that is not there, the
  * worktree's own index and patterns say whether it was left out, and keeps what that index holds, or was deleted. Where they
  * disagree the capture fails.
+ *
+ * Every object that the commit adds to `base` is on the disk when it returns, unless `flush` is false.
  */
-export async function captureTree(repository: string, worktree: string, base: string, message: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<Captured> {
+export async function captureTree(repository: string, worktree: string, base: string, message: string, env: Record<string, string> = {}, signal?: AbortSignal, flush = true): Promise<Captured> {
   // Few calls, because a stopped Attempt has little time for its capture. The path comes first and may hold any character.
   const [, directory, baseTree] = /^(.*)\n(\w+)\n$/s.exec(await git(repository, ['rev-parse', '--git-common-dir', `${base}^{tree}`], env, { signal })) ?? []
   if (directory === undefined) throw new Error(`git does not say where the git directory of ${repository} is`)
@@ -404,7 +435,7 @@ export async function captureTree(repository: string, worktree: string, base: st
     const index = { GIT_INDEX_FILE: join(scratch, 'index') }
     const places = { ...env, GIT_COMMON_DIR: common, GIT_WORK_TREE: top }
     // A split index would leave its shared part in the git directory of the repository.
-    const heard = (args: string[], more: Record<string, string>, input?: string) => ran(top, ['-c', 'core.quotePath=true', '-c', 'core.splitIndex=false', '-c', 'core.sparseCheckout=false', ...args], { ...places, ...more }, { input, signal })
+    const heard = (args: string[], more: Record<string, string>, input?: string) => ran(top, ['-c', 'core.quotePath=true', '-c', 'core.splitIndex=false', '-c', 'core.sparseCheckout=false', ...args], { ...places, ...more }, { input, signal, flush })
     const call = async (args: string[], more: Record<string, string>, input?: string) => (await heard(args, more, input)).stdout
     const scratched = { GIT_DIR: common, ...index }
     const inside = (args: string[], input?: string) => call(args, scratched, input)
@@ -519,6 +550,16 @@ export async function captureTree(repository: string, worktree: string, base: st
     const leftOut = left.size > 0 ? { leftOut: named(left) } : {}
     if (tree === baseTree) return { repository, commit: base, tree, parent: base, ...leftOut }
     const commit = (await inside(['commit-tree', tree, '-p', base, '-m', message, ...(leftOut.leftOut === undefined ? [] : ['-m', `${LEFT_OUT}${leftOut.leftOut}`])])).trim()
+    // A capture that is not flushed is better than one that is lost: only its end by `signal` gets out of here.
+    if (flush) {
+      try {
+        // A partial clone lacks some of what its trees name.
+        const added = await git(top, ['rev-list', '--objects', '--no-object-names', '--missing=allow-any', commit, `^${base}`, '--'], { ...places, GIT_DIR: common }, { signal, timeoutMs: LISTING_MS })
+        await flushObjects(join(common, 'objects'), added.split('\n').filter(Boolean), signal)
+      } catch (error) {
+        if (signal?.aborted) throw error
+      }
+    }
     return { repository, commit, tree, parent: base, ...leftOut }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
