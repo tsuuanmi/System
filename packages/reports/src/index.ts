@@ -368,8 +368,8 @@ export async function run(): Promise<number> {
     const { what, value, entry } = one
     if (!entry) {
       gap ??= what
-      // One that names no Project could be of any.
-      const project = (value as Task | null)?.project
+      // One without the valid name of a Project could be of any.
+      const { data: project } = entrySchema.shape.project.safeParse((value as Task | null)?.project)
       for (const one of project === undefined ? entries.map(({ entry }) => entry?.project) : [project]) unreadProjects.add(one)
     } else for (const rests of [false, true]) {
       const own = `${entry.project}/${entry.schedule}${rests ? ' retired' : ''}`

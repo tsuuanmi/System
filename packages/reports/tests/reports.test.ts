@@ -422,9 +422,19 @@ test('a finished result whose title no file has any more, and a Question whose n
   await named('reports.yml, entry 3: page: not a file name')
   settle([...entries.slice(0, 2), null])
   await named('reports.yml, entry 3: ')
+  // Neither is the name of a Project, so the entry could be of any.
+  for (const project of [null, 'garden ']) {
+    settle([...entries.slice(0, 2), { ...entries[2], project }])
+    await named('reports.yml, entry 3: project: ')
+  }
   settle(entries)
   s.ask('beans--net.yml', '- a list\n', 'garden/monthly')
   await named('garden/monthly beans--net.yml: is not a YAML map')
+  s.rest('beans--net.yml', 'garden/monthly')
+  await named('garden/monthly retired/beans--net.yml: is not a YAML map')
+  rmSync(join(directory, 'retired'), { recursive: true })
+  s.ask('retired', 'No directory.', 'garden/monthly')
+  await named('garden/monthly retired: ENOTDIR')
 })
 
 test('while the Task of a Work cannot be read nothing is asked for its Project, and the results are carried', async t => {

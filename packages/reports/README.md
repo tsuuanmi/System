@@ -73,7 +73,7 @@ carry many Topics. The command does not need the Schedule to exist.
   - the `directory` of an entry of the Project holds it, as it does one written before the file went.
 
   While an entry of the Project, a directory of one or a file in it cannot be read, the title could be there: the
-  run names that fault and says nothing of these results. An entry that gives no `project` counts for all.
+  run names that fault and says nothing of these results. An entry whose `project` is missing, blank or not a valid name counts for all.
   Of several of one Topic, day and title only the newest is named, and none once that one is marked. No operation gives the key of a Work, so
   that the command asked it is read from the `topic` in `research.list`. A Topic with the name of an entry's
   Schedule can be of either, so a result of that Schedule is named too. One with the name of another
