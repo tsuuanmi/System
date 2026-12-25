@@ -921,38 +921,58 @@ A Worker wrote the report below.
 ${claim}`)
 })
 
-test('a Host killed while engineering commands run removes their checkouts when it starts again', { timeout: 300_000 }, async t => {
+test('an engineering command that a kill or a stop of the Host cut off runs again, `faults` only where its case says so, and the checkouts of a killed Host are removed', { timeout: 300_000 }, async t => {
   const { dir, home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report'] }], 2)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   mkdirSync(join(repo, 'cases'))
   const steps = ['faults', 'measure'] as const
+  const task = (id: string) => ({ title: 'Judge the Host', case: id, since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z', context: `FAKE ${JSON.stringify({ mode: 'text', text: 'Explained.' })}` })
   const file = (step: string) => join(dir, `${step}.cwd`)
-  for (const step of steps) writeFileSync(join(repo, 'cases', `${step}.yml`), JSON.stringify({
-    id: step, system: 'The Host of this test', limits: [{ id: 'start', statement: 'it starts', unit: 's', max: 10 }], measure: 'echo {}', faults: 'echo {}',
-    [step]: `pwd > ${file(step)}.part; mv ${file(step)}.part ${file(step)}; sleep 100`,
+  // Each hangs in its command the first time only.
+  for (const [id, step] of [...steps.map(step => [step, step]), ['stopped', 'measure'], ['stopped-faults', 'faults']] as const) writeFileSync(join(repo, 'cases', `${id}.yml`), JSON.stringify({
+    id, system: 'The Host of this test', limits: [{ id: 'start', statement: 'it starts', unit: 's', max: 10 }], measure: 'echo {}', faults: 'echo {}',
+    [step!]: `echo run >> ${file(id!)}.runs; if [ ! -e ${file(id!)} ]; then pwd > ${file(id!)}.part; mv ${file(id!)}.part ${file(id!)}; sleep 100; fi; echo {}`,
   }))
   git(repo, 'add', '--all')
-  git(repo, 'commit', '--quiet', '-m', 'two cases')
+  git(repo, 'commit', '--quiet', '-m', 'four cases')
   const first = await serve(t, home)
   const works: string[] = []
   // Each step has one Worker, so the Work that hangs in `faults` passes `measure` first.
-  for (const step of steps) {
-    works.push((await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, task: { title: 'Judge the Host', case: step, since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' } })).work)
-    for (let waited = 0; !existsSync(file(step)) && waited < 120_000; waited += 50) await new Promise(wake => setTimeout(wake, 50))
+  const hanging = async (id: string) => {
+    const { work } = await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, task: task(id) })
+    await appears(file(id))
+    return work
   }
+  for (const step of steps) works.push(await hanging(step))
   const scratches = steps.map(step => resolve(readFileSync(file(step), 'utf8').trim(), '..'))
   t.after(() => scratches.forEach(scratch => rmSync(scratch, { recursive: true, force: true })))
   first.kill('SIGKILL')
   await exited(first)
   assert.deepEqual(scratches.map(existsSync), [true, true], 'the killed Host left them')
   const second = await serve(t, home)
-  for (const [index, work] of works.entries()) {
-    const { steps: ended } = await finished(home, work)
-    assert.equal(ended.find(step => step.id === steps[index])!.attempts[0]!.status, 'lost')
+  const ended = async (work: string) => {
+    const { status, reason, steps } = await finished(home, work)
+    return { status, reason, attempts: steps.map(step => step.attempts.map(attempt => attempt.status)) }
   }
+  const whole = [['succeeded'], ['succeeded'], ['succeeded']]
+  const faulted = await ended(works[0]!)
+  assert.deepEqual([faulted.status, faulted.attempts], ['failed', [['succeeded'], ['lost', 'failed'], [], []]])
+  assert.match(faulted.reason!, /^step faults failed: cases\/faults\.yml: faults is not run again: a stop of the Host cut this step off/)
+  assert.deepEqual(await ended(works[1]!), { status: 'succeeded', reason: undefined, attempts: [['lost', 'succeeded'], ...whole] })
   assert.deepEqual(scratches.map(existsSync), [false, false], 'no scratch directory is left')
   const registered = git(repo, 'worktree', 'list')
   assert.equal(registered.split('\n').length, 1, `no worktree is left:\n${registered}\nthe second Host wrote to stderr:\n${second.said()}`)
+
+  const stoppedFaults = await hanging('stopped-faults')
+  const stopped = await hanging('stopped')
+  second.kill('SIGTERM')
+  assert.equal(await exited(second), 0)
+  await serve(t, home)
+  assert.deepEqual(await ended(stopped), { status: 'succeeded', reason: undefined, attempts: [['cancelled', 'succeeded'], ...whole] })
+  const refused = await ended(stoppedFaults)
+  assert.deepEqual([refused.status, refused.attempts], ['failed', [['succeeded'], ['cancelled', 'failed'], [], []]])
+  assert.match(refused.reason!, /^step faults failed: cases\/stopped-faults\.yml: faults is not run again: a stop of the Host cut this step off/)
+  assert.equal(readFileSync(`${file('stopped-faults')}.runs`, 'utf8'), 'run\n', 'the command ran once')
 })
 
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 300_000 }, async (t) => {
@@ -1746,7 +1766,7 @@ function reuse(freed, freedText, path, text) {
     made.push(freed + '.' + made.length)
     fs.writeFileSync(made.at(-1), text)
   } while (fs.lstatSync(made.at(-1)).ino !== ino && made.length < 1000)
-  if (fs.lstatSync(made.at(-1)).ino !== ino) console.error('no inode number was used again')
+  if (fs.lstatSync(made.at(-1)).ino !== ino) console.error('no inode number was used again for ' + path)
   fs.renameSync(made.pop(), path)
   for (const file of made) fs.rmSync(file)
 }
@@ -1763,7 +1783,7 @@ syncBuiltinESMExports()`
     assert.equal(run.status, 0, run.stderr)
     // A file system that gives no number twice (APFS) shows nothing of this fault.
     if (run.stderr) t.diagnostic(run.stderr)
-    return { ...(JSON.parse(run.stdout) as { path: string; leftOut: string[] }), usedAgain: run.stderr === '' }
+    return { ...(JSON.parse(run.stdout) as { path: string; leftOut: string[] }), stderr: run.stderr }
   }
   /** Has `act` run before any file is copied: the first `chmodSync` follows the copy of the store. */
   const afterStore = (act: string) => `const chmod = fs.chmodSync
@@ -1789,7 +1809,8 @@ fs.chmodSync = (...args) => {
   save(notes + '/secret', 'a login')`, afterStore(`fs.renameSync(home + '/accounts/codex/1/early', home + '/schedules/early')
   fs.writeFileSync(home + '/accounts/codex/1/fresh', 'a login')
   fs.linkSync(home + '/accounts/codex/1/fresh', home + '/schedules/fresh')`))
-  const yKept = birthsKnown || !report.usedAgain
+  // Each of the three can miss its number alone, and only that of `y.txt` was a login's.
+  const yKept = birthsKnown || report.stderr.includes(`used again for ${notes}/y.txt`)
   const copied = (name: string) => readFileSync(join(report.path, 'projects', 'repo', name), 'utf8')
   assert.deepEqual(report.leftOut, ['projects/account/auth.json', 'projects/repo/secret', 'projects/repo/token', ...(yKept ? [] : ['projects/repo/y.txt']), 'projects/signed/auth.json', 'schedules/early', 'schedules/fresh', 'schedules/key', 'schedules/moved', 'schedules/secret.bak'], 'the logins, and no note')
   assert.deepEqual(['a.txt', 'b-1', 'm.txt', 'x-1', 'z.txt'].map(copied), ['a old', 'b old', 'm old', 'x new', 'z new'])

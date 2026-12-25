@@ -41,6 +41,8 @@ export interface WorkerRequest {
    * each review of the commit it starts from, empty when there is none. A session that is gone on in is given the reviews only.
    */
   record?: { works: string; reviews: string }
+  /** A stop of the Host ended an earlier Attempt of this step, which may have run in part. */
+  stoppedBefore?: true
   /** For a change step: the commit on `base` with the files of an earlier Attempt of this step that was stopped midway. The Worker starts from it when it can be checked out. */
   kept?: string
   /** The evidence a text step reads besides the Task: what the Host pinned for it. */
