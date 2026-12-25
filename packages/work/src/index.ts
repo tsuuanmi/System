@@ -319,11 +319,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   let settleRequested = true
   /**
-   * By Work, the move that failed, or was passed over, for a reason that passes: since when, in milliseconds since the
-   * epoch, the turn of its last try (0 for none) and what `waiting` says. `again`: the repository was usable when asked
-   * after the failure, so the move is made once more before its error is final.
+   * By Work, its next move, which failed, or was passed over, for a reason that passes: since when, in milliseconds since
+   * the epoch, the turn of its last try (0 for none) and what `waiting` says. `again`: the repository was usable when
+   * asked after the failure, so the move is made once more, in no pause and no turn, before its error is final. Only a
+   * Work with a base commit has an entry, and it has one move at a time.
    */
-  const stalled = new Map<string, { move: string; repository: string; since: number; tried: number; why: string; again?: true }>()
+  const stalled = new Map<string, { repository: string; since: number; tried: number; why: string; again?: true }>()
   /** By repository, after such a failure: no move there is tried before `next`, a time of `performance.now()`. */
   const paused = new Map<string, { next: number; pause: number; error: string }>()
 
@@ -367,7 +368,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     unwritten.delete(id)
     active = undefined
-    if (event.type === 'terminal') stalled.delete(id)
+    // The Work has moved on: what its last move waited for says nothing about the next one.
+    const left = stalled.get(id)
+    if (left && (event.type === 'dispatched' || event.type === 'integrated' || event.type === 'terminal')) {
+      stalled.delete(id)
+      // A pause ends with the last entry of its repository that leaves so. A move not tried for another reason keeps it.
+      if (![...stalled.values()].some(other => other.repository === left.repository)) paused.delete(left.repository)
+    }
     if (event.type === 'published' && state(id)?.admitted.repair) repairsPublished++
     if (event.type === 'terminal') for (const wake of waiters.get(id) ?? []) wake()
   }
@@ -1101,11 +1108,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     for (const work of await inOrder()) for (const move of nextMoves(work)) {
       const { id } = work.view
       const at = Date.now()
-      const name = move.kind === 'worker' ? move.step : move.kind
       const repository = work.admitted.base?.repository
       const waitsFor = (error: string) => `the ${move.kind} move to be made again: ${error}`
-      /** The move is not tried for another reason: the time it kept failing ends here. */
-      const forget = () => { if (stalled.get(id)?.move === name) stalled.delete(id) }
       try {
         if (holding || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
@@ -1117,19 +1121,23 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           return true
         }
         if (blocked(work, move, at)) {
-          forget()
+          // Not tried for another reason: the time the move kept failing ends here.
+          stalled.delete(id)
           if (move.kind === 'worker') wakeAtReturn(work, move, at)
           continue
         }
-        const pause = (move.kind === 'worker' || move.kind === 'integrate') && repository ? paused.get(repository) : undefined
-        if (repository && pause) {
+        if ((move.kind === 'worker' || move.kind === 'integrate') && repository) {
+          const pause = paused.get(repository)
           const mine = stalled.get(id)
-          const left = pause.next - performance.now()
-          // One try in a pause, by the Work that has gone longest without one.
-          if (left > 0 || [...stalled.values()].some(other => other.repository === repository && other.tried < (mine?.tried ?? 0))) {
-            stalled.set(id, { since: at, tried: 0, ...mine, move: name, repository, why: waitsFor(pause.error) })
-            nextReturn = Math.min(nextReturn, at + Math.max(left, WRITE_RETRY_MS))
-            continue
+          // The one more try of `again` waits for no pause and no turn.
+          if (pause && !mine?.again) {
+            const left = pause.next - performance.now()
+            // One try in a pause, by the Work that has gone longest without one.
+            if (left > 0 || [...stalled.values()].some(other => other.repository === repository && other.tried < (mine?.tried ?? 0))) {
+              stalled.set(id, { since: at, tried: 0, ...mine, repository, why: waitsFor(pause.error) })
+              nextReturn = Math.min(nextReturn, at + Math.max(left, WRITE_RETRY_MS))
+              continue
+            }
           }
         }
         if (move.kind === 'worker') {
@@ -1161,12 +1169,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
               return true
             }
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
-            stalled.delete(id)
             const last = writer && lastChanges.get(id)?.change
             launch(work, move, () => runWorker(work, move, worker, last && last.tier === (work.admitted.tier ?? 'standard') ? { attempt: last.attempt, commit: last.commit } : undefined))
             return true
           }
-          forget()
+          stalled.delete(id)
           const back = awaited(work, move, at)
           if (back) {
             nextReturn = Math.min(nextReturn, back.at)
@@ -1209,7 +1216,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }
         if (move.kind === 'integrate') {
           await integrate(work, move.candidate)
-          stalled.delete(id)
           if (repository) paused.delete(repository)
           return true
         }
@@ -1224,7 +1230,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         // Only a Work with a base commit has a repository to wait for.
         if (repository) {
           const mine = stalled.get(id)
-          const failed = { move: name, repository, since: mine?.since ?? Date.now(), tried: ++turn, why: waitsFor(message(error)) }
+          const failed = { repository, since: mine?.since ?? Date.now(), tried: ++turn, why: waitsFor(message(error)) }
           if (passing) {
             const pause = Math.min(2 * (paused.get(repository)?.pause ?? WRITE_RETRY_MS / 2), MOVE_PAUSE_MAX_MS)
             paused.set(repository, { next: performance.now() + pause, pause, error: message(error) })
@@ -1235,7 +1241,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             }
           } else if (!mine?.again) {
             // The fault may have gone between the failure and the question.
-            paused.delete(repository)
             stalled.set(id, { ...failed, again: true })
             return true
           }

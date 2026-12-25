@@ -467,7 +467,7 @@ test('however many Works wait for a repository, the lane tries one of them in a 
   for (const id of ids) assert.equal((await finished(id)).status, 'succeeded')
 })
 
-test('the 60 minutes of a move begin anew when it could not be tried for another reason', { timeout: 300_000 }, async t => {
+test('the 60 minutes of a move begin anew when it could not be tried for another reason, and for the next move of its Work', { timeout: 300_000 }, async t => {
   const faulty = faultyGit(t, stranger)
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   faulty.fail()
@@ -487,9 +487,102 @@ test('the 60 minutes of a move begin anew when it could not be tried for another
   // Answered only once the pass that made the try is over.
   await finished((await submit()).work)
   assert.equal(work.show(id)!.status, 'running', work.show(id)!.reason)
+  // The next move of the Work fails more than 60 minutes after that failure.
+  const checked = new Promise<void>(done => {
+    behave.check = async request => {
+      if (request.work === id) {
+        t.mock.timers.tick(61 * 60_000)
+        faulty.fail()
+        done()
+      }
+      return passing(request)
+    }
+  })
+  faulty.mend()
+  await checked
+  await finished((await submit()).work)
+  assert.match(work.show(id)!.waiting ?? '', /^the integrate move to be made again/, work.show(id)!.reason)
+  assert.equal(work.show(id)!.status, 'running', work.show(id)!.reason)
   faulty.mend()
   const view = await finished(id)
   assert.equal(view.status, 'succeeded', view.reason)
+})
+
+test('the pause of a repository is forgotten when no Work waits for it', { timeout: 300_000 }, async t => {
+  const faulty = faultyGit(t, stranger)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  let clock = performance.now()
+  t.mock.method(performance, 'now', () => clock)
+  /** Lets `milliseconds` of the pause pass and says how many calls the lane made then. */
+  const after = async (milliseconds: number) => {
+    const before = faulty.calls()
+    clock += milliseconds
+    wakeLane()
+    // Answered only once a pass of the lane is over.
+    await finished((await submit()).work)
+    return faulty.calls() - before
+  }
+  faulty.fail()
+  const first = await stalls('worker')
+  for (const pause of [1_000, 2_000]) assert.ok(await after(pause) > 0)
+  t.mock.timers.tick(61 * 60_000)
+  await after(4_000)
+  assert.equal((await finished(first)).status, 'failed')
+  const next = await stalls('worker')
+  assert.ok(await after(1_000) > 0, 'the first pause is one second again')
+  faulty.mend()
+  await after(30_000)
+  assert.equal((await finished(next)).status, 'succeeded')
+})
+
+test('a Work with a lasting error ends at once while others of its repository wait for a passing one', { timeout: 300_000 }, async t => {
+  await ctx.fiber.dispose()
+  await start(4, [], false, 4)
+  t.after(async () => { await ctx.fiber.dispose(); await start() })
+  const faulty = faultyGit(t, stranger)
+  let clock = performance.now()
+  t.mock.method(performance, 'now', () => clock)
+  const releases = new Map<string, () => void>()
+  behave.check = async request => {
+    if (request.subject.repository === stranger) await new Promise<void>(done => releases.set(request.work, done))
+    return passing(request)
+  }
+  const waiters: string[] = []
+  for (let count = 0; count < 3; count++) waiters.push((await submit({ repository: stranger })).work)
+  const { work: id } = await submit({ repository: stranger, task: { ...taskObject('A branch is in its way.'), branch: 'docs/way' } })
+  await until(() => releases.size === 4)
+  const integrating = async (one: string) => {
+    releases.get(one)!()
+    await until(() => work.show(one)!.status !== 'running' || (work.show(one)!.waiting ?? '').startsWith('the integrate move'))
+  }
+  faulty.fail()
+  for (const one of waiters) await integrating(one)
+  t.after(() => git(stranger, ['update-ref', '-d', 'refs/heads/docs']))
+  await git(stranger, ['branch', 'docs', (await resolve(stranger, 'HEAD'))!])
+  await integrating(id)
+  // The two that were passed over have their turns before it.
+  for (let turn = 0; turn < 2; turn++) {
+    const before = faulty.calls()
+    clock += 30_000
+    wakeLane()
+    await until(() => faulty.calls() > before)
+    await finished((await submit()).work)
+  }
+  assert.equal(work.show(id)!.status, 'running')
+  const before = faulty.calls()
+  clock += 30_000
+  wakeLane()
+  await until(() => work.show(id)!.status !== 'running' || faulty.calls() > before)
+  // Answered only once the pass that made the try is over.
+  await finished((await submit()).work)
+  assert.equal(work.show(id)!.status, 'failed', work.show(id)!.waiting)
+  assert.match(work.show(id)!.reason!, /^the Host could not carry out the integrate move: git update-ref .*exists; cannot create/s)
+  // The clock of the pause stands still, so a try that waited for it would never come. A try of another Work is 3 calls.
+  assert.ok(faulty.calls() - before <= 3, 'at most one other Work was tried meanwhile')
+  faulty.mend()
+  clock += 30_000
+  wakeLane()
+  for (const one of waiters) assert.equal((await finished(one)).status, 'succeeded')
 })
 
 test('a Work that can make its move is not held up for good by one of the same repository that cannot', { timeout: 300_000 }, async t => {
