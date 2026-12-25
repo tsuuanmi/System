@@ -145,6 +145,8 @@ export const publicationAttempt = z.object({
   commit: sha.optional(), number: count.optional(), url: z.string().optional(),
   /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
   comment: z.string().optional(),
+  /** For a Work that goes on through its review: the step whose result this try published. With `commit`, for a review, the commit it read. */
+  step: id.optional(),
 }).strict()
 export const publicationView = z.object({
   destination: pullRequestDestination.optional(), owner: id.optional(),
@@ -575,7 +577,7 @@ export const operations = {
     result: workView,
   }),
   'work.wait': operation({
-    summary: 'Wait up to 20 seconds for a Work to end; returns only its ID, status and optional reason. If running, call again. Does not wait for publication. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running.',
+    summary: 'Wait up to 20 seconds for a Work to end; returns only its ID, status and optional reason. If running, call again. A development Work that opens a pull request publishes, reviews and repairs its change before it ends; any other Work is published after its end, which this does not wait for. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running.',
     read: true,
     params: z.object({
       work: id.describe('The Work ID from the receipt.'),
@@ -715,7 +717,7 @@ export const operations = {
   }),
   'evolution.start': operation({
     summary:
-      'Start the run that carries one finding through its check, change, review and repairs, up to a draft pull request that waits for the operator. The same finding with the same Task finds its run. ' +
+      'Start the run that carries one finding through its check and its change, which has its own review and repairs, up to a draft pull request that waits for the operator. The same finding with the same Task finds its run. ' +
       'Refused while the operator has the row evolution off, and while three runs are open. It merges nothing.',
     read: false,
     params: z.object({
@@ -792,7 +794,9 @@ export const operations = {
         works: z.object({ total: count, byWorkflow: z.record(z.string(), count), byStatus: z.object({ succeeded: count, failed: count, running: count }).strict() }).strict(),
         pullRequests: z
           .object({
-            recorded: count, open: count, merged: count, closed: count, mergedWithoutRepair: count, repairWorks: count, repairsPerPullRequest: z.number().nonnegative(),
+            recorded: count, open: count, merged: count, closed: count, mergedWithoutRepair: count,
+            /** Of the merged ones that were repaired, those whose every repair ran inside the Work that opened them. */
+            mergedRepairedInside: count.optional(), repairWorks: count, repairsPerPullRequest: z.number().nonnegative(),
             /** Pull requests whose state the git host could not give, with the Work that opened each and why. They are in no count of a state. A long list is cut, and the reason of its last entry ends with how many are left out. */
             unknown: z.array(z.object({ work: id, url: z.string().optional(), reason: z.string() }).strict()),
           })

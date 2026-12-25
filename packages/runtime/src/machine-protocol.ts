@@ -9,7 +9,7 @@ import { gitTree, quota, tier, unavailable, usage, workerReport } from '@system/
 import { plain, sha } from '@system/work/elsewhere'
 import { z } from 'zod'
 
-export const PROTOCOL = 1
+export const PROTOCOL = 2
 /** The most of a log, and of a prompt, that an answer has, in bytes. What else a result says has to fit in as much. */
 export const TEXT_BYTES = 8 * 1024 * 1024
 /** The largest bundle of a change that an answer has, in bytes. */
@@ -34,7 +34,7 @@ const worker = z
     stepInstructions: z.string().optional(),
     memory: z.string().optional(),
     base: gitTree.omit({ repository: true }).optional(),
-    continues: z.object({ attempt: z.string(), commit: sha }).strict().optional(),
+    continues: z.object({ attempt: z.string(), commit: sha, say: z.string().optional() }).strict().optional(),
     record: z.object({ works: z.string(), reviews: z.string() }).strict().optional(),
     stoppedBefore: z.literal(true).optional(),
     kept: sha.optional(),

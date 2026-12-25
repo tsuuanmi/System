@@ -69,7 +69,7 @@ package that needs it.
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
 | `verifiers` | `@system/verification` | Enabled: registers the [citation](../verification/README.md#citation-workers) and [engineering](../verification/README.md#engineering-workers) Workers. |
 | `schedule` | [`@system/schedule`](../schedule/README.md) | Fires the Schedules declared in settings, with `schedules: []` by default. |
-| `evolution` | [`@system/evolution`](../evolution/README.md) | Carries a finding that a client started through its check, change, review and repairs; mounted and off, with `on: false`, by default. |
+| `evolution` | [`@system/evolution`](../evolution/README.md) | Carries a finding that a client started through its check and its change; mounted and off, with `on: false`, by default. |
 | `machines` | `@system/host/machines` | Names the [other machines](#other-machines) that may submit Works; none by default. |
 | `ui` | [`@system/ui/row`](../ui/README.md#the-row-of-the-host) | Runs the dashboard as a process beside the Host, once the Host serves; none without `allow` and a `port` or `serve`. A change of its config in `cordis.patch.yml` is applied by the running Host. |
 
@@ -460,7 +460,8 @@ system/system-host`. A Host that the job keeps is stopped the same way: after a
 plain SIGTERM it is started again.
 
 For a workspace with an explicit pull request destination, the Host publishes a
-passed candidate after recording the Work's final result. `work.publish` retries
-that Effect and `work.show` reads live GitHub state without changing the result.
+passed candidate after recording the Work's final result, or, of a `development` Work that
+[reviews its change](../work/README.md#review-and-repairs-inside-a-work), before it. `work.publish` retries
+that Effect once the Work has ended and `work.show` reads live GitHub state without changing the result.
 The Host needs git access and a signed-in `gh`; unavailable `gh` fails publishing,
 not startup. See [workspace setup](../../docs/operations/setup.md#add-a-project).

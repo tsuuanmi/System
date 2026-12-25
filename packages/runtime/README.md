@@ -96,7 +96,8 @@ the Tasks and reports of the earlier Works, under a line that says they are a re
 the reviews of the commit it starts from, under a line that says they are findings. Both lines say that the Task decides, and name the mark of the line of the Host that ends the text: it is made from the text
 (`endMark` of [`@system/work/step-text`](../work/src/step-text.ts)), so no line in the text ends it by accident. When the
 Host holds no review of that commit, the prompt says so. With reviews or without, it says that a Task which only names a review that is not there, is left out or is cut before its findings is reported as blocked. A Worker that goes on in its
-session is not given the earlier Works again. The prompt tells it to run the tests its change can affect and the typecheck
+session is not given the earlier Works again. In a [repair inside a Work](../work/README.md#review-and-repairs-inside-a-work) it is given
+one line that says what to do and the text of the review, and not its Task again. The prompt tells it to run the tests its change can affect and the typecheck
 before reporting, fixing the change until they pass. When it cannot, it reports
 the affected criteria as unmet or blocked and says what failed. A test that fails without the change too, or only because
 of the sandbox, makes no criterion unmet: the Worker names it in `reason`, with what it printed and how it knows. A criterion

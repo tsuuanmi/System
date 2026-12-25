@@ -810,6 +810,12 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(went, { resumed: written, own: anew.own, forked: true, told: true, used: went.used })
   assert.notEqual(anew.own, written)
   for (const read of [undefined, 3]) assert.equal((await repair({ modelUsages: [total(1105, 50, 0.0123, read)] })).used[3], undefined, 'a run that does not say what it read from the cache, or less than the session before it, records no such figure')
+  // A repair inside its Work: the session has the Task, so it is told one line and the reviews. The plan of the stand-in rides in that line's place.
+  const line = `Close the findings.\nFAKE ${JSON.stringify({ out, mode: 'noop' })}`
+  await one!.run(await makeRequest(repo, { continues: { ...continues, say: line }, record: { works: 'Report of an earlier Work.', reviews: 'Line 3 is wrong.' }, instructions: 'The whole Task.', memory: 'A fact.', stepInstructions: 'How it is done.' }))
+  const short = seen().prompt
+  assert.ok(short.startsWith(`${line}\n\n`) && short.includes('Line 3 is wrong.') && short.includes(TOLD('change', 60, started())), short)
+  for (const part of ['The whole Task.', 'A fact.', 'How it is done.', 'Report of an earlier Work.']) assert.ok(!short.includes(part), part)
   assert.deepEqual((await repair({ refuseResume: true })), anew, 'a session the CLI cannot go on in costs the repair nothing: it starts from the Task')
   assert.equal((await repair({ mode: 'exit3' })).resumed, written, 'a run that failed for another reason is not done twice in one worktree')
   writeFileSync(join(kept, `${written}.jsonl`), `${state(95, 0.0023)}\n`)
