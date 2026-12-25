@@ -131,7 +131,7 @@ const TOLD = (kind: 'change' | 'text', minutes: number, started: number) => [
   'Run each command in the foreground and wait for it, within the time limit below, however long it takes while it keeps printing; do not start background jobs or monitors. Give one that may take over two minutes the longest timeout your tool allows, and split one that would take longer, for example by test file or name.',
   `This Attempt is stopped at ${new Date(started + minutes * 60_000).toISOString().slice(0, 16).replace('T', ' ')} UTC, ${minutes} minutes after it started, whatever it is doing; \`date -u\` tells the time now. Use the time the step needs, its tests included; before the limit, finish what you are on, ${kind === 'change'
     ? 'leave the change coherent and report what remains.'
-    : 'leave the text coherent. Only the final result is kept: at the limit a text that you have not returned is lost, so return it at least five minutes before. An unfinished text says itself what is missing and leaves out any closing line that gives a verdict on the whole, even when the step asks for one: it then counts as complete, with status "done". With "blocked" only the reason is kept.'}`,
+    : 'leave the text coherent. Only the final result is kept: at the limit a text that you have not returned is lost, so return it with time to spare. An unfinished text says itself what is missing and leaves out any closing line that gives a verdict on the whole, even when the step asks for one: it then counts as complete, with status "done". With "blocked" only the reason is kept.'}`,
 ].join('\n')
 /** What a command line says of tools. The CLI reads values up to the next flag, and splits them at commas. */
 const toolsOf = (argv: string[]) => ['--tools', '--allowedTools', '--disallowedTools'].map((name) => {
@@ -232,7 +232,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.equal(argv.includes('--disable-slash-commands'), false)
   assert.deepEqual(toolsOf(argv), TOOLS)
   assert.doesNotMatch(prompt, /Run this Check/)
-  assert.match(prompt, /Before you report, run the tests your change can affect and the typecheck[^\n]*unmet or blocked and say what failed\. A test that fails without your change too, or only because of your sandbox, makes no criterion unmet: name it in reason/, 'a failure that is not of the change does not end the step')
+  assert.match(prompt, /Before you report, run the tests your change can affect and the typecheck[^\n]*unmet or blocked and say what failed\. A test that fails without your change too, or only because of your sandbox, makes no criterion unmet: name it in reason, with what it printed and how you know\./, 'a failure that is not of the change does not end the step')
   assert.match(prompt, /Do not run the whole Check, `pnpm check`, unless that command is the only way to run the tests: System runs it on the exact candidate, and only that run is a Verdict\./)
   assert.match(prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(prompt, /System captures the working tree as one commit\.\nA repository or an unreadable file that you made in it fails the Attempt when it is not ignored: remove or ignore it before the end\. A submodule of the base is none of these\.\n/)

@@ -420,8 +420,9 @@ backticks that have the start of a line, white space, `(` or `[` before them; an
 A path under the home or the temporary directory is replaced also after most of these characters. Only that last
 rule holds for the comment of a [research Work](#investigate-and-research) on its round's pull request.
 
-Of the Memory the Host takes out only whole lines, so the instructions of a step whose text is published tell its Worker to
-say nothing of it: `development.yml`, `review.yml` and the synthesis of `research.yml`.
+Of the Memory the Host takes out only whole lines, so the instructions of a step whose text is published name it: `development.yml`
+and the synthesis of `research.yml` tell the Worker to say nothing of it, not in other words either, and `review.yml` only to quote
+nothing of it.
 
 ### Slots, ownership and restart
 

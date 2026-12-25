@@ -56,8 +56,9 @@ acceptance holds and all of them are green on the final tree.
 In a Work, do not run the whole Check: the Host runs it on the exact result. What you
 cannot make green, report as unmet or blocked and say what failed. A test that is red
 without your change too, or only because of your sandbox, makes no criterion unmet: name
-it in the report. A session outside a Work has no Host Check: it runs `pnpm check` once
-on the final tree before the push, or has a green CI run before the merge.
+it in the report, with what it printed and how you know. A session outside a Work has no
+Host Check: it runs `pnpm check` once on the final tree before the push, or has a green CI
+run before the merge.
 
 A change at a boundary with the outside (an agent CLI, the git host, the update
 path) also needs one real run on a Host booted on its own `SYSTEM_HOME`

@@ -106,8 +106,8 @@ The prompt also names the time at which the Attempt is stopped, in UTC to the mi
 `timeoutMinutes`; `date -u` tells the Worker the time now. The time is the start of this Attempt's timer plus the limit, also
 when the Worker goes on in an earlier session or its turn starts again because that session was refused. A command is waited for
 within that limit; one that may take over two minutes is given the longest timeout the Worker's tool allows, and a longer one is split. The prompt says to use the time the step needs, its tests included, and before the limit to finish what the
-Worker is on. A change is then left coherent, with a report of what remains. A text is left coherent and returned at least
-five minutes before the limit, because one not returned by then is lost. An unfinished
+Worker is on. A change is then left coherent, with a report of what remains. A text is left coherent and returned with
+time to spare, because one not returned at the limit is lost. An unfinished
 one says itself what is missing, with status `done`, because `blocked` keeps only the reason, and leaves out any closing line
 that gives a verdict on the whole, even when the step asks for one: a program that reads that line would take the text for a
 finished one. An Attempt that `runAttempt` is given without a limit is told of none.
