@@ -38,7 +38,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false)
   })
   // The Work starts from a commit that the destination does not hold; the Worker's own change is safe.
-  for (const [from, location] of [['one commit', 'changes'], ['a commit that a later one undoes', 'changes'], ['the message of a commit', 'commit message'], ['a merge', 'changes'], ['a commit with a local replacement', 'changes']] as const) await t.test(`refuses a credential in ${from} before the Worker's change`, async t => {
+  for (const [from, location] of [['one commit', 'changes'], ['a commit that a later one undoes', 'changes'], ['the message of a commit', 'commit message'], ['a merge', 'changes'], ['a commit with a local replacement', 'changes'], ['a commit that a textconv shows as empty', 'changes']] as const) await t.test(`refuses a credential in ${from} before the Worker's change`, async t => {
     const held = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
     const clean = await change(held, 'clean.txt')
     let added = await change(held, 'from.txt', location === 'changes' ? credential : 'safe', location === 'commit message' ? credential : 'safe')
@@ -52,6 +52,12 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     if (from === 'a commit with a local replacement') {
       await git(repo, ['replace', ref, clean.commit])
       t.after(() => git(repo, ['replace', '-d', ref]))
+    }
+    if (from === 'a commit that a textconv shows as empty') {
+      const attributes = join(repo, '.git', 'info', 'attributes')
+      writeFileSync(attributes, 'from.txt diff=hidden\n')
+      await git(repo, ['config', 'diff.hidden.textconv', 'true'])
+      t.after(async () => { rmSync(attributes); await git(repo, ['config', '--unset', 'diff.hidden.textconv']) })
     }
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
     const refused = await publication((await work.submit({ workflow: 'development', repository: repo, ref, task: taskObject(`Start from ${from}.`) })).work)
@@ -247,7 +253,7 @@ exec '${realGit}' "$@"
   let held = true
   try {
     const flying = (await submit({ task: taskObject('Count the try in flight.') })).work
-    while (work.show(flying)?.status === 'running') await new Promise(done => setTimeout(done, 10))
+    await until(() => work.show(flying)?.status !== 'running')
     assert.equal(work.show(flying)!.status, 'succeeded')
     assert.equal(work.counts().running, quiet + 1, 'a succeeded Work whose publication try is in flight is running')
     assert.equal(work.facts().works.find(({ view }) => view.id === flying)!.publishing, true)
@@ -443,6 +449,18 @@ exec '${realGit}' "$@"
     assert.equal(v.status, 'failed')
     assert.equal(await resolve(remote, `refs/heads/system/${v.id}`), undefined)
   }
+  // The Check passes, and the Work's branch is taken while it runs: the integration fails.
+  behave.worker = normalWorker
+  behave.check = async request => {
+    await git(repo, ['update-ref', `refs/heads/system/${request.work}`, 'HEAD'])
+    return passing(request)
+  }
+  const unintegrated = await finished((await submit()).work)
+  assert.deepEqual([unintegrated.status, unintegrated.check?.verdict, unintegrated.integration.state], ['failed', 'pass', 'pending'])
+  assert.match(unintegrated.reason!, new RegExp(`system/${unintegrated.id}`), 'its own branch was taken')
+  await assert.rejects(work.publish(unintegrated.id), /candidate.*passed/)
+  assert.equal(await resolve(remote, `refs/heads/system/${unintegrated.id}`), undefined)
+  behave.check = async request => passing(request)
   assert.equal(github().calls.length, calls)
 
   await t.test('publishes a candidate that only removes a login value, also from the name of a file', async () => {

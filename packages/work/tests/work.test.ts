@@ -92,6 +92,8 @@ test('a Project\'s Memory is pinned at admission, bounded, and given to every At
   mkdirSync(join(home, 'projects', 'named'), { recursive: true })
   writeFileSync(file, '')
   assert.equal((await asked('Empty file.')).view.memory, undefined, 'an empty file is no Memory')
+  writeFileSync(file, '  \n\t\n')
+  assert.equal((await asked('Blank file.')).view.memory, undefined, 'a file of spaces alone is no Memory')
 
   writeFileSync(file, 'The Check needs Node 24.\n')
   const first = await asked('First.')
@@ -231,6 +233,13 @@ test('a Work whose Worker fails, changes nothing, or returns something that is n
   const marker = long.match(/\n\[(\d+) bytes of the log left out\]\n/)!
   assert.equal(Buffer.byteLength(long) - Buffer.byteLength(marker[0]) + Number(marker[1]), Buffer.byteLength(stream), 'the marker counts exactly what was left out')
 
+  // Letters of three bytes, so that neither end of what is kept falls between two letters by itself.
+  behave.worker = async () => ({ status: 'failed', reason: 'the stream ended', log: 'ệ'.repeat(100_000) })
+  const wide = (await read((await finished((await submit()).work)).steps[0]!.attempts[0]!.log))!
+  const [start, end] = wide.split(/\n\[\d+ bytes of the log left out\]\n/) as [string, string]
+  assert.match(start, /^ệ+$/, 'the kept start ends on a whole letter')
+  assert.match(end, /^ệ+$/, 'the kept end starts on a whole letter')
+
   behave.worker = async (request) => ({ status: 'succeeded', change: request.base })
   const unchanged = await finished((await submit()).work)
   assert.equal(unchanged.reason, 'step implement failed: the Worker finished without changing anything')
@@ -358,13 +367,22 @@ test('a ledger write that fails for a moment costs a retry: no outcome is lost, 
   assert.equal(github().prs.length, 1)
 })
 
-test('an outcome that does not fit the ledger ends its Attempt failed and is not written again', { timeout: 300_000 }, async t => {
+test('an outcome that does not fit the ledger ends its Attempt failed and is not written again, and one whose log cannot be stored is recorded without it', { timeout: 300_000 }, async t => {
   const putText = ctx.artifacts.putText.bind(ctx.artifacts)
-  t.mock.method(ctx.artifacts, 'putText', async (input: Parameters<typeof putText>[0]) => ({ ...await putText(input), ...(input.kind === 'worker-log' ? { id: '' } : {}) }))
+  let full = false
+  t.mock.method(ctx.artifacts, 'putText', async (input: Parameters<typeof putText>[0]) => {
+    if (full && input.kind === 'worker-log') throw new Error('the store is full')
+    return { ...await putText(input), ...(input.kind === 'worker-log' ? { id: '' } : {}) }
+  })
   const view = await finished((await submit()).work)
   assert.equal(view.status, 'failed')
   assert.match(view.reason!, /^step implement failed: the outcome of the Attempt could not be recorded: the ledger refuses what does not fit its schema: log: /)
   assert.deepEqual(eventsOf(view.id), ['admitted', 'dispatched', 'observed', 'terminal'])
+
+  full = true
+  const unlogged = await finished((await submit()).work)
+  assert.equal(unlogged.status, 'succeeded', unlogged.reason)
+  assert.equal(unlogged.steps[0]!.attempts[0]!.log, undefined)
 })
 
 test('a stop while the ledger cannot be written leaves the event loop free, and records every outcome once it can', async () => {
@@ -771,7 +789,10 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
     await asked
     await work.replaceWorkers(async () => { remove[0]!() })
     answer()
-    await new Promise(done => setTimeout(done, 50))
+    // The lane takes the oldest first: once a later Work has ended it has decided about this one with the late answer.
+    const later = registerWorker('later/1', ['brainstorm.idea', 'brainstorm.synthesis'])
+    await finished((await work.submit({ workflow: 'brainstorm', task: { title: 'Later', goal: 'Pass the lane.' } })).work)
+    later()
     assert.equal(work.show(waiting)?.waiting, 'a Worker with develop.implement: none is registered')
 
     // An Attempt that ends signed out after its Account got another login says nothing of the new one.
@@ -1145,6 +1166,7 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   const waiting = Promise.withResolvers<void>()
   let asking = 0
   let tooSoon = 0
+  let settledIn: string | undefined
   unregister.check = work.registerCheck({ elsewhere: 2, run: async request => {
     seen.check.push(request)
     const place = request.hostPlace!(request.signal)
@@ -1158,12 +1180,14 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
       assert.equal(work.show(checkOrphan)?.check, undefined, 'the lost Check produced no Verdict')
     }
     return behave.check(request)
-  }, settle: async attempt => {
+  }, settle: async (attempt, repository) => {
+    settledIn = repository
     await waiting.promise
     return attempt === checkAttempt
   } })
   const lostCheck = await finished(checkOrphan)
   assert.equal(tooSoon, 0, 'no Check gets the place that a Check of an earlier Host may still hold')
+  assert.equal(settledIn, baseline.base!.repository, 'the runner is told the repository of the Check it settles')
   assert.equal(lostCheck.steps[1]?.attempts[0]?.status, 'lost')
   assert.equal(lostCheck.status, 'succeeded', lostCheck.reason)
   assert.equal(lostCheck.check?.subject, baseline.candidate!.commit)
@@ -1183,7 +1207,8 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   await start(2, [], false, undefined, 'fake/1', undefined, false)
   let told: unknown
   work.registerWorker({ ref: 'prose', runtime: 'fake', capabilities: [], run: async () => { throw new Error('never redispatch') }, settle: async (_, ended) => { told = ended; return { change: baseline.candidate! } } })
-  await new Promise((done) => setTimeout(done, 100))
+  // Past a tick of the timer that asks ports again each second.
+  await new Promise((done) => setTimeout(done, 1_100))
   assert.equal(told, undefined, 'before every row is mounted no port is asked')
   work.rowsMounted()
   await until(() => work.show('orphan-text')?.steps[0]?.attempts[0]?.status === 'lost')
@@ -3211,6 +3236,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
       behave.worker = async request => request.step === 'synthesis' ? { status: 'failed', reason: 'no text' } : { status: 'succeeded', text: `Text of ${request.step}` }
     })
     assert.equal(view.reason, 'step synthesis failed: no text')
+    assert.equal(view.result, undefined, 'the text of an earlier step is no result of the Work')
     assert.deepEqual(view.steps.filter(step => step.state === 'failed').map(step => step.id.replace(/\d/, 'n')), ['reports-n.report', 'synthesis'])
     assert.deepEqual((await work.report({ since: view.admittedAt })).schedules[0]!.otherSteps, { synthesis: 1 })
   })

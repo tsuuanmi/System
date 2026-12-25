@@ -167,7 +167,7 @@ export const head = () => resolve(repo, 'HEAD')
 /** Wait for observable controller progress; the stand-ins stay open until explicitly released. The deadline is only the backstop against a hang. */
 export async function until(predicate: () => boolean | Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 120_000
-  while (!(await predicate()) && Date.now() < deadline) await new Promise<void>(done => setImmediate(done))
+  while (!(await predicate()) && Date.now() < deadline) await new Promise<void>(done => setTimeout(done, 5))
   assert.ok(await predicate(), JSON.stringify(await every()))
 }
 
