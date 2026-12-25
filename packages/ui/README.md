@@ -799,15 +799,23 @@ shows that part, and the address bar is not part of the page.
   stands before the first item of a list is not shown, save such a question, nor are backticks,
   the `**`, the `#` of a heading below `##` and the boxes `[ ]` of Markdown; a `**` beside a
   `/`, as in a path pattern, stays.
+- A task on the board is one row that opens [its dialog](#the-dialog-of-a-task): its title on at most two lines, or three in a column of a computer, and,
+  dimmed, its Project and its time, which goes to a line of its own where a column has no room beside the Project and is how long ago its newest Work began or, without a Work whose beginning the page knows, when it is due;
+  a done task without one has no time. A sign at the right, read as a word by a screen reader, says "Running" where a Work
+  of the task runs, else "Failed" where its last Work failed and the task is not done, else "Stalled" for a stalled one.
+- "Find a task", above the board and the table, holds back each task that lacks one of the words typed: each word is looked for, without regard to case
+  or accents, in the title, the ID and the Project. While something is typed only the tasks, their count and "Clear filters" are
+  written again, and a read keeps what was typed with the focus and the cursor. While a letter is still being put
+  together from several keys, in any field, a new view waits until it is whole, but only as long as that field has the focus.
 - Tasks has filters for Project, status, Worker ("Nobody" among
   them) and due date. Each lists only the values that
   occur, and they hold for the board and the table and stay when the page reads again. One
   whose value no task has after a read that knows the task lists, and the Project filter
   whose Project is gone, are
   set back to all and stay so. "Nobody" leaves out a task with a running Work whose Worker the page does not
-  know. While a filter holds, the page says how many of how many tasks
-  are shown and has "Clear filters", which clears them and leaves
-  the focus on the first of them; else it says how many tasks there are.
+  know. While a filter or a typed word holds, the page says how many of how many tasks
+  are shown and has "Clear filters", which clears them all and leaves
+  the focus on the first filter; else it says how many tasks there are.
 - The table starts in the order of the columns of the board. The heading of a column sorts
   by it and a second press turns the order round, and "Usual order" goes back: Status in the order of the board, Worker
   by the labels or refs it shows, Why by the reason without the words of the next point, Due with "now" first, then the `before-` and `after-`
@@ -818,8 +826,8 @@ shows that part, and the address bar is not part of the page.
   word that is longer than its cell; a status stands on one line, and no word of a Worker
   or a due date is broken. A word of a Worker wider than 24em is the exception: it wraps, so
   that the table stays on the page; from 821 to 960 px that width is 12em.
-- The reason of a task whose state rests on words of the list (waiting, doing or done) is
-  marked "Written by hand"; of a list that `todo.list` did not give, only waiting and done
+- The table and the dialog give the reason of a task. That of one whose state rests on words of the list (waiting, doing
+  or done) is marked "Written by hand"; of a list that `todo.list` did not give, only waiting and done
   are. One whose state is not known reads "Could not be checked:" and why.
 - Below the tasks, "N Works running" is a fold with the running Works that `status` lists, the one that began last
   first, of one Project where that filter is set. Each shows its step in the words of the dialog of a task, how long
@@ -1040,11 +1048,12 @@ lists are asked at once and have a third of the time of a read, 20 seconds, less
 does not know the operation, it holds what
 `status` gives, the page says how many tasks are left out and System says why. Items done
 more than 7 days ago are in neither; the page says how many. A column of the board shows its
-first 30 cards and has a button for the rest.
+first 30 tasks and has a button for the rest; [on a phone](#on-a-phone-and-with-a-finger) a state shows its first 10.
+After a press on that button the first row that it brought has the focus.
 
 ### The dialog of a task
 
-The title of a task, on the board and in the table, opens its dialog: the title, the Project
+The row of a task on the board and its title in the table open its dialog: the title, the Project
 and ID, the state with its reason, the pull requests with their state and a link, and its
 Works, newest first. A Work's row says what it was ("Change", "Repair", "Review",
 "Research" and so on, with the ID of its Workflow where that says more), the pull request it
@@ -1085,9 +1094,11 @@ such as a phone on its side.
 - A bar at the bottom holds Home, Tasks, Research and System; the present page has the ink of the text and
   bolder type. The bar stands above the home indicator, and each page has
   room below its end so that the last row can be read above the bar.
-- The filters of Tasks are folded behind "Filters", which says how many
-  are set. The row of the view switch, that button and "Clear filters" is one line that
-  scrolls sideways where it does not fit, until the filters are opened.
+- The board of Tasks is "List": one list down the page, with a heading and its number for each state, in the order in
+  progress, stalled, to do, waiting, done and, where there is one, not known. A window that becomes a phone or no longer
+  is one is drawn anew. The table keeps its order.
+- "Find a task" has the whole width. Below it stand the switch between list and table and "Filters", which folds the
+  filters away and says how many are set. Nothing there scrolls sideways: what does not fit goes to the next line.
 - A dialog comes up from the bottom at full width. Its heading stays in sight at the
   top while its content scrolls, with the round button "Close" at its right, and "Approve and merge" stays at
   the bottom, away from it; "Save" stays beside its field. A field that is brought into view
@@ -1157,7 +1168,7 @@ asks again 3 seconds after each answer, or 15 seconds after a request that faile
 says. The server begins no read within 15 seconds of the last: after a press on "Read again" the page then asks again in
 the same way, and "Reading…" stands until the new view is there. A window that is not visible asks when it is seen again. The page says that its view is
 old once nothing is being read. An answer that says nothing new draws nothing. A new view is drawn over the old one:
-the open dialog, the filters and the scroll positions stay, but a list of a filter that is
+the open dialog, the filters and what was typed stay, but a list of a filter that is
 open at that moment may close.
 
 An approval does not rest on the view: it rests on [the command's own read](#what-the-dialog-does).

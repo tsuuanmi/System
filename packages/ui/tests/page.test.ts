@@ -19,6 +19,9 @@ process.env.TZ = 'UTC'
 const SOURCE = readFileSync(join(import.meta.dirname, '..', 'src', 'page.html'), 'utf8')
 const SCRIPT = /<script>([\s\S]*?)<\/script>/.exec(SOURCE)![1]!
 
+/** The windows that are a phone, for the style and for the script. */
+const PHONE = '(max-width:820px),(max-height:500px) and (pointer:coarse)'
+
 const made = (statusChange?: (answer: any) => void, change: Partial<Answers> = {}) =>
   view({ status: { result: status(statusChange) }, host: { result: hostStatus() }, workers: { result: workerList() }, research: { result: researchList() }, works: { result: workList() }, shown: [], ...change })
 
@@ -27,7 +30,7 @@ const PART = /<div id="fates">([\s\S]*?)<\/div>/
 
 /** Open the page on `shown` at the time of the answers; `at` goes to another of its views and gives its HTML. */
 async function page(shown: unknown, { storage = new Map<string, string>(), label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }), gate = {} as { held?: Promise<unknown> }, approve = async (_url: string, _body?: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), hash = '', item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), schedule = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }), questions = async (_name: string | null): Promise<object> => ({ questions: [], resting: [] }), standalone = false, gone = new Set<string>() } = {}) {
-  const element = () => ({ id: '', focus() {}, value: '', hidden: false, dataset: {} as Record<string, string>, innerHTML: '', textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {}, querySelector: (_selector: string): object | null => null })
+  const element = () => ({ id: '', focus() {}, value: '', hidden: false, dataset: {} as Record<string, string>, innerHTML: '', textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {}, querySelector: (_selector: string): object | null => null, querySelectorAll: (_selector: string): object[] => [] })
   const elements = new Map<string, ReturnType<typeof element>>()
   const listeners = new Map<string, (event?: object) => void>()
   const byId = (id: string) => {
@@ -66,6 +69,8 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
   const delays: number[] = []
   /** What `document.querySelector` finds beside `main`. */
   const found = new Map<string, object>()
+  let narrow = false
+  let turned = () => {}
   const context = createContext({
     location, history, URLSearchParams, CSS: { escape: (s: string) => s }, document: { getElementById: (id: string) => (gone.has(id) || !there(id) ? null : byId(id)), querySelector: (selector: string) => (selector === 'main' ? byId('main') : found.get(selector) ?? (selector[0] === '#' && there(selector.slice(1)) ? byId(selector.slice(1)) : null)), querySelectorAll: (selector: string) => {
       const given = found.get(selector)
@@ -111,7 +116,7 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     setInterval: () => {}, scrollTo: () => {},
     setTimeout: (run: () => void, ms: number) => (delays.push(ms), timers.push(run), run),
     clearTimeout: (run?: () => void) => void (run && timers.includes(run) && timers.splice(timers.indexOf(run), 1)),
-    matchMedia: (query: string) => ({ matches: standalone && query === '(display-mode: standalone)' }),
+    matchMedia: (query: string) => ({ get matches() { return query === '(display-mode: standalone)' ? standalone : query === PHONE && narrow }, addEventListener: (_: string, listener: () => void) => void (turned = listener) }),
   })
   runInContext(`Date = class extends Date { constructor(...a) { super(...(a.length ? a : [NOW])) } }; NOW = '${AT}'`, context)
   runInContext(SCRIPT, context)
@@ -150,6 +155,8 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     context.document.visibilityState = visible ? 'visible' : 'hidden'
     listeners.get('visibilitychange')!()
   }
+  /** The window becomes that of a phone, or of a computer. */
+  const turn = (to: boolean) => { narrow = to; turned() }
   const passTo = (time: string) => { (context as { NOW?: string }).NOW = time }
   const focus = (active: object) => void (context.document.activeElement = active)
   /** Follow a link of the page. */
@@ -158,13 +165,13 @@ async function page(shown: unknown, { storage = new Map<string, string>(), label
     moved(to)
   }
   const dialog = () => byId('dlg') as ReturnType<typeof element> & { open: boolean; close(): void }
-  return Object.assign(at, { passTo, focus, seen, views: () => views.length, viewed: () => views, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
+  return Object.assign(at, { turn, passTo, focus, seen, views: () => views.length, viewed: () => views, later, timers, delays, found, go, dialog, asked, history, location, press, refresh, emit, settle, byId, chrome, placed: (selector: string) => placed.get(selector)!.map(({ style }) => style), nav: () => byId('nav').innerHTML })
 }
 
 const item = (id: string, more: object = {}) => ({ id, title: id, when: 'now', state: 'to do', because: 'nothing is linked', ...more })
 const listed = (items: object[], omitted = 0) => ({ items, omitted, omittedNotDone: omitted, doneEarlier: 0 })
 /** The titles of the tasks a page shows, in their order, on the table or the board. */
-const titles = (html: string) => [...html.matchAll(/(?:<tr><td>|<div class="card">)([\s\S]*?)(?:<\/td>|<br>)/g)].map(([, title]) => text(title!))
+const titles = (html: string) => [...html.matchAll(/(?:<tr><td>|<a class="card"[^>]*>)([\s\S]*?)(?:<\/td>|<\/span>)/g)].map(([, title]) => text(title!))
 
 /** The text of an attribute or of a line. */
 const plain = (html: string) => html.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
@@ -413,6 +420,7 @@ test('what could not be read is said to be not known, not to be none', async () 
 
 test('in a reason, only the pull request the view names is a link, not item#41 or a number that was cut', async () => {
   const at = await page(made((answer) => { answer.todo.items[0].list.items = [{ id: 'a', title: 'A', when: 'now', state: 'to do', because: 'item#41 and #41 wait for #41…' }] }))
+  at.press({ mode: 'table' })
   assert.equal(at('#tasks').split('<a href="https://example.com/shop/pull/41">').length, 2)
 })
 
@@ -1057,15 +1065,13 @@ test('a reason written by hand is marked, one from Works or pull requests is not
       item('Lost', { state: 'unknown', because: 'gh is not signed in' }),
     ]
   }))
-  for (const mode of ['board', 'table']) {
-    at.press({ mode })
-    const row = (title: string) => text(at('#tasks').split(/(?=<tr><td>|<div class="card">)/).find((part) => part.includes(`>${title}<`))!.split(/<\/tr>|<\/div>|<\/section>/)[0]!)
-    assert.match(row('Ask'), /a word from the operator Written by hand/, mode)
-    assert.match(row('Old'), /its last Work failed Written by hand/, mode)
-    assert.match(row('Lost'), /Could not be checked: gh is not signed in/, mode)
-    for (const title of ['Merged', 'Lost']) assert.doesNotMatch(row(title), /Written by hand/, mode)
-    for (const title of ['Ask', 'Old', 'Merged']) assert.doesNotMatch(row(title), /Could not be checked/, mode)
-  }
+  at.press({ mode: 'table' })
+  const row = (title: string) => text(at('#tasks').split(/(?=<tr><td>)/).find((part) => part.includes(`>${title}<`))!.split('</tr>')[0]!)
+  assert.match(row('Ask'), /a word from the operator Written by hand/)
+  assert.match(row('Old'), /its last Work failed Written by hand/)
+  assert.match(row('Lost'), /Could not be checked: gh is not signed in/)
+  for (const title of ['Merged', 'Lost']) assert.doesNotMatch(row(title), /Written by hand/)
+  for (const title of ['Ask', 'Old', 'Merged']) assert.doesNotMatch(row(title), /Could not be checked/)
 })
 
 test('each usage meter of an Account with a ceiling under 100 has its mark there and says it', async () => {
@@ -1146,7 +1152,7 @@ const lists = (items: object[], more: object = {}, change?: (answer: any) => voi
 }, { lists: [['shop', { result: { project: 'shop', doneEarlier: 0, items: items.map((one) => ({ works: [], pulls: [], ...one })) } as any }]], ...more })
 const ref = (n: number) => `w-${String(n).padStart(16, '0')}`
 /** The address a title of the page links to. */
-const linkOf = (html: string, title: string) => new RegExp(`href="(#[^"]*\\?task=[^"]*)">${title}<`).exec(html)![1]!
+const linkOf = (html: string, title: string) => new RegExp(`href="(#[^"]*\\?task=[^"]*)">(?:<span class="t">)?${title}<`).exec(html)![1]!
 
 /** A Work as the route answers it, from a `work.show` of these steps. */
 const shownWork = (n: number, steps: Parameters<typeof workShow>[1], change: (work: any) => void = () => {}, title = `Title ${n}`) => {
@@ -1156,18 +1162,133 @@ const shownWork = (n: number, steps: Parameters<typeof workShow>[1], change: (wo
   return detail(work, title)
 }
 
-test('the board shows at most 30 cards of a column at first, the table every task, and what stays out is said', async () => {
-  const many = Array.from({ length: 300 }, (_, n) => item(`t${n}`))
+/** Each heading of the board with its number, and how many tasks stand under it. */
+const states = (html: string) => html.split('<section class="col').slice(1).map((part) => [text(/<h2 class="ch">([\s\S]*?)<\/h2>/.exec(part)![1]!), titles(part).length])
+
+test('the board shows the first 30 tasks of a state in its column, a phone the first 10 in one list that begins with what is in progress; the table shows every one', async () => {
+  const many = [...Array.from({ length: 298 }, (_, n) => item(`t${n}`)), item('Ask', { state: 'waiting' }), item('Bake', { state: 'in progress' }), item('Lost', { state: 'unknown' })]
   const at = await page(lists(many, {}, (answer) => { answer.todo.items[0].list.doneEarlier = 9 }))
-  at.byId('view')
-  assert.equal(titles(at('#tasks')).length, 30)
-  assert.match(text(at('#tasks')), /To do 300 .*Show 270 more/)
+  assert.deepEqual(states(at('#tasks')), [['Waiting 1', 1], ['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 30], ['Done 0', 0], ['Not known 1', 1]])
+  assert.match(at('#tasks'), /<div class="board">/)
+  assert.match(at('#tasks'), /<button data-mode="board" aria-pressed="true">Board</)
+  // A window that becomes narrow, or a phone that is turned, is drawn for what it is now.
+  at.turn(true)
+  const list = at.byId('view').innerHTML
+  assert.deepEqual(states(list), [['In progress 1', 1], ['Stalled 0', 0], ['To do 298', 10], ['Waiting 1', 1], ['Done 0', 0], ['Not known 1', 1]])
+  assert.match(list, /<div class="board list">/)
+  assert.match(list, /<button data-mode="board" aria-pressed="true">List</)
+  assert.match(list, /<button data-more="todo">Show 288 more<\/button>/)
+  // The button goes with its press: the focus is on the first row that the press brought.
+  const focused: string[] = []
+  at.byId('view').querySelectorAll = (selector: string) => {
+    const [, state] = /^#col-(\w+) \.card$/.exec(selector)!
+    return titles(at.byId('view').innerHTML.split(`id="col-${state}">`)[1]!.split('</section>')[0]!).map((title) => ({ focus: () => focused.push(title) }))
+  }
   at.press({ more: 'todo' })
-  assert.equal(titles(at('#tasks')).length, 300)
+  assert.deepEqual(focused, ['t10'])
+  assert.deepEqual(states(at('#tasks'))[2], ['To do 298', 298])
   at.press({ mode: 'table' })
-  assert.equal(titles(at('#tasks')).length, 300)
+  assert.equal(titles(at('#tasks')).length, 301)
+  // The table keeps its order on a phone.
+  assert.equal(titles(at('#tasks'))[0], 'Ask')
   const done = await page(made((answer) => { answer.todo.items = [{ project: 'shop', list: { ...listed([item('a')]), doneEarlier: 4 } }] }))
   assert.match(text(done('#tasks')), /4 tasks done over 7 days ago are not shown\./)
+})
+
+test('"Find a task" holds back the tasks without the words typed, in the list, the columns and the table, and keeps the words, the focus and the cursor over a read', async () => {
+  const at = await page(made((answer) => {
+    answer.todo.items = [
+      { project: 'shop', list: listed([item('i-1', { title: 'Đặt Bánh mì' }), item('i-2', { title: 'Cut "the" bread', state: 'waiting' })]) },
+      { project: 'Bakery', list: listed([item('i-3', { title: 'Sweep' })]) },
+    ]
+  }))
+  const type = (value: string) => at.emit('input', { id: 'find', value })
+  for (const [phone, mode] of [[true, 'board'], [false, 'board'], [false, 'table']] as const) {
+    at.turn(phone)
+    at.press({ mode })
+    at('#tasks')
+    for (const [typed, ...found] of [
+      ['dat BANH', 'Đặt Bánh mì'], ['  bread   cut ', 'Cut "the" bread'], ['I-3', 'Sweep'], ['bakéry', 'Sweep'], ['shop bread', 'Cut "the" bread'], ['bread sweep'], ['i-', 'Cut "the" bread', 'Sweep', 'Đặt Bánh mì'],
+    ] as [string, ...string[]][]) {
+      type(typed)
+      // The field itself is not written again under the fingers: only what is found, its count and the button are.
+      assert.deepEqual(titles(at.byId('found').innerHTML).sort(), found, `${mode} ${typed}`)
+      assert.equal(at.byId('count').textContent, `${found.length} of 3 tasks shown`)
+      assert.match(at.byId('unset').innerHTML, /<button data-clear="1">Clear filters<\/button>/)
+      assert.deepEqual(titles(at('#tasks')).sort(), found, `${mode} ${typed}`)
+    }
+    type('cut "the"')
+    assert.match(at('#tasks'), /<input id="find" type="search" [^>]*aria-label="Find a task" placeholder="Find a task"[^>]* value="cut &#34;the&#34;">/)
+    at.press({ clear: '1' })
+    assert.equal(titles(at('#tasks')).length, 3)
+    assert.match(at('#tasks'), /<input id="find"[^>]* value="">/)
+    // With a Project chosen, only its tasks are looked through.
+    at.emit('change', { id: 'project', value: 'shop' })
+    type('i-')
+    assert.deepEqual(titles(at.byId('found').innerHTML).sort(), ['Cut "the" bread', 'Đặt Bánh mì'], mode)
+    at.press({ clear: '1' })
+    // A screen reader hears the count when it changes.
+    assert.match(at('#tasks'), /<span id="count" class="d" role="status">3 tasks<\/span>/)
+    type(' ')
+    assert.equal(at.byId('count').textContent, '3 tasks')
+    assert.equal(at.byId('unset').innerHTML, '')
+  }
+  type('bread')
+  const field = { id: 'find', selectionStart: 1, selectionEnd: 3, closest: () => null }
+  const put: unknown[] = []
+  Object.assign(at.byId('find'), { focus: () => put.push('focus'), setSelectionRange: (...range: number[]) => put.push(range) })
+  at.focus(field)
+  at.press({ now: '1' })
+  await at.settle()
+  assert.deepEqual(put.slice(-2), ['focus', [1, 3]])
+  assert.match(at.byId('view').innerHTML, / value="bread">/)
+  // A letter that is still being put together, as an accent is on some keyboards, is not cut off by a read.
+  at.byId('view').innerHTML = 'as it stands'
+  at.emit('compositionstart', field)
+  at.press({ mode: 'board' })
+  assert.equal(at.byId('view').innerHTML, 'as it stands')
+  at.emit('compositionend', field)
+  assert.deepEqual(titles(at.byId('view').innerHTML), ['Cut "the" bread'])
+  // A field that was replaced or left before its letter was whole, also one of a dialog, holds nothing back.
+  for (const [left, next] of [[field, null], [{ ...field, id: 'label' }, { ...field, id: 'dh' }]] as const) {
+    at.focus(left)
+    at.emit('compositionstart', left)
+    at.focus(next as never)
+    at.byId('view').innerHTML = 'as it stands'
+    at.press({ mode: 'board' })
+    assert.deepEqual(titles(at.byId('view').innerHTML), ['Cut "the" bread'], left.id)
+  }
+})
+
+test('a task on the board is its title, its Project and its time, with a sign that is read as a word where it runs, failed or is stalled', async () => {
+  const work = (n: number, status: string) => ({ id: ref(n), workflow: 'development', status })
+  const listing = { works: [1, 2, 3].map((n) => ({ ...workList().works[0]!, id: ref(n), admittedAt: `2026-01-15T0${8 - n}:00:00.000Z` })) }
+  const items = [
+    item('i-run', { title: 'Run', state: 'in progress', because: `its last Work ${ref(2)} failed; ${ref(1)} runs`, works: [work(1, 'running'), work(2, 'failed')], byHand: 'doing', pulls: [{ repository: 'example/shop', number: 41, state: 'open' }] }),
+    item('i-open', { title: 'Open', state: 'in progress', because: '#41 is open', when: 'before-02-01' }),
+    item('i-fail', { title: 'Fail', state: 'in progress', because: `its last Work ${ref(2)} failed`, works: [work(2, 'failed')] }),
+    item('i-stop', { title: 'Stop', state: 'in progress', because: `the result of its last Work ${ref(3)} was not published`, works: [work(3, 'succeeded')] }),
+    item('i-ask', { title: 'Ask', state: 'waiting', because: `its last Work ${ref(8)} failed; a word`, byHand: 'waiting' }),
+    item('i-end', { title: 'End', state: 'done', because: `done on 2026-01-02, says the list; its last Work ${ref(8)} failed`, byHand: 'done' }),
+    item('i-next', { title: 'Next' }),
+  ]
+  const shown = lists(items, { works: { result: listing } })
+  const at = await page(shown)
+  const rows = (html: string) => [...html.matchAll(/<a class="card"[^>]*>([\s\S]*?)<\/a>/g)].map(([, row]) => text(row!)).sort()
+  for (const phone of [false, true]) {
+    at.turn(phone)
+    assert.deepEqual(rows(at('#tasks')), ['Ask shop · due now Failed', 'End shop', `Fail shop · 3 h ago Failed`, 'Next shop · due now', 'Open shop · due before 1 Feb', `Run shop · 2 h ago Running`, `Stop shop · 4 h ago Stalled`])
+  }
+  // The word is for a screen reader alone, and the sign is a drawing with a form of its own for each.
+  const signs = [...at('#tasks').matchAll(/<span class="sig (\w+)"><svg [^>]*aria-hidden="true">([\s\S]*?)<\/svg><span class="rw">(\w+)<\/span><\/span>/g)]
+  assert.deepEqual(signs.map(([, , , word]) => word).sort(), ['Failed', 'Failed', 'Running', 'Stalled'])
+  assert.equal(new Set(signs.map(([, , drawn]) => drawn)).size, 3)
+  // What the row leaves out is in the dialog.
+  at.go(linkOf(at('#tasks'), 'Run'))
+  assert.match(text(at.dialog().innerHTML), /^Run shop, i-run In progress: its last Work failed; 1 Work runs Written by hand Pull requests PR 41 open Works /)
+  // Without the whole list, the reason tells whether a Work runs.
+  const older = await page(made((answer) => { answer.todo.items[0].list.items = [item('Cut', { state: 'in progress', because: `${ref(1)}, ${ref(2)} run; the Host holds no Work ${ref(3)}` })] }))
+  assert.deepEqual(rows(older('#tasks')), ['Cut shop · due now Running'])
 })
 
 test('a press on a task in the board and in the table opens its dialog with state, reason and pull requests, also with HTML in a title and with no Work', async () => {
@@ -1382,10 +1503,12 @@ test('a reason says its Works in words where the Host says them', async () => {
     item('two', { state: 'in progress', because: `${a}, ${b} run; the Host holds no Work ${c}` }),
     item('many', { state: 'in progress', because: `${a}, ${b}, ${c} and 2 more run; the Host holds no Work ${d}, ${e_}` }),
   ]))
+  at.press({ mode: 'table' })
   const all = text(at('#tasks'))
   assert.match(all, /its last Work failed; 1 Work runs; example\/other#278 is open/)
   // Words of the list are not the Host's: an ID in them is "a Work".
   const words = await page(lists([item('words', { state: 'waiting', because: `its last Work ${a} failed; ask who saw the last Work ${b}; ${c}, ${d} and 2 more run late; ${c}, ${d} run` })]))
+  words.press({ mode: 'table' })
   assert.match(text(words('#tasks')), /its last Work failed; ask who saw the last Work a Work; a Work, a Work and 2 more run late; a Work, a Work run/)
   assert.match(all, /the last on 2026-01-02; the Host no longer holds a Work it names/)
   assert.match(all, /done on 2026-01-03, says the list; the Host no longer holds 2 Works it names/)
@@ -1403,7 +1526,11 @@ test('a reason says its Works in words where the Host says them', async () => {
     [`the Host holds no Work ${a}, ${b}, w-00…`, /the Host no longer holds Works it names/],
     [`the Host holds no Work w-0…`, /the Host no longer holds Works it names/],
     [`the Host holds no Work ${a}, ${b} and 1…`, /the Host no longer holds Works it names/],
-  ] as const) assert.match(text((await page(lists([item('x', { because })])))('#tasks')), says, because)
+  ] as const) {
+    const one = await page(lists([item('x', { because })]))
+    one.press({ mode: 'table' })
+    assert.match(text(one('#tasks')), says, because)
+  }
 })
 
 test('a task whose Works the Host no longer holds says so, not that it has none yet', async () => {
@@ -2894,14 +3021,8 @@ test('a view that is being read again is shown with its time, which is said only
   gate.held = undefined
   delete shown.reading
   shown.labels = { 'codex/1': 'New' }
-  // The new view is drawn, and the rows that scroll inside themselves stay where they were.
-  const kept: string[] = []
-  for (const row of ['.chips', '.bar']) {
-    let reads = 0
-    at.found.set(row, { get scrollLeft() { return reads++ ? 0 : 40 }, set scrollLeft(to: number) { kept.push(`${row} ${to}`) } })
-  }
+  // The new view is drawn.
   await at.later()
-  assert.deepEqual(kept, ['.chips 40', '.bar 40'])
   assert.match(text(at.byId('view').innerHTML), /New , back/)
   assert.equal(sync(), '')
   assert.equal(at.byId('old').hidden, false)
@@ -2911,8 +3032,8 @@ test('a view that is being read again is shown with its time, which is said only
 
 test('a column of the board without a task is marked as such', async () => {
   const at = await page(made())
-  assert.match(at('#tasks'), /<section class="col none" id="col-stalled">/)
-  assert.match(at('#tasks'), /<section class="col" id="col-progress">/)
+  assert.match(at('#tasks'), /<section class="col none" id="col-stalled"><h2 class="ch">Stalled /)
+  assert.match(at('#tasks'), /<section class="col" id="col-progress"><h2 class="ch">In progress /)
 })
 
 test('on a phone the filters fold behind one button that says how many are set', async () => {
@@ -2959,7 +3080,7 @@ test('the style for a phone and a finger holds its rules, which no browser of th
     assert.ok(from >= 0, query)
     return style.slice(from, style.indexOf('\n}', from))
   }
-  const phone = under('(max-width:820px),(max-height:500px) and (pointer:coarse)')
+  const phone = under(PHONE)
   for (const rule of [
     'body{display:block}', 'aside{display:none}',
     '#tabs{display:flex;position:fixed;', 'padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)',
@@ -2967,7 +3088,7 @@ test('the style for a phone and a finger holds its rules, which no browser of th
     '#sync{top:calc(6px + env(safe-area-inset-top))}', '#tabs a[aria-current]{color:var(--ink);font-weight:600}',
     'html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}', 'dialog{--x:max(16px,env(safe-area-inset-right),env(safe-area-inset-left));margin:auto 0 0;width:100%;max-width:100%;', 'max-height:calc(100dvh - env(safe-area-inset-top) - 24px)', 'overscroll-behavior:contain}', 'padding-bottom:calc(16px + env(safe-area-inset-bottom));',
     'dialog .act{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));',
-    '.fold{display:inline-block}', '.filters{display:none}', '.filters.open{display:grid;', '.bar{flex-wrap:nowrap;overflow-x:auto;', '.bar:has(.filters.open){flex-wrap:wrap}', '.bar>:not(.filters){flex:none}', '.bar>.d{order:2}', '.bar button{padding-left:10px;padding-right:10px}', '#tabs a{flex:1;', 'dialog .act button{width:100%}', 'padding:10px 0 calc(10px + env(safe-area-inset-bottom));max-width:none;',
+    '.fold{display:inline-block}', '.filters{display:none}', '.filters.open{display:grid;', '#find{flex:1 0 100%;max-width:none}', '#count,#unset{order:2}', '.bar :is(input,select,button){min-height:44px}', '#tabs a{flex:1;', 'dialog .act button{width:100%}', 'padding:10px 0 calc(10px + env(safe-area-inset-bottom));max-width:none;',
   ]) assert.ok(phone.includes(rule), rule)
   const finger = under('(pointer:coarse)')
   for (const rule of [
@@ -2976,13 +3097,20 @@ test('the style for a phone and a finger holds its rules, which no browser of th
   ]) assert.ok(finger.includes(rule), rule)
   // A field is at least 16 px at every width, so that Safari does not zoom in on it.
   assert.ok(style.includes('select{font-size:1rem;') && style.includes('input{font:400 1rem system-ui'))
-  // An empty column of the board leaves its width to the others.
-  assert.ok(style.includes('@media(min-width:821px){.board{display:flex}.col{flex:1 1 0}.col.none{flex:none}.col.none .ch{white-space:nowrap}}'))
+  // An empty column of the board leaves its width to the others; the list of a phone is one column of whole rows, and
+  // neither it nor the row of the field scrolls sideways.
+  for (const rule of ['\n.board{display:flex;gap:12px}.col{flex:1 1 0}.col.none{flex:none}.col.none .ch{white-space:nowrap}', '\n#view .board .card{display:grid;', '\n.card .d{grid-column:1;',
+    // In a column a title has three lines, and what does not fit beside the Project goes to the next line, where the dot is cut off.
+    '\n.board:not(.list) .t{-webkit-line-clamp:3}', '.board:not(.list) .card .d{flex-wrap:wrap;gap:0;margin-left:-1em;clip-path:inset(0 0 0 1em)}', '.board:not(.list) .card .d span{flex:0 1 auto;padding-left:1em;white-space:normal;overflow-wrap:anywhere}', '.board:not(.list) .card .d i{display:inline-block;width:1em;margin-left:-1em;',
+    '\n.list{display:block}#view .list .card{max-width:none;']) assert.ok(style.includes(rule), rule)
+  assert.doesNotMatch(style, /overflow-x:(auto|scroll)/)
+  assert.ok(style.includes('\n.row{display:flex;flex-wrap:wrap;'))
+  assert.doesNotMatch(style, /\.bar[^{}]*\{[^}]*nowrap/)
   // At every width: what must not break, what only a screen reader has, the round buttons, a row of Home of at most two
   // lines, and the heading of a dialog that stays with the button that closes it.
   for (const rule of [
     '\n.keep{white-space:nowrap}', '\n.rw{position:absolute;width:1px;height:1px;overflow:hidden;', '\n.round{flex:none;display:inline-grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%}',
-    '-webkit-line-clamp:2;overflow:hidden;', '.it .t:not(:last-child){-webkit-line-clamp:1}', '.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '\n.qh,.q{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,', '\n.off{color:var(--dim)}', '.it+.it{border-top:1px solid var(--line)}', '\n#dlg .say a[href]{display:inline;padding:14px 5px;margin:0 -5px}',
+    '\n:is(.it,.card) .t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;', '.it .t:not(:last-child){-webkit-line-clamp:1}', '.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '\n.qh,.q{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,', '\n.off{color:var(--dim)}', '.it+.it{border-top:1px solid var(--line)}', '\n#dlg .say a[href]{display:inline;padding:14px 5px;margin:0 -5px}',
     '\ndialog[open]{display:flex;flex-direction:column}dialog>*{flex:none}', '\ndialog>h2:first-child{position:sticky;top:0;', 'max-height:30dvh;overflow:auto', '\ndialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;',
   ]) assert.ok(style.includes(rule), rule)
   // Outside those queries the folded filters are the plain row, and the bar is not there.
@@ -3758,7 +3886,7 @@ test('on System, where more pull requests of the repository are not shown, a num
   // The caret stays where it was, also in the field that was drawn again.
   const caret: number[][] = []
   at.found.set('#num', { focus: () => {}, setSelectionRange: (...range: number[]) => void caret.push(range) })
-  at.focus({ id: 'num', selectionStart: 2, closest: () => null })
+  at.focus({ id: 'num', selectionStart: 2, selectionEnd: 2, closest: () => null })
   at.press({ now: '1' })
   await at.settle()
   assert.deepEqual(caret, [[2, 2]])
