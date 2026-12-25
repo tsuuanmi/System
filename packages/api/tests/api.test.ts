@@ -265,22 +265,41 @@ test('no Host on the socket is "not connected", which says that one may still be
   await assert.rejects(call(socketPath(home), 'host.status', {}, { timeoutMs: 100 }), (error: unknown) => code('not_answering')(error) && /within 0\.1 s/.test((error as Error).message))
 })
 
-test('a submission answered too late says how to get its Work ID without starting a second Work', async (t) => {
+test('a submission answered too late, or cut off by a Host that closes, says how to get its Work ID without starting a second Work', async (t) => {
   const table = handlers()
   // Released at the end, so the Host does not wait out its grace when it closes.
   const held = Promise.withResolvers<never>()
   table['work.submit'] = () => held.promise
   table['work.list'] = () => held.promise
   const path = await host(t, table)
+  // One Host closes after it read the request, the other before: the client sees the end of the connection, or a reset.
+  const closing = await Promise.all([false, true].map(async (pauseOnConnect) => {
+    const home = mkdtempSync(join(tmpdir(), 'system-api-'))
+    const server = createServer({ pauseOnConnect }, (socket) => void (pauseOnConnect ? setTimeout(() => socket.destroy(), 50) : socket.on('data', () => socket.destroy())))
+    await new Promise<void>((resolve) => server.listen(socketPath(home), resolve))
+    t.after(() => {
+      server.close()
+      rmSync(home, { recursive: true, force: true })
+    })
+    return socketPath(home)
+  }))
+  /** The advice after a late answer; a closed connection has to give the same. */
   const late = async (name: string, params: unknown) => {
-    const error = await request(path, name, params, 50).then(() => assert.fail('the Host answered'), (error: unknown) => error as ApiError)
-    assert.equal(error.code, 'not_answering')
-    assert.doesNotMatch(error.message, /\bw-[0-9a-f]{16}\b/)
-    return error.message
+    const [advice, ...others] = await Promise.all([path, ...closing].map(async (at) => {
+      const error = await request(at, name, params, at === path ? 50 : 5000).then(() => assert.fail('the Host answered'), (error: unknown) => error as ApiError)
+      const [, start, advice] = /^(.*?); (.*)$/.exec(error.message) ?? [, error.message]
+      assert.deepEqual([error.code, start], at === path
+        ? ['not_answering', `the Host did not answer ${name} within 0.05 s`]
+        : ['not_connected', `not connected: the Host closed ${at} before it answered ${name}`])
+      assert.doesNotMatch(error.message, /\bw-[0-9a-f]{16}\b/)
+      return advice!.replace(/since \d{4}-\d\d-\d\dT[\d:.]+Z/, 'since <time>')
+    }))
+    for (const other of others) assert.equal(other, advice)
+    return advice!
   }
   const task = { title: 'Do it', goal: 'do it' }
-  const again = /Send exactly the same request again.*Work ID.*one Work.*refused or late.*work\.list.*admitted since \d{4}-\d\d-\d\dT[\d:.]+Z \(or earlier.*work\.show.*artifact\.read/
-  const look = /Do not send it again.*work\.list.*admitted since \d{4}-\d\d-\d\dT[\d:.]+Z.*work\.show.*artifact\.read/
+  const again = /Send exactly the same request again.*Work ID.*one Work.*refused or late.*work\.list.*admitted since <time> \(or earlier.*work\.show.*artifact\.read/
+  const look = /Do not send it again.*work\.list.*admitted since <time>.*work\.show.*artifact\.read/
 
   // The same request is the same Work: it has a key, or nothing it names can move.
   for (const params of [
@@ -296,7 +315,7 @@ test('a submission answered too late says how to get its Work ID without startin
     { repository: '/repo', task: { ...task, repairs: 'w-x' } },
     { task: { ...task, reviews: 'w-x' }, workflow: 'review' },
   ]) assert.match(await late('work.submit', params), look, JSON.stringify(params))
-  assert.equal(await late('work.list', {}), 'the Host did not answer work.list within 0.05 s; it may still have carried it out')
+  assert.equal(await late('work.list', {}), 'it may still have carried it out')
   held.reject(new Error('the test is over'))
 })
 

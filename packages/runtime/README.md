@@ -18,7 +18,9 @@ Built on the Claude Code CLI and the Codex CLI, which are the agents; the rest i
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out, an overload of Codex, a failed connection of Claude Code or a prompt that is too long from any other failure. |
-| `tests/` | `contract.test.ts` runs both Workers under the cases every Worker passes, and `claude-code.test.ts` and `codex.test.ts` what is each one's own, on real git and the real subprocess service against `fixtures/`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. |
+| `bin/worker-machine.ts` | The program that runs a Claude Code Attempt [on another machine](#an-attempt-on-another-machine). |
+| `src/machine-protocol.ts` | Its requests and answers, and the bounds of an answer. |
+| `tests/` | `contract.test.ts` runs both Workers under the cases every Worker passes, and `claude-code.test.ts` and `codex.test.ts` what is each one's own, on real git and the real subprocess service against `fixtures/`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. `worker-machine.test.ts` calls the program for another machine as a child process, in a home of its own. |
 
 ## The root
 
@@ -401,7 +403,30 @@ Four real repairs that went on in such a session of 54,000 to 115,000 tokens wit
 0.20 to 0.44 USD, against 0.25 to 0.58 from the Task. Reading such a session again after the hour cost 0.22 to 0.40 USD by
 itself; a repair goes on in it all the same.
 
-The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task, for a repair with the whole record.
+#### A Codex session
+
+The Codex Worker does the same with `codex exec ... fork <id>`, which starts a session that holds the earlier one and
+leaves its file as it was; `resume` would write in that file. What differs:
+
+- The CLI chooses the ID of a session and prints it in its first event, `thread.started`. The Worker writes it to
+  `sessions/system/<hash of the Attempt's ID>` in the Account's `home` once the CLI has ended, so a later Host opens that one file, not
+  every kept session. An Attempt whose Host was killed while the CLI ran, or whose output was so long that its start was not kept, has no such file.
+- The figures of a fork count from the start of the earlier session, whose own are in the last `token_count` line of its
+  file. A repair goes on also where that line cannot be read: its token figures are then absent. They are absent too when more than one
+  turn completed in a fork, because each may count the earlier session.
+- The Attempt starts from the Task and the whole record when this `home` has no ID for the earlier Attempt, and when the CLI
+  says `thread/fork failed` on stderr and printed nothing on stdout. It prints an event as soon as a session starts, so a turn that
+  asked a model is never run twice, also when its output was cut or its text holds those words. The first line of the log says that the
+  session was not gone on in, and why.
+- Every Attempt first removes the files under `sessions` in its Account's `home` that did not change for 30 days
+  (`SESSION_DAYS`). It follows no link, and leaves everything outside `sessions`, empty directories and what it cannot
+  remove. So a `home` that a person also works in loses that person's old sessions, and a `sessions` that is a link is not cleaned.
+
+With the sandbox on, commands cannot read a kept session (with it off they can): it lies in the login's directory, which is
+[hidden as a whole](#the-logins-that-are-hidden). `codex.test.ts` finds that directory denied in the profile, and
+`real-cli.test.ts` tries in vain to read `auth.json` in it from the CLI's sandbox.
+
+Not known: how much of the earlier session a fork reads from the provider's cache, so what a repair saves. No real Account was tried.
 
 ### What an Attempt used
 
@@ -423,7 +448,7 @@ leaves what it used in its session file, in the last `cost-state` line. The Work
 that line, and takes off what an earlier session had used. The Attempt
 records only `durationMs` when there is no such file or line, when the line adds nothing to the earlier
 session, or when the file was there before the run. A Codex Attempt that is stopped before
-a `turn.completed` records only `durationMs`, because its CLI keeps no session.
+a `turn.completed` records only `durationMs`: the Worker does not read its session file for it.
 
 ## Confinement
 
@@ -987,7 +1012,7 @@ An unknown or wrong field is refused with its name. Of an Account, `capabilities
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `ref` | required | `codex/<number>`; listed twice is refused. |
-| `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`; a relative path is taken from `accounts` there. Created with mode 0700 when missing. It must be writable and stay the same directory: the CLI refreshes `auth.json` and keeps other state beside it. |
+| `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`; a relative path is taken from `accounts` there. Created with mode 0700 when missing. It must be writable and stay the same directory: the CLI refreshes `auth.json` and keeps other state beside it, [its sessions](#a-codex-session) too. |
 | `models` | `{}` | `economy`, `standard`, `frontier`; a tier mapped is a `tier.<name>` capability. Without a tier the Worker runs `standard`, else no `-m`. |
 | `maxConcurrentAttempts` | the row's value (`1` when unset) | As for Claude Code, with `CODEX_HOME` as the shared directory. A value above 1 is not yet tried: the login renews its refresh token there. This is a known limit, not a restriction enforced by the row. |
 
@@ -995,14 +1020,14 @@ Sign in once, per Account: `CODEX_HOME=<home> codex login --device-auth`. A home
 no `auth.json` fails the Attempt as `signed-out` before the CLI is started. System
 reads what is in `auth.json` only for `secrets()`, above.
 
-One run: `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config
---disable apps --disable plugins [-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> -`,
+One run: `codex exec --json --skip-git-repo-check --ignore-user-config
+--disable apps --disable plugins [-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> [fork <id>] -`,
 with the prompt on stdin and `workerEnv()` plus `CODEX_HOME`, `SYSTEM_ATTEMPT` and, with the sandbox on, `TMPDIR` as the environment; `<sandbox>` is `-s danger-full-access`
 or, with the sandbox on, the `-c` overrides of a permission profile. The
 schema and the result file are in the Attempt directory, so they are not captured. The
 result is the content of the `-o` file once a turn completed; `blocked` fails the
 Attempt. [Usage](#what-an-attempt-used) is `input_tokens`, `cached_input_tokens` (the cache reads) and `output_tokens` summed over every
-`turn.completed` (a turn without input or output makes the total unknown); no cost is reported. A
+`turn.completed` (a turn without input or output makes the total unknown), in [a fork](#a-codex-session) without what was used before; no cost is reported. A
 `turn.failed` always fails the Attempt, and an `error` line only when no
 `turn.completed` follows it.
 
@@ -1026,14 +1051,21 @@ name.
 
 ### Seen with the real CLI
 
-`codex-cli 0.171.0`, 2026-12-19 to 2026-12-24:
+`codex-cli 0.171.0`, 2026-12-19 to 2026-12-25:
 
 - With `CODEX_HOME` under `/tmp` the CLI warns on stderr; that is not a failure.
 - No answer with a free limit reset in it has been seen: how a filled one is read is known only from the schema that
   `codex app-server generate-json-schema` of that version writes.
-- The CLI keeps state of its own beside `auth.json`, also with `--ephemeral`: SQLite
-  files, a model cache and a few directories. Nothing of it
-  is read by System, and nothing but `auth.json` is needed to move an Account.
+- The CLI keeps state of its own beside `auth.json`: SQLite
+  files, a model cache and a few directories. Of it System
+  reads only [the sessions](#a-codex-session), and nothing but `auth.json` is needed to move an Account.
+- Against a stand-in model server: a session is `sessions/<yyyy>/<mm>/<dd>/rollout-<time>-<id>.jsonl`. A fork in another
+  directory is told of it, keeps the output schema and the permission profile, and leaves the earlier file byte for byte as it was. Its
+  `turn.completed` said 300 tokens where the earlier session had used 100 and the turn 200. For an ID without a file the CLI
+  asks no model, says `thread/fork failed: no rollout found for thread id <id>` on stderr and exits with 1. It does the same for
+  a session whose file was cut after 300 bytes, with `thread/fork failed: failed to read thread: ... rollout at <path> is empty`, a line
+  that holds the path three times. Two forks of one session at once both exit with 0, each with a session of its own, and the
+  directory `sessions/system` among the CLI's own is no obstacle.
 - With the sandbox off a Worker was offered the repository's skills, those built into the command line, one personal skill
   ([known limit](#known-limits)), the web tool and image generation, but no app connector of the login, no skill of a plugin and no tool that
   installs plugins. Its instruction file is `AGENTS.md`. Not tried: the same with the sandbox on, or a Worker of another model.
@@ -1061,6 +1093,71 @@ Not verified: whether `codex exec` runs a program that the repository's own `.co
 outside its sandbox; the wording of a real usage-limit or sign-in message (tested on stand-in
 messages); and whether what the CLI keeps in an Account's directory changes a later
 Attempt on the same Account.
+
+## An Attempt on another machine
+
+`bin/worker-machine.ts` runs one Attempt of the row `claude-code` at a time for whoever calls it on a second Linux machine, from a
+checkout of System there, with the same `run`, `settle` and sandbox as on the Host's machine.
+
+**No Host uses it yet.** No row names a machine for Workers, so every Attempt of a Work runs on the Host's machine. The program is
+the sibling of the one for [Checks on other machines](../verification/README.md#checks-on-other-machines), and what the two do alike is
+[`@system/work/elsewhere`](../work/src/elsewhere.ts).
+
+Each call is one JSON object on stdin and one on stdout, as [`src/machine-protocol.ts`](src/machine-protocol.ts) has them. Each may be
+sent twice. What cannot be done is answered as `{"refused": "<why>"}`.
+
+| Request | What it does |
+| --- | --- |
+| `hello` | Gives the protocol, the platform, the versions of git, Node and the CLI, `unable` with the reason when no Attempt can run there with this config, and the newest 64 commits that a Host sent or an Attempt made there. A `hello` of another protocol is refused. First it removes what was abandoned. |
+| `start` | Takes the Attempt ID, a digest that names the repository, the config of the row with one Account, its token, the `WorkerRequest` and a git bundle with a ref at each commit the machine lacks. It answers once a runner lives, which outlives the connection. Sent again it starts nothing, and after a `stop` or `remove` of that ID it is refused. When no runner begins within 20 s it is refused, nothing of the Attempt is left running, and it may be sent again. |
+| `status` | `running`, `done`, `gone` (its runner ended without a result) or `unknown` (nothing of it is there). It is refused when that cannot be read, no runner has begun, or nothing is there yet and another call for the Attempt is under way. |
+| `stop` | Ends the Attempt [as a cancel does](#the-attempt), so a change cut off keeps its files, and answers once no process has its mark. When the runner was gone, it [settles](#settlement-after-a-restart) what is left. The result, `cancelled` unless there was one, stays for `fetch`. |
+| `fetch` | The `WorkerResult`, whose change names no repository, and the commit of the change as a bundle on the base. Each call makes the bundle from the commit itself, so a `failed` result whose change was captured and got no ref has its bundle too. When that fails the call is refused, and a later one makes it as long as the commit is there. |
+| `remove` | Ends the Attempt and removes everything of it: its files, its worktree and the refs of its change. While git cannot delete one of these refs, as when a killed git left its lock file there, it is refused after the files of the worktree went, and keeps the request and any result: once the lock is gone, the next `remove` deletes the rest. The CLI's session file stays, since a later repair [goes on in it](#going-on-in-a-session). |
+
+- **What proves an end.** Only the answers to `stop` and `remove` say that no process of the Attempt is left and that no later `start` runs
+  it. After `gone` processes of the CLI can remain, and after `unknown` a `start` that is still on its way can run. A `start` refused because
+  another call is still under way says nothing about that other call.
+- **Where the stop cannot be marked**, as on a full disk, `stop` and `remove` end the Attempt all the same and then try the mark again. When that
+  fails too they are refused and say so. Where the refusal says that the Attempt `was ended`, no process of it was left, but a `start` still on its way can run it.
+  Ask again until the answer is no refusal.
+- **Before anything starts**, a `start` is refused with the reason when the bundle lacks a commit it names, the row refuses the config, the
+  CLI does not answer `--version`, bubblewrap makes no process namespace or, with `sandbox` on, there is no `socat` or bubblewrap
+  makes no network namespace inside the first. `flock` is needed too. An Attempt ID that git takes in no ref (`a..b`, or one that ends in `.`
+  or `.lock`) is refused in every request.
+- **The token** goes from the call to the runner through a pipe, and to the CLI [in its environment](#accounts), as on the Host's machine. The program
+  writes it to no file and no command line. Where the CLI printed it, the result has `[token]`, and no part of it where a text was cut. One
+  of fewer than 20 characters is refused. It is found only as its own characters, one after the other. Not found are one in pieces or in
+  another encoding, such as Base64; one that the Worker wrote into its change or another file, or that the CLI keeps in its session file;
+  and one in the name of a file that the settlement of a `stop` reports, because the token went with the runner.
+- **What an answer holds.** The last 8 MiB of the log and of the prompt, under a line that says what was cut. A result with more than 8 MiB
+  besides these fails the Attempt, and so does a change whose bundle is over 32 MiB; the reason says which, and a cancelled Attempt
+  stays cancelled. Such a change stays there until the `remove`, under `refs/system/attempts/<Attempt ID>` unless that ref could not be written.
+- **What it keeps there**, in `~/.system-workers` with mode 0700:
+  - `attempts/<Attempt ID>`: the request without the token and the result, until the `remove`. One that nobody
+    removed goes at a `hello` 7 days after its limit.
+  - `tmp/<Attempt ID>`: temporary files of the runner.
+  - `stopped/<Attempt ID>`: an empty file for each stop, for a day at least and as long as the Attempt is kept.
+  - `locks/<Attempt ID>`: an empty file, for 7 days at least. One call at a time starts, stops or removes an Attempt; another waits up to 60 s.
+  - `repositories/<digest>.git`: bare repositories with the commits that were sent and the changes. They grow with each commit sent, and
+    can be deleted while no Attempt is kept.
+  - `accounts/<ref>`: the CLI's config directory of an Account whose `configDir` is no absolute path.
+
+  The worktree is under the `root` of the config, by default `/tmp/system-attempts`, whatever `TMPDIR` is. The Worker's Read and
+  Edit tools, and its commands with `sandbox` on, are refused `attempts`, `tmp` and `accounts`, and can read `repositories`.
+
+Limits:
+
+- The mark of a process there is the Attempt ID itself, so a stop there on the Host's own machine would also end what the Host marked
+  with that ID.
+- Two Attempts there that add and remove worktrees of one repository at the same moment have no [turn](../git/README.md#calls-that-read-every-registration)
+  between them, because each has a process of its own: one can then fail with `could not prepare the worktree`.
+- With `sandbox` off, a command of the Worker can read and write what the user there can, `~/.system-workers` included.
+- When the ref of a change could not be written and its runner ended before the result was kept, nothing names the commit:
+  its `refs/system/artifacts/<commit>` stays in the repository there also after the `remove`.
+
+The tests use the stand-in for the CLI on this machine. Not verified: a run with the real CLI, a run on a second machine and over SSH, and `sandbox` on with
+the real CLI there.
 
 ## Tests
 

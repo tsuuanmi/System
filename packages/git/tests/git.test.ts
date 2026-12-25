@@ -356,9 +356,15 @@ test('no hook of the repository runs, nor one that its configuration names, noth
     }
   })
 
+  const monitor = join(scratch(t), 'fsmonitor')
+  writeFileSync(monitor, `#!/bin/sh\ntouch '${marker}'\n`)
+  chmodSync(monitor, 0o755)
+  await git(repo, ['config', 'core.fsmonitor', monitor])
+
   const work = await worktree(t, repo, base)
 
   assert.equal((await git(work, ['rev-parse', 'HEAD'])).trim(), base)
+  await captureTree(repo, work, base, 'captured with a monitor configured')
   await pin(repo, base)
   await snapshot(repo)
   await git(repo, ['tag', '--annotate', '-m', 'a tag', 'v1'])
@@ -406,6 +412,13 @@ test('pin keeps a commit reachable under refs/system, and a branch is created on
   assert.equal((await git(repo, ['rev-parse', 'refs/heads/system/w1'])).trim(), commit)
   await assert.rejects(createBranch(repo, 'system/w1', base), GitError, 'an existing branch is never moved')
   assert.equal((await git(repo, ['rev-parse', 'refs/heads/system/w1'])).trim(), commit)
+})
+
+test('a call whose output passes maxBytes fails and says so, also where it has a time limit', async (t) => {
+  const { repo } = await repository(t)
+  const read = (maxBytes: number) => git(repo, ['cat-file', 'blob', 'HEAD:tracked.txt'], {}, { maxBytes, timeoutMs: 60_000 })
+  assert.equal(await read(4), 'one\n')
+  await assert.rejects(read(3), (error) => error instanceof GitError && error.tooLarge && /git cat-file .*it wrote more than 3 bytes$/.test(error.message))
 })
 
 test('an empty directory argument is refused instead of running in the caller\'s checkout', async () => {

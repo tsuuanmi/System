@@ -146,19 +146,19 @@ export async function serve(path: string, handle: (operation: string, params: un
 
 /**
  * Ask the Host listening on `path` for one operation. No Host there is `not_connected`. No reply in time is
- * `not_answering`: the Host may still have carried the request out, so reopen the Work before sending a write again. For
- * `work.submit` the message says how to get the Work ID.
+ * `not_answering`, and a connection that closes before the reply is `not_connected`: the Host may still have carried the
+ * request out, so reopen the Work before sending a write again. For `work.submit` both messages say how to get the Work ID.
  */
 export function call<N extends OperationName>(path: string, name: N, params: Input<N>, options: { timeoutMs?: number } = {}): Promise<Result<N>> {
   return request(path, name, params, options.timeoutMs ?? ANSWER_LIMIT_MS) as Promise<Result<N>>
 }
 
 /**
- * What a caller does when `work.submit` is answered too late. No Work ID is named: only the Host derives one. Without a
+ * What a caller does when `work.submit` is answered too late or its connection closes first. No Work ID is named: only the Host derives one. Without a
  * `key` it derives the key from the request and the commit it reads, so the same request is the same Work only when that
  * commit cannot have moved: a full commit ID as `ref`, or no repository and no pull request.
  */
-function afterLateSubmit(params: unknown, sentAt: string): string {
+function afterLostSubmit(params: unknown, sentAt: string): string {
   const { key, ref, repository, task } = (params ?? {}) as Partial<Input<'work.submit'>>
   const same = key !== undefined || (task?.reviews === undefined && (repository === undefined || /^[0-9a-f]{40}$/.test(ref ?? '')))
   const find = `ind the ID with work.list, which gives the newest first and takes its next as after: among the Works admitted since ${sentAt} (or earlier, if you had sent this request before), yours has the title you sent, and its Task, named by work.show and read with artifact.read, is the one you sent. If none is there yet, the Host may still be admitting it: look again`
@@ -174,6 +174,7 @@ export function request(path: string, name: string, params: unknown, timeoutMs =
     const socket = connect(path)
     let buffered = ''
     let settled = false
+    let connected = false
     const settle = (act: () => void) => {
       if (settled) return
       settled = true
@@ -181,10 +182,15 @@ export function request(path: string, name: string, params: unknown, timeoutMs =
       socket.destroy()
       act()
     }
-    const late = () => new ApiError('not_answering', `the Host did not answer ${name} within ${timeoutMs / 1000} s; ${name === 'work.submit' ? afterLateSubmit(params, sentAt) : 'it may still have carried it out'}`)
+    const advice = () => (name === 'work.submit' ? afterLostSubmit(params, sentAt) : 'it may still have carried it out')
+    const late = () => new ApiError('not_answering', `the Host did not answer ${name} within ${timeoutMs / 1000} s; ${advice()}`)
+    const closed = () => new ApiError('not_connected', `not connected: the Host closed ${path} before it answered ${name}; ${advice()}`)
     const timer = setTimeout(() => settle(() => reject(late())), timeoutMs)
     socket.setEncoding('utf8')
-    socket.on('connect', () => socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: name, params, machine })}\n`))
+    socket.on('connect', () => {
+      connected = true
+      socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: name, params, machine })}\n`)
+    })
     socket.on('data', (chunk: string) => {
       buffered += chunk
       const end = buffered.indexOf('\n')
@@ -203,9 +209,11 @@ export function request(path: string, name: string, params: unknown, timeoutMs =
       })
     })
     socket.on('error', (error: NodeJS.ErrnoException) => {
+      // A Host that closes with the request unread, or before it is written, shows as an error and not as the end.
+      if (connected && (error.code === 'ECONNRESET' || error.code === 'EPIPE')) return settle(() => reject(closed()))
       const absent = error.code === 'ENOENT' || error.code === 'ECONNREFUSED' || error.code === 'ECONNRESET'
       settle(() => reject(new ApiError(absent ? 'not_connected' : 'internal', absent ? `not connected: no Host is listening on ${path}; a Host that just started can take a minute or longer to listen, so ask again, and otherwise see "When something fails" in docs/operations/setup.md` : error.message)))
     })
-    socket.on('close', () => settle(() => reject(new ApiError('not_connected', `not connected: the Host closed ${path} before it answered`))))
+    socket.on('close', () => settle(() => reject(closed())))
   })
 }

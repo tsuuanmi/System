@@ -460,6 +460,11 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
   const old = elsewhere(t)
   const differing = await runner([old.machine]).run(request(trees[0]!, check('true'))).finally(() => rmSync(found))
   assert.equal(differing.returned, `other: it has Node ${process.version}, and this Host v1.2.3`)
+  // When the run here fails too, the error says why it did not run there.
+  const away = elsewhere(t)
+  away.faults({ hello: 'down' })
+  const broken: Checker = { run: async () => { throw new Error('the disk is full') } }
+  await assert.rejects(withMachines(broken, { machines: [away.machine], env: {} }, { askMs: 50, askMostMs: 200 }).run(request(trees[0]!, check('true'))), { message: 'the disk is full (before that, other: it could not be reached)' })
   // The next machine is asked when nothing was started on the first. A patch release is no other version.
   const [first, second] = [elsewhere(t), elsewhere(t)]
   first.faults({ hello: 'down' })

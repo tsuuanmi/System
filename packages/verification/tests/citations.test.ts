@@ -99,6 +99,10 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     ['/incident', '<body>Request unsuccessful. Incapsula incident ID: 310000890070307683-160338091321988690</body>', true],
     ['/empty-browser', '<html><head><META NAME="robots" CONTENT="noindex,nofollow"><script src="/_Incapsula_Resource?SWJIYLWA=..."></script><body></body></html>', true],
     ['/short-real', '<body>A short real page.</body>', false],
+    ['/moment', '<title>Just a moment...</title><body>Just a moment...</body>', true],
+    ['/moment-title', '<!doctype html><title>Just a moment...</title><script src="/app.js"></script>', true],
+    ['/moment-challenge', '<title>Einen Moment</title><body>source.test<script>window._cf_chl_opt = {}</script></body>', true],
+    ['/moment-words', '<body>Just a moment... of silence was kept. The words after it count.</body>', false],
     ['/empty-script', '<body><script src="/app.js"></script></body>', false],
     ['/comment-script', '<body><!-- <script src="/_Incapsula_Resource?example"></script> --></body>', false],
     ['/data-src-script', '<body><script data-src="/_Incapsula_Resource?example" src="/app.js"></script></body>', false],
@@ -181,6 +185,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
       res.end(`<body><ul>${'<li>Item<br>'.repeat(20_000)}</ul>${'<p>Word<img src="x">'.repeat(20_000)}<!-- ${tags} --><script>"${tags}"</script><p>End.`); return
     }
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
+    if (req.url === '/encoded') { res.setHeader('content-type', 'text/plain'); res.setHeader('content-encoding', 'br'); res.end('words'); return }
     if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.write('words'); return } // Its body never ends.
     if (req.url!.startsWith('/redirect/')) {
       res.writeHead(302, { location: `/redirect/${Number(req.url!.split('/').at(-1)) + 1}` }); res.end(); return
@@ -212,11 +217,13 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   const gate = citationWorkers(resolve)[1]!
   for (const [path, , wall] of browserPages) {
     const result = await gate.run(workerRequest(`> Absent quotation.\nSource: ${base}${path}`))
-    assert.equal(result.status, wall ? 'succeeded' : 'failed', path)
-    assert.ok(result.text!.includes(wall
-      ? `- not opened: ${base}${path} (browser check)`
+    // A page without any text proves nothing absent, whatever its markup is.
+    const reason = wall ? 'browser check' : /script|incapsula/.test(path) && path !== '/text-incapsula' ? 'no page text' : undefined
+    assert.equal(result.status, reason ? 'succeeded' : 'failed', path)
+    assert.ok(result.text!.includes(reason
+      ? `- not opened: ${base}${path} (${reason})`
       : `- not found: [report:1] "Absent quotation." at ${base}${path}`), result.text)
-    assert.match(result.text!, wall ? /0 found, 0 not found, 1 not opened/ : /0 found, 1 not found, 0 not opened/)
+    assert.match(result.text!, reason ? /0 found, 0 not found, 1 not opened/ : /0 found, 1 not found, 0 not opened/)
     assert.equal(hits.filter(hit => hit === path).length, 2, 'one request per open, with no browser-check retry')
   }
   for (const [path, , , , read] of encodedPages) {
@@ -231,11 +238,11 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   const page = await openPage(`${base}/page`, signal, resolve)
   assert.ok('body' in page, JSON.stringify(page))
   if (!('body' in page)) return
-  assert.equal(page.text, 'Case mattersWords across tags & entities. Unchanged “quotes”—dashes.A © — ©')
+  assert.equal(page.text, 'Case matters\nWords across tags & entities.\nUnchanged “quotes”—dashes.\nA © — ©')
   assert.match(page.body, /<b>across<\/b>/)
   assert.deepEqual(await openPage(`${base}/json`, signal, resolve), { body: '{"words":"Raw JSON"}', text: '{"words":"Raw JSON"}' })
   // Each end comes when the HTML goes to a thread: the process is free to see it, and the thread has stopped when the page returns.
-  const read = `${'Item '.repeat(20_000)}${'Word'.repeat(20_000)}End.`
+  const read = `${'Item\n'.repeat(20_000)}${'Word\n'.repeat(20_000)}End.`
   for (const [end, expected] of [['conversion', 'page too complex'], ['attempt', 'cancelled'], ['memory', 'page too complex'], ['download', read]] as const) {
     const ends = { download: new AbortController(), conversion: new AbortController(), attempt: new AbortController() }
     const times = [ends.download.signal, ends.conversion.signal]
@@ -262,7 +269,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     assert.deepEqual(timed.mock.calls.map(call => call.arguments[0]), [20_000, 20_000], 'the download and the conversion have twenty seconds each')
   }
   const limits = t.mock.method(AbortSignal, 'timeout').mock
-  for (const [path, reason] of [['error', 'HTTP 503'], ['binary', 'not text'], ['large', 'page too large'], ['redirect/0', 'too many redirects'], ['private', 'not public'], ['slow', 'timed out']])
+  for (const [path, reason] of [['error', 'HTTP 503'], ['binary', 'not text'], ['large', 'page too large'], ['redirect/0', 'too many redirects'], ['private', 'not public'], ['slow', 'timed out'], ['encoded', 'encoded body']])
     assert.deepEqual(await openPage(`${base}/${path}`, signal, resolve), { reason }, path)
   assert.deepEqual([...new Set(limits.calls.map(call => call.arguments[0]))], [20_000], 'each page has twenty seconds')
   assert.equal(hits.filter(path => path.startsWith('/redirect/')).length, 6)
@@ -324,8 +331,8 @@ case "$*:$(cat)" in
 esac
 `)
   chmodSync(join(directory, 'pdftotext'), 0o755)
-  assert.deepEqual(await open('words'), { body: '', text: 'Words over two lines.', pdf: true })
-  assert.deepEqual(await open('reach'), { body: '', text: '1048576', pdf: true }, 'it sees no home, login or network, writes nothing, and its memory has a limit')
+  assert.deepEqual(await open('words'), { body: '', text: 'Words over\ntwo\nlines.', partial: 'words not in the text of the PDF' })
+  assert.deepEqual(await open('reach'), { body: '', text: '1048576', partial: 'words not in the text of the PDF' }, 'it sees no home, login or network, writes nothing, and its memory has a limit')
   for (const kind of ['scan', 'damaged', 'endless']) assert.deepEqual(await open(kind), { reason: 'unreadable PDF' }, kind)
   assert.deepEqual(await open('unlinked'), { reason: 'no PDF reader' }, 'a program that cannot start')
   const hang = (signal: AbortSignal, seconds: number) => pdfText(Buffer.from('hanging'), { signal, seconds, characters: 100 })
@@ -359,6 +366,102 @@ esac
   const before = await checkCitations(changing, new AbortController().signal, resolve)
   const after = await checkCitations(changing, new AbortController().signal, resolve, [before])
   assert.match(after.text, /\(words not in the text of the PDF\)\nThe passages not found or not opened here were found by an earlier/)
+})
+
+test('a passage is found only where the page says it, and a page that shows no text proves nothing absent', { timeout: 60_000 }, async t => {
+  // The content type, the body, passages the page holds and passages it does not.
+  const html = 'text/html; charset=utf-8'
+  const plain = 'text/plain; charset=utf-8'
+  const pages: [string, string, string[], string[]][] = [
+    [html, '<p>It helped 45% of patients.</p><p>Of these, 5% of adults left.</p>', ['45% of patients.', '5% of adults left.', '% of patients.'], ['5% of patients.']],
+    [html, '<p>The dose was 100 mg, then 10mg.</p><p>The rate was 4.5% of all, of 10,000 people.</p>', ['The dose was 100', 'then 10', '4.5% of all', '10,000 people'], ['The dose was 10', '5% of all', 'The rate was 4', 'of 10', '000 people']],
+    [plain, 'It is ineffective in children12 and in 2020. It is safe, effective in adults.', ['ineffective in children', 'effective in adults', 'in 2020', 'in 2020.'], ['effective in children', 'effective in child']],
+    // A place that only holds the passage within a word does not hide a later one.
+    [plain, `${'ineffective in children, '.repeat(50)}effective in children.`, ['effective in children'], []],
+    [html, '<table><tr><td>Deaths</td><td>3</td><td>5</td></tr><tr><td>Births</td><td>35</td></tr><tr><td>All</td><td>1 000</td></tr></table>', ['Deaths 3 5', 'Deaths | 3 | 5', 'Deaths', '3', 'Births 35', '35', 'All 1000'], ['Deaths 35']],
+    [plain, '| Deaths | 3 | 5 |\nLosses\t3\t5\nGains  3  5', ['Deaths 3', '| Deaths | 3 | 5 |', 'Losses 3 5'], ['Deaths 35', 'Losses 35', 'Gains 35']],
+    // What stands apart on the page without a space in its source, footnote numbers included.
+    [html, '<h2>Results</h2><div>it helped</div><ul><li>first</li><li>second</li></ul>lines<br>end <span>menu</span><span>of drugs</span> in 2020<sup>12</sup><p><b>Methods</b>We asked them.</p>',
+      ['it helped', 'first', 'second', 'lines', 'end menu', 'of drugs', 'in 2020', 'We asked them.', 'Results it helped', 'helpedfirst'], []],
+    // Where an element begins or ends a passage can, whatever stands beside it; within one text it cannot.
+    [html, '<p><strong>METHODS</strong>We asked them all.</p><p><strong>AIM</strong>To assess the drug.</p><p><b>Results</b>HIV patients improved.<b><i>Limits</i></b>it was short.</p>',
+      ['We asked them all.', 'METHODS', 'METHODS We asked', 'To assess the drug.', 'HIV patients improved.', 'it was short.'], ['e asked them all.', 'METHOD', 'o assess the drug.', 'IV patients improved.']],
+    [html, '<p><strong>Table 1</strong>45% of patients left.</p><p>Aim<sup>2</sup><b>Drug</b>it works.<a href="/a">12</a>30 left <a href="/b">there</a>after.<img src="/c">9 came. Over 1500.<i>5</i> MW</p>',
+      ['45% of patients left.', 'it works.', '30 left', 'left there', 'after.', '9 came.', 'Over 1500', 'Over 1500.'], ['5% of patients left.', '0 left', 'fter.']],
+    [html, '<p><b>Hyper</b>tension fell, <b>in</b>effective <i>4</i>5% in\u00adhuman super<wbr>natural</p>', ['tension fell', 'Hypertension fell', 'ineffective 45%', 'inhuman', 'supernatural', 'natural'], ['ension fell', 'human']],
+    [html, '<p>Text.</p><script>x = "\\x3cp\\x3eThe drug works well."; y = "%3Cp%3EThe cure helps all."; z = "for%C3%AAteria food, \\x4Another one\\u00207 units left"</script>', ['The drug works well.', 'The cure helps all.', '7 units left'], ['teria food', 'nother one']],
+    // A full stop or a comma between two digits is within a number, also when it is the end of a sentence and a footnote number.
+    [plain, 'The plant gives 1500.5 MW to 1,2 of 12,50 towns, p < .05 there. It began in 2020.12 Then it helped adults.12 Then 7, 8 or by 45%.12 Then (all).3 Then on...4 left.',
+      ['The plant gives 1500.5', '1500.5 MW', 'it helped adults.', '12 Then 7', '8 or by 45%.', 'Then (all).', '4 left.'],
+      ['The plant gives 1500', 'The plant gives 1500.', '.5 MW', '5 MW', 'MW to 1', 'MW to 1,', '2 of', ',50 towns', '50 towns', '05 there', 'It began in 2020', 'It began in 2020.']],
+    [plain, '该药对儿童无效且安全。患者为45%。ยานี้ปลอดภัยสำหรับเด็ก', ['儿童无效', '安全。', '患者为', 'ปลอดภัย'], ['5%。']],
+    // The markup counts for several words, and there too only for whole ones.
+    [html, '<link href="app.37f2.css"><p>Text.</p><script>x = {"a":"one\\nThe drug works, 45% of all.","b":"该药对儿童有效。"}</script>', ['The drug works', '45% of all', '该药对儿童有效。'], ['37', 'drug', 'he drug works', '5% of all']],
+    // There an entity counts as the character it stands for, and a comment as nothing.
+    [html, '<p>It is in&shy;effective in adults.</p><p>The rate was 4&#46;5% of patients.</p><p>The share was 4<!-- a note -->5% of cases.</p><p>The caf&eacute;s open late.</p><p>We saw 1&shy;<!-- a --><!-- b -->2 of them.</p>',
+      ['ineffective in adults.', '4.5% of patients.', '45% of cases.', 'cafés open late.'],
+      ['effective in adults.', 'It is in', '5% of patients.', 'The rate was 4', '5% of cases.', 'The share was 4', 's open late.', 'The caf', '2 of them.', 'We saw 1']],
+    [html, '<p>one&nbsp;the drug works&mdash;now &quot;it helps all&quot;<!-- a -->.</p><script>x = "one&nbsp;The cure works&mdash;now &quot;It heals all&quot; 7<!-- a -->."; while (n-->5 of m) "in&shy;effective for all"</script><i title="4&#46;5% of all&nbsp;men"></i>',
+      ['the drug works', 'it helps all', 'The cure works', 'It heals all', '5 of m', 'of all'], ['effective for all', '5% of all']],
+    ['application/json', '{"a":"one\\nThe","b":"\\u003cp\\u003eWords"}', ['The', 'Words'], ['he']],
+    // The same visible words in other characters.
+    [plain, 'Việt Nam có thuốc'.normalize('NFD'), ['Việt Nam có thuốc'], ['Viet Nam']],
+    [plain, 'Việt Nam có thuốc', ['Việt Nam có thuốc'.normalize('NFD')], []],
+    [plain, 'effec\u00adtive in\u2060 Per\u200csian', ['effective in Persian', 'effective\u00ad in Per\u200csian'], []],
+  ]
+  // The path, the status, the body, and why the page proves nothing absent.
+  const unread: [string, number, string, string | undefined][] = [
+    ['/accepted', 202, '', 'HTTP 202'],
+    ['/accepted-words', 202, '<p>Known words. Please wait.</p>', 'HTTP 202'],
+    ['/script', 200, '<body><script src="/app.js"></script></body>', 'no page text'],
+    ['/javascript', 200, '<body><noscript>You need to enable JavaScript to run this app.</noscript><div id="root"></div></body>', 'needs JavaScript'],
+    ['/js', 200, '<body><p>Please enable JS and disable any ad blocker</p></body>', 'needs JavaScript'],
+    ['/title-script', 200, '<html><head><title>The app</title><script src="/app.js"></script></head></html>', 'no page text'],
+    ['/title-words', 200, '<title>The app</title><script src="/app.js"></script>It helps.', undefined],
+    // The passage stands at more places, each within a number, than one check looks at; a long one at fewer.
+    ['/many-places', 200, '45% '.repeat(700_000), 'search limit'],
+    ['/long-places', 200, `4${'5'.repeat(500_000)}`, 'search limit'],
+    ['/about-javascript', 200, `<p>You need to enable JavaScript to run this app.${' Readers of research articles meet it.'.repeat(8)}</p>`, undefined],
+    ['/before-bound', 200, `${'45% '.repeat(600_000)}5%`, undefined],
+    ['/long', 200, 'x'.repeat(8 * 1024 * 1024), undefined],
+    ['/moved-home', 302, '/', 'redirected to the home page'],
+    ['/?from=home', 302, '/', undefined],
+    ['/moved', 302, '/other?token=1', undefined],
+  ]
+  const server = createServer((req, res) => {
+    const page = pages[Number(/^\/page\/(\d+)$/.exec(req.url!)?.[1])]
+    const [, status, body] = unread.find(([path]) => path === req.url) ?? []
+    if (status === 302) { res.writeHead(302, { location: body }); res.end(); return }
+    res.writeHead(status ?? 200, { 'content-type': page?.[0] ?? (body && !body.includes('<') ? plain : html) })
+    res.end(page?.[1] ?? body ?? '<p>Known words. Welcome.</p>')
+  })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const base = `http://page.test:${(server.address() as AddressInfo).port}`
+  const check = (text: string) => checkCitations({ step: 'report', text }, new AbortController().signal, async () => '127.0.0.1')
+  const wrong: string[] = []
+  for (const [i, [, , held, absent]] of pages.entries()) for (const [words, expected] of [...held.map(one => [one, 'pass']), ...absent.map(one => [one, 'fail'])] as [string, string][]) {
+    const { verdict } = await check(`> ${words}\nSource: ${base}/page/${i}`)
+    if (verdict !== expected) wrong.push(`page ${i}: ${words}: ${verdict}`)
+  }
+  assert.deepEqual(wrong, [])
+  for (const [path, , , why] of unread) {
+    const { text, verdict } = await check(`> ${path === '/many-places' ? '5%' : path === '/long-places' ? '5'.repeat(2_000) : 'Absent words.'}\nSource: ${base}${path}`)
+    if (why) assert.ok(verdict === 'no verdict' && text.includes(`- not opened: ${base}${path} (${why}`), text)
+    else assert.equal(verdict, 'fail', path)
+  }
+  assert.equal((await check(`> 5%\nSource: ${base}/before-bound`)).verdict, 'pass')
+  const both = await check(`> Absent words.\n>\n> 5%\nSource: ${base}/many-places`)
+  assert.ok(both.verdict === 'fail' && both.text.includes('- not found: [report:1] "Absent words."') && !both.text.includes('[report:2]') && both.text.includes('/many-places (search limit)\n'), both.text)
+  // All passages count against one bound: on a page of 8 MiB it is met after 160 walks, in one quotation as in 40.
+  for (const [quotations, passages] of [[1, 2_000], [40, 50]] as const) {
+    const many = await check(Array.from({ length: quotations }, (_, q) => `${Array.from({ length: passages }, (_, i) => `> Absent ${q} ${i}`).join('\n>\n')}\nSource: ${base}/long`).join('\n\n'))
+    assert.deepEqual([many.text.match(/^- not found:/gm)?.length, many.text.includes('/long (search limit)\n')], [160, true])
+  }
+  assert.ok((await check(`> Absent words.\nSource: ${base}/moved-home`)).text.includes(`(redirected to the home page ${base}/)`))
+  const moved = await check(`> Absent words.\nSource: ${base}/moved`)
+  assert.ok(moved.text.includes(`- not found: [report:1] "Absent words." at ${base}/moved (redirected to ${base}/other)\n`), moved.text)
+  for (const path of ['/accepted-words', '/moved-home']) assert.equal((await check(`> Known words.\nSource: ${base}${path}`)).verdict, 'pass', path)
 })
 
 test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 300_000 }, async t => {
@@ -407,7 +510,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
       const before = hits
       const result = await worker.run(workerRequest(text))
       const hash = createHash('sha256').update(text).digest('hex')
-      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 5) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
+      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 6) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
       assert.match(result.text!, /words are on the page.*not that the report's claim follows from them/)
       assert.equal(hits - before, verdict === 'pass' || verdict === 'fail' ? 1 : 0)
       assert.deepEqual([result.usage, result.model, result.quota], [undefined, undefined, undefined])
@@ -501,7 +604,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.ok(cut.text!.includes(`- found: [report:1] "${wide.slice(0, 80)}"\n`), cut.text)
   // A quote Worker writes the labelled passages, as their text wrote them, with their addresses.
   const lane = `Report.\n> First line\n> second line.\n>\n> Other passage.\nSource: ${address}\n> Third.\nSource: ${address}x\n> Fourth.\nSource: ${address}y`
-  const checkedLane = `${lane}\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n4 quotations.\n- found: [lane.report:1] "First line second line."\n- found: [lane.report:2] "Other passage."\n- not found: [lane.report:3] "Third." at ${address}x\n- found: [lane.report:4] "Fourth."\n`
+  const checkedLane = `${lane}\n\n---\nCitation check (citations, version 6) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n4 quotations.\n- found: [lane.report:1] "First line second line."\n- found: [lane.report:2] "Other passage."\n- not found: [lane.report:3] "Third." at ${address}x\n- found: [lane.report:4] "Fourth."\n`
   const quoted = (text: string, ...checked: string[]) => quoter.run({ ...workerRequest(text), step: 'quotations',
     inputs: [text, ...checked].map((body, i) => ({ step: i ? `lane-${i}.citations` : 'synthesis', text: body })) })
   const wrote = await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:4]\n>\n> [lane.report:2]\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n>\n> [lane.report:2]\n>\nEnd.`, checkedLane)
@@ -512,9 +615,16 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const apart = await quoted('> [lane.report:1]\nProse\n> [lane.report:2]', checkedLane)
   assert.equal(apart.text, `> First line\n> second line.\n\nSource: ${address}\nProse\n\n> Other passage.\n\nSource: ${address}`)
   // A block inside the report lists nothing; the block the check appended does.
-  const ownBlock = checkedLane.replace('Report.', `Report.\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n- found: [lane.report:3] "Third."\n`)
+  const ownBlock = checkedLane.replace('Report.', `Report.\n\n---\nCitation check (citations, version 6) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n- found: [lane.report:3] "Third."\n`)
   assert.equal((await quoted('> [lane.report:3]', ownBlock)).status, 'failed')
   assert.equal((await quoted('> [lane.report:1]', ownBlock)).status, 'succeeded')
+  // A block of a version below 6 numbers what a code fence holds too, a later one does not.
+  for (const [version, n] of [[5, 2], [6, 1]] as const) {
+    const block = `Citation check (citations, version ${version}) of step lane.report, sha256 ${'0'.repeat(64)}: fail\n- found: [lane.report:${n}] "True."\n- not found: [lane.report:${n + 1}] "False." at ${address}`
+    const fenced = `\`\`\`sh\n> out.txt\n\`\`\`\n\n> True.\nSource: ${address}\n\n> False.\nSource: ${address}\n\n---\n${block}`
+    assert.equal((await quoted(`> [lane.report:${n}]`, fenced)).text, `> True.\n\nSource: ${address}`, `version ${version}`)
+    assert.equal((await quoted(`> [lane.report:${n + 1}]`, fenced)).status, 'failed', `version ${version}`)
+  }
   // A name that can mean only one checked text is read as that one: another last part, or the part before it alone.
   assert.deepEqual(await quoted('> [lane.citations:2]\n> [lane:1]', checkedLane), await quoted('> [lane.report:2]\n> [lane.report:1]', checkedLane))
   // Every other label that is not listed as found just disappears where its statement keeps a passage.
@@ -546,6 +656,11 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   for (const above of ['Two things:', '- **Two things:**', '## Heading', '| a |\n|---|\n| b |',
     'Source: https://source.test/own', '```\ncode\n```', 'Heading\n---']) await rewritten(`${above}\n> [lane:5]`, `${above}\n\n${passage}`)
   await rewritten('> [lane:5]\nAfter.', `${passage}\n\nAfter.`)
+  // What a closed code fence holds is no quotation, and stays as written; a fence that nothing closes hides none.
+  const code = '```sh\n> [lane:5]\n- > out.txt\n\n> Own.\nSource: https://source.test/own\n```'
+  await rewritten(`A claim.\n\n${code}\n\nMore.\n~~~\n> b\n~~~\n> [lane:5]`, `A claim.\n\n${code}\n\nMore.\n~~~\n> b\n~~~\n\n${passage}`)
+  await rewritten('A claim.\n\n```\n\nB.\n> [lane:5]', `A claim.\n\n\`\`\`\n\n${one('[lane:5]')}`)
+  assert.deepEqual(readQuotations(`${code}\n> Words.\nSource: https://source.test/p`), [{ passages: ['Words.'], address: 'https://source.test/p' }])
   // Words of the text's own are a wrong label: they go with their address, and the line repeats none of them.
   const ownStatement = 'Left out: a statement, as it rests on a quotation no citation check found.'
   const ownPassage = 'Left out: a quotation no citation check found.'

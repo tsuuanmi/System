@@ -157,7 +157,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
   /** When `hold` is set, `work.show` answers nothing until that many calls wait, and a moment more, so that any further call joins them. */
   const reading = { hold: 0, now: 0, most: 0, gate: Promise.withResolvers<void>() }
   const handlers = {
-    'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, workflow, reviews }) => ({ id, status, admittedAt, workflow: workflow.id, ...(unnamed.has(id) || !reviews ? {} : { reviews: { number: reviews.number, url: reviews.url } }) })) }),
+    'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, workflow, reviews }) => ({ id, status, admittedAt, workflow: workflow?.id, ...(unnamed.has(id) || !reviews ? {} : { reviews: { number: reviews.number, url: reviews.url } }) })) }),
     'work.show': async ({ work }) => {
       shown.push(work)
       reading.most = Math.max(reading.most, ++reading.now)
@@ -250,7 +250,7 @@ const TWICE = [CHECK, LOGINS, PERMISSIONS, UNRUN]
 const FILES: Record<string, string[]> = {
   [CI]: ['.github/workflows/check.yml', '.nvmrc', 'package.json', 'scripts/docs.py', 'scripts/new.sh', 'scripts/tests.ts', 'tsconfig.json'],
   [UNRUN]: ['scripts/analysis-check.py', 'scripts/reopen-remote-control.sh'],
-  [CHECK]: ['packages/git/src/index.ts', 'packages/verification/bin/check-machine.ts', 'packages/verification/package.json', 'packages/verification/src/checks.ts', 'packages/verification/src/contain.ts', 'packages/verification/src/protocol.ts', 'packages/verification/src/remote.ts', 'packages/verification/src/scratch.ts', 'packages/work/bin/macos-namespace.ts', 'packages/work/src/macos.ts', 'packages/work/src/processes.ts', 'packages/work/src/ssh.ts', 'packages/work/src/workflows.ts', 'packages/work/workflows/development.yml'],
+  [CHECK]: ['packages/git/src/index.ts', 'packages/verification/bin/check-machine.ts', 'packages/verification/package.json', 'packages/verification/src/checks.ts', 'packages/verification/src/contain.ts', 'packages/verification/src/protocol.ts', 'packages/verification/src/remote.ts', 'packages/verification/src/scratch.ts', 'packages/work/bin/macos-namespace.ts', 'packages/work/src/elsewhere.ts', 'packages/work/src/macos.ts', 'packages/work/src/processes.ts', 'packages/work/src/ssh.ts', 'packages/work/src/workflows.ts', 'packages/work/workflows/development.yml'],
   [LOGINS]: [
     'packages/host/src/backup.ts', 'packages/host/src/release.ts', 'packages/host/src/scratch.ts', 'packages/host/src/settings.ts', 'packages/runtime/src/claude-code.ts', 'packages/runtime/src/codex.ts', 'packages/runtime/src/index.ts',
     ...['chatgpt/http', 'chatgpt/index', 'deepseek/index', 'gemini/http', 'gemini/index', 'kimi/index', 'muse/index'].map(name => `packages/website/src/providers/${name}.ts`),
@@ -668,6 +668,12 @@ describe('the command', () => {
 
     assert.equal((await here.run()).answer, 'merge')
     assert.deepEqual(here.shown.toSorted(), asked)
+
+    // A row that does not say its Workflow may be a review nobody would read.
+    here.works.set(asked[0]!, { ...here.works.get(asked[0]!)!, workflow: undefined } as unknown as WorkView)
+    const unknown = await here.run()
+    assert.deepEqual([unknown.status, unknown.out], [1, ''], unknown.err)
+    assert.match(unknown.err, /so its reviews are not known/)
   })
 
   test('the `review` Works are asked for eight at a time', { timeout: LIMIT }, async t => {
