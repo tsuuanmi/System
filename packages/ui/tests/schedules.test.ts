@@ -1,11 +1,12 @@
 /** The dashboard's edits of the Schedules: what they leave in the settings and beside them, and who may ask for one. */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { test, type TestContext } from 'node:test'
 import { createSchedules } from '../src/schedules.ts'
 import { createUi, type Options } from '../src/server.ts'
@@ -440,7 +441,7 @@ test('the server writes only with the setting, the login, the origin and the tok
   assert.equal(text(), SETTINGS)
   const both = await Promise.all([press({ do: 'change', name: 'often', at: 'hourly', was: { at: '*:0/15', reports: 4 } }), press({ do: 'delete', name: 'braces' }), press({ do: 'change', name: 'daily-look', at: 'weekly', was: { at: '*-*-* 08:00:00' } })])
   assert.deepEqual(both.map((one) => one.status), [200, 200, 200])
-  assert.match(text(), /at: '\*-\*-\* 08:00:00'|at: 'weekly'/)
+  assert.doesNotMatch(text(), /at: '\*-\*-\* 08:00:00'/)
   assert.match(text(), /at: "hourly"/)
   assert.match(text(), /at: 'weekly'/)
   assert.doesNotMatch(text(), /name: braces/)
@@ -506,10 +507,9 @@ test('a view asked for after a write is of a read that began after it', { skip: 
   assert.equal(reads, 7)
 })
 
-test('--schedules needs a login to allow and reads no Host through a command', () => {
-  for (const [args, why] of [[['--schedules'], /--schedules needs --allow/], [['--schedules', '--allow', LOGIN, '--', 'true'], /--schedules .*command/], [['--schedules', '--allow', LOGIN], /--schedules needs --socket/]] as const) {
-    const run = spawnSync(process.execPath, [UI, '--port', '0', ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: mkdtempSync(join(tmpdir(), 'system-ui-s-')) }, encoding: 'utf8', timeout: 20_000 })
-    assert.equal(run.status, 2)
-    assert.match(run.stderr, why)
-  }
+test('--schedules needs a login to allow and reads no Host through a command', async () => {
+  await Promise.all(([[['--schedules'], /--schedules needs --allow/], [['--schedules', '--allow', LOGIN, '--', 'true'], /--schedules .*command/], [['--schedules', '--allow', LOGIN], /--schedules needs --socket/]] as const).map(async ([args, why]) => {
+    const env = { PATH: process.env.PATH, SYSTEM_HOME: mkdtempSync(join(tmpdir(), 'system-ui-s-')) }
+    await assert.rejects(promisify(execFile)(process.execPath, [UI, '--port', '0', ...args], { env, timeout: 20_000 }), { code: 2, stderr: why })
+  }))
 })

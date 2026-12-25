@@ -2244,6 +2244,11 @@ test('the dialog pauses at once and deletes after a second press; a row takes up
   at.press({ sdelete: '1' })
   assert.equal(sent.length, 1)
   assert.match(text(at.byId('sact').innerHTML), /Questions, its state and its Works stay/)
+  at.press({ skeep: '1' })
+  await at.settle()
+  assert.equal(sent.length, 1, '"Keep it" deletes nothing')
+  assert.match(at.byId('sact').innerHTML, /data-sdelete/)
+  at.press({ sdelete: '1' })
   at.press({ ssure: '1' })
   await at.settle()
   assert.deepEqual(sent.at(-1), { token: 't1', do: 'delete', name: 'often' })
@@ -2387,8 +2392,23 @@ test('the bar at the bottom holds the five pages, each with a drawn icon and its
   // "Projects" opens the side list on a Project: the pages there are not shown on a phone.
   const focused: string[] = []
   at.byId('nav').querySelector = (selector: string) => ({ focus: () => focused.push(selector) })
-  at.emit('click', { closest: (selector: string) => (selector === '#menu' ? {} : null) })
+  let open = false
+  Object.assign(at.byId('nav'), { classList: { toggle: (_: string, on: boolean) => (open = on), contains: () => open } })
+  Object.assign(at.byId('menu'), { focus: () => focused.push('#menu') })
+  const list = () => [open, (at.byId('view') as { inert?: boolean }).inert]
+  const tap = (on?: string) => at.emit('click', { closest: (selector: string) => (selector === on ? {} : null) })
+  tap('#menu')
   assert.deepEqual(focused, ['a:not(.page)'])
+  // A tap on the list leaves it open. Escape closes it, and the focus goes back to its button.
+  tap('aside')
+  assert.deepEqual(list(), [true, true])
+  at.emit('keydown', {}, { key: 'Escape' })
+  assert.deepEqual([...list(), focused.splice(1)], [false, false, ['#menu']])
+  // A tap outside closes it too.
+  tap('#menu')
+  tap()
+  assert.deepEqual(list(), [false, false])
+  focused.splice(1)
   // The focus on a link of the bar stays there over a read.
   at.byId('tabs').querySelector = (selector: string) => ({ focus: () => focused.push(`bar ${selector}`) })
   await at.refresh({ tagName: 'A', dataset: {}, classList: { contains: () => false }, getAttribute: () => '#tasks', closest: (selector: string) => (selector === '#tabs' ? {} : null) })

@@ -137,17 +137,29 @@ function site(t: TestContext) {
 
 test('a row that is mounted starts nothing until it is told to, and one that is told twice has one page', async (t) => {
   const { home, pages, said } = site(t)
+  const port = await freePort()
+  // Each start of a process is seen as it is made, and no timer of the row waits: what would come late comes now.
+  const spawned = starting(t, {})
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const late = async () => {
+    await read()
+    t.mock.timers.runAll()
+    await read()
+  }
   let service!: Dashboard
   let dispose!: () => Promise<void>
-  apply({ effect: (run) => (dispose = run()), provide: (_name, value) => (service = value) }, { port: await freePort(), allow: LOGIN })
+  apply({ effect: (run) => (dispose = run()), provide: (_name, value) => (service = value) }, { port, allow: LOGIN })
   t.after(() => dispose())
-  await sleep(300)
+  await late()
+  assert.equal(spawned.pages().length, 0)
   assert.equal(existsSync(join(home, 'ui')), false)
   service.start()
   service.start()
   await until('the page runs', () => pages()[0])
-  await sleep(500)
+  await late()
+  assert.equal(spawned.pages().length, 1)
   assert.equal(pages().length, 1)
+  t.mock.timers.reset()
   assert.doesNotMatch(said(), /does not run/, 'no second page was refused the port')
   // A process group of its own, so that Ctrl-C at the Host does not end the page and have it said to be started again.
   assert.equal(Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(pages()[0]!.pid)])), pages()[0]!.pid)
@@ -578,6 +590,28 @@ async function hanging(t: TestContext, at: string, command: ReturnType<typeof sa
   return pids
 }
 
+/** The process that started the page is killed, as a Host is: the page ends the command by itself. In a home of its own. */
+async function killedStarter(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), 'system-ui-r-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const command = says(home, { hang: true, deaf: true })
+  rmSync(`${command.checkout}.pids`, { force: true })
+  const env = { SYSTEM_HOME: home, SYSTEM_UI_APPROVE: JSON.stringify({ repository: 'example/shop', command: [process.execPath, COMMAND, command.checkout] }) }
+  const starter = spawn(process.execPath, ['--input-type=module', '-e', `
+    import { spawn } from 'node:child_process'
+    const page = spawn(process.execPath, ${JSON.stringify([UI, '--port', '0', '--allow', LOGIN])}, { env: ${JSON.stringify(env)}, stdio: ['ignore', 'pipe', 'inherit', 'ipc'], detached: true })
+    page.stdout.once('data', (line) => process.stdout.write(page.pid + ' ' + line))
+  `], { stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(() => void starter.kill('SIGKILL'))
+  let out = ''
+  starter.stdout.on('data', (more) => (out += more))
+  const [, pid, port] = await until('the page runs', () => /^(\d+) ui: http:\/\/127\.0\.0\.1:(\d+)\/\n/.exec(out))
+  t.after(() => void (lives(Number(pid)) && process.kill(Number(pid), 'SIGKILL')))
+  const pids = await hanging(t, `http://127.0.0.1:${port}`, command)
+  starter.kill('SIGKILL')
+  await until('nothing is left after the process that started the page', () => ![Number(pid), ...pids].some(lives), 5_000)
+}
+
 test('no process of a merge is left, however the page ends or the process that started it, and the row ends in about 4 s', linux, async (t) => {
   const { home, mount, serve, pages, target } = site(t)
   // SIGUSR2 makes the page end by itself, on an error that nothing catches.
@@ -599,6 +633,9 @@ test('no process of a merge is left, however the page ends or the process that s
     { how: { deaf: true }, gone: 'SIGKILL' },
     { how: { deaf: true }, gone: 'SIGUSR2' },
   ] as const
+  // It shares nothing with the cases, which run meanwhile; its failure is told after them.
+  const beside = killedStarter(t)
+  beside.catch(() => {})
   for (const [n, one] of cases.entries()) {
     const what = JSON.stringify(one)
     const command = says(home, { hang: true, ...one.how })
@@ -629,23 +666,7 @@ test('no process of a merge is left, however the page ends or the process that s
     if ('tidies' in one.how) assert.equal(existsSync(`${command.checkout}.term`), true)
   }
 
-  // The process that started the page is killed, as a Host is: the page ends the command by itself.
-  const command = says(home, { hang: true, deaf: true })
-  rmSync(`${command.checkout}.pids`, { force: true })
-  const env = { SYSTEM_HOME: home, SYSTEM_UI_APPROVE: JSON.stringify({ repository: 'example/shop', command: [process.execPath, COMMAND, command.checkout] }) }
-  const starter = spawn(process.execPath, ['--input-type=module', '-e', `
-    import { spawn } from 'node:child_process'
-    const page = spawn(process.execPath, ${JSON.stringify([UI, '--port', '0', '--allow', LOGIN])}, { env: ${JSON.stringify(env)}, stdio: ['ignore', 'pipe', 'inherit', 'ipc'], detached: true })
-    page.stdout.once('data', (line) => process.stdout.write(page.pid + ' ' + line))
-  `], { stdio: ['ignore', 'pipe', 'inherit'] })
-  t.after(() => void starter.kill('SIGKILL'))
-  let out = ''
-  starter.stdout.on('data', (more) => (out += more))
-  const [, pid, port] = await until('the page runs', () => /^(\d+) ui: http:\/\/127\.0\.0\.1:(\d+)\/\n/.exec(out))
-  t.after(() => void (lives(Number(pid)) && process.kill(Number(pid), 'SIGKILL')))
-  const pids = await hanging(t, `http://127.0.0.1:${port}`, command)
-  starter.kill('SIGKILL')
-  await until('nothing is left after the process that started the page', () => ![Number(pid), ...pids].some(lives), 5_000)
+  await beside
 })
 
 test('approve is two settings, a repository and a full path, with allow, and is refused without a value of it', () => {

@@ -2,14 +2,13 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { createReadStream, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { closeSync, createReadStream, mkdtempSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import { connect, type AddressInfo, type Socket } from 'node:net'
 import { endianness, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { ownConnections } from '../src/peer.ts'
 import { createUi, type Options } from '../src/server.ts'
 
@@ -67,14 +66,14 @@ test('a connection of another user, or with no one line that names its user, get
     ['a line after thousands of others', (c, s) => HEADING + line(1, 2, uid + 1).repeat(5000) + line(c, s, uid), 200],
     ['a line after a very long one', (c, s) => `${'x'.repeat(300_000)}\n${line(c, s, uid)}`, 200],
   ]
-  for (const [what, table, answer] of cases) {
+  await Promise.all(cases.map(async ([what, table, answer]) => {
     const { ask } = await page(t, table)
     assert.equal(await ask(), answer, what)
     if (answer === 'closed') {
       const headers = { Host: 'localhost', 'Tailscale-User-Login': LOGIN, 'X-Forwarded-Host': 'machine.example.ts.net', 'X-Forwarded-For': '127.0.0.1' }
       assert.equal(await ask(headers), 'closed', what)
     }
-  }
+  }))
 })
 
 test('a connection that is not from 127.0.0.1 is refused, and another system than Linux has no guard', linux, async (t) => {
@@ -169,9 +168,13 @@ test('a read of the file that fails answers no one, also a connection whose line
 
 test('a connection that is lost while its user is looked up does not end the page, and the server never takes it', linux, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'system-ui-p-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  // The read of a pipe waits for its writer, so the reset comes while the guard looks the user up.
   const table = join(dir, 'tcp')
+  t.after(() => {
+    // A test that failed leaves the guard waiting for a writer of the pipe, which would hold the process.
+    try { closeSync(openSync(table, 'r+')) } catch {}
+    rmSync(dir, { recursive: true, force: true })
+  })
+  // The read of a pipe waits for its writer, so the reset comes while the guard looks the user up.
   execFileSync('mkfifo', [table])
   const { port, server } = await page(t, undefined, { table })
   const taken = once(server, 'connection') as Promise<[Socket & { parser?: unknown }]>
@@ -181,9 +184,20 @@ test('a connection that is lost while its user is looked up does not end the pag
   const from = client.localPort!
   // As the system reports a connection that was reset: an error on a socket that the server has not taken yet.
   socket.destroy(new Error('reset'))
-  await sleep(200)
+  // The error is heard by the next turn of the loop. A wait for `close` would not end where no one hears it.
+  await new Promise(setImmediate)
+  // The guard reads the pipe already, so its next read, for a second connection, gets the file put in the pipe's place.
+  const pipe = await open(table, 'w')
+  const second = connect(port, '127.0.0.1')
+  t.after(() => void second.destroy())
+  await once(second, 'connect')
+  writeFileSync(`${table}.next`, HEADING + line(second.localPort!, port, process.getuid!()))
+  renameSync(`${table}.next`, table)
   // Its own user made it, but there is nothing left to serve.
-  await writeFile(table, HEADING + line(from, port, process.getuid!()))
-  await sleep(200)
+  await pipe.writeFile(HEADING + line(from, port, process.getuid!()))
+  await pipe.close()
+  // The second is answered only after the first was decided.
+  second.write('GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n')
+  await once(second, 'data')
   assert.equal(socket.parser, undefined, 'a lost connection is not given to the server, which would keep it')
 })
