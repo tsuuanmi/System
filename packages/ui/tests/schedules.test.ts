@@ -480,8 +480,11 @@ test('a view asked for after a write is of a read that began after it', { skip: 
   const settled = async () => { while ((await view()).reading) await new Promise((done) => setTimeout(done, 5)) }
   assert.equal((await view('/view.json?refresh')).reading, true)
   assert.equal(reads, 2)
+  const { tag } = await view()
   assert.equal((await ask(port, '/schedule', WRITER, JSON.stringify({ token, do: 'pause', name: 'often' }))).status, 200)
-  assert.equal((await view()).reading, true)
+  // The change itself makes the view another one to a page that holds it.
+  const changed = await view(`/view.json?have=${tag}`)
+  assert.deepEqual([changed.reading, changed.tag === tag, !!changed.settings], [true, false, true])
   release()
   await settled()
   assert.equal(reads, 3)

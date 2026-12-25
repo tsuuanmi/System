@@ -184,19 +184,32 @@ export type WorkEvent = Admitted | z.infer<typeof laterEvent>
 export const recordSchema = z.object({ id, events: z.tuple([admitted]).rest(laterEvent) }).strict()
 export type WorkRecord = z.infer<typeof recordSchema>
 
+/** What `known` gave for each record that fits. The storage replaces a record and never changes it, so its answer stands. */
+const fits = new WeakMap<WorkRecord, ReturnType<typeof known>>()
+
 /**
  * A stored record as this release reads it: without the fields that no schema names, which a newer release may add to any
- * object of it. All else that does not fit is left for the schema to refuse.
+ * object of it. All else that does not fit is left for the schema to refuse, and is in `issues`. A record that fits is
+ * checked once, however often it is read.
  */
-function known(record: WorkRecord): WorkRecord {
-  const unknown = recordSchema.safeParse(record).error?.issues.filter((issue) => issue.code === 'unrecognized_keys') ?? []
-  if (unknown.length === 0) return record
-  const copy = structuredClone(record)
-  for (const { path, keys } of unknown) {
-    const object = path.reduce<any>((within, part) => within[part], copy)
-    for (const key of keys) delete object[key]
+function known(stored: WorkRecord): { record: WorkRecord; issues: z.core.$ZodIssue[] } {
+  const before = fits.get(stored)
+  if (before) return before
+  let record = stored
+  let issues = recordSchema.safeParse(stored).error?.issues ?? []
+  const unknown = issues.filter((issue) => issue.code === 'unrecognized_keys')
+  if (unknown.length > 0) {
+    record = structuredClone(stored)
+    for (const { path, keys } of unknown) {
+      const object = path.reduce<any>((within, part) => within[part], record)
+      for (const key of keys) delete object[key]
+    }
+    // An unknown field can keep the schema from looking at the rest.
+    issues = recordSchema.safeParse(record).error?.issues ?? []
   }
-  return copy
+  const answer = { record, issues }
+  if (issues.length === 0) fits.set(stored, answer)
+  return answer
 }
 
 /**
@@ -204,7 +217,7 @@ function known(record: WorkRecord): WorkRecord {
  * next write of it keeps them. What a Host writes is checked by `recordSchema` and `laterEvent`, which take none.
  */
 export const storedRecordSchema = z.custom<WorkRecord>().superRefine((record, ctx) => {
-  for (const issue of recordSchema.safeParse(known(record)).error?.issues ?? []) ctx.addIssue({ ...issue })
+  for (const issue of known(record).issues) ctx.addIssue({ ...issue })
 })
 
 type StepView = WorkView['steps'][number]
@@ -232,7 +245,7 @@ const short = (commit: string) => commit.slice(0, 12)
 /** Read the state of a Work off its events. */
 export function fold(stored: WorkRecord): WorkState {
   // The view and the admission go on to clients and into new records, which take no unknown field.
-  const record = known(stored)
+  const { record } = known(stored)
   const [first, ...later] = record.events
   const steps: StepView[] = first.workflow.steps.map((step) => ({ id: step.id, kind: step.kind, state: 'pending', attempts: [] }))
   const view: WorkView = {
@@ -346,6 +359,13 @@ export function fold(stored: WorkRecord): WorkState {
         view.status = event.status
         if (event.status === 'succeeded' && first.repository && !first.destination) view.publication = { attempts: [], reason: first.replay === undefined ? 'no pull request is opened because the workspace names no destination' : 'no pull request is opened because the Work is a replay' }
         if (event.reason !== undefined) view.reason = event.reason
+        // A Work that ended on an Attempt the Host stopped gives the reason of that Attempt: its step failed and is not open.
+        if (event.status === 'failed' && !steps.some((step) => step.state === 'failed')) for (const step of steps) {
+          const last = step.attempts.at(-1)
+          if (step.state !== 'pending' || last === undefined || !stoppedByHost(last)) continue
+          const { reason } = last
+          if (reason !== undefined && [reason, `step ${step.id} failed: ${reason}`, `the Check gave no Verdict: ${reason}`].includes(event.reason!)) step.state = 'failed'
+        }
         break
     }
   }

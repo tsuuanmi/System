@@ -32,7 +32,7 @@ that are theirs.
 Work with sensitive data is not given to System in the Development phase
 ([the limit](../../../docs/decisions/ADR-0009-development-phase.md#decision)).
 What you do to carry this loop is not such work: reading the live state, a diff or a
-file to write a Task or prove a result, running tests and breaking code in a scratch
+file to write a Task or prove a result, running one aimed test in a scratch
 worktree to prove a result,
 [clearing a conflict with `dev`](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev),
 commenting on a pull request, and answering the operator.
@@ -83,13 +83,12 @@ recommendation, which can be to do the work by hand.
 
 A Worker's report and a passing Check are not acceptance.
 
-1. Read the diff against each acceptance criterion.
+1. Read the diff against each acceptance criterion, and the test and red evidence that the
+   report names for it. What is missing there goes into the repair.
 2. Submit a [`review`](../../../docs/operations/work-and-clients.md#ask-for-a-review)
    Work, which another Account carries, unless [step 6](#6-merge) asks for none, and read its whole text: the comment on the pull
    request only counts its findings and shows the important ones of the newest head.
-3. Break the code yourself only for a new test that no review says it broke, and see
-   the test go red ([`lean.md`](../test/lean.md), [`verify`](../verify/SKILL.md)).
-4. For what is wrong, wait for every review of the head, then submit one repair Task
+3. For what is wrong, wait for every review of the head, then submit one repair Task
    that names the Work and which findings of which review to repair: the Worker is given the review texts.
    A pull request gets at most two repairs of review findings; a join with `dev`, a
    new run of CI and a commit that only adds a test or changes wording are not repairs, but
@@ -97,7 +96,7 @@ A Worker's report and a passing Check are not acceptance.
    the change, write the Task anew or ask the operator. A repair waits for the Account
    that wrote the change where that is possible, because every Account that wrote a
    part is lost as a reviewer.
-5. Submit as many new `review` Works of the new head as [step 6](#6-merge) still asks for:
+4. Submit as many new `review` Works of the new head as [step 6](#6-merge) still asks for:
    each goes to a free regular Account that has not read that head, else to one that has, which the gate
    counts once; a stand-by takes it only when no regular one can ([routing](../../../packages/work/README.md#routing)).
    Only when as many Accounts as it asks for have each read an earlier head whole, and

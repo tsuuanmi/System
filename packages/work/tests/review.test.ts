@@ -22,7 +22,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   const shape = workflows.review!
   assert.deepEqual(shape.steps.map(({ id, kind, capability, produces, repository }: any) => ({ id, kind, capability, produces, repository })), [{ id: 'review', kind: 'worker', capability: 'review.finding', produces: 'text', repository: 'read' }])
   const asked = (shape.steps[0] as { instructions: string }).instructions
-  for (const part of [/Read the Task, then the change, then the reports/, /Leave out only what a merge of the base branch brought in without a conflict: a line resolved or edited in the merge is read/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /each rule of the architecture[^.]*change touches and that no test already proves[^.]*`broken`, `kept` or `cannot be judged from what was read`[^.]*document and line[^.]*passage that only describes or proposes is no rule[^.]*passage that requires or forbids is one whatever the status of its document[^.]*change itself rewrites is judged as it stood before[^.]*rewriting is named[^.]*written none/, /read what changed since that head[^.]*answer about the written rules that this newer part touches/, /broken written rule[^]*`important`[^]*no written rule[^]*at most `minor`/, /Run things for real/, /break the code/, /what it printed/, /each step the change adds or repairs, ask what a reader sees when it fails or is cancelled halfway[^.]*input is not of the form[^.]*more than the answer can hold, also as many small items[^.]*something else changes the same thing at the same time, arrives out of order or was left by an earlier run\. Name each of these cases that can happen and that neither a test nor the Task answers/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /published on the pull request/, /path in the repository/, /nothing of the Memory/, /Do not push, comment or open/, /`Short findings:`[^]*`- important: <file>:<line>: <what is wrong>`[^]*`- none`/, /last line[^]*`Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`/, /`credentials`[^]*`permissions`[^]*`check`[^]*`dependency`[^]*`none`/]) assert.match(asked, part)
+  for (const part of [/Read the Task, then the change and the code it touches[^.]*, then the reports/, /Leave out only what a merge of the base branch brought in without a conflict: a line resolved or edited in the merge is read/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /each rule of the architecture[^.]*change touches and that no test already proves[^.]*`broken`, `kept` or `cannot be judged from what was read`[^.]*document and line[^.]*passage that only describes or proposes is no rule[^.]*passage that requires or forbids is one whatever the status of its document[^.]*change itself rewrites is judged as it stood before[^.]*rewriting is named[^.]*written none/, /read what changed since that head[^.]*answer about the written rules that this newer part touches/, /broken written rule[^]*`important`[^]*no written rule[^]*at most `minor`/, /Run no test file, typecheck or documentation check to confirm what is reported, and do not break code to try the tests\./, /one aimed thing[^.]*one named doubt/, /what you ran and why, and what it printed/, /compare that with what the writer reports/, /each step the change adds or repairs, ask what a reader sees when it fails or is cancelled halfway[^.]*input is not of the form[^.]*more than the answer can hold, also as many small items[^.]*something else changes the same thing at the same time, arrives out of order or was left by an earlier run\. Name each of these cases that can happen and that neither a test nor the Task answers/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /published on the pull request/, /path in the repository/, /nothing of the Memory/, /Do not push, comment or open/, /`Short findings:`[^]*`- important: <file>:<line>: <what is wrong>`[^]*`- none`/, /last line[^]*`Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`/, /`credentials`[^]*`permissions`[^]*`check`[^]*`dependency`[^]*`none`/]) assert.match(asked, part)
 
   // A pull request the Host recorded, written by fake/1; a human then pushes one more commit to its branch.
   const original = await publication((await submit({ task: { ...taskObject('Make the change under review.'), context: 'Context of the reviewed Work.' } })).work)
@@ -373,6 +373,41 @@ test('a review pins the head of a recorded open pull request while others fetch 
       assert.equal(seen.worker.findLast(r => r.step === 'review')!.base!.commit, repaired.candidate!.commit)
     } finally { remove(); behave.worker = restore }
   })
+})
+
+test('a review goes to no login that wrote a commit of the change in an earlier Work, and to one whose commits are only in the base', { timeout: 300_000 }, async t => {
+  await gitHost(t)
+  unregister.worker()
+  const both = ['develop.implement', 'review.finding']
+  const passes = behave.check
+  /** The commit a Worker leaves, with the message the Runtime gives it. */
+  const commit = (base: GitTree, id: string) => change(base, `${id}.txt`, 'new\n', `system: implement of ${id}\n\nWork: ${id}\nAttempt: ${id}.implement.1`)
+  const write = async (ref: string, from: string) => {
+    const remove = registerWorker(ref, both)
+    behave.worker = async request => ({ status: 'succeeded', change: await commit(request.base!, request.work), report })
+    try { return await finished((await submit({ ref: from })).work) } finally { remove() }
+  }
+  const merged = await write('merged/1', 'HEAD')
+  const dev = await resolve(repo, 'refs/remotes/origin/dev')
+  t.after(() => git(repo, ['push', '--force', 'origin', `${dev}:dev`]))
+  await git(repo, ['push', '--force', 'origin', `${merged.candidate!.commit}:dev`])
+  behave.check = async request => ({ ...await passes(request), exitCode: 1 })
+  const earlier = await write('earlier/1', merged.candidate!.commit)
+  assert.equal(earlier.check!.verdict, 'fail')
+  behave.check = passes
+  // A commit of a Work this Host does not hold bars nobody and does not stop the review.
+  const foreign = await commit(earlier.candidate!, 'w-0123456789abcdef')
+  const later = await publication((await write('later/1', foreign.commit)).id)
+
+  behave.worker = async () => ({ status: 'succeeded', text: short(), model: 'm' })
+  const review = async (title: string) => finished((await work.submit({ workflow: 'review', task: { title, reviews: later.id } })).work)
+  for (const ref of ['earlier/1', 'later/1']) t.after(registerWorker(ref, both))
+  const barred = await review('Only writers.')
+  assert.equal(barred.reviews!.mergeBase, merged.candidate!.commit)
+  assert.deepEqual([barred.status, barred.reason], ['failed', 'step review failed: no Worker is left for review.finding: earlier/1 (wrote the change under review), later/1 (wrote the change under review)'])
+  t.after(registerWorker('merged/1', both))
+  const read = await review('One whose commit is in the base.')
+  assert.deepEqual([read.status, read.steps[0]!.attempts[0]?.worker], ['succeeded', 'merged/1'], read.reason)
 })
 
 test('a review goes to a login that has not read the same head of the pull request before one that reads or read it, and to that one when it is the only one', { timeout: 300_000 }, async t => {
