@@ -746,8 +746,11 @@ test('a brief keeps no carriage return', linux, async (t) => {
 })
 
 test('a work row that names no workspaces, and no work row, admit no new Schedule', linux, async (t) => {
+  // The page offers those that do.
+  assert.deepEqual(createSchedules(home(SETTINGS)).view().workspaces, ['shop', 'library'])
   for (const settings of [SETTINGS.replace(/    workspaces:\n(      .*\n)+/, '    slots: 2\n'), SETTINGS.replace(/- id: work\n[\s\S]*?\n\n/, '')]) {
     const { home, press } = await site(t, settings)
+    assert.deepEqual(createSchedules(home).view().workspaces, [])
     const before = tree(home)
     assert.match((await press(fresh())).body.refused ?? '', /project: shop is not a workspace/, settings)
     assert.deepEqual(tree(home), before)
