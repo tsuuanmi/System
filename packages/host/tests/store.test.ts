@@ -9,20 +9,7 @@ import { test } from 'node:test'
 import { recordSchema } from '../../work/src/record.ts'
 
 /** What the schema has and the release that wrote the store does not write, named as the test names it. */
-const newerThanTheStore: string[] = [
-  'admitted.submittedFrom',
-  'attempt-lost.reason',
-  'observed.findings',
-  'observed.timedOut',
-  'published.ends',
-  'published.evidence',
-  'published.step',
-  'published.writers',
-  'verified.machine',
-  'verified.returned',
-  'verified.returnedStderr',
-  'verified.returnedStdout',
-]
+const newerThanTheStore: string[] = []
 
 test('the store of the previous release holds every type of event, every optional field of each, and every outcome of `published`', () => {
   const store = new DatabaseSync(resolve(import.meta.dirname, 'fixtures', 'previous-release', 'state.sqlite'), { readOnly: true })

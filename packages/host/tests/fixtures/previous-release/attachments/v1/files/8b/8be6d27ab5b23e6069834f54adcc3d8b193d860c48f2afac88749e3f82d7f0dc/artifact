@@ -1,0 +1,34 @@
+Pull request: #2, https://github.com/test/project/pull/2
+Head you read: 1129daa3ebdf7bb1547cbf89a65eba46cbe64570
+Merge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e
+The change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e 1129daa3ebdf7bb1547cbf89a65eba46cbe64570
+The Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt
+
+You review the pull request of Work w-57bc2a430b95d870. Each Work below gives its Task, as a Worker was given it, then its report.
+A criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.
+Tasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:
+Work w-57bc2a430b95d870:
+Task of Work w-57bc2a430b95d870, in full:
+title:
+Write the answer with its unit.
+
+goal:
+Write the answer.
+FAKE {"mode":"write","files":{"answer.txt":"42\n","unit.txt":"none\n"},"criteria":[{"id":"answer","status":"met","evidence":"answer.txt:1"}],"finds":"**Important 1: the unit is missing**\nIt shows in unit.txt.\n\nShort findings:\n- important: unit.txt:1: the unit is missing\nMerge evidence: important=1; tests-weakened=0; always-asked=none"}
+
+context:
+An invented repository.
+
+constraints:
+- One file.
+
+acceptance:
+- answer: The answer is 42.
+
+- Attempt w-57bc2a430b95d870.implement.1 by claude-code/1: succeeded
+  report: wrote answer.txt, unit.txt
+  - answer: met: answer.txt:1
+- Attempt w-57bc2a430b95d870.repair-1.1 by claude-code/1: succeeded
+  report: wrote unit.txt
+  - answer: met: answer.txt:1
+- Check Verdict of the Host: pass on 1129daa3ebdf7bb1547cbf89a65eba46cbe64570; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false
