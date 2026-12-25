@@ -744,3 +744,42 @@ test('an operation the Host lacks is told apart from a failure, over MCP and ove
     assert.deepEqual([view.missing, view.unknown.filter((line) => /research|todo/.test(line)).length], [[], 2])
   }
 })
+
+test('the route of an answer reads its whole text in parts, only for a listed one, and says why it could not', async (t) => {
+  const listed = researchList().results[0]!
+  const show = (change: object) => (() => {
+    const { findings: _findings, citations: _citations, ...fields } = listed
+    return { ...fields, question: {}, findings: [], citations: [], task: 'task', result: 'text', ...change }
+  }) as never
+  const parts = ['# One\n', 'two é']
+  let refuse = false
+  const stand = await host(t, {
+    'research.show': show({}),
+    'artifact.read': (({ artifact, offset }: { artifact: string; offset: number }) => {
+      if (refuse) throw new ApiError('not_found', 'the text was removed')
+      return { id: artifact, kind: 'text', bytes: 12, offset, text: parts[offset ? 1 : 0], more: !offset, ...(offset ? {} : { next: 6 }) }
+    }) as never,
+  })
+  const port = await server(t, stand.home, { allow: 'a@example.com' })
+  const me = { 'Tailscale-User-Login': 'a@example.com' }
+  const answer = (query: string, headers: OutgoingHttpHeaders = me) => ask(port, `/answer.json?${query}`, headers)
+  await ask(port, '/view.json', me)
+  // The read of the page reads no text.
+  assert.deepEqual(stand.asked.filter(([name]) => /^(research\.show|artifact)/.test(name)), [])
+  stand.asked.length = 0
+  assert.equal((await answer(`work=${listed.work}`, {})).status, 403)
+  for (const query of [`work=${ID(9)}`, '', `work=${listed.work}&from=1`]) assert.equal((await answer(query)).status, 404, query)
+  assert.deepEqual(stand.asked, [])
+  assert.equal((await answer(`work=${listed.work}`)).body, JSON.stringify({ text: '# One\ntwo é' }))
+  assert.deepEqual((stand.asked as [string, unknown][]).map(([name, params]) => [name, (params as { offset?: number }).offset]), [['research.show', undefined], ['artifact.read', 0], ['artifact.read', 6]])
+  refuse = true
+  assert.deepEqual(JSON.parse((await answer(`work=${listed.work}`)).body), { failed: 'the text was removed' })
+  // One that failed has no text, but a reason; and a Host may lack the operation.
+  for (const [change, says] of [
+    [show({ status: 'failed', result: undefined, reason: 'no Worker' }), { reason: 'no Worker' }],
+    [() => { throw new ApiError('unknown_operation', 'unknown operation research.show') }, { failed: 'unknown operation research.show', missing: true }],
+  ] as const) {
+    const other = await server(t, (await host(t, { 'research.show': change as never })).home)
+    assert.deepEqual(JSON.parse((await ask(other, `/answer.json?work=${listed.work}`)).body), says)
+  }
+})
