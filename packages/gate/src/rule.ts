@@ -13,10 +13,13 @@ export interface Change {
 }
 
 /** The last line a `review` Worker writes; its form is in the instructions of the Workflow. */
-const KIND = '(?:credentials|permissions|check|dependency)'
+const KIND = '(?:credentials|permissions|merge-rule|check|ci|dependency)'
 const LINE = new RegExp(`^(\`?)Merge evidence: important=(\\d+); tests-weakened=(\\d+); always-asked=(none|${KIND}(?:, ${KIND})*)\\1$`)
 
 export interface Evidence { important: number; weakened: number; kinds: string }
+
+/** The kinds of the line that need reviews by two Accounts. The operator is asked about each other one. */
+export const TWICE = ['permissions', 'check']
 
 export function evidenceOf(text: string): Evidence | undefined {
   const found = LINE.exec(text.trimEnd().split('\n').at(-1)!)
@@ -45,24 +48,33 @@ export function outdating(paths: string[], since: string[]): string[] {
   }))].sort()
 }
 
-const CHECK = 'CI, the Check or the code that runs or contains it'
+const CI = 'CI or what `pnpm check` runs'
+const CHECK = 'the code that runs or contains the Check'
 const LOGINS = 'logins or credentials'
 const PERMISSIONS = 'permissions'
 const RULE = 'the merge rule'
 
-/** The files the operator is asked about whenever they change, by what they hold. */
+/** What needs reviews by two Accounts. The operator is asked about each other kind. */
+const REREAD = new Set([CHECK, PERMISSIONS])
+
+/** The files that count whenever they change, by what they hold. */
 const FILES: [string, RegExp][] = [
-  [CHECK, /^(?:\.github\/|scripts\/|packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:macos|processes)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/|package\.json$|tsconfig\.json$|\.nvmrc$)/],
+  [CI, /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|\.nvmrc$)/],
+  [CHECK, /^(?:packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:macos|processes|workflows)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/)/],
   [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex)\.ts|website\/src\/(?:row|secrets|providers\/[^/]+\/(?:http|index))\.ts|work\/src\/accounts\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts)$/],
   [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$)/],
-  [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/ui\/(?:src|bin)\/approve\.ts$|packages\/work\/workflows\/review\.yml$)/],
+  [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/ui\/(?:src\/(?:approve|approve-button|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
 ]
 
-/** The parts of other files the operator is asked about: a section of a document by its heading, a declaration of a source by its name. */
+/** The parts of other files that count: a section of a document by its heading, a declaration of a source by its name, a key of a `package.json`. */
 const PARTS: [string, string, string[]][] = [
-  [CHECK, '.agents/project.md', ['Commands']],
-  [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance']],
+  [CI, '.agents/project.md', ['Commands']],
+  // Which file is the code that the Host imports to run a Check.
+  [CHECK, 'packages/git/package.json', ['exports']],
+  [CHECK, 'packages/work/package.json', ['exports']],
+  // With what gives a reviewer the evidence and the commit it reads.
+  [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf']],
   // What records a Verdict and the logins that may not review, reads them back from the store, and decides what a failed Check blocks.
   [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold', 'dropped', 'nextMoves', 'nextMove']],
   [LOGINS, 'packages/runtime/src/index.ts', ['hostHome', 'accountDirectory', 'known', 'loginPaths', 'openLogin', 'loginValues', 'spawn', 'KEEP', 'workerEnv']],
@@ -79,8 +91,11 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
+  // Who may press the merge button of the dashboard.
+  [RULE, 'packages/ui/src/server.ts', ['HERE', 'TAILNET', 'allowed', 'createUi', 'guard']],
+  [RULE, 'packages/ui/src/row.ts', ['APPROVE', 'GUARD', 'approveConfig', 'rowConfig']],
   // What keeps a login that wrote the change from reviewing it.
-  [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'chainOf', 'reportsOn', 'admitReview', 'writerFor', 'landed', 'withoutLogins']],
+  [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'chainOf', 'reportsOn', 'admitReview', 'writerFor', 'landed', 'withoutLogins', 'admit']],
 ]
 
 /** A file whose text before and after the change is compared. */
@@ -133,9 +148,18 @@ function declaration(text: string, name: string): string | undefined {
   return found.length ? found.map(lines => lines.join('\n').replace(TRAILING, '')).join('\n') : undefined
 }
 
+/** A key of a `package.json`, in the order it is written, which decides between conditions. One that cannot be read is its whole text. */
+function key(text: string, name: string): string | undefined {
+  try {
+    return JSON.stringify(mapOf(JSON.parse(text))[name])
+  } catch {
+    return text
+  }
+}
+
 /** The named parts of a file whose text the change alters. One that only one side has was removed, renamed or added. */
 function parts({ path, before, after }: Change, names: string[]): string[] {
-  const read = path.endsWith('.md') ? section : declaration
+  const read = path.endsWith('.md') ? section : path.endsWith('.json') ? key : declaration
   return names.flatMap(name => {
     const [was, is] = [before, after].map(text => text === undefined ? undefined : read(text, name))
     if (was === is) return []
@@ -242,16 +266,24 @@ function dependencies({ path, before, after }: Change): string[] {
   }
 }
 
-/** Every reason the change itself gives to ask the operator. */
-export function asks(changes: Change[]): string[] {
+/** What of the listed files and parts the changes touch, by kind: the kinds that need reviews by two Accounts, or the others. */
+function touches(changes: Change[], reread: boolean): string[] {
   const touched = new Map<string, string[]>()
   const touch = (kind: string, what: string[]) => void (what.length && touched.set(kind, [...touched.get(kind) ?? [], ...what]))
   for (const change of changes) {
     for (const [kind, files] of FILES) if (files.test(change.path)) touch(kind, [change.path])
     for (const [kind, path, names] of PARTS) if (path === change.path) touch(kind, parts(change, names))
   }
+  return [...touched].filter(([kind]) => REREAD.has(kind) === reread).map(([kind, what]) => `the change touches ${kind}: ${what.join('; ')}`)
+}
+
+/** Every reason the change itself gives for reviews of its head by two Accounts, whatever its size. */
+export const rereads = (changes: Change[]): string[] => touches(changes, true)
+
+/** Every reason the change itself gives to ask the operator. */
+export function asks(changes: Change[]): string[] {
   return [
-    ...[...touched].map(([kind, what]) => `the change touches ${kind}: ${what.join('; ')}`),
+    ...touches(changes, false),
     ...changes.flatMap(dependencies),
     ...changes.filter(({ added }) => added === undefined).map(({ path }) => `${path} is binary, so what changed in it cannot be read`),
     ...changes.filter(({ path }) => isTest(path)).flatMap(weakened),

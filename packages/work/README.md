@@ -784,7 +784,7 @@ and what makes a limit met, broken or not measured.
 
 ### `review`
 
-[`review.yml`](workflows/review.yml), version 5, has one step, `review`, with
+[`review.yml`](workflows/review.yml), version 6, has one step, `review`, with
 capability `review.finding`, that produces a text and reads a repository. Its Task
 declares `title`, `reviews` (required: the ID of the Work whose pull request is
 read) and `context`. A Coordinator submits it; the Host starts none by itself.
@@ -803,8 +803,9 @@ The Worker is asked to end its text with one line that the [`gate`](../gate/READ
 command reads:
 `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
 The numbers count its important findings and the tests the change deleted, skipped,
-loosened or isolated. The kinds are those of `credentials`, `permissions`, `check` and
-`dependency` that the change touches, separated by a comma and a space, or `none`. The
+loosened or isolated. The kinds are those of `credentials`, `permissions`, `merge-rule`,
+`check`, `ci` and `dependency` that the change touches, separated by a comma and a space, or `none`;
+[what each leads to](../gate/README.md#what-it-reads) is the gate's. The
 Host does not read the line. A Work keeps the Workflow it was admitted with, so one of
 version 1 reads as before and its text need not end with it.
 

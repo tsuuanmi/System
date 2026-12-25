@@ -8,13 +8,17 @@ import { call, hostHome, socketPath } from '@system/api/socket'
 import { git, GitError, toplevel } from '@system/git'
 import { Repository } from '@system/reports/github'
 import { changesOf, type Run } from './changes.ts'
-import { asks, evidenceOf, outdating, size, type Evidence } from './rule.ts'
+import { asks, evidenceOf, outdating, rereads, size, TWICE, type Evidence } from './rule.ts'
 
 /** The exit status of each answer. A failure, which gives none, is 1. */
 const STATUS = { merge: 0, 'not-yet': 3, ask: 4 } as const
 const BASE = 'dev'
 /** More lines than this, outside tests and documents, need reviews of two Accounts. */
 const LARGE = 200
+/** At most this many need no review, when nothing listed is touched. */
+const SMALL = 20
+/** The first version of the Workflow `review` whose line tells the merge rule from `permissions` and CI from `check`. */
+const APART = 6
 /** How many Works are asked for at once. The Host may read GitHub for each. */
 const AT_ONCE = 8
 
@@ -82,13 +86,13 @@ async function open(repository: Repository, number: number): Promise<string[]> {
   }
 }
 
-interface Review { work: string; head: string; running: boolean; account?: string; evidence?: Evidence }
+interface Review { work: string; version: number; head: string; running: boolean; account?: string; evidence?: Evidence }
 
 /**
- * The `review` Works of one pull request that succeeded or still run. The line of one that read none of `heads` is not read.
+ * The `review` Works of one pull request that succeeded or still run, with the line of each, whatever head it read.
  * A Work whose row names another pull request is not asked for; one whose row names none, as an older Host gives it, is.
  */
-async function reviewsOf(url: string, heads: string[]): Promise<Review[]> {
+async function reviewsOf(url: string): Promise<Review[]> {
   const found: Review[] = []
   const ours = (reviews: { url: string }) => reviews.url.toLowerCase() === url.toLowerCase()
   const asked: string[] = []
@@ -101,9 +105,9 @@ async function reviewsOf(url: string, heads: string[]): Promise<Review[]> {
     for (const work of await Promise.all(asked.slice(at, at + AT_ONCE).map(id => askHost('work.show', { work: id })))) {
       const { id } = work
       if (!['succeeded', 'running'].includes(work.status) || !work.reviews || !ours(work.reviews)) continue
-      const review: Review = { work: id, head: work.reviews.head, running: work.status === 'running' }
+      const review: Review = { work: id, version: work.workflow.version, head: work.reviews.head, running: work.status === 'running' }
       found.push(review)
-      if (review.running || !heads.includes(review.head)) continue
+      if (review.running) continue
       if (work.result === undefined) throw new Error(`the review Work ${id} has no result`)
       let text = ''
       for (let offset: number | undefined = 0; offset !== undefined;) {
@@ -116,6 +120,15 @@ async function reviewsOf(url: string, heads: string[]): Promise<Review[]> {
     }
   }
   return found
+}
+
+/** The Accounts that wrote a part of these commits: each Attempt whose change is one of them, and each of the same Work that kept a change to go on from. */
+async function writersOf(messages: string): Promise<string[]> {
+  const attempts = [...messages.matchAll(/^Attempt: ((w-[0-9a-f]+)\.\S+)$/gm)]
+  const written = new Set(attempts.map(([, attempt]) => attempt))
+  const works = await Promise.all([...new Set(attempts.map(([, , work]) => work!))].map(work => askHost('work.show', { work })))
+  return works.flatMap(({ base, steps }) => steps.flatMap(step => step.attempts)
+    .flatMap(({ id, change, worker }) => worker && (written.has(id) || (change && change.commit !== base?.commit)) ? [worker] : []))
 }
 
 /** Whether `git` ends with status 0; status 1 is its "no", and any other is a failure. */
@@ -208,14 +221,15 @@ async function judge(number: number): Promise<Answer> {
   if (!dev) throw new Error(`${name} has no branch ${BASE}`)
 
   const { red, check } = await checked(repository, head)
-  const { join, heads, changes, conflicts } = await fetched(checkout, [head, dev], async run => {
+  const { join, heads, changes, conflicts, messages } = await fetched(checkout, [head, dev], async run => {
     const changes = await changesOf(run, (await run('merge-base', dev, head)).trim(), head)
-    return { changes, conflicts: await mergeOf(run, dev, head) === undefined, heads: await sameWork(run, head, dev), join: await joinOf(repository, run, head, dev, check, changes.map(({ path }) => path)) }
+    return { changes, messages: await run('log', '--format=%B', `${dev}..${head}`), conflicts: await mergeOf(run, dev, head) === undefined, heads: await sameWork(run, head, dev), join: await joinOf(repository, run, head, dev, check, changes.map(({ path }) => path)) }
   })
 
   const met: string[] = []
   const missing: string[] = []
   const ask = asks(changes)
+  const twice = rereads(changes)
   const need = (failures: string[], success: string) => void (failures.length ? missing.push(...failures) : met.push(success))
   if (pull.state !== 'open') missing.push('the pull request is closed')
   if (pull.base.ref !== BASE) ask.push(`the pull request goes into ${pull.base.ref}, not ${BASE}`)
@@ -225,29 +239,46 @@ async function judge(number: number): Promise<Answer> {
   else missing.push(join.missing)
   need(await open(repository, number), 'no conversation is open')
 
-  const found = await reviewsOf(pull.html_url, heads)
+  const found = await reviewsOf(pull.html_url)
   for (const { work, head: other, running } of found) if (running && heads.includes(other)) missing.push(`the review Work ${work} of this head is still running`)
   const reviews = found.filter(review => !review.running)
   const read = reviews.filter(review => heads.includes(review.head))
-  if (!read.length) {
+  const lines = size(changes)
+  // A review of an earlier head that found something, or whose line cannot be read, is closed by a review of this one.
+  const spared = !read.length && lines <= SMALL && !ask.length && !twice.length && reviews.every(({ evidence }) => evidence && !evidence.important && !evidence.weakened && evidence.kinds === 'none')
+  if (!read.length && !spared) {
     if (!reviews.length) missing.push('no review Work that succeeded has read this pull request')
     for (const { work, head: other } of reviews) missing.push(`the review Work ${work} read ${other}, and the commits after it are not all clean merges of ${BASE}`)
   }
   const said = read.filter(review => review.evidence)
-  const lines = size(changes)
-  const accounts = [...new Set(said.flatMap(review => review.account ?? []))]
+  for (const { work, version, evidence } of said) {
+    const kinds = evidence!.kinds.split(', ').filter(kind => version >= APART && TWICE.includes(kind))
+    if (kinds.length) twice.push(`the review Work ${work} names ${kinds.join(', ')}`)
+  }
+  const accountsOf = (some: Review[]) => [...new Set(some.flatMap(review => review.evidence && review.account ? [review.account] : []))]
+  const here = accountsOf(said)
   const large = lines > LARGE
-  const enough = large ? accounts.length >= 2 : said.length > 0
-  for (const { work, evidence } of read) {
+  // The Host gives this head to no login that wrote it. One that read an earlier head can have written a part since.
+  let whole = here
+  if (large && here.length < 2 && accountsOf(reviews).length >= 2) {
+    const writers = await writersOf(messages)
+    whole = accountsOf(reviews).filter(account => here.includes(account) || !writers.includes(account))
+  }
+  const enough = said.length > 0 && (!large || whole.length >= 2) && (!twice.length || here.length >= 2)
+  for (const { work, version, evidence } of read) {
     if (!evidence) (enough ? ask : missing).push(`the review Work ${work} does not end with the fixed line, so what it found is not known`)
     else {
       if (evidence.important) missing.push(`the review Work ${work} names ${evidence.important} important finding(s)`)
       if (evidence.weakened) ask.push(`the review Work ${work} names ${evidence.weakened} test(s) deleted, skipped, loosened or isolated`)
-      if (evidence.kinds !== 'none') ask.push(`the review Work ${work} names what the operator is asked about: ${evidence.kinds}`)
+      const kinds = evidence.kinds.split(', ').filter(kind => kind !== 'none' && (version < APART || !TWICE.includes(kind)))
+      if (kinds.length) ask.push(`the review Work ${work} names what the operator is asked about: ${kinds.join(', ')}`)
     }
   }
-  if (large && !enough) missing.push(`${lines} lines outside tests and documents are more than ${LARGE}: reviews by two Accounts are needed, and there is ${accounts.join(', ') || 'none'}`)
-  else if (enough) met.push(`read with its fixed line by ${said.map(review => `the review Work ${review.work}`).join(' and ')}; ${lines} lines outside tests and documents`)
+  if (large && whole.length < 2) missing.push(`${lines} lines outside tests and documents are more than ${LARGE}: reviews by two Accounts are needed, and there is ${whole.join(', ') || 'none'}`)
+  if (twice.length && here.length < 2) missing.push(`reviews of this head by two Accounts are needed, and there is ${here.join(', ') || 'none'}: ${twice.join('; ')}`)
+  if (spared) met.push(`no review is needed: ${lines} lines outside tests and documents are at most ${SMALL}, and the change touches nothing that is asked or that needs two reviews`)
+  if (enough) met.push(`read with its fixed line by ${said.map(review => `the review Work ${review.work}`).join(' and ')}; ${lines} lines outside tests and documents`)
+  if (twice.length) met.push(`two Accounts read this head, and the operator is told after the merge: ${twice.join('; ')}`)
   return { head, met, missing, ask }
 }
 

@@ -7,8 +7,8 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'yaml'
 
-interface Step { uses?: string; run?: string; env?: Record<string, string> }
-interface Job { needs?: string[]; if?: string; strategy?: { 'fail-fast'?: boolean; matrix: { shard: number[] } }; steps: Step[] }
+interface Step { if?: string; 'continue-on-error'?: unknown; uses?: string; run?: string; env?: Record<string, string> }
+interface Job { needs?: string[]; if?: string; 'continue-on-error'?: unknown; strategy?: { 'fail-fast'?: boolean; matrix: { shard: number[] } }; steps: Step[] }
 
 const ROOT = join(import.meta.dirname, '..', '..', '..')
 const { jobs } = parse(readFileSync(join(ROOT, '.github/workflows/check.yml'), 'utf8')) as { jobs: Record<string, Job> }
@@ -35,6 +35,19 @@ test('`check` succeeds only when every other job did, and each job tests the com
   // The gate reads the first checkout of `check`. One without a `ref` takes the commit of the run, the same in every job.
   assert.match(check.steps[0]?.uses ?? '', /^actions\/checkout@/)
   for (const [name, { steps }] of Object.entries(others)) assert.deepEqual(steps[0], check.steps[0], name)
+})
+
+/** What may keep a failure from counting: `continue-on-error` anywhere, and an `if` outside `check`, whose own is `always()`. */
+const uncounted = (all: Record<string, Job>): string[] => Object.entries(all).flatMap(([name, job]) => [job, ...job.steps].flatMap((part, at) =>
+  ['continue-on-error', ...(name === 'check' ? [] : ['if'])].filter(key => key in part).map(key => `${name}${at ? ` step ${at}` : ''}: ${key}`)))
+
+test('no job and no step can fail or be left out and still count as passed', () => {
+  assert.deepEqual(uncounted(jobs), [])
+  for (const [name, { steps }] of Object.entries(jobs)) for (const key of ['continue-on-error', 'if'] as const) for (const at of [0, steps.length]) {
+    const copy = structuredClone(jobs)
+    Object.assign(at ? copy[name]!.steps[at - 1]! : copy[name]!, { [key]: key === 'if' ? 'false' : true })
+    assert.deepEqual(uncounted(copy), name === 'check' && key === 'if' ? [] : [`${name}${at ? ` step ${at}` : ''}: ${key}`])
+  }
 })
 
 test('CI runs each part of `pnpm check` and the boot of the Host once, and each test file in one shard', t => {
