@@ -12,8 +12,9 @@ const fail = (why: string): never => { process.stderr.write(`${why}\n`); process
 const answer = (value: unknown): Promise<never> => new Promise(() => process.stdout.write(JSON.stringify(value), () => process.exit(0)))
 const repository: string = state.repository
 const calls: [string, RegExp][] = [
-  ['list', RegExp(`^pr list --repo ${repository} --state open --limit 1000 --json number,isDraft,baseRefName,headRefOid,isCrossRepository$`)],
+  ['list', RegExp(`^pr list --repo ${repository} --state open --limit 1000 --json number,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository$`)],
   ['view', RegExp(`^pr view (\\d+) --repo ${repository} --json number,title,url,state,isDraft,baseRefName,headRefOid,mergeCommit$`)],
+  ['comments', RegExp(`^pr view (\\d+) --repo ${repository} --json comments$`)],
   ['dev', RegExp(`^api --method GET repos/${repository}/commits/heads/dev/check-runs\\?check_name=check&filter=all&per_page=100$`)],
   ['checks', RegExp(`^api --method GET repos/${repository}/commits/([0-9a-f]{40})/check-runs\\?check_name=check&filter=all&per_page=100$`)],
   ['commit', RegExp(`^api --method GET repos/${repository}/git/commits/([0-9a-f]{40})$`)],
@@ -21,15 +22,27 @@ const calls: [string, RegExp][] = [
   ['merge', RegExp(`^pr merge (\\d+) --repo ${repository} --squash --match-head-commit ([0-9a-f]{40})$`)],
   ['join', RegExp(`^api --method PUT repos/${repository}/pulls/(\\d+)/update-branch -f expected_head_sha=([0-9a-f]{40})$`)],
 ]
-const [step, form] = calls.find(([, one]) => one.test(args.join(' '))) ?? fail(`unexpected gh ${args.join(' ')}`)
+const call = calls.find(([, one]) => one.test(args.join(' ')))
+// What the real gate reads is answered as in its own tests, from a state file of theirs.
+if (!call && state.real) {
+  process.env.GH_STATE = state.real
+  await import('../../../gate/tests/fixtures/gh.ts')
+  process.exit(0)
+}
+const [step, form] = call ?? fail(`unexpected gh ${args.join(' ')}`)
 const [, subject = '', head] = form.exec(args.join(' '))!
 if (process.env.GH_PROMPT_DISABLED !== '1') fail('gh would ask a question')
+if (state.hang === step) {
+  appendFileSync(`${file}.pids`, `${process.pid}\n`)
+  await new Promise(done => setTimeout(done, 600_000))
+}
 if (state.fail?.[step]) fail(state.fail[step])
 
 const pulls: any[] = Object.values(state.pulls)
 const at = () => pulls.find(one => one.headRefOid === subject) ?? fail('no such commit (HTTP 404)')
 if (step === 'list') await answer(pulls.filter(one => one.state === 'OPEN').reverse())
 if (step === 'view') await answer(state.pulls[subject])
+if (step === 'comments') await answer({ comments: state.pulls[subject].comments.map((one: any) => typeof one === 'string' ? { body: one, viewerDidAuthor: true, authorAssociation: 'OWNER' } : one) })
 if (step === 'dev') await answer({ check_runs: state.dev })
 if (step === 'checks') await answer({ check_runs: at().checks })
 if (step === 'commit') await answer({ parents: at().parents })

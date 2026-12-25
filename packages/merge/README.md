@@ -7,8 +7,9 @@ into at most one.
 
 Until [step 6 of the `orchestration` skill](../../.agents/skills/orchestration/SKILL.md#6-merge),
 [ADR-0010](../../docs/decisions/ADR-0010-task-and-pull-request.md#review-and-merge) and
-[the list of the gate](../gate/README.md#listed-files-and-parts) name this program, **run it without
-`--merge`**: it then prints what it would do and writes nothing to GitHub.
+[the list of the gate](../gate/README.md#listed-files-and-parts) name this program, and ten of its
+decisions matched those of a Coordinator, **run it without `--merge`**: it then prints what it would
+do and writes nothing to GitHub.
 
 The [gate](../gate/README.md) decides, the one beside this program in the same release. A gate that
 `dev`, the checkout or a pull request holds is not run, so a changed rule acts only after a release.
@@ -26,7 +27,8 @@ cannot tell:
 The mark stays when a new commit is pushed. Make the pull request a draft again (`gh pr ready --undo
 <number>`) before a repair, and to take it back from the program.
 
-A pull request from another repository is never written to: its author can mark it ready.
+A pull request from another repository is never written to and holds no join back: its author can
+mark it ready.
 
 ## Run it
 
@@ -47,14 +49,16 @@ run, and one line for each ready pull request:
 
 | `<what>` | Means |
 | --- | --- |
-| `merge`, with `--merge` `merged` | The gate answers `merge`, and it is the lowest number of those. |
-| `join`, with `--merge` `joined` | The run of `check` no longer covers the join with `dev`, by the gate's line that names the commit it tested, and that is its only `missing:`. |
-| `wait` | Something is missing, another goes first, or it could not be judged, merged or joined. |
+| `merge`, with `--merge` `merged` | The gate answers `merge`, and it is the lowest number of those that no run tried at this head and that did not change since the answer. |
+| `join`, with `--merge` `joined` | The run of `check` no longer covers the join with `dev`, by the gate's line that names the commit it tested, and that is its only `missing:`. It is the lowest number of those that did not change since and that GitHub did not refuse. |
+| `wait` | Something is missing, another goes first, an earlier run tried this head, its head branch is `main` or `dev` and needs a join, or it could not be judged, merged or joined. |
 | `ask` | The gate answers `ask`, it goes into another branch than `dev`, or it comes from another repository. |
 
-The exit status is 0 when every pull request was judged. It is 1 when something could not be read, when
-a write failed or its outcome is not known, and when the lock was not free. A join that GitHub
-refuses with status 422, such as for a conflict, is only named.
+The exit status is 0 when every pull request was judged and nothing that was tried failed. It is 1 when
+something could not be read, when a merge or a join failed or its outcome is not known, also of a pull
+request that was judged, when the list was cut at 1000, when the lock was not free, and when the run
+was stopped. Two things leave it 0 and are only named: a join that GitHub refuses with status 422, such
+as for a conflict, and a head that an earlier run tried.
 
 ## What a run does
 
@@ -64,15 +68,26 @@ refuses with status 422, such as for a conflict, is only named.
    written nothing.
 2. It reads `check` on the newest `dev`. Unless it succeeded, nothing is merged and nothing joined.
 3. It asks the gate about each ready pull request into `dev`, the lowest number first. The first that
-   may be merged is merged at once, with the code of `approve.ts`: the pull request and `check` on
+   may be merged and whose head no run tried is merged at once, with the code of `approve.ts`: the pull request and `check` on
    `dev` are read again, a comment names this program, the head and the `met:` lines, and the squash
-   merge has the head as its condition. The merge starts a new `check` on `dev`, so nothing more is
-   merged or joined in this run.
+   merge has the head as its condition. One that changed since the gate answered, or whose merge
+   GitHub refused, is passed over for the next number. A merge starts a new `check` on `dev`, so after
+   it, or when its outcome is not known, nothing more is merged or joined in this run.
 4. When nothing was merged, it joins the newest `dev` into the lowest number that needs only that,
    with GitHub's
    [update-branch](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request-branch) and the
    expected head. It joins none while the head of another ready pull request into `dev` is a merge commit whose
    `check` has not run or still runs: that join is not to go out of date.
+   One that changed, or that GitHub refused with status 422, is passed over for the next number. It
+   joins nothing into a head branch named `main` or `dev`, because the join is a commit on that branch.
+
+**Each head is tried once.** The comment is written before the merge, and a later run that finds it for
+the present head neither comments nor merges again. So a merge that GitHub refused, one whose
+outcome is not known and a run stopped between the two leave one comment, a line in each later run that
+a Coordinator looks, and hold back no other pull request. The Coordinator merges it by hand, pushes a
+new head, which is tried anew, or deletes the comment, after which the same head is. Only a comment by
+the program's own account or by one that GitHub calls an owner, member or collaborator of the repository
+counts. When the comments cannot be read, nothing is written for that pull request.
 
 **It ends** within 15 minutes. `git` has 30 seconds, each call of `gh` 60 and each run of the gate 120.
 After 8 minutes no further pull request is judged; each of the rest gets a line that says so. After
@@ -83,7 +98,8 @@ temporary directory.
 ## Try it
 
 Run it without `--merge` beside a Coordinator and compare each line with what they do. It takes no
-lock then and harms no other run. The operator turns `--merge` on after ten decisions that matched.
+lock then and harms no other run. The operator turns `--merge` on only when both hold: ten decisions matched, and step 6, ADR-0010 and
+the list of the gate name this program.
 
 ## Run it from a timer
 
@@ -107,11 +123,11 @@ WantedBy=timers.target
 
 Then `systemctl --user daemon-reload` and `systemctl --user enable --now system-merge.timer`. The
 lines are in `journalctl --user -u system-merge`. systemd starts no second run while one still goes.
-To merge, add `--merge` before the checkout in `ExecStart` and reload.
+To merge, [once that is allowed](#try-it), add `--merge` before the checkout in `ExecStart` and reload.
 
 **Stop it:** `systemctl --user disable --now system-merge.timer`, then
 `systemctl --user stop system-merge.service` for a run that still goes. One that is stopped during a
-merge or a join says so in its last line; look at that pull request. To stop it for one pull request
+merge or a join names the pull request in its last line; look at that one. To stop it for one pull request
 only, make that a draft.
 
 ## What it cannot tell
@@ -124,12 +140,25 @@ only, make that a draft.
   other join until it is a draft or closed.
 - Which `dev` a run of `check` tested, when the gate cannot tell. It joins nothing then; a Coordinator does.
 - Whether a merge or join whose answer was lost went through. It says so, does nothing more in that run,
-  and the next run reads GitHub anew.
+  and the next run reads GitHub anew: it leaves a head that was tried, and joins one that still needs it.
 - Pull requests before the newest 1000 open ones.
 - A merge made in another way: the lock holds only this program and `approve.ts`, on one machine.
+
+## What it leaves to a Coordinator
+
+[Step 6](../../.agents/skills/orchestration/SKILL.md#6-merge) asks more around a merge than this program
+does. The change that names it there is to say who does each:
+
+- telling the operator after the merge, with the link, and what two Accounts read when the gate's `met:`
+  line asks for that;
+- listing the pull requests merged without a review, of at most 20 lines, and ending that trial after the
+  20th or by its faults: the gate goes on answering `merge` for them, and this program goes on merging them;
+- telling the operator when two pull requests that were each green make `dev` red, and following the note
+  in `coordinator.md` that CI is then to test the join with the newest `dev` before every merge. This
+  program reads no notes, and merges on a run that the gate says still covers the join.
 
 ## Tests
 
 `tests/merge.test.ts` runs the command as a child process against a stand-in `gh` and a stand-in gate,
-with a checkout in a temporary directory; one test runs the real entry with the real gate, against the
-same `gh`. No test calls GitHub. The lock is tested beside the real `approve.ts`.
+with a checkout in a temporary directory; two tests run the real entry with the real gate, one of them
+to a line that makes a join. No test calls GitHub. The lock is tested beside the real `approve.ts`.

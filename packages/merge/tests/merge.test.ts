@@ -9,7 +9,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
-import { readState } from '../../work/tests/fixtures/ghstate.ts'
+import { perform, type Handlers } from '../../api/src/index.ts'
+import { serve, socketPath } from '../../api/src/socket.ts'
+import { commitTree, git, treeOn } from '../../reports/tests/support/remote.ts'
+import { readState, updateState } from '../../work/tests/fixtures/ghstate.ts'
 
 const SUPPORT = join(import.meta.dirname, 'support')
 const ENTRY = join(SUPPORT, 'entry.ts')
@@ -46,7 +49,7 @@ function site(t: TestContext, pulls: Record<number, object>, more: object = {}) 
   execFileSync(join(bin, 'git'), ['-C', checkout, 'remote', 'add', 'origin', `https://github.com/${repository}.git`], { env })
   const all = Object.entries(pulls).map(([number, change]) => [number, {
     number: Number(number), title: 'A change', url: `https://github.com/example/system/pull/${number}`, state: 'OPEN', isDraft: false, isCrossRepository: false,
-    baseRefName: 'dev', headRefOid: head(Number(number)), parents: [{}], checks: GREEN, comments: [], ...change,
+    baseRefName: 'dev', headRefName: 'topic', headRefOid: head(Number(number)), parents: [{}], checks: GREEN, comments: [], ...change,
   }])
   writeFileSync(file, JSON.stringify({ repository, dev: GREEN, pulls: Object.fromEntries(all), ...more }))
   const lines = (name: string) => (existsSync(name) ? readFileSync(name, 'utf8').split('\n').slice(0, -1) : [])
@@ -65,7 +68,8 @@ function site(t: TestContext, pulls: Record<number, object>, more: object = {}) 
     child.on('close', status => resolve({ status, lines: out.split('\n').slice(0, -1), err }))
   })
   return {
-    checkout, start,
+    dir, repository, checkout, start,
+    set: (change: (state: any) => void) => updateState(file, change),
     /** Without and with `--merge`. The checkout is named from where the command runs. */
     dry: (options?: Parameters<typeof start>[1]) => start(['a checkout'], options),
     act: (options?: Parameters<typeof start>[1]) => start(['--merge', 'a checkout'], options),
@@ -118,6 +122,31 @@ describe('without --merge', { concurrency: 4 }, () => {
     // The real gate asks the stand-in `gh` for what it does not know.
     assert.match(of(got.lines, 7), /^wait: not judged: the gate gave no answer: gate: .*unexpected gh api --method GET .*pulls\/7/)
     assert.equal(got.status, 1)
+  })
+
+  test('the line of the real gate for a run that no longer covers the join with dev makes a join', async t => {
+    const here = site(t, { 7: {} })
+    const remote = join(here.dir, 'system.git')
+    git(remote, ['init', '--quiet', '--bare'])
+    const commit = (parents: string[], files: Record<string, string>) => commitTree(remote, treeOn(remote, parents[0], files), parents, 'a commit')
+    const tested = commit([], { 'packages/api/src/a.ts': 'a\n', 'packages/api/src/b.ts': 'b\n' })
+    const own = commit([tested], { 'packages/api/src/a.ts': 'changed\n' })
+    git(remote, ['update-ref', 'refs/heads/dev', commit([tested], { 'packages/api/src/b.ts': 'changed\n' })])
+    git(remote, ['update-ref', 'refs/heads/topic', own])
+    execFileSync('git', ['-C', here.checkout, 'config', `url.${remote}.insteadOf`, `https://github.com/${here.repository}.git`])
+    const real = join(here.dir, 'gate.json')
+    writeFileSync(real, JSON.stringify({
+      repository: here.repository, remote, pull: { number: 7, state: 'open', html_url: here.pull(7).url, head: { sha: own }, base: { ref: 'dev' } },
+      checks: GREEN, statuses: [], threads: [], allows: true,
+      logs: { 1: `2026-12-01T00:00:00Z ##[group]Run actions/checkout@v7\n2026-12-01T00:00:00Z HEAD is now at 1a2b3c4 Merge ${own} into ${tested}\n` },
+    }))
+    here.set(state => { state.pulls[7].headRefOid = own; state.real = real })
+    mkdirSync(join(here.dir, 'home'))
+    const host = await serve(socketPath(join(here.dir, 'home')), (name, params) => perform({ 'work.list': () => ({ works: [] }) } as Partial<Handlers> as Handlers, name, params))
+    t.after(() => host.close())
+    const got = await here.dry({ entry: BIN })
+    assert.match(of(got.lines, 7), new RegExp(`^join: the gate answers not-yet: missing: .*${tested}`))
+    assert.equal(got.status, 0)
   })
 
   test('a line holds nothing a terminal acts on and has an end, and a list that may not be whole is told', async t => {
@@ -209,6 +238,52 @@ describe('with --merge', LINUX, () => {
     assert.match(of(got.lines, 7), /^wait: not merged, as far as is known: .*the answer was lost/)
     assert.match(of(got.lines, 8), /^wait: whether #7 was merged is not known/)
     assert.deepEqual([got.status, lost.writes()], [1, ['comment 7', 'merge 7']])
+  })
+
+  test('a head that a run tried is not commented on or merged again, whatever became of it, and holds back no other', async t => {
+    const three = async (refusal: string) => {
+      const here = site(t, { 7: merges, 8: merges }, { fail: { merge: refusal } })
+      const runs = [await here.act(), await here.act(), await here.act()]
+      for (const number of [7, 8]) assert.match(of(runs[2]!.lines, number), /^wait: an earlier run tried this head.*a Coordinator looks/)
+      assert.deepEqual([runs[2]!.status, here.writes()], [0, ['comment 7', 'merge 7', 'comment 8', 'merge 8']])
+      return here
+    }
+    const [refused] = await Promise.all([three('Pull request is not mergeable: the base branch policy prohibits the merge.'), three('the answer was lost')])
+    // A new head is tried again.
+    refused.set(state => { state.pulls[7].headRefOid = 'b'.repeat(40); state.fail = {} })
+    assert.match(of((await refused.act()).lines, 7), /^merged: /)
+    // Neither the words of a stranger nor a Coordinator's quote of the comment are the program's. One of a Coordinator's other account is.
+    const [body] = refused.pull(8).comments
+    const said = (authorAssociation: string, text = body) => ({ ...merges, comments: [{ body: text.replaceAll(head(8), head(7)), viewerDidAuthor: false, authorAssociation }] })
+    const cases: [object, string[]][] = [[said('NONE'), ['comment 7', 'merge 7']], [said('OWNER', `> ${body}`), ['comment 7', 'merge 7']], [said('COLLABORATOR'), []]]
+    await Promise.all(cases.map(async ([pull, writes]) => {
+      const here = site(t, { 7: pull })
+      await here.act()
+      assert.deepEqual(here.writes(), writes)
+    }))
+    const unread = site(t, { 7: merges }, { fail: { comments: 'could not reach github.com' } })
+    const got = await unread.act()
+    assert.match(of(got.lines, 7), /^wait: .*could not reach github\.com/)
+    assert.deepEqual([got.status, unread.writes()], [1, []])
+  })
+
+  test('a run that is stopped during a merge or a join names the pull request, and the next run leaves the one it tried', async t => {
+    const stopped = async (here: ReturnType<typeof site>) =>
+      (await here.act({ started: child => void until(() => here.pids().length === 1, 'gh runs').then(() => child.kill('SIGTERM')) })).lines.at(-1)!
+    const merging = site(t, { 6: lacks, 7: merges, 8: merges }, { hang: 'merge' })
+    assert.match(await stopped(merging), /^stopped by SIGTERM, during gh pr merge for #7;/)
+    merging.set(state => { state.hang = undefined })
+    await merging.act()
+    assert.deepEqual(merging.writes(), ['comment 7', 'merge 7', 'comment 8', 'merge 8'])
+    assert.match(await stopped(site(t, { 6: lacks, 7: stale, 8: lacks }, { hang: 'join' })), /^stopped by SIGTERM, during the join for #7;/)
+  })
+
+  test('dev is not joined into a head branch that is main or dev', async t => {
+    const here = site(t, { 5: { ...stale, headRefName: 'main' }, 6: { ...stale, headRefName: 'dev' }, 7: stale })
+    const got = await here.act()
+    assert.match(of(got.lines, 5), /^wait: not joined: its head branch is main/)
+    assert.match(of(got.lines, 6), /^wait: not joined: its head branch is dev/)
+    assert.deepEqual([got.status, here.writes()], [0, ['join 7']])
   })
 
   test('only the lowest one that lacks nothing but the join is joined, at its head, and none while a joined one waits for its CI', async t => {
