@@ -270,7 +270,7 @@ test('a Project has every item of todo.list with what it was made of; where that
   assert.deepEqual(tasksLeft, { library: 7 })
   assert.deepEqual(doneEarlier, { shop: 2, library: 3 })
   assert.ok(unknown.includes('todo.list library: unknown operation todo.list'), unknown.join())
-  // A file that went bad between the two reads: what status gave stays, and Health says why.
+  // A file that went bad between the two reads: what status gave stays, and System says why.
   const bad = made({ lists: [['shop', { result: { project: 'shop', unknown: 'TODO.yml is not YAML' } }]] }, twoProjects)
   assert.deepEqual([bad.tasks.map((task: any) => task.id), bad.tasksLeft], [['s1', 'l1'], { shop: 7, library: 7 }])
   assert.ok(bad.unknown.includes('todo.list shop: TODO.yml is not YAML'), bad.unknown.join())

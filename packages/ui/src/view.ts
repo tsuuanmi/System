@@ -120,8 +120,7 @@ export function view(answers: Answers) {
   const whole = new Set(status.pullRequests.items.flatMap((one) => (one.open && !one.open.omitted && !one.open.atLeast ? [one.repository.toLowerCase()] : [])))
 
   /**
-   * The pull requests an asked text names: by number as above, as "pull request 41" or "PR 41", or by address. One
-   * named by its address or as `owner/name#41` is `named`: a number alone may be that of another repository. One that
+   * The pull requests an asked text names: by number as above, as "pull request 41" or "PR 41", or by address. One that
    * `status` does not list, of a repository whose list is not whole, is `unlisted`: named in one of those two ways, or,
    * with one repository, by a spoken number that the text does not say to be of another one. The page shows an unlisted
    * one only for the repository it may approve in.
@@ -133,11 +132,11 @@ export function view(answers: Answers) {
     /** Those that the text names with their repository. */
     const full = new Map([...text.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g), ...text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?![\d…])/g)]
       .map(([, repository, number]) => [keyOf(repository!, Number(number)), { repository: repository!, number: Number(number) }]))
-    const found: { repository: string; number: number; named?: true; unlisted?: true }[] = pulls.flatMap(({ repository, number, url }) => {
+    const found: { repository: string; number: number; unlisted?: true }[] = pulls.flatMap(({ repository, number, url }) => {
       const by = refs.filter((ref) => ref.url === url)
       // Not an address that only starts another, such as that of 41 in that of 410.
       const named = full.has(keyOf(repository, number)) || text.split(url).slice(1).some((after) => !/^[\d…]/.test(after))
-      return named || by.length ? [{ repository, number, ...(named ? { named: true as const } : {}) }] : []
+      return named || by.length ? [{ repository, number }] : []
     })
     const seen = new Set(found.map(({ repository, number }) => keyOf(repository, number)))
     const add = (repository: string, number: number) => {
@@ -313,8 +312,6 @@ export function view(answers: Answers) {
       const count = (lists.get(project) ?? list)?.doneEarlier
       return count ? [[project, count]] : []
     })),
-    /** The Projects of whose list only that of `status` is here, which left done tasks out. */
-    doneCut: status.todo.items.flatMap(({ project, list }) => (!lists.has(project) && list && list.omitted > list.omittedNotDone ? [project] : [])),
     /** The Projects whose tasks are all here, so that a task that is not among them is in none. */
     tasksWhole: status.todo.items.flatMap((one) => (lists.has(one.project) || one.none || (one.list && !one.list.omitted) ? [one.project] : [])),
     /** Where `work.list` has more than the page that was read, what to ask it for after. */
@@ -338,10 +335,9 @@ export function view(answers: Answers) {
       const work = last && works.get(last.work)
       return { name, title: work?.title, project: work?.project, nextAt, reason: short(reason), last: last?.status, troubles: (trouble ?? []).map(({ message }) => message) }
     }),
-    results: research.map(({ work, title, project, admittedAt, endedAt, status, outcome, points, evidence, conclusion }) => ({ id: work, workflow: works.get(work)?.workflow, title, project, at: admittedAt, ended: endedAt, status, outcome, points: points && { found: points.found, asked: points.asked }, evidence, conclusion })),
+    results: research.map(({ work, title, project, admittedAt, status, outcome, points, evidence, conclusion }) => ({ id: work, title, project, at: admittedAt, status, outcome, points: points && { found: points.found, asked: points.asked }, evidence, conclusion })),
     /** Set when `research.list` has more than the page that was read. */
     resultsMore: ('result' in answers.research && answers.research.result.next !== undefined) || undefined,
-    researchUnknown: 'failed' in answers.research || undefined,
     pulls: pulls.map((pull) => ({ ...pull, busy: inWork.has(pull.url) || undefined })),
     /** What `status` left out of the open pull requests and of the Projects' task lists. */
     pullsLeft: {
