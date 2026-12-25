@@ -50,6 +50,12 @@ that comes from the operator's own words goes through the skill
 [`intent`](../../packages/mcp/skills/intent/SKILL.md) first: what to look up, what little to ask, and how to compare
 the Task with what they said.
 
+- **A line for the operator.** When the operator will see or can do something new, or something they met is
+  repaired, the last line of `goal` is `Changelog: <sentence>`: one plain sentence of at most 80 characters that says what
+  they get, with no name of a file or package and no concept that [GLOSSARY.md](../../GLOSSARY.md) has to explain. Every other
+  change has no such line. Good: `Changelog: You can hide email addresses on the dashboard.` Bad:
+  `Changelog: view.ts masks the login of each Account.` The line reaches the pull request with the goal, and
+  [a command of `ui`](../../packages/ui/README.md#tell-what-each-release-brought) puts it under its release.
 - **One whole Task.** Split work only for a reason, such as parts that are independent.
 - **Scope.** `goal` says what must be true and why; `constraints` say what must stay as it is and what is out
   of scope.

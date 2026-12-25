@@ -1303,3 +1303,41 @@ head writes a second comment.
 
 `tests/approve.test.ts` runs the command with a stand-in `gh` and a stand-in gate, on a
 `PATH` that holds that `gh` and `git` alone. No test calls GitHub.
+
+## Tell what each release brought
+
+`bin/changelog.ts` reads the line `Changelog: <sentence>` of the pull requests into `dev` and puts each under the
+release that first held it. When a pull request has that line, and how it is written, is in
+[Write a Task](../../docs/operations/work-and-clients.md#write-a-task). It needs `gh` on the `PATH`, signed in to an
+account that may read the repository, and sends GitHub nothing but reads (GET):
+
+```sh
+node packages/ui/bin/changelog.ts <owner/name>
+```
+
+It prints one JSON line. With `ok` true, and exit status 0, it holds:
+
+| Field | Holds |
+| --- | --- |
+| `next` | What was merged into `dev` after the last release: `lines` and `inside` |
+| `releases` | The last five releases, newest first, each with its `number`, `commit`, `time`, `lines` and `inside` |
+| `older` | How many releases came before those and are not told |
+| `unread` | How many commits of `dev` in what is told have no pull request among those read; they stand under no release |
+
+`lines` has the pull requests with a line, each with its `sentence`, `number`, `url` and the `time` of its merge.
+`inside` has those without one, each with its `title`, `number` and `url`. Both are newest first.
+
+- **A release** is a move of `main`, and the first after `main` was made has the number 1. What `main` held when it was
+  made stands under none. With no release yet, `next` holds all of `dev`.
+- **The line** is the first that begins with `Changelog:`, also after `- ` or in bold, and has a sentence. The marks of
+  bold are left out, and a sentence over 200 characters is cut to 200, the last of them `…`.
+- **What it reads** of the pull requests are the 1000 closed ones into `dev` that were changed last, and fewer when it has found all it
+  needs. `unread` counts what was not among them, and a commit that was pushed to `dev` without a pull request.
+- **A failure** gives `ok` false with a `reason`, and exit status 1. So does a value that is no `owner/name`, an answer
+  that is cut, of another form or over 32 MiB, and a commit of `main` that is not on `dev`. Of what `gh` says the reason holds
+  the HTTP status alone, or the exit status where there is none (4: `gh` is not signed in), since its words can hold a login or a path.
+- **Time.** The whole command ends within 120 seconds, or those of `--limit <seconds>`, given before the repository. At the limit, and on
+  SIGTERM, SIGINT or SIGHUP, it ends the `gh` that runs with its process group and gives a reason. Killed with SIGKILL it ends
+  nothing.
+
+`tests/changelog.test.ts` runs the command with a stand-in `gh`, alone on its `PATH`.
