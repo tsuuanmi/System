@@ -336,7 +336,7 @@ doing. Every list in it is `items` and `omitted`, the number left out.
 | `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until` as in `worker.list`, `used` (the percent of each quota window that has not reset), `signedOutSince` and `noReadingSince`. The built-in programs are not listed. | 15 |
 | `schedules` | How many there are, and those with a reason or trouble. | 10 |
 | `pullRequests` | For each repository a workspace names as its destination, the `open` pull requests with `checks` (`passed`, `failing`, `pending` or `none`), or `unknown` with the reason. Of a check that was run again the last attempt counts, one that has not finished first. Where its workflow ran more than once for the head, each run counts, except a cancelled one that a later one replaced. | 5 repositories; 15 pull requests in all, shared equally |
-| `operator` | What waits for the operator: signed-out Accounts, refused `settings`, and `asked`, the text under `## Asked of the operator` up to the next heading outside a fenced block, in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, or when it cannot be read, `unknown` says that the notes do not tell; `unknown` beside `items` says why the directories of notes could not be listed. | 15 Accounts; 8 Projects, 1,500 bytes each and 4,500 in all, shared equally |
+| `operator` | What waits for the operator: signed-out Accounts, refused `settings`, and `asked`, the text under `## Asked of the operator` up to the next heading outside a fenced block, in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, or when it cannot be read, `unknown` says that the notes do not tell. The notes that ask something stand first, the longest waiting first: since the earliest time their items [say](../../docs/operations/coordinator-notes.md#the-notes), else since the file changed. `unknown` beside `items` says why the directories of notes could not be listed. | 15 Accounts; 8 Projects, 1,500 bytes each and 4,500 in all, shared equally |
 | `todo` | The work each Project lists in its [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work): [below](#the-work-list). | 8 Projects; 60 items in all that are not done and 5 done ones of each list, fewer where [the size](#the-size) leaves no room; 30 `unlisted` Works and 15 pull requests |
 
 <a id="the-work-list"></a>**`todo`** has for each Project its `list`, `none: true`
@@ -348,8 +348,10 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   numbers, or the text of `waiting` or `doing`. The
   [states and what belongs to an item](../../docs/operations/coordinator-notes.md#the-list-of-the-work)
   are in the notes' own guide.
-- The items `waiting` or `in progress` stand first, then those `to do` or
-  `unknown`, each in the order of the file, then the `done` ones, the last done first.
+- The items `waiting` or `in progress` stand first, then those `to do`, then the
+  `unknown` ones, each in the order of the file, then the `done` ones, the last done
+  first. So without the git host, items merged long ago, which are then `unknown`, stand
+  after those known to be open.
 - The lists take one item each in turn, so they share equally and what one does not
   need goes to the others. No done item is shown while an item that is not done is
   left out of any list. `omittedNotDone` says how many of the `omitted` items of a
@@ -358,8 +360,9 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
 - `released`, on a done item with merged pull requests, says whether the commit the
   Host runs contains all of them: `yes`, `no`, or `unknown` when that cannot be told,
   as for a repository that is not the `origin` of the code the Host runs.
-- `unlisted` names the running Works that no Schedule submitted, and the open pull
-  requests, that belong to no item. Those of a Project whose list is `unknown` are
+- `unlisted` names the Works that no Schedule submitted, and the open pull requests,
+  that belong to no item: the running Works, oldest first, then those that failed or were
+  [not published](#not-published) in the last 7 days, the last one first. Those of a Project whose list is `unknown` are
   left out. Its `unknown` names the repositories whose open pull requests were not
   read, and `atLeast` says that more are open than were read.
 
@@ -390,8 +393,8 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   asked never has it. It is only in the memory of the Host: after a restart it counts
   from the next such question. A Host that does not report it leaves it out.
 - **The git host** is asked once for each repository, for its newest 101 open pull
-  requests, and at the same time once for the state of the pull requests that items
-  of `todo` have, if any. Each call has 10 seconds. With 101 more may be open:
+  requests, and at the same time for the state of the pull requests that items of
+  `todo` have, if any, once for every 100 of them. Each call has 10 seconds. With 101 more may be open:
   `atLeast` then says that `omitted` is a lower bound. A failure leaves every other
   part as it is; an item whose state needs the answer is `unknown`, and `because`
   says why.
@@ -441,8 +444,8 @@ call `status` may call it.
   too: list again from the start, as after a change of the order, which can give an
   item twice or not at all.
 - Texts are cut and emails taken out as in `status`.
-- The git host is asked once for each repository that the pull requests of the page are
-  in, for at most 10 seconds, and not for the open ones; nothing is stored.
+- The git host is asked once for each 100 pull requests of the page in each repository
+  they are in, all of a repository at once, for at most 10 seconds each, and not for the open ones; nothing is stored.
 
 ### The operations of the work list
 

@@ -120,7 +120,7 @@ const some = (names: string[]) => `${names.slice(0, 3).join(', ')}${names.length
 const say = (names: string[], one: string, more: string) => (names.length === 0 ? [] : [`${some(names)} ${names.length === 1 ? one : more}`])
 
 /** When and how a Work stopped short of its result: it failed, or its result was not published. */
-function stopOf({ view: { id, status, publication }, events, publishing }: Work): { at: string; because: string } | undefined {
+export function stopOf({ view: { id, status, publication }, events, publishing }: Work): { at: string; because: string } | undefined {
   if (status === 'failed') return { at: events.findLast(({ type }) => type === 'terminal')!.at, because: `its last Work ${id} failed` }
   const attempt = publication?.attempts.at(-1)
   return status === 'succeeded' && !publishing && attempt?.outcome === 'failed' ? { at: attempt.at, because: `the result of its last Work ${id} was not published` } : undefined
