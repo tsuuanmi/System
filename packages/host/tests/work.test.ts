@@ -921,38 +921,53 @@ A Worker wrote the report below.
 ${claim}`)
 })
 
-test('a Host killed while engineering commands run removes their checkouts when it starts again', { timeout: 300_000 }, async t => {
+test('an engineering command that a kill or a stop of the Host cut off runs again, `faults` only where its case says so, and the checkouts of a killed Host are removed', { timeout: 300_000 }, async t => {
   const { dir, home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report'] }], 2)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   mkdirSync(join(repo, 'cases'))
   const steps = ['faults', 'measure'] as const
+  const task = (id: string) => ({ title: 'Judge the Host', case: id, since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z', context: `FAKE ${JSON.stringify({ mode: 'text', text: 'Explained.' })}` })
   const file = (step: string) => join(dir, `${step}.cwd`)
-  for (const step of steps) writeFileSync(join(repo, 'cases', `${step}.yml`), JSON.stringify({
-    id: step, system: 'The Host of this test', limits: [{ id: 'start', statement: 'it starts', unit: 's', max: 10 }], measure: 'echo {}', faults: 'echo {}',
-    [step]: `pwd > ${file(step)}.part; mv ${file(step)}.part ${file(step)}; sleep 100`,
+  // Each hangs in its command the first time only.
+  for (const [id, step] of [...steps.map(step => [step, step]), ['stopped', 'measure']] as const) writeFileSync(join(repo, 'cases', `${id}.yml`), JSON.stringify({
+    id, system: 'The Host of this test', limits: [{ id: 'start', statement: 'it starts', unit: 's', max: 10 }], measure: 'echo {}', faults: 'echo {}',
+    [step!]: `if [ ! -e ${file(id!)} ]; then pwd > ${file(id!)}.part; mv ${file(id!)}.part ${file(id!)}; sleep 100; fi; echo {}`,
   }))
   git(repo, 'add', '--all')
-  git(repo, 'commit', '--quiet', '-m', 'two cases')
+  git(repo, 'commit', '--quiet', '-m', 'three cases')
   const first = await serve(t, home)
   const works: string[] = []
   // Each step has one Worker, so the Work that hangs in `faults` passes `measure` first.
-  for (const step of steps) {
-    works.push((await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, task: { title: 'Judge the Host', case: step, since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' } })).work)
-    for (let waited = 0; !existsSync(file(step)) && waited < 120_000; waited += 50) await new Promise(wake => setTimeout(wake, 50))
+  const hanging = async (id: string) => {
+    const { work } = await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, task: task(id) })
+    await appears(file(id))
+    return work
   }
+  for (const step of steps) works.push(await hanging(step))
   const scratches = steps.map(step => resolve(readFileSync(file(step), 'utf8').trim(), '..'))
   t.after(() => scratches.forEach(scratch => rmSync(scratch, { recursive: true, force: true })))
   first.kill('SIGKILL')
   await exited(first)
   assert.deepEqual(scratches.map(existsSync), [true, true], 'the killed Host left them')
   const second = await serve(t, home)
-  for (const [index, work] of works.entries()) {
-    const { steps: ended } = await finished(home, work)
-    assert.equal(ended.find(step => step.id === steps[index])!.attempts[0]!.status, 'lost')
+  const ended = async (work: string) => {
+    const { status, reason, steps } = await finished(home, work)
+    return { status, reason, attempts: steps.map(step => step.attempts.map(attempt => attempt.status)) }
   }
+  const whole = [['succeeded'], ['succeeded'], ['succeeded']]
+  const faulted = await ended(works[0]!)
+  assert.deepEqual([faulted.status, faulted.attempts], ['failed', [['succeeded'], ['lost', 'failed'], [], []]])
+  assert.match(faulted.reason!, /^step faults failed: cases\/faults\.yml: faults is not run again: a stop of the Host cut this step off/)
+  assert.deepEqual(await ended(works[1]!), { status: 'succeeded', reason: undefined, attempts: [['lost', 'succeeded'], ...whole] })
   assert.deepEqual(scratches.map(existsSync), [false, false], 'no scratch directory is left')
   const registered = git(repo, 'worktree', 'list')
   assert.equal(registered.split('\n').length, 1, `no worktree is left:\n${registered}\nthe second Host wrote to stderr:\n${second.said()}`)
+
+  const stopped = await hanging('stopped')
+  second.kill('SIGTERM')
+  assert.equal(await exited(second), 0)
+  await serve(t, home)
+  assert.deepEqual(await ended(stopped), { status: 'succeeded', reason: undefined, attempts: [['cancelled', 'succeeded'], ...whole] })
 })
 
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 300_000 }, async (t) => {

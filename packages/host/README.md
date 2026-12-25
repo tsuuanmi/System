@@ -124,7 +124,7 @@ signal it stops listening and Schedules, cancels every running Attempt, waits fo
 disposes the rows and exits 0. After a killed Host, the controller
 [settles running Attempts](../work/README.md#slots-ownership-and-restart) before
 recording them lost. A lost or cancelled Attempt reopens its step once: after restart
-the same Work goes on with another Worker, or repeats its Check on the same candidate.
+the same Work goes on with another Worker, or the same one for a step of a program, or repeats its Check on the same candidate.
 A second such interruption of that step fails the Work. A stopping Host records
 outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks for the next time of each, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)). A Host whose `schedule` row is disabled serves without Schedules.
 
