@@ -1074,11 +1074,10 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   assert.equal(github(home).prs.length, 1)
   assert.equal(github(home).prs[0].comments.length, 1)
   const comment: string = github(home).prs[0].comments[0].body
-  assert.ok(comment.startsWith(`System Host: Work ${repair.work}\n\n## What changes\n\n### Title\n\nRepair sum.\n\n### Goal\n\n`), comment)
-  assert.deepEqual(parts(comment), ordered, comment)
+  assert.ok(comment.startsWith('System Host: the reviews and repairs of this pull request\n\n**Not reviewed:**') && comment.includes(`\n- Repair \`${repair.work}\`, head \`${repaired.candidate!.commit.slice(0, 12)}\`\n`), comment)
 })
 
-test('a review by another Account reads the pull request of a Work at its head and is posted as one signed comment', { timeout: 300_000 }, async t => {
+test('a review by another Account reads the pull request of a Work at its head and stands in the one comment of the Host', { timeout: 300_000 }, async t => {
   const { home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'WRITER' }, { ref: 'claude-code/2', tokenRef: 'READER', capabilities: ['review.finding'], models: { standard: 'reader-model' } }], 1, true)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  READER: stand-in\n', { mode: 0o600 })
   await serve(t, home)
@@ -1086,7 +1085,7 @@ test('a review by another Account reads the pull request of a Work at its head a
   const original = await publication(home, written.work)
   assert.equal(original.publication?.attempts[0]?.outcome, 'opened', original.reason)
   const branches = git(repo, 'branch', '--list')
-  writeFileSync(join(home, 'review-task.json'), JSON.stringify({ title: 'Review the sum', reviews: original.id, context: `Look at it.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The evidence holds. @someone See [sum]($CWD/sum.mjs:3) and /home/someone/notes' })}` }))
+  writeFileSync(join(home, 'review-task.json'), JSON.stringify({ title: 'Review the sum', reviews: original.id, context: `Look at it.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The evidence holds.\n\nShort findings:\n- important: $CWD/sum.mjs:3: @someone See /home/someone/notes\nMerge evidence: important=1; tests-weakened=0; always-asked=none' })}` }))
   const review = await system(home, 'work', 'submit', '--workflow', 'review', '--task', join(home, 'review-task.json'))
   assert.equal(review.status, 0, review.stderr)
   const view = await publication(home, JSON.parse(review.stdout).work)
@@ -1095,8 +1094,8 @@ test('a review by another Account reads the pull request of a Work at its head a
   assert.equal(view.steps[0]!.attempts[0]!.model, 'reader-model')
   const [pr] = github(home).prs
   assert.equal(pr.comments.length, 1)
-  assert.equal(pr.comments[0].body.split('\n')[0], `Reviewer: claude-code/2, model reader-model; review Work ${view.id}; head ${original.candidate!.commit}`)
-  assert.ok(pr.comments[0].body.includes('The evidence holds. `@someone` See [sum](sum.mjs:3) and [path outside repository]'), pr.comments[0].body)
+  assert.ok(pr.comments[0].body.includes(`**Not clean:** 1 of 1 review(s) name an important finding on the newest head \`${original.candidate!.commit}\`.`), pr.comments[0].body)
+  assert.ok(pr.comments[0].body.includes(`\n- \`${view.id}\`: sum.mjs:3: \`@someone\` See [path outside repository]\n`), pr.comments[0].body)
   assert.ok(!pr.comments[0].body.includes('/home/someone') && !pr.comments[0].body.includes(home), 'no path of the machine is posted')
   assert.equal(JSON.parse((await system(home, 'work', 'show', '--work', view.id)).stdout).publication.comment, pr.comments[0].url)
   const told = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
@@ -1370,7 +1369,7 @@ test('a machine the settings name submits Works for items of the work list throu
   assert.deepEqual(from((await call(socketPath(home), 'status', {})).ended.latest.items), { ...recorded, [repair.work]: machine })
 
   const { prs } = github(home)
-  assert.deepEqual([prs.length, prs.flatMap((pr: any) => pr.comments ?? []).length], [5, 1], 'each Work was published, the repair as a comment')
+  assert.deepEqual([prs.length, prs.flatMap((pr: any) => pr.comments ?? []).length], [5, 1], 'each Work was published, the repair in a comment')
   const prompts = await Promise.all(views.map(async (view) => (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text))
   for (const text of [readFileSync(join(home, 'github.json'), 'utf8'), git(join(dir, 'remote.git'), 'log', '--all', '--format=%D %an %ae %cn %ce %B'), ...prompts]) {
     assert.ok(text.length > 0)
