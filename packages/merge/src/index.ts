@@ -129,7 +129,7 @@ async function pass(github: Reader, setup: Setup, progress: Place, limit: number
           tell(number, head, 'wait', `${against}; ${why}`)
           continue
         }
-        const reply = await perform(setup, { do: 'merge', number, head, answer: 'merge', reasons }, progress, { records: 'the decision of the merge program', comment: commentOf(head, reasons) })
+        const reply = await perform(setup, { do: 'merge', number, head, answer: 'merge', reasons }, new Date(), progress, { records: 'the decision of the merge program', comment: commentOf(head, reasons) })
         if (reply.ok) tell(number, head, 'merged', reply.reason ?? why)
         else tell(number, head, 'wait', `not merged${reply.merged ? ', as far as is known' : ''}: ${failed(new Error(reply.reason))}`)
         if (reply.merged === true) stop = `#${number} was merged, and \`check\` has to succeed on the ${BASE} it made`

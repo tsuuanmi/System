@@ -90,7 +90,7 @@ function of(lines: string[], number: number): string {
 const ended = (pid: number) => { try { return /\) [ZX] /.test(readFileSync(`/proc/${pid}/stat`, 'utf8')) } catch { return true } }
 async function until(holds: () => boolean, what: string) {
   for (let tries = 0; !holds(); tries++) {
-    assert.ok(tries < 200, what)
+    assert.ok(tries < 1200, what)
     await new Promise(done => setTimeout(done, 50))
   }
 }

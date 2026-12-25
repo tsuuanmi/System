@@ -258,8 +258,11 @@ export async function reader(setup: Setup, progress: Progress) {
   return { repository, gh, view, gate, checks, red }
 }
 
-/** Answer one request. A merge waits for the lock, unless it is for a program, which holds it. */
-export async function perform(setup: Setup, request: Request, progress: Progress, program?: Program): Promise<Reply> {
+/**
+ * Answer one request. A merge waits for the lock, unless it is for a program, which holds it. `asked` is when the request was
+ * read, the time the comment of an approval names.
+ */
+export async function perform(setup: Setup, request: Request, asked: Date, progress: Progress, program?: Program): Promise<Reply> {
   const { number } = request
   const github = await reader(setup, progress)
   const { repository, gh } = github
@@ -349,8 +352,8 @@ export async function perform(setup: Setup, request: Request, progress: Progress
 
   /** Write the comment that records the approval: nothing when it is seen to be written, else why no merge may be sent. */
   const record = async (): Promise<string | undefined> => {
-    const at = new Date()
-    const body = program?.comment ?? `**Dashboard (approve command)**\n\nThe operator approved on the dashboard, at ${at.toISOString().slice(0, 19).replace('T', ' ')} UTC, the merge of head \`${head}\`. The approval holds for that head alone. This comment does not say that the pull request was merged.\n`
+    const written = Date.now()
+    const body = program?.comment ?? `**Dashboard (approve command)**\n\nThe operator approved on the dashboard, at ${asked.toISOString().slice(0, 19).replace('T', ' ')} UTC, the merge of head \`${head}\`. The approval holds for that head alone. This comment does not say that the pull request was merged.\n`
     commentSent = true
     try {
       await gh('gh pr comment', ['pr', 'comment', ...of, '--body-file', '-'], body)
@@ -365,7 +368,7 @@ export async function perform(setup: Setup, request: Request, progress: Progress
       const unseen = unwritten('was not seen to be written')
       // The reply may be lost after the comment was written. An hour back, for a clock that differs from GitHub's. One
       // page: the first 100 comments changed since then.
-      const since = new Date(at.getTime() - 3_600_000).toISOString()
+      const since = new Date(written - 3_600_000).toISOString()
       try {
         const found = JSON.parse(await gh('the read of the comments', ['api', '--method', 'GET', `repos/${repository}/issues/${number}/comments?per_page=100&since=${since}`])) as { body: string }[]
         if (!found.some(one => one.body.replace(/\r\n/g, '\n').trim() === body.trim())) return unseen
@@ -528,8 +531,9 @@ export async function approve(args: string[], input: Readable): Promise<number> 
     const [checkout] = rest
     if (rest.length !== 1 || !checkout || !gate || (limit !== undefined && !(limit > 0))) throw new Error(USAGE)
     const request = requestOf(await lineOf(input, limit ?? SECONDS.input))
+    const asked = new Date()
     verb = request.do
-    const reply = await perform({ checkout, gate, seconds: step => limit ?? SECONDS[step] }, request, progress)
+    const reply = await perform({ checkout, gate, seconds: step => limit ?? SECONDS[step] }, request, asked, progress)
     tell(reply)
     return reply.ok ? 0 : 1
   } catch (error) {

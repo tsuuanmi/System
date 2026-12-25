@@ -96,6 +96,17 @@ test('a case or a window that does not hold is refused, naming the file and the 
   assert.equal(existsSync(marker), false, 'no command ran')
 })
 
+test('after a stop of the Host `faults` runs again only where its case says that it can, and `measure` always', async t => {
+  const repeatable = async (fields: object, step: 'measure' | 'faults') => {
+    const { status, reason } = await run(step, (await repoWith(t, JSON.stringify(caseOf(fields)))).trees[0]!, { stoppedBefore: true })
+    return status === 'succeeded' ? status : reason
+  }
+  assert.equal(await repeatable({ faultsRepeatable: true }, 'faults'), 'succeeded')
+  assert.equal(await repeatable({}, 'measure'), 'succeeded')
+  const refusal = 'cases/small.yml: faults is not run again: a stop of the Host cut this step off, the command may have run in part, and the case does not say `faultsRepeatable: true`; look at what it left, then submit the Task again'
+  for (const fields of [{}, { faultsRepeatable: false }]) assert.equal(await repeatable(fields, 'faults'), refusal)
+})
+
 test('a limit no command measured is not measured, with the reason, and never met', async t => {
   const good = { value: 1, source: 'a log' }
   const cases: [string, string, RegExp][] = [

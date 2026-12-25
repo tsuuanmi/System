@@ -145,11 +145,12 @@ test('with 300 ended Works, 120 failed for 40 different reasons and the others n
   assert.deepEqual([answer.todo.unlisted.pullRequests.atLeast, more.todo.unlisted.pullRequests.atLeast], [undefined, true])
 })
 
-test('a publication that failed or goes on is not read as fine, failures that differ in numbers or in the Workers left are one group, and no text shows an email', async (t) => {
+test('a publication that failed or goes on is not read as fine, failures that differ in numbers, in Artifact IDs or in the Workers left are one group, and no text shows an email', async (t) => {
   const review = { review: { work: 'w-1', number: 7, url: 'https://github.com/test/project/pull/7', repository: 'test/project', head: { repository: '/r', commit, tree: commit }, mergeBase: commit, evidence: 'e', writers: [] } }
   const failedPost = (ago: number) => ({ type: 'published', at: at(ago), outcome: 'failed', reason: 'gh said ops@example.com is signed out' })
   const none = (list: string) => ({ status: 'failed' as const, reason: `step idea failed: no Worker is left for x, tier.economy: ${list}; the pool ideas needs 2 reports and has 1` })
   const kept = (n: number) => ({ status: 'failed' as const, reason: `the text keeps no passage by its label, although the citation checks given to step 2 found ${n}` })
+  const cut = (one: string, two: string) => ({ status: 'failed' as const, reason: `the Check gave no Verdict: the Check ended with SIGTERM while the Host was stopping; its output: sha256:${one.repeat(64)} (stdout), sha256:${two.repeat(64)} (stderr)` })
   const publishing = { ...record(8, { status: 'succeeded' }), publishing: true }
   const works = [
     record(1, { status: 'succeeded' }, { title: 'Ask ops@example.com', admitted: review, later: [failedPost(0)] }),
@@ -159,6 +160,7 @@ test('a publication that failed or goes on is not read as fine, failures that di
     record(4, none('codex/1 (failed)')), record(5, none('codex/1 (out of quota), codex/2 (signed out)')),
     record(6, kept(46)), record(7, kept(1)),
     record(10, { status: 'failed', reason: 'ops1@example.com was refused' }), record(11, { status: 'failed', reason: 'ops2@example.com was refused' }),
+    record(15, cut('a', '1')), record(16, cut('b', '2')),
     publishing,
     record(9, { status: 'failed', reason: 'long ago' }, { ago: 25 * HOUR }),
     // The first Work of a list item with the ID `schedule`, and the Works of two Firings.
@@ -167,18 +169,19 @@ test('a publication that failed or goes on is not read as fine, failures that di
   ]
   const sources = sourcesOf(t, works)
   const { ended, running } = await answerOf(sources)
-  assert.deepEqual(ended.submitted, { succeeded: 2, failed: 6, notPublished: 2 }, 'a Work that ended before the period is not counted')
+  assert.deepEqual(ended.submitted, { succeeded: 2, failed: 8, notPublished: 2 }, 'a Work that ended before the period is not counted')
   assert.deepEqual(ended.schedules, { succeeded: 2, failed: 0, notPublished: 0 })
   assert.deepEqual(ended.latest.items.map(({ id }) => id).filter((id) => works.slice(-3).some(({ view }) => view.id === id)), [works.at(-3)!.view.id], 'a Work of a list item is listed, one of a Firing is not')
-  assert.equal((await answerOf(sources, 48)).ended.submitted.failed, 7)
+  assert.equal((await answerOf(sources, 48)).ended.submitted.failed, 9)
   // The time of a group is that of its newest one, in either order; a publication counts from its failed attempt, not from the end of the Work.
-  for (const answer of [ended, (await answerOf(sourcesOf(t, works.toReversed()))).ended]) assert.deepEqual(answer.failures.items.map(({ reason, lastAt }) => [reason.slice(0, 7), lastAt]).sort(), [['[email]', at(10 * 60_000)], ['gh said', at(0)], ['step id', at(4 * 60_000)], ['the tex', at(6 * 60_000)]])
+  for (const answer of [ended, (await answerOf(sourcesOf(t, works.toReversed()))).ended]) assert.deepEqual(answer.failures.items.map(({ reason, lastAt }) => [reason.slice(0, 7), lastAt]).sort(), [['[email]', at(10 * 60_000)], ['gh said', at(0)], ['step id', at(4 * 60_000)], ['the Che', at(15 * 60_000)], ['the tex', at(6 * 60_000)]])
   const id = (n: number) => works[n - 1]!.view.id
   assert.deepEqual(ended.failures.items.map(({ class: kind, reason, works }) => [kind, reason, works.items]), [
     ['not-published', 'gh said [email] is signed out', [id(1), id(2)]],
     ['no-worker', 'step idea failed: no Worker is left for x, tier.economy: <Workers>; the pool ideas needs 2 reports and has 1', [id(4), id(5)]],
     ['no-worker', 'the text keeps no passage by its label, although the citation checks given to step 2 found <number>', [id(6), id(7)]],
     ['no-worker', '[email] was refused', [id(8), id(9)]],
+    ['no-worker', 'the Check gave no Verdict: the Check ended with SIGTERM while the Host was stopping; its output: <artifact> (stdout), <artifact> (stderr)', [id(10), id(11)]],
   ])
   assert.deepEqual(ended.latest.items.slice(0, 3).map(({ id, title, status, reason }) => [id, title, status, reason]), [
     [id(1), 'Ask [email]', 'not-published', 'gh said [email] is signed out'], [id(2), 'A title', 'not-published', 'gh said [email] is signed out'], [id(3), 'A title', 'succeeded', undefined],
