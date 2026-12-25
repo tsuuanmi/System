@@ -9,7 +9,7 @@ import { gitTree, quota, tier, unavailable, usage, workerReport } from '@system/
 import { plain, sha } from '@system/work/elsewhere'
 import { z } from 'zod'
 
-export const PROTOCOL = 1
+export const PROTOCOL = 2
 /** The most of a log, and of a prompt, that an answer has, in bytes. What else a result says has to fit in as much. */
 export const TEXT_BYTES = 8 * 1024 * 1024
 /** The largest bundle of a change that an answer has, in bytes. */
@@ -70,9 +70,13 @@ export const requestSchema = z.discriminatedUnion('request', [
 export type Request = z.infer<typeof requestSchema>
 export type Start = Extract<Request, { request: 'start' }>
 
+/** What tells the place where a program keeps its Attempts from every other one, whatever address leads there. */
+const id = z.string().min(1)
+
 export const answers = {
   hello: z.object({
     protocol: z.literal(PROTOCOL),
+    id,
     platform: z.string(),
     /** What `git --version` and the CLI's `--version` print there; empty without one. */
     git: z.string(),
@@ -85,8 +89,8 @@ export const answers = {
     has: z.array(sha).max(100),
   }).strict(),
   start: z.object({ state: z.literal('started') }).strict(),
-  /** `gone`: its runner ended and left no result. `unknown`: nothing of this Attempt is there. */
-  status: z.object({ state: z.enum(['running', 'done', 'gone', 'unknown']) }).strict(),
+  /** `gone`: its runner ended and left no result. `unknown`: nothing of this Attempt is there, which proves something only of the machine with this `id`. */
+  status: z.object({ state: z.enum(['running', 'done', 'gone', 'unknown']), id }).strict(),
   stop: z.object({ state: z.literal('stopped') }).strict(),
   fetch: z.object({
     /** The `WorkerResult`, whose change names no repository. */

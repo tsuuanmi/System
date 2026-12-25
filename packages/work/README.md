@@ -1106,7 +1106,8 @@ The comment above `Worker` in [`src/ports.ts`](src/ports.ts) lists the rules the
 `node --test "packages/work/tests/*.test.ts"`: the controller with stand-in ports
 on real storage and real git, the record's moves alone, and the report over records written by hand. The whole path with the
 real Worker adapter and the real Check runner is
-[`packages/host/tests/work.test.ts`](../host/tests/work.test.ts).
+[`packages/host/tests/work.test.ts`](../host/tests/work.test.ts). `ssh.test.ts` has what every caller of
+[another machine](#calls-to-another-machine) relies on, and the tests of each caller the rest.
 
 The one GitHub CLI stand-in is [`tests/fixtures/gh.mjs`](tests/fixtures/gh.mjs), used by in-process Work
 and real Host publishing tests with a temporary bare remote; its state is in `tests/fixtures/ghstate.ts`. It checks explicit repository

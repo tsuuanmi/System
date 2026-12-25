@@ -4,6 +4,7 @@
  * (`../src/machine-protocol.ts`). It never calls the Host and holds no queue. The run and the settlement are those of
  * `../src/claude-code.ts`. Everything it keeps is in `~/.system-workers`, as `@system/work/elsewhere` lays it out, and
  *
+ *   id                   made once: a Host knows by it that it asks the machine where an Attempt went
  *   accounts/            the config directories of Accounts whose `configDir` is no absolute path
  *   locks/<Attempt ID>   held by the one call that starts, stops or removes the Attempt
  *
@@ -15,7 +16,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -42,12 +43,34 @@ const changeRef = (attempt: string) => `refs/system/attempts/${attempt}`
 const ABANDONED_MS = 7 * 86_400_000
 /** How long a runner that was asked to end may take: the time a Worker has to answer a cancel. */
 const END_MS = 30_000
+/**
+ * How long the change of a stopped Attempt may take here, where no Host that exits after 10 s waits for it. With the 5 s that a
+ * Worker may use to end it leaves the Host, which waits 25 s, 8 s for its calls.
+ */
+const STOPPED_LIMIT_MS = 12_000
 /** How long a call waits for another one of the same Attempt. */
 const LOCK_S = 60
 
 type Asked = Omit<Start, 'request' | 'attempt' | 'token' | 'bundle'>
 /** The mark is the Attempt ID itself, which `claudeCodeWorkers` gives the processes it starts. */
 const kept = keptAttempts<Asked>({ root: ROOT, program: import.meta.filename, mark: (attempt) => attempt })
+
+/** Which machine this is, for a Host whose address for it can lead to another one. Like the claim of a runner, the file is there whole or not at all. */
+function identity(): string {
+  const file = join(ROOT, 'id')
+  if (!there(file)) {
+    const own = `${file}~${process.pid}`
+    writeFileSync(own, randomUUID(), { mode: 0o600, flush: true })
+    try {
+      linkSync(own, file)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    } finally {
+      rmSync(own, { force: true })
+    }
+  }
+  return readFileSync(file, 'utf8')
+}
 
 /** The root of a config that names none. It is no matter of the `TMPDIR` of a call, and the CLI's sandbox takes no longer path. */
 const DEFAULT_ROOT = '/tmp/system-attempts'
@@ -62,7 +85,7 @@ function workerOf(config: Start['config'], token?: string, subprocess?: Subproce
   const own = ['attempts', 'tmp', 'accounts'].map((name) => join(ROOT, name))
   const denyRead = Array.isArray(config.denyRead) ? [...(config.denyRead as unknown[]), ...own] : (config.denyRead ?? own)
   const credentials = { resolve: async () => (token === undefined ? undefined : { value: token }) }
-  return claudeCodeWorkers({ ...config, denyRead }, { subprocess: subprocess!, credentials })[0]!
+  return claudeCodeWorkers({ ...config, denyRead }, { subprocess: subprocess!, credentials, stoppedLimitMs: STOPPED_LIMIT_MS })[0]!
 }
 
 /** `text` without the start of the token at its end, where a cut can have left one. */
@@ -153,7 +176,7 @@ async function hello({ repository, config }: Extract<Request, { request: 'hello'
   }
   const path = repositoryPath(repository)
   const has = existsSync(path) ? (await git(path, ['for-each-ref', '--sort=-creatordate', '--count=64', '--format=%(objectname)', 'refs/workers/', 'refs/system/artifacts/'])).split('\n').filter(Boolean) : []
-  return { protocol: PROTOCOL, platform: `${process.platform}-${process.arch}`, node: process.version, ...(await able(settled(config))), has: [...new Set(has)] }
+  return { protocol: PROTOCOL, id: identity(), platform: `${process.platform}-${process.arch}`, node: process.version, ...(await able(settled(config))), has: [...new Set(has)] }
 }
 
 /** Brings the commits that `asked` names into the repository kept here. A bundle that lacks one is refused. */
@@ -359,7 +382,7 @@ await serve(run, async (question) => {
   switch (request.request) {
     case 'hello': return hello(request)
     case 'start': return start(request)
-    case 'status': return status(request.attempt)
+    case 'status': return { ...(await status(request.attempt)), id: identity() }
     case 'stop': return stop(request.attempt)
     case 'fetch': return fetched(request.attempt)
     case 'remove': return remove(request.attempt)

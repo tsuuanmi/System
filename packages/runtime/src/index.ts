@@ -89,6 +89,8 @@ export interface AttemptOptions {
   root: string
   /** A backstop for a turn that hangs, not a budget. Absent, only a cancel stops the turn. */
   timeoutMs?: number
+  /** How long the change of a cancelled Attempt may take; absent, as long as a Host that stops can wait. */
+  stoppedLimitMs?: number | undefined
   turn(context: TurnContext): Promise<TurnOutcome>
 }
 
@@ -391,7 +393,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const cancelledTurn = async (): Promise<WorkerResult> => {
     if (text) return cancelled()
     try {
-      const { change, reason } = await limited(CANCELLED_LIMIT_MS, async (signal) => {
+      const { change, reason } = await limited(o.stoppedLimitMs ?? CANCELLED_LIMIT_MS, async (signal) => {
         if (!(await settleAttempt(request.attempt))) throw new Error(MAY_RUN)
         signal.throwIfAborted()
         return captureStopped(request.attempt, request, place, signal)

@@ -207,7 +207,7 @@ needs the operator's own word, for that one Account.
 
 1. On the Host's machine, take this machine's entry out of System's settings, and only
    this one ([Checks](../../packages/verification/README.md#set-up-a-machine): the end of
-   that section; [Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts): first let those that run there end). Stop a Host that runs there.
+   that section; [Attempts](../../packages/runtime/README.md#set-up-a-machine-for-attempts): first let those that run there end, because no other machine can end them for System). Stop a Host that runs there.
 2. **Operator:** remove the account, with its home and the key in it. On a Mac first turn
    Remote Login off, unless somebody else uses it. On Linux end what the account still
    runs, or `deluser` can refuse:

@@ -65,6 +65,8 @@ export const CLOCKS = {
   partingMs: 25_000,
   /** How long a result waits for the removal there. */
   removeMs: 5_000,
+  /** How often a result that the machine refuses to give, or that cannot be taken here, is asked for: half a minute with the waits above. */
+  fetches: 6,
 }
 
 const PROGRAM = {
@@ -74,6 +76,11 @@ const PROGRAM = {
   answers,
   // A log and a prompt, of which JSON writes a byte as six at most, the rest of a result, and a bundle in base64.
   answerBytes: 13 * TEXT_BYTES + 2 * CHANGE_BYTES,
+}
+/** Which errors are asked again, and whether a failed call is told. */
+interface Asking {
+  again?: (error: unknown) => boolean
+  quiet?: boolean
 }
 /** Without the mark of the Attempt, which names its processes to the program there: on one machine a stop would end the call that asks for it. */
 const call = <Name extends Request['request']>(machine: SshMachine, request: Extract<Request, { request: Name }>, options: { timeoutMs: number; signal?: AbortSignal; quiet?: boolean }) => callMachine<typeof answers, Name>(machine, PROGRAM, request, options)
@@ -90,16 +97,24 @@ const underWay = (error: unknown) => error instanceof Refused && error.refused.e
 /** `start` answers only once a runner has begun: when none has, the machine went down before it kept that. */
 const neverBegan = (error: unknown) => error instanceof Refused && /^no runner of Attempt .* has begun/.test(error.refused)
 
+/** The program there gave the result without its change, which it keeps. */
+const tooLarge = (reason = '') => /the change [0-9a-f]{40} cannot be sent: /.test(reason)
+
 /** The file that says an Attempt went to another machine, and which. It is there from before the first `start` until the end of the Attempt is proven. */
+const keptSchema = sshMachineSchema.extend({ id: z.string() })
+type Kept = z.infer<typeof keptSchema>
 const fileOf = (attempt: string) => join(hostHome(), 'elsewhere', `${attempt}.json`)
-function note(attempt: string, { name, ssh, checkout, node }: SshMachine): void {
+function note(attempt: string, { name, ssh, checkout, node, id }: Kept): void {
   const file = fileOf(attempt)
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  writeFileSync(`${file}.new`, JSON.stringify({ name, ssh, checkout, node }), { mode: 0o600, flush: true })
+  writeFileSync(`${file}.new`, JSON.stringify({ name, ssh, checkout, node, id }), { mode: 0o600, flush: true })
   renameSync(`${file}.new`, file)
 }
-const noted = (attempt: string): SshMachine => sshMachineSchema.parse(JSON.parse(readFileSync(fileOf(attempt), 'utf8')))
+const noted = (attempt: string): Kept => keptSchema.parse(JSON.parse(readFileSync(fileOf(attempt), 'utf8')))
 const forget = (attempt: string) => rmSync(fileOf(attempt), { force: true })
+
+/** What the machine gave is not the change it names, and asking again gives the same. Any other failure to take it can pass, as one of the disk here. */
+class Unfit extends Error {}
 
 /** Brings the change of an answer into the repository of the Host, pinned as a change made here is. It throws for anything but one commit on the base. */
 async function take(attempt: string, base: GitTree, { result: { change }, bundle: sent }: Outcome): Promise<GitTree | undefined> {
@@ -108,21 +123,21 @@ async function take(attempt: string, base: GitTree, { result: { change }, bundle
   const { commit, tree } = change
   const same = commit === base.commit
   if (!same) {
-    if (sent === undefined) throw new Error('it was not sent')
+    if (sent === undefined) throw new Unfit('it was not sent')
     const scratch = mkdtempSync(join(tmpdir(), 'system-change-'))
     try {
       const file = join(scratch, 'bundle')
       writeFileSync(file, sent, 'base64')
       const ref = (await git(repository, ['bundle', 'list-heads', file])).split('\n').find((line) => line.startsWith(`${commit} `))?.slice(commit.length + 1)
-      if (ref === undefined) throw new Error('its bundle holds another commit')
+      if (ref === undefined) throw new Unfit('its bundle holds another commit')
       // Without a ref of its own until it was looked at.
       await git(repository, ['fetch', '--quiet', '--no-tags', '--no-auto-gc', '--no-recurse-submodules', '--no-write-fetch-head', file, ref])
-      if ((await git(repository, ['rev-list', '--parents', '--max-count=1', commit])).trim() !== `${commit} ${base.commit}`) throw new Error(`it is not one commit on the base ${base.commit}`)
+      if ((await git(repository, ['rev-list', '--parents', '--max-count=1', commit])).trim() !== `${commit} ${base.commit}`) throw new Unfit(`it is not one commit on the base ${base.commit}`)
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
   }
-  if ((await resolve(repository, commit, 'tree')) !== tree) throw new Error(`its tree is not ${tree}`)
+  if ((await resolve(repository, commit, 'tree')) !== tree) throw new Unfit(`its tree is not ${tree}`)
   const taken = { repository, commit, tree, ...(same ? {} : { parent: base.commit }) }
   await pin(repository, commit)
   if (!same) await keepChange(attempt, taken, {})
@@ -141,12 +156,16 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
   const machine = row.machines.find(({ name }) => name === account?.machine)
   const say = (at: SshMachine, attempt: string, what: string) => process.stderr.write(`claude-code: ${at.name}: Attempt ${attempt}: ${what}\n`)
 
-  /** Asks until there is an answer. An error that `again` does not take is thrown. */
-  async function ask<Name extends Exclude<Request['request'], 'hello'>>(at: SshMachine, question: Extract<Request, { request: Name }>, signal: AbortSignal, again: (error: unknown) => boolean = () => true, sendMs = 0): Promise<z.infer<(typeof answers)[Name]>> {
-    let quiet = false
+  /** Asks until there is an answer that `use` takes. An error of either that `again` does not take is thrown. */
+  async function ask<Name extends Exclude<Request['request'], 'hello'>, Used = z.infer<(typeof answers)[Name]>>(
+    at: SshMachine,
+    question: Extract<Request, { request: Name }>,
+    signal: AbortSignal,
+    { again = () => true, quiet = false, sendMs = 0, use = (answer) => answer as Used }: Asking & { sendMs?: number; use?: (answer: z.infer<(typeof answers)[Name]>) => Used | Promise<Used> } = {},
+  ): Promise<Used> {
     for (const pause of pauses(clocks.askMs, clocks.askMostMs)) {
       try {
-        return await call<Name>(at, question, { signal, timeoutMs: clocks.callMs + sendMs, quiet })
+        return await use(await call<Name>(at, question, { signal, timeoutMs: clocks.callMs + sendMs, quiet }))
       } catch (error) {
         signal.throwIfAborted()
         if (!again(error)) throw error
@@ -160,31 +179,65 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
   }
 
   /**
-   * What an Attempt that ended there left: its change is pinned here first, then everything is removed there. Files that
-   * could not be taken stay there. It throws while the machine does not answer and `again` does not ask on.
+   * What the machine has of an Attempt. Only the machine it went to can say `unknown`: from another one, which an address can
+   * lead to by now, that is no answer.
    */
-  async function bring(at: SshMachine, attempt: string, base: GitTree | undefined, signal: AbortSignal, again?: (error: unknown) => boolean): Promise<WorkerResult> {
-    let outcome: Outcome
+  const look = (at: SshMachine, attempt: string, signal: AbortSignal, how: Asking) =>
+    ask(at, { request: 'status', attempt }, signal, {
+      ...how,
+      use: ({ state, id }) => {
+        if (state === 'unknown' && id !== noted(attempt).id) throw new Silence('another machine answered')
+        return state
+      },
+    })
+
+  /** Ends an Attempt there, and says whether the machine has anything of it. */
+  async function stopped(at: SshMachine, attempt: string, signal: AbortSignal, how: Asking = {}): Promise<boolean> {
+    await ask(at, { request: 'stop', attempt }, signal, how)
+    // After a stop no runner begins any more.
+    return look(at, attempt, signal, { ...how, again: (error) => !neverBegan(error) && (how.again?.(error) ?? true) }).then((state) => state !== 'unknown', (error: unknown) => {
+      signal.throwIfAborted()
+      if (neverBegan(error)) return true
+      throw error
+    })
+  }
+
+  /**
+   * What an Attempt that ended there left: its change is pinned here first, then everything is removed there. What could not
+   * be taken stays there. A refusal can pass, as that of a bundle that could not be made, so the result is asked for
+   * `fetches` times; `refused` counts them. With `once` everything is asked for once, and it throws while it can still come.
+   */
+  async function bring(at: SshMachine, attempt: string, base: GitTree | undefined, signal: AbortSignal, refused = { times: 0 }, once?: Asking): Promise<WorkerResult> {
+    let outcome: Outcome | undefined
+    let change: GitTree | undefined
+    const over = (error: unknown) => !silent(error) && (error instanceof Unfit || refused.times >= clocks.fetches)
     try {
-      outcome = await ask(at, { request: 'fetch', attempt }, signal, again ?? silent, (CHANGE_BYTES + 3 * TEXT_BYTES) / BYTES_PER_MS)
+      change = await ask(at, { request: 'fetch', attempt }, signal, {
+        ...once,
+        again: (error) => {
+          if (!silent(error)) refused.times++
+          return !once && !over(error)
+        },
+        sendMs: (CHANGE_BYTES + 3 * TEXT_BYTES) / BYTES_PER_MS,
+        use: async (answer) => {
+          outcome = answer
+          return base && take(attempt, base, answer)
+        },
+      })
     } catch (error) {
       signal.throwIfAborted()
-      if (silent(error)) throw error
-      await ask(at, { request: 'stop', attempt }, signal, again)
+      if (!over(error)) throw error
+      // It may still run there when that is why it has no result.
+      await stopped(at, attempt, signal, once)
       forget(attempt)
-      return { status: 'failed', reason: clip(`the result of the machine ${at.name} could not be taken: ${message(error)}`) }
+      if (!outcome) return { status: 'failed', reason: clip(`the result of the machine ${at.name} could not be taken: ${message(error)}`) }
+      const { change: named, ...said } = outcome.result
+      const why = `the change ${named!.commit} from the machine ${at.name} is refused: ${message(error)}`
+      return { ...said, status: said.status === 'cancelled' ? 'cancelled' : 'failed', reason: clip([why, said.reason].filter(Boolean).join('; ')) }
     }
-    const { change: _, ...said } = outcome.result
-    let change: GitTree | undefined
-    try {
-      change = base && (await take(attempt, base, outcome))
-    } catch (error) {
-      forget(attempt)
-      const refused = `the change ${outcome.result.change!.commit} from the machine ${at.name} is refused: ${message(error)}`
-      return { ...said, status: said.status === 'cancelled' ? 'cancelled' : 'failed', reason: clip([refused, said.reason].filter(Boolean).join('; ')) }
-    }
-    // One that fails is told on stderr; a later `hello` there removes what is left.
-    await call(at, { request: 'remove', attempt }, { timeoutMs: clocks.removeMs }).catch(() => undefined)
+    const { change: _, ...said } = outcome!.result
+    // A change that is too large for an answer is only there. One removal that fails is told on stderr; a later `hello` there removes what is left.
+    if (!tooLarge(said.reason)) await call(at, { request: 'remove', attempt }, { timeoutMs: clocks.removeMs }).catch(() => undefined)
     forget(attempt)
     return { ...said, ...(change && { change }) }
   }
@@ -207,7 +260,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     const sending = await Promise.race([bundle(path, worker.kept ?? named.commit, hello.has, 'refs/system/attempt'), aborted(signal)])
     // An Attempt here does so too: nothing under this ID may be taken for what this one left.
     await setEarlierAside(attempt, path, {})
-    note(attempt, at)
+    note(attempt, { ...at, id: hello.id })
     return { request: 'start', attempt, repository, config, token, worker: { ...worker, base: named }, ...(sending && { bundle: sending.toString('base64') }) }
   }
 
@@ -225,19 +278,18 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     const lost = (reason: string, left: WorkerResult): WorkerResult => ({ ...left, status: 'failed', unavailable: 'overloaded', reason: clip([reason, left.reason].filter(Boolean).join(': ')) })
     try {
       try {
-        await ask(at, start, signal, (error) => silent(error) || underWay(error), (start.bundle?.length ?? 0) / BYTES_PER_MS)
+        await ask(at, start, signal, { again: (error) => silent(error) || underWay(error), sendMs: (start.bundle?.length ?? 0) / BYTES_PER_MS })
       } catch (error) {
         signal.throwIfAborted()
         // An answer to an earlier `start` can be lost. After a `stop` none begins any more.
-        await ask(at, { request: 'stop', attempt }, signal)
-        if ((await ask(at, { request: 'status', attempt }, signal)).state === 'unknown') {
+        if (!(await stopped(at, attempt, signal))) {
           forget(attempt)
           return message(error)
         }
         return lost(`the start on the machine ${at.name} failed: ${message(error)}`, await bring(at, attempt, base, signal))
       }
       for (const pause of pauses(clocks.askMs, clocks.lookMostMs)) {
-        const state = await ask(at, { request: 'status', attempt }, signal, (error) => !neverBegan(error)).then((answer) => answer.state, (error) => {
+        const state = await look(at, attempt, signal, { again: (error) => !neverBegan(error) }).catch(() => {
           signal.throwIfAborted()
           return 'gone' as const
         })
@@ -261,16 +313,15 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
   async function parted(at: SshMachine, attempt: string, base: GitTree | undefined): Promise<WorkerResult> {
     const late = AbortSignal.timeout(clocks.partingMs)
     const ended = async (): Promise<WorkerResult> => {
-      await ask(at, { request: 'stop', attempt }, late)
-      if ((await ask(at, { request: 'status', attempt }, late)).state !== 'unknown') return bring(at, attempt, base, late)
+      if (await stopped(at, attempt, late)) return bring(at, attempt, base, late)
       forget(attempt)
       return { status: 'cancelled', reason: `cancelled before anything was started on the machine ${at.name}` }
     }
     return Promise.race([ended(), aborted(late)]).catch(() => ({ status: 'cancelled', reason: `cancelled; the machine ${at.name} did not say in time that the Attempt ended there, so the next Host asks it` }))
   }
 
-  /** The Attempts whose machine did not answer a settlement, with the time of the next question. */
-  const waiting = new Map<string, { at: number; pauses: Generator<number, never> }>()
+  /** The Attempts that a settlement could not end yet, with the time of the next question and the results refused. */
+  const waiting = new Map<string, { at: number; pauses: Generator<number, never>; refused: { times: number } }>()
   return {
     ...here,
     async run(request) {
@@ -292,27 +343,34 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
       if (!there(fileOf(attempt))) return here.settle!(attempt, ended)
       const wait = waiting.get(attempt)
       if (wait && performance.now() < wait.at) return false
-      let at: SshMachine | undefined
+      const refused = wait?.refused ?? { times: 0 }
+      const { signal } = new AbortController()
+      const once = { again: () => false, quiet: wait !== undefined }
+      const why: string[] = []
       try {
         const kept = noted(attempt)
-        // The settings can name a new address of it.
-        at = row.machines.find(({ name }) => name === kept.name) ?? kept
-        const options = { timeoutMs: clocks.callMs, quiet: wait !== undefined }
-        await call(at, { request: 'stop', attempt }, options)
-        const { state } = await call(at, { request: 'status', attempt }, options)
-        if (state === 'unknown') {
-          // Nothing had begun there, or its change is here already.
-          forget(attempt)
-          return await here.settle!(attempt, ended)
+        const named = row.machines.find(({ name }) => name === kept.name)
+        // The settings can name a new address of it, or another machine by the same name.
+        for (const at of named && named.ssh !== kept.ssh ? [named, kept] : [named ?? kept]) {
+          try {
+            if (!(await stopped(at, attempt, signal, once))) {
+              // Nothing had begun there, or its change is here already.
+              forget(attempt)
+              return await here.settle!(attempt, ended)
+            }
+            const { change, reason } = await bring(at, attempt, ended.base, signal, refused, once)
+            return { ...(change && change.commit !== ended.base?.commit && { change }), reason: `it ran on the machine ${at.name}${reason === undefined ? '' : `: ${reason}`}` }
+          } catch (error) {
+            why.push(`${at.name}: ${message(error)}`)
+          }
         }
-        const { change, reason } = await bring(at, attempt, ended.base, new AbortController().signal, () => false)
-        return { ...(change && change.commit !== ended.base?.commit && { change }), reason: `it ran on the machine ${at.name}${reason === undefined ? '' : `: ${reason}`}` }
       } catch (error) {
-        const next = wait?.pauses ?? pauses(clocks.askMs, clocks.askMostMs)
-        if (!wait) process.stderr.write(`claude-code: ${at?.name ?? fileOf(attempt)}: Attempt ${attempt} of an earlier Host waits for the machine to say that it ended, and asks until it does: ${message(error)}\n`)
-        waiting.set(attempt, { at: performance.now() + next.next().value, pauses: next })
-        return false
+        why.push(`${fileOf(attempt)}: ${message(error)}`)
       }
+      const next = wait?.pauses ?? pauses(clocks.askMs, clocks.askMostMs)
+      if (!wait) process.stderr.write(`claude-code: Attempt ${attempt} of an earlier Host waits for its machine to say that it ended, and asks until it does: ${[...new Set(why)].join('; ')}\n`)
+      waiting.set(attempt, { at: performance.now() + next.next().value, pauses: next, refused })
+      return false
     },
   }
 }

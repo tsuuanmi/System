@@ -267,7 +267,8 @@ test('a candidate that fails the Check is not integrated: the Work fails and no 
   assert.match((await call(socketPath(home), 'artifact.read', { artifact: view.check!.stdout! })).text, /fail 1/)
 })
 
-test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, its files are kept, and a later Work is carried there', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
+/** A Host whose first Account has its Attempts on another machine, `builder`, a home of its own on this one. The second runs here. */
+function builder(t: TestContext) {
   const { dir, home, repo } = site(t, [], 3)
   const [there, out, root] = ['there', 'out', 'there-root'].map((name) => join(dir, name)) as [string, string, string]
   for (const made of [there, out, join(home, 'bin')]) mkdirSync(made)
@@ -285,10 +286,14 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   const until = async (done: () => boolean, what: string) => {
     for (const end = Date.now() + 120_000; !done(); await new Promise((wake) => setTimeout(wake, 50))) if (Date.now() > end) assert.fail(`${what} did not happen`)
   }
-  reach()
   const pids = join(out, 'pids')
   t.after(() => { for (const pid of matching(pids)) try { process.kill(Number(pid), 'SIGKILL') } catch { /* It has ended. */ } })
+  reach()
+  return { home, repo, there, root, pids, tokens, reach, asked, until }
+}
 
+test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, its files are kept, and a later Work is carried there', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
+  const { home, repo, there, root, pids, tokens, reach, asked, until } = builder(t)
   const first = await serve(t, home)
   const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Outlive the Host.', { ...adds, hangTokens: [tokens[0]], pids }) })
   await until(() => existsSync(pids), 'the start of the CLI')
@@ -323,6 +328,41 @@ test('an Attempt on another machine outlives a killed Host: no second one begins
   assert.equal(git(join(kept, 'repositories', stored!), 'for-each-ref', '--format=%(refname)'), `refs/workers/${view.base!.commit}`)
   // The Task of the first Work names one, for the stand-in, so the store is not looked through.
   for (const token of tokens) assert.equal(spawnSync('grep', ['-rlaF', '-e', token, there, root, repo, join(home, 'bin')], { encoding: 'utf8' }).stdout, '', 'a token is in a file')
+})
+
+test('a stopped Host keeps the files of its Attempt on another machine, and when the runner there ends another Worker goes on from them', { timeout: 300_000, skip: process.platform !== 'linux' && 'Attempts on another machine need Linux' }, async (t) => {
+  const { home, repo, there, pids, tokens, until } = builder(t)
+  const submit = async (words: string) => {
+    rmSync(pids, { force: true })
+    const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, hangTokens: [tokens[0]], pids }) })
+    await until(() => existsSync(pids), `the start of the CLI: ${words}`)
+    return work
+  }
+  /** The first Attempt was cut off, and the second went on from its files. */
+  const handedOver = async (work: string) => {
+    const view = await finished(home, work)
+    assert.equal(view.status, 'succeeded', view.reason)
+    const { attempts } = view.steps[0]!
+    assert.deepEqual(attempts.map(({ worker }) => worker), ['claude-code/1', 'claude-code/2'])
+    const [cut, last] = attempts
+    assert.equal(git(repo, 'show', `${cut!.change?.commit}:half.txt`), 'interrupted edit', cut!.reason)
+    assert.equal(last!.startedFrom, cut!.change!.commit)
+    assert.deepEqual([matching(pids), readdirSync(join(home, 'elsewhere'))], [[], []])
+    return cut!
+  }
+  const first = await serve(t, home)
+  const stopped = await submit('Go on after a stop.')
+  first.kill('SIGTERM')
+  await exited(first)
+  await serve(t, home)
+  // A loaded machine can answer after the Host has gone: then the next one took the files.
+  assert.match((await handedOver(stopped)).status, /^(cancelled|lost)$/)
+
+  const ended = await submit('Go on after the end of the runner.')
+  process.kill(Number(readFileSync(join(there, '.system-workers', 'attempts', `${ended}.implement.1`, 'runner'), 'utf8')), 'SIGKILL')
+  const { status, reason } = await handedOver(ended)
+  assert.equal(status, 'failed')
+  assert.match(reason!, /^its runner on the machine builder ended/)
 })
 
 test('a Host killed under a running Attempt settles it, replaces its Account in the same Work and publishes once', { timeout: 300_000 }, async (t) => {

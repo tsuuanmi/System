@@ -112,6 +112,8 @@ export interface Credentials {
 export interface Deps extends Machine {
   subprocess: SubprocessRuntime
   credentials?: Credentials
+  /** How long the files of a stopped Attempt may take where the process that runs it does not exit with a Host. */
+  stoppedLimitMs?: number
   /** Other clocks for Attempts on another machine, for tests. */
   clocks?: Partial<typeof CLOCKS>
 }
@@ -483,7 +485,7 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
     ...(account?.standby === undefined ? {} : { standby: account.standby }),
     ...(account?.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
     run(request) {
-      return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => goOnOrStart(config, deps, turn, account) })
+      return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, stoppedLimitMs: deps.stoppedLimitMs, turn: (turn) => goOnOrStart(config, deps, turn, account) })
     },
     ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
   }, config, account, deps.clocks)

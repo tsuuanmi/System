@@ -237,7 +237,7 @@ test('two starts at once, a start after one whose answer was lost or that was re
   await other.done(moved.attempt)
 })
 
-test('a stop in the middle leaves no process and keeps the files written so far, and a removal leaves the session of the CLI alone', LINUX, async (t) => {
+test('a stop in the middle leaves no process and keeps the files written so far, also when that takes longer than a Host that exits could wait, and a removal leaves the session of the CLI alone', LINUX, async (t) => {
   const other = elsewhere(t)
   const repo = makeRepo(t)
   const pids = join(other.out, 'pids')
@@ -257,6 +257,11 @@ test('a stop in the middle leaves no process and keeps the files written so far,
   chmodSync(join(other.kept, 'attempts'), 0o700)
   assert.match(unread.refused, /EACCES/)
 
+  // Git asks this filter for the content of the file that the CLI wrote.
+  const repository = join(other.kept, 'repositories', 'repo.git')
+  git(repository, 'config', 'filter.slow.clean', 'sleep 3; cat')
+  mkdirSync(join(repository, 'info'), { recursive: true })
+  writeFileSync(join(repository, 'info', 'attributes'), 'half.txt filter=slow\n')
   assert.deepEqual(other.ask({ request: 'stop', attempt }), { state: 'stopped' })
   assert.deepEqual([marked(attempt), holding('cmdline', pids)], [[], []])
   assert.equal(other.state(attempt), 'done')
@@ -279,7 +284,6 @@ test('a stop in the middle leaves no process and keeps the files written so far,
   assert.equal(other.state(old.attempt), 'done')
   days(8)
   assert.deepEqual(other.hello().has, [request.base.commit])
-  const repository = join(other.kept, 'repositories', 'repo.git')
   assert.deepEqual([readdirSync(join(other.kept, 'attempts')), readdirSync(join(other.kept, 'tmp')), readdirSync(other.config.root), git(repository, 'worktree', 'list').trim().split('\n').length], [[], [], [], 1])
   assert.equal(git(repository, 'for-each-ref', '--format=%(refname)').trim(), `refs/workers/${request.base.commit}`)
   const projects = join(other.kept, 'accounts', 'claude-code', '1', 'projects', '-tmp-of-this-attempt')

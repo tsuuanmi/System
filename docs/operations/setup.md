@@ -1558,7 +1558,7 @@ machine under `machines` of the [`checks` row](../../packages/verification/READM
 [`claude-code` row](../../packages/runtime/README.md#set-up-a-machine-for-attempts).
 After each update, and after going back, move each to the release the Host now runs;
 until then its Checks and Attempts go on with the old code, or on the Host's machine when the two
-no longer understand each other. Move it while no Attempt runs there. `<node directory>` holds that machine's `node` and `corepack`:
+no longer understand each other. Move it while no Attempt runs there, and leave its `~/.system-workers` as it is. `<node directory>` holds that machine's `node` and `corepack`:
 
 ```sh
 ssh <ssh> 'cd <checkout> && git fetch --quiet origin && git checkout --quiet --detach <commit> && PATH=<node directory>:$PATH corepack pnpm install --frozen-lockfile'

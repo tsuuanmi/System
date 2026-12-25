@@ -1063,8 +1063,11 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 | It could not be reached at the `hello`, speaks another protocol, is `unable`, refused the `start` and holds nothing of the Attempt, or the commits could not be bundled | On the Host's machine | `[this Attempt ran on the Host's machine, because the machine <name> did not take it: <why>]` |
 | The repository is not listed, the step has none, or the Account has no token | On the Host's machine | That of any Attempt |
 
-- **The file `elsewhere/<Attempt ID>.json`** in the Host home names the machine, with its `ssh`, `checkout` and `node`. It is written before the first `start` and
+- **The file `elsewhere/<Attempt ID>.json`** in the Host home names the machine, with its `ssh`, `checkout`, `node` and the `id` that its `hello` gave. It is written before the first `start` and
   removed once the end is proven. While it is there, only that machine says that the Attempt ended.
+- **Which machine answers.** An address can come to lead to another machine, which holds nothing of the Attempt. So `unknown` ends an
+  Attempt only when it comes with the `id` in the file; from any other machine it is no answer, and the Host asks on. This holds while the Attempt runs, at a stop
+  and at the settlement, and for a changed `ssh` as for a name in the operator's ssh configuration that leads elsewhere.
 - **Lost contact is no end.** The Host asks again after 1 s, then after twice as long each time up to a minute, until there is an answer, and
   writes one line to its standard error for each such wait: `claude-code: <name>: Attempt <ID>: waits for the machine to answer <request>, and asks until it does: <why>`. The
   Attempt holds its Slot and its Account meanwhile. While it runs, the Host asks every 10 s at the most.
@@ -1072,13 +1075,19 @@ real path. Every other one runs on the Host's machine: a step without a reposito
   `its runner on the machine <name> ended: ...`. It is `unavailable` as `overloaded`, because the Task is not at fault: the step goes to another Worker, or to this one
   [after a rest](../work/README.md#waiting-for-a-worker-to-be-back), and starts from those files. The Account rests, also for repositories that are not listed.
 - **The Host stops**: it sends `stop` and waits at most 25 s for the files. That is longer than the 10 s after which a
-  stopping Host exits, so an end that nobody proved is not recorded, and the next Host asks again.
-- **Settlement.** With the file, `settle` sends `stop` to the machine, by its entry on the row or else as the file has it, and takes what `fetch` gives. No
-  answer is `false`, so no second Attempt begins; it is asked again at the same growing intervals. Where the machine holds nothing of the Attempt, and without the file, the
-  [settlement here](#settlement-after-a-restart) decides.
+  stopping Host exits, so an end that nobody proved is not recorded, and the next Host asks again. The files have 12 s there (`STOPPED_LIMIT_MS`) and not
+  [the 3 s](#the-attempt) of an Attempt here, because the runner does not exit with the Host. With the 5 s that a Worker may use to end, that leaves the calls 8 of the 25. A Host that exited
+  before the files came finds them at its next start.
+- **Settlement.** With the file, `settle` sends `stop` to the machine and takes what `fetch` gives. It asks at the `ssh` of the entry that has the name now, and, when that is
+  another one than in the file and gives no end, at the one in the file. No answer is `false`, so no second Attempt begins; it is asked again at the same growing intervals.
+  Where the machine holds nothing of the Attempt, and without the file, the [settlement here](#settlement-after-a-restart) decides.
 - **The change** comes as a bundle. It is refused, and the Attempt failed with `the change <commit> from the machine <name> is refused: <why>`, when it is not one commit on the base
-  with the tree the answer names. A good one is pinned under the same refs as a change made here, and only then is `remove` sent. A change that was refused and a result
-  that could not be read stay there, until a `hello` removes them 7 days after the limit.
+  with the tree the answer names. A good one is pinned under the same refs as a change made here, and only then is `remove` sent.
+- **A result that does not come.** The program refuses a `fetch` whose bundle it could not make this time, and the Host can fail to store the change, as on a full disk. Such a
+  `fetch` is sent 6 times in all, at the growing intervals, which takes half a minute and the time of the calls; silence does not count. Then the Attempt fails with
+  `the result of the machine <name> could not be taken: <why>`, or with the refusal above.
+- **What stays there**: a change that was refused or is [too large for an answer](#the-requests) and a result that could not be taken, until a `hello` removes them 7 days after the
+  limit. The change is under `refs/system/attempts/<Attempt ID>` in the repository there.
 - **What is sent**: `sandbox`, `model` and `timeoutMinutes` of the row, `ref`, `tokenRef`, `models` and `sessionDays` of the Account, the token in `start` alone, and the fields of the entry. No path of the
   row or of the Account is, and the repository is named by a digest. What the texts of the Task, the Memory or the evidence say goes as it is.
 
@@ -1115,7 +1124,7 @@ real path. Every other one runs on the Host's machine: a step without a reposito
 **To go back**, take `machine` out of the Account, or `machines` out of the row with the last one. An Attempt that is still there is settled by its file all the same. Then delete
 `~/.system-workers` there.
 
-**When a machine never comes back**, its Attempt waits without an end, and so does its Work. Once you know that nothing runs there any more, or
+**When a machine never comes back**, or its `~/.system-workers` was deleted and so its `id`, its Attempt waits without an end, and so does its Work. Once you know that nothing runs there any more, or
 never will be read: stop the Host, delete `elsewhere/<Attempt ID>.json` in the Host home, and start the Host. It settles the Attempt as lost with nothing kept, and the step begins
 again. Should the machine come back, its Attempt runs to its limit at most, in its own worktree, and nobody takes its result.
 
@@ -1126,10 +1135,10 @@ sent twice. What cannot be done is answered as `{"refused": "<why>"}`.
 
 | Request | What it does |
 | --- | --- |
-| `hello` | Gives the protocol, the platform, the versions of git, Node and the CLI, `unable` with the reason when no Attempt can run there with this config, and the newest 64 commits that a Host sent or an Attempt made there. A `hello` of another protocol is refused. First it removes what was abandoned. |
+| `hello` | Gives the protocol, the `id` of the machine, the platform, the versions of git, Node and the CLI, `unable` with the reason when no Attempt can run there with this config, and the newest 64 commits that a Host sent or an Attempt made there. A `hello` of another protocol is refused. First it removes what was abandoned. |
 | `start` | Takes the Attempt ID, a digest that names the repository, the config of the row with one Account, its token, the `WorkerRequest` and a git bundle with a ref at each commit the machine lacks. It answers once a runner lives, which outlives the connection. Sent again it starts nothing, and after a `stop` or `remove` of that ID it is refused. When no runner begins within 20 s it is refused, nothing of the Attempt is left running, and it may be sent again. |
-| `status` | `running`, `done`, `gone` (its runner ended without a result) or `unknown` (nothing of it is there). It is refused when that cannot be read, no runner has begun, or nothing is there yet and another call for the Attempt is under way. |
-| `stop` | Ends the Attempt [as a cancel does](#the-attempt), so a change cut off keeps its files, and answers once no process has its mark. When the runner was gone, it [settles](#settlement-after-a-restart) what is left. The result, `cancelled` unless there was one, stays for `fetch`. |
+| `status` | `running`, `done`, `gone` (its runner ended without a result) or `unknown` (nothing of it is there), with the `id` of the machine. It is refused when that cannot be read, no runner has begun, or nothing is there yet and another call for the Attempt is under way. |
+| `stop` | Ends the Attempt [as a cancel does](#the-attempt), so a change cut off keeps its files when they take no longer than 12 s, and answers once no process has its mark. When the runner was gone, it [settles](#settlement-after-a-restart) what is left. The result, `cancelled` unless there was one, stays for `fetch`. |
 | `fetch` | The `WorkerResult`, whose change names no repository, and the commit of the change as a bundle on the base. Each call makes the bundle from the ref of the change. When that fails the call is refused, and a later one makes it as long as the change is kept. |
 | `remove` | Ends the Attempt and removes everything of it: its files, its worktree and the refs of its change. The CLI's session file stays, since a later repair [goes on in it](#going-on-in-a-session). |
 
@@ -1147,8 +1156,9 @@ sent twice. What cannot be done is answered as `{"refused": "<why>"}`.
   and one in the name of a file that the settlement of a `stop` reports, because the token went with the runner.
 - **What an answer holds.** The last 8 MiB of the log and of the prompt, under a line that says what was cut. A result with more than 8 MiB
   besides these fails the Attempt, and so does a change whose bundle is over 32 MiB; the reason says which, and a cancelled Attempt
-  stays cancelled. Such a change stays there, under `refs/system/attempts/<Attempt ID>`, until the `remove`.
+  stays cancelled. Such a change stays there, under `refs/system/attempts/<Attempt ID>`, until a `remove`, which the Host does not send then.
 - **What it keeps there**, in `~/.system-workers` with mode 0700:
+  - `id`: a random name, made once, by which a Host knows this machine.
   - `attempts/<Attempt ID>`: the request without the token and the result, until the `remove`. One that nobody
     removed goes at a `hello` 7 days after its limit.
   - `tmp/<Attempt ID>`: temporary files of the runner.
@@ -1171,6 +1181,8 @@ Limits:
 
 - A [backup](../host/README.md#backup) does not hold `elsewhere/`. A Host restored from one settles an Attempt that ran on another machine as one of its own, and the step can begin again while the first still runs there.
 - Each Attempt asks the machine first, so one that is off costs it the 10 s that `ssh` tries to connect, and one that hangs a minute.
+- A result that can never be given, as when its file there cannot be read, is asked for 6 times all the same, and the Attempt holds its Slot meanwhile.
+- Two machines whose homes are copies of each other have one `id`: delete the file `id` of the copy before it is used.
 - When no ref of the Host's repository reaches the base any more, git can refuse the bundle of the change. Git 2.55 was seen to take it as long as the commit itself is there; no earlier one was tried.
 - A Host that is told to stop and goes on living, as one in a test can, records an unproven end after 25 s: the step can then begin again.
 
